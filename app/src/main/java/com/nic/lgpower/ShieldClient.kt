@@ -117,7 +117,7 @@ class ShieldClient(context: Context) {
         data class Error(val message: String) : PinResult()
     }
 
-    data class VolumeInfo(val levelPercent: Int, val muted: Boolean)
+    data class VolumeInfo(val levelPercent: Int?, val muted: Boolean)
 
     // ── Pairing (port 6467) ───────────────────────────────────────────────────
 
@@ -391,10 +391,12 @@ class ShieldClient(context: Context) {
                 }
             }
             is ShieldProto.IncomingRemote.VolumeLevel -> {
-                if (msg.max > 0) {
-                    val pct = ((msg.level.toFloat() / msg.max.toFloat()) * 100f).toInt().coerceIn(0, 100)
-                    onVolumeChanged?.invoke(VolumeInfo(pct, msg.muted))
+                val pct = if (msg.max > 0) {
+                    ((msg.level.toFloat() / msg.max.toFloat()) * 100f).toInt().coerceIn(0, 100)
+                } else {
+                    null
                 }
+                onVolumeChanged?.invoke(VolumeInfo(pct, msg.muted))
             }
             is ShieldProto.IncomingRemote.ImeKeyInject -> {
                 msg.imeCounter?.let { c ->
@@ -450,6 +452,7 @@ class ShieldClient(context: Context) {
         remoteOut = null
         handshakeReady = false
         currentStarted = false
+        readyLatch = CountDownLatch(1)
         negotiatedFeatures = ShieldProto.FEATURES_ALL
         imeCounter = 0
         imeFieldCounter = 0
@@ -471,16 +474,19 @@ class ShieldClient(context: Context) {
 
     private fun sendPayload(payload: ByteArray): WebOsClient.Result {
         if (deviceIp.isBlank()) return WebOsClient.Result.Error("No Shield configured")
-        return try {
-            if (!ensureReady()) {
-                return WebOsClient.Result.Error("Shield unreachable — make sure it is on the same network")
+        repeat(2) { attempt ->
+            try {
+                if (!ensureReady()) {
+                    return WebOsClient.Result.Error("Shield unreachable — make sure it is on the same network")
+                }
+                writeFrameRaw(payload)
+                return WebOsClient.Result.Success
+            } catch (e: Exception) {
+                synchronized(sessionLock) { closeSocketLocked() }
+                if (attempt == 1) return WebOsClient.Result.Error(e.message ?: "Command failed")
             }
-            writeFrameRaw(payload)
-            WebOsClient.Result.Success
-        } catch (e: Exception) {
-            synchronized(sessionLock) { closeSocketLocked() }
-            WebOsClient.Result.Error(e.message ?: "Command failed")
         }
+        return WebOsClient.Result.Error("Command failed")
     }
 
     fun sendKey(keyCode: Int, direction: Int = ShieldProto.DIR_SHORT): WebOsClient.Result =

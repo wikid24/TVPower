@@ -13,6 +13,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(54, "1.43.3", "2026-12-14", listOf(
+            "Fixed Shield mute button visual toggle state even when volume slider level is unavailable",
+            "Merged Play and Pause into a single Play/Pause button on the NVIDIA Shield remote",
+            "Improved Shield connection handshake and retry recovery so Menu/Settings presses don't drop after resume",
+        )),
         Release(53, "1.43.2", "2026-12-14", listOf(
             "Added native NVIDIA Shield mouse cursor trackpad with multi-touch scrolling and Left/Right mouse buttons",
             "Touchpad now opens immediately on a single tap for both NVIDIA Shield and LG TV",

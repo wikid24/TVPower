@@ -865,6 +865,7 @@
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/col_media_play"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -888,6 +889,7 @@
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/col_media_pause"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -905,6 +907,31 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Pause"
+                        android:textColor="#888888" android:tag="btn_label"
+                        android:textSize="11sp"
+                        android:layout_marginTop="5dp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/col_media_play_pause"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:gravity="center"
+                    android:visibility="gone">
+                    <ImageButton
+                        android:id="@+id/btn_media_play_pause"
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
+                        android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
+                        android:src="@drawable/ic_play_pause"
+                        android:scaleType="center"
+                        android:contentDescription="Play or pause" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Play/Pause"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="5dp" />

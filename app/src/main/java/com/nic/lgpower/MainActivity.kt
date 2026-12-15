@@ -308,7 +308,9 @@ class MainActivity : AppCompatActivity() {
             swipeEnabled = { appPrefs.getBoolean(PREF_VOLUME_SWIPE, true) }
         )
         findViewById<View>(R.id.btn_mute).setOnClickListener {
-            currentVolume?.let { v -> runOnUiThread { setVolumeState(v, !currentMuted) } }
+            val nextMuted = !currentMuted
+            val v = currentVolume
+            if (v != null) setVolumeState(v, nextMuted) else applyMuteUi(nextMuted)
             sendKeyCommand {
                 if (shieldMode) {
                     shieldClient.muteToggle()
@@ -381,6 +383,7 @@ class MainActivity : AppCompatActivity() {
             Triple(R.id.btn_media_rew, "REWIND", ShieldProto.KEYCODE_MEDIA_REWIND),
             Triple(R.id.btn_media_play, "PLAY", ShieldProto.KEYCODE_MEDIA_PLAY),
             Triple(R.id.btn_media_pause, "PAUSE", ShieldProto.KEYCODE_MEDIA_PAUSE),
+            Triple(R.id.btn_media_play_pause, "PLAY", ShieldProto.KEYCODE_MEDIA_PLAY_PAUSE),
             Triple(R.id.btn_media_ff, "FASTFORWARD", ShieldProto.KEYCODE_MEDIA_FAST_FORWARD),
         ).forEach { (id, webOsKey, shieldKey) ->
             findViewById<View>(id).setOnClickListener {
@@ -790,7 +793,9 @@ class MainActivity : AppCompatActivity() {
         refreshShortcuts()
         maybePromptShortcutStyle()
         // Restore cached values immediately so bars aren't empty while network fetches
-        if (!shieldMode) {
+        if (shieldMode) {
+            applyMuteUi(appPrefs.getBoolean("shield_last_muted_${shieldClient.deviceIp}", false))
+        } else {
             val cachedVolume = appPrefs.getInt("last_volume", -1)
             val cachedMuted  = appPrefs.getBoolean("last_muted", false)
             if (cachedVolume >= 0) setVolumeState(cachedVolume, cachedMuted)
@@ -982,7 +987,7 @@ class MainActivity : AppCompatActivity() {
         listOf(R.id.btn_power, R.id.btn_dpad, R.id.btn_keyboard, R.id.btn_home, R.id.btn_mute, R.id.btn_input,
                R.id.btn_back, R.id.btn_media, R.id.btn_settings, R.id.btn_screen_off, R.id.btn_picture,
                R.id.btn_numpad, R.id.btn_colors, R.id.btn_sound,
-               R.id.btn_media_rew, R.id.btn_media_play, R.id.btn_media_pause, R.id.btn_media_ff,
+               R.id.btn_media_rew, R.id.btn_media_play, R.id.btn_media_pause, R.id.btn_media_play_pause, R.id.btn_media_ff,
                R.id.btn_color_red, R.id.btn_color_green, R.id.btn_color_yellow, R.id.btn_color_blue,
                R.id.btn_numpad_close, R.id.btn_app_settings, R.id.btn_ok)
             .forEach { setRipple(findViewById(it), color) }
@@ -1005,7 +1010,7 @@ class MainActivity : AppCompatActivity() {
                R.id.btn_mute, R.id.btn_screen_off,
                R.id.btn_volume_up, R.id.btn_volume_down,
                R.id.btn_brightness_up, R.id.btn_brightness_down,
-               R.id.btn_media_rew, R.id.btn_media_play, R.id.btn_media_pause, R.id.btn_media_ff, R.id.btn_media)
+               R.id.btn_media_rew, R.id.btn_media_play, R.id.btn_media_pause, R.id.btn_media_play_pause, R.id.btn_media_ff, R.id.btn_media)
             .forEach { id -> findViewById<android.widget.ImageButton>(id)?.imageTintList = iconTint }
         // Touchpad icon is an ImageView (no button wrapper has the icon directly)
         findViewById<android.widget.ImageView>(R.id.iv_touchpad_icon)?.imageTintList = iconTint
@@ -1096,7 +1101,10 @@ class MainActivity : AppCompatActivity() {
             }
             shieldMouseClient.connectIfPaired(shieldClient.deviceIp)
             shieldClient.onVolumeChanged = { info ->
-                runOnUiThread { setVolumeState(info.levelPercent, info.muted) }
+                runOnUiThread {
+                    val lvl = info.levelPercent
+                    if (lvl != null) setVolumeState(lvl, info.muted) else applyMuteUi(info.muted)
+                }
             }
             val stopShield = shieldClient.watchConnection { st ->
                 runOnUiThread {
@@ -1354,6 +1362,10 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.btn_touchpad_right_click).visibility = View.VISIBLE
 
             normalRow.visibility = View.GONE
+            findViewById<View>(R.id.col_media_play).visibility = View.GONE
+            findViewById<View>(R.id.col_media_pause).visibility = View.GONE
+            findViewById<View>(R.id.col_media_play_pause).visibility = View.VISIBLE
+            (mediaRow as? LinearLayout)?.weightSum = 3f
             mediaRow.visibility = View.VISIBLE
             colorRowOpen = false
         } else {
@@ -1378,6 +1390,10 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.col_sound).visibility = View.VISIBLE
             normalRow.weightSum = 5f
             normalRow.visibility = View.VISIBLE
+            findViewById<View>(R.id.col_media_play).visibility = View.VISIBLE
+            findViewById<View>(R.id.col_media_pause).visibility = View.VISIBLE
+            findViewById<View>(R.id.col_media_play_pause).visibility = View.GONE
+            (mediaRow as? LinearLayout)?.weightSum = 4f
             mediaRow.visibility = View.GONE
         }
     }
@@ -1684,18 +1700,11 @@ class MainActivity : AppCompatActivity() {
         statusHandler.postDelayed(volumeRefreshRunnable, 200)
     }
 
-    private fun setVolumeState(level: Int, muted: Boolean) {
-        currentVolume = level
+    private fun applyMuteUi(muted: Boolean) {
         currentMuted = muted
-        appPrefs.edit().putInt("last_volume", level).putBoolean("last_muted", muted).apply()
-        findViewById<TextView>(R.id.volume_label)?.text = level.toString()
-        val bar = findViewById<View>(R.id.volume_bar) ?: return
-        val pillHeightPx = resources.getDimensionPixelSize(R.dimen.dpad_size)
-        val targetHeight = (pillHeightPx * level / 100f).toInt()
-        bar.layoutParams = bar.layoutParams.also { it.height = targetHeight }
-        bar.requestLayout()
-        // Gray out bar when muted
-        bar.backgroundTintList = ColorStateList.valueOf(
+        val muteKey = if (shieldMode) "shield_last_muted_${shieldClient.deviceIp}" else "last_muted"
+        appPrefs.edit().putBoolean(muteKey, muted).apply()
+        findViewById<View>(R.id.volume_bar)?.backgroundTintList = ColorStateList.valueOf(
             if (muted) 0x66888888.toInt() else 0x664FC3F7.toInt()
         )
         val muteBtn = findViewById<android.widget.ImageButton>(R.id.btn_mute)
@@ -1711,6 +1720,18 @@ class MainActivity : AppCompatActivity() {
             }
             muteBtn?.imageTintList = ColorStateList.valueOf(theme.circleBtnIconTint)
         }
+    }
+
+    private fun setVolumeState(level: Int, muted: Boolean) {
+        currentVolume = level
+        appPrefs.edit().putInt("last_volume", level).apply()
+        findViewById<TextView>(R.id.volume_label)?.text = level.toString()
+        val bar = findViewById<View>(R.id.volume_bar) ?: return
+        val pillHeightPx = resources.getDimensionPixelSize(R.dimen.dpad_size)
+        val targetHeight = (pillHeightPx * level / 100f).toInt()
+        bar.layoutParams = bar.layoutParams.also { it.height = targetHeight }
+        bar.requestLayout()
+        applyMuteUi(muted)
     }
 
     private val brightnessRefreshRunnable = Runnable {
