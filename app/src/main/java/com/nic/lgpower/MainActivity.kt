@@ -1,12 +1,17 @@
 package com.nic.lgpower
 
+import android.Manifest
 import android.animation.ValueAnimator
 import android.app.ActivityManager
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.hardware.ConsumerIrManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -20,6 +25,7 @@ import android.view.View
 import android.view.animation.LinearInterpolator
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.content.res.AppCompatResources
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
@@ -28,6 +34,7 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -53,6 +60,19 @@ class MainActivity : AppCompatActivity() {
         private const val MAX_KEY_BACKLOG = 2
     }
     private var shortcutPromptDialog: android.app.Dialog? = null
+    private val voiceSearchActive = AtomicBoolean(false)
+    @Volatile private var voiceStopRequested = false
+    private var voiceDialog: android.app.Dialog? = null
+    private val micPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startShieldVoiceSearch()
+        } else {
+            Toast.makeText(this, "Microphone permission is needed for Shield voice search", Toast.LENGTH_SHORT).show()
+            sendKeyCommand { shieldClient.sendKey(ShieldProto.KEYCODE_SEARCH) }
+        }
+    }
     // Key presses go through one thread so they reach the TV in the order they were tapped.
     // The idle thread times out because recreate() (theme, TV switch) builds a new executor
     // and never shuts the old one down; shutting it down instead could reject a late repeat tick.
@@ -204,8 +224,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btn_home).setOnClickListener     { sendKeyCommand { if (shieldMode) shieldClient.pressHome() else client.pressKey("HOME") } }
         findViewById<View>(R.id.btn_back).setOnClickListener     { sendKeyCommand { if (shieldMode) shieldClient.pressBack() else client.pressKey("BACK") } }
         findViewById<View>(R.id.btn_back).setOnLongClickListener { sendKeyCommand { if (shieldMode) shieldClient.pressHome() else client.pressKey("EXIT") }; true }
-        findViewById<View>(R.id.btn_settings).setOnClickListener     { sendKeyCommand { if (shieldMode) shieldClient.pressMenu() else client.pressKey("MENU") } }
-        findViewById<View>(R.id.btn_settings).setOnLongClickListener { sendKeyCommand { if (shieldMode) shieldClient.pressSettings() else client.pressKey("HOME") }; true }
+        findViewById<View>(R.id.btn_settings).setOnClickListener     { sendKeyCommand { if (shieldMode) shieldClient.pressSettings() else client.pressKey("MENU") } }
+        findViewById<View>(R.id.btn_settings).setOnLongClickListener { sendKeyCommand { if (shieldMode) shieldClient.pressMenu() else client.pressKey("HOME") }; true }
 
         // Volume + Mute
         var volumeDragLevel = 0
@@ -321,11 +341,15 @@ class MainActivity : AppCompatActivity() {
 
         // Right pill (brightness or channel) — configured in onResume via configureRightPill()
 
-        // Input source (or Search on NVIDIA Shield)
+        // Input source (or Voice Search on NVIDIA Shield)
         findViewById<View>(R.id.btn_input).setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             if (shieldMode) {
-                sendKeyCommand { shieldClient.sendKey(ShieldProto.KEYCODE_SEARCH) }
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    startShieldVoiceSearch()
+                } else {
+                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
                 return@setOnClickListener
             }
             Thread {
@@ -477,7 +501,7 @@ class MainActivity : AppCompatActivity() {
 
         // Overlay touch listener: active only in locked mode for ongoing movement
         val overlayGesture = TouchpadGesture(client, resources.displayMetrics.density, hapticMovePx)
-        val shieldStepPx = 34f * resources.displayMetrics.density
+        val shieldStepPx = 28f * resources.displayMetrics.density
         var shieldPadMoved = false
         var shieldPadAccX = 0f
         var shieldPadAccY = 0f
@@ -748,6 +772,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        voiceStopRequested = true
+        voiceDialog?.dismiss()
+        voiceDialog = null
         shortcutPromptDialog?.dismiss()
         shortcutPromptDialog = null
         stopKeyboardFocus?.invoke()
@@ -757,6 +784,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        voiceStopRequested = true
         TestLog.paused(this)
         LowLatencyWifi.release()
         demoReceiver?.let { runCatching { unregisterReceiver(it) }; demoReceiver = null }
@@ -1239,7 +1267,7 @@ class MainActivity : AppCompatActivity() {
         val btnMute = findViewById<android.widget.ImageButton>(R.id.btn_mute)
         val btnKeyboard = findViewById<android.widget.ImageButton>(R.id.btn_keyboard)
         if (shieldMode) {
-            findViewById<View>(R.id.space_top_left).visibility = View.GONE
+            findViewById<View>(R.id.space_top_left).visibility = View.VISIBLE
             findViewById<View>(R.id.brightness_col).visibility = View.INVISIBLE
             findViewById<View>(R.id.col_media).visibility = View.INVISIBLE
 
@@ -1250,6 +1278,7 @@ class MainActivity : AppCompatActivity() {
             findViewById<TextView>(R.id.tv_input_label).text = "Search"
             btnBack.setImageResource(R.drawable.ic_android_back)
             btnSettings.setImageResource(R.drawable.ic_menu)
+            btnSettings.contentDescription = "Settings"
 
             normalRow.visibility = View.GONE
             mediaRow.visibility = View.VISIBLE
@@ -1334,14 +1363,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyPadMode() {
-        if (shieldMode) {
-            dpadSwapped = false
-            findViewById<View>(R.id.dpad_group).visibility = View.VISIBLE
-            findViewById<View>(R.id.pad_surface).visibility = View.GONE
-            findViewById<View>(R.id.touchpad_col).visibility = View.GONE
-            findViewById<View>(R.id.dpad_btn_col).visibility = View.GONE
-            return
-        }
         val pad = appPrefs.getBoolean(PREF_PAD_INSTEAD_OF_DPAD, false)
         if (!pad) dpadSwapped = false
         findViewById<View>(R.id.dpad_group).visibility = if (pad && !dpadSwapped) View.GONE else View.VISIBLE
@@ -2009,6 +2030,149 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun startShieldVoiceSearch() {
+        if (!voiceSearchActive.compareAndSet(false, true)) {
+            voiceStopRequested = true
+            return
+        }
+        voiceStopRequested = false
+
+        val theme = ThemeManager.getActiveTheme(this)
+        val d = resources.displayMetrics.density
+        val titleTv = TextView(this).apply {
+            text = "Listening for voice…"
+            textSize = 17f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(theme.primaryText)
+        }
+        val levelTv = TextView(this).apply {
+            text = "Speak into your phone microphone"
+            textSize = 13f
+            setTextColor(theme.secondaryText)
+            setPadding(0, (6 * d).toInt(), 0, 0)
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((22 * d).toInt(), (18 * d).toInt(), (22 * d).toInt(), (6 * d).toInt())
+            addView(titleTv)
+            addView(levelTv)
+        }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setView(body)
+            .setPositiveButton("Done") { _, _ -> voiceStopRequested = true }
+            .setOnCancelListener { voiceStopRequested = true }
+            .create()
+        dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
+            setColor(theme.surfaceBg); cornerRadius = 16 * d
+        })
+        dialog.setOnDismissListener { voiceStopRequested = true }
+        voiceDialog = dialog
+        dialog.show()
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(theme.btnAccentBg)
+
+        Thread({
+            var recorder: AudioRecord? = null
+            var sessionId: Int? = null
+            try {
+                sessionId = shieldClient.startVoiceSession(timeoutMs = 2_500L)
+                if (sessionId == null || voiceStopRequested) {
+                    runOnUiThread { dialog.dismiss() }
+                    return@Thread
+                }
+                shieldClient.onVoiceEndedRemotely = { endedId ->
+                    if (endedId == sessionId) voiceStopRequested = true
+                }
+
+                val sampleRate = ShieldClient.VOICE_SAMPLE_RATE
+                val channel = AudioFormat.CHANNEL_IN_MONO
+                val enc = AudioFormat.ENCODING_PCM_16BIT
+                val minBuf = AudioRecord.getMinBufferSize(sampleRate, channel, enc)
+                    .coerceAtLeast(ShieldClient.VOICE_CHUNK_MIN_SIZE)
+                recorder = try {
+                    AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, sampleRate, channel, enc, minBuf * 2)
+                } catch (_: SecurityException) {
+                    null
+                }
+                if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+                    recorder?.release()
+                    recorder = try {
+                        AudioRecord(MediaRecorder.AudioSource.MIC, sampleRate, channel, enc, minBuf * 2)
+                    } catch (_: SecurityException) {
+                        null
+                    }
+                }
+                if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+                    runOnUiThread {
+                        dialog.dismiss()
+                        Toast.makeText(this, "Could not open phone microphone", Toast.LENGTH_SHORT).show()
+                    }
+                    return@Thread
+                }
+
+                recorder.startRecording()
+                val readBuf = ByteArray(2048)
+                val chunkBuf = ByteArray(ShieldClient.VOICE_CHUNK_MIN_SIZE)
+                var chunkPos = 0
+                val deadlineMs = System.currentTimeMillis() + 12_000L
+                var lastUiUpdateMs = 0L
+
+                while (!voiceStopRequested && System.currentTimeMillis() < deadlineMs) {
+                    val read = recorder.read(readBuf, 0, readBuf.size)
+                    if (read <= 0) continue
+
+                    // Visual mic activity meter so the user immediately sees voice detection
+                    val now = System.currentTimeMillis()
+                    if (now - lastUiUpdateMs >= 140L) {
+                        lastUiUpdateMs = now
+                        var peak = 0
+                        var i = 0
+                        while (i + 1 < read) {
+                            val lo = readBuf[i].toInt() and 0xFF
+                            val hi = readBuf[i + 1].toInt()
+                            val sample = abs((hi shl 8) or lo)
+                            if (sample > peak) peak = sample
+                            i += 2
+                        }
+                        val bars = (peak / 2800).coerceIn(1, 8)
+                        val meter = "●".repeat(bars) + "○".repeat(8 - bars)
+                        runOnUiThread {
+                            if (dialog.isShowing) levelTv.text = "Mic active  $meter"
+                        }
+                    }
+
+                    var off = 0
+                    while (off < read) {
+                        val copy = minOf(read - off, chunkBuf.size - chunkPos)
+                        System.arraycopy(readBuf, off, chunkBuf, chunkPos, copy)
+                        chunkPos += copy
+                        off += copy
+                        if (chunkPos == chunkBuf.size) {
+                            if (!shieldClient.sendVoiceChunk(sessionId, chunkBuf, chunkPos)) {
+                                voiceStopRequested = true
+                                break
+                            }
+                            chunkPos = 0
+                        }
+                    }
+                }
+
+                if (chunkPos > 0) {
+                    shieldClient.sendVoiceChunk(sessionId, chunkBuf, chunkPos)
+                }
+            } finally {
+                shieldClient.onVoiceEndedRemotely = null
+                runCatching { recorder?.stop() }
+                runCatching { recorder?.release() }
+                sessionId?.let { shieldClient.endVoiceSession(it) }
+                voiceSearchActive.set(false)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && dialog.isShowing) dialog.dismiss()
+                    if (voiceDialog === dialog) voiceDialog = null
+                }
+            }
+        }, "shield-voice").start()
+    }
+
     private fun showInputPicker(inputs: List<WebOsClient.InputSource>) {
         showPickerSheet("Input Source", inputs.map { Triple(it.id, it.label, false) }) { id ->
             sendCommand { client.switchInput(id) }
@@ -2055,6 +2219,7 @@ class MainActivity : AppCompatActivity() {
         // The error stays up until the next send; the focus hint comes and goes with the TV.
         // Once the TV has refused typing, Send opens the text as a web search on the TV instead
         var error: String? = null
+        var syncedText = ""
         var focus = if (shieldMode) {
             if (shieldClient.hasActiveImeField()) KeyboardFocus.FIELD else KeyboardFocus.NO_FIELD
         } else {
@@ -2070,7 +2235,11 @@ class MainActivity : AppCompatActivity() {
                     status.setTextColor(theme.secondaryText)
                 }
                 focus == KeyboardFocus.NO_FIELD -> {
-                    status.text = if (shieldMode) "Select a text field on your Shield first" else "Select a text field on the TV first"
+                    status.text = if (shieldMode) {
+                        "Select a text field on your Shield (keys still send directly)"
+                    } else {
+                        "Select a text field on the TV first"
+                    }
                     status.setTextColor(theme.secondaryText)
                 }
                 else -> { status.text = ""; status.visibility = View.GONE; return }
@@ -2095,13 +2264,34 @@ class MainActivity : AppCompatActivity() {
             // The IME's Send action still fires while the button is disabled for a send in flight
             if (!sendBtn.isEnabled) return
             val text = editText.text.toString()
+            if (shieldMode) {
+                val pending = if (text.length > syncedText.length && text.startsWith(syncedText)) {
+                    text.substring(syncedText.length)
+                } else ""
+                syncedText = text
+                sendBtn.isEnabled = false
+                window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                keyExecutor.execute {
+                    if (pending.isNotEmpty()) shieldClient.sendTextDelta(pending)
+                    val res = shieldClient.sendEnter()
+                    runOnUiThread {
+                        sendBtn.isEnabled = true
+                        if (res is WebOsClient.Result.Success) {
+                            dialog.dismiss()
+                        } else if (res is WebOsClient.Result.Error && dialog.isShowing) {
+                            error = res.message
+                            showStatus()
+                        }
+                    }
+                }
+                return
+            }
             if (text.isEmpty()) { dialog.dismiss(); return }
             sendBtn.isEnabled = false
             window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             val search = searchOnly
             Thread {
                 val result: WebOsClient.TypeResult = when {
-                    shieldMode -> shieldClient.sendText(text)
                     search -> {
                         when (val r = client.openInBrowser(text)) {
                             is WebOsClient.Result.Success -> WebOsClient.TypeResult.Typed
@@ -2134,9 +2324,52 @@ class MainActivity : AppCompatActivity() {
 
         sendBtn.setOnClickListener { send() }
         editText.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEND) { send(); true } else false
+            if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
+                send(); true
+            } else false
         }
-        editText.doAfterTextChanged { if (error != null) { error = null; showStatus() } }
+        editText.setOnKeyListener { _, keyCode, event ->
+            if (shieldMode && event.action == KeyEvent.ACTION_DOWN) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DEL -> if (editText.text.isEmpty()) {
+                        keyExecutor.execute { shieldClient.sendBackspace(1) }
+                        return@setOnKeyListener true
+                    }
+                    KeyEvent.KEYCODE_ENTER -> {
+                        send()
+                        return@setOnKeyListener true
+                    }
+                }
+            }
+            false
+        }
+        editText.doAfterTextChanged { editable ->
+            if (error != null) { error = null; showStatus() }
+            if (!shieldMode) return@doAfterTextChanged
+            val current = editable?.toString() ?: ""
+            val prev = syncedText
+            if (current == prev) return@doAfterTextChanged
+            syncedText = current
+            var prefix = 0
+            val minLen = minOf(prev.length, current.length)
+            while (prefix < minLen && prev[prefix] == current[prefix]) prefix++
+            val deletes = prev.length - prefix
+            val inserts = current.substring(prefix)
+            keyExecutor.execute {
+                if (deletes > 0) shieldClient.sendBackspace(deletes)
+                if (inserts.isNotEmpty()) {
+                    val res = shieldClient.sendTextDelta(inserts)
+                    if (res is WebOsClient.Result.Error) {
+                        runOnUiThread {
+                            if (dialog.isShowing) {
+                                error = res.message
+                                showStatus()
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         val stopFocusWatch: () -> Unit = if (shieldMode) {
             shieldClient.onImeFocusChanged = { hasField ->

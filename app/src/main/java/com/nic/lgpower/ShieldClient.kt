@@ -24,6 +24,9 @@ class ShieldClient(context: Context) {
     companion object {
         const val PAIRING_PORT = 6467
         const val REMOTE_PORT = 6466
+        const val VOICE_SAMPLE_RATE = 8000
+        const val VOICE_CHUNK_MIN_SIZE = 8 * 1024
+        const val VOICE_CHUNK_MAX_SIZE = 20 * 1024
 
         private val DIAL_APPS: List<Pair<String, String>> = listOf(
             "YouTube" to "com.google.android.youtube.tv",
@@ -251,17 +254,23 @@ class ShieldClient(context: Context) {
     @Volatile private var handshakeReady = false
     @Volatile private var watching = false
     @Volatile private var currentStarted = false
-    @Volatile private var imeFieldCounter = -1
+    @Volatile private var negotiatedFeatures = ShieldProto.FEATURES_ALL
+    @Volatile private var imeFieldCounter = 0
     @Volatile private var imeValue = ""
     @Volatile private var imeCounter = 0
+    @Volatile private var hasImeFieldCounter = false
+    @Volatile private var hasImeCounter = false
     @Volatile private var readyLatch = CountDownLatch(1)
+    @Volatile private var voiceLatch: CountDownLatch? = null
+    @Volatile private var voiceSessionId: Int? = null
     private var readerGeneration = 0
 
     @Volatile var onStatusChanged: ((Status) -> Unit)? = null
     @Volatile var onVolumeChanged: ((VolumeInfo) -> Unit)? = null
     @Volatile var onImeFocusChanged: ((hasField: Boolean) -> Unit)? = null
+    @Volatile var onVoiceEndedRemotely: ((sessionId: Int) -> Unit)? = null
 
-    fun hasActiveImeField(): Boolean = imeFieldCounter >= 0
+    fun hasActiveImeField(): Boolean = hasImeFieldCounter
 
     fun watchConnection(onStatus: (Status) -> Unit): () -> Unit {
         onStatusChanged = onStatus
@@ -349,6 +358,11 @@ class ShieldClient(context: Context) {
     private fun handleIncoming(frame: ByteArray) {
         when (val msg = ShieldProto.parseRemote(frame)) {
             is ShieldProto.IncomingRemote.Configure -> {
+                negotiatedFeatures = if (msg.features != 0) {
+                    msg.features and ShieldProto.FEATURES_ALL
+                } else {
+                    ShieldProto.FEATURES_ALL
+                }
                 val appVersion = runCatching {
                     appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: "1.0"
                 }.getOrDefault("1.0")
@@ -358,11 +372,12 @@ class ShieldClient(context: Context) {
                         vendor = Build.MANUFACTURER ?: "Android",
                         packageName = appContext.packageName,
                         appVersion = appVersion,
+                        features = negotiatedFeatures,
                     )
                 )
             }
             is ShieldProto.IncomingRemote.SetActive -> {
-                writeFrameRaw(ShieldProto.remoteSetActive(622))
+                writeFrameRaw(ShieldProto.remoteSetActive(negotiatedFeatures))
                 handshakeReady = true
                 readyLatch.countDown()
                 onStatusChanged?.invoke(if (currentStarted) Status.Connected else Status.Sleeping)
@@ -382,10 +397,41 @@ class ShieldClient(context: Context) {
                     onVolumeChanged?.invoke(VolumeInfo(pct, msg.muted))
                 }
             }
+            is ShieldProto.IncomingRemote.ImeKeyInject -> {
+                msg.imeCounter?.let { c ->
+                    imeCounter = c
+                    hasImeCounter = c != 0
+                }
+                msg.fieldCounter?.let { fc ->
+                    imeFieldCounter = fc
+                    hasImeFieldCounter = fc != 0
+                }
+                imeValue = msg.value
+                onImeFocusChanged?.invoke(hasImeFieldCounter)
+            }
+            is ShieldProto.IncomingRemote.ImeBatchEdit -> {
+                if (!hasImeCounter && msg.imeCounter != null) {
+                    imeCounter = msg.imeCounter
+                    hasImeCounter = msg.imeCounter != 0
+                }
+                if (!hasImeFieldCounter && msg.fieldCounter != null) {
+                    imeFieldCounter = msg.fieldCounter
+                    hasImeFieldCounter = msg.fieldCounter != 0
+                }
+            }
             is ShieldProto.IncomingRemote.ImeState -> {
                 imeFieldCounter = msg.fieldCounter
+                hasImeFieldCounter = true
                 imeValue = msg.value
-                onImeFocusChanged?.invoke(msg.fieldCounter >= 0)
+                onImeFocusChanged?.invoke(true)
+            }
+            is ShieldProto.IncomingRemote.VoiceBegin -> {
+                voiceSessionId = msg.sessionId
+                voiceLatch?.countDown()
+            }
+            is ShieldProto.IncomingRemote.VoiceEnd -> {
+                if (voiceSessionId == msg.sessionId) voiceSessionId = null
+                onVoiceEndedRemotely?.invoke(msg.sessionId)
             }
             is ShieldProto.IncomingRemote.Error,
             is ShieldProto.IncomingRemote.Other -> Unit
@@ -405,8 +451,15 @@ class ShieldClient(context: Context) {
         remoteOut = null
         handshakeReady = false
         currentStarted = false
-        imeFieldCounter = -1
+        negotiatedFeatures = ShieldProto.FEATURES_ALL
+        imeCounter = 0
+        imeFieldCounter = 0
+        hasImeCounter = false
+        hasImeFieldCounter = false
         imeValue = ""
+        voiceSessionId = null
+        voiceLatch?.countDown()
+        voiceLatch = null
     }
 
     private fun ensureReady(): Boolean {
@@ -547,24 +600,110 @@ class ShieldClient(context: Context) {
         return sendPayload(ShieldProto.remoteAppLinkLaunch(link))
     }
 
-    fun sendText(text: String): WebOsClient.TypeResult {
-        if (deviceIp.isBlank()) return WebOsClient.TypeResult.Failed("No Shield configured")
-        if (!ensureReady()) return WebOsClient.TypeResult.Failed("Shield unreachable")
-        val fc = imeFieldCounter
-        if (fc < 0) return WebOsClient.TypeResult.Failed("Select a text field on your Shield first")
+    /**
+     * Triggers Search on the Shield and waits for [ShieldProto.IncomingRemote.VoiceBegin] with a
+     * voice session ID. If the Shield opens voice input, acknowledges the session so PCM audio can
+     * be streamed via [sendVoiceChunk]; returns null if the current screen handled search without voice.
+     */
+    fun startVoiceSession(timeoutMs: Long = 2_500L): Int? {
+        if (deviceIp.isBlank() || !ensureReady()) return null
+        if ((negotiatedFeatures and ShieldProto.FEATURE_VOICE) == 0) {
+            sendKey(ShieldProto.KEYCODE_SEARCH)
+            return null
+        }
+        val latch = CountDownLatch(1)
+        voiceSessionId = null
+        voiceLatch = latch
         return try {
-            val payload = ShieldProto.remoteImeBatchEdit(
-                imeCounter = ++imeCounter,
-                fieldCounter = fc,
-                start = 0,
-                end = imeValue.length,
-                value = text,
-            )
-            writeFrameRaw(payload)
-            imeValue = text
-            WebOsClient.TypeResult.Typed
-        } catch (e: Exception) {
-            WebOsClient.TypeResult.Failed(e.message ?: "Failed to send text")
+            writeFrameRaw(ShieldProto.remoteKeyInject(ShieldProto.KEYCODE_SEARCH))
+            if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) return null
+            val sid = voiceSessionId ?: return null
+            writeFrameRaw(ShieldProto.remoteVoiceBegin(sid))
+            sid
+        } catch (_: Exception) {
+            null
+        } finally {
+            if (voiceLatch === latch) voiceLatch = null
+        }
+    }
+
+    fun sendVoiceChunk(sessionId: Int, pcm: ByteArray, length: Int = pcm.size): Boolean {
+        if (length <= 0) return true
+        return try {
+            var off = 0
+            while (off < length) {
+                val chunkLen = minOf(VOICE_CHUNK_MAX_SIZE, length - off)
+                val outLen = maxOf(chunkLen, VOICE_CHUNK_MIN_SIZE)
+                val samples = ByteArray(outLen)
+                System.arraycopy(pcm, off, samples, 0, chunkLen)
+                writeFrameRaw(ShieldProto.remoteVoicePayload(sessionId, samples))
+                off += chunkLen
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun endVoiceSession(sessionId: Int) {
+        runCatching { writeFrameRaw(ShieldProto.remoteVoiceEnd(sessionId)) }
+        if (voiceSessionId == sessionId) voiceSessionId = null
+    }
+
+    fun sendTextDelta(text: String): WebOsClient.Result {
+        if (text.isEmpty()) return WebOsClient.Result.Success
+        if (deviceIp.isBlank()) return WebOsClient.Result.Error("No Shield configured")
+        if (!ensureReady()) return WebOsClient.Result.Error("Shield unreachable")
+        if (hasImeFieldCounter || hasImeCounter) {
+            return try {
+                val payload = ShieldProto.remoteImeBatchEdit(
+                    imeCounter = imeCounter,
+                    fieldCounter = imeFieldCounter,
+                    start = text.length,
+                    end = text.length,
+                    value = text,
+                )
+                writeFrameRaw(payload)
+                imeValue += text
+                WebOsClient.Result.Success
+            } catch (e: Exception) {
+                WebOsClient.Result.Error(e.message ?: "Failed to send text")
+            }
+        }
+        return typeViaKeycodes(text)
+    }
+
+    fun sendBackspace(count: Int = 1): WebOsClient.Result {
+        if (count <= 0) return WebOsClient.Result.Success
+        var last: WebOsClient.Result = WebOsClient.Result.Success
+        repeat(count) {
+            last = sendKey(ShieldProto.KEYCODE_DEL)
+            if (last !is WebOsClient.Result.Success) return last
+        }
+        return last
+    }
+
+    fun sendEnter(): WebOsClient.Result = sendKey(ShieldProto.KEYCODE_ENTER)
+
+    fun typeViaKeycodes(text: String): WebOsClient.Result {
+        if (deviceIp.isBlank()) return WebOsClient.Result.Error("No Shield configured")
+        if (!ensureReady()) return WebOsClient.Result.Error("Shield unreachable")
+        var sentAny = false
+        for (c in text) {
+            val code = ShieldProto.keyCodeForChar(c) ?: continue
+            val res = sendKey(code)
+            if (res !is WebOsClient.Result.Success) return res
+            sentAny = true
+        }
+        return if (sentAny) WebOsClient.Result.Success else WebOsClient.Result.Error("Select a text field on your Shield first")
+    }
+
+    fun sendText(text: String): WebOsClient.TypeResult {
+        if (text.isEmpty()) return WebOsClient.TypeResult.Typed
+        return when (val r = sendTextDelta(text)) {
+            is WebOsClient.Result.Success -> WebOsClient.TypeResult.Typed
+            is WebOsClient.Result.NeedsPairing -> WebOsClient.TypeResult.NeedsPairing
+            is WebOsClient.Result.Error -> WebOsClient.TypeResult.Failed(r.message)
         }
     }
 

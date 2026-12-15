@@ -16,6 +16,16 @@ internal object ShieldProto {
     const val ENCODING_HEXADECIMAL = 3
     const val ROLE_INPUT = 1
 
+    const val FEATURE_PING = 1
+    const val FEATURE_KEY = 2
+    const val FEATURE_IME = 4
+    const val FEATURE_VOICE = 8
+    const val FEATURE_POWER = 32
+    const val FEATURE_VOLUME = 64
+    const val FEATURE_APP_LINK = 512
+    const val FEATURES_ALL =
+        FEATURE_PING or FEATURE_KEY or FEATURE_IME or FEATURE_VOICE or FEATURE_POWER or FEATURE_VOLUME or FEATURE_APP_LINK
+
     const val DIR_START_LONG = 1
     const val DIR_END_LONG = 2
     const val DIR_SHORT = 3
@@ -24,6 +34,8 @@ internal object ShieldProto {
     const val KEYCODE_HOME = 3
     const val KEYCODE_BACK = 4
     const val KEYCODE_0 = 7
+    const val KEYCODE_STAR = 17
+    const val KEYCODE_POUND = 18
     const val KEYCODE_DPAD_UP = 19
     const val KEYCODE_DPAD_DOWN = 20
     const val KEYCODE_DPAD_LEFT = 21
@@ -32,6 +44,22 @@ internal object ShieldProto {
     const val KEYCODE_VOLUME_UP = 24
     const val KEYCODE_VOLUME_DOWN = 25
     const val KEYCODE_POWER = 26
+    const val KEYCODE_A = 29
+    const val KEYCODE_COMMA = 55
+    const val KEYCODE_PERIOD = 56
+    const val KEYCODE_SPACE = 62
+    const val KEYCODE_ENTER = 66
+    const val KEYCODE_DEL = 67
+    const val KEYCODE_MINUS = 69
+    const val KEYCODE_EQUALS = 70
+    const val KEYCODE_LEFT_BRACKET = 71
+    const val KEYCODE_RIGHT_BRACKET = 72
+    const val KEYCODE_BACKSLASH = 73
+    const val KEYCODE_SEMICOLON = 74
+    const val KEYCODE_APOSTROPHE = 75
+    const val KEYCODE_SLASH = 76
+    const val KEYCODE_AT = 77
+    const val KEYCODE_PLUS = 81
     const val KEYCODE_MENU = 82
     const val KEYCODE_SEARCH = 84
     const val KEYCODE_MEDIA_PLAY_PAUSE = 85
@@ -51,6 +79,30 @@ internal object ShieldProto {
     const val KEYCODE_PROG_GREEN = 184
     const val KEYCODE_PROG_YELLOW = 185
     const val KEYCODE_PROG_BLUE = 186
+    const val KEYCODE_ASSIST = 219
+
+    fun keyCodeForChar(c: Char): Int? = when (c) {
+        in 'a'..'z' -> KEYCODE_A + (c - 'a')
+        in 'A'..'Z' -> KEYCODE_A + (c - 'A')
+        in '0'..'9' -> KEYCODE_0 + (c - '0')
+        ' ' -> KEYCODE_SPACE
+        '\n', '\r' -> KEYCODE_ENTER
+        ',' -> KEYCODE_COMMA
+        '.' -> KEYCODE_PERIOD
+        '-' -> KEYCODE_MINUS
+        '=' -> KEYCODE_EQUALS
+        '[' -> KEYCODE_LEFT_BRACKET
+        ']' -> KEYCODE_RIGHT_BRACKET
+        '\\' -> KEYCODE_BACKSLASH
+        ';' -> KEYCODE_SEMICOLON
+        '\'' -> KEYCODE_APOSTROPHE
+        '/' -> KEYCODE_SLASH
+        '@' -> KEYCODE_AT
+        '+' -> KEYCODE_PLUS
+        '*' -> KEYCODE_STAR
+        '#' -> KEYCODE_POUND
+        else -> null
+    }
 
     // ── Framing ───────────────────────────────────────────────────────────────
 
@@ -275,9 +327,10 @@ internal object ShieldProto {
         vendor: String,
         packageName: String,
         appVersion: String,
+        features: Int = FEATURES_ALL,
     ): ByteArray = Writer().apply {
         msg(1) {
-            int32(1, 622)
+            int32(1, features)
             msg(2) {
                 string(1, model)
                 string(2, vendor)
@@ -289,7 +342,7 @@ internal object ShieldProto {
         }
     }.toByteArray()
 
-    fun remoteSetActive(active: Int = 622): ByteArray = Writer().apply {
+    fun remoteSetActive(active: Int = FEATURES_ALL): ByteArray = Writer().apply {
         msg(2) {
             int32(1, active)
         }
@@ -311,6 +364,25 @@ internal object ShieldProto {
     fun remoteAppLinkLaunch(appLink: String): ByteArray = Writer().apply {
         msg(90) {
             string(1, appLink)
+        }
+    }.toByteArray()
+
+    fun remoteVoiceBegin(sessionId: Int): ByteArray = Writer().apply {
+        msg(30) {
+            int32(1, sessionId)
+        }
+    }.toByteArray()
+
+    fun remoteVoicePayload(sessionId: Int, samples: ByteArray): ByteArray = Writer().apply {
+        msg(31) {
+            int32(1, sessionId)
+            bytes(2, samples)
+        }
+    }.toByteArray()
+
+    fun remoteVoiceEnd(sessionId: Int): ByteArray = Writer().apply {
+        msg(32) {
+            int32(1, sessionId)
         }
     }.toByteArray()
 
@@ -336,12 +408,23 @@ internal object ShieldProto {
     }.toByteArray()
 
     sealed class IncomingRemote {
-        data object Configure : IncomingRemote()
+        data class Configure(val features: Int) : IncomingRemote()
         data object SetActive : IncomingRemote()
         data class PingRequest(val val1: Int) : IncomingRemote()
         data class Start(val started: Boolean) : IncomingRemote()
         data class VolumeLevel(val max: Int, val level: Int, val muted: Boolean) : IncomingRemote()
+        data class ImeKeyInject(
+            val imeCounter: Int?,
+            val currentApp: String,
+            val fieldCounter: Int?,
+            val value: String,
+            val start: Int,
+            val end: Int,
+        ) : IncomingRemote()
+        data class ImeBatchEdit(val imeCounter: Int?, val fieldCounter: Int?) : IncomingRemote()
         data class ImeState(val fieldCounter: Int, val value: String, val start: Int, val end: Int) : IncomingRemote()
+        data class VoiceBegin(val sessionId: Int, val packageName: String) : IncomingRemote()
+        data class VoiceEnd(val sessionId: Int) : IncomingRemote()
         data class Error(val value: Boolean) : IncomingRemote()
         data object Other : IncomingRemote()
     }
@@ -349,7 +432,10 @@ internal object ShieldProto {
     fun parseRemote(payload: ByteArray): IncomingRemote {
         val f = parseFields(payload)
         return when {
-            f.has(1) -> IncomingRemote.Configure
+            f.has(1) -> {
+                val inner = parseFields(f.bytes(1) ?: ByteArray(0))
+                IncomingRemote.Configure(inner.int(1) ?: FEATURES_ALL)
+            }
             f.has(2) -> IncomingRemote.SetActive
             f.has(8) -> {
                 val inner = parseFields(f.bytes(8) ?: ByteArray(0))
@@ -369,13 +455,40 @@ internal object ShieldProto {
             }
             f.has(20) -> {
                 val outer = parseFields(f.bytes(20) ?: ByteArray(0))
-                val status = parseFields(outer.bytes(2) ?: ByteArray(0))
-                parseImeStatus(status)
+                val appInfo = outer.bytes(1)?.let { parseFields(it) }
+                val status = outer.bytes(2)?.let { parseFields(it) }
+                val value = status?.bytes(2)?.toString(Charsets.UTF_8) ?: ""
+                IncomingRemote.ImeKeyInject(
+                    imeCounter = appInfo?.int(1),
+                    currentApp = appInfo?.bytes(12)?.toString(Charsets.UTF_8) ?: "",
+                    fieldCounter = status?.int(1),
+                    value = value,
+                    start = status?.int(3) ?: value.length,
+                    end = status?.int(4) ?: value.length,
+                )
+            }
+            f.has(21) -> {
+                val inner = parseFields(f.bytes(21) ?: ByteArray(0))
+                IncomingRemote.ImeBatchEdit(
+                    imeCounter = inner.int(1),
+                    fieldCounter = inner.int(2),
+                )
             }
             f.has(22) -> {
                 val outer = parseFields(f.bytes(22) ?: ByteArray(0))
-                val status = parseFields(outer.bytes(2) ?: ByteArray(0))
-                parseImeStatus(status)
+                val statusBytes = outer.bytes(2) ?: return IncomingRemote.Other
+                parseImeStatus(parseFields(statusBytes))
+            }
+            f.has(30) -> {
+                val inner = parseFields(f.bytes(30) ?: ByteArray(0))
+                IncomingRemote.VoiceBegin(
+                    sessionId = inner.int(1) ?: 0,
+                    packageName = inner.bytes(2)?.toString(Charsets.UTF_8) ?: "",
+                )
+            }
+            f.has(32) -> {
+                val inner = parseFields(f.bytes(32) ?: ByteArray(0))
+                IncomingRemote.VoiceEnd(sessionId = inner.int(1) ?: 0)
             }
             f.has(3) -> {
                 val inner = parseFields(f.bytes(3) ?: ByteArray(0))

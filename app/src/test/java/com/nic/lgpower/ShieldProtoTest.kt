@@ -111,6 +111,70 @@ class ShieldProtoTest {
             }
         }.toByteArray()
         assertEquals(ShieldProto.IncomingRemote.ImeState(7, "hello", 0, 5), ShieldProto.parseRemote(ime))
+
+        val cfg = ShieldProto.remoteConfigure("Pixel", "Google", "com.nic.lgpower", "1.43.0", 623)
+        assertEquals(ShieldProto.IncomingRemote.Configure(623), ShieldProto.parseRemote(cfg))
+
+        val imeInject = ShieldProto.Writer().apply {
+            msg(20) {
+                msg(1) {
+                    int32(1, 14)
+                    string(12, "com.google.android.youtube.tv")
+                }
+                msg(2) {
+                    int32(1, 3)
+                    string(2, "")
+                }
+            }
+        }.toByteArray()
+        assertEquals(
+            ShieldProto.IncomingRemote.ImeKeyInject(
+                imeCounter = 14,
+                currentApp = "com.google.android.youtube.tv",
+                fieldCounter = 3,
+                value = "",
+                start = 0,
+                end = 0,
+            ),
+            ShieldProto.parseRemote(imeInject)
+        )
+
+        val batchEdit = ShieldProto.remoteImeBatchEdit(14, 3, 5, 5, "hello")
+        assertEquals(ShieldProto.IncomingRemote.ImeBatchEdit(14, 3), ShieldProto.parseRemote(batchEdit))
+
+        val voiceBegin = ShieldProto.Writer().apply {
+            msg(30) {
+                int32(1, 99)
+                string(2, "com.google.android.katniss")
+            }
+        }.toByteArray()
+        assertEquals(
+            ShieldProto.IncomingRemote.VoiceBegin(99, "com.google.android.katniss"),
+            ShieldProto.parseRemote(voiceBegin)
+        )
+
+        val voiceEnd = ShieldProto.remoteVoiceEnd(99)
+        assertEquals(ShieldProto.IncomingRemote.VoiceEnd(99), ShieldProto.parseRemote(voiceEnd))
+    }
+
+    @Test
+    fun voicePayloadAndKeycodeMappingEncodeCorrectly() {
+        val pcm = ByteArray(8192) { 0x12 }
+        val payload = ShieldProto.remoteVoicePayload(7, pcm)
+        val top = ShieldProto.parseFields(payload)
+        assertEquals(1, top.size)
+        assertEquals(31, top[0].number)
+        val inner = ShieldProto.parseFields(top[0].bytes)
+        assertEquals(7L, inner.first { it.number == 1 }.varint)
+        assertArrayEquals(pcm, inner.first { it.number == 2 }.bytes)
+
+        assertEquals(ShieldProto.KEYCODE_A, ShieldProto.keyCodeForChar('a'))
+        assertEquals(ShieldProto.KEYCODE_A + 25, ShieldProto.keyCodeForChar('Z'))
+        assertEquals(ShieldProto.KEYCODE_0 + 5, ShieldProto.keyCodeForChar('5'))
+        assertEquals(ShieldProto.KEYCODE_SPACE, ShieldProto.keyCodeForChar(' '))
+        assertEquals(ShieldProto.KEYCODE_ENTER, ShieldProto.keyCodeForChar('\n'))
+        assertEquals(ShieldProto.KEYCODE_PERIOD, ShieldProto.keyCodeForChar('.'))
+        assertNull(ShieldProto.keyCodeForChar('\u2603'))
     }
 
     @Test

@@ -2,7 +2,6 @@
 
 <p align="center">
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/wikid24/TVPower?label=release&color=e63946" alt="Latest release"></a>
-  <a href="https://play.google.com/store/apps/details?id=com.nic.lgpower"><img src="https://img.shields.io/badge/Google%20Play-Download-e63946?logo=googleplay&logoColor=white" alt="Get it on Google Play"></a>
 </p>
 
 TV Power is a free, open source Android remote for **LG webOS TVs** and **NVIDIA Shield**. It controls your devices over your local network, wakes LG TVs from standby with Wake-on-LAN, and falls back to the phone's IR blaster when the network can't reach the TV. No ads, no accounts, nothing tracked.
@@ -20,21 +19,16 @@ TV Power is a free, open source Android remote for **LG webOS TVs** and **NVIDIA
   <img src="screenshots/v6/07_main_light.png" width="24%" alt="Eight themes. Or make your own.">
 </p>
 
-<p align="center">
-  <a href="https://www.youtube.com/watch?v=PsDJb3oJZoY"><img src="screenshots/v6/teaser.webp" width="80%" alt="TV Power in action"></a><br>
-  <a href="https://www.youtube.com/watch?v=PsDJb3oJZoY">Watch the 30 second promo with sound</a>
-</p>
-
 ## Features
 
 - **LG webOS TVs & NVIDIA Shield in one app**: Pair both your TV and your Shield, and switch between them with a single tap from the quick-switch bar below the title.
 - **Works on every webOS version**, including the 2025 and 2026 sets (webOS 25 and 26) that quietly broke pairing for most remote apps.
-- **NVIDIA Shield remote** (Android TV Remote v2 over TLS port `6466`): Power, D-pad (hold-to-repeat + long-press OK), Home, Back, Menu, Search, Volume/Mute, IME Keyboard text entry, direct Media playback controls (Rewind, Play, Pause, Forward), and app shortcuts — using standard Android icons and hiding TV-only buttons.
+- **NVIDIA Shield remote** (Android TV Remote v2 over TLS port `6466`): Power, Touchpad & D-pad (hold-to-repeat + long-press OK), Home, Back, Menu (opens Android TV Settings), Voice Search (streams phone mic audio), Volume/Mute, live Keyboard text entry, direct Media playback controls (Rewind, Play, Pause, Forward), and app shortcuts — using standard Android icons and hiding TV-only buttons.
 - **App shortcuts (Compact Icons or Large Buttons)**: Up to eight shortcuts per device. Choose **Compact Icons** to save vertical space with real circular app icons, or **Large Buttons** for full-width labeled pills (prompted on the remote and switchable anytime in Settings). Shield shortcuts fetch real names and icons without requiring Network Debugging.
 - **Power** over the network: Wake-on-LAN turns LG TVs on from standby, and the status dot follows the real power state. Long-press sends the IR power code for when Wi-Fi can't reach the TV.
 - **D-pad, OK, Back, Home, Input, Mute**, with hold-to-repeat on the d-pad. Volume and brightness are sliders you can also tap; the brightness slider can be swapped for channel buttons.
-- **Touchpad** (LG TV): Tap and drag straight from the button to move the pointer, or hold it to lock a full-screen cursor pad.
-- **Keyboard**: Type on the phone and send directly to your LG TV or NVIDIA Shield.
+- **Touchpad** (LG TV & NVIDIA Shield): Tap and drag straight from the button to navigate or move the pointer, hold it to lock a full-screen cursor pad, or swap it in for the D-pad in Settings.
+- **Keyboard**: Type on the phone (live keystrokes on NVIDIA Shield or text send on LG TV).
 - **Media keys & Numpad**: Rewind, play, pause and forward; LG TV color keys and full numpad with channel rocker, Guide, Info, subtitles, Exit and Live TV.
 - **Picture mode, sound mode and input** pickers, and Screen Off for LG TVs.
 - **Home screen widgets** for Power, Screen Off, OK and any app shortcut.
@@ -45,7 +39,7 @@ TV Power is a free, open source Android remote for **LG webOS TVs** and **NVIDIA
 
 ## Download
 
-Grab the latest APK from the [Releases](../../releases/latest) page (you may need to allow installing from unknown sources), or install the original LG TV version from [Google Play](https://play.google.com/store/apps/details?id=com.nic.lgpower).
+Grab the latest APK from the [Releases](../../releases/latest) page (you may need to allow installing from unknown sources).
 
 ## Setup
 
