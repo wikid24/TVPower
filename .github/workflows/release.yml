@@ -52,6 +52,23 @@ jobs:
         if: steps.sign.outputs.signed != 'true'
         run: ./gradlew assembleDebug
 
+      - name: Extract release notes
+        run: |
+          python3 - <<'PY'
+          import re
+          src = open("app/src/main/java/com/nic/lgpower/ReleaseNotes.kt", encoding="utf-8").read()
+          m = re.search(r'Release\(\s*\d+,\s*"([^"]+)",\s*"([^"]+)",\s*listOf\((.*?)\)\)', src, re.S)
+          if m:
+              ver, date, body = m.groups()
+              lines = [s.replace('\\"', '"') for s in re.findall(r'"((?:[^"\\]|\\.)*)"', body)]
+              with open("release_notes.md", "w", encoding="utf-8") as f:
+                  f.write(f"## TV Power {ver} ({date})\n\n")
+                  for line in lines:
+                      f.write(f"- {line}\n")
+          else:
+              open("release_notes.md", "w", encoding="utf-8").write("")
+          PY
+
       - name: Create GitHub Release (signed)
         if: steps.sign.outputs.signed == 'true'
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
@@ -59,6 +76,7 @@ jobs:
           files: |
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/bundle/release/app-release.aab
+          body_path: release_notes.md
           generate_release_notes: true
 
       - name: Create GitHub Release (debug-signed fallback)
@@ -67,6 +85,7 @@ jobs:
         with:
           files: |
             app/build/outputs/apk/debug/app-debug.apk
+          body_path: release_notes.md
           generate_release_notes: true
 
       # Skipped until PLAY_SERVICE_ACCOUNT_JSON exists, so tags keep working before Play is wired up.

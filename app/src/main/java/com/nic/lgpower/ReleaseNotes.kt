@@ -13,6 +13,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(52, "1.43.1", "2026-12-14", listOf(
+            "NVIDIA Shield Search now streams voice audio from your phone microphone (with a live mic indicator)",
+            "NVIDIA Shield Keyboard now types live as you press keys, fixing IME counter sync and adding keycode fallback",
+            "NVIDIA Shield Menu button now opens Android TV Settings (long-press sends Menu)",
+            "Re-added Touchpad and Touchpad-instead-of-D-pad support for NVIDIA Shield",
+        )),
         Release(51, "1.43.0", "2026-12-14", listOf(
             "Renamed app from LG Power to TV Power",
             "Added NVIDIA Shield remote control over Wi-Fi (pairing, D-pad, media, search, keyboard, volume, and app shortcuts)",
