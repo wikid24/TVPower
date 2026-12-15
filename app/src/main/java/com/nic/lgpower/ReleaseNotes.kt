@@ -13,6 +13,9 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(56, "1.43.5", "2026-12-14", listOf(
+            "Settings: added a Show volume buttons toggle (on by default) to show or hide the volume up & down buttons on the remote",
+        )),
         Release(55, "1.43.4", "2026-12-14", listOf(
             "Fixed Shield app shortcuts to list and launch apps actually installed on your NVIDIA Shield",
             "Fixed Shield Menu button to reliably open Android TV Settings",

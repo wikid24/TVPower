@@ -44,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val PREF_TOUR_PENDING = Tour.PREF_MAIN
         const val PREF_PAD_INSTEAD_OF_DPAD = "touchpad_instead_of_dpad"
+        const val PREF_SHOW_VOLUME_BUTTONS = "show_volume_buttons"
         const val PREF_VOLUME_SWIPE = "volume_swipe"
         const val PREF_BRIGHTNESS_SWIPE = "brightness_swipe"
         const val PREF_SHORTCUT_STYLE = "shortcut_style"
@@ -139,6 +140,7 @@ class MainActivity : AppCompatActivity() {
         if (!appPrefs.getBoolean("tour_pending", false)) maybeShowWhatsNew()
         setupTitlePicker()
         applyDeviceMode()
+        applyVolumeVisibility()
 
         setStatus(TvStatus.CHECKING)
 
@@ -807,6 +809,7 @@ class MainActivity : AppCompatActivity() {
         configureRightPill()
         applyPadMode()
         applyDeviceMode()
+        applyVolumeVisibility()
         // A phone parked as a dedicated remote shouldn't dim to black between presses
         if (appPrefs.getBoolean("keep_screen_on", false))
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1590,6 +1593,12 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.pad_surface).visibility = if (pad && !dpadSwapped) View.VISIBLE else View.GONE
         findViewById<View>(R.id.touchpad_col).visibility = if (pad) View.GONE else View.VISIBLE
         findViewById<View>(R.id.dpad_btn_col).visibility = if (pad) View.VISIBLE else View.GONE
+    }
+
+    private fun applyVolumeVisibility() {
+        val vis = if (appPrefs.getBoolean(PREF_SHOW_VOLUME_BUTTONS, true)) View.VISIBLE else View.INVISIBLE
+        findViewById<View>(R.id.volume_col).visibility = vis
+        findViewById<View>(R.id.volume_pill).visibility = vis
     }
 
     private fun configureRightPill() {

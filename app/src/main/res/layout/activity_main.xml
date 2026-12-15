@@ -318,6 +318,7 @@
 
                 <!-- Volume pill + label -->
                 <LinearLayout
+                    android:id="@+id/volume_col"
                     android:layout_width="@dimen/pill_width"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"

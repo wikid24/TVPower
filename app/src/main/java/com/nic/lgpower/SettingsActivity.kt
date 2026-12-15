@@ -64,10 +64,22 @@ class SettingsActivity : AppCompatActivity() {
         switchPad.setOnCheckedChangeListener { _, v ->
             prefs.edit().putBoolean(MainActivity.PREF_PAD_INSTEAD_OF_DPAD, v).apply()
         }
+        val switchShowVolumeButtons = findViewById<Switch>(R.id.switch_show_volume_buttons)
+        switchShowVolumeButtons.isChecked = prefs.getBoolean(MainActivity.PREF_SHOW_VOLUME_BUTTONS, true)
         val switchVolumeSwipe = findViewById<Switch>(R.id.switch_volume_swipe)
         switchVolumeSwipe.isChecked = prefs.getBoolean(MainActivity.PREF_VOLUME_SWIPE, true)
         switchVolumeSwipe.setOnCheckedChangeListener { _, v ->
             prefs.edit().putBoolean(MainActivity.PREF_VOLUME_SWIPE, v).apply()
+        }
+        fun showVolumeSwipeRow(show: Boolean) {
+            val vis = if (show) View.VISIBLE else View.GONE
+            findViewById<View>(R.id.row_volume_swipe).visibility = vis
+            findViewById<View>(R.id.divider_volume_swipe).visibility = vis
+        }
+        showVolumeSwipeRow(switchShowVolumeButtons.isChecked)
+        switchShowVolumeButtons.setOnCheckedChangeListener { _, v ->
+            prefs.edit().putBoolean(MainActivity.PREF_SHOW_VOLUME_BUTTONS, v).apply()
+            showVolumeSwipeRow(v)
         }
         val switchBrightnessSwipe = findViewById<Switch>(R.id.switch_brightness_swipe)
         switchBrightnessSwipe.isChecked = prefs.getBoolean(MainActivity.PREF_BRIGHTNESS_SWIPE, true)
@@ -85,7 +97,7 @@ class SettingsActivity : AppCompatActivity() {
             RightPill.set(prefs, if (v) RightPill.CHANNEL else RightPill.BRIGHTNESS)
             showBrightnessSwipeRow(v)
         }
-        listOf(switchKeepScreenOn, switchChannelPill, switchPad, switchVolumeSwipe, switchBrightnessSwipe).forEach { makeRowToggle(it) }
+        listOf(switchKeepScreenOn, switchChannelPill, switchPad, switchShowVolumeButtons, switchVolumeSwipe, switchBrightnessSwipe).forEach { makeRowToggle(it) }
         switchKeepScreenOn.setOnCheckedChangeListener { sw, v ->
             if (!v) { prefs.edit().putBoolean("keep_screen_on", false).apply(); return@setOnCheckedChangeListener }
             if (prefs.getBoolean("keep_screen_on", false)) return@setOnCheckedChangeListener
@@ -581,7 +593,7 @@ class SettingsActivity : AppCompatActivity() {
             arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
             intArrayOf(theme.switchThumbOn, theme.switchThumbOff)
         )
-        listOf(R.id.switch_channel_pill, R.id.switch_pad_instead_of_dpad, R.id.switch_volume_swipe, R.id.switch_brightness_swipe, R.id.switch_keep_screen_on)
+        listOf(R.id.switch_channel_pill, R.id.switch_pad_instead_of_dpad, R.id.switch_show_volume_buttons, R.id.switch_volume_swipe, R.id.switch_brightness_swipe, R.id.switch_keep_screen_on)
             .forEach { id ->
                 val sw = findViewById<Switch>(id) ?: return@forEach
                 sw.trackTintList = trackCsl
