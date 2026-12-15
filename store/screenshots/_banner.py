@@ -69,12 +69,12 @@ def feature(raw, out):
     im.paste(ph, (W - ph.width - 30, 60), ph)
     x0 = 150; ty = 280; tag_y = 458
     fn, ft = font(True, 150), font(False, 60)
-    top = ty + fn.getbbox("LG Power")[1]; bottom = tag_y + ft.getbbox("A remote for LG webOS TVs")[3]
+    top = ty + fn.getbbox("TV Power")[1]; bottom = tag_y + ft.getbbox("A remote for LG webOS TVs")[3]
     size = bottom - top
     ic = icon(size)
     im.paste(ic, (x0, top), ic)
     tx = x0 + size + 46
-    d.text((tx, ty), "LG Power", font=fn, fill=INK)
+    d.text((tx, ty), "TV Power", font=fn, fill=INK)
     d.text((tx + 4, tag_y), "A remote for LG webOS TVs", font=ft, fill=MUTED)
     f = font(False, 40); y = 620; x = x0
     for label in ["Wi-Fi + IR", "Several TVs", "No ads"]:
@@ -96,12 +96,12 @@ def main(raw, out):
     # Icon spans exactly from the top of the name's glyphs to the bottom of the tagline's
     x0 = 170; ty = 150; tag_y = 306
     fn, ft = font(True, 132), font(False, 54)
-    top = ty + fn.getbbox("LG Power")[1]; bottom = tag_y + ft.getbbox("A remote for LG webOS TVs")[3]
+    top = ty + fn.getbbox("TV Power")[1]; bottom = tag_y + ft.getbbox("A remote for LG webOS TVs")[3]
     size = bottom - top
     ic = icon(size)
     im.paste(ic, (x0, top), ic)
     tx = x0 + size + 44
-    d.text((tx, ty), "LG Power", font=fn, fill=INK)
+    d.text((tx, ty), "TV Power", font=fn, fill=INK)
     d.text((tx + 4, tag_y), "A remote for LG webOS TVs", font=ft, fill=MUTED)
     f = font(False, 34); y = 452; x = x0
     for label in ["Wi-Fi + Wake-on-LAN", "IR power fallback", "Several TVs", "No ads, open source"]:

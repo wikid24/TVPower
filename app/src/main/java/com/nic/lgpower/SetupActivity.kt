@@ -14,10 +14,11 @@ import androidx.appcompat.app.AppCompatActivity
 class SetupActivity : AppCompatActivity() {
 
     private val client by lazy { WebOsClient(this) }
+    private val shieldClient by lazy { ShieldClient(this) }
     private val prefs by lazy { getSharedPreferences("webos", MODE_PRIVATE) }
-    // Adding a second TV from the remote, as opposed to first-run setup
+    // Adding a second device from the remote, as opposed to first-run setup
     private val addMode by lazy { intent.getBooleanExtra(EXTRA_ADD_TV, false) }
-    // Set once the new TV is saved; until then backing out must restore the TV that was active,
+    // Set once the new device is saved; until then backing out must restore the device that was active,
     // even after pairing has already overwritten the live connection prefs
     private var added = false
     private var addCancelled = false
@@ -27,6 +28,14 @@ class SetupActivity : AppCompatActivity() {
     private var stopPairing: (() -> Unit)? = null
     private val timeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var pairingTimeout: Runnable? = null
+    private var manualType: String = TvStore.TYPE_WEBOS
+
+    private data class DiscoveredDevice(
+        val ip: String,
+        val name: String,
+        val udn: String?,
+        val type: String,
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,7 +49,7 @@ class SetupActivity : AppCompatActivity() {
             // A recreated activity (rotation) must not run this again: by then the live prefs may
             // already hold the new TV, and beginAdd would copy them into the active entry
             if (savedInstanceState == null) TvStore.beginAdd(prefs)
-            findViewById<TextView>(R.id.setup_subtitle).text = "Add another TV"
+            findViewById<TextView>(R.id.setup_subtitle).text = "Add a TV or NVIDIA Shield"
         }
         startDiscovery()
     }
@@ -75,13 +84,26 @@ class SetupActivity : AppCompatActivity() {
     private fun startDiscovery() {
         showScreen(Screen.SEARCHING)
         Thread {
-            val found = TvDiscovery.discoverDetailed(this)
-            found.forEach { f -> f.udn?.let { udns[f.ip] = it } }
-            runOnUiThread { showTvList(found.map { it.ip }) }
+            val tvList = java.util.concurrent.atomic.AtomicReference<List<TvDiscovery.Found>>(emptyList())
+            val shieldList = java.util.concurrent.atomic.AtomicReference<List<ShieldDiscovery.FoundShield>>(emptyList())
+            val latch = java.util.concurrent.CountDownLatch(2)
+            Thread { tvList.set(TvDiscovery.discoverDetailed(this)); latch.countDown() }.start()
+            Thread { shieldList.set(ShieldDiscovery.discover(this)); latch.countDown() }.start()
+            latch.await()
+
+            val devices = ArrayList<DiscoveredDevice>()
+            tvList.get().forEach { f ->
+                f.udn?.let { udns[f.ip] = it }
+                devices.add(DiscoveredDevice(f.ip, "LG TV", f.udn, TvStore.TYPE_WEBOS))
+            }
+            shieldList.get().forEach { s ->
+                devices.add(DiscoveredDevice(s.ip, s.name ?: "NVIDIA Shield", s.serviceName, TvStore.TYPE_SHIELD))
+            }
+            runOnUiThread { showTvList(devices) }
         }.start()
     }
 
-    private fun showTvList(found: List<String>) {
+    private fun showTvList(devices: List<DiscoveredDevice>) {
         showScreen(Screen.TV_LIST)
         val theme = ThemeManager.getActiveTheme(this)
         val d = resources.displayMetrics.density
@@ -94,8 +116,7 @@ class SetupActivity : AppCompatActivity() {
 
         setupManualEntry(theme, d)
 
-        val ips = found
-        if (ips.isEmpty()) {
+        if (devices.isEmpty()) {
             label.text = ""
             noTvs.visibility = View.VISIBLE
             container.removeAllViews()
@@ -107,7 +128,7 @@ class SetupActivity : AppCompatActivity() {
             return
         }
 
-        label.text = if (ips.size == 1) "TV FOUND" else "TVS FOUND"
+        label.text = if (devices.size == 1) "DEVICE FOUND" else "DEVICES FOUND"
         noTvs.visibility = View.GONE
 
         val card = LinearLayout(this).apply {
@@ -123,7 +144,7 @@ class SetupActivity : AppCompatActivity() {
             )
         }
 
-        ips.forEachIndexed { i, ip ->
+        devices.forEachIndexed { i, dev ->
             if (i > 0) {
                 card.addView(View(this).apply {
                     setBackgroundColor(theme.divider)
@@ -132,9 +153,8 @@ class SetupActivity : AppCompatActivity() {
                     ).also { it.marginStart = (16 * d).toInt() }
                 })
             }
-            // A TV already in the list stays visible but greyed, so a second TV that
-            // happens to share an address on another network can still be told apart
-            val already = TvStore.match(prefs, ip, udns[ip])
+            val already = TvStore.match(prefs, dev.ip, dev.udn, dev.type)
+            val isShield = dev.type == TvStore.TYPE_SHIELD
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -144,18 +164,24 @@ class SetupActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, (60 * d).toInt()
                 )
-                if (already == null) setOnClickListener { selectTv(ip) }
+                if (already == null) {
+                    setOnClickListener {
+                        if (isShield) selectShield(dev.ip, dev.name)
+                        else selectTv(dev.ip)
+                    }
+                }
             }
+            val typeTag = if (isShield) "NVIDIA Shield" else "LG TV"
             row.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 addView(TextView(this@SetupActivity).apply {
-                    text = already?.name ?: "LG TV"
+                    text = already?.name ?: dev.name
                     textSize = 16f
                     setTextColor(theme.primaryText)
                 })
                 addView(TextView(this@SetupActivity).apply {
-                    text = if (already == null) ip else "$ip · already added"
+                    text = if (already == null) "$typeTag · ${dev.ip}" else "$typeTag · ${dev.ip} · already added"
                     textSize = 13f
                     setTextColor(theme.secondaryText)
                 })
@@ -172,12 +198,29 @@ class SetupActivity : AppCompatActivity() {
         val card = findViewById<LinearLayout>(R.id.manual_ip_card)
         val field = findViewById<android.widget.EditText>(R.id.edit_manual_ip)
         val connect = findViewById<android.widget.Button>(R.id.btn_manual_connect)
+        val btnTv = findViewById<android.widget.Button>(R.id.btn_manual_type_tv)
+        val btnShield = findViewById<android.widget.Button>(R.id.btn_manual_type_shield)
+        val hint = findViewById<TextView>(R.id.manual_ip_hint)
+
+        fun refreshManualType() {
+            val shield = manualType == TvStore.TYPE_SHIELD
+            applyButton(btnTv, theme, accent = !shield)
+            applyButton(btnShield, theme, accent = shield)
+            hint.text = if (shield) {
+                "Find it under Settings › Network & Internet on your NVIDIA Shield. Port 6466 / 6467 must be reachable."
+            } else {
+                "Find it under Settings › General › Network on the TV. The phone must be able to reach the TV on port 3001."
+            }
+        }
+        refreshManualType()
+        btnTv.setOnClickListener { manualType = TvStore.TYPE_WEBOS; refreshManualType() }
+        btnShield.setOnClickListener { manualType = TvStore.TYPE_SHIELD; refreshManualType() }
 
         applyButton(toggle, theme, accent = false)
         applyButton(connect, theme, accent = true)
         card.background = GradientDrawable().apply { setColor(theme.surfaceBg); cornerRadius = 14 * d }
         findViewById<TextView>(R.id.manual_ip_label).setTextColor(theme.sectionLabel)
-        findViewById<TextView>(R.id.manual_ip_hint).setTextColor(theme.secondaryText)
+        hint.setTextColor(theme.secondaryText)
         field.setTextColor(theme.primaryText)
         field.setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x78))
         field.background = GradientDrawable().apply {
@@ -199,7 +242,7 @@ class SetupActivity : AppCompatActivity() {
             if (IPV4.matches(ip)) {
                 (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                     .hideSoftInputFromWindow(field.windowToken, 0)
-                selectTv(ip)
+                if (manualType == TvStore.TYPE_SHIELD) selectShield(ip, null) else selectTv(ip)
             } else {
                 field.error = "Enter a valid IPv4 address"
             }
@@ -218,7 +261,7 @@ class SetupActivity : AppCompatActivity() {
         pairingTimeout = Runnable {
             stopPairing?.invoke()
             stopPairing = null
-            showPairingFailed(ip)
+            showPairingFailed(ip, isShield = false, suggestedName = null)
         }.also { timeoutHandler.postDelayed(it, 30_000) }
 
         stopPairing = client.watchForPairing(
@@ -235,6 +278,7 @@ class SetupActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (addCancelled) return@runOnUiThread
                     client.saveTvIp(ip)
+                    prefs.edit().putString("device_type", TvStore.TYPE_WEBOS).apply()
                     pairedUdn = udns[ip]
                     // Grab MAC (and the fingerprint, if discovery did not have it) while the name step shows
                     Thread {
@@ -242,16 +286,128 @@ class SetupActivity : AppCompatActivity() {
                         if (mac != null) runOnUiThread { if (!addCancelled) client.saveTvMac(mac) }
                         if (pairedUdn == null) pairedUdn = TvDiscovery.fingerprint(this, ip)
                     }.start()
-                    showSuccess(ip)
+                    showSuccess(ip, TvStore.TYPE_WEBOS, null)
                 }
             }
         )
     }
 
-    private fun showPairingFailed(ip: String) {
+    private fun selectShield(ip: String, suggestedName: String?) {
+        showPairingScreen(ip, connecting = true, isShield = true)
+        pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
+        pairingTimeout = Runnable {
+            stopPairing?.invoke()
+            stopPairing = null
+            showPairingFailed(ip, isShield = true, suggestedName = suggestedName)
+        }.also { timeoutHandler.postDelayed(it, 15_000) }
+
+        stopPairing = shieldClient.startPairing(
+            ip = ip,
+            onPinPrompt = { session ->
+                pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
+                runOnUiThread {
+                    if (addCancelled || isFinishing) { session.close(); return@runOnUiThread }
+                    showShieldPinPrompt(ip, session, suggestedName)
+                }
+            },
+            onError = { _ ->
+                pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
+                runOnUiThread {
+                    if (!addCancelled && !isFinishing) {
+                        showPairingFailed(ip, isShield = true, suggestedName = suggestedName)
+                    }
+                }
+            }
+        )
+    }
+
+    private fun showShieldPinPrompt(
+        ip: String,
+        session: ShieldClient.PairingSession,
+        suggestedName: String?,
+    ) {
         val theme = ThemeManager.getActiveTheme(this)
+        val d = resources.displayMetrics.density
+        findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.GONE
         findViewById<TextView>(R.id.pairing_message).apply {
-            text = "Can't reach the TV.\nMake sure it's on, restart it,\nthen try again."
+            text = "Enter the 6-character code\nshown on your TV"
+            setTextColor(theme.secondaryText)
+        }
+
+        val pinGroup = findViewById<View>(R.id.pin_group)
+        val pinField = findViewById<android.widget.EditText>(R.id.edit_shield_pin)
+        val pinError = findViewById<TextView>(R.id.pin_error)
+        val pinSubmit = findViewById<android.widget.Button>(R.id.btn_pin_submit)
+
+        findViewById<TextView>(R.id.pin_label).setTextColor(theme.sectionLabel)
+        pinField.setTextColor(theme.primaryText)
+        pinField.setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x78))
+        pinField.background = GradientDrawable().apply {
+            setColor(theme.windowBg); cornerRadius = 10 * d
+            setStroke((1f * d).toInt(), theme.btnGhostBorder)
+        }
+        pinField.setText("")
+        pinError.visibility = View.GONE
+        applyButton(pinSubmit, theme, accent = true)
+        pinSubmit.isEnabled = true
+        pinSubmit.text = "Pair"
+        pinGroup.visibility = View.VISIBLE
+
+        stopPairing = { session.close() }
+
+        val submit = {
+            val pin = pinField.text.toString().trim()
+            if (pin.length != 6) {
+                pinError.text = "Enter all 6 characters shown on your TV"
+                pinError.visibility = View.VISIBLE
+            } else {
+                pinError.visibility = View.GONE
+                pinSubmit.isEnabled = false
+                pinSubmit.text = "Pairing…"
+                Thread {
+                    val res = session.submitPin(pin)
+                    runOnUiThread {
+                        if (addCancelled || isFinishing) return@runOnUiThread
+                        when (res) {
+                            is ShieldClient.PinResult.Success -> {
+                                (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                                    .hideSoftInputFromWindow(pinField.windowToken, 0)
+                                pinGroup.visibility = View.GONE
+                                shieldClient.savePairedDevice(ip, session.fingerprint())
+                                showSuccess(ip, TvStore.TYPE_SHIELD, suggestedName)
+                            }
+                            is ShieldClient.PinResult.InvalidPin -> {
+                                pinSubmit.isEnabled = true
+                                pinSubmit.text = "Pair"
+                                pinError.text = "Code didn't match — check your TV and try again"
+                                pinError.visibility = View.VISIBLE
+                                pinField.selectAll()
+                            }
+                            is ShieldClient.PinResult.Error -> {
+                                pinGroup.visibility = View.GONE
+                                showPairingFailed(ip, isShield = true, suggestedName = suggestedName)
+                            }
+                        }
+                    }
+                }.start()
+            }
+        }
+        pinSubmit.setOnClickListener { submit() }
+        pinField.setOnEditorActionListener { _, _, _ -> submit(); true }
+        pinField.requestFocus()
+        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+            .showSoftInput(pinField, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun showPairingFailed(ip: String, isShield: Boolean, suggestedName: String?) {
+        val theme = ThemeManager.getActiveTheme(this)
+        findViewById<View>(R.id.pin_group).visibility = View.GONE
+        findViewById<TextView>(R.id.pairing_message).apply {
+            text = if (isShield) {
+                "Can't reach the NVIDIA Shield.\nMake sure it's awake and on the same network,\nthen try again."
+            } else {
+                "Can't reach the TV.\nMake sure it's on, restart it,\nthen try again."
+            }
             setTextColor(theme.secondaryText)
         }
         findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.GONE
@@ -261,11 +417,13 @@ class SetupActivity : AppCompatActivity() {
         applyButton(search, theme, accent = false)
         retry.visibility = View.VISIBLE
         search.visibility = View.VISIBLE
-        retry.setOnClickListener { selectTv(ip) }
+        retry.setOnClickListener {
+            if (isShield) selectShield(ip, suggestedName) else selectTv(ip)
+        }
         search.setOnClickListener { startDiscovery() }
     }
 
-    private fun showPairingScreen(ip: String, connecting: Boolean) {
+    private fun showPairingScreen(ip: String, connecting: Boolean, isShield: Boolean = false) {
         showScreen(Screen.PAIRING)
         val theme = ThemeManager.getActiveTheme(this)
         val d = resources.displayMetrics.density
@@ -281,16 +439,21 @@ class SetupActivity : AppCompatActivity() {
             setTextColor(theme.primaryText)
         }
         findViewById<TextView>(R.id.pairing_message).apply {
-            text = if (connecting) "Connecting…"
-                   else "Accept the pairing prompt\non your TV to continue"
+            text = when {
+                isShield -> "Connecting to NVIDIA Shield…"
+                connecting -> "Connecting…"
+                else -> "Accept the pairing prompt\non your TV to continue"
+            }
             setTextColor(theme.secondaryText)
         }
         findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.VISIBLE
+        findViewById<View>(R.id.pin_group).visibility = View.GONE
+        findViewById<View>(R.id.name_group).visibility = View.GONE
         findViewById<View>(R.id.btn_pairing_retry).visibility = View.GONE
         findViewById<View>(R.id.btn_pairing_search).visibility = View.GONE
     }
 
-    private fun showSuccess(ip: String) {
+    private fun showSuccess(ip: String, type: String, suggestedName: String?) {
         stopPairing = null
         val theme = ThemeManager.getActiveTheme(this)
         val d = resources.displayMetrics.density
@@ -304,14 +467,17 @@ class SetupActivity : AppCompatActivity() {
         val group = findViewById<LinearLayout>(R.id.name_group)
         val field = findViewById<android.widget.EditText>(R.id.edit_tv_name)
         val done  = findViewById<android.widget.Button>(R.id.btn_name_done)
-        findViewById<TextView>(R.id.name_label).setTextColor(theme.sectionLabel)
+        findViewById<TextView>(R.id.name_label).apply {
+            text = if (type == TvStore.TYPE_SHIELD) "NAME THIS SHIELD" else "NAME THIS TV"
+            setTextColor(theme.sectionLabel)
+        }
         field.setTextColor(theme.primaryText)
         field.setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x78))
         field.background = GradientDrawable().apply {
             setColor(theme.windowBg); cornerRadius = 10 * d
             setStroke((1f * d).toInt(), theme.btnGhostBorder)
         }
-        field.setText(TvStore.nextDefaultName(prefs))
+        field.setText(suggestedName?.takeIf { it.isNotBlank() } ?: TvStore.nextDefaultName(prefs, type))
         field.selectAll()
         applyButton(done, theme, accent = true)
         group.visibility = View.VISIBLE
@@ -322,18 +488,26 @@ class SetupActivity : AppCompatActivity() {
                 finishing = true
                 (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                     .hideSoftInputFromWindow(field.windowToken, 0)
-                TvStore.addFromLive(prefs, field.text.toString(), pairedUdn ?: "")
+                TvStore.addFromLive(prefs, field.text.toString(), pairedUdn ?: "", type)
                 added = true
                 if (!addMode) prefs.edit().putBoolean(MainActivity.PREF_TOUR_PENDING, true).apply()
                 done.isEnabled = false
                 done.text = "Setting up…"
-                // The new TV's shortcuts come from its own app list, so the remote opens populated
                 Thread {
-                    val (apps, _) = client.listApps()
-                    val picked = client.pickDefaultShortcuts(apps)
-                    if (picked.isNotEmpty()) {
-                        client.saveShortcuts(picked)
-                        picked.forEach { app -> app.iconUrl?.let { client.cacheIcon(app.id, it) } }
+                    if (type == TvStore.TYPE_SHIELD) {
+                        val apps = shieldClient.listApps()
+                        val picked = ShieldClient.pickDefaultShortcuts(apps)
+                        if (picked.isNotEmpty()) {
+                            shieldClient.saveShortcuts(picked)
+                            picked.forEach { app -> app.iconUrl?.let { client.cacheIcon(app.id, it) } }
+                        }
+                    } else {
+                        val (apps, _) = client.listApps()
+                        val picked = client.pickDefaultShortcuts(apps)
+                        if (picked.isNotEmpty()) {
+                            client.saveShortcuts(picked)
+                            picked.forEach { app -> app.iconUrl?.let { client.cacheIcon(app.id, it) } }
+                        }
                     }
                     runOnUiThread {
                         startActivity(Intent(this, MainActivity::class.java))

@@ -1,6 +1,6 @@
 # faketv: a fake LG webOS TV for the emulator
 
-A stand-in for a real webOS TV so LG Power can be driven end to end on an Android
+A stand-in for a real webOS TV so TV Power can be driven end to end on an Android
 emulator with no TV on the network. Used for the Play Store screenshots and the app-tour
 video, and handy for poking at UI without walking to the living room.
 

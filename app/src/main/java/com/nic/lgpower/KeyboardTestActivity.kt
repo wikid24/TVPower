@@ -37,7 +37,7 @@ class KeyboardTestActivity : AppCompatActivity() {
         findViewById<Button>(R.id.kbt_copy).setOnClickListener {
             val text = report?.render(seen) ?: return@setOnClickListener
             getSystemService(ClipboardManager::class.java)
-                .setPrimaryClip(ClipData.newPlainText("LG Power keyboard test", text))
+                .setPrimaryClip(ClipData.newPlainText("TV Power keyboard test", text))
             Toast.makeText(this, "Report copied", Toast.LENGTH_SHORT).show()
         }
     }
@@ -56,7 +56,7 @@ class KeyboardTestActivity : AppCompatActivity() {
         findViewById<View>(R.id.kbt_answer_block).visibility = View.GONE
         findViewById<View>(R.id.kbt_report_block).visibility = View.GONE
 
-        val version = "LG Power ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+        val version = "TV Power ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
         Thread {
             val result = KeyboardTest(WebOsClient(this), version, getSharedPreferences("webos", MODE_PRIVATE)).run { line ->
                 runOnUiThread { progress.text = line }

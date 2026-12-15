@@ -37,14 +37,22 @@ import kotlin.math.abs
 class MainActivity : AppCompatActivity() {
 
     private val client by lazy { WebOsClient(this) }
+    private val shieldClient by lazy { ShieldClient(this) }
+    private var shieldMode = false
 
     companion object {
         const val PREF_TOUR_PENDING = Tour.PREF_MAIN
         const val PREF_PAD_INSTEAD_OF_DPAD = "touchpad_instead_of_dpad"
         const val PREF_VOLUME_SWIPE = "volume_swipe"
         const val PREF_BRIGHTNESS_SWIPE = "brightness_swipe"
+        const val PREF_SHORTCUT_STYLE = "shortcut_style"
+        const val STYLE_ICONS = "icons"
+        const val STYLE_BUTTONS = "buttons"
+        fun getShortcutStyle(prefs: android.content.SharedPreferences): String =
+            prefs.getString(PREF_SHORTCUT_STYLE, STYLE_ICONS) ?: STYLE_ICONS
         private const val MAX_KEY_BACKLOG = 2
     }
+    private var shortcutPromptDialog: android.app.Dialog? = null
     // Key presses go through one thread so they reach the TV in the order they were tapped.
     // The idle thread times out because recreate() (theme, TV switch) builds a new executor
     // and never shuts the old one down; shutting it down instead could reject a late repeat tick.
@@ -119,12 +127,14 @@ class MainActivity : AppCompatActivity() {
             return
         }
         setContentView(R.layout.activity_main)
+        shieldMode = TvStore.activeIsShield(appPrefs)
         SystemBars.applyTo(this, findViewById(R.id.main_root), ThemeManager.getActiveTheme(this).windowBg)
         lastAppliedThemeId = ThemeManager.getActiveThemeId(this)
         applyTheme()
         applyPressAnimations(findViewById(android.R.id.content))
         if (!appPrefs.getBoolean("tour_pending", false)) maybeShowWhatsNew()
         setupTitlePicker()
+        applyDeviceMode()
 
         setStatus(TvStatus.CHECKING)
 
@@ -148,6 +158,10 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.btn_power).setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            if (shieldMode) {
+                sendKeyCommand { shieldClient.pressPower() }
+                return@setOnClickListener
+            }
             val gen = ++wakeHomeGen
             Thread {
                 if (tvIsOn()) client.turnOff() else wakeTv(gen) { client.afterWake() }
@@ -156,18 +170,29 @@ class MainActivity : AppCompatActivity() {
 
         // Screen Off — WiFi
         findViewById<View>(R.id.btn_screen_off).setOnClickListener {
-            if (currentScreenOff) return@setOnClickListener
+            if (shieldMode || currentScreenOff) return@setOnClickListener
             setScreenOffButton(true)
             sendCommand { client.turnOffScreen() }
         }
 
         // D-pad
         val dpadHl = setupDpadHighlight()
-        setDpadRepeatListener(findViewById(R.id.btn_up),    0, dpadHl) { client.pressUp() }
-        setDpadRepeatListener(findViewById(R.id.btn_right), 1, dpadHl) { client.pressRight() }
-        setDpadRepeatListener(findViewById(R.id.btn_down),  2, dpadHl) { client.pressDown() }
-        setDpadRepeatListener(findViewById(R.id.btn_left),  3, dpadHl) { client.pressLeft() }
-        findViewById<View>(R.id.btn_ok).setOnClickListener { sendKeyCommand { client.pressEnter() } }
+        setDpadRepeatListener(findViewById(R.id.btn_up),    0, dpadHl) { if (shieldMode) shieldClient.pressUp() else client.pressUp() }
+        setDpadRepeatListener(findViewById(R.id.btn_right), 1, dpadHl) { if (shieldMode) shieldClient.pressRight() else client.pressRight() }
+        setDpadRepeatListener(findViewById(R.id.btn_down),  2, dpadHl) { if (shieldMode) shieldClient.pressDown() else client.pressDown() }
+        setDpadRepeatListener(findViewById(R.id.btn_left),  3, dpadHl) { if (shieldMode) shieldClient.pressLeft() else client.pressLeft() }
+        findViewById<View>(R.id.btn_ok).setOnClickListener {
+            sendKeyCommand { if (shieldMode) shieldClient.pressOk() else client.pressEnter() }
+        }
+        findViewById<View>(R.id.btn_ok).setOnLongClickListener {
+            if (!shieldMode) return@setOnLongClickListener false
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            sendKeyCommand {
+                shieldClient.sendKey(ShieldProto.KEYCODE_DPAD_CENTER, ShieldProto.DIR_START_LONG)
+                shieldClient.sendKey(ShieldProto.KEYCODE_DPAD_CENTER, ShieldProto.DIR_END_LONG)
+            }
+            true
+        }
 
         // Like Colors/Media: the ring stays until a tap lands outside it (dispatchTouchEvent)
         findViewById<View>(R.id.btn_dpad).setOnClickListener {
@@ -176,11 +201,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Home / Back / Settings
-        findViewById<View>(R.id.btn_home).setOnClickListener     { sendKeyCommand { client.pressKey("HOME") } }
-        findViewById<View>(R.id.btn_back).setOnClickListener     { sendKeyCommand { client.pressKey("BACK") } }
-        findViewById<View>(R.id.btn_back).setOnLongClickListener { sendKeyCommand { client.pressKey("EXIT") }; true }
-        findViewById<View>(R.id.btn_settings).setOnClickListener     { sendKeyCommand { client.pressKey("MENU") } }
-        findViewById<View>(R.id.btn_settings).setOnLongClickListener { sendKeyCommand { client.pressKey("HOME") }; true }
+        findViewById<View>(R.id.btn_home).setOnClickListener     { sendKeyCommand { if (shieldMode) shieldClient.pressHome() else client.pressKey("HOME") } }
+        findViewById<View>(R.id.btn_back).setOnClickListener     { sendKeyCommand { if (shieldMode) shieldClient.pressBack() else client.pressKey("BACK") } }
+        findViewById<View>(R.id.btn_back).setOnLongClickListener { sendKeyCommand { if (shieldMode) shieldClient.pressHome() else client.pressKey("EXIT") }; true }
+        findViewById<View>(R.id.btn_settings).setOnClickListener     { sendKeyCommand { if (shieldMode) shieldClient.pressMenu() else client.pressKey("MENU") } }
+        findViewById<View>(R.id.btn_settings).setOnLongClickListener { sendKeyCommand { if (shieldMode) shieldClient.pressSettings() else client.pressKey("HOME") }; true }
 
         // Volume + Mute
         var volumeDragLevel = 0
@@ -199,7 +224,15 @@ class MainActivity : AppCompatActivity() {
                         volumeSentLevel += if (up) 1 else -1
                         val queuedAt = keyGate.now()
                         keyExecutor.execute {
-                            try { runKey(queuedAt) { if (up) client.volumeUp() else client.volumeDown() } }
+                            try {
+                                runKey(queuedAt) {
+                                    if (shieldMode) {
+                                        if (up) shieldClient.volumeUp() else shieldClient.volumeDown()
+                                    } else {
+                                        if (up) client.volumeUp() else client.volumeDown()
+                                    }
+                                }
+                            }
                             finally { volumeSending.set(false) }
                         }
                     } else {
@@ -210,7 +243,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (volumeStepping && !volumeDragging && volumeDragLevel == volumeSentLevel) {
                     volumeSendRunnable = null
-                    scheduleVolumeRefresh()
+                    if (!shieldMode) scheduleVolumeRefresh()
                     return
                 }
                 statusHandler.postDelayed(this, if (volumeStepping) 80 else 50)
@@ -222,10 +255,16 @@ class MainActivity : AppCompatActivity() {
             getLevel = { currentVolume },
             onTapUp   = { currentVolume?.let { setVolumeState((it + 1).coerceIn(0, 100), currentMuted) }
                           val queuedAt = keyGate.now()
-                          keyExecutor.execute { runKey(queuedAt) { client.volumeUp() };   scheduleVolumeRefresh() } },
+                          keyExecutor.execute {
+                              runKey(queuedAt) { if (shieldMode) shieldClient.volumeUp() else client.volumeUp() }
+                              if (!shieldMode) scheduleVolumeRefresh()
+                          } },
             onTapDown = { currentVolume?.let { setVolumeState((it - 1).coerceIn(0, 100), currentMuted) }
                           val queuedAt = keyGate.now()
-                          keyExecutor.execute { runKey(queuedAt) { client.volumeDown() }; scheduleVolumeRefresh() } },
+                          keyExecutor.execute {
+                              runKey(queuedAt) { if (shieldMode) shieldClient.volumeDown() else client.volumeDown() }
+                              if (!shieldMode) scheduleVolumeRefresh()
+                          } },
             onDragEnd = { level ->
                 volumeDragging = false
                 setVolumeState(level, currentMuted)
@@ -253,7 +292,7 @@ class MainActivity : AppCompatActivity() {
                 if (!volumeDragging) {
                     volumeDragging = true
                     if (volumeSendRunnable == null) {
-                        volumeStepping = client.volumeNeedsKeys
+                        volumeStepping = shieldMode || client.volumeNeedsKeys
                         if (volumeStepping) volumeSentLevel = currentVolume ?: level
                     }
                 }
@@ -269,18 +308,26 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btn_mute).setOnClickListener {
             currentVolume?.let { v -> runOnUiThread { setVolumeState(v, !currentMuted) } }
             sendKeyCommand {
-                val r = client.muteToggle()
-                statusHandler.removeCallbacks(volumeRefreshRunnable)
-                statusHandler.postDelayed(volumeRefreshRunnable, 1500)
-                r
+                if (shieldMode) {
+                    shieldClient.muteToggle()
+                } else {
+                    val r = client.muteToggle()
+                    statusHandler.removeCallbacks(volumeRefreshRunnable)
+                    statusHandler.postDelayed(volumeRefreshRunnable, 1500)
+                    r
+                }
             }
         }
 
         // Right pill (brightness or channel) — configured in onResume via configureRightPill()
 
-        // Input source
+        // Input source (or Search on NVIDIA Shield)
         findViewById<View>(R.id.btn_input).setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            if (shieldMode) {
+                sendKeyCommand { shieldClient.sendKey(ShieldProto.KEYCODE_SEARCH) }
+                return@setOnClickListener
+            }
             Thread {
                 val (inputs, error) = client.getExternalInputList()
                 runOnUiThread {
@@ -295,12 +342,14 @@ class MainActivity : AppCompatActivity() {
 
         // Picture mode
         findViewById<View>(R.id.btn_picture).setOnClickListener {
+            if (shieldMode) return@setOnClickListener
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             showPicturePicker()
         }
 
         // Sound mode
         findViewById<View>(R.id.btn_sound).setOnClickListener {
+            if (shieldMode) return@setOnClickListener
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             showSoundPicker()
         }
@@ -325,11 +374,20 @@ class MainActivity : AppCompatActivity() {
                 findViewById<View>(R.id.normal_bottom_row).visibility = View.GONE
             }
         }
-        listOf(R.id.btn_color_red to "RED", R.id.btn_color_green to "GREEN",
-               R.id.btn_color_yellow to "YELLOW", R.id.btn_color_blue to "BLUE",
-               R.id.btn_media_rew to "REWIND", R.id.btn_media_play to "PLAY",
-               R.id.btn_media_pause to "PAUSE", R.id.btn_media_ff to "FASTFORWARD")
-            .forEach { (id, key) -> findViewById<View>(id).setOnClickListener { sendKeyCommand { client.pressKey(key) } } }
+        listOf(
+            Triple(R.id.btn_color_red, "RED", ShieldProto.KEYCODE_PROG_RED),
+            Triple(R.id.btn_color_green, "GREEN", ShieldProto.KEYCODE_PROG_GREEN),
+            Triple(R.id.btn_color_yellow, "YELLOW", ShieldProto.KEYCODE_PROG_YELLOW),
+            Triple(R.id.btn_color_blue, "BLUE", ShieldProto.KEYCODE_PROG_BLUE),
+            Triple(R.id.btn_media_rew, "REWIND", ShieldProto.KEYCODE_MEDIA_REWIND),
+            Triple(R.id.btn_media_play, "PLAY", ShieldProto.KEYCODE_MEDIA_PLAY),
+            Triple(R.id.btn_media_pause, "PAUSE", ShieldProto.KEYCODE_MEDIA_PAUSE),
+            Triple(R.id.btn_media_ff, "FASTFORWARD", ShieldProto.KEYCODE_MEDIA_FAST_FORWARD),
+        ).forEach { (id, webOsKey, shieldKey) ->
+            findViewById<View>(id).setOnClickListener {
+                sendKeyCommand { if (shieldMode) shieldClient.sendKey(shieldKey) else client.pressKey(webOsKey) }
+            }
+        }
 
         // Numpad mode — full-screen swap with the normal remote
         findViewById<View>(R.id.btn_numpad).setOnClickListener {
@@ -346,22 +404,29 @@ class MainActivity : AppCompatActivity() {
             .forEachIndexed { digit, id ->
                 findViewById<View>(id).setOnClickListener {
                     echoReadout("$digit")
-                    sendKeyCommand { client.pressKey("$digit") }
+                    sendKeyCommand {
+                        if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_0 + digit)
+                        else client.pressKey("$digit")
+                    }
                 }
             }
-        findViewById<View>(R.id.btn_num_list).setOnClickListener { sendKeyCommand { client.pressKey("LIST") } }
+        findViewById<View>(R.id.btn_num_list).setOnClickListener {
+            sendKeyCommand { if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_MENU) else client.pressKey("LIST") }
+        }
         findViewById<View>(R.id.btn_num_dash).setOnClickListener {
             echoReadout("–")
-            sendKeyCommand { client.pressKey("DASH") }
+            sendKeyCommand { if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_BACK) else client.pressKey("DASH") }
         }
-        findViewById<View>(R.id.btn_np_ch_up).setOnClickListener   { sendKeyCommand { client.channelUp() } }
-        findViewById<View>(R.id.btn_np_ch_down).setOnClickListener { sendKeyCommand { client.channelDown() } }
-        findViewById<View>(R.id.btn_np_guide).setOnClickListener { sendKeyCommand { client.pressKey("GUIDE") } }
-        findViewById<View>(R.id.btn_np_info).setOnClickListener  { sendKeyCommand { client.pressKey("INFO") } }
-        findViewById<View>(R.id.btn_np_cc).setOnClickListener    { sendKeyCommand { client.pressKey("CC") } }
-        findViewById<View>(R.id.btn_np_exit).setOnClickListener  { sendKeyCommand { client.pressKey("EXIT") } }
-        findViewById<View>(R.id.btn_np_enter).setOnClickListener { sendKeyCommand { client.pressEnter() } }
-        findViewById<View>(R.id.btn_np_tv).setOnClickListener { sendCommand { client.launchApp("com.webos.app.livetv") } }
+        findViewById<View>(R.id.btn_np_ch_up).setOnClickListener   { sendKeyCommand { if (shieldMode) shieldClient.channelUp() else client.channelUp() } }
+        findViewById<View>(R.id.btn_np_ch_down).setOnClickListener { sendKeyCommand { if (shieldMode) shieldClient.channelDown() else client.channelDown() } }
+        findViewById<View>(R.id.btn_np_guide).setOnClickListener { sendKeyCommand { if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_GUIDE) else client.pressKey("GUIDE") } }
+        findViewById<View>(R.id.btn_np_info).setOnClickListener  { sendKeyCommand { if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_INFO) else client.pressKey("INFO") } }
+        findViewById<View>(R.id.btn_np_cc).setOnClickListener    { sendKeyCommand { if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_CAPTIONS) else client.pressKey("CC") } }
+        findViewById<View>(R.id.btn_np_exit).setOnClickListener  { sendKeyCommand { if (shieldMode) shieldClient.pressBack() else client.pressKey("EXIT") } }
+        findViewById<View>(R.id.btn_np_enter).setOnClickListener { sendKeyCommand { if (shieldMode) shieldClient.pressOk() else client.pressEnter() } }
+        findViewById<View>(R.id.btn_np_tv).setOnClickListener {
+            sendCommand { if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_TV) else client.launchApp("com.webos.app.livetv") }
+        }
 
         // App settings
         findViewById<View>(R.id.btn_app_settings).setOnClickListener {
@@ -412,8 +477,48 @@ class MainActivity : AppCompatActivity() {
 
         // Overlay touch listener: active only in locked mode for ongoing movement
         val overlayGesture = TouchpadGesture(client, resources.displayMetrics.density, hapticMovePx)
+        val shieldStepPx = 34f * resources.displayMetrics.density
+        var shieldPadMoved = false
+        var shieldPadAccX = 0f
+        var shieldPadAccY = 0f
+        var shieldPadLastX = 0f
+        var shieldPadLastY = 0f
+        fun handleShieldPadTouch(v: View, event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    shieldPadLastX = event.rawX; shieldPadLastY = event.rawY
+                    shieldPadAccX = 0f; shieldPadAccY = 0f; shieldPadMoved = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - shieldPadLastX
+                    val dy = event.rawY - shieldPadLastY
+                    shieldPadLastX = event.rawX; shieldPadLastY = event.rawY
+                    shieldPadAccX += dx; shieldPadAccY += dy
+                    if (abs(shieldPadAccX) >= shieldStepPx && abs(shieldPadAccX) >= abs(shieldPadAccY)) {
+                        shieldPadMoved = true
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        val right = shieldPadAccX > 0
+                        shieldPadAccX = 0f; shieldPadAccY = 0f
+                        sendKeyCommand { if (right) shieldClient.pressRight() else shieldClient.pressLeft() }
+                    } else if (abs(shieldPadAccY) >= shieldStepPx && abs(shieldPadAccY) > abs(shieldPadAccX)) {
+                        shieldPadMoved = true
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        val down = shieldPadAccY > 0
+                        shieldPadAccX = 0f; shieldPadAccY = 0f
+                        sendKeyCommand { if (down) shieldClient.pressDown() else shieldClient.pressUp() }
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!shieldPadMoved) {
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        sendKeyCommand { shieldClient.pressOk() }
+                    }
+                }
+            }
+            return true
+        }
         touchpadOverlay.setOnTouchListener { v, event ->
-            isLocked && overlayGesture.onTouch(v, event)
+            isLocked && (if (shieldMode) handleShieldPadTouch(v, event) else overlayGesture.onTouch(v, event))
         }
 
         // Pad that stands in for the d-pad when the setting is on
@@ -422,19 +527,19 @@ class MainActivity : AppCompatActivity() {
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 // The remote sits in a ScrollView that would otherwise take over a vertical drag
                 v.parent.requestDisallowInterceptTouchEvent(true)
-                client.warmPointerSession()
+                if (!shieldMode) client.warmPointerSession()
             }
-            padGesture.onTouch(v, event)
+            if (shieldMode) handleShieldPadTouch(v, event) else padGesture.onTouch(v, event)
         }
 
         findViewById<View>(R.id.btn_touchpad_back).setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            client.pointerKey("BACK")
+            if (shieldMode) sendKeyCommand { shieldClient.pressBack() } else client.pointerKey("BACK")
         }
 
         findViewById<View>(R.id.btn_touchpad_click).setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            client.pointerClick()
+            if (shieldMode) sendKeyCommand { shieldClient.pressOk() } else client.pointerClick()
         }
 
         btnExit.setOnClickListener { exitTouchpad() }
@@ -449,12 +554,14 @@ class MainActivity : AppCompatActivity() {
                     hasMoved = false
                     isLocked = false
                     moveAccumulator = 0f
+                    shieldPadAccX = 0f
+                    shieldPadAccY = 0f
                     styleTouchpadOverlay()
                     val loc = IntArray(2); v.getLocationInWindow(loc)
                     val ov = IntArray(2); touchpadOverlay.getLocationInWindow(ov)
                     lockReveal.setCenter(loc[0] - ov[0] + v.width / 2f, loc[1] - ov[1] + v.height / 2f)
                     touchpadOverlay.visibility = View.VISIBLE
-                    client.warmPointerSession()
+                    if (!shieldMode) client.warmPointerSession()
                     dragCarryX = 0f
                     dragCarryY = 0f
                     // The scrim grows out of the button over the 1 s hold; full screen = locked
@@ -495,6 +602,21 @@ class MainActivity : AppCompatActivity() {
                     }
                     lastTouchX = event.rawX
                     lastTouchY = event.rawY
+                    if (shieldMode) {
+                        shieldPadAccX += dx; shieldPadAccY += dy
+                        if (abs(shieldPadAccX) >= shieldStepPx && abs(shieldPadAccX) >= abs(shieldPadAccY)) {
+                            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            val right = shieldPadAccX > 0
+                            shieldPadAccX = 0f; shieldPadAccY = 0f
+                            sendKeyCommand { if (right) shieldClient.pressRight() else shieldClient.pressLeft() }
+                        } else if (abs(shieldPadAccY) >= shieldStepPx && abs(shieldPadAccY) > abs(shieldPadAccX)) {
+                            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            val down = shieldPadAccY > 0
+                            shieldPadAccX = 0f; shieldPadAccY = 0f
+                            sendKeyCommand { if (down) shieldClient.pressDown() else shieldClient.pressUp() }
+                        }
+                        return@setOnTouchListener true
+                    }
                     moveAccumulator += Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
                     if (moveAccumulator >= hapticMovePx) {
                         v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -525,7 +647,12 @@ class MainActivity : AppCompatActivity() {
         TestLog.resumed(this)
         LowLatencyWifi.acquire(this)
         TvStore.syncFromLive(appPrefs)
+        if (shieldMode != TvStore.activeIsShield(appPrefs)) {
+            recreate()
+            return
+        }
         findViewById<TextView>(R.id.tv_main_title).text = TvStore.activeName(appPrefs)
+        refreshQuickSwitch()
         if (appPrefs.getBoolean(PREF_TOUR_PENDING, false)) {
             appPrefs.edit().putBoolean(PREF_TOUR_PENDING, false).apply()
             // Let the enter transition settle so the highlight lands on laid-out views
@@ -557,26 +684,72 @@ class MainActivity : AppCompatActivity() {
             recreate()
             return
         }
-        client.resumeConnection()
-        TvIpHeal.begin()
+        if (shieldMode) {
+            shieldClient.resumeConnection()
+        } else {
+            client.resumeConnection()
+            TvIpHeal.begin()
+        }
         configureRightPill()
         applyPadMode()
+        applyDeviceMode()
         // A phone parked as a dedicated remote shouldn't dim to black between presses
         if (appPrefs.getBoolean("keep_screen_on", false))
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         refreshShortcuts()
+        maybePromptShortcutStyle()
         // Restore cached values immediately so bars aren't empty while network fetches
-        val cachedVolume = appPrefs.getInt("last_volume", -1)
-        val cachedMuted  = appPrefs.getBoolean("last_muted", false)
-        if (cachedVolume >= 0) setVolumeState(cachedVolume, cachedMuted)
-        val cachedBrightness = appPrefs.getInt("last_brightness", -1)
-        if (cachedBrightness >= 0) setBrightnessBar(cachedBrightness)
+        if (!shieldMode) {
+            val cachedVolume = appPrefs.getInt("last_volume", -1)
+            val cachedMuted  = appPrefs.getBoolean("last_muted", false)
+            if (cachedVolume >= 0) setVolumeState(cachedVolume, cachedMuted)
+            val cachedBrightness = appPrefs.getInt("last_brightness", -1)
+            if (cachedBrightness >= 0) setBrightnessBar(cachedBrightness)
+        }
         startWatching()
     }
 
+    private fun maybePromptShortcutStyle() {
+        if (appPrefs.contains(PREF_SHORTCUT_STYLE)) return
+        if (appPrefs.getBoolean(PREF_TOUR_PENDING, false)) return
+        if (shortcutPromptDialog?.isShowing == true) return
+        val shortcuts = if (shieldMode) shieldClient.loadShortcuts() else client.loadShortcuts()
+        if (shortcuts.isEmpty()) return
+
+        findViewById<View>(R.id.main_root).postDelayed({
+            if (isFinishing || appPrefs.contains(PREF_SHORTCUT_STYLE) || shortcutPromptDialog?.isShowing == true) return@postDelayed
+            val theme = ThemeManager.getActiveTheme(this)
+            val d = resources.displayMetrics.density
+            val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("App Shortcut Style")
+                .setMessage("Choose how app shortcuts appear on the remote. You can change this anytime in Settings.")
+                .setPositiveButton("Compact Icons") { _, _ ->
+                    appPrefs.edit().putString(PREF_SHORTCUT_STYLE, STYLE_ICONS).apply()
+                    refreshShortcuts()
+                }
+                .setNegativeButton("Large Buttons") { _, _ ->
+                    appPrefs.edit().putString(PREF_SHORTCUT_STYLE, STYLE_BUTTONS).apply()
+                    refreshShortcuts()
+                }
+                .setCancelable(true)
+                .create()
+            dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
+                setColor(theme.surfaceBg); cornerRadius = 16 * d
+            })
+            shortcutPromptDialog = dialog
+            dialog.show()
+            dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
+            dialog.findViewById<TextView>(android.R.id.message)?.setTextColor(theme.secondaryText)
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(theme.btnAccentBg)
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)
+        }, 350)
+    }
+
     override fun onDestroy() {
+        shortcutPromptDialog?.dismiss()
+        shortcutPromptDialog = null
         stopKeyboardFocus?.invoke()
         stopKeyboardFocus = null
         LowLatencyWifi.release()
@@ -818,6 +991,31 @@ class MainActivity : AppCompatActivity() {
     private fun startWatching() {
         stopWatching?.invoke()
         stopWatching = null
+        if (shieldMode) {
+            if (shieldClient.deviceIp.isBlank()) {
+                setStatus(TvStatus.DISCONNECTED)
+                return
+            }
+            shieldClient.onVolumeChanged = { info ->
+                runOnUiThread { setVolumeState(info.levelPercent, info.muted) }
+            }
+            val stopShield = shieldClient.watchConnection { st ->
+                runOnUiThread {
+                    if (stopWatching == null) return@runOnUiThread
+                    when (st) {
+                        ShieldClient.Status.Connecting -> setStatus(TvStatus.CHECKING)
+                        ShieldClient.Status.Connected -> setStatus(TvStatus.CONNECTED)
+                        ShieldClient.Status.Sleeping -> setStatus(TvStatus.PAIRING)
+                        ShieldClient.Status.Disconnected -> setStatus(TvStatus.DISCONNECTED)
+                    }
+                }
+            }
+            stopWatching = {
+                shieldClient.onVolumeChanged = null
+                stopShield()
+            }
+            return
+        }
         if (client.tvIp.isBlank()) {
             setStatus(TvStatus.SEARCHING)
             autoDiscover()
@@ -956,7 +1154,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** The title is the active TV's name and opens the saved-TV picker. */
+    /** The title is the active device's name and opens the saved-device picker. */
     private fun setupTitlePicker() {
         val title = findViewById<TextView>(R.id.tv_main_title)
         val theme = ThemeManager.getActiveTheme(this)
@@ -971,14 +1169,110 @@ class MainActivity : AppCompatActivity() {
         title.setOnClickListener {
             val tvs = TvStore.list(appPrefs)
             val activeId = TvStore.activeId(appPrefs)
-            val items = tvs.map { Triple(it.id, it.name, it.id == activeId) } + Triple("__add", "Add another TV…", false)
-            showPickerSheet("TVs", items, onLongPress = { id -> if (id != "__add") showTvActions(id) }) { id ->
+            val items = tvs.map {
+                val label = if (TvStore.isShield(it)) "${it.name} (Shield)" else it.name
+                Triple(it.id, label, it.id == activeId)
+            } + Triple("__add", "Add TV or NVIDIA Shield…", false)
+            showPickerSheet("Devices", items, onLongPress = { id -> if (id != "__add") showTvActions(id) }) { id ->
                 when {
                     id == "__add" -> startActivity(android.content.Intent(this, SetupActivity::class.java)
                         .putExtra(SetupActivity.EXTRA_ADD_TV, true))
                     id != activeId -> { TvStore.switchTo(appPrefs, id); recreate() }
                 }
             }
+        }
+    }
+
+    private fun refreshQuickSwitch() {
+        val scroll = findViewById<View>(R.id.device_quick_switch_scroll)
+        val container = findViewById<LinearLayout>(R.id.device_quick_switch)
+        val devices = TvStore.list(appPrefs)
+        if (devices.size <= 1) {
+            scroll.visibility = View.GONE
+            return
+        }
+        scroll.visibility = View.VISIBLE
+        container.removeAllViews()
+        val activeId = TvStore.activeId(appPrefs)
+        val theme = ThemeManager.getActiveTheme(this)
+        val d = resources.displayMetrics.density
+        devices.forEachIndexed { idx, dev ->
+            val selected = dev.id == activeId
+            val pill = TextView(this).apply {
+                text = dev.name
+                textSize = 12f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                maxWidth = (140 * d).toInt()
+                setTextColor(if (selected) theme.btnAccentText else theme.secondaryText)
+                setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                setPadding((12 * d).toInt(), (5 * d).toInt(), (12 * d).toInt(), (5 * d).toInt())
+                background = GradientDrawable().apply {
+                    cornerRadius = 14 * d
+                    setColor(if (selected) theme.btnAccentBg else theme.surfaceBg)
+                }
+                isClickable = !selected
+                isFocusable = !selected
+                if (!selected) {
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        TvStore.switchTo(appPrefs, dev.id)
+                        recreate()
+                    }
+                }
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            if (idx > 0) lp.marginStart = (8 * d).toInt()
+            container.addView(pill, lp)
+        }
+    }
+
+    private fun applyDeviceMode() {
+        val normalRow = findViewById<LinearLayout>(R.id.normal_bottom_row)
+        val mediaRow = findViewById<View>(R.id.media_buttons_row)
+        val btnInput = findViewById<android.widget.ImageButton>(R.id.btn_input)
+        val btnBack = findViewById<android.widget.ImageButton>(R.id.btn_back)
+        val btnSettings = findViewById<android.widget.ImageButton>(R.id.btn_settings)
+        val btnMute = findViewById<android.widget.ImageButton>(R.id.btn_mute)
+        val btnKeyboard = findViewById<android.widget.ImageButton>(R.id.btn_keyboard)
+        if (shieldMode) {
+            findViewById<View>(R.id.space_top_left).visibility = View.GONE
+            findViewById<View>(R.id.brightness_col).visibility = View.INVISIBLE
+            findViewById<View>(R.id.col_media).visibility = View.INVISIBLE
+
+            btnKeyboard.setImageResource(R.drawable.ic_android_keyboard)
+            btnMute.setImageResource(R.drawable.ic_android_mute)
+            btnInput.setImageResource(R.drawable.ic_search)
+            btnInput.contentDescription = "Search"
+            findViewById<TextView>(R.id.tv_input_label).text = "Search"
+            btnBack.setImageResource(R.drawable.ic_android_back)
+            btnSettings.setImageResource(R.drawable.ic_menu)
+
+            normalRow.visibility = View.GONE
+            mediaRow.visibility = View.VISIBLE
+            colorRowOpen = false
+        } else {
+            findViewById<View>(R.id.space_top_left).visibility = View.VISIBLE
+            findViewById<View>(R.id.brightness_col).visibility = View.VISIBLE
+            findViewById<View>(R.id.col_media).visibility = View.VISIBLE
+
+            btnKeyboard.setImageResource(R.drawable.ic_keyboard)
+            btnMute.setImageResource(R.drawable.ic_mute)
+            btnInput.setImageResource(R.drawable.ic_input)
+            btnInput.contentDescription = "Input Source"
+            findViewById<TextView>(R.id.tv_input_label).text = "Input"
+            btnBack.setImageResource(R.drawable.ic_back)
+            btnSettings.setImageResource(R.drawable.ic_settings)
+
+            findViewById<View>(R.id.col_screen_off).visibility = View.VISIBLE
+            findViewById<View>(R.id.col_picture).visibility = View.VISIBLE
+            findViewById<View>(R.id.col_sound).visibility = View.VISIBLE
+            normalRow.weightSum = 5f
+            normalRow.visibility = View.VISIBLE
+            mediaRow.visibility = View.GONE
         }
     }
 
@@ -1040,6 +1334,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyPadMode() {
+        if (shieldMode) {
+            dpadSwapped = false
+            findViewById<View>(R.id.dpad_group).visibility = View.VISIBLE
+            findViewById<View>(R.id.pad_surface).visibility = View.GONE
+            findViewById<View>(R.id.touchpad_col).visibility = View.GONE
+            findViewById<View>(R.id.dpad_btn_col).visibility = View.GONE
+            return
+        }
         val pad = appPrefs.getBoolean(PREF_PAD_INSTEAD_OF_DPAD, false)
         if (!pad) dpadSwapped = false
         findViewById<View>(R.id.dpad_group).visibility = if (pad && !dpadSwapped) View.GONE else View.VISIBLE
@@ -1049,7 +1351,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun configureRightPill() {
-        if (RightPill.get(appPrefs) == RightPill.CHANNEL) setupChannelPill()
+        if (shieldMode || RightPill.get(appPrefs) == RightPill.CHANNEL) setupChannelPill()
         else setupBrightnessPill()
     }
 
@@ -1122,8 +1424,11 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_UP -> {
                     topHl.visibility = View.INVISIBLE; botHl.visibility = View.INVISIBLE
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    if (event.y < v.height / 2f) sendKeyCommand { client.channelUp() }
-                    else sendKeyCommand { client.channelDown() }
+                    if (event.y < v.height / 2f) {
+                        sendKeyCommand { if (shieldMode) shieldClient.channelUp() else client.channelUp() }
+                    } else {
+                        sendKeyCommand { if (shieldMode) shieldClient.channelDown() else client.channelDown() }
+                    }
                 }
                 MotionEvent.ACTION_CANCEL -> { topHl.visibility = View.INVISIBLE; botHl.visibility = View.INVISIBLE }
             }
@@ -1371,11 +1676,112 @@ class MainActivity : AppCompatActivity() {
     private fun refreshShortcuts() {
         val container = findViewById<LinearLayout>(R.id.shortcuts_row)
         container.removeAllViews()
-        val shortcuts = client.loadShortcuts()
+        val shortcuts = if (shieldMode) {
+            val saved = shieldClient.loadShortcuts()
+            ShieldAdbClient.seedAppColors(appPrefs, saved)
+            saved
+        } else {
+            client.loadShortcuts()
+        }
+        if (shortcuts.isEmpty()) return
+
         val density = resources.displayMetrics.density
+        val theme = ThemeManager.getActiveTheme(this)
+        val useIcons = getShortcutStyle(appPrefs) == STYLE_ICONS
+
+        fun launchShortcut(app: WebOsClient.TvApp) {
+            if (shieldMode) {
+                sendCommand { shieldClient.launchApp(app.id) }
+                return
+            }
+            val gen = ++wakeHomeGen
+            Thread {
+                if (tvIsOn()) client.launchApp(app.id) else wakeTv(gen) { client.launchApp(app.id) }
+            }.start()
+        }
+
+        if (useIcons) {
+            val iconSize = (44 * density).toInt()
+            val gap = (14 * density).toInt()
+            val rowGap = (8 * density).toInt()
+            val perRow = if (shortcuts.size <= 4) shortcuts.size else (shortcuts.size + 1) / 2
+            val chunks = shortcuts.chunked(perRow.coerceAtLeast(1))
+            val missing = ArrayList<Pair<WebOsClient.TvApp, android.widget.ImageView>>()
+
+            chunks.forEachIndexed { rowIndex, chunk ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).also { if (rowIndex > 0) it.topMargin = rowGap }
+                }
+
+                chunk.forEachIndexed { colIndex, app ->
+                    val pillColor = client.loadCachedColor(app.id) ?: theme.circleBtnBg
+                    val iv = android.widget.ImageView(this).apply {
+                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                        contentDescription = app.title
+                        isClickable = true
+                        isFocusable = true
+                        setRipple(this, rippleColor(theme), 22f)
+                        setOnTouchListener { v, event ->
+                            when (event.action) {
+                                MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.90f).scaleY(0.90f).setDuration(70).start()
+                                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                            }
+                            false
+                        }
+                        setOnClickListener {
+                            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            launchShortcut(app)
+                        }
+                    }
+
+                    val cached = client.loadCachedIcon(app.id)
+                    if (cached != null) {
+                        iv.setImageBitmap(toCircleBitmap(cached))
+                    } else {
+                        iv.setImageBitmap(makeShortcutLetterBitmap(app.title, pillColor, (44 * density).toInt().coerceAtLeast(96)))
+                        missing.add(app to iv)
+                    }
+
+                    val params = LinearLayout.LayoutParams(iconSize, iconSize)
+                    if (colIndex > 0) params.marginStart = gap
+                    row.addView(iv, params)
+                }
+
+                container.addView(row)
+            }
+
+            if (missing.isNotEmpty()) {
+                Thread {
+                    val tvIconUrls: Map<String, String?> = if (!shieldMode && missing.any { it.first.iconUrl.isNullOrEmpty() }) {
+                        val (allTvApps, _) = client.listApps()
+                        allTvApps.associate { it.id to it.iconUrl }
+                    } else {
+                        emptyMap()
+                    }
+                    missing.forEach { (app, iv) ->
+                        val url = app.iconUrl
+                            ?: if (shieldMode) PlayStoreMetadata.fetch(app.id)?.iconUrl else tvIconUrls[app.id]
+                        if (!url.isNullOrEmpty()) {
+                            val bmp = client.cacheIcon(app.id, url)
+                            if (bmp != null) {
+                                val circle = toCircleBitmap(bmp)
+                                runOnUiThread {
+                                    if (!isFinishing) iv.setImageBitmap(circle)
+                                }
+                            }
+                        }
+                    }
+                }.start()
+            }
+            return
+        }
+
         val gap = (8 * density).toInt()
         val rowHeight = (52 * density).toInt()
-        val theme = ThemeManager.getActiveTheme(this)
 
         // One row up to 2 shortcuts, otherwise two rows split as evenly as possible
         val perRow = if (shortcuts.size <= 2) shortcuts.size else (shortcuts.size + 1) / 2
@@ -1413,10 +1819,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     setOnClickListener {
                         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        val gen = ++wakeHomeGen
-                        Thread {
-                            if (tvIsOn()) client.launchApp(app.id) else wakeTv(gen) { client.launchApp(app.id) }
-                        }.start()
+                        launchShortcut(app)
                     }
                 }
 
@@ -1439,19 +1842,53 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun toCircleBitmap(src: Bitmap): Bitmap {
+        val size = minOf(src.width, src.height)
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+        paint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
+        val sx = (src.width - size) / 2
+        val sy = (src.height - size) / 2
+        canvas.drawBitmap(
+            src,
+            android.graphics.Rect(sx, sy, sx + size, sy + size),
+            android.graphics.RectF(0f, 0f, size.toFloat(), size.toFloat()),
+            paint,
+        )
+        return out
+    }
+
+    private fun makeShortcutLetterBitmap(title: String, bgColor: Int, size: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+        paint.apply {
+            color = Color.WHITE
+            textSize = size * 0.42f
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        val letter = title.firstOrNull { it.isLetter() }?.uppercaseChar()?.toString() ?: "?"
+        canvas.drawText(letter, size / 2f, size / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
+        return bmp
+    }
+
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         return when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> {
                 currentVolume?.let { setVolumeState((it + 1).coerceIn(0, 100), currentMuted) }
-                sendKeyCommand { client.volumeUp() }
-                scheduleVolumeRefresh()
+                sendKeyCommand { if (shieldMode) shieldClient.volumeUp() else client.volumeUp() }
+                if (!shieldMode) scheduleVolumeRefresh()
                 true
             }
             KeyEvent.KEYCODE_VOLUME_DOWN -> {
                 currentVolume?.let { setVolumeState((it - 1).coerceIn(0, 100), currentMuted) }
-                sendKeyCommand { client.volumeDown() }
-                scheduleVolumeRefresh()
+                sendKeyCommand { if (shieldMode) shieldClient.volumeDown() else client.volumeDown() }
+                if (!shieldMode) scheduleVolumeRefresh()
                 true
             }
             else -> super.onKeyDown(keyCode, event)
@@ -1618,8 +2055,12 @@ class MainActivity : AppCompatActivity() {
         // The error stays up until the next send; the focus hint comes and goes with the TV.
         // Once the TV has refused typing, Send opens the text as a web search on the TV instead
         var error: String? = null
-        var focus = KeyboardFocus.UNKNOWN
-        var searchOnly = TypingSupport.isRefused(appPrefs)
+        var focus = if (shieldMode) {
+            if (shieldClient.hasActiveImeField()) KeyboardFocus.FIELD else KeyboardFocus.NO_FIELD
+        } else {
+            KeyboardFocus.UNKNOWN
+        }
+        var searchOnly = !shieldMode && TypingSupport.isRefused(appPrefs)
         fun showStatus() {
             val e = error
             when {
@@ -1629,24 +2070,26 @@ class MainActivity : AppCompatActivity() {
                     status.setTextColor(theme.secondaryText)
                 }
                 focus == KeyboardFocus.NO_FIELD -> {
-                    status.text = "Select a text field on the TV first"
+                    status.text = if (shieldMode) "Select a text field on your Shield first" else "Select a text field on the TV first"
                     status.setTextColor(theme.secondaryText)
                 }
                 else -> { status.text = ""; status.visibility = View.GONE; return }
             }
             status.visibility = View.VISIBLE
         }
-        if (searchOnly) showStatus()
+        if (searchOnly || (shieldMode && focus == KeyboardFocus.NO_FIELD)) showStatus()
         // A firmware update lifts the refusal; the version is read now, so the sheet leaves search
         // mode on its own when the TV reports a new one
-        Thread {
-            client.refreshSoftwareVersion()
-            if (searchOnly && !TypingSupport.isRefused(appPrefs)) runOnUiThread {
-                if (!dialog.isShowing) return@runOnUiThread
-                searchOnly = false
-                showStatus()
-            }
-        }.start()
+        if (!shieldMode) {
+            Thread {
+                client.refreshSoftwareVersion()
+                if (searchOnly && !TypingSupport.isRefused(appPrefs)) runOnUiThread {
+                    if (!dialog.isShowing) return@runOnUiThread
+                    searchOnly = false
+                    showStatus()
+                }
+            }.start()
+        }
 
         fun send() {
             // The IME's Send action still fires while the button is disabled for a send in flight
@@ -1657,14 +2100,18 @@ class MainActivity : AppCompatActivity() {
             window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             val search = searchOnly
             Thread {
-                val result: WebOsClient.TypeResult = if (search) {
-                    when (val r = client.openInBrowser(text)) {
-                        is WebOsClient.Result.Success -> WebOsClient.TypeResult.Typed
-                        is WebOsClient.Result.NeedsPairing -> WebOsClient.TypeResult.NeedsPairing
-                        is WebOsClient.Result.Error -> WebOsClient.TypeResult.Failed(
-                            if (isPermissionError(r.message)) "This TV won't open links from this app" else r.message)
+                val result: WebOsClient.TypeResult = when {
+                    shieldMode -> shieldClient.sendText(text)
+                    search -> {
+                        when (val r = client.openInBrowser(text)) {
+                            is WebOsClient.Result.Success -> WebOsClient.TypeResult.Typed
+                            is WebOsClient.Result.NeedsPairing -> WebOsClient.TypeResult.NeedsPairing
+                            is WebOsClient.Result.Error -> WebOsClient.TypeResult.Failed(
+                                if (isPermissionError(r.message)) "This TV won't open links from this app" else r.message)
+                        }
                     }
-                } else client.typeText(text)
+                    else -> client.typeText(text)
+                }
                 if (result is WebOsClient.TypeResult.Refused) TypingSupport.markRefused(appPrefs)
                 runOnUiThread {
                     sendBtn.isEnabled = true
@@ -1677,7 +2124,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     error = when (result) {
                         is WebOsClient.TypeResult.NeedsPairing -> "Accept pairing on your TV, then try again"
-                        is WebOsClient.TypeResult.Failed -> result.message.ifEmpty { "The TV rejected the text" }
+                        is WebOsClient.TypeResult.Failed -> result.message.ifEmpty { "The device rejected the text" }
                         else -> null
                     }
                     showStatus()
@@ -1691,11 +2138,22 @@ class MainActivity : AppCompatActivity() {
         }
         editText.doAfterTextChanged { if (error != null) { error = null; showStatus() } }
 
-        val stopFocusWatch = client.watchKeyboardFocus { f ->
-            runOnUiThread {
-                if (!dialog.isShowing) return@runOnUiThread
-                focus = f
-                showStatus()
+        val stopFocusWatch: () -> Unit = if (shieldMode) {
+            shieldClient.onImeFocusChanged = { hasField ->
+                runOnUiThread {
+                    if (!dialog.isShowing) return@runOnUiThread
+                    focus = if (hasField) KeyboardFocus.FIELD else KeyboardFocus.NO_FIELD
+                    showStatus()
+                }
+            }
+            { shieldClient.onImeFocusChanged = null }
+        } else {
+            client.watchKeyboardFocus { f ->
+                runOnUiThread {
+                    if (!dialog.isShowing) return@runOnUiThread
+                    focus = f
+                    showStatus()
+                }
             }
         }
 

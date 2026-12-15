@@ -148,7 +148,7 @@ def _pill(d, cx, y, text, font, fill, ink, pad=26, h=None):
 def title_card(path):
     im = _card_base(); d = ImageDraw.Draw(im)
     ic = _icon(300); im.paste(ic, ((PW - 300) // 2, 400), ic)
-    y = _center_text(d, 760, "LG Power", _font(True, 112), (255, 255, 255))
+    y = _center_text(d, 760, "TV Power", _font(True, 112), (255, 255, 255))
     y = _center_text(d, y + 22, "A remote for LG webOS TVs", _font(False, 42), (200, 200, 205))
     f = _font(False, 30); y += 70; x = PW / 2
     labels = ["Wi-Fi + IR", "Several TVs", "No ads, open source"]
@@ -162,7 +162,7 @@ def title_card(path):
 def end_card(path):
     im = _card_base(); d = ImageDraw.Draw(im)
     ic = _icon(210); im.paste(ic, ((PW - 210) // 2, 250), ic)
-    y = _center_text(d, 500, "LG Power", _font(True, 92), (255, 255, 255))
+    y = _center_text(d, 500, "TV Power", _font(True, 92), (255, 255, 255))
     y = _center_text(d, y + 14, "Remote for LG webOS TVs", _font(False, 38), (200, 200, 205))
     y = _pill(d, PW / 2, y + 60, "Free on Google Play", _font(True, 40), (255, 255, 255), (20, 20, 22), pad=40)
     y += 26
@@ -199,7 +199,7 @@ def _center_text_w(d, y, text, font, fill, cx=None):
 def title_card_wide(path):
     im = _wide_base(); d = ImageDraw.Draw(im)
     ic = _icon(220); im.paste(ic, ((W - 220) // 2, 250), ic)
-    y = _center_text_w(d, 505, "LG Power", _font(True, 104), (255, 255, 255))
+    y = _center_text_w(d, 505, "TV Power", _font(True, 104), (255, 255, 255))
     y = _center_text_w(d, y + 18, "A remote for LG webOS TVs", _font(False, 40), (200, 200, 205))
     f = _font(False, 30); y += 62
     labels = ["Wi-Fi + IR", "Several TVs", "No ads, open source"]
@@ -214,7 +214,7 @@ def end_card_wide(path):
     im = _wide_base(); d = ImageDraw.Draw(im)
     lx = 640   # text column centre; QR column sits to the right
     ic = _icon(150); im.paste(ic, (lx - 75, 200), ic)
-    y = _center_text_w(d, 380, "LG Power", _font(True, 84), (255, 255, 255), lx)
+    y = _center_text_w(d, 380, "TV Power", _font(True, 84), (255, 255, 255), lx)
     y = _center_text_w(d, y + 10, "Remote for LG webOS TVs", _font(False, 36), (200, 200, 205), lx)
     y = _pill(d, lx, y + 46, "Free on Google Play", _font(True, 38), (255, 255, 255), (20, 20, 22), pad=40)
     y += 22

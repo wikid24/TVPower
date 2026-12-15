@@ -34,7 +34,7 @@
             android:tag="section_label"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="TVS"
+            android:text="DEVICES"
             android:textColor="#8E8E93"
             android:textSize="12sp"
             android:letterSpacing="0.06"
@@ -73,7 +73,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Add a TV"
+                    android:text="Add a TV or NVIDIA Shield"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp" />
 
@@ -92,7 +92,7 @@
                 android:tag="row_value"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Tap a TV to rename it or change its address. On the remote, tap the TV name in the corner to switch."
+                android:text="Tap a device to rename it or change its address. On the remote, tap the device name at the top to switch."
                 android:textColor="#8E8E93"
                 android:textSize="12sp"
                 android:lineSpacingExtra="2dp"
@@ -446,6 +446,93 @@
 
             </LinearLayout>
 
+            <View
+                android:id="@+id/divider_add_shield_app"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#242424"
+                android:tag="divider"
+                android:layout_marginStart="16dp"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/row_add_shield_app"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackground"
+                android:visibility="gone">
+
+                <TextView
+                    android:tag="row_label"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Add App Manually"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_chevron_right"
+                    android:scaleType="fitCenter"
+                    android:tint="#555555" />
+
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#242424"
+                android:tag="divider"
+                android:layout_marginStart="16dp" />
+
+            <LinearLayout
+                android:id="@+id/row_shortcut_style"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackground">
+
+                <TextView
+                    android:tag="row_label"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Remote Shortcut Style"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/tv_shortcut_style"
+                    android:tag="row_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Icons"
+                    android:textColor="#8E8E93"
+                    android:textSize="15sp"
+                    android:layout_marginEnd="4dp" />
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_chevron_right"
+                    android:scaleType="fitCenter"
+                    android:tint="#555555" />
+
+            </LinearLayout>
+
         </LinearLayout>
 
         <!-- ─── APPEARANCE ─── -->
@@ -681,7 +768,7 @@
                         android:tag="row_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="LG Power"
+                        android:text="@string/app_name"
                         android:textColor="#FFFFFF"
                         android:textSize="17sp"
                         android:fontFamily="sans-serif-medium" />

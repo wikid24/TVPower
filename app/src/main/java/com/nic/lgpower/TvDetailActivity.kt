@@ -26,10 +26,17 @@ class TvDetailActivity : AppCompatActivity() {
         applyTheme()
 
         val isActive = TvStore.activeId(prefs) == tvId
+        val isShield = TvStore.isShield(tv)
         findViewById<TextView>(R.id.tv_detail_title).text = tv.name
         findViewById<EditText>(R.id.edit_name).setText(tv.name)
         findViewById<EditText>(R.id.edit_tv_ip).setText(tv.ip)
         findViewById<EditText>(R.id.edit_tv_mac).setText(tv.mac)
+        if (isShield) {
+            findViewById<TextView>(R.id.tv_mac_hint).text =
+                "NVIDIA Shield connects over Wi-Fi or Ethernet on TCP port 6466. Assign a static IP in your router if the address changes. HDMI-CEC can wake the Shield when your TV turns on."
+            findViewById<Button>(R.id.btn_use_tv).text = "Use this Shield"
+            findViewById<Button>(R.id.btn_remove_tv).text = "Remove this Shield"
+        }
         findViewById<Button>(R.id.btn_use_tv).visibility = if (isActive) View.GONE else View.VISIBLE
 
         findViewById<Button>(R.id.btn_use_tv).setOnClickListener {
@@ -39,9 +46,10 @@ class TvDetailActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btn_remove_tv).setOnClickListener {
             showWarningSheet(
-                chipText = "REMOVE TV",
+                chipText = if (isShield) "REMOVE SHIELD" else "REMOVE TV",
                 title = "Remove ${tv.name}?",
-                body = "The pairing with this TV is forgotten. Adding it again asks the TV to pair once more.",
+                body = if (isShield) "The pairing with this NVIDIA Shield is forgotten. Adding it again asks for a new pairing code on the screen."
+                else "The pairing with this TV is forgotten. Adding it again asks the TV to pair once more.",
                 buttonText = "Remove",
                 cancelClosesScreen = false,
                 onAccept = { removed = true; TvStore.remove(prefs, tvId); finish() }

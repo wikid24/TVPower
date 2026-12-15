@@ -1,0 +1,398 @@
+package com.nic.lgpower
+
+import java.io.ByteArrayOutputStream
+import java.io.EOFException
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
+
+/**
+ * Minimal Protobuf wire codec and message builders/parsers for the Android TV Remote v2 protocol
+ * (pairing on port 6467 and remote control on port 6466).
+ */
+internal object ShieldProto {
+
+    const val STATUS_OK = 200
+    const val ENCODING_HEXADECIMAL = 3
+    const val ROLE_INPUT = 1
+
+    const val DIR_START_LONG = 1
+    const val DIR_END_LONG = 2
+    const val DIR_SHORT = 3
+
+    // Common Android KeyEvent keycodes matching RemoteKeyCode enum
+    const val KEYCODE_HOME = 3
+    const val KEYCODE_BACK = 4
+    const val KEYCODE_0 = 7
+    const val KEYCODE_DPAD_UP = 19
+    const val KEYCODE_DPAD_DOWN = 20
+    const val KEYCODE_DPAD_LEFT = 21
+    const val KEYCODE_DPAD_RIGHT = 22
+    const val KEYCODE_DPAD_CENTER = 23
+    const val KEYCODE_VOLUME_UP = 24
+    const val KEYCODE_VOLUME_DOWN = 25
+    const val KEYCODE_POWER = 26
+    const val KEYCODE_MENU = 82
+    const val KEYCODE_SEARCH = 84
+    const val KEYCODE_MEDIA_PLAY_PAUSE = 85
+    const val KEYCODE_MEDIA_REWIND = 89
+    const val KEYCODE_MEDIA_FAST_FORWARD = 90
+    const val KEYCODE_MEDIA_PLAY = 126
+    const val KEYCODE_MEDIA_PAUSE = 127
+    const val KEYCODE_VOLUME_MUTE = 164
+    const val KEYCODE_INFO = 165
+    const val KEYCODE_CHANNEL_UP = 166
+    const val KEYCODE_CHANNEL_DOWN = 167
+    const val KEYCODE_TV = 170
+    const val KEYCODE_GUIDE = 172
+    const val KEYCODE_CAPTIONS = 175
+    const val KEYCODE_SETTINGS = 176
+    const val KEYCODE_PROG_RED = 183
+    const val KEYCODE_PROG_GREEN = 184
+    const val KEYCODE_PROG_YELLOW = 185
+    const val KEYCODE_PROG_BLUE = 186
+
+    // ── Framing ───────────────────────────────────────────────────────────────
+
+    fun writeFrame(out: OutputStream, payload: ByteArray) {
+        val header = encodeVarint(payload.size.toLong())
+        out.write(header)
+        out.write(payload)
+        out.flush()
+    }
+
+    fun readFrame(input: InputStream): ByteArray {
+        val len = readRawVarint(input)
+        if (len < 0 || len > 1_048_576) throw IllegalStateException("Invalid frame length: $len")
+        val buf = ByteArray(len)
+        var off = 0
+        while (off < len) {
+            val n = input.read(buf, off, len - off)
+            if (n < 0) throw EOFException("Stream closed while reading frame")
+            off += n
+        }
+        return buf
+    }
+
+    private fun readRawVarint(input: InputStream): Int {
+        var shift = 0
+        var result = 0
+        while (shift < 32) {
+            val b = input.read()
+            if (b < 0) throw EOFException("Stream closed")
+            result = result or ((b and 0x7F) shl shift)
+            if ((b and 0x80) == 0) return result
+            shift += 7
+        }
+        throw IllegalStateException("Malformed varint")
+    }
+
+    // ── Wire primitives ───────────────────────────────────────────────────────
+
+    class Writer {
+        private val out = ByteArrayOutputStream()
+
+        fun varint(field: Int, value: Long) {
+            writeVarint(((field shl 3) or 0).toLong())
+            writeVarint(value)
+        }
+
+        fun int32(field: Int, value: Int) = varint(field, value.toLong())
+
+        fun bool(field: Int, value: Boolean) = varint(field, if (value) 1L else 0L)
+
+        fun bytes(field: Int, value: ByteArray) {
+            writeVarint(((field shl 3) or 2).toLong())
+            writeVarint(value.size.toLong())
+            out.write(value)
+        }
+
+        fun string(field: Int, value: String) = bytes(field, value.toByteArray(Charsets.UTF_8))
+
+        fun msg(field: Int, build: Writer.() -> Unit) {
+            val nested = Writer().apply(build).toByteArray()
+            bytes(field, nested)
+        }
+
+        private fun writeVarint(v0: Long) {
+            var v = v0
+            while ((v and 0x7FL.inv()) != 0L) {
+                out.write(((v and 0x7FL) or 0x80L).toInt())
+                v = v ushr 7
+            }
+            out.write((v and 0x7FL).toInt())
+        }
+
+        fun toByteArray(): ByteArray = out.toByteArray()
+    }
+
+    private fun encodeVarint(v0: Long): ByteArray {
+        val out = ByteArrayOutputStream()
+        var v = v0
+        while ((v and 0x7FL.inv()) != 0L) {
+            out.write(((v and 0x7FL) or 0x80L).toInt())
+            v = v ushr 7
+        }
+        out.write((v and 0x7FL).toInt())
+        return out.toByteArray()
+    }
+
+    data class Field(val number: Int, val wireType: Int, val varint: Long = 0L, val bytes: ByteArray = ByteArray(0))
+
+    fun parseFields(data: ByteArray): List<Field> {
+        val fields = ArrayList<Field>()
+        var pos = 0
+        fun nextVarint(): Long {
+            var shift = 0
+            var res = 0L
+            while (pos < data.size && shift < 64) {
+                val b = data[pos++].toInt() and 0xFF
+                res = res or ((b and 0x7F).toLong() shl shift)
+                if ((b and 0x80) == 0) return res
+                shift += 7
+            }
+            throw IllegalStateException("Truncated varint")
+        }
+        while (pos < data.size) {
+            val tag = nextVarint().toInt()
+            val number = tag ushr 3
+            val wireType = tag and 0x07
+            when (wireType) {
+                0 -> fields.add(Field(number, wireType, varint = nextVarint()))
+                1 -> { pos += 8; fields.add(Field(number, wireType)) }
+                2 -> {
+                    val len = nextVarint().toInt().coerceAtLeast(0)
+                    val end = (pos + len).coerceAtMost(data.size)
+                    fields.add(Field(number, wireType, bytes = data.copyOfRange(pos, end)))
+                    pos = end
+                }
+                5 -> { pos += 4; fields.add(Field(number, wireType)) }
+                else -> return fields
+            }
+        }
+        return fields
+    }
+
+    private fun List<Field>.int(field: Int): Int? = firstOrNull { it.number == field && it.wireType == 0 }?.varint?.toInt()
+    private fun List<Field>.bytes(field: Int): ByteArray? = firstOrNull { it.number == field && it.wireType == 2 }?.bytes
+    private fun List<Field>.has(field: Int): Boolean = any { it.number == field }
+
+    // ── Pairing messages (port 6467) ──────────────────────────────────────────
+
+    fun pairingRequest(serviceName: String = "tvpower", clientName: String): ByteArray = Writer().apply {
+        int32(1, 2)
+        int32(2, STATUS_OK)
+        msg(10) {
+            string(1, serviceName)
+            string(2, clientName)
+        }
+    }.toByteArray()
+
+    fun pairingOption(): ByteArray = Writer().apply {
+        int32(1, 2)
+        int32(2, STATUS_OK)
+        msg(20) {
+            msg(1) { // input_encodings
+                int32(1, ENCODING_HEXADECIMAL)
+                int32(2, 6)
+            }
+            int32(3, ROLE_INPUT)
+        }
+    }.toByteArray()
+
+    fun pairingConfiguration(): ByteArray = Writer().apply {
+        int32(1, 2)
+        int32(2, STATUS_OK)
+        msg(30) {
+            msg(1) {
+                int32(1, ENCODING_HEXADECIMAL)
+                int32(2, 6)
+            }
+            int32(2, ROLE_INPUT)
+        }
+    }.toByteArray()
+
+    fun pairingSecret(secretBytes: ByteArray): ByteArray = Writer().apply {
+        int32(1, 2)
+        int32(2, STATUS_OK)
+        msg(40) {
+            bytes(1, secretBytes)
+        }
+    }.toByteArray()
+
+    data class ParsedPairing(
+        val status: Int,
+        val isRequestAck: Boolean,
+        val isOption: Boolean,
+        val isConfigAck: Boolean,
+        val isSecretAck: Boolean,
+    )
+
+    fun parsePairing(payload: ByteArray): ParsedPairing {
+        val f = parseFields(payload)
+        return ParsedPairing(
+            status = f.int(2) ?: 0,
+            isRequestAck = f.has(11),
+            isOption = f.has(20),
+            isConfigAck = f.has(31),
+            isSecretAck = f.has(41),
+        )
+    }
+
+    /**
+     * Computes the Polo / Android TV Remote v2 SHA-256 pairing secret and verifies the 1-byte
+     * typo check against the first two hex chars of [pinHex]. Returns null if [pinHex] isn't
+     * 6 valid hex digits or fails the check byte.
+     */
+    fun computePairingSecret(
+        clientModulus: ByteArray,
+        clientExponent: ByteArray,
+        serverModulus: ByteArray,
+        serverExponent: ByteArray,
+        pinHex: String,
+    ): ByteArray? {
+        val clean = pinHex.trim()
+        if (clean.length != 6) return null
+        val codeBytes = runCatching {
+            ByteArray(3) { i -> clean.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        }.getOrNull() ?: return null
+
+        val md = MessageDigest.getInstance("SHA-256")
+        md.update(clientModulus)
+        md.update(clientExponent)
+        md.update(serverModulus)
+        md.update(serverExponent)
+        md.update(codeBytes, 1, 2) // last 2 bytes (4 hex chars)
+        val digest = md.digest()
+        if (digest[0] != codeBytes[0]) return null
+        return digest
+    }
+
+    // ── Remote control messages (port 6466) ───────────────────────────────────
+
+    fun remoteConfigure(
+        model: String,
+        vendor: String,
+        packageName: String,
+        appVersion: String,
+    ): ByteArray = Writer().apply {
+        msg(1) {
+            int32(1, 622)
+            msg(2) {
+                string(1, model)
+                string(2, vendor)
+                int32(3, 1)
+                string(4, "1")
+                string(5, packageName)
+                string(6, appVersion)
+            }
+        }
+    }.toByteArray()
+
+    fun remoteSetActive(active: Int = 622): ByteArray = Writer().apply {
+        msg(2) {
+            int32(1, active)
+        }
+    }.toByteArray()
+
+    fun remotePingResponse(val1: Int): ByteArray = Writer().apply {
+        msg(9) {
+            int32(1, val1)
+        }
+    }.toByteArray()
+
+    fun remoteKeyInject(keyCode: Int, direction: Int = DIR_SHORT): ByteArray = Writer().apply {
+        msg(10) {
+            int32(1, keyCode)
+            int32(2, direction)
+        }
+    }.toByteArray()
+
+    fun remoteAppLinkLaunch(appLink: String): ByteArray = Writer().apply {
+        msg(90) {
+            string(1, appLink)
+        }
+    }.toByteArray()
+
+    fun remoteImeBatchEdit(
+        imeCounter: Int,
+        fieldCounter: Int,
+        start: Int,
+        end: Int,
+        value: String,
+    ): ByteArray = Writer().apply {
+        msg(21) {
+            int32(1, imeCounter)
+            int32(2, fieldCounter)
+            msg(3) {
+                int32(1, 1)
+                msg(2) {
+                    int32(1, start)
+                    int32(2, end)
+                    string(3, value)
+                }
+            }
+        }
+    }.toByteArray()
+
+    sealed class IncomingRemote {
+        data object Configure : IncomingRemote()
+        data object SetActive : IncomingRemote()
+        data class PingRequest(val val1: Int) : IncomingRemote()
+        data class Start(val started: Boolean) : IncomingRemote()
+        data class VolumeLevel(val max: Int, val level: Int, val muted: Boolean) : IncomingRemote()
+        data class ImeState(val fieldCounter: Int, val value: String, val start: Int, val end: Int) : IncomingRemote()
+        data class Error(val value: Boolean) : IncomingRemote()
+        data object Other : IncomingRemote()
+    }
+
+    fun parseRemote(payload: ByteArray): IncomingRemote {
+        val f = parseFields(payload)
+        return when {
+            f.has(1) -> IncomingRemote.Configure
+            f.has(2) -> IncomingRemote.SetActive
+            f.has(8) -> {
+                val inner = parseFields(f.bytes(8) ?: ByteArray(0))
+                IncomingRemote.PingRequest(inner.int(1) ?: 0)
+            }
+            f.has(40) -> {
+                val inner = parseFields(f.bytes(40) ?: ByteArray(0))
+                IncomingRemote.Start((inner.int(1) ?: 0) != 0)
+            }
+            f.has(50) -> {
+                val inner = parseFields(f.bytes(50) ?: ByteArray(0))
+                IncomingRemote.VolumeLevel(
+                    max = inner.int(6) ?: 0,
+                    level = inner.int(7) ?: 0,
+                    muted = (inner.int(8) ?: 0) != 0,
+                )
+            }
+            f.has(20) -> {
+                val outer = parseFields(f.bytes(20) ?: ByteArray(0))
+                val status = parseFields(outer.bytes(2) ?: ByteArray(0))
+                parseImeStatus(status)
+            }
+            f.has(22) -> {
+                val outer = parseFields(f.bytes(22) ?: ByteArray(0))
+                val status = parseFields(outer.bytes(2) ?: ByteArray(0))
+                parseImeStatus(status)
+            }
+            f.has(3) -> {
+                val inner = parseFields(f.bytes(3) ?: ByteArray(0))
+                IncomingRemote.Error((inner.int(1) ?: 0) != 0)
+            }
+            else -> IncomingRemote.Other
+        }
+    }
+
+    private fun parseImeStatus(status: List<Field>): IncomingRemote.ImeState {
+        val valBytes = status.bytes(2)
+        val value = valBytes?.toString(Charsets.UTF_8) ?: ""
+        return IncomingRemote.ImeState(
+            fieldCounter = status.int(1) ?: 0,
+            value = value,
+            start = status.int(3) ?: value.length,
+            end = status.int(4) ?: value.length,
+        )
+    }
+}

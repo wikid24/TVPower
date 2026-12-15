@@ -92,7 +92,7 @@ internal object ConnReport {
     }
 
     fun render(r: ReportInputs): String = buildString {
-        appendLine("LG Power connection report")
+        appendLine("TV Power connection report")
         appendLine("App: ${r.appName} ${r.versionName} (versionCode ${r.versionCode})")
         appendLine("Phone: ${r.phone}")
         appendLine("OS: ${r.os}")

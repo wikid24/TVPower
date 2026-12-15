@@ -13,6 +13,14 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(51, "1.43.0", "2026-12-14", listOf(
+            "Renamed app from LG Power to TV Power",
+            "Added NVIDIA Shield remote control over Wi-Fi (pairing, D-pad, media, search, keyboard, volume, and app shortcuts)",
+            "Quick 1-tap switcher below the title when you have both a TV and NVIDIA Shield saved",
+            "Shield remote uses standard Android icons and hides TV-only buttons",
+            "Shield app shortcuts load real Play Store names and icons without requiring Network Debugging",
+            "New Compact Icons mode for app shortcuts on the remote (with a prompt to choose Compact Icons or Large Buttons)",
+        )),
         Release(50, "1.42.0", "2026-12-09", listOf(
             "If your router gives the TV a new address, the app now finds it again by itself and keeps your pairing",
         )),

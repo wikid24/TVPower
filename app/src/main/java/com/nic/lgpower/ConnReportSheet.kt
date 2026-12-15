@@ -42,7 +42,7 @@ private fun collectReport(activity: Activity, client: WebOsClient, progress: (St
         LowLatencyWifi.release("report")
     }
     return ConnReport.finish(ReportInputs(
-        appName = "LG Power (Kotlin)",
+        appName = "TV Power (Kotlin)",
         versionName = BuildConfig.VERSION_NAME,
         versionCode = BuildConfig.VERSION_CODE,
         phone = "${Build.MANUFACTURER} ${Build.MODEL}",
@@ -163,7 +163,7 @@ fun Activity.showConnReportSheet(client: WebOsClient) {
             copy.visibility = View.VISIBLE
             copy.setOnClickListener {
                 getSystemService(ClipboardManager::class.java)
-                    .setPrimaryClip(ClipData.newPlainText("LG Power connection report", text))
+                    .setPrimaryClip(ClipData.newPlainText("TV Power connection report", text))
                 copy.text = "Copied"
             }
         }

@@ -13,7 +13,18 @@ import java.util.UUID
  */
 object TvStore {
 
-    data class Tv(val id: String, val name: String, val ip: String, val mac: String, val clientKey: String, val udn: String = "")
+    const val TYPE_WEBOS = "webos"
+    const val TYPE_SHIELD = "shield"
+
+    data class Tv(
+        val id: String,
+        val name: String,
+        val ip: String,
+        val mac: String,
+        val clientKey: String,
+        val udn: String = "",
+        val type: String = TYPE_WEBOS,
+    )
 
     private const val LIST = "tvs"
     private const val ACTIVE = "active_tv"
@@ -32,12 +43,22 @@ object TvStore {
 
     fun active(prefs: SharedPreferences): Tv? = list(prefs).firstOrNull { it.id == activeId(prefs) }
 
-    /** Display name for the remote's title. */
-    fun activeName(prefs: SharedPreferences): String = active(prefs)?.name ?: "LG TV Remote"
+    fun isShield(tv: Tv?): Boolean = tv?.type == TYPE_SHIELD
 
-    fun nextDefaultName(prefs: SharedPreferences): String {
-        val n = list(prefs).size
-        return if (n == 0) "LG TV" else "LG TV ${n + 1}"
+    fun activeIsShield(prefs: SharedPreferences): Boolean = isShield(active(prefs))
+
+    /** Display name for the remote's title. */
+    fun activeName(prefs: SharedPreferences): String = active(prefs)?.name ?: "TV Power"
+
+    fun nextDefaultName(prefs: SharedPreferences, type: String = TYPE_WEBOS): String {
+        val all = list(prefs)
+        return if (type == TYPE_SHIELD) {
+            val n = all.count { it.type == TYPE_SHIELD }
+            if (n == 0) "NVIDIA Shield" else "NVIDIA Shield ${n + 1}"
+        } else {
+            val n = all.count { it.type != TYPE_SHIELD }
+            if (n == 0) "LG TV" else "LG TV ${n + 1}"
+        }
     }
 
     /** Writes the live connection prefs into the active entry. */
@@ -51,12 +72,19 @@ object TvStore {
         })
     }
 
-    /** Adds the live connection prefs as a new TV and makes it the active one. */
-    @Synchronized fun addFromLive(prefs: SharedPreferences, name: String, udn: String = ""): Tv {
-        val tv = Tv(UUID.randomUUID().toString(), name.ifBlank { nextDefaultName(prefs) },
-            prefs.getString("tv_ip", "") ?: "", prefs.getString("tv_mac", "") ?: "", prefs.getString("client_key", "") ?: "", udn)
+    /** Adds the live connection prefs as a new device and makes it the active one. */
+    @Synchronized fun addFromLive(prefs: SharedPreferences, name: String, udn: String = "", type: String = TYPE_WEBOS): Tv {
+        val tv = Tv(
+            UUID.randomUUID().toString(),
+            name.ifBlank { nextDefaultName(prefs, type) },
+            prefs.getString("tv_ip", "") ?: "",
+            prefs.getString("tv_mac", "") ?: "",
+            prefs.getString("client_key", "") ?: "",
+            udn,
+            type,
+        )
         write(prefs, read(prefs) + tv)
-        prefs.edit().putString(ACTIVE, tv.id).apply()
+        prefs.edit().putString(ACTIVE, tv.id).putString("device_type", tv.type).apply()
         return tv
     }
 
@@ -68,6 +96,7 @@ object TvStore {
             .putString("tv_ip", tv.ip)
             .putString("tv_mac", tv.mac)
             .putString("client_key", tv.clientKey)
+            .putString("device_type", tv.type)
             .remove("last_volume").remove("last_muted").remove("last_brightness")
             .apply()
     }
@@ -75,14 +104,19 @@ object TvStore {
     /** Clears the live prefs so a new pairing starts clean; the active entry keeps its copy. */
     @Synchronized fun beginAdd(prefs: SharedPreferences) {
         syncFromLive(prefs)
-        prefs.edit().remove("tv_ip").remove("tv_mac").remove("client_key").apply()
+        prefs.edit().remove("tv_ip").remove("tv_mac").remove("client_key").remove("device_type").apply()
     }
 
     /** Undo of [beginAdd] when the user backs out before pairing. */
     @Synchronized fun cancelAdd(prefs: SharedPreferences) {
         val id = prefs.getString(ACTIVE, null) ?: return
         val tv = read(prefs).firstOrNull { it.id == id } ?: return
-        prefs.edit().putString("tv_ip", tv.ip).putString("tv_mac", tv.mac).putString("client_key", tv.clientKey).apply()
+        prefs.edit()
+            .putString("tv_ip", tv.ip)
+            .putString("tv_mac", tv.mac)
+            .putString("client_key", tv.clientKey)
+            .putString("device_type", tv.type)
+            .apply()
     }
 
     /** Edits from the TV detail screen; the live prefs follow when it is the active TV. */
@@ -100,10 +134,11 @@ object TvStore {
         }
     }
 
-    /** Which saved TV a discovered one is, if any: by fingerprint when both sides have one, else by address. */
-    fun match(prefs: SharedPreferences, ip: String, udn: String?): Tv? = list(prefs).firstOrNull { tv ->
-        if (!udn.isNullOrBlank() && tv.udn.isNotBlank()) tv.udn == udn else tv.ip == ip
-    }
+    /** Which saved device a discovered one is, if any: by fingerprint when both sides have one, else by address. */
+    fun match(prefs: SharedPreferences, ip: String, udn: String?, type: String = TYPE_WEBOS): Tv? =
+        list(prefs).filter { it.type == type }.firstOrNull { tv ->
+            if (!udn.isNullOrBlank() && tv.udn.isNotBlank()) tv.udn == udn else tv.ip == ip
+        }
 
     /**
      * Gives a TV its new address after a search found it there. Does nothing unless the TV still has
@@ -146,7 +181,7 @@ object TvStore {
         if (prefs.getString(ACTIVE, null) == id) {
             val next = rest.firstOrNull()
             if (next != null) switchTo(prefs, next.id)
-            else prefs.edit().remove(ACTIVE).remove("tv_ip").remove("tv_mac").remove("client_key").apply()
+            else prefs.edit().remove(ACTIVE).remove("tv_ip").remove("tv_mac").remove("client_key").remove("device_type").apply()
         }
     }
 
@@ -166,13 +201,32 @@ object TvStore {
         val arr = JSONArray(prefs.getString(LIST, "[]"))
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
-            Tv(o.getString("id"), o.getString("name"), o.optString("ip"), o.optString("mac"), o.optString("key"), o.optString("udn"))
+            Tv(
+                o.getString("id"),
+                o.getString("name"),
+                o.optString("ip"),
+                o.optString("mac"),
+                o.optString("key"),
+                o.optString("udn"),
+                o.optString("type").ifBlank { TYPE_WEBOS },
+            )
         }
     }.getOrDefault(emptyList())
 
     private fun write(prefs: SharedPreferences, tvs: List<Tv>) {
         val arr = JSONArray()
-        tvs.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("ip", it.ip).put("mac", it.mac).put("key", it.clientKey).put("udn", it.udn)) }
+        tvs.forEach {
+            arr.put(
+                JSONObject()
+                    .put("id", it.id)
+                    .put("name", it.name)
+                    .put("ip", it.ip)
+                    .put("mac", it.mac)
+                    .put("key", it.clientKey)
+                    .put("udn", it.udn)
+                    .put("type", it.type)
+            )
+        }
         prefs.edit().putString(LIST, arr.toString()).apply()
     }
 }

@@ -1,4 +1,4 @@
-# phonelab: fast phone and TV tests for LG Power
+# phonelab: fast phone and TV tests for TV Power
 
 One command runs a whole trial matrix against the Kotlin app (`K`, `com.nic.lgpower`) and the Flutter app (`F`,
 `com.nic.lgpower.flutter`), records everything, and writes two files an agent can read instead of watching a run:

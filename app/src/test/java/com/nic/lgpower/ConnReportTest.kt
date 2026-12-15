@@ -36,14 +36,14 @@ class ConnReportTest {
     }
 
     private fun inputs(tv: TvProbe, wifi: WifiSnapshot? = WifiSnapshot(5180, -52, 866), deaths: List<DeathLog.Entry> = emptyList()) =
-        ReportInputs("LG Power (Kotlin)", "1.39.1", 46, "Google Pixel 8", "Android 14 (API 34)", wifi,
+        ReportInputs("TV Power (Kotlin)", "1.39.1", 46, "Google Pixel 8", "Android 14 (API 34)", wifi,
             "low-latency, held during the test", tv, deaths, nowMs = 100_000)
 
     @Test fun fullReportHasEveryItemOnItsOwnLine() {
         val tv = TvProbe(null, "OLED65C4PUA", "webOS firmware 04.40.43", 183.0, List(10) { 6.0 + it }, 0, 96.0, null)
         val lines = ConnReport.finish(inputs(tv, deaths = listOf(DeathLog.Entry(58_000, "cmd session died: cause=own close age=1ms sinceRx=never pointer=none")))).lines()
-        assertEquals("LG Power connection report", lines[0])
-        assertEquals("App: LG Power (Kotlin) 1.39.1 (versionCode 46)", lines[1])
+        assertEquals("TV Power connection report", lines[0])
+        assertEquals("App: TV Power (Kotlin) 1.39.1 (versionCode 46)", lines[1])
         assertTrue(lines.contains("Wi-Fi: 5 GHz, RSSI -52 dBm, link speed 866 Mbps"))
         assertTrue(lines.contains("Command connection: opened and registered in 183 ms"))
         assertTrue(lines.contains("Command round trips (10): min 6.0 / median 11 / max 15 ms"))

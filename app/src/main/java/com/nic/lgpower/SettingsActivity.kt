@@ -28,6 +28,8 @@ class SettingsActivity : AppCompatActivity() {
 
     private val prefs  by lazy { getSharedPreferences("webos", MODE_PRIVATE) }
     private val client by lazy { WebOsClient(this) }
+    private val shieldClient by lazy { ShieldClient(this) }
+    private var lastLoadedDeviceId: String? = null
 
     private lateinit var tvShortcutsSummary: TextView
     private lateinit var appsGrid:           RecyclerView
@@ -103,7 +105,11 @@ class SettingsActivity : AppCompatActivity() {
 
         // Auto-save on every selection/reorder change
         adapter = AppGridAdapter(this, client) { chosen ->
-            client.saveShortcuts(chosen)
+            if (TvStore.activeIsShield(prefs)) {
+                shieldClient.saveShortcuts(chosen)
+            } else {
+                client.saveShortcuts(chosen)
+            }
             updateSummary(chosen)
             Thread {
                 chosen.forEach { app ->
@@ -157,14 +163,7 @@ class SettingsActivity : AppCompatActivity() {
         adapter.onStartDrag = { vh -> touchHelper.startDrag(vh) }
 
         // Pre-populate grid with current shortcuts so user can reorder without loading all apps
-        val current = client.loadShortcuts()
-        if (current.isNotEmpty()) {
-            adapter.setApps(current, current)
-            appsGrid.visibility = View.VISIBLE
-            updateSummary(current)
-        } else {
-            tvShortcutsSummary.text = "No shortcuts configured — load apps from TV to pick some"
-        }
+        refreshDeviceSpecificUi()
 
         findViewById<View>(R.id.row_service_wifi).setOnClickListener {
             startActivity(android.content.Intent(this, ServiceMenuWifiActivity::class.java))
@@ -206,11 +205,60 @@ class SettingsActivity : AppCompatActivity() {
             openThemeEditor(baseId = ThemeManager.getActiveThemeId(this), editId = null)
         }
 
-        // Load full app list from TV
+        // Load full app list from TV or NVIDIA Shield (without requiring Network Debugging)
         val loadAppsSpinner = findViewById<ProgressBar>(R.id.load_apps_spinner)
-        findViewById<Button>(R.id.btn_load_apps).setOnClickListener { loadBtn ->
+        val btnLoadApps = findViewById<Button>(R.id.btn_load_apps)
+        findViewById<View>(R.id.row_add_shield_app).setOnClickListener {
+            showAddManualShieldAppDialog()
+        }
+        refreshShortcutStyleLabel()
+        findViewById<View>(R.id.row_shortcut_style).setOnClickListener {
+            showPickerSheet(
+                title = "Remote shortcut style",
+                items = listOf(
+                    Triple(MainActivity.STYLE_ICONS, "Compact icons (saves space)", MainActivity.getShortcutStyle(prefs) == MainActivity.STYLE_ICONS),
+                    Triple(MainActivity.STYLE_BUTTONS, "Large buttons", MainActivity.getShortcutStyle(prefs) == MainActivity.STYLE_BUTTONS),
+                )
+            ) { choice ->
+                prefs.edit().putString(MainActivity.PREF_SHORTCUT_STYLE, choice).apply()
+                refreshShortcutStyleLabel()
+            }
+        }
+
+        fun downloadMissingIcons(apps: List<WebOsClient.TvApp>) {
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+            apps.forEach { app ->
+                val url = app.iconUrl
+                if (url.isNullOrEmpty()) return@forEach
+                if (client.loadCachedIcon(app.id) != null) return@forEach
+                pool.submit {
+                    client.cacheIcon(app.id, url)
+                    runOnUiThread { adapter.refreshItem(app.id) }
+                }
+            }
+            pool.shutdown()
+        }
+
+        btnLoadApps.setOnClickListener { loadBtn ->
             loadAppsSpinner.visibility = View.VISIBLE
             loadBtn.isEnabled = false
+            if (TvStore.activeIsShield(prefs)) {
+                Thread {
+                    val apps = shieldClient.listApps()
+                    runOnUiThread {
+                        loadAppsSpinner.visibility = View.GONE
+                        loadBtn.isEnabled = true
+                        if (apps.isEmpty()) {
+                            Toast.makeText(this, "No Shield apps found", Toast.LENGTH_SHORT).show()
+                            return@runOnUiThread
+                        }
+                        adapter.setApps(apps, adapter.selectedApps.ifEmpty { shieldClient.loadShortcuts() })
+                        appsGrid.visibility = View.VISIBLE
+                        downloadMissingIcons(apps)
+                    }
+                }.start()
+                return@setOnClickListener
+            }
             Thread {
                 val (apps, error) = client.listApps()
                 runOnUiThread {
@@ -226,19 +274,137 @@ class SettingsActivity : AppCompatActivity() {
                     }
                     adapter.setApps(apps, adapter.selectedApps.ifEmpty { client.loadShortcuts() })
                     appsGrid.visibility = View.VISIBLE
-                    // Download missing icons in parallel
-                    val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
-                    apps.forEach { app ->
-                        if (app.iconUrl.isNullOrEmpty()) return@forEach
-                        if (client.loadCachedIcon(app.id) != null) return@forEach
-                        pool.submit {
-                            client.cacheIcon(app.id, app.iconUrl)
-                            runOnUiThread { adapter.refreshItem(app.id) }
-                        }
-                    }
-                    pool.shutdown()
+                    downloadMissingIcons(apps)
                 }
             }.start()
+        }
+    }
+
+    private fun refreshShortcutStyleLabel() {
+        findViewById<TextView>(R.id.tv_shortcut_style).text = when (prefs.getString(MainActivity.PREF_SHORTCUT_STYLE, null)) {
+            MainActivity.STYLE_ICONS -> "Compact icons"
+            MainActivity.STYLE_BUTTONS -> "Large buttons"
+            else -> "Not set"
+        }
+    }
+
+    private fun showAddManualShieldAppDialog() {
+        val theme = ThemeManager.getActiveTheme(this)
+        val d = resources.displayMetrics.density
+        val wrap = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((20 * d).toInt(), (10 * d).toInt(), (20 * d).toInt(), 0)
+        }
+        fun styledField(hintText: String) = android.widget.EditText(this).apply {
+            hint = hintText
+            setSingleLine()
+            setTextColor(theme.primaryText)
+            setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x78))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(theme.windowBg); cornerRadius = 10 * d
+                setStroke((1f * d).toInt(), theme.btnGhostBorder)
+            }
+            setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
+        }
+        val nameField = styledField("App name (optional if package is on Play Store)")
+        val pkgField = styledField("Package or link (e.g. com.plexapp.android)")
+        wrap.addView(pkgField)
+        wrap.addView(nameField, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = (10 * d).toInt() })
+
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Add Shield App")
+            .setView(wrap)
+            .setPositiveButton("Add") { _, _ ->
+                val rawName = nameField.text.toString().trim()
+                val pkg = pkgField.text.toString().trim()
+                if (pkg.isEmpty()) return@setPositiveButton
+                Thread {
+                    val meta = PlayStoreMetadata.fetch(pkg)
+                    val title = rawName.ifEmpty {
+                        meta?.title ?: ShieldAdbClient.KNOWN_APPS[pkg]?.first ?: ShieldAdbClient.fallbackTitle(pkg)
+                    }
+                    val newApp = WebOsClient.TvApp(pkg, title, meta?.iconUrl)
+                    newApp.iconUrl?.let { client.cacheIcon(newApp.id, it) }
+                    runOnUiThread {
+                        val current = adapter.selectedApps.ifEmpty { shieldClient.loadShortcuts() }.toMutableList()
+                        if (current.none { it.id == newApp.id }) {
+                            current.add(newApp)
+                            shieldClient.saveShortcuts(current)
+                            adapter.setApps(current, current)
+                            appsGrid.visibility = View.VISIBLE
+                            updateSummary(current)
+                        }
+                    }
+                }.start()
+            }
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
+            setColor(theme.surfaceBg); cornerRadius = 16 * d
+        })
+        dialog.show()
+        dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(theme.btnAccentBg)
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)
+    }
+
+    private fun refreshDeviceSpecificUi() {
+        val activeId = TvStore.activeId(prefs)
+        val isShield = TvStore.activeIsShield(prefs)
+        findViewById<Button>(R.id.btn_load_apps).text =
+            if (isShield) "Load Apps from Shield" else "Load Apps from TV"
+        val manualVis = if (isShield) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.divider_add_shield_app).visibility = manualVis
+        findViewById<View>(R.id.row_add_shield_app).visibility = manualVis
+        refreshShortcutStyleLabel()
+        if (activeId == lastLoadedDeviceId) return
+        lastLoadedDeviceId = activeId
+
+        val current = if (isShield) {
+            val saved = shieldClient.loadShortcuts()
+            ShieldAdbClient.seedAppColors(prefs, saved)
+            saved
+        } else {
+            client.loadShortcuts()
+        }
+        if (current.isNotEmpty()) {
+            adapter.setApps(current, current)
+            appsGrid.visibility = View.VISIBLE
+            updateSummary(current)
+            if (isShield) {
+                Thread {
+                    val enriched = shieldClient.enrichWithPlayStore(current)
+                    val changed = enriched != current
+                    if (changed) shieldClient.saveShortcuts(enriched)
+                    enriched.forEach { app ->
+                        val url = app.iconUrl
+                        if (!url.isNullOrEmpty() && client.loadCachedIcon(app.id) == null) {
+                            client.cacheIcon(app.id, url)
+                        }
+                    }
+                    runOnUiThread {
+                        if (!isFinishing && activeId == TvStore.activeId(prefs)) {
+                            if (changed) {
+                                adapter.setApps(enriched, enriched)
+                                updateSummary(enriched)
+                            } else {
+                                enriched.forEach { adapter.refreshItem(it.id) }
+                            }
+                        }
+                    }
+                }.start()
+            }
+        } else {
+            adapter.setApps(emptyList(), emptyList())
+            appsGrid.visibility = View.GONE
+            tvShortcutsSummary.text = if (isShield) {
+                "No shortcuts configured — load apps from Shield to pick some"
+            } else {
+                "No shortcuts configured — load apps from TV to pick some"
+            }
         }
     }
 
@@ -363,6 +529,7 @@ class SettingsActivity : AppCompatActivity() {
             return
         }
         refreshTvRows()
+        refreshDeviceSpecificUi()
         tipJar?.refreshPurchases()
         if (prefs.getBoolean(Tour.PREF_SETTINGS, false)) {
             prefs.edit().putBoolean(Tour.PREF_SETTINGS, false).apply()
@@ -445,7 +612,10 @@ class SettingsActivity : AppCompatActivity() {
                     this.text = tv.name; textSize = 15f; setTextColor(theme.primaryText)
                 })
                 addView(TextView(this@SettingsActivity).apply {
-                    this.text = tv.ip.ifBlank { "No address" }; textSize = 12f; setTextColor(theme.secondaryText)
+                    val kind = if (TvStore.isShield(tv)) "NVIDIA Shield" else "LG TV"
+                    this.text = if (tv.ip.isBlank()) "$kind · No address" else "$kind · ${tv.ip}"
+                    textSize = 12f
+                    setTextColor(theme.secondaryText)
                 })
             }
             row.addView(text)

@@ -29,7 +29,7 @@
             android:tag="title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="LG TV Remote"
+            android:text="@string/app_name"
             android:textColor="#FFFFFF"
             android:textSize="20sp"
             android:textStyle="bold"
@@ -41,6 +41,24 @@
             android:drawablePadding="4dp"
             android:paddingHorizontal="12dp"
             android:paddingVertical="4dp" />
+
+        <!-- Quick 1-tap switcher shown when 2+ devices (e.g. TV + NVIDIA Shield) are saved -->
+        <HorizontalScrollView
+            android:id="@+id/device_quick_switch_scroll"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/device_quick_switch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center" />
+
+        </HorizontalScrollView>
 
         <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
 
@@ -84,7 +102,10 @@
                     android:layout_marginTop="5dp" />
             </LinearLayout>
 
-            <Space android:layout_width="28dp" android:layout_height="1dp" />
+            <Space
+                android:id="@+id/space_top_left"
+                android:layout_width="28dp"
+                android:layout_height="1dp" />
 
             <LinearLayout
                 android:id="@+id/touchpad_col"
@@ -274,6 +295,7 @@
                         android:scaleType="center"
                         android:contentDescription="Input Source" />
                     <TextView
+                        android:id="@+id/tv_input_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Input"
@@ -470,6 +492,7 @@
 
                 <!-- Brightness pill + label -->
                 <LinearLayout
+                    android:id="@+id/brightness_col"
                     android:layout_width="@dimen/pill_width"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
@@ -582,6 +605,7 @@
 
                 <!-- Center gap: dpad_size minus two buttons (52+52); the Media button sits in it -->
                 <LinearLayout
+                    android:id="@+id/col_media"
                     android:layout_width="@dimen/dpad_bottom_gap"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
@@ -648,6 +672,7 @@
                 android:weightSum="5">
 
                 <LinearLayout
+                    android:id="@+id/col_screen_off"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -671,6 +696,7 @@
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/col_picture"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -744,6 +770,7 @@
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/col_sound"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"

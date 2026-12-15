@@ -18,7 +18,7 @@
             android:id="@+id/setup_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="LG Power"
+            android:text="@string/app_name"
             android:textSize="30sp"
             android:textStyle="bold"
             android:letterSpacing="0.02"
@@ -28,7 +28,7 @@
             android:id="@+id/setup_subtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Connect to your TV"
+            android:text="Connect to your TV or Shield"
             android:textSize="15sp"
             android:layout_marginBottom="48dp" />
 
@@ -49,7 +49,7 @@
                 android:id="@+id/search_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Searching for TVs on your network…"
+                android:text="Searching for TVs and Shields on your network…"
                 android:textSize="15sp"
                 android:textAlignment="center" />
 
@@ -90,7 +90,7 @@
                     android:id="@+id/no_tvs_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="No TVs found on this network"
+                    android:text="No TVs or Shields found on this network"
                     android:textSize="15sp"
                     android:textAlignment="center"
                     android:layout_marginBottom="24dp" />
@@ -122,11 +122,38 @@
                 android:layout_marginTop="12dp"
                 android:visibility="gone">
 
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginBottom="12dp">
+
+                    <Button
+                        android:id="@+id/btn_manual_type_tv"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="8dp"
+                        android:text="LG TV"
+                        android:textAllCaps="false"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btn_manual_type_shield"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:text="NVIDIA Shield"
+                        android:textAllCaps="false"
+                        android:textSize="13sp" />
+
+                </LinearLayout>
+
                 <TextView
                     android:id="@+id/manual_ip_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="TV IP ADDRESS"
+                    android:text="DEVICE IP ADDRESS"
                     android:textSize="12sp"
                     android:letterSpacing="0.06"
                     android:layout_marginBottom="8dp" />
@@ -204,6 +231,57 @@
                     android:id="@+id/pairing_spinner"
                     android:layout_width="36dp"
                     android:layout_height="36dp" />
+
+                <LinearLayout
+                    android:id="@+id/pin_group"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/pin_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="PAIRING CODE"
+                        android:textSize="12sp"
+                        android:letterSpacing="0.06"
+                        android:layout_marginBottom="8dp" />
+
+                    <EditText
+                        android:id="@+id/edit_shield_pin"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:hint="A1B2C3"
+                        android:inputType="textCapCharacters|textNoSuggestions"
+                        android:maxLength="6"
+                        android:imeOptions="actionDone"
+                        android:singleLine="true"
+                        android:gravity="center"
+                        android:letterSpacing="0.2"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        android:paddingHorizontal="12dp"
+                        android:importantForAutofill="no" />
+
+                    <TextView
+                        android:id="@+id/pin_error"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textColor="#FFE05555"
+                        android:textSize="12sp"
+                        android:layout_marginTop="6dp"
+                        android:visibility="gone" />
+
+                    <Button
+                        android:id="@+id/btn_pin_submit"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="14dp"
+                        android:text="Pair"
+                        android:textAllCaps="false" />
+
+                </LinearLayout>
 
                 <LinearLayout
                     android:id="@+id/name_group"
