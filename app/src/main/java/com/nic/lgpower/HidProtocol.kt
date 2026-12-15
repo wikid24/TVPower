@@ -34,6 +34,7 @@ object HidProtocol {
     const val KEY_BACKSPACE = 0x2A
     const val KEY_TAB = 0x2B
     const val KEY_SPACE = 0x2C
+    const val KEY_CAPS_LOCK = 0x39
     const val KEY_PRINT_SCREEN = 0x46
     const val KEY_SCROLL_LOCK = 0x47
     const val KEY_PAUSE = 0x48
@@ -48,6 +49,30 @@ object HidProtocol {
     const val KEY_DOWN = 0x51
     const val KEY_UP = 0x52
     const val KEY_MENU = 0x65
+
+    data class SpecialKey(
+        val label: String,
+        val token: String,
+        val keyCode: Int,
+        val repeatable: Boolean = false,
+    )
+
+    val NAV_SPECIAL_KEYS: List<SpecialKey> = listOf(
+        SpecialKey("Home", "Home", KEY_HOME, repeatable = true),
+        SpecialKey("End", "End", KEY_END, repeatable = true),
+        SpecialKey("PgUp", "PgUp", KEY_PAGE_UP, repeatable = true),
+        SpecialKey("PgDn", "PgDn", KEY_PAGE_DOWN, repeatable = true),
+        SpecialKey("Ins", "Ins", KEY_INSERT),
+        SpecialKey("PrtSc", "PrtSc", KEY_PRINT_SCREEN),
+        SpecialKey("ScrLk", "ScrLk", KEY_SCROLL_LOCK),
+        SpecialKey("Pause", "Pause", KEY_PAUSE),
+        SpecialKey("Caps", "Caps", KEY_CAPS_LOCK),
+        SpecialKey("Menu", "Menu", KEY_MENU),
+    )
+
+    val FUNCTION_KEYS: List<SpecialKey> = (1..12).map { n ->
+        SpecialKey("F$n", "F$n", 0x3A + (n - 1))
+    }
 
     // Consumer Control Usage Page 0x0C usages (16-bit)
     const val CONSUMER_PLAY_PAUSE = 0x00CD
@@ -289,9 +314,12 @@ object HidProtocol {
                 "enter", "return", "ret" -> "Enter"
                 "tab" -> "Tab"
                 "space", "spc" -> "Space"
-                "pgup", "pageup" -> "PgUp"
-                "pgdn", "pagedown" -> "PgDn"
-                "prtsc", "printscreen", "prtscr" -> "PrtSc"
+                "pgup", "pageup", "page_up" -> "PgUp"
+                "pgdn", "pagedown", "page_down" -> "PgDn"
+                "prtsc", "printscreen", "prtscr", "print" -> "PrtSc"
+                "scrlk", "scr_lk", "scrolllock", "scroll_lock" -> "ScrLk"
+                "ins", "insert" -> "Ins"
+                "capslock", "caps" -> "Caps"
                 "playpause", "play/pause", "play" -> "Play"
                 "volup", "volumeup" -> "Vol+"
                 "voldown", "volumedown" -> "Vol-"
@@ -378,9 +406,9 @@ object HidProtocol {
             "space", "spc" -> KEY_SPACE
             "plus" -> 0x2E
             "minus" -> 0x2D
-            "capslock", "caps" -> 0x39
+            "capslock", "caps" -> KEY_CAPS_LOCK
             "prtsc", "prtscr", "printscreen", "print" -> KEY_PRINT_SCREEN
-            "scrolllock" -> KEY_SCROLL_LOCK
+            "scrolllock", "scroll_lock", "scrlk", "scr_lk" -> KEY_SCROLL_LOCK
             "pause", "break" -> KEY_PAUSE
             "ins", "insert" -> KEY_INSERT
             "home" -> KEY_HOME

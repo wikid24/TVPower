@@ -47,6 +47,8 @@ class MainActivity : AppCompatActivity() {
     private var pcOneShotMods = 0
     private var pcLockedMods = 0
     private var pcResettingInput = false
+    private var pcFnDrawerOpen = false
+    private var pcKeyRepeatRunnable: Runnable? = null
 
     companion object {
         const val PREF_TOUR_PENDING = Tour.PREF_MAIN
@@ -971,6 +973,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         TestLog.paused(this)
+        pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
+        pcKeyRepeatRunnable = null
         pcTouchpadGesture?.cancelActiveState()
         clearPcKeyboardModifiers()
         releaseAllActiveHolds()
@@ -1241,7 +1245,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.pc_keyboard_placeholder)?.setTextColor(
             ColorUtil.withAlpha(theme.secondaryText, 0x99)
         )
-        listOf(R.id.btn_pc_key_tab, R.id.btn_pc_key_esc, R.id.btn_pc_key_del, R.id.btn_pc_key_enter, R.id.btn_pc_keyboard_close)
+        listOf(
+            R.id.btn_pc_key_left, R.id.btn_pc_key_up, R.id.btn_pc_key_down, R.id.btn_pc_key_right,
+            R.id.btn_pc_key_tab, R.id.btn_pc_key_esc, R.id.btn_pc_key_bksp, R.id.btn_pc_key_del,
+            R.id.btn_pc_key_enter, R.id.btn_pc_keyboard_close,
+        )
             .forEach { id ->
                 findViewById<TextView>(id)?.apply {
                     setTextColor(theme.primaryText)
@@ -1253,6 +1261,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         refreshPcModifierUi()
+        refreshPcFnDrawerUi()
         // Numpad dialer: type colors and ghost-key fills derived from the theme so the
         // chrome-less look holds on light themes too
         val density = resources.displayMetrics.density
@@ -2377,10 +2386,131 @@ class MainActivity : AppCompatActivity() {
                 sendPcKeyWithActiveMods(hidCode)
             }
         }
+        val keyTouchSlop = android.view.ViewConfiguration.get(this).scaledTouchSlop.toFloat()
+        fun bindRepeatableView(view: View, hidCode: Int) {
+            var downX = 0f
+            var downY = 0f
+            var cancelledByScroll = false
+            var didRepeat = false
+            view.setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = ev.rawX
+                        downY = ev.rawY
+                        cancelledByScroll = false
+                        didRepeat = false
+                        v.isPressed = true
+                        pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
+                        // Never fire on ACTION_DOWN inside a HorizontalScrollView: wait for tap-up
+                        // or a stationary hold so dragging to scroll keys never triggers Delete/arrows.
+                        val repeat = object : Runnable {
+                            override fun run() {
+                                if (!v.isPressed || cancelledByScroll) return
+                                if (!didRepeat) {
+                                    didRepeat = true
+                                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                }
+                                if (!btHid.isConnected()) {
+                                    reconnectBluetoothPc()
+                                } else {
+                                    btHid.sendKeyTap(hidCode, pcOneShotMods or pcLockedMods)
+                                }
+                                statusHandler.postDelayed(this, 55L)
+                            }
+                        }
+                        pcKeyRepeatRunnable = repeat
+                        statusHandler.postDelayed(repeat, 320L)
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (!cancelledByScroll) {
+                            val dist = kotlin.math.hypot(
+                                (ev.rawX - downX).toDouble(),
+                                (ev.rawY - downY).toDouble(),
+                            ).toFloat()
+                            if (dist > keyTouchSlop) {
+                                cancelledByScroll = true
+                                v.isPressed = false
+                                pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
+                                pcKeyRepeatRunnable = null
+                            }
+                        }
+                        false
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        cancelledByScroll = true
+                        v.isPressed = false
+                        pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
+                        pcKeyRepeatRunnable = null
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        v.isPressed = false
+                        pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
+                        pcKeyRepeatRunnable = null
+                        if (!cancelledByScroll) {
+                            if (!didRepeat) {
+                                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                sendPcKeyWithActiveMods(hidCode)
+                            } else {
+                                consumePcOneShotModifiers()
+                            }
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+        bindRepeatableView(findViewById(R.id.btn_pc_key_left), HidProtocol.KEY_LEFT)
+        bindRepeatableView(findViewById(R.id.btn_pc_key_up), HidProtocol.KEY_UP)
+        bindRepeatableView(findViewById(R.id.btn_pc_key_down), HidProtocol.KEY_DOWN)
+        bindRepeatableView(findViewById(R.id.btn_pc_key_right), HidProtocol.KEY_RIGHT)
         bindSpecialKey(R.id.btn_pc_key_tab, HidProtocol.KEY_TAB)
         bindSpecialKey(R.id.btn_pc_key_esc, HidProtocol.KEY_ESC)
-        bindSpecialKey(R.id.btn_pc_key_del, HidProtocol.KEY_DELETE)
+        bindRepeatableView(findViewById(R.id.btn_pc_key_bksp), HidProtocol.KEY_BACKSPACE)
+        bindRepeatableView(findViewById(R.id.btn_pc_key_del), HidProtocol.KEY_DELETE)
         bindSpecialKey(R.id.btn_pc_key_enter, HidProtocol.KEY_ENTER)
+
+        findViewById<View>(R.id.btn_pc_fn_toggle).setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            pcFnDrawerOpen = !pcFnDrawerOpen
+            refreshPcFnDrawerUi()
+        }
+
+        // Populate collapsible Fn special-key drawer (Navigation/System + F1..F12)
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        fun populateFnRow(containerId: Int, keys: List<HidProtocol.SpecialKey>) {
+            val row = findViewById<LinearLayout>(containerId)
+            row.removeAllViews()
+            keys.forEachIndexed { idx, key ->
+                val chip = TextView(this).apply {
+                    text = key.label
+                    textSize = 11.5f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(dp(9), 0, dp(9), 0)
+                    isClickable = true
+                    isFocusable = true
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)
+                    ).also { if (idx > 0) it.marginStart = dp(5) }
+                }
+                if (key.repeatable) {
+                    bindRepeatableView(chip, key.keyCode)
+                } else {
+                    chip.setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        sendPcKeyWithActiveMods(key.keyCode)
+                    }
+                }
+                row.addView(chip)
+            }
+        }
+        populateFnRow(R.id.pc_fn_nav_row, HidProtocol.NAV_SPECIAL_KEYS)
+        populateFnRow(R.id.pc_fn_fkeys_row, HidProtocol.FUNCTION_KEYS)
+        refreshPcFnDrawerUi()
 
         findViewById<View>(R.id.btn_pc_keyboard_close).setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -2415,6 +2545,22 @@ class MainActivity : AppCompatActivity() {
                     }
                     KeyEvent.KEYCODE_ESCAPE -> {
                         sendPcKeyWithActiveMods(HidProtocol.KEY_ESC)
+                        return@setOnKeyListener true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        sendPcKeyWithActiveMods(HidProtocol.KEY_UP)
+                        return@setOnKeyListener true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        sendPcKeyWithActiveMods(HidProtocol.KEY_DOWN)
+                        return@setOnKeyListener true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        sendPcKeyWithActiveMods(HidProtocol.KEY_LEFT)
+                        return@setOnKeyListener true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        sendPcKeyWithActiveMods(HidProtocol.KEY_RIGHT)
                         return@setOnKeyListener true
                     }
                 }
@@ -2568,6 +2714,32 @@ class MainActivity : AppCompatActivity() {
             if (activeLabels.isEmpty()) "Type to PC…" else "${activeLabels.joinToString("+")} + …"
     }
 
+    private fun refreshPcFnDrawerUi() {
+        val theme = ThemeManager.getActiveTheme(this)
+        val d = resources.displayMetrics.density
+        findViewById<View>(R.id.pc_fn_drawer)?.visibility = if (pcFnDrawerOpen) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.btn_pc_fn_toggle)?.apply {
+            setTextColor(if (pcFnDrawerOpen) theme.btnAccentText else theme.primaryText)
+            background = GradientDrawable().apply {
+                cornerRadius = 8f * d
+                setColor(if (pcFnDrawerOpen) theme.btnAccentBg else theme.circleBtnBg)
+                if (!pcFnDrawerOpen) setStroke((1f * d).toInt(), theme.btnGhostBorder)
+            }
+        }
+        listOf(R.id.pc_fn_nav_row, R.id.pc_fn_fkeys_row).forEach { id ->
+            val row = findViewById<LinearLayout>(id) ?: return@forEach
+            for (i in 0 until row.childCount) {
+                val tv = row.getChildAt(i) as? TextView ?: continue
+                tv.setTextColor(theme.primaryText)
+                tv.background = GradientDrawable().apply {
+                    cornerRadius = 7f * d
+                    setColor(theme.surfaceBg)
+                    setStroke((1f * d).toInt(), theme.btnGhostBorder)
+                }
+            }
+        }
+    }
+
     private fun setPcKeyboardOpen(open: Boolean) {
         pcKeyboardOpen = open
         val triggerRow = findViewById<View>(R.id.pc_keyboard_trigger_row)
@@ -2583,11 +2755,15 @@ class MainActivity : AppCompatActivity() {
             inner.setPadding(inner.paddingLeft, inner.paddingTop, inner.paddingRight, (8 * d).toInt())
             resetPcKeyboardSentinel(input)
             refreshPcModifierUi()
+            refreshPcFnDrawerUi()
             input.requestFocus()
             input.post {
                 imm.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
             }
         } else {
+            pcFnDrawerOpen = false
+            pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
+            pcKeyRepeatRunnable = null
             clearPcKeyboardModifiers()
             imm.hideSoftInputFromWindow(input.windowToken, 0)
             input.clearFocus()

@@ -130,5 +130,22 @@ class HidProtocolTest {
         assertEquals("Win+Shift+←", HidProtocol.compactLabel("win+shift+left"))
         assertEquals("Ctrl+Shift+Esc", HidProtocol.compactLabel("control + shift + escape"))
         assertEquals("Vol+", HidProtocol.compactLabel("volup"))
+        assertEquals("Win+PrtSc", HidProtocol.compactLabel("win+printscreen"))
+        assertEquals("ScrLk", HidProtocol.compactLabel("scrlk"))
+    }
+
+    @Test
+    fun allNavAndFunctionSpecialKeysParseToMatchingHidCodes() {
+        for (key in HidProtocol.NAV_SPECIAL_KEYS + HidProtocol.FUNCTION_KEYS) {
+            val parsed = HidProtocol.parseShortcut(key.token) as? HidProtocol.ParsedShortcut.KeyCombo
+            assertNotNull("Failed to parse ${key.token}", parsed)
+            assertEquals(0, parsed!!.modifiers)
+            assertArrayEquals(intArrayOf(key.keyCode), parsed.keyCodes)
+
+            val withMod = HidProtocol.parseShortcut("Alt+${key.token}") as? HidProtocol.ParsedShortcut.KeyCombo
+            assertNotNull("Failed to parse Alt+${key.token}", withMod)
+            assertEquals(HidProtocol.MOD_LEFT_ALT, withMod!!.modifiers)
+            assertArrayEquals(intArrayOf(key.keyCode), withMod.keyCodes)
+        }
     }
 }

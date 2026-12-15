@@ -13,6 +13,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(58, "1.44.1", "2026-12-15", listOf(
+            "Added PC arrow keys (← ↑ ↓ →), Backspace, and a space-saving collapsible Fn drawer (F1–F12, Home, End, PgUp, PgDn, Ins, PrtSc, ScrLk, Pause, Caps, Menu) to the inline keyboard bar",
+            "Added a 1-tap special-key picker (Arrows, F1–F12, Nav/System keys) inside the PC Custom Shortcut creator",
+            "Prevented accidental keystrokes (such as Delete) while horizontally scrolling the PC special-key rows",
+        )),
         Release(57, "1.44.0", "2026-12-15", listOf(
             "Added Bluetooth PC Mouse & Keyboard mode (native Android Bluetooth HID, no PC companion software required)",
             "PC remote replaces TV controls with a low-latency multi-touch touchpad: 1-tap left click, 2-tap right click, 2-finger scroll/pan, pinch to zoom, and long-press drag-lock (tap once to release)",

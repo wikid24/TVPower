@@ -1205,9 +1205,9 @@
                             android:id="@+id/btn_pc_mod_ctrl"
                             android:layout_width="wrap_content"
                             android:layout_height="32dp"
-                            android:layout_marginEnd="6dp"
+                            android:layout_marginEnd="5dp"
                             android:gravity="center"
-                            android:paddingHorizontal="11dp"
+                            android:paddingHorizontal="9dp"
                             android:text="Ctrl"
                             android:textSize="12sp"
                             android:textStyle="bold"
@@ -1218,9 +1218,9 @@
                             android:id="@+id/btn_pc_mod_shift"
                             android:layout_width="wrap_content"
                             android:layout_height="32dp"
-                            android:layout_marginEnd="6dp"
+                            android:layout_marginEnd="5dp"
                             android:gravity="center"
-                            android:paddingHorizontal="11dp"
+                            android:paddingHorizontal="9dp"
                             android:text="Shift"
                             android:textSize="12sp"
                             android:textStyle="bold"
@@ -1231,9 +1231,9 @@
                             android:id="@+id/btn_pc_mod_alt"
                             android:layout_width="wrap_content"
                             android:layout_height="32dp"
-                            android:layout_marginEnd="6dp"
+                            android:layout_marginEnd="5dp"
                             android:gravity="center"
-                            android:paddingHorizontal="11dp"
+                            android:paddingHorizontal="9dp"
                             android:text="Alt"
                             android:textSize="12sp"
                             android:textStyle="bold"
@@ -1244,9 +1244,9 @@
                             android:id="@+id/btn_pc_mod_win"
                             android:layout_width="wrap_content"
                             android:layout_height="32dp"
-                            android:layout_marginEnd="8dp"
+                            android:layout_marginEnd="7dp"
                             android:gravity="center"
-                            android:paddingHorizontal="11dp"
+                            android:paddingHorizontal="9dp"
                             android:text="Win"
                             android:textSize="12sp"
                             android:textStyle="bold"
@@ -1254,12 +1254,78 @@
                             android:focusable="true" />
 
                         <TextView
-                            android:id="@+id/btn_pc_key_tab"
+                            android:id="@+id/btn_pc_key_left"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:layout_marginEnd="4dp"
+                            android:gravity="center"
+                            android:text="←"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:contentDescription="Left Arrow"
+                            android:clickable="true"
+                            android:focusable="true" />
+
+                        <TextView
+                            android:id="@+id/btn_pc_key_up"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:layout_marginEnd="4dp"
+                            android:gravity="center"
+                            android:text="↑"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:contentDescription="Up Arrow"
+                            android:clickable="true"
+                            android:focusable="true" />
+
+                        <TextView
+                            android:id="@+id/btn_pc_key_down"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:layout_marginEnd="4dp"
+                            android:gravity="center"
+                            android:text="↓"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:contentDescription="Down Arrow"
+                            android:clickable="true"
+                            android:focusable="true" />
+
+                        <TextView
+                            android:id="@+id/btn_pc_key_right"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:layout_marginEnd="6dp"
+                            android:gravity="center"
+                            android:text="→"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:contentDescription="Right Arrow"
+                            android:clickable="true"
+                            android:focusable="true" />
+
+                        <TextView
+                            android:id="@+id/btn_pc_fn_toggle"
                             android:layout_width="wrap_content"
                             android:layout_height="32dp"
                             android:layout_marginEnd="6dp"
                             android:gravity="center"
-                            android:paddingHorizontal="10dp"
+                            android:paddingHorizontal="9dp"
+                            android:text="Fn"
+                            android:textSize="12sp"
+                            android:textStyle="bold"
+                            android:contentDescription="Function and special keys"
+                            android:clickable="true"
+                            android:focusable="true" />
+
+                        <TextView
+                            android:id="@+id/btn_pc_key_tab"
+                            android:layout_width="wrap_content"
+                            android:layout_height="32dp"
+                            android:layout_marginEnd="5dp"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
                             android:text="Tab"
                             android:textSize="12sp"
                             android:textStyle="bold"
@@ -1270,12 +1336,26 @@
                             android:id="@+id/btn_pc_key_esc"
                             android:layout_width="wrap_content"
                             android:layout_height="32dp"
-                            android:layout_marginEnd="6dp"
+                            android:layout_marginEnd="5dp"
                             android:gravity="center"
-                            android:paddingHorizontal="10dp"
+                            android:paddingHorizontal="9dp"
                             android:text="Esc"
                             android:textSize="12sp"
                             android:textStyle="bold"
+                            android:clickable="true"
+                            android:focusable="true" />
+
+                        <TextView
+                            android:id="@+id/btn_pc_key_bksp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="32dp"
+                            android:layout_marginEnd="5dp"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
+                            android:text="Bksp"
+                            android:textSize="12sp"
+                            android:textStyle="bold"
+                            android:contentDescription="Backspace"
                             android:clickable="true"
                             android:focusable="true" />
 
@@ -1284,7 +1364,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="32dp"
                             android:gravity="center"
-                            android:paddingHorizontal="10dp"
+                            android:paddingHorizontal="9dp"
                             android:text="Del"
                             android:textSize="12sp"
                             android:textStyle="bold"
@@ -1294,6 +1374,44 @@
                     </LinearLayout>
 
                 </HorizontalScrollView>
+
+                <!-- Collapsible Fn drawer: F1-F12 + Home/End/PgUp/PgDn/Ins/Del/PrtSc/ScrLk/Pause/Caps/Menu -->
+                <LinearLayout
+                    android:id="@+id/pc_fn_drawer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/pc_fn_nav_row"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+
+                    </HorizontalScrollView>
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="5dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/pc_fn_fkeys_row"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+
+                    </HorizontalScrollView>
+
+                </LinearLayout>
 
                 <!-- Live text input + Enter + Close -->
                 <LinearLayout

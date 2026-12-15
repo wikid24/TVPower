@@ -139,6 +139,68 @@ fun Activity.showPcShortcutDialog(
     }
     root.addView(modRow)
 
+    // Collapsible special-key picker (Arrows, Nav/System, F1-F12) for 1-tap shortcut building
+    val specialKeysWrap = WrapLayout(this).apply {
+        hGapPx = dp(5)
+        vGapPx = dp(5)
+        visibility = View.GONE
+    }
+    val specialToggle = TextView(this).apply {
+        text = "Insert special key (Arrows, F1–F12, Nav…) ▾"
+        textSize = 12f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setTextColor(theme.btnAccentBg)
+        setPadding(0, dp(10), 0, dp(6))
+        setOnClickListener {
+            val open = specialKeysWrap.visibility != View.VISIBLE
+            specialKeysWrap.visibility = if (open) View.VISIBLE else View.GONE
+            text = if (open) "Hide special keys ▴" else "Insert special key (Arrows, F1–F12, Nav…) ▾"
+        }
+    }
+    val pickerKeys: List<Pair<String, String>> = listOf(
+        "←" to "Left",
+        "↑" to "Up",
+        "↓" to "Down",
+        "→" to "Right",
+        "Tab" to "Tab",
+        "Esc" to "Esc",
+        "Enter" to "Enter",
+        "Bksp" to "Backspace",
+        "Del" to "Del",
+        "Space" to "Space",
+    ) + HidProtocol.NAV_SPECIAL_KEYS.map { it.label to it.token } +
+        HidProtocol.FUNCTION_KEYS.map { it.label to it.token }
+
+    pickerKeys.forEach { (chipLabel, token) ->
+        val chip = TextView(this).apply {
+            text = chipLabel
+            textSize = 11f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(theme.primaryText)
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            background = GradientDrawable().apply {
+                cornerRadius = 7f * d
+                setColor(theme.circleBtnBg)
+                setStroke(dp(1), theme.btnGhostBorder)
+            }
+            setOnClickListener {
+                val cur = specField.text.toString().trim()
+                val next = when {
+                    cur.isEmpty() -> token
+                    cur.endsWith("+") -> cur + token
+                    else -> "$cur+$token"
+                }
+                specField.setText(next)
+                specField.setSelection(next.length)
+                errorView.visibility = View.GONE
+                refreshModChips()
+            }
+        }
+        specialKeysWrap.addView(chip)
+    }
+    root.addView(specialToggle)
+    root.addView(specialKeysWrap)
+
     root.addView(sectionLabel("KEY COMBINATION"))
     root.addView(specField)
     root.addView(errorView)
