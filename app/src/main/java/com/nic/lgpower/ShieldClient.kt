@@ -28,56 +28,6 @@ class ShieldClient(context: Context) {
         const val VOICE_CHUNK_MIN_SIZE = 8 * 1024
         const val VOICE_CHUNK_MAX_SIZE = 20 * 1024
 
-        private val DIAL_APPS: List<Pair<String, String>> = listOf(
-            "YouTube" to "com.google.android.youtube.tv",
-            "Netflix" to "com.netflix.ninja",
-            "Plex" to "com.plexapp.android",
-            "AmazonInstantVideo" to "com.amazon.amazonvideo.livingroom",
-            "PrimeVideo" to "com.amazon.amazonvideo.livingroom",
-            "DisneyPlus" to "com.disney.disneyplus",
-            "Spotify" to "com.spotify.tv.android",
-            "Hulu" to "com.hulu.livingroomplus",
-            "HBOMax" to "com.wbd.stream",
-            "AppleTV" to "com.apple.atve.androidtv.appletv",
-            "Twitch" to "tv.twitch.android.app",
-            "Peacock" to "com.peacocktv.peacockandroid",
-            "ParamountPlus" to "com.cbs.ott",
-            "Tubi" to "com.tubitv",
-            "PlutoTV" to "tv.pluto.android",
-            "Crunchyroll" to "com.crunchyroll.crunchyroid",
-            "Kodi" to "org.xbmc.kodi",
-            "VLC" to "org.videolan.vlc",
-        )
-
-        private val CURATED_PACKAGES: List<String> = listOf(
-            "com.google.android.youtube.tv",
-            "com.netflix.ninja",
-            "com.plexapp.android",
-            "com.disney.disneyplus",
-            "com.amazon.amazonvideo.livingroom",
-            "com.spotify.tv.android",
-            "com.wbd.stream",
-            "com.apple.atve.androidtv.appletv",
-            "tv.twitch.android.app",
-            "com.hulu.livingroomplus",
-            "com.peacocktv.peacockandroid",
-            "com.cbs.ott",
-            "com.tubitv",
-            "tv.pluto.android",
-            "com.crunchyroll.crunchyroid",
-            "org.xbmc.kodi",
-            "com.teamsmart.videomanager.tv",
-            "org.jellyfin.androidtv",
-            "tv.emby.embyatv",
-            "org.videolan.vlc",
-            "com.stremio.one",
-            "com.valvesoftware.steamlink",
-            "com.nvidia.geforcenow",
-            "com.nvidia.tegrazone3",
-            "com.google.android.videos",
-            "com.android.vending",
-        )
-
         fun pickDefaultShortcuts(installed: List<WebOsClient.TvApp>): List<WebOsClient.TvApp> {
             val preferred = listOf(
                 "com.google.android.youtube.tv",
@@ -101,8 +51,11 @@ class ShieldClient(context: Context) {
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("webos", Context.MODE_PRIVATE)
+    private val shieldService by lazy { ShieldMouseClient.getInstance(appContext) }
 
     val deviceIp: String get() = prefs.getString("tv_ip", "") ?: ""
+
+    fun isServicePaired(): Boolean = shieldService.isPaired(deviceIp)
 
     sealed class Status {
         data object Connecting : Status()
@@ -262,6 +215,10 @@ class ShieldClient(context: Context) {
     @Volatile private var readyLatch = CountDownLatch(1)
     @Volatile private var voiceLatch: CountDownLatch? = null
     @Volatile private var voiceSessionId: Int? = null
+    private val heldKeys = java.util.Collections.synchronizedSet(LinkedHashSet<Int>())
+    private val heldKeyTransport = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+    @Volatile private var held6466CenterDownAtMs = 0L
+    @Volatile private var lastEndLongAtMs = 0L
     private var readerGeneration = 0
 
     @Volatile var onStatusChanged: ((Status) -> Unit)? = null
@@ -462,6 +419,10 @@ class ShieldClient(context: Context) {
         voiceSessionId = null
         voiceLatch?.countDown()
         voiceLatch = null
+        heldKeys.clear()
+        heldKeyTransport.entries.removeIf { it.value == 6466 }
+        held6466CenterDownAtMs = 0L
+        lastEndLongAtMs = 0L
     }
 
     private fun ensureReady(): Boolean {
@@ -489,8 +450,100 @@ class ShieldClient(context: Context) {
         return WebOsClient.Result.Error("Command failed")
     }
 
-    fun sendKey(keyCode: Int, direction: Int = ShieldProto.DIR_SHORT): WebOsClient.Result =
-        sendPayload(ShieldProto.remoteKeyInject(keyCode, direction))
+    fun sendKey(keyCode: Int, direction: Int = ShieldProto.DIR_SHORT): WebOsClient.Result {
+        val ip = deviceIp
+        val evdev = ShieldMouseProto.evdevForAndroidKeyCode(keyCode)
+
+        when (direction) {
+            ShieldProto.DIR_START_LONG -> {
+                if (evdev != null && ip.isNotBlank() && shieldService.isPaired(ip) &&
+                    shieldService.sendKeyState(ip, evdev, down = true)
+                ) {
+                    heldKeyTransport[keyCode] = 8987
+                    return WebOsClient.Result.Success
+                }
+                heldKeyTransport[keyCode] = 6466
+                heldKeys.add(keyCode)
+                if (keyCode == ShieldProto.KEYCODE_DPAD_CENTER) {
+                    held6466CenterDownAtMs = System.currentTimeMillis()
+                }
+            }
+            ShieldProto.DIR_END_LONG -> {
+                val transport = heldKeyTransport.remove(keyCode)
+                if (transport == 8987 || (transport == null && evdev != null && ip.isNotBlank() && shieldService.isPaired(ip) && shieldService.isReady())) {
+                    if (evdev != null) {
+                        shieldService.sendKeyState(ip, evdev, down = false)
+                        lastEndLongAtMs = System.currentTimeMillis()
+                    }
+                    return WebOsClient.Result.Success
+                }
+                heldKeys.remove(keyCode)
+                val wasSustainedCenterHold = keyCode == ShieldProto.KEYCODE_DPAD_CENTER &&
+                    held6466CenterDownAtMs > 0L &&
+                    (System.currentTimeMillis() - held6466CenterDownAtMs) >= 300L
+                if (keyCode == ShieldProto.KEYCODE_DPAD_CENTER) {
+                    held6466CenterDownAtMs = 0L
+                }
+                // If the session already dropped while held, Android TV has already released pressed
+                // keys on socket teardown; avoid blocking/reconnecting or toasting on finger lift.
+                if (!handshakeReady || remoteOut == null) {
+                    return WebOsClient.Result.Success
+                }
+                val result = sendPayload(ShieldProto.remoteKeyInject(keyCode, direction))
+                if (result is WebOsClient.Result.Success) {
+                    lastEndLongAtMs = System.currentTimeMillis()
+                }
+                if (wasSustainedCenterHold) {
+                    // Android TV's remote service (port 6466) can leave Kodi's context menu
+                    // unresponsive to KEYCODE_BACK after a long DPAD_CENTER hold; recycling the
+                    // session flushes server-side key state cleanly before subsequent Back presses.
+                    synchronized(sessionLock) {
+                        closeSocketLocked()
+                    }
+                    resumeConnection()
+                }
+                return result
+            }
+            ShieldProto.DIR_SHORT -> {
+                val hasOtherHeld = synchronized(heldKeys) { heldKeys.any { it != keyCode } } ||
+                    heldKeyTransport.keys.any { it != keyCode }
+                if (hasOtherHeld) {
+                    releaseAllHeldKeys()
+                }
+                val elapsedSinceEnd = System.currentTimeMillis() - lastEndLongAtMs
+                if (lastEndLongAtMs > 0L && elapsedSinceEnd in 0 until 35L) {
+                    runCatching { Thread.sleep(35L - elapsedSinceEnd) }
+                }
+                if (evdev != null && ip.isNotBlank() && shieldService.isPaired(ip) &&
+                    shieldService.sendKeyTap(ip, evdev)
+                ) {
+                    return WebOsClient.Result.Success
+                }
+            }
+        }
+        val elapsedSinceEnd = System.currentTimeMillis() - lastEndLongAtMs
+        if (lastEndLongAtMs > 0L && elapsedSinceEnd in 0 until 35L) {
+            runCatching { Thread.sleep(35L - elapsedSinceEnd) }
+        }
+        return sendPayload(ShieldProto.remoteKeyInject(keyCode, direction))
+    }
+
+    fun releaseAllHeldKeys() {
+        val had8987 = heldKeyTransport.entries.any { it.value == 8987 }
+        heldKeyTransport.clear()
+        if (had8987) {
+            shieldService.releaseAllHeldKeys()
+            lastEndLongAtMs = System.currentTimeMillis()
+        }
+        val pending = synchronized(heldKeys) {
+            heldKeys.toList().also { heldKeys.clear() }
+        }
+        if (pending.isEmpty() || !handshakeReady || remoteOut == null) return
+        pending.forEach { code ->
+            runCatching { writeFrameRaw(ShieldProto.remoteKeyInject(code, ShieldProto.DIR_END_LONG)) }
+        }
+        lastEndLongAtMs = System.currentTimeMillis()
+    }
 
     fun pressUp() = sendKey(ShieldProto.KEYCODE_DPAD_UP)
     fun pressDown() = sendKey(ShieldProto.KEYCODE_DPAD_DOWN)
@@ -499,8 +552,27 @@ class ShieldClient(context: Context) {
     fun pressOk() = sendKey(ShieldProto.KEYCODE_DPAD_CENTER)
     fun pressHome() = sendKey(ShieldProto.KEYCODE_HOME)
     fun pressBack() = sendKey(ShieldProto.KEYCODE_BACK)
-    fun pressSettings(): WebOsClient.Result = sendKey(ShieldProto.KEYCODE_SETTINGS)
-    fun pressMenu() = sendKey(ShieldProto.KEYCODE_MENU)
+    fun pressSettings(): WebOsClient.Result {
+        val ip = deviceIp
+        if (ip.isNotBlank() && shieldService.isPaired(ip)) {
+            if (shieldService.launchApp(ip, "com.android.tv.settings") == true) {
+                return WebOsClient.Result.Success
+            }
+            if (shieldService.launchApp(ip, "com.android.settings") == true) {
+                return WebOsClient.Result.Success
+            }
+        }
+        return sendKey(ShieldProto.KEYCODE_SETTINGS)
+    }
+
+    fun pressMenu(): WebOsClient.Result {
+        val ip = deviceIp
+        if (ip.isNotBlank() && shieldService.isPaired(ip) && shieldService.sendMenuKey(ip)) {
+            return WebOsClient.Result.Success
+        }
+        return sendKey(ShieldProto.KEYCODE_MENU)
+    }
+
     fun pressPower() = sendKey(ShieldProto.KEYCODE_POWER)
     fun volumeUp() = sendKey(ShieldProto.KEYCODE_VOLUME_UP)
     fun volumeDown() = sendKey(ShieldProto.KEYCODE_VOLUME_DOWN)
@@ -509,44 +581,34 @@ class ShieldClient(context: Context) {
     fun channelDown() = sendKey(ShieldProto.KEYCODE_CHANNEL_DOWN)
 
     /**
-     * Discovers NVIDIA Shield apps without requesting or using Network Debugging (ADB):
-     * 1. Probes DIAL (port 8008) for installed streaming apps if reachable.
-     * 2. Merges the curated Shield app catalog when [includeCatalogFallback] is true.
-     * 3. Enriches every package with its real Google Play Store name and HD icon URL.
+     * Queries only the applications actually installed on the NVIDIA Shield via the paired
+     * companion service (port 8987), without requesting Network Debugging (ADB) and without
+     * falling back to an unverified catalog list. Enriches packages with Play Store icons.
      */
-    fun listApps(includeCatalogFallback: Boolean = true): List<WebOsClient.TvApp> {
+    fun listApps(): List<WebOsClient.TvApp> {
         val ip = deviceIp
-        val byPkg = LinkedHashMap<String, WebOsClient.TvApp>()
-
-        if (ip.isNotBlank()) {
-            discoverDialPackages(ip).forEach { pkg ->
-                val knownName = ShieldAdbClient.KNOWN_APPS[pkg]?.first ?: ShieldAdbClient.fallbackTitle(pkg)
-                byPkg[pkg] = WebOsClient.TvApp(pkg, knownName)
-            }
-        }
-
-        if (includeCatalogFallback) {
-            CURATED_PACKAGES.forEach { pkg ->
-                if (!byPkg.containsKey(pkg)) {
-                    val knownName = ShieldAdbClient.KNOWN_APPS[pkg]?.first ?: ShieldAdbClient.fallbackTitle(pkg)
-                    byPkg[pkg] = WebOsClient.TvApp(pkg, knownName)
-                }
-            }
-        }
-
-        val enriched = enrichWithPlayStore(byPkg.values.toList())
+        if (ip.isBlank()) return emptyList()
+        val installed = shieldService.fetchInstalledApps(ip) ?: return emptyList()
+        val enriched = enrichWithPlayStore(installed, preserveExistingTitles = true)
         ShieldAdbClient.seedAppColors(prefs, enriched)
         return enriched.sortedBy { it.title.lowercase() }
     }
 
-    fun enrichWithPlayStore(apps: List<WebOsClient.TvApp>): List<WebOsClient.TvApp> {
+    fun enrichWithPlayStore(
+        apps: List<WebOsClient.TvApp>,
+        preserveExistingTitles: Boolean = false,
+    ): List<WebOsClient.TvApp> {
         if (apps.isEmpty()) return emptyList()
         val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
         val out = java.util.concurrent.ConcurrentHashMap<String, WebOsClient.TvApp>()
         apps.forEach { app ->
             pool.submit {
                 val meta = PlayStoreMetadata.fetch(app.id)
-                val title = meta?.title ?: ShieldAdbClient.KNOWN_APPS[app.id]?.first ?: app.title
+                val title = if (preserveExistingTitles && app.title.isNotBlank()) {
+                    app.title
+                } else {
+                    meta?.title ?: ShieldAdbClient.KNOWN_APPS[app.id]?.first ?: app.title
+                }
                 val iconUrl = meta?.iconUrl ?: app.iconUrl
                 out[app.id] = WebOsClient.TvApp(app.id, title, iconUrl)
             }
@@ -556,34 +618,28 @@ class ShieldClient(context: Context) {
         return apps.map { out[it.id] ?: it }
     }
 
-    private fun discoverDialPackages(ip: String): List<String> {
-        val http = okhttp3.OkHttpClient.Builder()
-            .connectTimeout(500, java.util.concurrent.TimeUnit.MILLISECONDS)
-            .readTimeout(500, java.util.concurrent.TimeUnit.MILLISECONDS)
-            .build()
-        val found = java.util.Collections.synchronizedList(ArrayList<String>())
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
-        DIAL_APPS.forEach { (dialName, pkg) ->
-            pool.submit {
-                runCatching {
-                    val req = okhttp3.Request.Builder().url("http://$ip:8008/apps/$dialName").get().build()
-                    http.newCall(req).execute().use { resp ->
-                        if (resp.isSuccessful) found.add(pkg)
-                    }
-                }
-            }
-        }
-        pool.shutdown()
-        pool.awaitTermination(1500, java.util.concurrent.TimeUnit.MILLISECONDS)
-        return found.distinct()
-    }
-
     fun launchApp(appId: String): WebOsClient.Result {
         if (appId.contains("://")) {
             return sendPayload(ShieldProto.remoteAppLinkLaunch(appId))
         }
-        val link = ShieldAdbClient.PACKAGE_TO_APPLINK[appId] ?: "market://launch?id=$appId"
-        return sendPayload(ShieldProto.remoteAppLinkLaunch(link))
+        val ip = deviceIp
+        if (ip.isBlank()) return WebOsClient.Result.Error("No Shield configured")
+        if (!shieldService.isPaired(ip)) {
+            return WebOsClient.Result.NeedsPairing
+        }
+        return when (shieldService.launchApp(ip, appId)) {
+            true -> WebOsClient.Result.Success
+            false -> {
+                val schemeLink = ShieldAdbClient.PACKAGE_TO_APPLINK[appId]
+                if (schemeLink != null) sendPayload(ShieldProto.remoteAppLinkLaunch(schemeLink))
+                else WebOsClient.Result.Error("App could not be opened on Shield")
+            }
+            null -> {
+                val schemeLink = ShieldAdbClient.PACKAGE_TO_APPLINK[appId]
+                if (schemeLink != null) sendPayload(ShieldProto.remoteAppLinkLaunch(schemeLink))
+                else WebOsClient.Result.Error("Shield unreachable — check network connection")
+            }
+        }
     }
 
     /**

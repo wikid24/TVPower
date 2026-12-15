@@ -22,6 +22,9 @@ internal object ShieldMouseProto {
     const val SERVICE_HANDSHAKE = 1
     const val SERVICE_AUTH = 10
     const val SERVICE_VIRTUAL_INPUT = 1001
+    const val SERVICE_APP = 1009
+
+    const val CAPABILITIES_ALL = 0x13ffb
 
     // Auth commands
     const val AUTH_ACCESS = 1000
@@ -33,14 +36,49 @@ internal object ShieldMouseProto {
     const val ACCESS_GRANTED = 1000
     const val PAIR_OK = 1
 
-    // Mouse virtual input constants
+    // App DB / launch commands (SERVICE_APP = 1009)
+    const val APP_CMD_LIST = 0
+    const val APP_RESPONSE_DB = 1
+    const val APP_CMD_START = 2
+    const val APP_RESPONSE_START = 3
+
+    // Mouse / key virtual input constants (SERVICE_VIRTUAL_INPUT = 1001)
+    const val ACCESSORY_REMOTE = 1
     const val ACCESSORY_MOUSE = 2
     const val MOUSE_SET_RANGE = 12
     const val MOUSE_COMMAND = 20
 
+    const val INPUT_KEY = 10
     const val INPUT_BUTTON = 10
     const val INPUT_RELATIVE = 20
     const val INPUT_WHEEL = 22
+
+    const val KEY_EVDEV_UP = 103
+    const val KEY_EVDEV_LEFT = 105
+    const val KEY_EVDEV_RIGHT = 106
+    const val KEY_EVDEV_DOWN = 108
+    const val KEY_EVDEV_MENU = 139
+    const val KEY_EVDEV_BACK = 158
+    const val KEY_EVDEV_REWIND = 168
+    const val KEY_EVDEV_HOME = 172
+    const val KEY_EVDEV_FAST_FORWARD = 208
+    const val KEY_EVDEV_PLAY_PAUSE = 315
+    const val KEY_EVDEV_SELECT = 353
+
+    fun evdevForAndroidKeyCode(keyCode: Int): Int? = when (keyCode) {
+        ShieldProto.KEYCODE_DPAD_UP -> KEY_EVDEV_UP
+        ShieldProto.KEYCODE_DPAD_DOWN -> KEY_EVDEV_DOWN
+        ShieldProto.KEYCODE_DPAD_LEFT -> KEY_EVDEV_LEFT
+        ShieldProto.KEYCODE_DPAD_RIGHT -> KEY_EVDEV_RIGHT
+        ShieldProto.KEYCODE_DPAD_CENTER -> KEY_EVDEV_SELECT
+        ShieldProto.KEYCODE_HOME -> KEY_EVDEV_HOME
+        ShieldProto.KEYCODE_BACK -> KEY_EVDEV_BACK
+        ShieldProto.KEYCODE_MENU -> KEY_EVDEV_MENU
+        ShieldProto.KEYCODE_MEDIA_PLAY_PAUSE -> KEY_EVDEV_PLAY_PAUSE
+        ShieldProto.KEYCODE_MEDIA_REWIND -> KEY_EVDEV_REWIND
+        ShieldProto.KEYCODE_MEDIA_FAST_FORWARD -> KEY_EVDEV_FAST_FORWARD
+        else -> null
+    }
 
     const val BTN_LEFT = 272
     const val BTN_RIGHT = 273
@@ -85,6 +123,10 @@ internal object ShieldMouseProto {
 
         fun uint32(field: Int, value: Int) {
             if (value == 0) return
+            uint32Always(field, value)
+        }
+
+        fun uint32Always(field: Int, value: Int) {
             writeVarint(out, ((field shl 3) or 0).toLong())
             writeVarint(out, value.toLong() and 0xFFFFFFFFL)
         }
@@ -127,14 +169,23 @@ internal object ShieldMouseProto {
             val tag = readVarint(inp).toInt()
             when (tag) {
                 8 -> service = readVarint(inp).toInt()
-                24, 40 -> readVarint(inp)
                 18 -> {
                     val s = service ?: throw IllegalStateException("Missing Shield service header")
                     val size = readVarint(inp).toInt()
-                    if (size < 0 || size > 256 * 1024) throw IllegalStateException("Shield message too large: $size")
+                    if (size < 0 || size > 2 * 1024 * 1024) throw IllegalStateException("Shield message too large: $size")
                     return s to readExact(inp, size)
                 }
-                else -> throw IllegalStateException("Unrecognized Shield mouse framing tag: $tag")
+                else -> when (tag and 0x07) {
+                    0 -> readVarint(inp)
+                    1 -> readExact(inp, 8)
+                    2 -> {
+                        val size = readVarint(inp).toInt()
+                        if (size < 0 || size > 2 * 1024 * 1024) throw IllegalStateException("Shield field too large: $size")
+                        readExact(inp, size)
+                    }
+                    5 -> readExact(inp, 4)
+                    else -> throw IllegalStateException("Unrecognized Shield framing tag: $tag")
+                }
             }
         }
     }
@@ -144,10 +195,20 @@ internal object ShieldMouseProto {
             uint32(1, 1) // command
             string(2, name)
             uint32(3, 1) // os
-            uint32(5, 1) // capabilities
+            uint32(5, CAPABILITIES_ALL)
         }.toByteArray()
         return packet(SERVICE_HANDSHAKE, body)
     }
+
+    /**
+     * Exact keepalive packet sent periodically by the Shield TV protocol (080028fae0a6c0d130)
+     * so the server keeps the port 8987 TLS session alive across idle gaps.
+     */
+    fun keepAlivePacket(): ByteArray = byteArrayOf(
+        0x08, 0x00, 0x28,
+        0xFA.toByte(), 0xE0.toByte(), 0xA6.toByte(),
+        0xC0.toByte(), 0xD1.toByte(), 0x30
+    )
 
     fun requestPinPacket(): ByteArray {
         val body = Writer().apply {
@@ -166,6 +227,35 @@ internal object ShieldMouseProto {
             bytes(2, pinBytes)
         }.toByteArray()
         return packet(SERVICE_AUTH, body)
+    }
+
+    fun listAppsPacket(): ByteArray {
+        val body = Writer().apply {
+            uint32Always(1, APP_CMD_LIST)
+        }.toByteArray()
+        return packet(SERVICE_APP, body)
+    }
+
+    fun startAppPacket(packageName: String): ByteArray {
+        val inner = Writer().apply {
+            string(1, packageName)
+        }.toByteArray()
+        val body = Writer().apply {
+            uint32(1, APP_CMD_START)
+            bytes(2, inner)
+        }.toByteArray()
+        return packet(SERVICE_APP, body)
+    }
+
+    fun keyPacket(evdevCode: Int, state: Int): ByteArray {
+        val body = Writer().apply {
+            uint32(1, MOUSE_COMMAND)
+            uint32(2, ACCESSORY_REMOTE)
+            uint32(4, INPUT_KEY)
+            uint32(5, state)
+            packedSint32(6, intArrayOf(evdevCode))
+        }.toByteArray()
+        return packet(SERVICE_VIRTUAL_INPUT, body)
     }
 
     fun mousePacket(
@@ -187,6 +277,12 @@ internal object ShieldMouseProto {
     data class AuthMsg(val command: Int, val detail: ByteArray)
     data class PairResultMsg(val result: Int, val keyDer: ByteArray, val certDer: ByteArray)
 
+    sealed class AppResponse {
+        data class AppList(val apps: List<WebOsClient.TvApp>) : AppResponse()
+        data class StartResult(val success: Boolean) : AppResponse()
+        data object Other : AppResponse()
+    }
+
     fun parseAuth(body: ByteArray): AuthMsg {
         val f = ShieldProto.parseFields(body)
         val cmd = f.firstOrNull { it.number == 1 && it.wireType == 0 }?.varint?.toInt() ?: 0
@@ -205,5 +301,75 @@ internal object ShieldMouseProto {
         val key = f.firstOrNull { it.number == 3 && it.wireType == 2 }?.bytes ?: ByteArray(0)
         val cert = f.firstOrNull { it.number == 4 && it.wireType == 2 }?.bytes ?: ByteArray(0)
         return PairResultMsg(result, key, cert)
+    }
+
+    fun parseAppResponse(body: ByteArray): AppResponse {
+        val f = ShieldProto.parseFields(body)
+        val cmd = f.firstOrNull { it.number == 1 && it.wireType == 0 }?.varint?.toInt() ?: return AppResponse.Other
+        return when (cmd) {
+            APP_RESPONSE_DB -> {
+                val listBytes = f.firstOrNull { it.number == 2 && it.wireType == 2 }?.bytes
+                    ?: return AppResponse.AppList(emptyList())
+                AppResponse.AppList(parseAppList(listBytes))
+            }
+            APP_RESPONSE_START -> {
+                val errBytes = f.firstOrNull { it.number == 2 && it.wireType == 2 }?.bytes
+                val errCode = errBytes?.let {
+                    ShieldProto.parseFields(it).firstOrNull { ef -> ef.number == 1 && ef.wireType == 0 }?.varint?.toInt()
+                }
+                AppResponse.StartResult(errCode != 1)
+            }
+            else -> AppResponse.Other
+        }
+    }
+
+    private fun parseAppList(listBytes: ByteArray): List<WebOsClient.TvApp> {
+        val byPkg = LinkedHashMap<String, WebOsClient.TvApp>()
+        val listFields = ShieldProto.parseFields(listBytes)
+        for (item in listFields) {
+            if (item.number != 1 || item.wireType != 2) continue
+            val entry = extractAppEntry(item.bytes) ?: continue
+            val (pkg, title) = entry
+            if (ShieldAdbClient.isExcluded(pkg)) continue
+            if (!byPkg.containsKey(pkg)) {
+                val cleanTitle = title.ifBlank {
+                    ShieldAdbClient.KNOWN_APPS[pkg]?.first ?: ShieldAdbClient.fallbackTitle(pkg)
+                }
+                byPkg[pkg] = WebOsClient.TvApp(id = pkg, title = cleanTitle)
+            }
+        }
+        return byPkg.values.sortedBy { it.title.lowercase() }
+    }
+
+    private fun extractAppEntry(entryBytes: ByteArray): Pair<String, String>? {
+        val ef = ShieldProto.parseFields(entryBytes)
+        val f1 = ef.firstOrNull { it.number == 1 && it.wireType == 2 }?.bytes ?: return null
+        if (!looksLikePackageName(f1)) {
+            val nested = ShieldProto.parseFields(f1)
+            val nf1 = nested.firstOrNull { it.number == 1 && it.wireType == 2 }?.bytes
+            if (nf1 != null && looksLikePackageName(nf1)) {
+                val pkg = nf1.toString(Charsets.UTF_8).trim()
+                val title = (nested.firstOrNull { it.number == 2 && it.wireType == 2 }?.bytes
+                    ?: ef.firstOrNull { it.number == 2 && it.wireType == 2 }?.bytes)
+                    ?.toString(Charsets.UTF_8)?.trim().orEmpty()
+                return pkg to title
+            }
+            return null
+        }
+        val pkg = f1.toString(Charsets.UTF_8).trim()
+        val title = ef.firstOrNull { it.number == 2 && it.wireType == 2 }?.bytes
+            ?.toString(Charsets.UTF_8)?.trim().orEmpty()
+        return pkg to title
+    }
+
+    private fun looksLikePackageName(bytes: ByteArray): Boolean {
+        if (bytes.isEmpty() || bytes.size > 200) return false
+        var hasDot = false
+        for (b in bytes) {
+            val c = b.toInt() and 0xFF
+            if (c < 0x21 || c > 0x7E) return false
+            if (c == '.'.code) hasDot = true
+        }
+        return hasDot
     }
 }

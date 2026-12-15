@@ -307,4 +307,125 @@ class ShieldProtoTest {
         assertEquals(ShieldMouseProto.INPUT_BUTTON.toLong(), bf.first { it.number == 4 }.varint)
         assertEquals(ShieldMouseProto.STATE_DOWN.toLong(), bf.first { it.number == 5 }.varint)
     }
+
+    @Test
+    fun shieldCompanionAppAndMenuPacketsEncodeExactWireBytes() {
+        fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+        assertEquals("08f10712020800", ShieldMouseProto.listAppsPacket().toHex())
+        assertEquals(
+            "08e907120c08141001200a280132029602",
+            ShieldMouseProto.keyPacket(ShieldMouseProto.KEY_EVDEV_MENU, ShieldMouseProto.STATE_DOWN).toHex(),
+        )
+        val start = ShieldMouseProto.startAppPacket("com.netflix.ninja")
+        val (startSvc, startBody) = ShieldMouseProto.readPacket(ByteArrayInputStream(start))
+        assertEquals(ShieldMouseProto.SERVICE_APP, startSvc)
+        val sf = ShieldProto.parseFields(startBody)
+        assertEquals(ShieldMouseProto.APP_CMD_START.toLong(), sf.first { it.number == 1 }.varint)
+        val inner = ShieldProto.parseFields(sf.first { it.number == 2 }.bytes)
+        assertEquals("com.netflix.ninja", inner.first { it.number == 1 }.bytes.toString(Charsets.UTF_8))
+    }
+
+    @Test
+    fun shieldCompanionAppDbParsesOnlyInstalledAppsAndStartResult() {
+        val dbBody = ShieldProto.Writer().apply {
+            int32(1, ShieldMouseProto.APP_RESPONSE_DB)
+            msg(2) {
+                msg(1) {
+                    string(1, "com.google.android.tvlauncher")
+                    string(2, "Android TV Home")
+                }
+                msg(1) {
+                    string(1, "com.teamsmart.videomanager.tv")
+                    string(2, "SmartTube")
+                    string(4, "https://smarttube.example")
+                }
+                msg(1) {
+                    msg(1) {
+                        string(1, "com.plexapp.android")
+                        string(2, "Plex")
+                    }
+                }
+            }
+        }.toByteArray()
+
+        // Include trailing envelope field 3 (18 f1 07) followed by a start result packet
+        val startOkBody = ShieldProto.Writer().apply {
+            int32(1, ShieldMouseProto.APP_RESPONSE_START)
+        }.toByteArray()
+        val startFailBody = ShieldProto.Writer().apply {
+            int32(1, ShieldMouseProto.APP_RESPONSE_START)
+            msg(2) { int32(1, 1) }
+        }.toByteArray()
+
+        val wire = ByteArrayOutputStream().apply {
+            write(ShieldMouseProto.packet(ShieldMouseProto.SERVICE_APP, dbBody))
+            write(byteArrayOf(0x18, 0xF1.toByte(), 0x07)) // trailing envelope field 3
+            write(ShieldMouseProto.packet(ShieldMouseProto.SERVICE_APP, startOkBody))
+            write(ShieldMouseProto.packet(ShieldMouseProto.SERVICE_APP, startFailBody))
+        }.toByteArray()
+
+        val inp = ByteArrayInputStream(wire)
+        val (s1, b1) = ShieldMouseProto.readPacket(inp)
+        assertEquals(ShieldMouseProto.SERVICE_APP, s1)
+        val listResp = ShieldMouseProto.parseAppResponse(b1) as ShieldMouseProto.AppResponse.AppList
+        assertEquals(listOf("com.plexapp.android", "com.teamsmart.videomanager.tv"), listResp.apps.map { it.id })
+        assertEquals("Plex", listResp.apps[0].title)
+        assertEquals("SmartTube", listResp.apps[1].title)
+
+        val (s2, b2) = ShieldMouseProto.readPacket(inp)
+        assertEquals(ShieldMouseProto.SERVICE_APP, s2)
+        assertEquals(ShieldMouseProto.AppResponse.StartResult(true), ShieldMouseProto.parseAppResponse(b2))
+
+        val (s3, b3) = ShieldMouseProto.readPacket(inp)
+        assertEquals(ShieldMouseProto.SERVICE_APP, s3)
+        assertEquals(ShieldMouseProto.AppResponse.StartResult(false), ShieldMouseProto.parseAppResponse(b3))
+    }
+
+    @Test
+    fun remoteKeyInjectHoldAndReleaseDirectionsEncodeProperly() {
+        val start = ShieldProto.remoteKeyInject(ShieldProto.KEYCODE_DPAD_CENTER, ShieldProto.DIR_START_LONG)
+        val startOuter = ShieldProto.parseFields(start).first { it.number == 10 }.bytes
+        val startInner = ShieldProto.parseFields(startOuter)
+        assertEquals(ShieldProto.KEYCODE_DPAD_CENTER.toLong(), startInner.first { it.number == 1 }.varint)
+        assertEquals(ShieldProto.DIR_START_LONG.toLong(), startInner.first { it.number == 2 }.varint)
+
+        val end = ShieldProto.remoteKeyInject(ShieldProto.KEYCODE_DPAD_CENTER, ShieldProto.DIR_END_LONG)
+        val endOuter = ShieldProto.parseFields(end).first { it.number == 10 }.bytes
+        val endInner = ShieldProto.parseFields(endOuter)
+        assertEquals(ShieldProto.KEYCODE_DPAD_CENTER.toLong(), endInner.first { it.number == 1 }.varint)
+        assertEquals(ShieldProto.DIR_END_LONG.toLong(), endInner.first { it.number == 2 }.varint)
+    }
+
+    @Test
+    fun shieldNative8987KeyPacketsMatchCapturedWireBytes() {
+        fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+        val cases = listOf(
+            ShieldProto.KEYCODE_DPAD_UP to "08e907120c08141001200a28013202ce01",
+            ShieldProto.KEYCODE_DPAD_DOWN to "08e907120c08141001200a28013202d801",
+            ShieldProto.KEYCODE_DPAD_LEFT to "08e907120c08141001200a28013202d201",
+            ShieldProto.KEYCODE_DPAD_RIGHT to "08e907120c08141001200a28013202d401",
+            ShieldProto.KEYCODE_DPAD_CENTER to "08e907120c08141001200a28013202c205",
+            ShieldProto.KEYCODE_HOME to "08e907120c08141001200a28013202d802",
+            ShieldProto.KEYCODE_BACK to "08e907120c08141001200a28013202bc02",
+            ShieldProto.KEYCODE_MENU to "08e907120c08141001200a280132029602",
+            ShieldProto.KEYCODE_MEDIA_PLAY_PAUSE to "08e907120c08141001200a28013202f604",
+            ShieldProto.KEYCODE_MEDIA_REWIND to "08e907120c08141001200a28013202d002",
+            ShieldProto.KEYCODE_MEDIA_FAST_FORWARD to "08e907120c08141001200a28013202a003",
+        )
+        for ((androidKey, expectedDownHex) in cases) {
+            val evdev = ShieldMouseProto.evdevForAndroidKeyCode(androidKey)
+            assertNotNull("Missing evdev mapping for $androidKey", evdev)
+            assertEquals(expectedDownHex, ShieldMouseProto.keyPacket(evdev!!, ShieldMouseProto.STATE_DOWN).toHex())
+            val expectedUpHex = expectedDownHex.replace("200a280132", "200a280232")
+            assertEquals(expectedUpHex, ShieldMouseProto.keyPacket(evdev, ShieldMouseProto.STATE_UP).toHex())
+        }
+    }
+
+    @Test
+    fun shieldKeepAlivePacketMatchesCapturedWireBytes() {
+        val hex = ShieldMouseProto.keepAlivePacket().joinToString("") { "%02x".format(it) }
+        assertEquals("080028fae0a6c0d130", hex)
+    }
 }

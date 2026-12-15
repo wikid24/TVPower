@@ -13,19 +13,46 @@ import java.security.SecureRandom
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.security.spec.PKCS8EncodedKeySpec
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLSocket
 
 /**
- * Native NVIDIA Shield TV virtual mouse/trackpad client (`_nv_shield_remote._tcp`, default TLS
- * port 8987). Drives the Shield's hardware cursor directly with relative motion, left/right mouse
- * buttons, and scroll-wheel events.
+ * Native NVIDIA Shield TV companion protocol client (`_nv_shield_remote._tcp`, default TLS
+ * port 8987). Handles virtual trackpad/mouse events, installed-app queries, direct package
+ * launches, and key injection without Network Debugging (ADB).
  */
 class ShieldMouseClient(context: Context) {
+
+    companion object {
+        @Volatile private var instance: ShieldMouseClient? = null
+
+        fun getInstance(context: Context): ShieldMouseClient {
+            return instance ?: synchronized(this) {
+                instance ?: ShieldMouseClient(context.applicationContext).also { instance = it }
+            }
+        }
+    }
+
+    private class ResponseWaiter<T> {
+        private val latch = CountDownLatch(1)
+        @Volatile var value: T? = null
+        fun complete(v: T) {
+            value = v
+            latch.countDown()
+        }
+        fun cancel() = latch.countDown()
+        fun await(timeoutMs: Long): T? {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            return value
+        }
+    }
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("webos", Context.MODE_PRIVATE)
@@ -44,6 +71,15 @@ class ShieldMouseClient(context: Context) {
     @Volatile private var pendingDy = 0
     @Volatile private var flushScheduled = false
     @Volatile private var sessionGeneration = 0
+    @Volatile private var keepAliveFuture: ScheduledFuture<*>? = null
+    @Volatile private var mouseRangeSent = false
+
+    private val requestLock = Any()
+    private val readyWaiters = java.util.Collections.synchronizedList(ArrayList<CountDownLatch>())
+    private val heldEvdevKeys = java.util.Collections.synchronizedSet(LinkedHashSet<Int>())
+    private val appListWaiter = AtomicReference<ResponseWaiter<List<WebOsClient.TvApp>>?>(null)
+    private val appStartWaiter = AtomicReference<ResponseWaiter<Boolean>?>(null)
+    private val cachedAppsByIp = ConcurrentHashMap<String, List<WebOsClient.TvApp>>()
 
     // Active PIN pairing state
     @Volatile private var pinSocket: SSLSocket? = null
@@ -75,23 +111,145 @@ class ShieldMouseClient(context: Context) {
 
     fun connectIfPaired(ip: String) {
         if (ip.isBlank()) return
-        activeIp = ip
-        if (isReady() && activeIp == ip) {
-            onReady?.invoke()
-            return
-        }
         if (!isPaired(ip)) {
+            activeIp = ip
             onPairingNeeded?.invoke()
             return
         }
         val gen: Int
         synchronized(sessionLock) {
-            if (ready && socket != null && socket?.isClosed == false && activeIp == ip) return
+            if (activeIp == ip && socket != null && socket?.isClosed == false) {
+                if (ready) onReady?.invoke()
+                return
+            }
+            activeIp = ip
             closeSessionLocked()
             gen = ++sessionGeneration
         }
         Thread({ runLiveSession(ip, gen) }, "shield-mouse-$gen").start()
     }
+
+    fun ensureConnectedBlocking(ip: String, timeoutMs: Long = 5_000L): Boolean {
+        if (ip.isBlank() || !isPaired(ip)) return false
+        if (isReady() && activeIp == ip) return true
+        val latch = CountDownLatch(1)
+        readyWaiters.add(latch)
+        connectIfPaired(ip)
+        return try {
+            if (isReady() && activeIp == ip) return true
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            isReady() && activeIp == ip
+        } finally {
+            readyWaiters.remove(latch)
+        }
+    }
+
+    /**
+     * Queries only the applications actually installed on the Shield at [ip].
+     * Returns null if not paired or unreachable.
+     */
+    fun fetchInstalledApps(ip: String, timeoutMs: Long = 6_000L): List<WebOsClient.TvApp>? {
+        if (ip.isBlank() || !isPaired(ip)) return null
+        synchronized(requestLock) {
+            repeat(2) { attempt ->
+                if (!ensureConnectedBlocking(ip)) return null
+                val waiter = ResponseWaiter<List<WebOsClient.TvApp>>()
+                appListWaiter.set(waiter)
+                if (!sendRaw(ShieldMouseProto.listAppsPacket())) {
+                    appListWaiter.compareAndSet(waiter, null)
+                    if (attempt == 1) return cachedAppsByIp[ip]
+                    return@repeat
+                }
+                val result = waiter.await(timeoutMs)
+                appListWaiter.compareAndSet(waiter, null)
+                if (result != null) {
+                    cachedAppsByIp[ip] = result
+                    return result
+                }
+                if (attempt == 1) return cachedAppsByIp[ip]
+            }
+            return cachedAppsByIp[ip]
+        }
+    }
+
+    /**
+     * Launches [packageName] directly on the Shield via port 8987 SERVICE_APP.
+     * Returns true if started, false if the Shield rejected the launch, or null if not paired/reachable.
+     */
+    fun launchApp(ip: String, packageName: String, timeoutMs: Long = 3_500L): Boolean? {
+        if (ip.isBlank() || packageName.isBlank() || !isPaired(ip)) return null
+        synchronized(requestLock) {
+            repeat(2) { attempt ->
+                if (!ensureConnectedBlocking(ip)) return null
+                val waiter = ResponseWaiter<Boolean>()
+                appStartWaiter.set(waiter)
+                if (!sendRaw(ShieldMouseProto.startAppPacket(packageName))) {
+                    appStartWaiter.compareAndSet(waiter, null)
+                    if (attempt == 1) return null
+                    return@repeat
+                }
+                val started = waiter.await(timeoutMs)
+                appStartWaiter.compareAndSet(waiter, null)
+                if (started != null) return started
+                if (attempt == 1) return null
+            }
+            return null
+        }
+    }
+
+    fun sendKeyState(ip: String, evdevCode: Int, down: Boolean): Boolean {
+        if (ip.isBlank() || !isPaired(ip)) return false
+        if (!down) {
+            val wasHeld = heldEvdevKeys.remove(evdevCode)
+            if (!isReady() || activeIp != ip) {
+                // Reconnect once if a held key's release arrived after an idle drop so uinput
+                // does not keep a latched press across socket teardown or subsequent taps.
+                return !wasHeld ||
+                    !ensureConnectedBlocking(ip, timeoutMs = 1_500L) ||
+                    sendRaw(ShieldMouseProto.keyPacket(evdevCode, ShieldMouseProto.STATE_UP))
+            }
+            return sendRaw(ShieldMouseProto.keyPacket(evdevCode, ShieldMouseProto.STATE_UP))
+        }
+        repeat(2) { attempt ->
+            if (!ensureConnectedBlocking(ip, timeoutMs = 2_000L)) return false
+            if (sendRaw(ShieldMouseProto.keyPacket(evdevCode, ShieldMouseProto.STATE_DOWN))) {
+                heldEvdevKeys.add(evdevCode)
+                return true
+            }
+            if (attempt == 1) return false
+        }
+        return false
+    }
+
+    fun sendKeyTap(ip: String, evdevCode: Int): Boolean {
+        if (ip.isBlank() || !isPaired(ip)) return false
+        repeat(2) { attempt ->
+            if (!ensureConnectedBlocking(ip, timeoutMs = 2_000L)) return false
+            val downOk = sendRaw(ShieldMouseProto.keyPacket(evdevCode, ShieldMouseProto.STATE_DOWN))
+            if (!downOk) {
+                if (attempt == 1) return false
+                return@repeat
+            }
+            runCatching { Thread.sleep(35L) }
+            val upOk = sendRaw(ShieldMouseProto.keyPacket(evdevCode, ShieldMouseProto.STATE_UP))
+            if (upOk) return true
+            if (attempt == 1) return false
+        }
+        return false
+    }
+
+    fun releaseAllHeldKeys() {
+        val pending = synchronized(heldEvdevKeys) {
+            heldEvdevKeys.toList().also { heldEvdevKeys.clear() }
+        }
+        if (pending.isEmpty() || !isReady()) return
+        pending.forEach { code ->
+            sendRaw(ShieldMouseProto.keyPacket(code, ShieldMouseProto.STATE_UP))
+        }
+    }
+
+    fun sendMenuKey(ip: String = activeIp): Boolean =
+        sendKeyTap(ip, ShieldMouseProto.KEY_EVDEV_MENU)
 
     fun disconnect() {
         synchronized(sessionLock) {
@@ -222,6 +380,7 @@ class ShieldMouseClient(context: Context) {
         flushMotionImmediate()
         val state = if (down) ShieldMouseProto.STATE_DOWN else ShieldMouseProto.STATE_UP
         flushExecutor.execute {
+            ensureMouseRange()
             sendRaw(ShieldMouseProto.mousePacket(ShieldMouseProto.INPUT_BUTTON, buttonCode, state = state))
         }
     }
@@ -230,6 +389,7 @@ class ShieldMouseClient(context: Context) {
         if (!isReady()) return
         flushMotionImmediate()
         flushExecutor.execute {
+            ensureMouseRange()
             sendRaw(ShieldMouseProto.mousePacket(ShieldMouseProto.INPUT_BUTTON, buttonCode, state = ShieldMouseProto.STATE_DOWN))
             sendRaw(ShieldMouseProto.mousePacket(ShieldMouseProto.INPUT_BUTTON, buttonCode, state = ShieldMouseProto.STATE_UP))
         }
@@ -239,7 +399,23 @@ class ShieldMouseClient(context: Context) {
         if (!isReady() || wheelY == 0) return
         flushMotionImmediate()
         flushExecutor.execute {
+            ensureMouseRange()
             sendRaw(ShieldMouseProto.mousePacket(ShieldMouseProto.INPUT_WHEEL, 0, wheelY.coerceIn(-127, 127)))
+        }
+    }
+
+    private fun ensureMouseRange() {
+        if (mouseRangeSent || !isReady()) return
+        if (sendRaw(
+                ShieldMouseProto.mousePacket(
+                    ShieldMouseProto.INPUT_RELATIVE,
+                    -127,
+                    127,
+                    request = ShieldMouseProto.MOUSE_SET_RANGE,
+                )
+            )
+        ) {
+            mouseRangeSent = true
         }
     }
 
@@ -248,6 +424,7 @@ class ShieldMouseClient(context: Context) {
     }
 
     private fun flushMotion() {
+        ensureMouseRange()
         var totalDx: Int
         var totalDy: Int
         synchronized(sendLock) {
@@ -318,20 +495,15 @@ class ShieldMouseClient(context: Context) {
             val accessDetail = waitForAuth(inp, ShieldMouseProto.AUTH_ACCESS)
             val level = ShieldMouseProto.parseAccessLevel(accessDetail)
             if (level != ShieldMouseProto.ACCESS_GRANTED) {
+                prefs.edit()
+                    .remove(certKey(ip))
+                    .remove(privKey(ip))
+                    .remove(fpKey(ip))
+                    .apply()
                 runCatching { sock.close() }
                 onPairingNeeded?.invoke()
                 return
             }
-
-            ShieldMouseProto.writePacket(
-                out,
-                ShieldMouseProto.mousePacket(
-                    ShieldMouseProto.INPUT_RELATIVE,
-                    -127,
-                    127,
-                    request = ShieldMouseProto.MOUSE_SET_RANGE,
-                )
-            )
 
             synchronized(sessionLock) {
                 if (sessionGeneration != gen) {
@@ -340,19 +512,43 @@ class ShieldMouseClient(context: Context) {
                 }
                 socket = sock
                 outStream = out
+                mouseRangeSent = false
                 ready = true
+                keepAliveFuture?.cancel(false)
+                keepAliveFuture = flushExecutor.scheduleWithFixedDelay(
+                    {
+                        if (sessionGeneration == gen && isReady()) {
+                            sendRaw(ShieldMouseProto.keepAlivePacket())
+                        }
+                    },
+                    20L,
+                    20L,
+                    TimeUnit.SECONDS,
+                )
+            }
+            synchronized(readyWaiters) {
+                readyWaiters.forEach { it.countDown() }
             }
             onReady?.invoke()
 
             while (true) {
                 val (service, body) = ShieldMouseProto.readPacket(inp)
-                if (service == ShieldMouseProto.SERVICE_AUTH) {
-                    val auth = ShieldMouseProto.parseAuth(body)
-                    if (auth.command == ShieldMouseProto.AUTH_ACCESS &&
-                        ShieldMouseProto.parseAccessLevel(auth.detail) != ShieldMouseProto.ACCESS_GRANTED
-                    ) {
-                        onPairingNeeded?.invoke()
-                        break
+                when (service) {
+                    ShieldMouseProto.SERVICE_AUTH -> {
+                        val auth = ShieldMouseProto.parseAuth(body)
+                        if (auth.command == ShieldMouseProto.AUTH_ACCESS &&
+                            ShieldMouseProto.parseAccessLevel(auth.detail) != ShieldMouseProto.ACCESS_GRANTED
+                        ) {
+                            onPairingNeeded?.invoke()
+                            break
+                        }
+                    }
+                    ShieldMouseProto.SERVICE_APP -> {
+                        when (val resp = ShieldMouseProto.parseAppResponse(body)) {
+                            is ShieldMouseProto.AppResponse.AppList -> appListWaiter.getAndSet(null)?.complete(resp.apps)
+                            is ShieldMouseProto.AppResponse.StartResult -> appStartWaiter.getAndSet(null)?.complete(resp.success)
+                            is ShieldMouseProto.AppResponse.Other -> Unit
+                        }
                     }
                 }
             }
@@ -361,7 +557,7 @@ class ShieldMouseClient(context: Context) {
                 if (socket === sock) closeSessionLocked()
             }
             if (sessionGeneration == gen) {
-                onError?.invoke(e.message ?: "Shield trackpad disconnected")
+                onError?.invoke(e.message ?: "Shield companion disconnected")
             }
         } finally {
             synchronized(sessionLock) {
@@ -371,10 +567,19 @@ class ShieldMouseClient(context: Context) {
     }
 
     private fun closeSessionLocked() {
+        keepAliveFuture?.cancel(false)
+        keepAliveFuture = null
+        mouseRangeSent = false
         ready = false
         outStream = null
         runCatching { socket?.close() }
         socket = null
+        synchronized(readyWaiters) {
+            readyWaiters.forEach { it.countDown() }
+        }
+        appListWaiter.getAndSet(null)?.cancel()
+        appStartWaiter.getAndSet(null)?.cancel()
+        heldEvdevKeys.clear()
         synchronized(sendLock) {
             pendingDx = 0
             pendingDy = 0

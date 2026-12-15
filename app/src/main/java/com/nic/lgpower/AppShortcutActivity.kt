@@ -17,14 +17,24 @@ class AppShortcutActivity : Activity() {
             ?.vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
 
         Thread {
-            val client = WebOsClient(this)
-            // The shared session may be a socket left half-open while the phone slept
-            client.resetConnection()
-            val result = client.launchApp(appId)
+            val prefs = getSharedPreferences("webos", MODE_PRIVATE)
+            val result = if (TvStore.activeIsShield(prefs)) {
+                ShieldClient(this).launchApp(appId)
+            } else {
+                val client = WebOsClient(this)
+                // The shared session may be a socket left half-open while the phone slept
+                client.resetConnection()
+                client.launchApp(appId)
+            }
             runOnUiThread {
                 when (result) {
                     is WebOsClient.Result.NeedsPairing ->
-                        Toast.makeText(this, "Accept pairing on your TV, then tap again", Toast.LENGTH_LONG).show()
+                        Toast.makeText(
+                            this,
+                            if (TvStore.activeIsShield(prefs)) "Open TV Power to finish pairing your Shield, then tap again"
+                            else "Accept pairing on your TV, then tap again",
+                            Toast.LENGTH_LONG,
+                        ).show()
                     is WebOsClient.Result.Error ->
                         Toast.makeText(this, "Error launching $title: ${result.message}", Toast.LENGTH_SHORT).show()
                     else -> {}

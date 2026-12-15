@@ -38,7 +38,7 @@ class MainActivity : AppCompatActivity() {
 
     private val client by lazy { WebOsClient(this) }
     private val shieldClient by lazy { ShieldClient(this) }
-    private val shieldMouseClient by lazy { ShieldMouseClient(this) }
+    private val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
     private var shieldMode = false
 
     companion object {
@@ -54,7 +54,8 @@ class MainActivity : AppCompatActivity() {
         private const val MAX_KEY_BACKLOG = 2
     }
     private var shortcutPromptDialog: android.app.Dialog? = null
-    private var shieldMousePairDialog: android.app.Dialog? = null
+    private var shieldCompanionPromptDialog: androidx.appcompat.app.AlertDialog? = null
+    private var shieldMousePairDialog: androidx.appcompat.app.AlertDialog? = null
     // Key presses go through one thread so they reach the TV in the order they were tapped.
     // The idle thread times out because recreate() (theme, TV switch) builds a new executor
     // and never shuts the old one down; shutting it down instead could reject a late repeat tick.
@@ -64,6 +65,7 @@ class MainActivity : AppCompatActivity() {
     private val keyBacklog = java.util.concurrent.atomic.AtomicInteger(0)
     private val keyGate = KeyFailGate()
     private val holds = HoldTracker()
+    private val activeHoldReleases = mutableMapOf<View, () -> Unit>()
     private fun runKey(queuedAt: Long, block: () -> WebOsClient.Result): WebOsClient.Result? =
         keyGate.run(queuedAt, { it !is WebOsClient.Result.Success }, block)
     private var dragCarryX = 0f
@@ -179,21 +181,12 @@ class MainActivity : AppCompatActivity() {
 
         // D-pad
         val dpadHl = setupDpadHighlight()
-        setDpadRepeatListener(findViewById(R.id.btn_up),    0, dpadHl) { if (shieldMode) shieldClient.pressUp() else client.pressUp() }
-        setDpadRepeatListener(findViewById(R.id.btn_right), 1, dpadHl) { if (shieldMode) shieldClient.pressRight() else client.pressRight() }
-        setDpadRepeatListener(findViewById(R.id.btn_down),  2, dpadHl) { if (shieldMode) shieldClient.pressDown() else client.pressDown() }
-        setDpadRepeatListener(findViewById(R.id.btn_left),  3, dpadHl) { if (shieldMode) shieldClient.pressLeft() else client.pressLeft() }
-        findViewById<View>(R.id.btn_ok).setOnClickListener {
-            sendKeyCommand { if (shieldMode) shieldClient.pressOk() else client.pressEnter() }
-        }
-        findViewById<View>(R.id.btn_ok).setOnLongClickListener {
-            if (!shieldMode) return@setOnLongClickListener false
-            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            sendKeyCommand {
-                shieldClient.sendKey(ShieldProto.KEYCODE_DPAD_CENTER, ShieldProto.DIR_START_LONG)
-                shieldClient.sendKey(ShieldProto.KEYCODE_DPAD_CENTER, ShieldProto.DIR_END_LONG)
-            }
-            true
+        setDpadRepeatListener(findViewById(R.id.btn_up),    0, dpadHl, ShieldProto.KEYCODE_DPAD_UP)    { client.pressUp() }
+        setDpadRepeatListener(findViewById(R.id.btn_right), 1, dpadHl, ShieldProto.KEYCODE_DPAD_RIGHT) { client.pressRight() }
+        setDpadRepeatListener(findViewById(R.id.btn_down),  2, dpadHl, ShieldProto.KEYCODE_DPAD_DOWN)  { client.pressDown() }
+        setDpadRepeatListener(findViewById(R.id.btn_left),  3, dpadHl, ShieldProto.KEYCODE_DPAD_LEFT)  { client.pressLeft() }
+        setShieldHoldButton(findViewById(R.id.btn_ok), ShieldProto.KEYCODE_DPAD_CENTER) {
+            sendKeyCommand { client.pressEnter() }
         }
 
         // Like Colors/Media: the ring stays until a tap lands outside it (dispatchTouchEvent)
@@ -203,11 +196,27 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Home / Back / Settings
-        findViewById<View>(R.id.btn_home).setOnClickListener     { sendKeyCommand { if (shieldMode) shieldClient.pressHome() else client.pressKey("HOME") } }
-        findViewById<View>(R.id.btn_back).setOnClickListener     { sendKeyCommand { if (shieldMode) shieldClient.pressBack() else client.pressKey("BACK") } }
-        findViewById<View>(R.id.btn_back).setOnLongClickListener { sendKeyCommand { if (shieldMode) shieldClient.pressHome() else client.pressKey("EXIT") }; true }
-        findViewById<View>(R.id.btn_settings).setOnClickListener     { sendKeyCommand { if (shieldMode) shieldClient.pressSettings() else client.pressKey("MENU") } }
-        findViewById<View>(R.id.btn_settings).setOnLongClickListener { sendKeyCommand { if (shieldMode) shieldClient.pressMenu() else client.pressKey("HOME") }; true }
+        setShieldHoldButton(findViewById(R.id.btn_home), ShieldProto.KEYCODE_HOME) {
+            sendKeyCommand { client.pressKey("HOME") }
+        }
+        setDualPressButton(
+            view = findViewById(R.id.btn_back),
+            onShortPress = { sendKeyCommand { if (shieldMode) shieldClient.pressBack() else client.pressKey("BACK") } },
+            onLongPress = { sendKeyCommand { if (shieldMode) shieldClient.pressHome() else client.pressKey("EXIT") } },
+        )
+        findViewById<View>(R.id.btn_settings).setOnClickListener {
+            if (shieldMode) releaseAllActiveHolds()
+            if (shieldMode && !shieldClient.isServicePaired()) {
+                promptShieldMousePairing { sendKeyCommand { shieldClient.pressSettings() } }
+            } else {
+                sendKeyCommand { if (shieldMode) shieldClient.pressSettings() else client.pressKey("MENU") }
+            }
+        }
+        findViewById<View>(R.id.btn_settings).setOnLongClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            sendKeyCommand { if (shieldMode) shieldClient.pressMenu() else client.pressKey("HOME") }
+            true
+        }
 
         // Volume + Mute
         var volumeDragLevel = 0
@@ -386,8 +395,8 @@ class MainActivity : AppCompatActivity() {
             Triple(R.id.btn_media_play_pause, "PLAY", ShieldProto.KEYCODE_MEDIA_PLAY_PAUSE),
             Triple(R.id.btn_media_ff, "FASTFORWARD", ShieldProto.KEYCODE_MEDIA_FAST_FORWARD),
         ).forEach { (id, webOsKey, shieldKey) ->
-            findViewById<View>(id).setOnClickListener {
-                sendKeyCommand { if (shieldMode) shieldClient.sendKey(shieldKey) else client.pressKey(webOsKey) }
+            setShieldHoldButton(findViewById(id), shieldKey) {
+                sendKeyCommand { client.pressKey(webOsKey) }
             }
         }
 
@@ -404,12 +413,13 @@ class MainActivity : AppCompatActivity() {
                R.id.btn_num_4, R.id.btn_num_5, R.id.btn_num_6, R.id.btn_num_7,
                R.id.btn_num_8, R.id.btn_num_9)
             .forEachIndexed { digit, id ->
-                findViewById<View>(id).setOnClickListener {
+                setShieldHoldButton(
+                    findViewById(id),
+                    ShieldProto.KEYCODE_0 + digit,
+                    onBeforeDown = { echoReadout("$digit") },
+                ) {
                     echoReadout("$digit")
-                    sendKeyCommand {
-                        if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_0 + digit)
-                        else client.pressKey("$digit")
-                    }
+                    sendKeyCommand { client.pressKey("$digit") }
                 }
             }
         findViewById<View>(R.id.btn_num_list).setOnClickListener {
@@ -419,13 +429,25 @@ class MainActivity : AppCompatActivity() {
             echoReadout("–")
             sendKeyCommand { if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_BACK) else client.pressKey("DASH") }
         }
-        findViewById<View>(R.id.btn_np_ch_up).setOnClickListener   { sendKeyCommand { if (shieldMode) shieldClient.channelUp() else client.channelUp() } }
-        findViewById<View>(R.id.btn_np_ch_down).setOnClickListener { sendKeyCommand { if (shieldMode) shieldClient.channelDown() else client.channelDown() } }
-        findViewById<View>(R.id.btn_np_guide).setOnClickListener { sendKeyCommand { if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_GUIDE) else client.pressKey("GUIDE") } }
-        findViewById<View>(R.id.btn_np_info).setOnClickListener  { sendKeyCommand { if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_INFO) else client.pressKey("INFO") } }
-        findViewById<View>(R.id.btn_np_cc).setOnClickListener    { sendKeyCommand { if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_CAPTIONS) else client.pressKey("CC") } }
-        findViewById<View>(R.id.btn_np_exit).setOnClickListener  { sendKeyCommand { if (shieldMode) shieldClient.pressBack() else client.pressKey("EXIT") } }
-        findViewById<View>(R.id.btn_np_enter).setOnClickListener { sendKeyCommand { if (shieldMode) shieldClient.pressOk() else client.pressEnter() } }
+        setShieldHoldButton(findViewById(R.id.btn_np_ch_up), ShieldProto.KEYCODE_CHANNEL_UP) {
+            sendKeyCommand { client.channelUp() }
+        }
+        setShieldHoldButton(findViewById(R.id.btn_np_ch_down), ShieldProto.KEYCODE_CHANNEL_DOWN) {
+            sendKeyCommand { client.channelDown() }
+        }
+        setShieldHoldButton(findViewById(R.id.btn_np_guide), ShieldProto.KEYCODE_GUIDE) {
+            sendKeyCommand { client.pressKey("GUIDE") }
+        }
+        setShieldHoldButton(findViewById(R.id.btn_np_info), ShieldProto.KEYCODE_INFO) {
+            sendKeyCommand { client.pressKey("INFO") }
+        }
+        setShieldHoldButton(findViewById(R.id.btn_np_cc), ShieldProto.KEYCODE_CAPTIONS) {
+            sendKeyCommand { client.pressKey("CC") }
+        }
+        findViewById<View>(R.id.btn_np_exit).setOnClickListener { sendKeyCommand { if (shieldMode) shieldClient.pressBack() else client.pressKey("EXIT") } }
+        setShieldHoldButton(findViewById(R.id.btn_np_enter), ShieldProto.KEYCODE_DPAD_CENTER) {
+            sendKeyCommand { client.pressEnter() }
+        }
         findViewById<View>(R.id.btn_np_tv).setOnClickListener {
             sendCommand { if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_TV) else client.launchApp("com.webos.app.livetv") }
         }
@@ -792,6 +814,7 @@ class MainActivity : AppCompatActivity() {
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         refreshShortcuts()
         maybePromptShortcutStyle()
+        maybePromptShieldCompanionPairing()
         // Restore cached values immediately so bars aren't empty while network fetches
         if (shieldMode) {
             applyMuteUi(appPrefs.getBoolean("shield_last_muted_${shieldClient.deviceIp}", false))
@@ -841,20 +864,84 @@ class MainActivity : AppCompatActivity() {
         }, 350)
     }
 
+    private fun maybePromptShieldCompanionPairing() {
+        if (!shieldMode) return
+        val ip = shieldClient.deviceIp
+        if (ip.isBlank() || shieldClient.isServicePaired()) return
+        if (appPrefs.getBoolean(PREF_TOUR_PENDING, false)) return
+        val promptKey = "shield_companion_prompted_$ip"
+        if (appPrefs.getBoolean(promptKey, false)) return
+        if (shortcutPromptDialog?.isShowing == true ||
+            shieldCompanionPromptDialog?.isShowing == true ||
+            shieldMousePairDialog?.isShowing == true
+        ) return
+
+        findViewById<View>(R.id.main_root).postDelayed({
+            if (isFinishing || !shieldMode || shieldClient.deviceIp != ip || shieldClient.isServicePaired()) return@postDelayed
+            if (appPrefs.getBoolean(promptKey, false) ||
+                shortcutPromptDialog?.isShowing == true ||
+                shieldCompanionPromptDialog?.isShowing == true ||
+                shieldMousePairDialog?.isShowing == true
+            ) return@postDelayed
+            appPrefs.edit().putBoolean(promptKey, true).apply()
+            val theme = ThemeManager.getActiveTheme(this)
+            val d = resources.displayMetrics.density
+            val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Enable Native Shield Controls")
+                .setMessage("Pair Shield Companion Control once so OK long-press, Back, Settings, Trackpad, and installed apps work identically to the official Shield app.")
+                .setPositiveButton("Pair Now") { _, _ ->
+                    promptShieldMousePairing()
+                }
+                .setNegativeButton("Not Now", null)
+                .setCancelable(true)
+                .create()
+            dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
+                setColor(theme.surfaceBg); cornerRadius = 16 * d
+            })
+            shieldCompanionPromptDialog = dialog
+            dialog.show()
+            dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
+            dialog.findViewById<TextView>(android.R.id.message)?.setTextColor(theme.secondaryText)
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(theme.btnAccentBg)
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)
+        }, 500)
+    }
+
     override fun onDestroy() {
         shieldMousePairDialog?.dismiss()
         shieldMousePairDialog = null
-        shieldMouseClient.disconnect()
+        if (isFinishing && !isChangingConfigurations) {
+            shieldMouseClient.disconnect()
+        }
         shortcutPromptDialog?.dismiss()
         shortcutPromptDialog = null
+        shieldCompanionPromptDialog?.dismiss()
+        shieldCompanionPromptDialog = null
+        shieldMousePairDialog?.dismiss()
+        shieldMousePairDialog = null
         stopKeyboardFocus?.invoke()
         stopKeyboardFocus = null
         LowLatencyWifi.release()
         super.onDestroy()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) releaseAllActiveHolds()
+    }
+
+    private fun releaseAllActiveHolds() {
+        val snapshot = activeHoldReleases.values.toList()
+        activeHoldReleases.clear()
+        snapshot.forEach { it() }
+        if (shieldMode) {
+            keyExecutor.execute { shieldClient.releaseAllHeldKeys() }
+        }
+    }
+
     override fun onPause() {
         TestLog.paused(this)
+        releaseAllActiveHolds()
         LowLatencyWifi.release()
         demoReceiver?.let { runCatching { unregisterReceiver(it) }; demoReceiver = null }
         super.onPause()
@@ -910,10 +997,31 @@ class MainActivity : AppCompatActivity() {
         return hl
     }
 
-    private fun setDpadRepeatListener(view: View, sector: Int, hl: DpadHighlightView, block: () -> WebOsClient.Result) {
+    private fun setDpadRepeatListener(
+        view: View,
+        sector: Int,
+        hl: DpadHighlightView,
+        shieldKeyCode: Int,
+        webOsBlock: () -> WebOsClient.Result,
+    ) {
         val repeatHandler = Handler(Looper.getMainLooper())
         val vibrator = getSystemService(Vibrator::class.java)
         var hold = 0L
+        var shieldHeld = false
+        val longPressHaptic = Runnable {
+            if (shieldHeld) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+        val releaseShieldHold = {
+            hl.sector = -1; hl.invalidate()
+            view.isPressed = false
+            view.parent?.requestDisallowInterceptTouchEvent(false)
+            repeatHandler.removeCallbacks(longPressHaptic)
+            activeHoldReleases.remove(view)
+            if (shieldHeld) {
+                shieldHeld = false
+                sendShieldKeyRelease(shieldKeyCode)
+            }
+        }
         val repeatRunnable = object : Runnable {
             override fun run() {
                 vibrator?.vibrate(VibrationEffect.createOneShot(24, 48))
@@ -926,7 +1034,7 @@ class MainActivity : AppCompatActivity() {
                     keyBacklog.incrementAndGet()
                     val queuedAt = keyGate.now()
                     keyExecutor.execute {
-                        try { if (holds.shouldRun(id, tick)) runKey(queuedAt, block) }
+                        try { if (holds.shouldRun(id, tick)) runKey(queuedAt, webOsBlock) }
                         finally { keyBacklog.decrementAndGet() }
                     }
                 }
@@ -936,16 +1044,36 @@ class MainActivity : AppCompatActivity() {
         view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    if (shieldMode) releaseAllActiveHolds()
                     hl.sector = sector; hl.invalidate()
-                    hold = holds.begin()
-                    v.isPressed = true; sendKeyCommand(block)
-                    repeatHandler.postDelayed(repeatRunnable, 400L); true
+                    v.isPressed = true
+                    if (shieldMode) {
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        shieldHeld = true
+                        activeHoldReleases[v] = releaseShieldHold
+                        sendKeyCommand { shieldClient.sendKey(shieldKeyCode, ShieldProto.DIR_START_LONG) }
+                        repeatHandler.postDelayed(
+                            longPressHaptic,
+                            android.view.ViewConfiguration.getLongPressTimeout().toLong(),
+                        )
+                        true
+                    } else {
+                        hold = holds.begin()
+                        sendKeyCommand(webOsBlock)
+                        repeatHandler.postDelayed(repeatRunnable, 400L)
+                        true
+                    }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    hl.sector = -1; hl.invalidate()
-                    v.isPressed = false
-                    holds.end(hold)
-                    repeatHandler.removeCallbacks(repeatRunnable); true
+                    if (shieldHeld || shieldMode) {
+                        releaseShieldHold()
+                    } else {
+                        hl.sector = -1; hl.invalidate()
+                        v.isPressed = false
+                        holds.end(hold)
+                        repeatHandler.removeCallbacks(repeatRunnable)
+                    }
+                    true
                 }
                 else -> false
             }
@@ -956,7 +1084,7 @@ class MainActivity : AppCompatActivity() {
         // btn_dpad is a FrameLayout (icon over a circle view), so the type check alone skips it
         if (root is android.widget.ImageButton || root is android.widget.Button || root.id == R.id.btn_dpad) {
             root.setOnTouchListener { v, event ->
-                when (event.action) {
+                when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> animPress(v)
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> animRelease(v)
                 }
@@ -1529,22 +1657,51 @@ class MainActivity : AppCompatActivity() {
         pillFrame?.addView(botHl, android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT, halfH
         ).apply { gravity = android.view.Gravity.BOTTOM })
+        val chHandler = Handler(Looper.getMainLooper())
+        var chIsUp = true
+        var chRepeating = false
+        val chRepeatRunnable = object : Runnable {
+            override fun run() {
+                chRepeating = true
+                pill.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                sendKeyCommand {
+                    if (chIsUp) { if (shieldMode) shieldClient.channelUp() else client.channelUp() }
+                    else { if (shieldMode) shieldClient.channelDown() else client.channelDown() }
+                }
+                chHandler.postDelayed(this, 140L)
+            }
+        }
+        val cancelChHold = {
+            topHl.visibility = View.INVISIBLE; botHl.visibility = View.INVISIBLE
+            chHandler.removeCallbacks(chRepeatRunnable)
+            pill.parent?.requestDisallowInterceptTouchEvent(false)
+            activeHoldReleases.remove(pill)
+            chRepeating = false
+        }
         pill.setOnTouchListener { v, event ->
-            when (event.action) {
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    if (event.y < v.height / 2f) { topHl.visibility = View.VISIBLE; botHl.visibility = View.INVISIBLE }
+                    chIsUp = event.y < v.height / 2f
+                    chRepeating = false
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    if (chIsUp) { topHl.visibility = View.VISIBLE; botHl.visibility = View.INVISIBLE }
                     else { topHl.visibility = View.INVISIBLE; botHl.visibility = View.VISIBLE }
+                    activeHoldReleases[v] = cancelChHold
+                    chHandler.postDelayed(chRepeatRunnable, 400L)
                 }
                 MotionEvent.ACTION_UP -> {
-                    topHl.visibility = View.INVISIBLE; botHl.visibility = View.INVISIBLE
-                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    if (event.y < v.height / 2f) {
-                        sendKeyCommand { if (shieldMode) shieldClient.channelUp() else client.channelUp() }
-                    } else {
-                        sendKeyCommand { if (shieldMode) shieldClient.channelDown() else client.channelDown() }
+                    val didRepeat = chRepeating
+                    cancelChHold()
+                    if (!didRepeat) {
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        if (chIsUp) {
+                            sendKeyCommand { if (shieldMode) shieldClient.channelUp() else client.channelUp() }
+                        } else {
+                            sendKeyCommand { if (shieldMode) shieldClient.channelDown() else client.channelDown() }
+                        }
                     }
                 }
-                MotionEvent.ACTION_CANCEL -> { topHl.visibility = View.INVISIBLE; botHl.visibility = View.INVISIBLE }
+                MotionEvent.ACTION_CANCEL -> cancelChHold()
             }
             true
         }
@@ -1593,11 +1750,15 @@ class MainActivity : AppCompatActivity() {
 
         val repeatHandler = Handler(Looper.getMainLooper())
         var repeatIsUp = true
+        var holdRepeating = false
         val repeatRunnable = object : Runnable {
             override fun run() {
-                if (repeatIsUp) onTapUp() else onTapDown()
-                pill.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                repeatHandler.postDelayed(this, 120L)
+                if (!isDragging && !swipeIgnored) {
+                    holdRepeating = true
+                    if (repeatIsUp) onTapUp() else onTapDown()
+                    pill.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    repeatHandler.postDelayed(this, 140L)
+                }
             }
         }
 
@@ -1622,27 +1783,39 @@ class MainActivity : AppCompatActivity() {
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT, halfH
         ).apply { gravity = android.view.Gravity.BOTTOM })
 
+        val cancelPillHold = {
+            topHl.visibility = View.INVISIBLE; botHl.visibility = View.INVISIBLE
+            pill.parent?.requestDisallowInterceptTouchEvent(false)
+            repeatHandler.removeCallbacks(repeatRunnable)
+            activeHoldReleases.remove(pill)
+            holdRepeating = false
+        }
+
         pill.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     startY = event.y
                     isDragging = false
                     swipeIgnored = false
+                    holdRepeating = false
                     lastHapticLevel = -1
+                    repeatIsUp = event.y < pillHeightPx / 2f
                     v.parent?.requestDisallowInterceptTouchEvent(true)
-                    if (event.y < pillHeightPx / 2f) { topHl.visibility = View.VISIBLE; botHl.visibility = View.INVISIBLE }
+                    if (repeatIsUp) { topHl.visibility = View.VISIBLE; botHl.visibility = View.INVISIBLE }
                     else { topHl.visibility = View.INVISIBLE; botHl.visibility = View.VISIBLE }
+                    activeHoldReleases[v] = cancelPillHold
                     if (!sliderEnabled()) {
-                        repeatIsUp = event.y < pillHeightPx / 2f
                         if (repeatIsUp) onTapUp() else onTapDown()
-                        repeatHandler.postDelayed(repeatRunnable, 400L)
                     }
+                    repeatHandler.postDelayed(repeatRunnable, 400L)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (sliderEnabled()) {
                         if (!isDragging && !swipeIgnored && abs(event.y - startY) > dragThreshold) {
                             topHl.visibility = View.INVISIBLE; botHl.visibility = View.INVISIBLE
+                            repeatHandler.removeCallbacks(repeatRunnable)
+                            holdRepeating = false
                             if (swipeEnabled()) isDragging = true else swipeIgnored = true
                         }
                         if (isDragging) {
@@ -1662,15 +1835,14 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    topHl.visibility = View.INVISIBLE; botHl.visibility = View.INVISIBLE
-                    v.parent?.requestDisallowInterceptTouchEvent(false)
-                    repeatHandler.removeCallbacks(repeatRunnable)
+                    val didHoldRepeat = holdRepeating
+                    cancelPillHold()
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     if (sliderEnabled()) {
                         if (isDragging) {
                             val level = ((1f - event.y / pillHeightPx) * 100).toInt().coerceIn(0, 100)
                             onDragEnd(level)
-                        } else if (!swipeIgnored) {
+                        } else if (!swipeIgnored && !didHoldRepeat) {
                             if (event.y < pillHeightPx / 2f) onTapUp() else onTapDown()
                         }
                     }
@@ -1678,9 +1850,7 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    topHl.visibility = View.INVISIBLE; botHl.visibility = View.INVISIBLE
-                    v.parent?.requestDisallowInterceptTouchEvent(false)
-                    repeatHandler.removeCallbacks(repeatRunnable)
+                    cancelPillHold()
                     true
                 }
                 else -> false
@@ -1810,7 +1980,11 @@ class MainActivity : AppCompatActivity() {
 
         fun launchShortcut(app: WebOsClient.TvApp) {
             if (shieldMode) {
-                sendCommand { shieldClient.launchApp(app.id) }
+                if (!app.id.contains("://") && !shieldClient.isServicePaired()) {
+                    promptShieldMousePairing { sendCommand { shieldClient.launchApp(app.id) } }
+                } else {
+                    sendCommand { shieldClient.launchApp(app.id) }
+                }
                 return
             }
             val gen = ++wakeHomeGen
@@ -2128,103 +2302,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun promptShieldMousePairing() {
-        val ip = shieldClient.deviceIp
-        if (ip.isBlank() || shieldMousePairDialog?.isShowing == true) return
-        val theme = ThemeManager.getActiveTheme(this)
-        val d = resources.displayMetrics.density
-        val statusTv = TextView(this).apply {
-            text = "Requesting trackpad PIN from your NVIDIA Shield…"
-            textSize = 14f
-            setTextColor(theme.secondaryText)
-        }
-        val pinField = EditText(this).apply {
-            hint = "PIN shown on Shield"
-            setSingleLine()
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-            setTextColor(theme.primaryText)
-            setHintTextColor(theme.secondaryText)
-            visibility = View.GONE
-            background = GradientDrawable().apply {
-                setColor(theme.windowBg); cornerRadius = 10 * d
-                setStroke((1f * d).toInt(), theme.btnGhostBorder)
-            }
-            setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
-        }
-        val wrap = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding((20 * d).toInt(), (12 * d).toInt(), (20 * d).toInt(), 0)
-            addView(statusTv)
-            addView(pinField, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).also { it.topMargin = (12 * d).toInt() })
-        }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Pair Shield Mouse Trackpad")
-            .setView(wrap)
-            .setPositiveButton("Pair", null)
-            .setNegativeButton("Cancel") { _, _ -> shieldMouseClient.disconnect() }
-            .create()
-        dialog.window?.setBackgroundDrawable(GradientDrawable().apply { setColor(theme.surfaceBg); cornerRadius = 16 * d })
-        shieldMousePairDialog = dialog
-        dialog.show()
-        dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
-        val pairBtn = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).apply {
-            setTextColor(theme.btnAccentBg)
-            isEnabled = false
-        }
-        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)
-
-        shieldMouseClient.startPairing(
-            ip = ip,
-            onPinShown = {
-                runOnUiThread {
-                    if (!dialog.isShowing) return@runOnUiThread
-                    statusTv.text = "Enter the PIN displayed on your NVIDIA Shield to enable the mouse cursor:"
-                    pinField.visibility = View.VISIBLE
-                    pinField.requestFocus()
-                    pairBtn.isEnabled = true
-                    dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
-                }
-            },
-            onPaired = {
-                runOnUiThread {
-                    if (dialog.isShowing) dialog.dismiss()
-                    Toast.makeText(this, "Shield mouse trackpad connected", Toast.LENGTH_SHORT).show()
-                }
-            },
-            onFailed = { msg ->
-                runOnUiThread {
-                    if (!dialog.isShowing) return@runOnUiThread
-                    statusTv.text = msg
-                    pairBtn.isEnabled = false
-                }
-            },
+    private fun promptShieldMousePairing(onPaired: () -> Unit = {}) {
+        showShieldServicePairDialog(
+            shieldMouseClient = shieldMouseClient,
+            ip = shieldClient.deviceIp,
+            existingDialog = shieldMousePairDialog,
+            onDialogShown = { shieldMousePairDialog = it },
+            onPaired = onPaired,
         )
-
-        pairBtn.setOnClickListener {
-            val code = pinField.text.toString().trim()
-            if (code.isEmpty()) return@setOnClickListener
-            pairBtn.isEnabled = false
-            statusTv.text = "Verifying PIN…"
-            shieldMouseClient.submitPin(
-                pinCode = code,
-                onSuccess = {
-                    runOnUiThread {
-                        if (dialog.isShowing) dialog.dismiss()
-                        Toast.makeText(this, "Shield mouse cursor ready", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                onFailed = { msg ->
-                    runOnUiThread {
-                        if (!dialog.isShowing) return@runOnUiThread
-                        statusTv.text = msg
-                        pairBtn.isEnabled = true
-                    }
-                },
-            )
-        }
     }
 
     private fun showInputPicker(inputs: List<WebOsClient.InputSource>) {
@@ -2456,33 +2541,123 @@ class MainActivity : AppCompatActivity() {
         editText.requestFocus()
     }
 
-    private fun setRepeatListener(view: View, block: () -> WebOsClient.Result) {
-        val repeatHandler = Handler(Looper.getMainLooper())
-        val vibrator = getSystemService(Vibrator::class.java)
-        val repeatRunnable = object : Runnable {
-            override fun run() {
-                vibrator?.vibrate(VibrationEffect.createOneShot(24, 48))
-                Thread { block() }.start()
-                repeatHandler.postDelayed(this, 120L)
+    private fun setShieldHoldButton(
+        view: View,
+        shieldKeyCode: Int,
+        onBeforeDown: (() -> Unit)? = null,
+        onWebOsClick: () -> Unit,
+    ) {
+        val holdHandler = Handler(Looper.getMainLooper())
+        var held = false
+        val longPressHaptic = Runnable {
+            if (held) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+        val releaseShieldHold = {
+            animRelease(view)
+            view.isPressed = false
+            view.parent?.requestDisallowInterceptTouchEvent(false)
+            holdHandler.removeCallbacks(longPressHaptic)
+            activeHoldReleases.remove(view)
+            if (held) {
+                held = false
+                sendShieldKeyRelease(shieldKeyCode)
             }
+        }
+        view.setOnClickListener {
+            if (!shieldMode) onWebOsClick()
         }
         view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    if (shieldMode) releaseAllActiveHolds()
                     animPress(v)
+                    if (!shieldMode) return@setOnTouchListener false
                     v.isPressed = true
-                    sendCommand(block)
-                    repeatHandler.postDelayed(repeatRunnable, 400L)
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    held = true
+                    onBeforeDown?.invoke()
+                    activeHoldReleases[v] = releaseShieldHold
+                    sendKeyCommand { shieldClient.sendKey(shieldKeyCode, ShieldProto.DIR_START_LONG) }
+                    holdHandler.postDelayed(
+                        longPressHaptic,
+                        android.view.ViewConfiguration.getLongPressTimeout().toLong(),
+                    )
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    animRelease(v)
-                    v.isPressed = false
-                    repeatHandler.removeCallbacks(repeatRunnable)
+                    if (held || shieldMode) {
+                        releaseShieldHold()
+                        true
+                    } else {
+                        animRelease(v)
+                        false
+                    }
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun setDualPressButton(
+        view: View,
+        onShortPress: () -> Unit,
+        onLongPress: () -> Unit,
+    ) {
+        val handler = Handler(Looper.getMainLooper())
+        var downActive = false
+        var longTriggered = false
+        val longRunnable = Runnable {
+            if (downActive) {
+                longTriggered = true
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                onLongPress()
+            }
+        }
+        val cancelDown = {
+            animRelease(view)
+            view.isPressed = false
+            view.parent?.requestDisallowInterceptTouchEvent(false)
+            handler.removeCallbacks(longRunnable)
+            activeHoldReleases.remove(view)
+            downActive = false
+        }
+        view.setOnClickListener {
+            if (!downActive) onShortPress()
+        }
+        view.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (shieldMode) releaseAllActiveHolds()
+                    animPress(v)
+                    v.isPressed = true
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    downActive = true
+                    longTriggered = false
+                    activeHoldReleases[v] = cancelDown
+                    handler.postDelayed(
+                        longRunnable,
+                        android.view.ViewConfiguration.getLongPressTimeout().toLong(),
+                    )
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val fireShort = downActive && !longTriggered
+                    cancelDown()
+                    if (fireShort) onShortPress()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    cancelDown()
                     true
                 }
                 else -> false
             }
+        }
+    }
+
+    private fun sendShieldKeyRelease(keyCode: Int) {
+        keyExecutor.execute {
+            shieldClient.sendKey(keyCode, ShieldProto.DIR_END_LONG)
         }
     }
 

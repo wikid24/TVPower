@@ -13,6 +13,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(55, "1.43.4", "2026-12-14", listOf(
+            "Fixed Shield app shortcuts to list and launch apps actually installed on your NVIDIA Shield",
+            "Fixed Shield Menu button to reliably open Android TV Settings",
+            "Fixed long-press hold/release reliability across buttons and volume/channel pills on the Shield remote",
+            "Fixed Back button responsiveness after long-pressing OK (e.g. Kodi context menus) with native 8987 key events, keepalive, and pairing prompt",
+        )),
         Release(54, "1.43.3", "2026-12-14", listOf(
             "Fixed Shield mute button visual toggle state even when volume slider level is unavailable",
             "Merged Play and Pause into a single Play/Pause button on the NVIDIA Shield remote",

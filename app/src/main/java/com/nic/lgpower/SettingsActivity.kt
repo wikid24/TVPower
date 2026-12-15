@@ -29,6 +29,8 @@ class SettingsActivity : AppCompatActivity() {
     private val prefs  by lazy { getSharedPreferences("webos", MODE_PRIVATE) }
     private val client by lazy { WebOsClient(this) }
     private val shieldClient by lazy { ShieldClient(this) }
+    private val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
+    private var shieldPairDialog: androidx.appcompat.app.AlertDialog? = null
     private var lastLoadedDeviceId: String? = null
 
     private lateinit var tvShortcutsSummary: TextView
@@ -240,25 +242,44 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         btnLoadApps.setOnClickListener { loadBtn ->
-            loadAppsSpinner.visibility = View.VISIBLE
-            loadBtn.isEnabled = false
             if (TvStore.activeIsShield(prefs)) {
+                if (!shieldClient.isServicePaired()) {
+                    showShieldServicePairDialog(
+                        shieldMouseClient = shieldMouseClient,
+                        ip = shieldClient.deviceIp,
+                        existingDialog = shieldPairDialog,
+                        onDialogShown = { shieldPairDialog = it },
+                        onPaired = { btnLoadApps.performClick() },
+                    )
+                    return@setOnClickListener
+                }
+                loadAppsSpinner.visibility = View.VISIBLE
+                loadBtn.isEnabled = false
                 Thread {
                     val apps = shieldClient.listApps()
                     runOnUiThread {
                         loadAppsSpinner.visibility = View.GONE
                         loadBtn.isEnabled = true
                         if (apps.isEmpty()) {
-                            Toast.makeText(this, "No Shield apps found", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, "No installed Shield apps found — check connection", Toast.LENGTH_SHORT).show()
                             return@runOnUiThread
                         }
-                        adapter.setApps(apps, adapter.selectedApps.ifEmpty { shieldClient.loadShortcuts() })
+                        val installedIds = apps.map { it.id }.toSet()
+                        val saved = shieldClient.loadShortcuts()
+                        val current = adapter.selectedApps.ifEmpty { saved }.filter { it.id in installedIds }
+                        if (saved.any { it.id !in installedIds }) {
+                            shieldClient.saveShortcuts(current)
+                        }
+                        adapter.setApps(apps, current)
                         appsGrid.visibility = View.VISIBLE
+                        updateSummary(adapter.selectedApps)
                         downloadMissingIcons(apps)
                     }
                 }.start()
                 return@setOnClickListener
             }
+            loadAppsSpinner.visibility = View.VISIBLE
+            loadBtn.isEnabled = false
             Thread {
                 val (apps, error) = client.listApps()
                 runOnUiThread {
@@ -714,6 +735,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        shieldPairDialog?.dismiss()
+        shieldPairDialog = null
         tipJar?.close()
         super.onDestroy()
     }

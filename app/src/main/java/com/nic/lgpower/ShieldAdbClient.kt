@@ -300,12 +300,14 @@ internal class ShieldAdbClient(context: Context? = null) {
             "com.google.android.apps.mediashell",
             "com.google.android.tvrecommendations",
             "com.google.android.katniss",
+            "com.google.android.katnisspx",
             "com.google.android.backdrop",
             "com.google.android.sss.authbridge",
             "com.google.android.tts",
             "com.google.android.feedback",
             "com.google.android.gms",
             "com.google.android.gsf",
+            "com.google.android.tv.remote.service",
             "com.android.tv.settings",
             "com.android.tv.frameworkpackagestubs",
             "com.android.systemui",
@@ -386,7 +388,7 @@ internal class ShieldAdbClient(context: Context? = null) {
             "com.android.vending" to "market://",
         )
 
-        private fun isExcluded(pkg: String): Boolean =
+        internal fun isExcluded(pkg: String): Boolean =
             pkg in EXCLUDED_PACKAGES || EXCLUDED_PREFIXES.any { pkg.startsWith(it) }
 
         /** Parses `cmd package query-activities` + `pm list packages -3` output into installed apps. */
