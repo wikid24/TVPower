@@ -276,4 +276,35 @@ class ShieldProtoTest {
         val apps = ShieldAdbClient.parseInstalledApps(raw)
         assertEquals(listOf("com.plexapp.android"), apps.map { it.id })
     }
+
+    @Test
+    fun shieldMouseEnvelopeAndZigzagPacketsRoundTrip() {
+        val hello = ShieldMouseProto.helloPacket("TV Power")
+        val (helloSvc, helloBody) = ShieldMouseProto.readPacket(ByteArrayInputStream(hello))
+        assertEquals(ShieldMouseProto.SERVICE_HANDSHAKE, helloSvc)
+        val hf = ShieldProto.parseFields(helloBody)
+        assertEquals(1L, hf.first { it.number == 1 }.varint)
+        assertEquals("TV Power", hf.first { it.number == 2 }.bytes.toString(Charsets.UTF_8))
+
+        val rel = ShieldMouseProto.mousePacket(ShieldMouseProto.INPUT_RELATIVE, -12, 34)
+        val (relSvc, relBody) = ShieldMouseProto.readPacket(ByteArrayInputStream(rel))
+        assertEquals(ShieldMouseProto.SERVICE_VIRTUAL_INPUT, relSvc)
+        val mf = ShieldProto.parseFields(relBody)
+        assertEquals(ShieldMouseProto.MOUSE_COMMAND.toLong(), mf.first { it.number == 1 }.varint)
+        assertEquals(ShieldMouseProto.ACCESSORY_MOUSE.toLong(), mf.first { it.number == 2 }.varint)
+        assertEquals(ShieldMouseProto.INPUT_RELATIVE.toLong(), mf.first { it.number == 4 }.varint)
+        // Packed zigzag sint32: -12 -> 23 (0x17), 34 -> 68 (0x44)
+        assertArrayEquals(byteArrayOf(0x17, 0x44), mf.first { it.number == 6 }.bytes)
+
+        val btn = ShieldMouseProto.mousePacket(
+            ShieldMouseProto.INPUT_BUTTON,
+            ShieldMouseProto.BTN_RIGHT,
+            state = ShieldMouseProto.STATE_DOWN,
+        )
+        val (btnSvc, btnBody) = ShieldMouseProto.readPacket(ByteArrayInputStream(btn))
+        assertEquals(ShieldMouseProto.SERVICE_VIRTUAL_INPUT, btnSvc)
+        val bf = ShieldProto.parseFields(btnBody)
+        assertEquals(ShieldMouseProto.INPUT_BUTTON.toLong(), bf.first { it.number == 4 }.varint)
+        assertEquals(ShieldMouseProto.STATE_DOWN.toLong(), bf.first { it.number == 5 }.varint)
+    }
 }

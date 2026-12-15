@@ -13,6 +13,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(53, "1.43.2", "2026-12-14", listOf(
+            "Added native NVIDIA Shield mouse cursor trackpad with multi-touch scrolling and Left/Right mouse buttons",
+            "Touchpad now opens immediately on a single tap for both NVIDIA Shield and LG TV",
+            "Removed Network Debugging (ADB) connections so the Shield never prompts for debugging permissions",
+            "Disabled the non-working Shield search button",
+        )),
         Release(52, "1.43.1", "2026-12-14", listOf(
             "NVIDIA Shield Search now streams voice audio from your phone microphone (with a live mic indicator)",
             "NVIDIA Shield Keyboard now types live as you press keys, fixing IME counter sync and adding keycode fallback",

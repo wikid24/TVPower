@@ -51,7 +51,7 @@ object Tour {
                 "The touchpad stands in for the d-pad here. Tap this to swap the arrows and OK in; tap anywhere else to swap back.")
         else
             Step(R.id.btn_touchpad, "Touchpad",
-                "Tap and drag straight from this button to move the pointer. Hold it for a moment to lock the touchpad open; Back closes it."),
+                "Tap once to open the full-screen touchpad, or press and drag straight from this button to move the pointer. Back or Exit closes it."),
         Step(R.id.btn_keyboard, "Keyboard",
             "Type on the phone, send to the TV. Works in the TV's search and browser; YouTube and Netflix only accept their own on-screen keyboard."),
         Step(R.id.volume_pill, "Volume",

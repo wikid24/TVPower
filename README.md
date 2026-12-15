@@ -23,11 +23,11 @@ TV Power is a free, open source Android remote for **LG webOS TVs** and **NVIDIA
 
 - **LG webOS TVs & NVIDIA Shield in one app**: Pair both your TV and your Shield, and switch between them with a single tap from the quick-switch bar below the title.
 - **Works on every webOS version**, including the 2025 and 2026 sets (webOS 25 and 26) that quietly broke pairing for most remote apps.
-- **NVIDIA Shield remote** (Android TV Remote v2 over TLS port `6466`): Power, Touchpad & D-pad (hold-to-repeat + long-press OK), Home, Back, Menu (opens Android TV Settings), Voice Search (streams phone mic audio), Volume/Mute, live Keyboard text entry, direct Media playback controls (Rewind, Play, Pause, Forward), and app shortcuts — using standard Android icons and hiding TV-only buttons.
+- **NVIDIA Shield remote** (Android TV Remote v2 over TLS port `6466`): Power, Touchpad & D-pad (hold-to-repeat + long-press OK), Home, Back, Menu, Volume/Mute, live Keyboard text entry, direct Media playback controls (Rewind, Play, Pause, Forward), and app shortcuts — using standard Android icons and hiding TV-only buttons.
 - **App shortcuts (Compact Icons or Large Buttons)**: Up to eight shortcuts per device. Choose **Compact Icons** to save vertical space with real circular app icons, or **Large Buttons** for full-width labeled pills (prompted on the remote and switchable anytime in Settings). Shield shortcuts fetch real names and icons without requiring Network Debugging.
 - **Power** over the network: Wake-on-LAN turns LG TVs on from standby, and the status dot follows the real power state. Long-press sends the IR power code for when Wi-Fi can't reach the TV.
 - **D-pad, OK, Back, Home, Input, Mute**, with hold-to-repeat on the d-pad. Volume and brightness are sliders you can also tap; the brightness slider can be swapped for channel buttons.
-- **Touchpad** (LG TV & NVIDIA Shield): Tap and drag straight from the button to navigate or move the pointer, hold it to lock a full-screen cursor pad, or swap it in for the D-pad in Settings.
+- **Touchpad** (LG TV & NVIDIA Shield): Tap once to open a full-screen touchpad (or swap it in for the D-pad in Settings). On NVIDIA Shield, drives the native on-screen mouse cursor with multi-touch scroll, 2-finger right click, and Left/Right mouse buttons.
 - **Keyboard**: Type on the phone (live keystrokes on NVIDIA Shield or text send on LG TV).
 - **Media keys & Numpad**: Rewind, play, pause and forward; LG TV color keys and full numpad with channel rocker, Guide, Info, subtitles, Exit and Live TV.
 - **Picture mode, sound mode and input** pickers, and Screen Off for LG TVs.

@@ -1,17 +1,12 @@
 package com.nic.lgpower
 
-import android.Manifest
 import android.animation.ValueAnimator
 import android.app.ActivityManager
-import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.hardware.ConsumerIrManager
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -25,7 +20,6 @@ import android.view.View
 import android.view.animation.LinearInterpolator
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.content.res.AppCompatResources
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
@@ -34,7 +28,6 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -45,6 +38,7 @@ class MainActivity : AppCompatActivity() {
 
     private val client by lazy { WebOsClient(this) }
     private val shieldClient by lazy { ShieldClient(this) }
+    private val shieldMouseClient by lazy { ShieldMouseClient(this) }
     private var shieldMode = false
 
     companion object {
@@ -60,19 +54,7 @@ class MainActivity : AppCompatActivity() {
         private const val MAX_KEY_BACKLOG = 2
     }
     private var shortcutPromptDialog: android.app.Dialog? = null
-    private val voiceSearchActive = AtomicBoolean(false)
-    @Volatile private var voiceStopRequested = false
-    private var voiceDialog: android.app.Dialog? = null
-    private val micPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            startShieldVoiceSearch()
-        } else {
-            Toast.makeText(this, "Microphone permission is needed for Shield voice search", Toast.LENGTH_SHORT).show()
-            sendKeyCommand { shieldClient.sendKey(ShieldProto.KEYCODE_SEARCH) }
-        }
-    }
+    private var shieldMousePairDialog: android.app.Dialog? = null
     // Key presses go through one thread so they reach the TV in the order they were tapped.
     // The idle thread times out because recreate() (theme, TV switch) builds a new executor
     // and never shuts the old one down; shutting it down instead could reject a late repeat tick.
@@ -341,17 +323,10 @@ class MainActivity : AppCompatActivity() {
 
         // Right pill (brightness or channel) — configured in onResume via configureRightPill()
 
-        // Input source (or Voice Search on NVIDIA Shield)
+        // Input source (disabled on NVIDIA Shield)
         findViewById<View>(R.id.btn_input).setOnClickListener {
+            if (shieldMode) return@setOnClickListener
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            if (shieldMode) {
-                if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                    startShieldVoiceSearch()
-                } else {
-                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                }
-                return@setOnClickListener
-            }
             Thread {
                 val (inputs, error) = client.getExternalInputList()
                 runOnUiThread {
@@ -469,6 +444,7 @@ class MainActivity : AppCompatActivity() {
         val btnExit          = findViewById<View>(R.id.btn_touchpad_exit)
         val lockReveal       = findViewById<LockRevealView>(R.id.lock_reveal)
         val btnClick         = findViewById<android.widget.Button>(R.id.btn_touchpad_click)
+        val btnRightClick    = findViewById<android.widget.Button>(R.id.btn_touchpad_right_click)
         val btnTpBack        = findViewById<android.widget.ImageButton>(R.id.btn_touchpad_back)
 
         fun resetBorder() {
@@ -484,6 +460,8 @@ class MainActivity : AppCompatActivity() {
             (touchpadHint as TextView).setTextColor(ColorUtil.withAlpha(th.primaryText, 0x99))
             btnClick.setTextColor(th.primaryText)
             btnClick.backgroundTintList = android.content.res.ColorStateList.valueOf(th.surfaceBg)
+            btnRightClick.setTextColor(th.primaryText)
+            btnRightClick.backgroundTintList = android.content.res.ColorStateList.valueOf(th.surfaceBg)
             btnTpBack.backgroundTintList = android.content.res.ColorStateList.valueOf(th.surfaceBg)
             btnTpBack.imageTintList = android.content.res.ColorStateList.valueOf(th.primaryText)
         }
@@ -499,8 +477,10 @@ class MainActivity : AppCompatActivity() {
         }
         exitTouchpadFn = ::exitTouchpad
 
-        // Overlay touch listener: active only in locked mode for ongoing movement
+        // Overlay & pad-surface multi-touch gestures
         val overlayGesture = TouchpadGesture(client, resources.displayMetrics.density, hapticMovePx)
+        val shieldOverlayMouseGesture = ShieldTouchpadGesture(shieldMouseClient, resources.displayMetrics.density, hapticMovePx)
+        val shieldPadMouseGesture = ShieldTouchpadGesture(shieldMouseClient, resources.displayMetrics.density, hapticMovePx)
         val shieldStepPx = 28f * resources.displayMetrics.density
         var shieldPadMoved = false
         var shieldPadAccX = 0f
@@ -508,6 +488,17 @@ class MainActivity : AppCompatActivity() {
         var shieldPadLastX = 0f
         var shieldPadLastY = 0f
         fun handleShieldPadTouch(v: View, event: MotionEvent): Boolean {
+            if (shieldMouseClient.isReady()) {
+                return shieldOverlayMouseGesture.onTouch(v, event)
+            }
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                val ip = shieldClient.deviceIp
+                if (ip.isNotBlank() && !shieldMouseClient.isPaired(ip)) {
+                    promptShieldMousePairing()
+                } else if (ip.isNotBlank()) {
+                    shieldMouseClient.connectIfPaired(ip)
+                }
+            }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     shieldPadLastX = event.rawX; shieldPadLastY = event.rawY
@@ -551,9 +542,24 @@ class MainActivity : AppCompatActivity() {
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 // The remote sits in a ScrollView that would otherwise take over a vertical drag
                 v.parent.requestDisallowInterceptTouchEvent(true)
-                if (!shieldMode) client.warmPointerSession()
+                if (shieldMode) {
+                    val ip = shieldClient.deviceIp
+                    if (ip.isNotBlank() && !shieldMouseClient.isPaired(ip)) {
+                        promptShieldMousePairing()
+                        return@setOnTouchListener true
+                    } else if (ip.isNotBlank()) {
+                        shieldMouseClient.connectIfPaired(ip)
+                    }
+                } else {
+                    client.warmPointerSession()
+                }
             }
-            if (shieldMode) handleShieldPadTouch(v, event) else padGesture.onTouch(v, event)
+            if (shieldMode) {
+                if (shieldMouseClient.isReady()) shieldPadMouseGesture.onTouch(v, event)
+                else handleShieldPadTouch(v, event)
+            } else {
+                padGesture.onTouch(v, event)
+            }
         }
 
         findViewById<View>(R.id.btn_touchpad_back).setOnClickListener {
@@ -561,18 +567,56 @@ class MainActivity : AppCompatActivity() {
             if (shieldMode) sendKeyCommand { shieldClient.pressBack() } else client.pointerKey("BACK")
         }
 
-        findViewById<View>(R.id.btn_touchpad_click).setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            if (shieldMode) sendKeyCommand { shieldClient.pressOk() } else client.pointerClick()
+        fun bindMouseButton(view: View, buttonCode: Int, webOsFallback: (() -> Unit)? = null) {
+            view.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        animPress(v)
+                        if (shieldMode) {
+                            if (shieldMouseClient.isReady()) {
+                                shieldMouseClient.button(buttonCode, true)
+                            } else if (!shieldMouseClient.isPaired(shieldClient.deviceIp)) {
+                                promptShieldMousePairing()
+                            } else if (buttonCode == ShieldMouseProto.BTN_LEFT) {
+                                sendKeyCommand { shieldClient.pressOk() }
+                            } else {
+                                sendKeyCommand { shieldClient.pressBack() }
+                            }
+                        } else {
+                            webOsFallback?.invoke()
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        animRelease(v)
+                        if (shieldMode && shieldMouseClient.isReady()) {
+                            shieldMouseClient.button(buttonCode, false)
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
         }
+
+        bindMouseButton(btnClick, ShieldMouseProto.BTN_LEFT) { client.pointerClick() }
+        bindMouseButton(btnRightClick, ShieldMouseProto.BTN_RIGHT)
+        bindMouseButton(findViewById(R.id.btn_pad_left_click), ShieldMouseProto.BTN_LEFT)
+        bindMouseButton(findViewById(R.id.btn_pad_right_click), ShieldMouseProto.BTN_RIGHT)
 
         btnExit.setOnClickListener { exitTouchpad() }
 
-        // Touchpad button — hold still to lock, drag to use normally
+        // Touchpad button — single tap opens & locks touchpad immediately; holding still or dragging works too
         findViewById<View>(R.id.btn_touchpad).setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    if (shieldMode && !shieldMouseClient.isPaired(shieldClient.deviceIp)) {
+                        promptShieldMousePairing()
+                        return@setOnTouchListener true
+                    }
+                    if (shieldMode) shieldMouseClient.connectIfPaired(shieldClient.deviceIp)
                     lastTouchX = event.rawX
                     lastTouchY = event.rawY
                     hasMoved = false
@@ -585,59 +629,67 @@ class MainActivity : AppCompatActivity() {
                     val ov = IntArray(2); touchpadOverlay.getLocationInWindow(ov)
                     lockReveal.setCenter(loc[0] - ov[0] + v.width / 2f, loc[1] - ov[1] + v.height / 2f)
                     touchpadOverlay.visibility = View.VISIBLE
+                    btnExit.visibility = View.VISIBLE
+                    touchpadHint.visibility = View.VISIBLE
                     if (!shieldMode) client.warmPointerSession()
                     dragCarryX = 0f
                     dragCarryY = 0f
-                    // The scrim grows out of the button over the 1 s hold; full screen = locked
                     resetBorder()
                     lockAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                        duration = LOCK_HOLD_MS
+                        duration = 200L
                         interpolator = LinearInterpolator()
                         addUpdateListener { lockReveal.setProgress(it.animatedValue as Float) }
                         start()
                     }
-                    // Lock if finger stays still for 1.5s
                     lockHandler.postDelayed({
                         if (!hasMoved) {
                             isLocked = true
                             runOnUiThread {
-                                window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                 touchpadHint.visibility = View.GONE
                                 btnExit.visibility = View.VISIBLE
                             }
                         }
-                    }, LOCK_HOLD_MS)
+                    }, 200L)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - lastTouchX
                     val dy = event.rawY - lastTouchY
-                    // Cancel lock and reset indicator if moved beyond threshold
                     if (!hasMoved && (abs(dx) > moveThresholdPx || abs(dy) > moveThresholdPx)) {
                         hasMoved = true
                         lockHandler.removeCallbacksAndMessages(null)
-                        // Dragging without locking: snap the reveal to full almost instantly
                         lockAnimator?.cancel()
-                        lockAnimator = ValueAnimator.ofFloat(lockReveal.getProgress(), 1f).apply {
-                            duration = 100
-                            addUpdateListener { lockReveal.setProgress(it.animatedValue as Float) }
-                            start()
-                        }
+                        lockReveal.setProgress(1f)
                     }
                     lastTouchX = event.rawX
                     lastTouchY = event.rawY
                     if (shieldMode) {
-                        shieldPadAccX += dx; shieldPadAccY += dy
-                        if (abs(shieldPadAccX) >= shieldStepPx && abs(shieldPadAccX) >= abs(shieldPadAccY)) {
-                            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            val right = shieldPadAccX > 0
-                            shieldPadAccX = 0f; shieldPadAccY = 0f
-                            sendKeyCommand { if (right) shieldClient.pressRight() else shieldClient.pressLeft() }
-                        } else if (abs(shieldPadAccY) >= shieldStepPx && abs(shieldPadAccY) > abs(shieldPadAccX)) {
-                            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            val down = shieldPadAccY > 0
-                            shieldPadAccX = 0f; shieldPadAccY = 0f
-                            sendKeyCommand { if (down) shieldClient.pressDown() else shieldClient.pressUp() }
+                        if (shieldMouseClient.isReady()) {
+                            moveAccumulator += kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                            if (moveAccumulator >= hapticMovePx) {
+                                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                moveAccumulator = 0f
+                            }
+                            val totalDx = dx * 1.45f + dragCarryX
+                            val totalDy = dy * 1.45f + dragCarryY
+                            val sendDx = totalDx.toInt()
+                            val sendDy = totalDy.toInt()
+                            dragCarryX = totalDx - sendDx
+                            dragCarryY = totalDy - sendDy
+                            if (sendDx != 0 || sendDy != 0) shieldMouseClient.move(sendDx, sendDy)
+                        } else {
+                            shieldPadAccX += dx; shieldPadAccY += dy
+                            if (abs(shieldPadAccX) >= shieldStepPx && abs(shieldPadAccX) >= abs(shieldPadAccY)) {
+                                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                val right = shieldPadAccX > 0
+                                shieldPadAccX = 0f; shieldPadAccY = 0f
+                                sendKeyCommand { if (right) shieldClient.pressRight() else shieldClient.pressLeft() }
+                            } else if (abs(shieldPadAccY) >= shieldStepPx && abs(shieldPadAccY) > abs(shieldPadAccX)) {
+                                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                val down = shieldPadAccY > 0
+                                shieldPadAccX = 0f; shieldPadAccY = 0f
+                                sendKeyCommand { if (down) shieldClient.pressDown() else shieldClient.pressUp() }
+                            }
                         }
                         return@setOnTouchListener true
                     }
@@ -655,10 +707,23 @@ class MainActivity : AppCompatActivity() {
                     client.pointerMove(sendDx, sendDy)
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
+                    lockHandler.removeCallbacksAndMessages(null)
+                    if (!hasMoved) {
+                        // Single tap activates locked full-screen touchpad immediately
+                        isLocked = true
+                        lockAnimator?.cancel()
+                        lockReveal.setProgress(1f)
+                        touchpadHint.visibility = View.GONE
+                        btnExit.visibility = View.VISIBLE
+                    } else if (!isLocked) {
+                        exitTouchpad()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
                     lockHandler.removeCallbacksAndMessages(null)
                     if (!isLocked) exitTouchpad()
-                    // If locked, keep everything alive — overlay touch listener takes over
                     true
                 }
                 else -> false
@@ -772,9 +837,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        voiceStopRequested = true
-        voiceDialog?.dismiss()
-        voiceDialog = null
+        shieldMousePairDialog?.dismiss()
+        shieldMousePairDialog = null
+        shieldMouseClient.disconnect()
         shortcutPromptDialog?.dismiss()
         shortcutPromptDialog = null
         stopKeyboardFocus?.invoke()
@@ -784,7 +849,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        voiceStopRequested = true
         TestLog.paused(this)
         LowLatencyWifi.release()
         demoReceiver?.let { runCatching { unregisterReceiver(it) }; demoReceiver = null }
@@ -963,6 +1027,12 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<android.widget.ImageView>(R.id.iv_pad_icon)?.imageTintList =
             ColorStateList.valueOf(theme.secondaryText)
+        listOf(R.id.btn_pad_left_click, R.id.btn_pad_right_click).forEach { id ->
+            findViewById<Button>(id)?.apply {
+                setTextColor(theme.primaryText)
+                backgroundTintList = ColorStateList.valueOf(theme.circleBtnBg)
+            }
+        }
         // Numpad dialer: type colors and ghost-key fills derived from the theme so the
         // chrome-less look holds on light themes too
         val density = resources.displayMetrics.density
@@ -1024,6 +1094,7 @@ class MainActivity : AppCompatActivity() {
                 setStatus(TvStatus.DISCONNECTED)
                 return
             }
+            shieldMouseClient.connectIfPaired(shieldClient.deviceIp)
             shieldClient.onVolumeChanged = { info ->
                 runOnUiThread { setVolumeState(info.levelPercent, info.muted) }
             }
@@ -1040,6 +1111,7 @@ class MainActivity : AppCompatActivity() {
             }
             stopWatching = {
                 shieldClient.onVolumeChanged = null
+                shieldMouseClient.disconnect()
                 stopShield()
             }
             return
@@ -1273,12 +1345,13 @@ class MainActivity : AppCompatActivity() {
 
             btnKeyboard.setImageResource(R.drawable.ic_android_keyboard)
             btnMute.setImageResource(R.drawable.ic_android_mute)
-            btnInput.setImageResource(R.drawable.ic_search)
-            btnInput.contentDescription = "Search"
-            findViewById<TextView>(R.id.tv_input_label).text = "Search"
+            (btnInput.parent as? View)?.visibility = View.INVISIBLE
             btnBack.setImageResource(R.drawable.ic_android_back)
             btnSettings.setImageResource(R.drawable.ic_menu)
             btnSettings.contentDescription = "Settings"
+            findViewById<View>(R.id.pad_mouse_buttons).visibility = View.VISIBLE
+            findViewById<Button>(R.id.btn_touchpad_click).text = "Left"
+            findViewById<View>(R.id.btn_touchpad_right_click).visibility = View.VISIBLE
 
             normalRow.visibility = View.GONE
             mediaRow.visibility = View.VISIBLE
@@ -1290,11 +1363,15 @@ class MainActivity : AppCompatActivity() {
 
             btnKeyboard.setImageResource(R.drawable.ic_keyboard)
             btnMute.setImageResource(R.drawable.ic_mute)
+            (btnInput.parent as? View)?.visibility = View.VISIBLE
             btnInput.setImageResource(R.drawable.ic_input)
             btnInput.contentDescription = "Input Source"
             findViewById<TextView>(R.id.tv_input_label).text = "Input"
             btnBack.setImageResource(R.drawable.ic_back)
             btnSettings.setImageResource(R.drawable.ic_settings)
+            findViewById<View>(R.id.pad_mouse_buttons).visibility = View.GONE
+            findViewById<Button>(R.id.btn_touchpad_click).text = "Click"
+            findViewById<View>(R.id.btn_touchpad_right_click).visibility = View.GONE
 
             findViewById<View>(R.id.col_screen_off).visibility = View.VISIBLE
             findViewById<View>(R.id.col_picture).visibility = View.VISIBLE
@@ -2030,147 +2107,103 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startShieldVoiceSearch() {
-        if (!voiceSearchActive.compareAndSet(false, true)) {
-            voiceStopRequested = true
-            return
-        }
-        voiceStopRequested = false
-
+    private fun promptShieldMousePairing() {
+        val ip = shieldClient.deviceIp
+        if (ip.isBlank() || shieldMousePairDialog?.isShowing == true) return
         val theme = ThemeManager.getActiveTheme(this)
         val d = resources.displayMetrics.density
-        val titleTv = TextView(this).apply {
-            text = "Listening for voice…"
-            textSize = 17f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(theme.primaryText)
-        }
-        val levelTv = TextView(this).apply {
-            text = "Speak into your phone microphone"
-            textSize = 13f
+        val statusTv = TextView(this).apply {
+            text = "Requesting trackpad PIN from your NVIDIA Shield…"
+            textSize = 14f
             setTextColor(theme.secondaryText)
-            setPadding(0, (6 * d).toInt(), 0, 0)
         }
-        val body = LinearLayout(this).apply {
+        val pinField = EditText(this).apply {
+            hint = "PIN shown on Shield"
+            setSingleLine()
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            setTextColor(theme.primaryText)
+            setHintTextColor(theme.secondaryText)
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                setColor(theme.windowBg); cornerRadius = 10 * d
+                setStroke((1f * d).toInt(), theme.btnGhostBorder)
+            }
+            setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
+        }
+        val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding((22 * d).toInt(), (18 * d).toInt(), (22 * d).toInt(), (6 * d).toInt())
-            addView(titleTv)
-            addView(levelTv)
+            setPadding((20 * d).toInt(), (12 * d).toInt(), (20 * d).toInt(), 0)
+            addView(statusTv)
+            addView(pinField, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).also { it.topMargin = (12 * d).toInt() })
         }
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setView(body)
-            .setPositiveButton("Done") { _, _ -> voiceStopRequested = true }
-            .setOnCancelListener { voiceStopRequested = true }
+            .setTitle("Pair Shield Mouse Trackpad")
+            .setView(wrap)
+            .setPositiveButton("Pair", null)
+            .setNegativeButton("Cancel") { _, _ -> shieldMouseClient.disconnect() }
             .create()
-        dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
-            setColor(theme.surfaceBg); cornerRadius = 16 * d
-        })
-        dialog.setOnDismissListener { voiceStopRequested = true }
-        voiceDialog = dialog
+        dialog.window?.setBackgroundDrawable(GradientDrawable().apply { setColor(theme.surfaceBg); cornerRadius = 16 * d })
+        shieldMousePairDialog = dialog
         dialog.show()
-        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(theme.btnAccentBg)
+        dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
+        val pairBtn = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).apply {
+            setTextColor(theme.btnAccentBg)
+            isEnabled = false
+        }
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)
 
-        Thread({
-            var recorder: AudioRecord? = null
-            var sessionId: Int? = null
-            try {
-                sessionId = shieldClient.startVoiceSession(timeoutMs = 2_500L)
-                if (sessionId == null || voiceStopRequested) {
-                    runOnUiThread { dialog.dismiss() }
-                    return@Thread
-                }
-                shieldClient.onVoiceEndedRemotely = { endedId ->
-                    if (endedId == sessionId) voiceStopRequested = true
-                }
-
-                val sampleRate = ShieldClient.VOICE_SAMPLE_RATE
-                val channel = AudioFormat.CHANNEL_IN_MONO
-                val enc = AudioFormat.ENCODING_PCM_16BIT
-                val minBuf = AudioRecord.getMinBufferSize(sampleRate, channel, enc)
-                    .coerceAtLeast(ShieldClient.VOICE_CHUNK_MIN_SIZE)
-                recorder = try {
-                    AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, sampleRate, channel, enc, minBuf * 2)
-                } catch (_: SecurityException) {
-                    null
-                }
-                if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
-                    recorder?.release()
-                    recorder = try {
-                        AudioRecord(MediaRecorder.AudioSource.MIC, sampleRate, channel, enc, minBuf * 2)
-                    } catch (_: SecurityException) {
-                        null
-                    }
-                }
-                if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
-                    runOnUiThread {
-                        dialog.dismiss()
-                        Toast.makeText(this, "Could not open phone microphone", Toast.LENGTH_SHORT).show()
-                    }
-                    return@Thread
-                }
-
-                recorder.startRecording()
-                val readBuf = ByteArray(2048)
-                val chunkBuf = ByteArray(ShieldClient.VOICE_CHUNK_MIN_SIZE)
-                var chunkPos = 0
-                val deadlineMs = System.currentTimeMillis() + 12_000L
-                var lastUiUpdateMs = 0L
-
-                while (!voiceStopRequested && System.currentTimeMillis() < deadlineMs) {
-                    val read = recorder.read(readBuf, 0, readBuf.size)
-                    if (read <= 0) continue
-
-                    // Visual mic activity meter so the user immediately sees voice detection
-                    val now = System.currentTimeMillis()
-                    if (now - lastUiUpdateMs >= 140L) {
-                        lastUiUpdateMs = now
-                        var peak = 0
-                        var i = 0
-                        while (i + 1 < read) {
-                            val lo = readBuf[i].toInt() and 0xFF
-                            val hi = readBuf[i + 1].toInt()
-                            val sample = abs((hi shl 8) or lo)
-                            if (sample > peak) peak = sample
-                            i += 2
-                        }
-                        val bars = (peak / 2800).coerceIn(1, 8)
-                        val meter = "●".repeat(bars) + "○".repeat(8 - bars)
-                        runOnUiThread {
-                            if (dialog.isShowing) levelTv.text = "Mic active  $meter"
-                        }
-                    }
-
-                    var off = 0
-                    while (off < read) {
-                        val copy = minOf(read - off, chunkBuf.size - chunkPos)
-                        System.arraycopy(readBuf, off, chunkBuf, chunkPos, copy)
-                        chunkPos += copy
-                        off += copy
-                        if (chunkPos == chunkBuf.size) {
-                            if (!shieldClient.sendVoiceChunk(sessionId, chunkBuf, chunkPos)) {
-                                voiceStopRequested = true
-                                break
-                            }
-                            chunkPos = 0
-                        }
-                    }
-                }
-
-                if (chunkPos > 0) {
-                    shieldClient.sendVoiceChunk(sessionId, chunkBuf, chunkPos)
-                }
-            } finally {
-                shieldClient.onVoiceEndedRemotely = null
-                runCatching { recorder?.stop() }
-                runCatching { recorder?.release() }
-                sessionId?.let { shieldClient.endVoiceSession(it) }
-                voiceSearchActive.set(false)
+        shieldMouseClient.startPairing(
+            ip = ip,
+            onPinShown = {
                 runOnUiThread {
-                    if (!isFinishing && !isDestroyed && dialog.isShowing) dialog.dismiss()
-                    if (voiceDialog === dialog) voiceDialog = null
+                    if (!dialog.isShowing) return@runOnUiThread
+                    statusTv.text = "Enter the PIN displayed on your NVIDIA Shield to enable the mouse cursor:"
+                    pinField.visibility = View.VISIBLE
+                    pinField.requestFocus()
+                    pairBtn.isEnabled = true
+                    dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
                 }
-            }
-        }, "shield-voice").start()
+            },
+            onPaired = {
+                runOnUiThread {
+                    if (dialog.isShowing) dialog.dismiss()
+                    Toast.makeText(this, "Shield mouse trackpad connected", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onFailed = { msg ->
+                runOnUiThread {
+                    if (!dialog.isShowing) return@runOnUiThread
+                    statusTv.text = msg
+                    pairBtn.isEnabled = false
+                }
+            },
+        )
+
+        pairBtn.setOnClickListener {
+            val code = pinField.text.toString().trim()
+            if (code.isEmpty()) return@setOnClickListener
+            pairBtn.isEnabled = false
+            statusTv.text = "Verifying PIN…"
+            shieldMouseClient.submitPin(
+                pinCode = code,
+                onSuccess = {
+                    runOnUiThread {
+                        if (dialog.isShowing) dialog.dismiss()
+                        Toast.makeText(this, "Shield mouse cursor ready", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onFailed = { msg ->
+                    runOnUiThread {
+                        if (!dialog.isShowing) return@runOnUiThread
+                        statusTv.text = msg
+                        pairBtn.isEnabled = true
+                    }
+                },
+            )
+        }
     }
 
     private fun showInputPicker(inputs: List<WebOsClient.InputSource>) {

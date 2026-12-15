@@ -65,14 +65,24 @@ internal class ShieldAdbClient(context: Context? = null) {
     }
 
     fun launchPackage(ip: String, packageName: String): WebOsClient.Result {
-        val p = prefs ?: return WebOsClient.Result.Error("Missing app context")
-        val id = ShieldCert.getOrCreate(p)
-        val pub = id.certificate.publicKey as? RSAPublicKey
-            ?: return WebOsClient.Result.Error("Invalid RSA key")
         val safePkg = packageName.replace(Regex("[^a-zA-Z0-9._]"), "")
         if (safePkg.isEmpty()) return WebOsClient.Result.Error("Invalid package name")
         val cmd = "monkey -p $safePkg -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 || " +
             "monkey -p $safePkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1"
+        return runQuickCommand(ip, cmd)
+    }
+
+    fun openSettings(ip: String): WebOsClient.Result {
+        val cmd = "am start -a android.settings.SETTINGS >/dev/null 2>&1 || " +
+            "am start -n com.android.tv.settings/.MainSettings >/dev/null 2>&1"
+        return runQuickCommand(ip, cmd)
+    }
+
+    private fun runQuickCommand(ip: String, cmd: String): WebOsClient.Result {
+        val p = prefs ?: return WebOsClient.Result.Error("Missing app context")
+        val id = ShieldCert.getOrCreate(p)
+        val pub = id.certificate.publicKey as? RSAPublicKey
+            ?: return WebOsClient.Result.Error("Invalid RSA key")
         return when (val res = runShell(ip, id.privateKey, pub, cmd, null) { AppsResult.Success(emptyList()) }) {
             is AppsResult.Success -> WebOsClient.Result.Success
             is AppsResult.PortClosed -> WebOsClient.Result.Error("ADB port closed")

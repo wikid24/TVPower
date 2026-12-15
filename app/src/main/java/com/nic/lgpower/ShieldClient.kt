@@ -101,7 +101,6 @@ class ShieldClient(context: Context) {
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("webos", Context.MODE_PRIVATE)
-    private val adbClient by lazy { ShieldAdbClient(appContext) }
 
     val deviceIp: String get() = prefs.getString("tv_ip", "") ?: ""
 
@@ -494,7 +493,7 @@ class ShieldClient(context: Context) {
     fun pressOk() = sendKey(ShieldProto.KEYCODE_DPAD_CENTER)
     fun pressHome() = sendKey(ShieldProto.KEYCODE_HOME)
     fun pressBack() = sendKey(ShieldProto.KEYCODE_BACK)
-    fun pressSettings() = sendKey(ShieldProto.KEYCODE_SETTINGS)
+    fun pressSettings(): WebOsClient.Result = sendKey(ShieldProto.KEYCODE_SETTINGS)
     fun pressMenu() = sendKey(ShieldProto.KEYCODE_MENU)
     fun pressPower() = sendKey(ShieldProto.KEYCODE_POWER)
     fun volumeUp() = sendKey(ShieldProto.KEYCODE_VOLUME_UP)
@@ -504,31 +503,23 @@ class ShieldClient(context: Context) {
     fun channelDown() = sendKey(ShieldProto.KEYCODE_CHANNEL_DOWN)
 
     /**
-     * Discovers NVIDIA Shield apps without requiring Network Debugging:
+     * Discovers NVIDIA Shield apps without requesting or using Network Debugging (ADB):
      * 1. Probes DIAL (port 8008) for installed streaming apps if reachable.
-     * 2. Optionally queries ADB (port 5555) ONLY if already open on the Shield.
-     * 3. Falls back to/augments with the curated Shield app catalog if ADB is off.
-     * 4. Enriches every package with its real Google Play Store name and HD icon URL.
+     * 2. Merges the curated Shield app catalog when [includeCatalogFallback] is true.
+     * 3. Enriches every package with its real Google Play Store name and HD icon URL.
      */
     fun listApps(includeCatalogFallback: Boolean = true): List<WebOsClient.TvApp> {
         val ip = deviceIp
         val byPkg = LinkedHashMap<String, WebOsClient.TvApp>()
 
-        if (ip.isNotBlank() && isPortOpen(ip, 5555, 350)) {
-            val adbRes = adbClient.listInstalledApps(ip, onAwaitingApproval = null)
-            if (adbRes is ShieldAdbClient.AppsResult.Success) {
-                adbRes.apps.forEach { byPkg[it.id] = it }
-            }
-        }
-
-        if (byPkg.isEmpty() && ip.isNotBlank()) {
+        if (ip.isNotBlank()) {
             discoverDialPackages(ip).forEach { pkg ->
                 val knownName = ShieldAdbClient.KNOWN_APPS[pkg]?.first ?: ShieldAdbClient.fallbackTitle(pkg)
                 byPkg[pkg] = WebOsClient.TvApp(pkg, knownName)
             }
         }
 
-        if (includeCatalogFallback && byPkg.size < 8) {
+        if (includeCatalogFallback) {
             CURATED_PACKAGES.forEach { pkg ->
                 if (!byPkg.containsKey(pkg)) {
                     val knownName = ShieldAdbClient.KNOWN_APPS[pkg]?.first ?: ShieldAdbClient.fallbackTitle(pkg)
@@ -581,41 +572,34 @@ class ShieldClient(context: Context) {
         return found.distinct()
     }
 
-    private fun isPortOpen(ip: String, port: Int, timeoutMs: Int): Boolean = try {
-        openBoundSocket(ip, port, timeoutMs).close()
-        true
-    } catch (_: Exception) {
-        false
-    }
-
     fun launchApp(appId: String): WebOsClient.Result {
         if (appId.contains("://")) {
             return sendPayload(ShieldProto.remoteAppLinkLaunch(appId))
-        }
-        if (deviceIp.isNotBlank() && isPortOpen(deviceIp, 5555, 250)) {
-            val adbRes = adbClient.launchPackage(deviceIp, appId)
-            if (adbRes is WebOsClient.Result.Success) return adbRes
         }
         val link = ShieldAdbClient.PACKAGE_TO_APPLINK[appId] ?: "market://launch?id=$appId"
         return sendPayload(ShieldProto.remoteAppLinkLaunch(link))
     }
 
     /**
-     * Triggers Search on the Shield and waits for [ShieldProto.IncomingRemote.VoiceBegin] with a
-     * voice session ID. If the Shield opens voice input, acknowledges the session so PCM audio can
-     * be streamed via [sendVoiceChunk]; returns null if the current screen handled search without voice.
+     * Triggers Search / Assist on the Shield and waits for [ShieldProto.IncomingRemote.VoiceBegin]
+     * with a voice session ID. If the Shield opens voice input, acknowledges the session so PCM
+     * audio can be streamed via [sendVoiceChunk]; returns null if the current screen handled the
+     * key without opening voice streaming.
      */
-    fun startVoiceSession(timeoutMs: Long = 2_500L): Int? {
+    fun startVoiceSession(
+        timeoutMs: Long = 2_000L,
+        keyCode: Int = ShieldProto.KEYCODE_SEARCH,
+    ): Int? {
         if (deviceIp.isBlank() || !ensureReady()) return null
         if ((negotiatedFeatures and ShieldProto.FEATURE_VOICE) == 0) {
-            sendKey(ShieldProto.KEYCODE_SEARCH)
+            sendKey(keyCode)
             return null
         }
         val latch = CountDownLatch(1)
         voiceSessionId = null
         voiceLatch = latch
         return try {
-            writeFrameRaw(ShieldProto.remoteKeyInject(ShieldProto.KEYCODE_SEARCH))
+            writeFrameRaw(ShieldProto.remoteKeyInject(keyCode))
             if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) return null
             val sid = voiceSessionId ?: return null
             writeFrameRaw(ShieldProto.remoteVoiceBegin(sid))
