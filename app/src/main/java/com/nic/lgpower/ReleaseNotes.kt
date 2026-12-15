@@ -13,6 +13,13 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(57, "1.44.0", "2026-12-15", listOf(
+            "Added Bluetooth PC Mouse & Keyboard mode (native Android Bluetooth HID, no PC companion software required)",
+            "PC remote replaces TV controls with a low-latency multi-touch touchpad: 1-tap left click, 2-tap right click, 2-finger scroll/pan, pinch to zoom, and long-press drag-lock (tap once to release)",
+            "Added inline PC keyboard dock with tappable/lockable Ctrl, Shift, Alt, Win, Tab, Esc, and Del keys while keeping the touchpad active above it",
+            "Added resizable custom PC keyboard shortcut chips (e.g. Alt+F4, Win+Shift+Left) with Small/Medium/Large sizing and auto '+' modifier entry",
+            "Cleaned up Settings and Bluetooth PC pairing UI with in-app PC scanning and device-specific Settings sections",
+        )),
         Release(56, "1.43.5", "2026-12-14", listOf(
             "Settings: added a Show volume buttons toggle (on by default) to show or hide the volume up & down buttons on the remote",
         )),

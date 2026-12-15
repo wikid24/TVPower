@@ -15,6 +15,7 @@ object TvStore {
 
     const val TYPE_WEBOS = "webos"
     const val TYPE_SHIELD = "shield"
+    const val TYPE_BT_PC = "bt_pc"
 
     data class Tv(
         val id: String,
@@ -47,17 +48,28 @@ object TvStore {
 
     fun activeIsShield(prefs: SharedPreferences): Boolean = isShield(active(prefs))
 
+    fun isBtPc(tv: Tv?): Boolean = tv?.type == TYPE_BT_PC
+
+    fun activeIsBtPc(prefs: SharedPreferences): Boolean = isBtPc(active(prefs))
+
     /** Display name for the remote's title. */
     fun activeName(prefs: SharedPreferences): String = active(prefs)?.name ?: "TV Power"
 
     fun nextDefaultName(prefs: SharedPreferences, type: String = TYPE_WEBOS): String {
         val all = list(prefs)
-        return if (type == TYPE_SHIELD) {
-            val n = all.count { it.type == TYPE_SHIELD }
-            if (n == 0) "NVIDIA Shield" else "NVIDIA Shield ${n + 1}"
-        } else {
-            val n = all.count { it.type != TYPE_SHIELD }
-            if (n == 0) "LG TV" else "LG TV ${n + 1}"
+        return when (type) {
+            TYPE_SHIELD -> {
+                val n = all.count { it.type == TYPE_SHIELD }
+                if (n == 0) "NVIDIA Shield" else "NVIDIA Shield ${n + 1}"
+            }
+            TYPE_BT_PC -> {
+                val n = all.count { it.type == TYPE_BT_PC }
+                if (n == 0) "PC" else "PC ${n + 1}"
+            }
+            else -> {
+                val n = all.count { it.type == TYPE_WEBOS }
+                if (n == 0) "LG TV" else "LG TV ${n + 1}"
+            }
         }
     }
 
@@ -178,6 +190,7 @@ object TvStore {
         val rest = read(prefs).filter { it.id != id }
         write(prefs, rest)
         prefs.edit().remove("${SHORTCUTS}_$id").apply()
+        PcShortcutStore.removeForDevice(prefs, id)
         if (prefs.getString(ACTIVE, null) == id) {
             val next = rest.firstOrNull()
             if (next != null) switchTo(prefs, next.id)

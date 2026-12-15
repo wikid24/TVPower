@@ -83,6 +83,7 @@
             <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
 
             <LinearLayout
+                android:id="@+id/row_tv_ip"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
                 android:orientation="horizontal"
@@ -90,6 +91,7 @@
                 android:paddingHorizontal="16dp">
 
                 <TextView
+                    android:id="@+id/label_tv_ip"
                     android:tag="row_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -116,9 +118,10 @@
 
             </LinearLayout>
 
-            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
+            <View android:id="@+id/divider_tv_mac" android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
 
             <LinearLayout
+                android:id="@+id/row_tv_mac"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="52dp"

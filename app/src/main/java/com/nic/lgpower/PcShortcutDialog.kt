@@ -1,0 +1,235 @@
+package com.nic.lgpower
+
+import android.app.Activity
+import android.content.SharedPreferences
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.core.widget.doAfterTextChanged
+
+/**
+ * Shared Add / Edit / Remove dialog for custom Bluetooth PC keyboard shortcuts
+ * (e.g. "Alt+F4", "Win+Shift+Left").
+ */
+fun Activity.showPcShortcutDialog(
+    prefs: SharedPreferences,
+    editing: PcShortcutStore.Shortcut? = null,
+    onChanged: () -> Unit,
+) {
+    val theme = ThemeManager.getActiveTheme(this)
+    val d = resources.displayMetrics.density
+    fun dp(v: Int) = (v * d).toInt()
+
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(10), dp(20), dp(4))
+    }
+
+    fun sectionLabel(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 11f
+        letterSpacing = 0.06f
+        setTextColor(theme.sectionLabel)
+        setPadding(0, dp(8), 0, dp(6))
+    }
+
+    fun styledInput(hintText: String, initial: String) = EditText(this).apply {
+        hint = hintText
+        setText(initial)
+        setSingleLine()
+        textSize = 15f
+        setTextColor(theme.primaryText)
+        setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x80))
+        background = GradientDrawable().apply {
+            setColor(theme.windowBg)
+            cornerRadius = 10f * d
+            setStroke(dp(1), theme.btnGhostBorder)
+        }
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+    }
+
+    val specField = styledInput("e.g. Alt+F4 or Win+Shift+Left", editing?.spec ?: "")
+    val labelField = styledInput("Optional short label (auto from keys)", editing?.label ?: "")
+    val errorView = TextView(this).apply {
+        textSize = 12f
+        setTextColor(0xFFE05555.toInt())
+        visibility = View.GONE
+        setPadding(dp(2), dp(4), 0, 0)
+    }
+
+    // Quick modifier toggles (Ctrl, Shift, Alt, Win)
+    root.addView(sectionLabel("MODIFIERS"))
+    val modRow = WrapLayout(this).apply {
+        hGapPx = dp(6)
+        vGapPx = dp(6)
+    }
+    val modNames = listOf("Ctrl", "Shift", "Alt", "Win")
+    val modViews = LinkedHashMap<String, TextView>()
+
+    fun splitCurrentTokens(): MutableList<String> =
+        specField.text.toString().split("+").map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+
+    fun styleModChip(tv: TextView, active: Boolean) {
+        tv.background = GradientDrawable().apply {
+            cornerRadius = 8f * d
+            setColor(if (active) theme.btnAccentBg else theme.circleBtnBg)
+            if (!active) setStroke(dp(1), theme.btnGhostBorder)
+        }
+        tv.setTextColor(if (active) theme.btnAccentText else theme.primaryText)
+    }
+
+    fun refreshModChips() {
+        val toks = splitCurrentTokens().map { it.lowercase() }.toSet()
+        modNames.forEach { name ->
+            val active = when (name) {
+                "Ctrl" -> toks.any { it in setOf("ctrl", "control", "lctrl") }
+                "Shift" -> toks.any { it in setOf("shift", "lshift") }
+                "Alt" -> toks.any { it in setOf("alt", "opt", "option", "lalt") }
+                "Win" -> toks.any { it in setOf("win", "windows", "super", "meta", "cmd", "command", "gui", "lwin", "lgui") }
+                else -> false
+            }
+            modViews[name]?.let { styleModChip(it, active) }
+        }
+    }
+
+    val allModAliases = setOf(
+        "ctrl", "control", "lctrl", "rctrl",
+        "shift", "lshift", "rshift",
+        "alt", "opt", "option", "lalt", "ralt", "altgr",
+        "win", "windows", "super", "meta", "cmd", "command", "gui", "lwin", "lgui", "rwin", "rgui",
+    )
+
+    modNames.forEach { name ->
+        val chip = TextView(this).apply {
+            text = name
+            textSize = 12f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener {
+                val aliases = when (name) {
+                    "Ctrl" -> setOf("ctrl", "control", "lctrl")
+                    "Shift" -> setOf("shift", "lshift")
+                    "Alt" -> setOf("alt", "opt", "option", "lalt")
+                    "Win" -> setOf("win", "windows", "super", "meta", "cmd", "command", "gui", "lwin", "lgui")
+                    else -> emptySet()
+                }
+                val toks = splitCurrentTokens()
+                val had = toks.removeAll { it.lowercase() in aliases }
+                if (!had) {
+                    // Keep modifiers ordered cleanly before the main key
+                    val insertAt = toks.indexOfFirst { it.lowercase() !in allModAliases }
+                        .let { if (it < 0) toks.size else it }
+                    toks.add(insertAt, name)
+                }
+                val onlyModifiers = toks.isNotEmpty() && toks.all { it.lowercase() in allModAliases }
+                val next = if (onlyModifiers) toks.joinToString("+") + "+" else toks.joinToString("+")
+                specField.setText(next)
+                specField.setSelection(next.length)
+                refreshModChips()
+            }
+        }
+        modViews[name] = chip
+        modRow.addView(chip)
+    }
+    root.addView(modRow)
+
+    root.addView(sectionLabel("KEY COMBINATION"))
+    root.addView(specField)
+    root.addView(errorView)
+
+    root.addView(sectionLabel("BUTTON LABEL"))
+    root.addView(labelField)
+
+    root.addView(sectionLabel("QUICK PRESETS"))
+    val presetWrap = WrapLayout(this).apply {
+        hGapPx = dp(6)
+        vGapPx = dp(6)
+    }
+    PcShortcutStore.PRESETS.forEach { (presetLabel, presetSpec) ->
+        val chip = TextView(this).apply {
+            text = presetLabel
+            textSize = 11f
+            setTextColor(theme.secondaryText)
+            setPadding(dp(9), dp(5), dp(9), dp(5))
+            background = GradientDrawable().apply {
+                cornerRadius = 8f * d
+                setColor(theme.windowBg)
+                setStroke(dp(1), theme.btnGhostBorder)
+            }
+            setOnClickListener {
+                specField.setText(presetSpec)
+                specField.setSelection(presetSpec.length)
+                labelField.setText(presetLabel)
+                errorView.visibility = View.GONE
+                refreshModChips()
+            }
+        }
+        presetWrap.addView(chip)
+    }
+    root.addView(presetWrap)
+
+    specField.doAfterTextChanged {
+        errorView.visibility = View.GONE
+        refreshModChips()
+    }
+    refreshModChips()
+
+    val scroll = ScrollView(this).apply { addView(root) }
+    val builder = AlertDialog.Builder(this)
+        .setTitle(if (editing == null) "Add PC Shortcut" else "Edit PC Shortcut")
+        .setView(scroll)
+        .setPositiveButton("Save", null)
+        .setNegativeButton("Cancel", null)
+    if (editing != null) {
+        builder.setNeutralButton("Delete") { _, _ ->
+            PcShortcutStore.remove(prefs, editing.id)
+            onChanged()
+        }
+    }
+    val dialog = builder.create()
+    dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
+        setColor(theme.surfaceBg)
+        cornerRadius = 16f * d
+    })
+    dialog.show()
+    dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
+    dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)
+    dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(0xFFE05555.toInt())
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply {
+        setTextColor(theme.btnAccentBg)
+        setOnClickListener {
+            val raw = specField.text.toString().trim()
+            // Strip a lone trailing '+' left from tapping modifier buttons (keep "+" or "Ctrl++")
+            val spec = if (raw.length > 1 && raw.endsWith("+") && !raw.endsWith("++")) {
+                raw.dropLast(1).trim()
+            } else {
+                raw
+            }
+            if (HidProtocol.parseShortcut(spec) == null) {
+                errorView.text = "Unknown key — try e.g. Alt+F4, Win+Shift+Left, Ctrl+C, Esc"
+                errorView.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            val label = labelField.text.toString().trim().ifBlank { HidProtocol.compactLabel(spec) }
+            if (editing == null) {
+                PcShortcutStore.add(prefs, label, spec)
+            } else {
+                val updated = PcShortcutStore.list(prefs).map {
+                    if (it.id == editing.id) it.copy(label = label, spec = spec) else it
+                }
+                PcShortcutStore.save(prefs, updated)
+            }
+            onChanged()
+            dialog.dismiss()
+        }
+    }
+    if (editing == null) {
+        specField.requestFocus()
+    }
+}

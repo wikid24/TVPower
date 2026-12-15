@@ -14,7 +14,7 @@ import androidx.core.view.WindowInsetsCompat
  * root in the theme background keeps the bar areas the right colour.
  */
 object SystemBars {
-    fun applyTo(activity: Activity, root: View, background: Int) {
+    fun applyTo(activity: Activity, root: View, background: Int, includeIme: Boolean = false) {
         // Below 35 the decor still keeps content clear of the bars itself; padding again
         // there would reserve the status bar height twice.
         if (Build.VERSION.SDK_INT < 35) return
@@ -23,7 +23,8 @@ object SystemBars {
         val l = root.paddingLeft; val t = root.paddingTop; val r = root.paddingRight; val b = root.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(l + bars.left, t + bars.top, r + bars.right, b + bars.bottom)
+            val imeBottom = if (includeIme) insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
+            v.setPadding(l + bars.left, t + bars.top, r + bars.right, b + maxOf(bars.bottom, imeBottom))
             insets
         }
     }

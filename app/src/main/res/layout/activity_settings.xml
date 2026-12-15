@@ -73,7 +73,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Add a TV or NVIDIA Shield"
+                    android:text="Add TV, Shield, or Bluetooth PC"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp" />
 
@@ -124,6 +124,7 @@
             android:background="@drawable/bg_section_group">
 
             <LinearLayout
+                android:id="@+id/row_channel_pill"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
                 android:orientation="horizontal"
@@ -151,9 +152,10 @@
 
             </LinearLayout>
 
-            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
+            <View android:id="@+id/divider_channel_pill" android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
 
             <LinearLayout
+                android:id="@+id/row_pad_instead_of_dpad"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="52dp"
@@ -200,9 +202,10 @@
 
             </LinearLayout>
 
-            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
+            <View android:id="@+id/divider_pad_instead_of_dpad" android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
 
             <LinearLayout
+                android:id="@+id/row_show_volume_buttons"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="52dp"
@@ -249,7 +252,7 @@
 
             </LinearLayout>
 
-            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
+            <View android:id="@+id/divider_show_volume_buttons" android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
 
             <LinearLayout android:id="@+id/row_volume_swipe"
                 android:layout_width="match_parent"
@@ -377,7 +380,7 @@
 
             </LinearLayout>
 
-            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
+            <View android:id="@+id/divider_wake_action" android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
 
             <LinearLayout
                 android:id="@+id/row_wake_action"
@@ -458,10 +461,20 @@
                 android:nestedScrollingEnabled="false"
                 android:visibility="gone" />
 
-            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
+            <!-- PC custom shortcuts wrap (shown when active device is a Bluetooth PC) -->
+            <com.nic.lgpower.WrapLayout
+                android:id="@+id/settings_pc_shortcuts_wrap"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="16dp"
+                android:paddingBottom="12dp"
+                android:visibility="gone" />
+
+            <View android:id="@+id/divider_load_apps" android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
 
             <!-- Load Apps — plain row action at the bottom -->
             <LinearLayout
+                android:id="@+id/row_load_apps"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
                 android:orientation="horizontal"
@@ -492,6 +505,96 @@
                     android:layout_height="20dp"
                     android:visibility="gone"
                     android:indeterminateTint="#888888" />
+
+            </LinearLayout>
+
+            <View
+                android:id="@+id/divider_add_pc_shortcut"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#242424"
+                android:tag="divider"
+                android:layout_marginStart="16dp"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/row_add_pc_shortcut"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackground"
+                android:visibility="gone">
+
+                <TextView
+                    android:tag="row_label"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Add Custom Shortcut"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_chevron_right"
+                    android:scaleType="fitCenter"
+                    android:tint="#555555" />
+
+            </LinearLayout>
+
+            <View
+                android:id="@+id/divider_pc_shortcut_size"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#242424"
+                android:tag="divider"
+                android:layout_marginStart="16dp"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/row_pc_shortcut_size"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackground"
+                android:visibility="gone">
+
+                <TextView
+                    android:tag="row_label"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Shortcut Button Size"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/tv_pc_shortcut_size"
+                    android:tag="row_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Medium"
+                    android:textColor="#8E8E93"
+                    android:textSize="15sp"
+                    android:layout_marginEnd="4dp" />
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_chevron_right"
+                    android:scaleType="fitCenter"
+                    android:tint="#555555" />
 
             </LinearLayout>
 
@@ -536,6 +639,7 @@
             </LinearLayout>
 
             <View
+                android:id="@+id/divider_shortcut_style"
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:background="#242424"

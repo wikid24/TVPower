@@ -387,6 +387,68 @@ class SettingsActivity : AppCompatActivity() {
     private fun refreshDeviceSpecificUi() {
         val activeId = TvStore.activeId(prefs)
         val isShield = TvStore.activeIsShield(prefs)
+        val isBtPc = TvStore.activeIsBtPc(prefs)
+        val isLgTv = !isShield && !isBtPc
+
+        // Hide device-irrelevant Controls & Advanced rows so Settings stays clean for the active device
+        val lgOnlyVis = if (isLgTv) View.VISIBLE else View.GONE
+        val tvOrShieldVis = if (isBtPc) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.row_channel_pill).visibility = lgOnlyVis
+        findViewById<View>(R.id.divider_channel_pill).visibility = lgOnlyVis
+        findViewById<View>(R.id.row_wake_action).visibility = lgOnlyVis
+        findViewById<View>(R.id.divider_wake_action).visibility = lgOnlyVis
+        findViewById<View>(R.id.tv_section_advanced).visibility = lgOnlyVis
+        findViewById<View>(R.id.group_advanced).visibility = lgOnlyVis
+
+        val brightnessSwipeVis = if (isLgTv && RightPill.get(prefs) != RightPill.CHANNEL) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_brightness_swipe).visibility = brightnessSwipeVis
+        findViewById<View>(R.id.divider_brightness_swipe).visibility = brightnessSwipeVis
+
+        findViewById<View>(R.id.row_pad_instead_of_dpad).visibility = tvOrShieldVis
+        findViewById<View>(R.id.divider_pad_instead_of_dpad).visibility = tvOrShieldVis
+        findViewById<View>(R.id.row_show_volume_buttons).visibility = tvOrShieldVis
+        findViewById<View>(R.id.divider_show_volume_buttons).visibility = tvOrShieldVis
+        val volSwipeVis = if (!isBtPc && prefs.getBoolean(MainActivity.PREF_SHOW_VOLUME_BUTTONS, true)) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_volume_swipe).visibility = volSwipeVis
+        findViewById<View>(R.id.divider_volume_swipe).visibility = volSwipeVis
+
+        findViewById<TextView>(R.id.tv_section_shortcuts).text =
+            if (isBtPc) "PC KEYBOARD SHORTCUTS" else "APP SHORTCUTS"
+        findViewById<View>(R.id.row_load_apps).visibility = if (isBtPc) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.divider_load_apps).visibility = if (isBtPc) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.row_shortcut_style).visibility = if (isBtPc) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.divider_shortcut_style).visibility = if (isBtPc) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.settings_pc_shortcuts_wrap).visibility = if (isBtPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.divider_add_pc_shortcut).visibility = if (isBtPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_add_pc_shortcut).visibility = if (isBtPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.divider_pc_shortcut_size).visibility = if (isBtPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_pc_shortcut_size).visibility = if (isBtPc) View.VISIBLE else View.GONE
+
+        if (isBtPc) {
+            findViewById<View>(R.id.divider_add_shield_app).visibility = View.GONE
+            findViewById<View>(R.id.row_add_shield_app).visibility = View.GONE
+            appsGrid.visibility = View.GONE
+            findViewById<View>(R.id.row_add_pc_shortcut).setOnClickListener {
+                showPcShortcutDialog(prefs) { refreshSettingsPcShortcuts() }
+            }
+            findViewById<TextView>(R.id.tv_pc_shortcut_size).text = PcShortcutStore.getButtonSize(prefs).label
+            findViewById<View>(R.id.row_pc_shortcut_size).setOnClickListener {
+                val current = PcShortcutStore.getButtonSize(prefs)
+                val items = PcShortcutStore.ButtonSize.entries.map {
+                    Triple(it.key, it.label, it == current)
+                }
+                showPickerSheet("Shortcut Button Size", items) { key ->
+                    val chosen = PcShortcutStore.ButtonSize.fromKey(key)
+                    PcShortcutStore.setButtonSize(prefs, chosen)
+                    findViewById<TextView>(R.id.tv_pc_shortcut_size).text = chosen.label
+                    refreshSettingsPcShortcuts()
+                }
+            }
+            refreshSettingsPcShortcuts()
+            lastLoadedDeviceId = activeId
+            return
+        }
+
         findViewById<Button>(R.id.btn_load_apps).text =
             if (isShield) "Load Apps from Shield" else "Load Apps from TV"
         val manualVis = if (isShield) View.VISIBLE else View.GONE
@@ -438,6 +500,42 @@ class SettingsActivity : AppCompatActivity() {
             } else {
                 "No shortcuts configured — load apps from TV to pick some"
             }
+        }
+    }
+
+    private fun refreshSettingsPcShortcuts() {
+        val wrap = findViewById<WrapLayout>(R.id.settings_pc_shortcuts_wrap)
+        wrap.removeAllViews()
+        val theme = ThemeManager.getActiveTheme(this)
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val size = PcShortcutStore.getButtonSize(prefs)
+        wrap.hGapPx = dp(size.gapDp)
+        wrap.vGapPx = dp(size.gapDp)
+
+        val items = PcShortcutStore.list(prefs)
+        tvShortcutsSummary.text = if (items.isEmpty()) {
+            "No custom shortcuts yet — tap Add Custom Shortcut below"
+        } else {
+            "${items.size} shortcut${if (items.size == 1) "" else "s"} — tap a chip to edit or delete"
+        }
+        items.forEach { item ->
+            val chip = TextView(this).apply {
+                text = item.label
+                textSize = size.textSp
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(theme.primaryText)
+                setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
+                background = GradientDrawable().apply {
+                    cornerRadius = 10f * d
+                    setColor(theme.circleBtnBg)
+                    setStroke(dp(1), theme.btnGhostBorder)
+                }
+                setOnClickListener {
+                    showPcShortcutDialog(prefs, editing = item) { refreshSettingsPcShortcuts() }
+                }
+            }
+            wrap.addView(chip)
         }
     }
 
@@ -645,7 +743,11 @@ class SettingsActivity : AppCompatActivity() {
                     this.text = tv.name; textSize = 15f; setTextColor(theme.primaryText)
                 })
                 addView(TextView(this@SettingsActivity).apply {
-                    val kind = if (TvStore.isShield(tv)) "NVIDIA Shield" else "LG TV"
+                    val kind = when {
+                        TvStore.isBtPc(tv) -> "Bluetooth PC"
+                        TvStore.isShield(tv) -> "NVIDIA Shield"
+                        else -> "LG TV"
+                    }
                     this.text = if (tv.ip.isBlank()) "$kind · No address" else "$kind · ${tv.ip}"
                     textSize = 12f
                     setTextColor(theme.secondaryText)

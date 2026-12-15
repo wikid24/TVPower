@@ -28,9 +28,9 @@
             android:id="@+id/setup_subtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Connect to your TV or Shield"
+            android:text="Connect to your TV, Shield, or PC"
             android:textSize="15sp"
-            android:layout_marginBottom="48dp" />
+            android:layout_marginBottom="40dp" />
 
         <!-- ── Searching screen ── -->
         <LinearLayout
@@ -342,6 +342,189 @@
             </LinearLayout>
 
         </LinearLayout>
+
+        <!-- ── Bluetooth PC (Mouse & Keyboard) screen ── -->
+        <LinearLayout
+            android:id="@+id/screen_bt_pc"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <!-- Compact status + inline device name card -->
+            <LinearLayout
+                android:id="@+id/bt_info_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginBottom="14dp">
+
+                <TextView
+                    android:id="@+id/bt_pc_status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Preparing Bluetooth Mouse &amp; Keyboard…"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="12dp" />
+
+                <View
+                    android:id="@+id/bt_info_divider"
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="16dp">
+
+                    <TextView
+                        android:id="@+id/bt_name_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Visible as"
+                        android:textSize="14sp" />
+
+                    <EditText
+                        android:id="@+id/edit_bt_device_name"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:gravity="end|center_vertical"
+                        android:hint="TV Power Remote"
+                        android:text="TV Power Remote"
+                        android:inputType="textCapWords"
+                        android:singleLine="true"
+                        android:background="@null"
+                        android:textSize="14sp"
+                        android:layout_marginStart="12dp"
+                        android:importantForAutofill="no" />
+
+                </LinearLayout>
+
+            </LinearLayout>
+
+            <!-- Side-by-side pairing actions -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginBottom="18dp">
+
+                <Button
+                    android:id="@+id/btn_bt_scan"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="8dp"
+                    android:text="Scan for PCs"
+                    android:textSize="13sp"
+                    android:textAllCaps="false" />
+
+                <Button
+                    android:id="@+id/btn_bt_discoverable"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:text="Make Discoverable"
+                    android:textSize="13sp"
+                    android:textAllCaps="false" />
+
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/bt_nearby_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="NEARBY DEVICES"
+                android:textSize="12sp"
+                android:letterSpacing="0.06"
+                android:paddingHorizontal="4dp"
+                android:layout_marginBottom="8dp"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/bt_nearby_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginBottom="16dp"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="4dp"
+                android:layout_marginBottom="8dp">
+
+                <TextView
+                    android:id="@+id/bt_devices_label"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="PAIRED DEVICES"
+                    android:textSize="12sp"
+                    android:letterSpacing="0.06" />
+
+                <TextView
+                    android:id="@+id/btn_bt_refresh"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Refresh"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:paddingHorizontal="6dp"
+                    android:paddingVertical="4dp"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/bt_devices_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <TextView
+                android:id="@+id/bt_pc_hint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Pair from here so Windows installs the Mouse &amp; Keyboard driver. If already paired via phone settings, unpair on both devices first."
+                android:textSize="12sp"
+                android:lineSpacingExtra="2dp"
+                android:paddingHorizontal="4dp"
+                android:layout_marginTop="12dp" />
+
+            <TextView
+                android:id="@+id/btn_bt_back_network"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="20dp"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp"
+                android:text="Back to TV &amp; Shield scan"
+                android:textSize="13sp"
+                android:clickable="true"
+                android:focusable="true" />
+
+        </LinearLayout>
+
+        <!-- Direct Bluetooth PC entry point available alongside network discovery -->
+        <Button
+            android:id="@+id/btn_bt_pc_mode"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="16dp"
+            android:text="Connect PC via Bluetooth (Mouse &amp; Keyboard)"
+            android:textAllCaps="false" />
 
         <!-- Some IR-phone owners never want the app on their network; the service
              remote is IR-only, so it works without pairing -->

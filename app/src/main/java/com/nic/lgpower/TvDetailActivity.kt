@@ -27,29 +27,49 @@ class TvDetailActivity : AppCompatActivity() {
 
         val isActive = TvStore.activeId(prefs) == tvId
         val isShield = TvStore.isShield(tv)
+        val isBtPc = TvStore.isBtPc(tv)
         findViewById<TextView>(R.id.tv_detail_title).text = tv.name
         findViewById<EditText>(R.id.edit_name).setText(tv.name)
         findViewById<EditText>(R.id.edit_tv_ip).setText(tv.ip)
         findViewById<EditText>(R.id.edit_tv_mac).setText(tv.mac)
-        if (isShield) {
-            findViewById<TextView>(R.id.tv_mac_hint).text =
-                "NVIDIA Shield connects over Wi-Fi or Ethernet on TCP port 6466. Assign a static IP in your router if the address changes. HDMI-CEC can wake the Shield when your TV turns on."
-            findViewById<Button>(R.id.btn_use_tv).text = "Use this Shield"
-            findViewById<Button>(R.id.btn_remove_tv).text = "Remove this Shield"
+        when {
+            isBtPc -> {
+                findViewById<TextView>(R.id.label_tv_ip).text = "Bluetooth Address"
+                findViewById<EditText>(R.id.edit_tv_ip).isEnabled = false
+                findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
+                findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
+                findViewById<TextView>(R.id.tv_mac_hint).text =
+                    "Connects directly over Bluetooth HID as a wireless mouse & keyboard. No companion software is needed on your PC."
+                findViewById<Button>(R.id.btn_use_tv).text = "Use this PC"
+                findViewById<Button>(R.id.btn_remove_tv).text = "Remove this PC"
+            }
+            isShield -> {
+                findViewById<TextView>(R.id.tv_mac_hint).text =
+                    "NVIDIA Shield connects over Wi-Fi or Ethernet on TCP port 6466. Assign a static IP in your router if the address changes. HDMI-CEC can wake the Shield when your TV turns on."
+                findViewById<Button>(R.id.btn_use_tv).text = "Use this Shield"
+                findViewById<Button>(R.id.btn_remove_tv).text = "Remove this Shield"
+            }
         }
         findViewById<Button>(R.id.btn_use_tv).visibility = if (isActive) View.GONE else View.VISIBLE
 
         findViewById<Button>(R.id.btn_use_tv).setOnClickListener {
-            save()
+            save(isBtPc)
             TvStore.switchTo(prefs, tvId)
             finish()
         }
         findViewById<Button>(R.id.btn_remove_tv).setOnClickListener {
             showWarningSheet(
-                chipText = if (isShield) "REMOVE SHIELD" else "REMOVE TV",
+                chipText = when {
+                    isBtPc -> "REMOVE PC"
+                    isShield -> "REMOVE SHIELD"
+                    else -> "REMOVE TV"
+                },
                 title = "Remove ${tv.name}?",
-                body = if (isShield) "The pairing with this NVIDIA Shield is forgotten. Adding it again asks for a new pairing code on the screen."
-                else "The pairing with this TV is forgotten. Adding it again asks the TV to pair once more.",
+                body = when {
+                    isBtPc -> "This PC and its custom shortcuts are removed from TV Power. Your phone's system Bluetooth pairing is unchanged."
+                    isShield -> "The pairing with this NVIDIA Shield is forgotten. Adding it again asks for a new pairing code on the screen."
+                    else -> "The pairing with this TV is forgotten. Adding it again asks the TV to pair once more."
+                },
                 buttonText = "Remove",
                 cancelClosesScreen = false,
                 onAccept = { removed = true; TvStore.remove(prefs, tvId); finish() }
@@ -59,15 +79,19 @@ class TvDetailActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        if (!removed) save()
+        if (!removed) {
+            val isBtPc = TvStore.isBtPc(TvStore.list(prefs).firstOrNull { it.id == tvId })
+            save(isBtPc)
+        }
     }
 
-    private fun save() {
+    private fun save(isBtPc: Boolean = false) {
+        val rawIp = findViewById<EditText>(R.id.edit_tv_ip).text.toString().trim()
         TvStore.update(
             prefs, tvId,
             name = findViewById<EditText>(R.id.edit_name).text.toString(),
-            ip = findViewById<EditText>(R.id.edit_tv_ip).text.toString().trim(),
-            mac = macList(findViewById<EditText>(R.id.edit_tv_mac).text.toString()).joinToString(", ")
+            ip = rawIp,
+            mac = if (isBtPc) rawIp else macList(findViewById<EditText>(R.id.edit_tv_mac).text.toString()).joinToString(", ")
         )
     }
 
