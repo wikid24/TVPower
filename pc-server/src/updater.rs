@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::Path;
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const RELEASES_API_URL: &str = "https://api.github.com/repos/wikid24/TVPower/releases?per_page=15";
+pub const RELEASES_API_URL: &str = "https://api.github.com/repos/wikid24/TVPower/releases?per_page=30";
 pub const RELEASES_PAGE_URL: &str = "https://github.com/wikid24/TVPower/releases";
 
 #[derive(Debug, Clone)]
@@ -62,8 +62,9 @@ fn parse_semver(raw: &str) -> Vec<u32> {
     s.split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect()
 }
 
-/// Walks a GitHub `/releases` JSON array and returns the newest non-draft, non-prerelease
-/// release that includes PC Server assets (ignoring Android-only `v*` releases).
+/// Walks a GitHub `/releases` JSON array and returns the highest-version non-draft,
+/// non-prerelease release that includes PC Server assets (ignoring Android-only `v*` releases
+/// and immune to GitHub's tag/date ordering when `v*` and `server-v*` tracks coexist).
 pub fn parse_latest_server_release(json: &str) -> Option<ReleaseInfo> {
     let trimmed = json.trim();
     if trimmed.starts_with('{') {
@@ -71,6 +72,7 @@ pub fn parse_latest_server_release(json: &str) -> Option<ReleaseInfo> {
     }
     let arr_start = trimmed.find('[')?;
     let mut rest = &trimmed[arr_start + 1..];
+    let mut best: Option<ReleaseInfo> = None;
     while let Some(obj_start) = rest.find('{') {
         rest = &rest[obj_start..];
         let end = find_matching_brace(rest)?;
@@ -78,13 +80,19 @@ pub fn parse_latest_server_release(json: &str) -> Option<ReleaseInfo> {
         if !is_bool_true(obj, "draft") && !is_bool_true(obj, "prerelease") {
             if let Some(info) = parse_github_release(obj) {
                 if has_server_asset(&info) {
-                    return Some(info);
+                    let take = match &best {
+                        None => true,
+                        Some(cur) => is_newer(&info.version, &cur.version),
+                    };
+                    if take {
+                        best = Some(info);
+                    }
                 }
             }
         }
         rest = &rest[end + 1..];
     }
-    None
+    best
 }
 
 fn has_server_asset(info: &ReleaseInfo) -> bool {
@@ -611,5 +619,30 @@ mod tests {
         assert_eq!(info.version, "1.46.3");
         assert!(is_newer(&info.version, "1.46.2"));
         assert!(!is_newer(&info.version, "1.46.3"));
+    }
+
+    #[test]
+    fn picks_highest_server_semver_even_when_listed_after_older_combined_release() {
+        let json = r#"[
+            {
+                "tag_name": "v1.46.2",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                    { "name": "tvpower-server-windows-x86_64.exe", "browser_download_url": "https://example.com/old.exe" }
+                ]
+            },
+            {
+                "tag_name": "server-v1.46.4",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                    { "name": "tvpower-server-windows-x86_64.exe", "browser_download_url": "https://example.com/new.exe" }
+                ]
+            }
+        ]"#;
+        let info = parse_latest_server_release(json).expect("should find server-v1.46.4");
+        assert_eq!(info.version, "1.46.4");
+        assert_eq!(info.find_asset(|n| n.ends_with(".exe")).unwrap().1, "https://example.com/new.exe");
     }
 }
