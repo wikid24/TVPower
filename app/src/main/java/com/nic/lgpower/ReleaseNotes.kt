@@ -13,6 +13,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(69, "1.46.7", "2026-12-15", listOf(
+            "Simplified PC Shortcuts in Settings: categories start collapsed with distinct elevated cards and left accent bars, while shortcuts are indented with a vertical guide rail in compact single-line rows",
+            "Removed the shortcut color picker to keep the Add/Edit PC Shortcut dialog clean and uncluttered",
+            "Kept Add Shortcut, Add Custom Category, Shortcut Button Size, and Reset Default Categories immediately visible below the collapsed categories",
+        )),
         Release(68, "1.46.6", "2026-12-15", listOf(
             "Added custom user-created PC shortcut categories (add, rename, delete, show/hide, and reorder alongside built-in categories)",
             "Added per-shortcut custom color picker (10 accent colors + default) rendered in Settings and on PC remote chips",

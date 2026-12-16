@@ -187,6 +187,7 @@ class SettingsActivity : AppCompatActivity() {
                 refreshSettingsPcShortcuts()
             },
             onAddShortcutToCategory = { catKey ->
+                pcShortcutsAdapter.expandCategory(catKey)
                 showPcShortcutDialog(prefs, initialCategoryKey = catKey) { refreshSettingsPcShortcuts() }
             },
             onEditCustomCategory = { catInfo ->
@@ -564,7 +565,7 @@ class SettingsActivity : AppCompatActivity() {
                     .setTitle("Reset Default Categories?")
                     .setMessage(
                         "Restore the default Shortcuts, Media, Display, and Power categories " +
-                            "(their original shortcuts, order, colors, and visibility)?\n\n" +
+                            "(their original shortcuts, order, and visibility)?\n\n" +
                             "Your custom categories will be kept."
                     )
                     .setPositiveButton("Reset") { _, _ ->
@@ -639,10 +640,9 @@ class SettingsActivity : AppCompatActivity() {
         val orderedCats = PcShortcutStore.allCategories(prefs)
         val hiddenKeys = PcShortcutStore.getHiddenCategoryKeys(prefs)
         val items = PcShortcutStore.list(prefs)
-        val visibleCount = orderedCats.count { it.key !in hiddenKeys }
 
         tvShortcutsSummary.text =
-            "$visibleCount/${orderedCats.size} categories shown · ${items.size} shortcut${if (items.size == 1) "" else "s"} — drag ≡ to reorder or move between categories"
+            "Tap a category to expand · drag ≡ to reorder or move between categories"
 
         pcShortcutsAdapter.setData(
             orderedCategories = orderedCats,

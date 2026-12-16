@@ -3162,34 +3162,24 @@ class MainActivity : AppCompatActivity() {
             val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
             val isDanger = sys == PcShortcutStore.SystemAction.SHUTDOWN || sys == PcShortcutStore.SystemAction.REBOOT
             val isWol = sys == PcShortcutStore.SystemAction.WAKE_ON_LAN
-            val customColor = item.color
-            val chipTextColor = customColor ?: when {
-                isDanger -> 0xFFFF6B6B.toInt()
-                isWol -> 0xFF34C759.toInt()
-                else -> theme.primaryText
-            }
-            val chipBorderColor = if (customColor != null) {
-                ColorUtil.withAlpha(customColor, 0xAA)
-            } else {
-                theme.btnGhostBorder
-            }
-            val chipBgColor = if (customColor != null) {
-                androidx.core.graphics.ColorUtils.blendARGB(theme.circleBtnBg, customColor, 0.14f)
-            } else {
-                theme.circleBtnBg
-            }
             val chip = TextView(this).apply {
                 text = item.label
                 textSize = size.textSp
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(chipTextColor)
+                setTextColor(
+                    when {
+                        isDanger -> 0xFFFF6B6B.toInt()
+                        isWol -> 0xFF34C759.toInt()
+                        else -> theme.primaryText
+                    }
+                )
                 setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
                 background = GradientDrawable().apply {
                     cornerRadius = 10f * d
-                    setColor(chipBgColor)
-                    setStroke(dp(1), chipBorderColor)
+                    setColor(theme.circleBtnBg)
+                    setStroke(dp(1), theme.btnGhostBorder)
                 }
                 setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)

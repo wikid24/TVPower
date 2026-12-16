@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -178,7 +177,6 @@ fun Activity.showPcShortcutDialog(
     }
 
     var selectedCategoryKey = initialCategoryKey
-    var selectedColor: Int? = editing?.color
 
     val specField = styledInput("e.g. Alt+F4, Next, Prev, or pick a preset below", editing?.spec ?: "")
     val labelField = styledInput("Optional short label (auto from action)", editing?.label ?: "")
@@ -224,68 +222,6 @@ fun Activity.showPcShortcutDialog(
     }
     refreshCatChips()
     root.addView(catRow)
-
-    // Shortcut color swatches
-    root.addView(sectionLabel("COLOR"))
-    val colorRow = WrapLayout(this).apply {
-        hGapPx = dp(8)
-        vGapPx = dp(8)
-    }
-    val swatchViews = LinkedHashMap<Int?, View>()
-    fun refreshColorSwatches() {
-        swatchViews.forEach { (col, view) ->
-            val active = col == selectedColor
-            if (col == null) {
-                val tv = view as TextView
-                tv.setTextColor(if (active) theme.btnAccentText else theme.secondaryText)
-                tv.background = GradientDrawable().apply {
-                    cornerRadius = 14f * d
-                    setColor(if (active) theme.btnAccentBg else theme.circleBtnBg)
-                    if (!active) setStroke(dp(1), theme.btnGhostBorder)
-                }
-            } else {
-                view.background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(col)
-                    if (active) {
-                        setStroke(dp(3), theme.primaryText)
-                    } else {
-                        setStroke(dp(1), ColorUtil.withAlpha(theme.primaryText, 0x33))
-                    }
-                }
-                view.scaleX = if (active) 1.12f else 1f
-                view.scaleY = if (active) 1.12f else 1f
-            }
-        }
-    }
-    val defaultSwatch = TextView(this).apply {
-        text = "Default"
-        textSize = 11.5f
-        typeface = android.graphics.Typeface.DEFAULT_BOLD
-        gravity = Gravity.CENTER
-        setPadding(dp(10), dp(5), dp(10), dp(5))
-        setOnClickListener {
-            selectedColor = null
-            refreshColorSwatches()
-        }
-    }
-    swatchViews[null] = defaultSwatch
-    colorRow.addView(defaultSwatch)
-
-    PcShortcutStore.COLOR_PALETTE.forEach { (name, argb) ->
-        val dot = View(this).apply {
-            contentDescription = name
-            layoutParams = ViewGroup.LayoutParams(dp(26), dp(26))
-            setOnClickListener {
-                selectedColor = argb
-                refreshColorSwatches()
-            }
-        }
-        swatchViews[argb] = dot
-        colorRow.addView(dot)
-    }
-    refreshColorSwatches()
-    root.addView(colorRow)
 
     // Quick modifier toggles (Ctrl, Shift, Alt, Win)
     root.addView(sectionLabel("MODIFIERS"))
@@ -511,7 +447,7 @@ fun Activity.showPcShortcutDialog(
             val cleanLabel = labelField.text.toString().trim()
                 .ifBlank { PcShortcutStore.defaultLabelFor(rawSpec) }
             if (editing == null) {
-                PcShortcutStore.add(prefs, cleanLabel, rawSpec, selectedCategoryKey, selectedColor)
+                PcShortcutStore.add(prefs, cleanLabel, rawSpec, selectedCategoryKey)
             } else {
                 val updated = PcShortcutStore.list(prefs).map {
                     if (it.id == editing.id) {
@@ -519,7 +455,6 @@ fun Activity.showPcShortcutDialog(
                             label = cleanLabel,
                             spec = rawSpec,
                             categoryKey = selectedCategoryKey,
-                            color = selectedColor,
                         )
                     } else {
                         it

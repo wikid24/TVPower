@@ -91,34 +91,18 @@ object PcShortcutStore {
         val isBuiltIn: Boolean,
     )
 
-    /** Curated accent swatches users can assign to individual shortcuts (null = default/theme color). */
-    val COLOR_PALETTE: List<Pair<String, Int>> = listOf(
-        "Red" to 0xFFFF6B6B.toInt(),
-        "Orange" to 0xFFFF9F0A.toInt(),
-        "Yellow" to 0xFFFFD60A.toInt(),
-        "Green" to 0xFF34C759.toInt(),
-        "Teal" to 0xFF30D5C8.toInt(),
-        "Sky" to 0xFF5AC8FA.toInt(),
-        "Blue" to 0xFF4D96FF.toInt(),
-        "Purple" to 0xFFBF5AF2.toInt(),
-        "Pink" to 0xFFFF66B2.toInt(),
-        "White" to 0xFFE5E5EA.toInt(),
-    )
-
     data class Shortcut(
         val id: String,
         val label: String,
         val spec: String,
         val categoryKey: String = defaultCategoryFor(spec).key,
-        val color: Int? = null,
     ) {
         constructor(
             id: String,
             label: String,
             spec: String,
             category: Category,
-            color: Int? = null,
-        ) : this(id, label, spec, category.key, color)
+        ) : this(id, label, spec, category.key)
 
         val category: Category get() = Category.fromKey(categoryKey)
     }
@@ -408,13 +392,11 @@ object PcShortcutStore {
                         rawCat in builtInKeys || rawCat in knownCustomKeys -> rawCat
                         else -> defaultCategoryFor(spec).key
                     }
-                    val color = if (o.has("color") && !o.isNull("color")) o.optInt("color") else null
                     Shortcut(
                         id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
                         label = o.optString("label").ifBlank { defaultLabelFor(spec) },
                         spec = spec,
                         categoryKey = resolvedKey,
-                        color = color,
                     )
                 }
             }
@@ -464,14 +446,14 @@ object PcShortcutStore {
     ): List<Shortcut> {
         val customShortcuts = existing.filter { it.categoryKey in customCategoryKeys }
         val freshBuiltins = (DEFAULT_CUSTOM + DEFAULT_BUILTINS).map { p ->
-            Shortcut(UUID.randomUUID().toString(), p.label, p.spec, p.category.key, color = null)
+            Shortcut(UUID.randomUUID().toString(), p.label, p.spec, p.category.key)
         }
         return freshBuiltins + customShortcuts
     }
 
     /**
      * Restores the 4 built-in categories (Shortcuts, Media, Display, Power) to their default
-     * shortcuts, colors, visibility, and default order while preserving user-created custom
+     * shortcuts, visibility, and default order while preserving user-created custom
      * categories and their shortcuts.
      */
     fun resetDefaultCategories(prefs: SharedPreferences) {
@@ -494,13 +476,13 @@ object PcShortcutStore {
     fun save(prefs: SharedPreferences, items: List<Shortcut>) {
         val arr = JSONArray()
         items.forEach {
-            val obj = JSONObject()
-                .put("id", it.id)
-                .put("label", it.label)
-                .put("spec", it.spec)
-                .put("cat", it.categoryKey)
-            if (it.color != null) obj.put("color", it.color)
-            arr.put(obj)
+            arr.put(
+                JSONObject()
+                    .put("id", it.id)
+                    .put("label", it.label)
+                    .put("spec", it.spec)
+                    .put("cat", it.categoryKey)
+            )
         }
         prefs.edit().putString(key(prefs), arr.toString()).apply()
     }
@@ -510,7 +492,6 @@ object PcShortcutStore {
         label: String,
         spec: String,
         categoryKey: String = defaultCategoryFor(spec).key,
-        color: Int? = null,
     ): Shortcut? {
         val cleanSpec = spec.trim()
         if (!isValidSpec(cleanSpec)) return null
@@ -519,7 +500,6 @@ object PcShortcutStore {
             label = label.trim().ifBlank { defaultLabelFor(cleanSpec) },
             spec = cleanSpec,
             categoryKey = categoryKey,
-            color = color,
         )
         save(prefs, list(prefs) + item)
         return item
