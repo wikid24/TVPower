@@ -1,6 +1,5 @@
 package com.nic.lgpower
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
@@ -10,7 +9,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.os.Build
 import android.widget.RemoteViews
 
 class AppShortcutWidget : AppWidgetProvider() {
@@ -44,25 +42,16 @@ class AppShortcutWidget : AppWidgetProvider() {
             views.setImageViewBitmap(R.id.shortcut_bg, makeRoundedBitmap(color, 200, 200, 55f))
 
             val intent = if (app != null) {
-                Intent(context, AppShortcutActivity::class.java).apply {
-                    putExtra("app_id", app.id)
-                    putExtra("app_title", app.title)
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                }
+                Intent(context, AppShortcutActivity::class.java)
+                    .putExtra("app_id", app.id)
+                    .putExtra("app_title", app.title)
             } else {
-                Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                }
+                Intent(context, MainActivity::class.java)
             }
-
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            else
-                PendingIntent.FLAG_UPDATE_CURRENT
 
             views.setOnClickPendingIntent(
                 R.id.shortcut_bg,
-                PendingIntent.getActivity(context, widgetId, intent, flags)
+                LGPowerWidget.activityPendingIntent(context, widgetId, intent),
             )
             appWidgetManager.updateAppWidget(widgetId, views)
         }

@@ -395,35 +395,28 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         LockSupport.unpark(senderThread)
     }
 
-    override fun click(buttonBit: Int) {
-        actions.add(Action.Click(buttonBit))
+    private fun enqueue(action: Action) {
+        actions.add(action)
         LockSupport.unpark(senderThread)
     }
 
-    override fun setModifier(modBit: Int, down: Boolean) {
-        actions.add(Action.ModifierState(modBit, down))
-        LockSupport.unpark(senderThread)
-    }
+    override fun click(buttonBit: Int) = enqueue(Action.Click(buttonBit))
 
-    override fun sendKeyTap(keyCode: Int, modifiers: Int) {
-        actions.add(Action.KeyTap(modifiers, keyCode))
-        LockSupport.unpark(senderThread)
-    }
+    override fun setModifier(modBit: Int, down: Boolean) = enqueue(Action.ModifierState(modBit, down))
+
+    override fun sendKeyTap(keyCode: Int, modifiers: Int) = enqueue(Action.KeyTap(modifiers, keyCode))
 
     override fun sendShortcut(parsed: HidProtocol.ParsedShortcut) {
-        when (parsed) {
-            is HidProtocol.ParsedShortcut.KeyCombo ->
-                actions.add(Action.KeyCombo(parsed.modifiers, parsed.keyCodes))
-            is HidProtocol.ParsedShortcut.ConsumerKey ->
-                actions.add(Action.ConsumerTap(parsed.usage))
-        }
-        LockSupport.unpark(senderThread)
+        enqueue(
+            when (parsed) {
+                is HidProtocol.ParsedShortcut.KeyCombo -> Action.KeyCombo(parsed.modifiers, parsed.keyCodes)
+                is HidProtocol.ParsedShortcut.ConsumerKey -> Action.ConsumerTap(parsed.usage)
+            }
+        )
     }
 
     override fun sendText(text: String) {
-        if (text.isEmpty()) return
-        actions.add(Action.Text(text))
-        LockSupport.unpark(senderThread)
+        if (text.isNotEmpty()) enqueue(Action.Text(text))
     }
 
     override fun releaseAll() {
@@ -432,8 +425,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         pendingDy.set(0)
         pendingWheel.set(0)
         pendingPan.set(0)
-        actions.add(Action.ReleaseAll)
-        LockSupport.unpark(senderThread)
+        enqueue(Action.ReleaseAll)
     }
 
     // ── Dedicated urgent sender loop ──────────────────────────────────────────

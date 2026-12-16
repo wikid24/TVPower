@@ -421,42 +421,48 @@ class PcShortcutSettingsAdapter(
     }
 
     @SuppressLint("ClickableViewAccessibility")
+    private fun bindDragTriggers(handle: View, longPressTarget: View, vh: RecyclerView.ViewHolder) {
+        fun trigger(): Boolean {
+            val pos = vh.bindingAdapterPosition
+            if (pos >= 0) {
+                beginDrag(pos)
+                onStartDrag(vh)
+            }
+            return true
+        }
+        handle.setOnTouchListener { _, event ->
+            event.actionMasked == MotionEvent.ACTION_DOWN && trigger()
+        }
+        longPressTarget.setOnLongClickListener { trigger() }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         val activeTheme = theme ?: ThemeManager.getActiveTheme(holder.itemView.context)
         val d = holder.itemView.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
+        fun roundedBox(radiusDp: Float, fill: Int, stroke: Int? = null) = GradientDrawable().apply {
+            cornerRadius = radiusDp * d
+            setColor(fill)
+            if (stroke != null) setStroke(dp(1), stroke)
+        }
 
         when (val row = rows[position]) {
             is Row.CategoryHeader -> {
                 val vh = holder as CategoryHeaderVH
                 val cat = row.info
-                vh.root.background = GradientDrawable().apply {
-                    cornerRadius = 11f * d
-                    setColor(activeTheme.circleBtnBg)
-                    setStroke(dp(1), activeTheme.btnGhostBorder)
-                }
+                vh.root.background = roundedBox(11f, activeTheme.circleBtnBg, activeTheme.btnGhostBorder)
                 vh.root.alpha = if (row.visible) 1f else 0.6f
                 (vh.root.layoutParams as? RecyclerView.LayoutParams)?.topMargin =
                     if (position == 0) 0 else dp(8)
 
-                vh.accentBar.background = GradientDrawable().apply {
-                    cornerRadius = 2f * d
-                    setColor(if (row.visible) activeTheme.btnAccentBg else activeTheme.secondaryText)
-                }
+                vh.accentBar.background = roundedBox(
+                    2f,
+                    if (row.visible) activeTheme.btnAccentBg else activeTheme.secondaryText,
+                )
 
                 vh.handle.setImageDrawable(DragHandleDrawable(activeTheme.secondaryText, d))
-                vh.handle.setOnTouchListener { _, event ->
-                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                        val pos = vh.bindingAdapterPosition
-                        if (pos >= 0) {
-                            beginDrag(pos)
-                            onStartDrag(vh)
-                        }
-                        true
-                    } else {
-                        false
-                    }
-                }
+                bindDragTriggers(vh.handle, vh.root, vh)
 
                 vh.title.text = cat.label
                 vh.title.setTextColor(activeTheme.primaryText)
@@ -469,11 +475,7 @@ class PcShortcutSettingsAdapter(
                 } else {
                     vh.editCatBtn.visibility = View.VISIBLE
                     vh.editCatBtn.setTextColor(activeTheme.secondaryText)
-                    vh.editCatBtn.background = GradientDrawable().apply {
-                        cornerRadius = 8f * d
-                        setColor(0)
-                        setStroke(dp(1), activeTheme.btnGhostBorder)
-                    }
+                    vh.editCatBtn.background = roundedBox(8f, 0, activeTheme.btnGhostBorder)
                     vh.editCatBtn.setOnClickListener {
                         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         onEditCustomCategory(cat)
@@ -484,14 +486,10 @@ class PcShortcutSettingsAdapter(
                 vh.visPill.setTextColor(
                     if (row.visible) activeTheme.btnAccentText else activeTheme.secondaryText
                 )
-                vh.visPill.background = GradientDrawable().apply {
-                    cornerRadius = 10f * d
-                    if (row.visible) {
-                        setColor(activeTheme.btnAccentBg)
-                    } else {
-                        setColor(0)
-                        setStroke(dp(1), activeTheme.btnGhostBorder)
-                    }
+                vh.visPill.background = if (row.visible) {
+                    roundedBox(10f, activeTheme.btnAccentBg)
+                } else {
+                    roundedBox(10f, 0, activeTheme.btnGhostBorder)
                 }
                 vh.visPill.setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -505,14 +503,6 @@ class PcShortcutSettingsAdapter(
                     expandedMap[cat.key] = !row.expanded
                     rebuildRows()
                 }
-                vh.root.setOnLongClickListener {
-                    val pos = vh.bindingAdapterPosition
-                    if (pos >= 0) {
-                        beginDrag(pos)
-                        onStartDrag(vh)
-                    }
-                    true
-                }
             }
 
             is Row.ShortcutItem -> {
@@ -524,18 +514,7 @@ class PcShortcutSettingsAdapter(
 
                 vh.handle.setImageDrawable(DragHandleDrawable(activeTheme.secondaryText, d))
                 vh.handle.alpha = 0.7f
-                vh.handle.setOnTouchListener { _, event ->
-                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                        val pos = vh.bindingAdapterPosition
-                        if (pos >= 0) {
-                            beginDrag(pos)
-                            onStartDrag(vh)
-                        }
-                        true
-                    } else {
-                        false
-                    }
-                }
+                bindDragTriggers(vh.handle, vh.row, vh)
 
                 val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
                 val isDanger = sys == PcShortcutStore.SystemAction.SHUTDOWN ||
@@ -569,14 +548,6 @@ class PcShortcutSettingsAdapter(
                     val cur = (rows.getOrNull(pos) as? Row.ShortcutItem)?.shortcut ?: return@setOnClickListener
                     onEditShortcut(cur)
                 }
-                vh.row.setOnLongClickListener {
-                    val pos = vh.bindingAdapterPosition
-                    if (pos >= 0) {
-                        beginDrag(pos)
-                        onStartDrag(vh)
-                    }
-                    true
-                }
             }
 
             is Row.AddFooter -> {
@@ -598,18 +569,7 @@ class PcShortcutSettingsAdapter(
 
     private fun compactActionHint(spec: String): String {
         val sys = PcShortcutStore.SystemAction.fromSpec(spec) ?: return spec
-        return when (sys) {
-            PcShortcutStore.SystemAction.DISPLAY_INTERNAL -> "PC Only"
-            PcShortcutStore.SystemAction.DISPLAY_CLONE -> "Duplicate"
-            PcShortcutStore.SystemAction.DISPLAY_EXTEND -> "Extend"
-            PcShortcutStore.SystemAction.DISPLAY_EXTERNAL -> "2nd Screen"
-            PcShortcutStore.SystemAction.WAKE_ON_LAN -> "WoL"
-            PcShortcutStore.SystemAction.LOCK -> "Lock"
-            PcShortcutStore.SystemAction.SLEEP -> "Sleep"
-            PcShortcutStore.SystemAction.MONITOR_OFF -> "Screen Off"
-            PcShortcutStore.SystemAction.REBOOT -> "Reboot"
-            PcShortcutStore.SystemAction.SHUTDOWN -> "Power Off"
-        }
+        return if (sys == PcShortcutStore.SystemAction.WAKE_ON_LAN) "WoL" else sys.label
     }
 
     private class CategoryHeaderVH(

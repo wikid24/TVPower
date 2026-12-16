@@ -38,6 +38,48 @@ fun Activity.showPcCategoryVisibilityDialog(
         .show()
 }
 
+private val PC_MOD_ALIASES: Map<String, Set<String>> = linkedMapOf(
+    "Ctrl" to setOf("ctrl", "control", "lctrl"),
+    "Shift" to setOf("shift", "lshift"),
+    "Alt" to setOf("alt", "opt", "option", "lalt"),
+    "Win" to setOf("win", "windows", "super", "meta", "cmd", "command", "gui", "lwin", "lgui"),
+)
+private val PC_ALL_MOD_ALIASES: Set<String> = PC_MOD_ALIASES.values.flatten().toSet() +
+    setOf("rctrl", "rshift", "ralt", "altgr", "rwin", "rgui")
+
+private fun Activity.styledDialogInput(
+    theme: ThemeConfig,
+    hintText: String,
+    initial: String,
+): EditText {
+    val d = resources.displayMetrics.density
+    val dp12 = (12 * d).toInt()
+    val dp10 = (10 * d).toInt()
+    return EditText(this).apply {
+        hint = hintText
+        setText(initial)
+        setSingleLine()
+        textSize = 15f
+        setTextColor(theme.primaryText)
+        setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x80))
+        background = GradientDrawable().apply {
+            setColor(theme.windowBg)
+            cornerRadius = 10f * d
+            setStroke((1 * d).toInt(), theme.btnGhostBorder)
+        }
+        setPadding(dp12, dp10, dp12, dp10)
+    }
+}
+
+private fun TextView.styleToggleChip(theme: ThemeConfig, density: Float, active: Boolean) {
+    background = GradientDrawable().apply {
+        cornerRadius = 8f * density
+        setColor(if (active) theme.btnAccentBg else theme.circleBtnBg)
+        if (!active) setStroke((1 * density).toInt(), theme.btnGhostBorder)
+    }
+    setTextColor(if (active) theme.btnAccentText else theme.primaryText)
+}
+
 /**
  * Dialog to create, rename, or delete a user-defined PC shortcut category.
  */
@@ -55,20 +97,7 @@ fun Activity.showCustomCategoryDialog(
         setPadding(dp(20), dp(12), dp(20), dp(4))
     }
 
-    val nameField = EditText(this).apply {
-        hint = "e.g. Gaming, Work, Browser"
-        setText(editing?.label ?: "")
-        setSingleLine()
-        textSize = 15f
-        setTextColor(theme.primaryText)
-        setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x80))
-        background = GradientDrawable().apply {
-            setColor(theme.windowBg)
-            cornerRadius = 10f * d
-            setStroke(dp(1), theme.btnGhostBorder)
-        }
-        setPadding(dp(12), dp(10), dp(12), dp(10))
-    }
+    val nameField = styledDialogInput(theme, "e.g. Gaming, Work, Browser", editing?.label ?: "")
     val errView = TextView(this).apply {
         textSize = 12f
         setTextColor(0xFFE05555.toInt())
@@ -136,7 +165,7 @@ fun Activity.showCustomCategoryDialog(
 
 /**
  * Shared Add / Edit / Remove dialog for categorized PC keyboard shortcuts & system actions
- * (Keyboard combos, Media controls, Display presets, Power / Wake-on-LAN actions, and colors).
+ * (Keyboard combos, Media controls, Display presets, and Power / Wake-on-LAN actions).
  */
 fun Activity.showPcShortcutDialog(
     prefs: SharedPreferences,
@@ -161,25 +190,10 @@ fun Activity.showPcShortcutDialog(
         setPadding(0, dp(10), 0, dp(6))
     }
 
-    fun styledInput(hintText: String, initial: String) = EditText(this).apply {
-        hint = hintText
-        setText(initial)
-        setSingleLine()
-        textSize = 15f
-        setTextColor(theme.primaryText)
-        setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x80))
-        background = GradientDrawable().apply {
-            setColor(theme.windowBg)
-            cornerRadius = 10f * d
-            setStroke(dp(1), theme.btnGhostBorder)
-        }
-        setPadding(dp(12), dp(10), dp(12), dp(10))
-    }
-
     var selectedCategoryKey = initialCategoryKey
 
-    val specField = styledInput("e.g. Alt+F4, Next, Prev, or pick a preset below", editing?.spec ?: "")
-    val labelField = styledInput("Optional short label (auto from action)", editing?.label ?: "")
+    val specField = styledDialogInput(theme, "e.g. Alt+F4, Next, Prev, or pick a preset below", editing?.spec ?: "")
+    val labelField = styledDialogInput(theme, "Optional short label (auto from action)", editing?.label ?: "")
     val errorView = TextView(this).apply {
         textSize = 12f
         setTextColor(0xFFE05555.toInt())
@@ -196,15 +210,7 @@ fun Activity.showPcShortcutDialog(
     val allCats = PcShortcutStore.allCategories(prefs)
     val catViews = LinkedHashMap<String, TextView>()
     fun refreshCatChips() {
-        catViews.forEach { (catKey, tv) ->
-            val active = catKey == selectedCategoryKey
-            tv.background = GradientDrawable().apply {
-                cornerRadius = 8f * d
-                setColor(if (active) theme.btnAccentBg else theme.circleBtnBg)
-                if (!active) setStroke(dp(1), theme.btnGhostBorder)
-            }
-            tv.setTextColor(if (active) theme.btnAccentText else theme.primaryText)
-        }
+        catViews.forEach { (catKey, tv) -> tv.styleToggleChip(theme, d, catKey == selectedCategoryKey) }
     }
     allCats.forEach { cat ->
         val tv = TextView(this).apply {
@@ -229,43 +235,19 @@ fun Activity.showPcShortcutDialog(
         hGapPx = dp(6)
         vGapPx = dp(6)
     }
-    val modNames = listOf("Ctrl", "Shift", "Alt", "Win")
     val modViews = LinkedHashMap<String, TextView>()
 
     fun splitCurrentTokens(): MutableList<String> =
         specField.text.toString().split("+").map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
 
-    fun styleModChip(tv: TextView, active: Boolean) {
-        tv.background = GradientDrawable().apply {
-            cornerRadius = 8f * d
-            setColor(if (active) theme.btnAccentBg else theme.circleBtnBg)
-            if (!active) setStroke(dp(1), theme.btnGhostBorder)
-        }
-        tv.setTextColor(if (active) theme.btnAccentText else theme.primaryText)
-    }
-
     fun refreshModChips() {
         val toks = splitCurrentTokens().map { it.lowercase() }.toSet()
-        modNames.forEach { name ->
-            val active = when (name) {
-                "Ctrl" -> toks.any { it in setOf("ctrl", "control", "lctrl") }
-                "Shift" -> toks.any { it in setOf("shift", "lshift") }
-                "Alt" -> toks.any { it in setOf("alt", "opt", "option", "lalt") }
-                "Win" -> toks.any { it in setOf("win", "windows", "super", "meta", "cmd", "command", "gui", "lwin", "lgui") }
-                else -> false
-            }
-            modViews[name]?.let { styleModChip(it, active) }
+        PC_MOD_ALIASES.forEach { (name, aliases) ->
+            modViews[name]?.styleToggleChip(theme, d, toks.any { it in aliases })
         }
     }
 
-    val allModAliases = setOf(
-        "ctrl", "control", "lctrl", "rctrl",
-        "shift", "lshift", "rshift",
-        "alt", "opt", "option", "lalt", "ralt", "altgr",
-        "win", "windows", "super", "meta", "cmd", "command", "gui", "lwin", "lgui", "rwin", "rgui",
-    )
-
-    modNames.forEach { name ->
+    PC_MOD_ALIASES.forEach { (name, aliases) ->
         val chip = TextView(this).apply {
             text = name
             textSize = 12f
@@ -273,21 +255,14 @@ fun Activity.showPcShortcutDialog(
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(6), dp(12), dp(6))
             setOnClickListener {
-                val aliases = when (name) {
-                    "Ctrl" -> setOf("ctrl", "control", "lctrl")
-                    "Shift" -> setOf("shift", "lshift")
-                    "Alt" -> setOf("alt", "opt", "option", "lalt")
-                    "Win" -> setOf("win", "windows", "super", "meta", "cmd", "command", "gui", "lwin", "lgui")
-                    else -> emptySet()
-                }
                 val toks = if (specField.text.toString().startsWith("action:")) mutableListOf() else splitCurrentTokens()
                 val had = toks.removeAll { it.lowercase() in aliases }
                 if (!had) {
-                    val insertAt = toks.indexOfFirst { it.lowercase() !in allModAliases }
+                    val insertAt = toks.indexOfFirst { it.lowercase() !in PC_ALL_MOD_ALIASES }
                         .let { if (it < 0) toks.size else it }
                     toks.add(insertAt, name)
                 }
-                val onlyModifiers = toks.isNotEmpty() && toks.all { it.lowercase() in allModAliases }
+                val onlyModifiers = toks.isNotEmpty() && toks.all { it.lowercase() in PC_ALL_MOD_ALIASES }
                 val next = if (onlyModifiers) toks.joinToString("+") + "+" else toks.joinToString("+")
                 specField.setText(next)
                 specField.setSelection(next.length)
@@ -345,7 +320,7 @@ fun Activity.showPcShortcutDialog(
             }
             setOnClickListener {
                 val base = if (specField.text.toString().startsWith("action:")) mutableListOf() else splitCurrentTokens()
-                val modsOnly = base.filter { it.lowercase() in allModAliases }.toMutableList()
+                val modsOnly = base.filter { it.lowercase() in PC_ALL_MOD_ALIASES }.toMutableList()
                 modsOnly.add(token)
                 val next = modsOnly.joinToString("+")
                 specField.setText(next)

@@ -75,11 +75,6 @@ impl AuthStore {
         Ok(pin)
     }
 
-    #[allow(dead_code)]
-    pub fn issue_pin(&self) -> String {
-        self.try_issue_pin().unwrap_or_default()
-    }
-
     pub fn active_pin(&self) -> Option<String> {
         let mut guard = self.pin_state.lock().unwrap();
         if let Some(ref p) = guard.pending {

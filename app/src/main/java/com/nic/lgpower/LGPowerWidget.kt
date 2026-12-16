@@ -44,16 +44,20 @@ class LGPowerWidget : AppWidgetProvider() {
             return buf.toIntArray()
         }
 
+        fun activityPendingIntent(context: Context, requestCode: Int, intent: Intent): PendingIntent {
+            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            return PendingIntent.getActivity(context, requestCode, intent, flags)
+        }
+
         fun updateWidget(context: Context, appWidgetManager: AppWidgetManager, widgetId: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_layout)
-            val intent = Intent(context, PowerActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            }
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            else
-                PendingIntent.FLAG_UPDATE_CURRENT
-            views.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, 0, intent, flags))
+            val pi = activityPendingIntent(context, 0, Intent(context, PowerActivity::class.java))
+            views.setOnClickPendingIntent(R.id.widget_root, pi)
             appWidgetManager.updateAppWidget(widgetId, views)
         }
     }

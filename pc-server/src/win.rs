@@ -5,7 +5,7 @@
 //!   that spawns a console-session `--input-agent` attaching to `OpenInputDesktop` so input works on
 //!   the Windows Login Screen, Lock Screen, and UAC Secure Desktop prompts.
 
-#![allow(non_snake_case, non_camel_case_types, dead_code)]
+#![allow(non_snake_case, non_camel_case_types)]
 
 use crate::auth::{constant_time_eq, generate_secret_hex, AuthStore};
 use crate::hid_map::{
@@ -965,22 +965,13 @@ fn mouse_input(dx: i32, dy: i32, data: u32, flags: u32) -> INPUT {
     }
 }
 
-/// Synthesizes a uniform PS/2 Set-1 hardware scan code event (`KEYEVENTF_SCANCODE`),
-/// identical to a physical USB/Bluetooth keyboard regardless of the foreground app.
-fn scancode_input(scan: u16, extended: bool, key_up: bool) -> INPUT {
-    let mut flags = KEYEVENTF_SCANCODE;
-    if extended {
-        flags |= KEYEVENTF_EXTENDEDKEY;
-    }
-    if key_up {
-        flags |= KEYEVENTF_KEYUP;
-    }
+fn kbd_input(w_vk: u16, w_scan: u16, flags: u32) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,
         u: INPUT_UNION {
             ki: KEYBDINPUT {
-                wVk: 0,
-                wScan: scan,
+                wVk: w_vk,
+                wScan: w_scan,
                 dwFlags: flags,
                 time: 0,
                 dwExtraInfo: 0,
@@ -989,27 +980,20 @@ fn scancode_input(scan: u16, extended: bool, key_up: bool) -> INPUT {
     }
 }
 
+/// Synthesizes a uniform PS/2 Set-1 hardware scan code event (`KEYEVENTF_SCANCODE`),
+/// identical to a physical USB/Bluetooth keyboard regardless of the foreground app.
+fn scancode_input(scan: u16, extended: bool, key_up: bool) -> INPUT {
+    let flags = KEYEVENTF_SCANCODE
+        | if extended { KEYEVENTF_EXTENDEDKEY } else { 0 }
+        | if key_up { KEYEVENTF_KEYUP } else { 0 };
+    kbd_input(0, scan, flags)
+}
+
 /// Virtual-key fallback for keys without a single Set-1 scan code (Pause, PrintScreen, Media).
 fn vk_only_input(vk: u16, extended: bool, key_up: bool) -> INPUT {
-    let mut flags = 0u32;
-    if extended {
-        flags |= KEYEVENTF_EXTENDEDKEY;
-    }
-    if key_up {
-        flags |= KEYEVENTF_KEYUP;
-    }
-    INPUT {
-        r#type: INPUT_KEYBOARD,
-        u: INPUT_UNION {
-            ki: KEYBDINPUT {
-                wVk: vk,
-                wScan: 0,
-                dwFlags: flags,
-                time: 0,
-                dwExtraInfo: 0,
-            },
-        },
-    }
+    let flags = if extended { KEYEVENTF_EXTENDEDKEY } else { 0 }
+        | if key_up { KEYEVENTF_KEYUP } else { 0 };
+    kbd_input(vk, 0, flags)
 }
 
 fn hid_key_input(hid: u8, key_up: bool) -> Option<INPUT> {
@@ -1020,22 +1004,7 @@ fn hid_key_input(hid: u8, key_up: bool) -> Option<INPUT> {
 }
 
 fn unicode_input(unit: u16, key_up: bool) -> INPUT {
-    let mut flags = KEYEVENTF_UNICODE;
-    if key_up {
-        flags |= KEYEVENTF_KEYUP;
-    }
-    INPUT {
-        r#type: INPUT_KEYBOARD,
-        u: INPUT_UNION {
-            ki: KEYBDINPUT {
-                wVk: 0,
-                wScan: unit,
-                dwFlags: flags,
-                time: 0,
-                dwExtraInfo: 0,
-            },
-        },
-    }
+    kbd_input(0, unit, KEYEVENTF_UNICODE | if key_up { KEYEVENTF_KEYUP } else { 0 })
 }
 
 fn mouse_btn_flag(bit: u8, down: bool) -> Option<u32> {
@@ -1595,18 +1564,35 @@ fn replace_exe_safe(src: &PathBuf, dst: &PathBuf) -> Result<(), String> {
     Ok(())
 }
 
-fn uninstall_windows_service_quiet() -> Result<(), String> {
+/// Opens `TVPowerPcService` via SCM with the requested access masks, passes the handle to `f`,
+/// and guarantees both handles are closed.
+unsafe fn with_service_handle<T>(
+    scm_access: u32,
+    svc_access: u32,
+    f: impl FnOnce(SC_HANDLE) -> T,
+) -> Result<Option<T>, String> {
+    let scm = OpenSCManagerW(null(), null(), scm_access);
+    if scm.is_null() {
+        return Err("Administrator permission required.".into());
+    }
     let name_w = to_wide(SERVICE_NAME);
+    let svc = OpenServiceW(scm, name_w.as_ptr(), svc_access);
+    let result = if !svc.is_null() {
+        let out = f(svc);
+        CloseServiceHandle(svc);
+        Some(out)
+    } else {
+        None
+    };
+    CloseServiceHandle(scm);
+    Ok(result)
+}
+
+fn uninstall_windows_service_quiet() -> Result<(), String> {
     unsafe {
-        let scm = OpenSCManagerW(null(), null(), SC_MANAGER_ALL_ACCESS);
-        if scm.is_null() {
-            return Err("Administrator permission required.".into());
-        }
-        let svc = OpenServiceW(scm, name_w.as_ptr(), SERVICE_ALL_ACCESS);
-        if !svc.is_null() {
+        with_service_handle(SC_MANAGER_ALL_ACCESS, SERVICE_ALL_ACCESS, |svc| {
             let mut st: SERVICE_STATUS = core::mem::zeroed();
             ControlService(svc, SERVICE_CONTROL_STOP, &mut st);
-            // Poll up to 5s until the service actually stops and releases its handles
             for _ in 0..33 {
                 if QueryServiceStatus(svc, &mut st) == 0 || st.dwCurrentState == SERVICE_STOPPED {
                     break;
@@ -1614,17 +1600,15 @@ fn uninstall_windows_service_quiet() -> Result<(), String> {
                 thread::sleep(Duration::from_millis(150));
             }
             DeleteService(svc);
-            CloseServiceHandle(svc);
             thread::sleep(Duration::from_millis(250));
-        }
-        CloseServiceHandle(scm);
+        })?;
     }
     Ok(())
 }
 
 pub fn uninstall_windows_service() -> Result<(), String> {
     uninstall_windows_service_quiet()?;
-    set_machine_tray_autostart(None);
+    set_run_reg_value(HKEY_LOCAL_MACHINE, "TVPowerServerTray", None);
     // Clean up ProgramData copy if we aren't currently executing from it
     if let (Ok(cur), Some(dir)) = (std::env::current_exe(), service_tokens_path().parent()) {
         let copied = dir.join("tvpower-server.exe");
@@ -1636,69 +1620,40 @@ pub fn uninstall_windows_service() -> Result<(), String> {
 }
 
 fn set_machine_tray_autostart(exe_path: Option<&PathBuf>) {
-    let sub_w = to_wide(RUN_SUBKEY);
-    let val_w = to_wide("TVPowerServerTray");
-    unsafe {
-        let mut hkey: HKEY = null_mut();
-        if RegOpenKeyExW(HKEY_LOCAL_MACHINE, sub_w.as_ptr(), 0, KEY_SET_VALUE, &mut hkey) != 0 {
-            return;
-        }
-        if let Some(p) = exe_path {
-            let cmd = format!("\"{}\"", p.display());
-            let cmd_w = to_wide(&cmd);
-            RegSetValueExW(
-                hkey,
-                val_w.as_ptr(),
-                0,
-                REG_SZ,
-                cmd_w.as_ptr() as *const u8,
-                (cmd_w.len() * 2) as u32,
-            );
-        } else {
-            RegDeleteValueW(hkey, val_w.as_ptr());
-        }
-        RegCloseKey(hkey);
-    }
+    set_run_reg_value(HKEY_LOCAL_MACHINE, "TVPowerServerTray", exe_path);
+}
+
+const FIREWALL_RULES: [(&str, &str, &str); 3] = [
+    ("TV Power PC Discovery", "UDP", "47890"),
+    ("TV Power PC Control", "TCP", "47891"),
+    ("TV Power PC Motion", "UDP", "47892"),
+];
+
+fn run_netsh(args: &[&str]) -> std::io::Result<std::process::Output> {
+    Command::new("netsh")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(args)
+        .output()
 }
 
 /// Removes any auto-generated Windows Firewall Block rules for tvpower-server.exe and adds
-/// clean inbound Allow rules for UDP 47890 (discovery), TCP 47891 (control), and UDP 47892 (motion).
+/// clean inbound Allow rules for Private/Domain networks.
 pub fn fix_windows_firewall() -> Result<(), String> {
-    // Delete any stale Block rule Windows creates when the firewall popup is cancelled/dismissed
-    for stale in [
-        "tvpower-server.exe",
-        "TV Power PC Discovery",
-        "TV Power PC Control",
-        "TV Power PC Motion",
-    ] {
-        let _ = Command::new("netsh")
-            .creation_flags(CREATE_NO_WINDOW)
-            .args(["advfirewall", "firewall", "delete", "rule", &format!("name={}", stale)])
-            .status();
+    for name in ["tvpower-server.exe", "TV Power PC Discovery", "TV Power PC Control", "TV Power PC Motion"] {
+        let _ = run_netsh(&["advfirewall", "firewall", "delete", "rule", &format!("name={}", name)]);
     }
     let mut failed = false;
-    for (name, proto, port) in [
-        ("TV Power PC Discovery", "UDP", "47890"),
-        ("TV Power PC Control", "TCP", "47891"),
-        ("TV Power PC Motion", "UDP", "47892"),
-    ] {
-        let ok = Command::new("netsh")
-            .creation_flags(CREATE_NO_WINDOW)
-            .args([
-                "advfirewall",
-                "firewall",
-                "add",
-                "rule",
-                &format!("name={}", name),
-                "dir=in",
-                "action=allow",
-                &format!("protocol={}", proto),
-                &format!("localport={}", port),
-                "profile=private,domain",
-            ])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
+    for (name, proto, port) in FIREWALL_RULES {
+        let ok = run_netsh(&[
+            "advfirewall", "firewall", "add", "rule",
+            &format!("name={}", name),
+            "dir=in", "action=allow",
+            &format!("protocol={}", proto),
+            &format!("localport={}", port),
+            "profile=private,domain",
+        ])
+        .map(|o| o.status.success())
+        .unwrap_or(false);
         if !ok {
             failed = true;
         }
@@ -1714,17 +1669,8 @@ pub fn fix_windows_firewall() -> Result<(), String> {
 pub fn remove_windows_firewall() -> Result<(), String> {
     let mut any_ok = false;
     let mut any_access_denied = false;
-    for name in [
-        "TV Power PC Discovery",
-        "TV Power PC Control",
-        "TV Power PC Motion",
-        "tvpower-server.exe",
-    ] {
-        let out = Command::new("netsh")
-            .creation_flags(CREATE_NO_WINDOW)
-            .args(["advfirewall", "firewall", "delete", "rule", &format!("name={}", name)])
-            .output();
-        if let Ok(o) = out {
+    for name in ["TV Power PC Discovery", "TV Power PC Control", "TV Power PC Motion", "tvpower-server.exe"] {
+        if let Ok(o) = run_netsh(&["advfirewall", "firewall", "delete", "rule", &format!("name={}", name)]) {
             let txt = String::from_utf8_lossy(&o.stdout);
             if o.status.success() {
                 any_ok = true;
@@ -1742,74 +1688,42 @@ pub fn remove_windows_firewall() -> Result<(), String> {
 
 /// Non-admin check: returns true if any TV Power allow rule is currently present in Windows Firewall.
 fn has_tvpower_firewall_rules() -> bool {
-    for name in [
-        "TV Power PC Control",
-        "TV Power PC Discovery",
-        "TV Power PC Motion",
-    ] {
-        let out = Command::new("netsh")
-            .creation_flags(CREATE_NO_WINDOW)
-            .args(["advfirewall", "firewall", "show", "rule", &format!("name={}", name)])
-            .output();
-        if let Ok(o) = out {
-            if o.status.success() {
-                return true;
-            }
-        }
-    }
-    false
+    FIREWALL_RULES.iter().any(|(name, _, _)| {
+        run_netsh(&["advfirewall", "firewall", "show", "rule", &format!("name={}", name)])
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    })
 }
 
 /// Non-admin check: detects whether Windows Defender Firewall has a Block rule for tvpower-server.exe.
 fn is_firewall_blocking_exe() -> bool {
-    let out = Command::new("netsh")
-        .creation_flags(CREATE_NO_WINDOW)
-        .args(["advfirewall", "firewall", "show", "rule", "name=tvpower-server.exe"])
-        .output();
-    let Ok(out) = out else { return false };
-    let text = String::from_utf8_lossy(&out.stdout);
-    text.lines().any(|l| {
+    let Ok(out) = run_netsh(&["advfirewall", "firewall", "show", "rule", "name=tvpower-server.exe"]) else {
+        return false;
+    };
+    String::from_utf8_lossy(&out.stdout).lines().any(|l| {
         let trimmed = l.trim();
         trimmed.starts_with("Action:") && trimmed.contains("Block")
     })
 }
 
 fn is_service_installed() -> bool {
-    let name_w = to_wide(SERVICE_NAME);
-    unsafe {
-        let scm = OpenSCManagerW(null(), null(), 0x0001); // SC_MANAGER_CONNECT
-        if scm.is_null() {
-            return false;
-        }
-        let svc = OpenServiceW(scm, name_w.as_ptr(), SERVICE_QUERY_STATUS);
-        let exists = !svc.is_null();
-        if exists {
-            CloseServiceHandle(svc);
-        }
-        CloseServiceHandle(scm);
-        exists
-    }
+    unsafe { with_service_handle(0x0001, SERVICE_QUERY_STATUS, |_| true) }
+        .ok()
+        .flatten()
+        .unwrap_or(false)
 }
 
 fn is_service_running() -> bool {
-    let name_w = to_wide(SERVICE_NAME);
     unsafe {
-        let scm = OpenSCManagerW(null(), null(), 0x0001); // SC_MANAGER_CONNECT
-        if scm.is_null() {
-            return false;
-        }
-        let svc = OpenServiceW(scm, name_w.as_ptr(), SERVICE_QUERY_STATUS);
-        if svc.is_null() {
-            CloseServiceHandle(scm);
-            return false;
-        }
-        let mut st: SERVICE_STATUS = core::mem::zeroed();
-        let running = QueryServiceStatus(svc, &mut st) != 0
-            && (st.dwCurrentState == SERVICE_RUNNING || st.dwCurrentState == SERVICE_START_PENDING);
-        CloseServiceHandle(svc);
-        CloseServiceHandle(scm);
-        running
+        with_service_handle(0x0001, SERVICE_QUERY_STATUS, |svc| {
+            let mut st: SERVICE_STATUS = core::mem::zeroed();
+            QueryServiceStatus(svc, &mut st) != 0
+                && (st.dwCurrentState == SERVICE_RUNNING || st.dwCurrentState == SERVICE_START_PENDING)
+        })
     }
+    .ok()
+    .flatten()
+    .unwrap_or(false)
 }
 
 fn query_service_ipc(cmd: &str) -> Option<String> {
@@ -1832,8 +1746,7 @@ fn query_service_logs() -> Option<String> {
     let mut buf = String::new();
     loop {
         buf.clear();
-        let n = br.read_line(&mut buf).ok()?;
-        if n == 0 {
+        if br.read_line(&mut buf).ok()? == 0 {
             break;
         }
         let trimmed = buf.trim_end_matches(&['\r', '\n'][..]);
@@ -1850,48 +1763,49 @@ fn query_service_logs() -> Option<String> {
 }
 
 pub fn start_windows_service() -> Result<(), String> {
-    let name_w = to_wide(SERVICE_NAME);
-    unsafe {
-        let scm = OpenSCManagerW(null(), null(), SC_MANAGER_ALL_ACCESS);
-        if scm.is_null() {
-            return Err("Administrator permission required.".into());
-        }
-        let svc = OpenServiceW(scm, name_w.as_ptr(), SERVICE_ALL_ACCESS);
-        if svc.is_null() {
-            CloseServiceHandle(scm);
-            return Err("TVPowerPcService is not installed.".into());
-        }
-        let ok = StartServiceW(svc, 0, null()) != 0;
-        CloseServiceHandle(svc);
-        CloseServiceHandle(scm);
-        if ok { Ok(()) } else { Err("Could not start TVPowerPcService.".into()) }
+    match unsafe { with_service_handle(SC_MANAGER_ALL_ACCESS, SERVICE_ALL_ACCESS, |svc| StartServiceW(svc, 0, null()) != 0) }? {
+        Some(true) => Ok(()),
+        Some(false) => Err("Could not start TVPowerPcService.".into()),
+        None => Err("TVPowerPcService is not installed.".into()),
     }
 }
 
 pub fn stop_windows_service() -> Result<(), String> {
-    let name_w = to_wide(SERVICE_NAME);
-    unsafe {
-        let scm = OpenSCManagerW(null(), null(), SC_MANAGER_ALL_ACCESS);
-        if scm.is_null() {
-            return Err("Administrator permission required.".into());
-        }
-        let svc = OpenServiceW(scm, name_w.as_ptr(), SERVICE_ALL_ACCESS);
-        if svc.is_null() {
-            CloseServiceHandle(scm);
-            return Err("TVPowerPcService is not installed.".into());
-        }
-        let mut st: SERVICE_STATUS = core::mem::zeroed();
-        let ok = ControlService(svc, SERVICE_CONTROL_STOP, &mut st) != 0;
-        CloseServiceHandle(svc);
-        CloseServiceHandle(scm);
-        if ok { Ok(()) } else { Err("Could not stop TVPowerPcService.".into()) }
+    match unsafe {
+        with_service_handle(SC_MANAGER_ALL_ACCESS, SERVICE_ALL_ACCESS, |svc| {
+            let mut st: SERVICE_STATUS = core::mem::zeroed();
+            ControlService(svc, SERVICE_CONTROL_STOP, &mut st) != 0
+        })
+    }? {
+        Some(true) => Ok(()),
+        Some(false) => Err("Could not stop TVPowerPcService.".into()),
+        None => Err("TVPowerPcService is not installed.".into()),
     }
 }
 
-// ── User-mode Auto-Start Registry Helper (HKCU, zero admin rights) ───────────
+// ── Auto-Start Registry Helpers (HKCU & HKLM) ────────────────────────────────
 
 const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "TVPowerServer";
+
+fn set_run_reg_value(root: HKEY, val_name: &str, exe_path: Option<&PathBuf>) {
+    let sub_w = to_wide(RUN_SUBKEY);
+    let val_w = to_wide(val_name);
+    unsafe {
+        let mut hkey: HKEY = null_mut();
+        if RegOpenKeyExW(root, sub_w.as_ptr(), 0, KEY_SET_VALUE, &mut hkey) != 0 {
+            return;
+        }
+        if let Some(p) = exe_path {
+            let cmd = format!("\"{}\"", p.display());
+            let cmd_w = to_wide(&cmd);
+            RegSetValueExW(hkey, val_w.as_ptr(), 0, REG_SZ, cmd_w.as_ptr() as *const u8, (cmd_w.len() * 2) as u32);
+        } else {
+            RegDeleteValueW(hkey, val_w.as_ptr());
+        }
+        RegCloseKey(hkey);
+    }
+}
 
 fn is_autostart_enabled() -> bool {
     let sub_w = to_wide(RUN_SUBKEY);
@@ -1909,31 +1823,8 @@ fn is_autostart_enabled() -> bool {
 }
 
 fn set_autostart(enable: bool) {
-    let sub_w = to_wide(RUN_SUBKEY);
-    let val_w = to_wide(RUN_VALUE);
-    unsafe {
-        let mut hkey: HKEY = null_mut();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, sub_w.as_ptr(), 0, KEY_SET_VALUE, &mut hkey) != 0 {
-            return;
-        }
-        if enable {
-            if let Ok(exe) = std::env::current_exe() {
-                let cmd = format!("\"{}\"", exe.display());
-                let cmd_w = to_wide(&cmd);
-                RegSetValueExW(
-                    hkey,
-                    val_w.as_ptr(),
-                    0,
-                    REG_SZ,
-                    cmd_w.as_ptr() as *const u8,
-                    (cmd_w.len() * 2) as u32,
-                );
-            }
-        } else {
-            RegDeleteValueW(hkey, val_w.as_ptr());
-        }
-        RegCloseKey(hkey);
-    }
+    let exe = if enable { std::env::current_exe().ok() } else { None };
+    set_run_reg_value(HKEY_CURRENT_USER, RUN_VALUE, exe.as_ref());
 }
 
 fn run_elevated_self(arg: &str) {
@@ -1980,11 +1871,7 @@ static TRAY_STATE: Mutex<Option<TrayAppState>> = Mutex::new(None);
 unsafe impl Send for TrayAppState {}
 
 pub fn show_info_box(title: &str, text: &str) {
-    let title_w = to_wide(title);
-    let text_w = to_wide(text);
-    unsafe {
-        MessageBoxW(null_mut(), text_w.as_ptr(), title_w.as_ptr(), 0x0000_0040);
-    }
+    msg_box(title, text, 0x0000_0040 | 0x0001_0000);
 }
 
 fn spawn_local_server(
@@ -2089,22 +1976,10 @@ pub fn run_tray_app() {
     let lan_ip = local_lan_ip();
 
     let hinst = unsafe { GetModuleHandleW(null()) };
-    let wc = WNDCLASSW {
-        style: 0,
-        lpfnWndProc: Some(tray_wnd_proc),
-        cbClsExtra: 0,
-        cbWndExtra: 0,
-        hInstance: hinst,
-        hIcon: null_mut(),
-        hCursor: null_mut(),
-        hbrBackground: null_mut(),
-        lpszMenuName: null(),
-        lpszClassName: class_name.as_ptr(),
-    };
     unsafe {
-        RegisterClassW(&wc);
-        register_pin_window_class(hinst);
-        register_log_window_class(hinst);
+        register_window_class(hinst, "TVPowerTrayWindow", 0, tray_wnd_proc, null_mut());
+        register_window_class(hinst, PIN_WND_CLASS, 0x0003, pin_wnd_proc, null_mut());
+        register_window_class(hinst, LOG_WND_CLASS, 0x0003, log_wnd_proc, CreateSolidBrush(0x001E_1E1E));
     }
 
     let hwnd = unsafe {
@@ -2695,17 +2570,23 @@ fn format_pin_spaced(pin: &str) -> String {
     }
 }
 
-unsafe fn register_pin_window_class(hinst: HINSTANCE) {
-    let cls = to_wide(PIN_WND_CLASS);
+unsafe fn register_window_class(
+    hinst: HINSTANCE,
+    name: &str,
+    style: u32,
+    wnd_proc: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT,
+    bg: HBRUSH,
+) {
+    let cls = to_wide(name);
     let wc = WNDCLASSW {
-        style: 0x0003, // CS_HREDRAW | CS_VREDRAW
-        lpfnWndProc: Some(pin_wnd_proc),
+        style,
+        lpfnWndProc: Some(wnd_proc),
         cbClsExtra: 0,
         cbWndExtra: 0,
         hInstance: hinst,
         hIcon: null_mut(),
         hCursor: null_mut(),
-        hbrBackground: null_mut(),
+        hbrBackground: bg,
         lpszMenuName: null(),
         lpszClassName: cls.as_ptr(),
     };
@@ -2915,23 +2796,6 @@ unsafe extern "system" fn pin_wnd_proc(
 // ── Live Connection Logs Viewer Window ───────────────────────────────────────
 
 const LOG_WND_CLASS: &str = "TVPowerLogWindow";
-
-unsafe fn register_log_window_class(hinst: HINSTANCE) {
-    let cls = to_wide(LOG_WND_CLASS);
-    let wc = WNDCLASSW {
-        style: 0x0003,
-        lpfnWndProc: Some(log_wnd_proc),
-        cbClsExtra: 0,
-        cbWndExtra: 0,
-        hInstance: hinst,
-        hIcon: null_mut(),
-        hCursor: null_mut(),
-        hbrBackground: CreateSolidBrush(0x001E_1E1E),
-        lpszMenuName: null(),
-        lpszClassName: cls.as_ptr(),
-    };
-    RegisterClassW(&wc);
-}
 
 fn fetch_current_logs_text() -> String {
     let (svc_mode, local_log) = {
@@ -3430,31 +3294,19 @@ fn maybe_prompt_first_run_service(hwnd_raw: usize, service_active: bool) {
     });
 }
 
+fn msg_box(title: &str, text: &str, flags: u32) -> i32 {
+    unsafe { MessageBoxW(null_mut(), to_wide(text).as_ptr(), to_wide(title).as_ptr(), flags) }
+}
+
 fn ask_yes_no_box(title: &str, text: &str) -> bool {
     const MB_YESNO_INFO: u32 = 0x0000_0004 | 0x0000_0040 | 0x0001_0000;
-    const IDYES: i32 = 6;
-    unsafe {
-        MessageBoxW(
-            null_mut(),
-            to_wide(text).as_ptr(),
-            to_wide(title).as_ptr(),
-            MB_YESNO_INFO,
-        ) == IDYES
-    }
+    msg_box(title, text, MB_YESNO_INFO) == 6
 }
 
 fn ask_warning_yes_no_box(title: &str, text: &str) -> bool {
-    // MB_YESNO (0x04) | MB_ICONWARNING (0x30) | MB_DEFBUTTON2 (0x100) | MB_SETFOREGROUND (0x10000)
+    // MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND
     const MB_YESNO_WARN_DEFAULT_NO: u32 = 0x0000_0004 | 0x0000_0030 | 0x0000_0100 | 0x0001_0000;
-    const IDYES: i32 = 6;
-    unsafe {
-        MessageBoxW(
-            null_mut(),
-            to_wide(text).as_ptr(),
-            to_wide(title).as_ptr(),
-            MB_YESNO_WARN_DEFAULT_NO,
-        ) == IDYES
-    }
+    msg_box(title, text, MB_YESNO_WARN_DEFAULT_NO) == 6
 }
 
 pub fn run_standalone_update_check() {
@@ -3696,13 +3548,6 @@ fn harden_service_directory_acls(dir: &std::path::Path, tokens_path: &std::path:
             "*S-1-5-32-544:F",
         ])
         .status();
-}
-
-#[allow(dead_code)]
-pub fn show_message_box(title: &str, body: &str) {
-    unsafe {
-        MessageBoxW(null_mut(), to_wide(body).as_ptr(), to_wide(title).as_ptr(), 0);
-    }
 }
 
 #[cfg(test)]

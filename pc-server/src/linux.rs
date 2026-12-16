@@ -14,9 +14,9 @@
 
 use crate::auth::AuthStore;
 use crate::hid_map::{
-    consumer_to_evdev, hid_to_evdev, MOD_LEFT_ALT, MOD_LEFT_CTRL, MOD_LEFT_GUI, MOD_LEFT_SHIFT,
-    MOD_RIGHT_ALT, MOD_RIGHT_CTRL, MOD_RIGHT_GUI, MOD_RIGHT_SHIFT, MOUSE_LEFT, MOUSE_MIDDLE,
-    MOUSE_RIGHT,
+    ascii_to_hid, consumer_to_evdev, hid_to_evdev, MOD_LEFT_ALT, MOD_LEFT_CTRL, MOD_LEFT_GUI,
+    MOD_LEFT_SHIFT, MOD_RIGHT_ALT, MOD_RIGHT_CTRL, MOD_RIGHT_GUI, MOD_RIGHT_SHIFT, MOUSE_LEFT,
+    MOUSE_MIDDLE, MOUSE_RIGHT,
 };
 use crate::protocol::{
     InputEvent, LED_CAPS_LOCK, LED_NUM_LOCK, LED_SCROLL_LOCK, SYS_DISPLAY_CLONE,
@@ -858,51 +858,6 @@ fn read_linux_lock_leds() -> Option<u8> {
     if found_any { Some(mask) } else { None }
 }
 
-fn ascii_to_hid(c: char) -> Option<(u8, bool)> {
-    match c {
-        'a'..='z' => Some((0x04 + (c as u8 - b'a'), false)),
-        'A'..='Z' => Some((0x04 + (c as u8 - b'A'), true)),
-        '1'..='9' => Some((0x1E + (c as u8 - b'1'), false)),
-        '0' => Some((0x27, false)),
-        '\n' | '\r' => Some((0x28, false)),
-        '\t' => Some((0x2B, false)),
-        ' ' => Some((0x2C, false)),
-        '-' => Some((0x2D, false)),
-        '_' => Some((0x2D, true)),
-        '=' => Some((0x2E, false)),
-        '+' => Some((0x2E, true)),
-        '[' => Some((0x2F, false)),
-        '{' => Some((0x2F, true)),
-        ']' => Some((0x30, false)),
-        '}' => Some((0x30, true)),
-        '\\' => Some((0x31, false)),
-        '|' => Some((0x31, true)),
-        ';' => Some((0x33, false)),
-        ':' => Some((0x33, true)),
-        '\'' => Some((0x34, false)),
-        '"' => Some((0x34, true)),
-        '`' => Some((0x35, false)),
-        '~' => Some((0x35, true)),
-        ',' => Some((0x36, false)),
-        '<' => Some((0x36, true)),
-        '.' => Some((0x37, false)),
-        '>' => Some((0x37, true)),
-        '/' => Some((0x38, false)),
-        '?' => Some((0x38, true)),
-        '!' => Some((0x1E, true)),
-        '@' => Some((0x1F, true)),
-        '#' => Some((0x20, true)),
-        '$' => Some((0x21, true)),
-        '%' => Some((0x22, true)),
-        '^' => Some((0x23, true)),
-        '&' => Some((0x24, true)),
-        '*' => Some((0x25, true)),
-        '(' => Some((0x26, true)),
-        ')' => Some((0x27, true)),
-        _ => None,
-    }
-}
-
 // ============================================================================
 // 3. Optional GTK3 + AppIndicator3 System Tray (runtime dlopen)
 // ============================================================================
@@ -1282,59 +1237,39 @@ pub fn check_for_updates(apply: bool) -> Result<(), String> {
         Ok(dir.join(safe_name))
     };
 
-    // 2. Debian / Ubuntu (.deb)
-    if Command::new("dpkg").args(["-s", "tvpower-server"]).status().map(|s| s.success()).unwrap_or(false) {
-        if let Some((name, url)) = info.find_asset(|n| n.ends_with(".deb")) {
+    // 2. Distro package managers: Debian/Ubuntu (.deb), Arch (.pkg.tar.zst), Fedora/RHEL (.rpm)
+    let managers: &[(&str, &[&str], &str, &[&str], &str)] = &[
+        ("dpkg", &["-s", "tvpower-server"], ".deb", &["apt", "install", "-y"], "apt"),
+        ("pacman", &["-Q", "tvpower-server"], ".pkg.tar.zst", &["pacman", "-U", "--noconfirm"], "pacman"),
+        ("rpm", &["-q", "tvpower-server"], ".rpm", &["rpm", "-Uvh"], "rpm"),
+    ];
+    for &(probe_bin, probe_args, ext, install_args, mgr_name) in managers {
+        let installed = Command::new(probe_bin)
+            .args(probe_args)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !installed {
+            continue;
+        }
+        if let Some((name, url)) = info.find_asset(|n| n.ends_with(ext)) {
             let dest = make_private_download_path(name)?;
             println!("Downloading {}...", name);
             updater::download_to_file(url, &dest)?;
-            let st = Command::new("sudo")
-                .args(["apt", "install", "-y", &dest.to_string_lossy()])
-                .status()
-                .map_err(|e| e.to_string())?;
+            let mut cmd = Command::new("sudo");
+            cmd.args(install_args).arg(&dest);
+            let st = cmd.status().map_err(|e| e.to_string())?;
             if st.success() {
                 let _ = fs::remove_file(&dest);
-                println!("Updated tvpower-server to v{} via apt.", info.version);
+                println!("Updated tvpower-server to v{} via {}.", info.version, mgr_name);
                 return Ok(());
             }
-            return Err(format!("Downloaded {} — install manually with: sudo apt install ./{}", dest.display(), name));
-        }
-    }
-
-    // 3. Arch Linux (.pkg.tar.zst)
-    if Command::new("pacman").args(["-Q", "tvpower-server"]).status().map(|s| s.success()).unwrap_or(false) {
-        if let Some((name, url)) = info.find_asset(|n| n.ends_with(".pkg.tar.zst")) {
-            let dest = make_private_download_path(name)?;
-            println!("Downloading {}...", name);
-            updater::download_to_file(url, &dest)?;
-            let st = Command::new("sudo")
-                .args(["pacman", "-U", "--noconfirm", &dest.to_string_lossy()])
-                .status()
-                .map_err(|e| e.to_string())?;
-            if st.success() {
-                let _ = fs::remove_file(&dest);
-                println!("Updated tvpower-server to v{} via pacman.", info.version);
-                return Ok(());
-            }
-            return Err(format!("Downloaded {} — install manually with: sudo pacman -U {}", dest.display(), dest.display()));
-        }
-    }
-
-    // 4. Fedora / openSUSE / RHEL (.rpm)
-    if Command::new("rpm").args(["-q", "tvpower-server"]).status().map(|s| s.success()).unwrap_or(false) {
-        if let Some((name, url)) = info.find_asset(|n| n.ends_with(".rpm")) {
-            let dest = make_private_download_path(name)?;
-            println!("Downloading {}...", name);
-            updater::download_to_file(url, &dest)?;
-            let st = Command::new("sudo")
-                .args(["rpm", "-Uvh", &dest.to_string_lossy()])
-                .status()
-                .map_err(|e| e.to_string())?;
-            if st.success() {
-                println!("Updated tvpower-server to v{} via rpm.", info.version);
-                return Ok(());
-            }
-            return Err(format!("Downloaded {} — install manually with: sudo rpm -Uvh {}", dest.display(), dest.display()));
+            return Err(format!(
+                "Downloaded {} — install manually with: sudo {} {}",
+                dest.display(),
+                install_args.join(" "),
+                dest.display()
+            ));
         }
     }
 
