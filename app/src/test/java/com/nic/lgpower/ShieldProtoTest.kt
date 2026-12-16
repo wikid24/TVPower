@@ -428,4 +428,26 @@ class ShieldProtoTest {
         val hex = ShieldMouseProto.keepAlivePacket().joinToString("") { "%02x".format(it) }
         assertEquals("080028fae0a6c0d130", hex)
     }
+
+    @Test
+    fun discoveryClassifiesShieldVsGenericAndroidTv() {
+        assertTrue(ShieldDiscovery.classifyAsShield("SHIELD", "SHIELD", hasShieldPort = false))
+        assertTrue(ShieldDiscovery.classifyAsShield("Living Room TV", "Living Room TV", hasShieldPort = true))
+        assertFalse(ShieldDiscovery.classifyAsShield("Google TV Streamer", "Google TV Streamer", hasShieldPort = false))
+        assertFalse(ShieldDiscovery.classifyAsShield("BRAVIA 4K UR3", "BRAVIA 4K UR3", hasShieldPort = false))
+        assertFalse(ShieldDiscovery.classifyAsShield("onn. 4K Pro", "onn. 4K Pro", hasShieldPort = false))
+    }
+
+    @Test
+    fun genericAndroidTvCatalogHasValidAppLinksAndNoNvidiaApps() {
+        val apps = ShieldAdbClient.ANDROID_TV_APPLINK_APPS
+        assertTrue(apps.isNotEmpty())
+        for (app in apps) {
+            assertFalse("Generic Android TV catalog must not include NVIDIA-only app ${app.id}", app.id.startsWith("com.nvidia."))
+            assertNotNull("Missing native app link for ${app.id}", ShieldAdbClient.PACKAGE_TO_APPLINK[app.id])
+        }
+        val inputFrame = ShieldProto.remoteKeyInject(ShieldProto.KEYCODE_TV_INPUT)
+        val inner = ShieldProto.parseFields(ShieldProto.parseFields(inputFrame).first { it.number == 10 }.bytes)
+        assertEquals(178L, inner.first { it.number == 1 }.varint)
+    }
 }

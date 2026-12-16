@@ -13,6 +13,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(76, "1.48.0", "2026-12-16", listOf(
+            "Added generic Android TV / Google TV support (Google TV Streamer, Sony Bravia, Walmart Onn, Chromecast with Google TV, etc.) with Input, Channel +/-, live keyboard, playback controls, and native app shortcuts — while preserving all NVIDIA Shield–specific mouse/touchpad and installed-app features for Shield devices",
+            "Added drag-to-reorder (≡) for saved devices in Settings so you can arrange their exact left-to-right order on the remote",
+            "Fixed a first-tap race condition when loading installed apps from NVIDIA Shield in Settings",
+        )),
         Release(75, "1.47.1", "2026-12-16", listOf(
             "Fixed slow cascading backspaces and re-typing when editing mid-sentence in the PC remote textbox: now tracks the PC caret and coalesces rapid corrections into one minimal edit without touching the rest of the sentence",
             "Changed the ✕ button on the PC keyboard bar to clear only the textbox while keeping the keyboard open",

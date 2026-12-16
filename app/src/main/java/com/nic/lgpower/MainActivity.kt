@@ -44,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     private val wifiPc by lazy { WifiPcClient.getInstance(this) }
     private var samsungMode = false
     private var shieldMode = false
+    private var androidTvMode = false
     private var pcMode = false
     private var wifiPcMode = false
     private fun pcSink(): PcInputSink = if (wifiPcMode) wifiPc else btHid
@@ -158,7 +159,8 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(R.layout.activity_main)
         samsungMode = TvStore.activeIsSamsung(appPrefs)
-        shieldMode = TvStore.activeIsShield(appPrefs)
+        shieldMode = TvStore.activeIsAndroidTvFamily(appPrefs)
+        androidTvMode = TvStore.activeIsAndroidTv(appPrefs)
         pcMode = TvStore.activeIsPc(appPrefs)
         wifiPcMode = TvStore.activeIsWifiPc(appPrefs)
         SystemBars.applyTo(
@@ -290,7 +292,7 @@ class MainActivity : AppCompatActivity() {
         )
         findViewById<View>(R.id.btn_settings).setOnClickListener {
             if (shieldMode) releaseAllActiveHolds()
-            if (shieldMode && !shieldClient.isServicePaired()) {
+            if (shieldMode && !androidTvMode && !shieldClient.isServicePaired()) {
                 promptShieldMousePairing { sendKeyCommand { shieldClient.pressSettings() } }
             } else {
                 sendKeyCommand {
@@ -444,8 +446,13 @@ class MainActivity : AppCompatActivity() {
 
         // Right pill (brightness or channel) — configured in onResume via configureRightPill()
 
-        // Input / Source (disabled on NVIDIA Shield)
+        // Input / Source (disabled on NVIDIA Shield; standard KEYCODE_TV_INPUT on generic Android TV)
         findViewById<View>(R.id.btn_input).setOnClickListener {
+            if (androidTvMode) {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                sendKeyCommand { shieldClient.pressInput() }
+                return@setOnClickListener
+            }
             if (shieldMode) return@setOnClickListener
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             if (samsungMode) {
@@ -916,7 +923,8 @@ class MainActivity : AppCompatActivity() {
         LowLatencyWifi.acquire(this)
         TvStore.syncFromLive(appPrefs)
         if (samsungMode != TvStore.activeIsSamsung(appPrefs) ||
-            shieldMode != TvStore.activeIsShield(appPrefs) ||
+            shieldMode != TvStore.activeIsAndroidTvFamily(appPrefs) ||
+            androidTvMode != TvStore.activeIsAndroidTv(appPrefs) ||
             pcMode != TvStore.activeIsPc(appPrefs) ||
             wifiPcMode != TvStore.activeIsWifiPc(appPrefs)
         ) {
@@ -930,6 +938,7 @@ class MainActivity : AppCompatActivity() {
             val tourKind = when {
                 wifiPcMode -> Tour.DeviceKind.WIFI_PC
                 pcMode -> Tour.DeviceKind.BLUETOOTH_PC
+                androidTvMode -> Tour.DeviceKind.ANDROID_TV
                 shieldMode -> Tour.DeviceKind.SHIELD
                 samsungMode -> Tour.DeviceKind.SAMSUNG_TV
                 else -> Tour.DeviceKind.LG_TV
@@ -1049,7 +1058,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun maybePromptShieldCompanionPairing() {
-        if (!shieldMode) return
+        if (!shieldMode || androidTvMode) return
         val ip = shieldClient.deviceIp
         if (ip.isBlank() || shieldClient.isServicePaired()) return
         if (appPrefs.getBoolean(PREF_TOUR_PENDING, false)) return
@@ -1517,7 +1526,7 @@ class MainActivity : AppCompatActivity() {
                 setStatus(TvStatus.DISCONNECTED)
                 return
             }
-            shieldMouseClient.connectIfPaired(shieldClient.deviceIp)
+            if (!androidTvMode) shieldMouseClient.connectIfPaired(shieldClient.deviceIp)
             shieldClient.onVolumeChanged = { info ->
                 runOnUiThread {
                     val lvl = info.levelPercent
@@ -1537,7 +1546,7 @@ class MainActivity : AppCompatActivity() {
             }
             stopWatching = {
                 shieldClient.onVolumeChanged = null
-                shieldMouseClient.disconnect()
+                if (!androidTvMode) shieldMouseClient.disconnect()
                 stopShield()
             }
             return
@@ -1730,6 +1739,7 @@ class MainActivity : AppCompatActivity() {
                     TvStore.isWifiPc(it) -> "${it.name} (Wi-Fi PC)"
                     TvStore.isBtPc(it) -> "${it.name} (Bluetooth PC)"
                     TvStore.isShield(it) -> "${it.name} (Shield)"
+                    TvStore.isAndroidTv(it) -> "${it.name} (Android TV)"
                     TvStore.isSamsung(it) -> "${it.name} (Samsung)"
                     else -> it.name
                 }
@@ -1833,14 +1843,26 @@ class MainActivity : AppCompatActivity() {
         val tvSoundLabel = findViewById<TextView>(R.id.tv_sound_label)
 
         if (shieldMode) {
-            findViewById<View>(R.id.space_top_left).visibility = View.VISIBLE
-            findViewById<View>(R.id.brightness_col).visibility = View.INVISIBLE
             findViewById<View>(R.id.col_media).visibility = View.INVISIBLE
-
-            (btnInput.parent as? View)?.visibility = View.INVISIBLE
-            findViewById<View>(R.id.pad_mouse_buttons).visibility = View.VISIBLE
-            findViewById<Button>(R.id.btn_touchpad_click).text = "Left"
-            findViewById<View>(R.id.btn_touchpad_right_click).visibility = View.VISIBLE
+            if (androidTvMode) {
+                // Generic Android TV / Google TV has no Shield companion mouse cursor — hide Touchpad
+                // so Power + Keyboard stay centered, and expose standard TV Input + Channel +/- pill.
+                findViewById<View>(R.id.space_top_left).visibility = View.GONE
+                findViewById<View>(R.id.touchpad_col).visibility = View.GONE
+                findViewById<View>(R.id.dpad_btn_col).visibility = View.GONE
+                (btnInput.parent as? View)?.visibility = View.VISIBLE
+                btnInput.setImageResource(R.drawable.ic_input)
+                btnInput.contentDescription = "Input Source"
+                findViewById<TextView>(R.id.tv_input_label).text = "Input"
+                findViewById<View>(R.id.pad_mouse_buttons).visibility = View.GONE
+            } else {
+                findViewById<View>(R.id.space_top_left).visibility = View.VISIBLE
+                findViewById<View>(R.id.brightness_col).visibility = View.INVISIBLE
+                (btnInput.parent as? View)?.visibility = View.INVISIBLE
+                findViewById<View>(R.id.pad_mouse_buttons).visibility = View.VISIBLE
+                findViewById<Button>(R.id.btn_touchpad_click).text = "Left"
+                findViewById<View>(R.id.btn_touchpad_right_click).visibility = View.VISIBLE
+            }
 
             normalRow.visibility = View.GONE
             findViewById<View>(R.id.col_media_play).visibility = View.GONE
@@ -1973,7 +1995,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyPadMode() {
-        if (samsungMode) {
+        if (samsungMode || androidTvMode) {
             dpadSwapped = false
             findViewById<View>(R.id.dpad_group).visibility = View.VISIBLE
             findViewById<View>(R.id.pad_surface).visibility = View.GONE
@@ -1998,8 +2020,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyBrightnessVisibility() {
         val show = when {
+            androidTvMode || samsungMode -> true
             shieldMode || pcMode -> false
-            samsungMode -> true
             RightPill.get(appPrefs) == RightPill.CHANNEL -> true
             else -> appPrefs.getBoolean(PREF_SHOW_BRIGHTNESS_SLIDER, true)
         }
@@ -2425,7 +2447,7 @@ class MainActivity : AppCompatActivity() {
 
         fun launchShortcut(app: WebOsClient.TvApp) {
             if (shieldMode) {
-                if (!app.id.contains("://") && !shieldClient.isServicePaired()) {
+                if (!androidTvMode && !app.id.contains("://") && !shieldClient.isServicePaired()) {
                     promptShieldMousePairing { sendCommand { shieldClient.launchApp(app.id) } }
                 } else {
                     sendCommand { shieldClient.launchApp(app.id) }
@@ -3842,7 +3864,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 focus == KeyboardFocus.NO_FIELD -> {
                     status.text = if (shieldMode) {
-                        "Select a text field on your Shield (keys still send directly)"
+                        "Select a text field on your ${if (androidTvMode) "Android TV" else "Shield"} (keys still send directly)"
                     } else {
                         "Select a text field on the TV first"
                     }

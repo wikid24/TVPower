@@ -19,7 +19,7 @@ class AppShortcutActivity : Activity() {
         Thread {
             val prefs = getSharedPreferences("webos", MODE_PRIVATE)
             val result = when {
-                TvStore.activeIsShield(prefs) -> ShieldClient(this).launchApp(appId)
+                TvStore.activeIsAndroidTvFamily(prefs) -> ShieldClient(this).launchApp(appId)
                 TvStore.activeIsSamsung(prefs) -> {
                     when (val r = SamsungTvClient(this).launchApp(appId)) {
                         SamsungTvClient.Result.Success -> WebOsClient.Result.Success

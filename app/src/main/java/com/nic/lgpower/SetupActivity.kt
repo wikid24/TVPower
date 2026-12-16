@@ -146,7 +146,9 @@ class SetupActivity : AppCompatActivity() {
                 devices.add(DiscoveredDevice(s.ip, s.info.name.ifBlank { "Samsung TV" }, udn, TvStore.TYPE_SAMSUNG))
             }
             shieldList.get().forEach { s ->
-                devices.add(DiscoveredDevice(s.ip, s.name ?: "NVIDIA Shield", s.serviceName, TvStore.TYPE_SHIELD))
+                val type = if (s.isShield) TvStore.TYPE_SHIELD else TvStore.TYPE_ANDROID_TV
+                val fallbackName = if (s.isShield) "NVIDIA Shield" else "Android TV"
+                devices.add(DiscoveredDevice(s.ip, s.name ?: fallbackName, s.serviceName, type))
             }
             pcList.get().forEach { p ->
                 val label = p.hostname.ifBlank { "PC" }
@@ -223,7 +225,8 @@ class SetupActivity : AppCompatActivity() {
                     setOnClickListener {
                         when (dev.type) {
                             TvStore.TYPE_SAMSUNG -> selectSamsung(dev.ip, dev.name)
-                            TvStore.TYPE_SHIELD -> selectShield(dev.ip, dev.name)
+                            TvStore.TYPE_SHIELD -> selectShield(dev.ip, dev.name, TvStore.TYPE_SHIELD)
+                            TvStore.TYPE_ANDROID_TV -> selectShield(dev.ip, dev.name, TvStore.TYPE_ANDROID_TV)
                             TvStore.TYPE_WIFI_PC -> selectWifiPc(dev.ip, dev.name)
                             else -> selectTv(dev.ip)
                         }
@@ -233,6 +236,7 @@ class SetupActivity : AppCompatActivity() {
             val typeTag = when (dev.type) {
                 TvStore.TYPE_SAMSUNG -> "Samsung TV"
                 TvStore.TYPE_SHIELD -> "NVIDIA Shield"
+                TvStore.TYPE_ANDROID_TV -> "Android TV / Google TV"
                 TvStore.TYPE_WIFI_PC -> "Wi-Fi PC"
                 else -> "LG TV"
             }
@@ -264,6 +268,7 @@ class SetupActivity : AppCompatActivity() {
         val connect = findViewById<android.widget.Button>(R.id.btn_manual_connect)
         val btnTv = findViewById<android.widget.Button>(R.id.btn_manual_type_tv)
         val btnSamsung = findViewById<android.widget.Button>(R.id.btn_manual_type_samsung)
+        val btnAndroidTv = findViewById<android.widget.Button>(R.id.btn_manual_type_android_tv)
         val btnShield = findViewById<android.widget.Button>(R.id.btn_manual_type_shield)
         val btnWifiPc = findViewById<android.widget.Button>(R.id.btn_manual_type_wifi_pc)
         val hint = findViewById<TextView>(R.id.manual_ip_hint)
@@ -271,11 +276,14 @@ class SetupActivity : AppCompatActivity() {
         fun refreshManualType() {
             applyButton(btnTv, theme, accent = manualType == TvStore.TYPE_WEBOS)
             applyButton(btnSamsung, theme, accent = manualType == TvStore.TYPE_SAMSUNG)
+            applyButton(btnAndroidTv, theme, accent = manualType == TvStore.TYPE_ANDROID_TV)
             applyButton(btnShield, theme, accent = manualType == TvStore.TYPE_SHIELD)
             applyButton(btnWifiPc, theme, accent = manualType == TvStore.TYPE_WIFI_PC)
             hint.text = when (manualType) {
                 TvStore.TYPE_SAMSUNG ->
                     "Find it under Settings › General › Network › Network Status on your Samsung TV (ports 8001 / 8002)."
+                TvStore.TYPE_ANDROID_TV ->
+                    "Find it under Settings › Network & Internet on your Android TV / Google TV (Google TV Streamer, Sony Bravia, Onn, etc.). Ports 6466 / 6467 must be reachable."
                 TvStore.TYPE_SHIELD ->
                     "Find it under Settings › Network & Internet on your NVIDIA Shield. Port 6466 / 6467 must be reachable."
                 TvStore.TYPE_WIFI_PC ->
@@ -287,6 +295,7 @@ class SetupActivity : AppCompatActivity() {
         refreshManualType()
         btnTv.setOnClickListener { manualType = TvStore.TYPE_WEBOS; refreshManualType() }
         btnSamsung.setOnClickListener { manualType = TvStore.TYPE_SAMSUNG; refreshManualType() }
+        btnAndroidTv.setOnClickListener { manualType = TvStore.TYPE_ANDROID_TV; refreshManualType() }
         btnShield.setOnClickListener { manualType = TvStore.TYPE_SHIELD; refreshManualType() }
         btnWifiPc.setOnClickListener { manualType = TvStore.TYPE_WIFI_PC; refreshManualType() }
 
@@ -318,7 +327,8 @@ class SetupActivity : AppCompatActivity() {
                     .hideSoftInputFromWindow(field.windowToken, 0)
                 when (manualType) {
                     TvStore.TYPE_SAMSUNG -> selectSamsung(ip, null)
-                    TvStore.TYPE_SHIELD -> selectShield(ip, null)
+                    TvStore.TYPE_ANDROID_TV -> selectShield(ip, null, TvStore.TYPE_ANDROID_TV)
+                    TvStore.TYPE_SHIELD -> selectShield(ip, null, TvStore.TYPE_SHIELD)
                     TvStore.TYPE_WIFI_PC -> selectWifiPc(ip, null)
                     else -> selectTv(ip)
                 }
@@ -420,13 +430,13 @@ class SetupActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun selectShield(ip: String, suggestedName: String?) {
-        showPairingScreen(ip, connecting = true, isShield = true)
+    private fun selectShield(ip: String, suggestedName: String?, deviceType: String = TvStore.TYPE_SHIELD) {
+        showPairingScreen(ip, connecting = true, deviceType = deviceType)
         pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
         pairingTimeout = Runnable {
             stopPairing?.invoke()
             stopPairing = null
-            showPairingFailed(ip, isShield = true, suggestedName = suggestedName)
+            showPairingFailed(ip, deviceType = deviceType, suggestedName = suggestedName)
         }.also { timeoutHandler.postDelayed(it, 15_000) }
 
         stopPairing = shieldClient.startPairing(
@@ -435,14 +445,14 @@ class SetupActivity : AppCompatActivity() {
                 pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
                 runOnUiThread {
                     if (addCancelled || isFinishing) { session.close(); return@runOnUiThread }
-                    showShieldPinPrompt(ip, session, suggestedName)
+                    showShieldPinPrompt(ip, session, suggestedName, deviceType)
                 }
             },
             onError = { _ ->
                 pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
                 runOnUiThread {
                     if (!addCancelled && !isFinishing) {
-                        showPairingFailed(ip, isShield = true, suggestedName = suggestedName)
+                        showPairingFailed(ip, deviceType = deviceType, suggestedName = suggestedName)
                     }
                 }
             }
@@ -453,6 +463,7 @@ class SetupActivity : AppCompatActivity() {
         ip: String,
         session: ShieldClient.PairingSession,
         suggestedName: String?,
+        deviceType: String = TvStore.TYPE_SHIELD,
     ) {
         val theme = ThemeManager.getActiveTheme(this)
         val d = resources.displayMetrics.density
@@ -501,8 +512,8 @@ class SetupActivity : AppCompatActivity() {
                                 (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                                     .hideSoftInputFromWindow(pinField.windowToken, 0)
                                 pinGroup.visibility = View.GONE
-                                shieldClient.savePairedDevice(ip, session.fingerprint())
-                                showSuccess(ip, TvStore.TYPE_SHIELD, suggestedName)
+                                shieldClient.savePairedDevice(ip, session.fingerprint(), deviceType)
+                                showSuccess(ip, deviceType, suggestedName)
                             }
                             is ShieldClient.PinResult.InvalidPin -> {
                                 pinSubmit.isEnabled = true
@@ -513,7 +524,7 @@ class SetupActivity : AppCompatActivity() {
                             }
                             is ShieldClient.PinResult.Error -> {
                                 pinGroup.visibility = View.GONE
-                                showPairingFailed(ip, isShield = true, suggestedName = suggestedName)
+                                showPairingFailed(ip, deviceType = deviceType, suggestedName = suggestedName)
                             }
                         }
                     }
@@ -652,6 +663,8 @@ class SetupActivity : AppCompatActivity() {
             text = customError ?: when (deviceType) {
                 TvStore.TYPE_SAMSUNG ->
                     "Can't reach the Samsung TV at $ip.\nMake sure it's powered on, on the same Wi-Fi network, and External Device Manager allows connections."
+                TvStore.TYPE_ANDROID_TV ->
+                    "Can't reach the Android TV at $ip.\nMake sure it's awake and on the same Wi-Fi network, then try again."
                 TvStore.TYPE_SHIELD ->
                     "Can't reach the NVIDIA Shield.\nMake sure it's awake and on the same network,\nthen try again."
                 TvStore.TYPE_WIFI_PC ->
@@ -671,7 +684,8 @@ class SetupActivity : AppCompatActivity() {
         retry.setOnClickListener {
             when (deviceType) {
                 TvStore.TYPE_SAMSUNG -> selectSamsung(ip, suggestedName)
-                TvStore.TYPE_SHIELD -> selectShield(ip, suggestedName)
+                TvStore.TYPE_ANDROID_TV -> selectShield(ip, suggestedName, TvStore.TYPE_ANDROID_TV)
+                TvStore.TYPE_SHIELD -> selectShield(ip, suggestedName, TvStore.TYPE_SHIELD)
                 TvStore.TYPE_WIFI_PC -> selectWifiPc(ip, suggestedName)
                 else -> selectTv(ip)
             }
@@ -702,6 +716,7 @@ class SetupActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.pairing_message).apply {
             text = when {
                 deviceType == TvStore.TYPE_SAMSUNG -> "Accept the Allow prompt\non your Samsung TV to pair"
+                deviceType == TvStore.TYPE_ANDROID_TV -> "Connecting to Android TV…"
                 deviceType == TvStore.TYPE_SHIELD -> "Connecting to NVIDIA Shield…"
                 deviceType == TvStore.TYPE_WIFI_PC -> "Connecting to TV Power PC Server…"
                 connecting -> "Connecting…"
@@ -773,7 +788,7 @@ class SetupActivity : AppCompatActivity() {
                 } else {
                     Thread {
                         when (type) {
-                            TvStore.TYPE_SHIELD -> {
+                            TvStore.TYPE_SHIELD, TvStore.TYPE_ANDROID_TV -> {
                                 val apps = shieldClient.listApps()
                                 val picked = ShieldClient.pickDefaultShortcuts(apps)
                                 if (picked.isNotEmpty()) {

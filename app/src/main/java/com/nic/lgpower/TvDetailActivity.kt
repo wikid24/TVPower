@@ -28,6 +28,7 @@ class TvDetailActivity : AppCompatActivity() {
         val isActive = TvStore.activeId(prefs) == tvId
         val isSamsung = TvStore.isSamsung(tv)
         val isShield = TvStore.isShield(tv)
+        val isAndroidTv = TvStore.isAndroidTv(tv)
         val isBtPc = TvStore.isBtPc(tv)
         val isWifiPc = TvStore.isWifiPc(tv)
         val isPc = isBtPc || isWifiPc
@@ -58,6 +59,10 @@ class TvDetailActivity : AppCompatActivity() {
                     "NVIDIA Shield connects over Wi-Fi or Ethernet on TCP port 6466. Assign a static IP in your router if the address changes. HDMI-CEC can wake the Shield when your TV turns on."
                 findViewById<Button>(R.id.btn_use_tv).text = "Use this Shield"
                 findViewById<Button>(R.id.btn_remove_tv).text = "Remove this Shield"
+            }
+            isAndroidTv -> {
+                findViewById<TextView>(R.id.tv_mac_hint).text =
+                    "Android TV / Google TV connects over Wi-Fi or Ethernet on TCP port 6466 using Android TV Remote Protocol v2 (Google TV Streamer, Sony Bravia, Walmart Onn, etc.)."
             }
             isSamsung -> {
                 findViewById<TextView>(R.id.tv_mac_hint).text =

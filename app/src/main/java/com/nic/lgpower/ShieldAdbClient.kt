@@ -373,6 +373,7 @@ internal class ShieldAdbClient(context: Context? = null) {
 
         internal val PACKAGE_TO_APPLINK: Map<String, String> = mapOf(
             "com.google.android.youtube.tv" to "vnd.youtube://",
+            "com.google.android.youtube.tvmusic" to "https://music.youtube.com",
             "com.netflix.ninja" to "netflix://",
             "com.netflix.mediaclient" to "netflix://",
             "com.plexapp.android" to "plex://",
@@ -383,9 +384,39 @@ internal class ShieldAdbClient(context: Context? = null) {
             "com.wbd.stream" to "https://play.max.com",
             "com.hbo.hbonow" to "https://play.max.com",
             "com.apple.atve.androidtv.appletv" to "https://tv.apple.com",
+            "com.hulu.livingroomplus" to "https://www.hulu.com",
+            "com.peacocktv.peacockandroid" to "https://www.peacocktv.com",
+            "com.cbs.ott" to "https://www.paramountplus.com",
+            "com.google.android.youtube.tvunplugged" to "https://tv.youtube.com",
+            "com.tubitv" to "https://tubitv.com",
+            "tv.pluto.android" to "https://pluto.tv",
+            "com.crunchyroll.crunchyroid" to "https://www.crunchyroll.com",
             "tv.twitch.android.app" to "twitch://",
             "org.videolan.vlc" to "vlc://",
             "com.android.vending" to "market://",
+        )
+
+        /** Curated generic Android TV / Google TV apps launched natively via Android TV Remote v2 deep links. */
+        internal val ANDROID_TV_APPLINK_APPS: List<WebOsClient.TvApp> = listOf(
+            WebOsClient.TvApp("com.google.android.youtube.tv", "YouTube"),
+            WebOsClient.TvApp("com.netflix.ninja", "Netflix"),
+            WebOsClient.TvApp("com.amazon.amazonvideo.livingroom", "Prime Video"),
+            WebOsClient.TvApp("com.disney.disneyplus", "Disney+"),
+            WebOsClient.TvApp("com.wbd.stream", "Max"),
+            WebOsClient.TvApp("com.apple.atve.androidtv.appletv", "Apple TV"),
+            WebOsClient.TvApp("com.hulu.livingroomplus", "Hulu"),
+            WebOsClient.TvApp("com.peacocktv.peacockandroid", "Peacock"),
+            WebOsClient.TvApp("com.cbs.ott", "Paramount+"),
+            WebOsClient.TvApp("com.plexapp.android", "Plex"),
+            WebOsClient.TvApp("com.spotify.tv.android", "Spotify"),
+            WebOsClient.TvApp("com.google.android.youtube.tvunplugged", "YouTube TV"),
+            WebOsClient.TvApp("com.google.android.youtube.tvmusic", "YouTube Music"),
+            WebOsClient.TvApp("tv.twitch.android.app", "Twitch"),
+            WebOsClient.TvApp("com.tubitv", "Tubi"),
+            WebOsClient.TvApp("tv.pluto.android", "Pluto TV"),
+            WebOsClient.TvApp("com.crunchyroll.crunchyroid", "Crunchyroll"),
+            WebOsClient.TvApp("org.videolan.vlc", "VLC"),
+            WebOsClient.TvApp("com.android.vending", "Google Play Store"),
         )
 
         internal fun isExcluded(pkg: String): Boolean =

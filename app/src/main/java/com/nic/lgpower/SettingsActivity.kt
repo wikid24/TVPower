@@ -30,6 +30,8 @@ class SettingsActivity : AppCompatActivity() {
     private var shieldPairDialog: androidx.appcompat.app.AlertDialog? = null
     private var lastLoadedDeviceId: String? = null
 
+    private lateinit var tvsList:            RecyclerView
+    private lateinit var tvsAdapter:         DeviceOrderAdapter
     private lateinit var tvShortcutsSummary: TextView
     private lateinit var appsGrid:           RecyclerView
     private lateinit var adapter:            AppGridAdapter
@@ -41,6 +43,7 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(R.layout.activity_settings)
         SystemBars.applyTo(this, findViewById(R.id.settings_root), ThemeManager.getActiveTheme(this).windowBg)
         applyTheme()
+        setupDeviceOrderList()
 
         findViewById<View>(R.id.row_add_tv).setOnClickListener {
             startActivity(android.content.Intent(this, SetupActivity::class.java)
@@ -135,7 +138,7 @@ class SettingsActivity : AppCompatActivity() {
         // Auto-save on every selection/reorder change
         adapter = AppGridAdapter(this, client) { chosen ->
             when {
-                TvStore.activeIsShield(prefs) -> shieldClient.saveShortcuts(chosen)
+                TvStore.activeIsAndroidTvFamily(prefs) -> shieldClient.saveShortcuts(chosen)
                 TvStore.activeIsSamsung(prefs) -> samsungClient.saveShortcuts(chosen)
                 else -> client.saveShortcuts(chosen)
             }
@@ -383,8 +386,9 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         btnLoadApps.setOnClickListener { loadBtn ->
-            if (TvStore.activeIsShield(prefs)) {
-                if (!shieldClient.isServicePaired()) {
+            if (TvStore.activeIsAndroidTvFamily(prefs)) {
+                val isGenericAndroidTv = TvStore.activeIsAndroidTv(prefs)
+                if (!isGenericAndroidTv && !shieldClient.isServicePaired()) {
                     showShieldServicePairDialog(
                         shieldMouseClient = shieldMouseClient,
                         ip = shieldClient.deviceIp,
@@ -402,14 +406,24 @@ class SettingsActivity : AppCompatActivity() {
                         loadAppsSpinner.visibility = View.GONE
                         loadBtn.isEnabled = true
                         if (apps.isEmpty()) {
-                            Toast.makeText(this, "No installed Shield apps found — check connection", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                this,
+                                if (isGenericAndroidTv) "No Android TV apps available"
+                                else "No installed Shield apps found — check connection",
+                                Toast.LENGTH_SHORT,
+                            ).show()
                             return@runOnUiThread
                         }
-                        val installedIds = apps.map { it.id }.toSet()
                         val saved = shieldClient.loadShortcuts()
-                        val current = adapter.selectedApps.ifEmpty { saved }.filter { it.id in installedIds }
-                        if (saved.any { it.id !in installedIds }) {
-                            shieldClient.saveShortcuts(current)
+                        val current = if (isGenericAndroidTv) {
+                            adapter.selectedApps.ifEmpty { saved }
+                        } else {
+                            val installedIds = apps.map { it.id }.toSet()
+                            val filtered = adapter.selectedApps.ifEmpty { saved }.filter { it.id in installedIds }
+                            if (saved.any { it.id !in installedIds }) {
+                                shieldClient.saveShortcuts(filtered)
+                            }
+                            filtered
                         }
                         adapter.setApps(apps, current)
                         appsGrid.visibility = View.VISIBLE
@@ -487,8 +501,12 @@ class SettingsActivity : AppCompatActivity() {
             }
             setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
         }
+        val isGenericAndroidTv = TvStore.activeIsAndroidTv(prefs)
         val nameField = styledField("App name (optional if package is on Play Store)")
-        val pkgField = styledField("Package or link (e.g. com.plexapp.android)")
+        val pkgField = styledField(
+            if (isGenericAndroidTv) "App URL/link or package (e.g. plex:// or https://...)"
+            else "Package or link (e.g. com.plexapp.android)"
+        )
         wrap.addView(pkgField)
         wrap.addView(nameField, android.widget.LinearLayout.LayoutParams(
             android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
@@ -496,7 +514,7 @@ class SettingsActivity : AppCompatActivity() {
         ).apply { topMargin = (10 * d).toInt() })
 
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Add Shield App")
+            .setTitle(if (isGenericAndroidTv) "Add Android TV App" else "Add Shield App")
             .setView(wrap)
             .setPositiveButton("Add") { _, _ ->
                 val rawName = nameField.text.toString().trim()
@@ -535,6 +553,8 @@ class SettingsActivity : AppCompatActivity() {
     private fun refreshDeviceSpecificUi() {
         val activeId = TvStore.activeId(prefs)
         val isShield = TvStore.activeIsShield(prefs)
+        val isAndroidTv = TvStore.activeIsAndroidTv(prefs)
+        val isAndroidTvFamily = TvStore.activeIsAndroidTvFamily(prefs)
         val isSamsung = TvStore.activeIsSamsung(prefs)
         val isPc = TvStore.activeIsPc(prefs)
         val isLgTv = TvStore.activeIsLgTv(prefs)
@@ -542,7 +562,7 @@ class SettingsActivity : AppCompatActivity() {
         // Hide device-irrelevant Controls & Advanced rows so Settings stays clean for the active device
         val lgOnlyVis = if (isLgTv) View.VISIBLE else View.GONE
         val tvOrShieldVis = if (isPc) View.GONE else View.VISIBLE
-        val hasTouchpadVis = if (isPc || isSamsung) View.GONE else View.VISIBLE
+        val hasTouchpadVis = if (isPc || isSamsung || isAndroidTv) View.GONE else View.VISIBLE
         findViewById<View>(R.id.row_channel_pill).visibility = lgOnlyVis
         findViewById<View>(R.id.divider_channel_pill).visibility = lgOnlyVis
         findViewById<View>(R.id.row_wake_action).visibility = lgOnlyVis
@@ -626,9 +646,12 @@ class SettingsActivity : AppCompatActivity() {
             return
         }
 
-        findViewById<Button>(R.id.btn_load_apps).text =
-            if (isShield) "Load Apps from Shield" else "Load Apps from TV"
-        val manualVis = if (isShield) View.VISIBLE else View.GONE
+        findViewById<Button>(R.id.btn_load_apps).text = when {
+            isShield -> "Load Apps from Shield"
+            isAndroidTv -> "Browse Android TV Apps"
+            else -> "Load Apps from TV"
+        }
+        val manualVis = if (isAndroidTvFamily) View.VISIBLE else View.GONE
         findViewById<View>(R.id.divider_add_shield_app).visibility = manualVis
         findViewById<View>(R.id.row_add_shield_app).visibility = manualVis
         refreshShortcutStyleLabel()
@@ -636,7 +659,7 @@ class SettingsActivity : AppCompatActivity() {
         lastLoadedDeviceId = activeId
 
         val current = when {
-            isShield -> {
+            isAndroidTvFamily -> {
                 val saved = shieldClient.loadShortcuts()
                 ShieldAdbClient.seedAppColors(prefs, saved)
                 saved
@@ -648,7 +671,7 @@ class SettingsActivity : AppCompatActivity() {
             adapter.setApps(current, current)
             appsGrid.visibility = View.VISIBLE
             updateSummary(current)
-            if (isShield) {
+            if (isAndroidTvFamily) {
                 Thread {
                     val enriched = shieldClient.enrichWithPlayStore(current)
                     val changed = enriched != current
@@ -674,10 +697,10 @@ class SettingsActivity : AppCompatActivity() {
         } else {
             adapter.setApps(emptyList(), emptyList())
             appsGrid.visibility = View.GONE
-            tvShortcutsSummary.text = if (isShield) {
-                "No shortcuts configured — load apps from Shield to pick some"
-            } else {
-                "No shortcuts configured — load apps from TV to pick some"
+            tvShortcutsSummary.text = when {
+                isShield -> "No shortcuts configured — load apps from Shield to pick some"
+                isAndroidTv -> "No shortcuts configured — browse Android TV apps to pick some"
+                else -> "No shortcuts configured — load apps from TV to pick some"
             }
         }
     }
@@ -826,6 +849,7 @@ class SettingsActivity : AppCompatActivity() {
             val tourKind = when {
                 TvStore.activeIsWifiPc(prefs) -> Tour.DeviceKind.WIFI_PC
                 TvStore.activeIsPc(prefs) -> Tour.DeviceKind.BLUETOOTH_PC
+                TvStore.activeIsAndroidTv(prefs) -> Tour.DeviceKind.ANDROID_TV
                 TvStore.activeIsShield(prefs) -> Tour.DeviceKind.SHIELD
                 TvStore.activeIsSamsung(prefs) -> Tour.DeviceKind.SAMSUNG_TV
                 else -> Tour.DeviceKind.LG_TV
@@ -887,84 +911,264 @@ class SettingsActivity : AppCompatActivity() {
             ?.compoundDrawableTintList = ColorStateList.valueOf(chevronTint)
     }
 
-    private fun refreshTvRows() {
-        val theme = ThemeManager.getActiveTheme(this)
-        val d = resources.displayMetrics.density
-        val container = findViewById<android.widget.LinearLayout>(R.id.tvs_container)
-        container.removeAllViews()
-        val activeId = TvStore.activeId(prefs)
-        TvStore.list(prefs).forEach { tv ->
-            val row = android.widget.LinearLayout(this).apply {
-                orientation = android.widget.LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding((16 * d).toInt(), 0, (12 * d).toInt(), 0)
-                layoutParams = android.widget.LinearLayout.LayoutParams(
-                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT, (56 * d).toInt())
-                isClickable = true; isFocusable = true
-                val out = android.util.TypedValue()
-                theme.let { getTheme().resolveAttribute(android.R.attr.selectableItemBackground, out, true) }
-                setBackgroundResource(out.resourceId)
-                setOnClickListener {
-                    startActivity(android.content.Intent(this@SettingsActivity, TvDetailActivity::class.java)
-                        .putExtra(TvDetailActivity.EXTRA_TV_ID, tv.id))
+    private fun setupDeviceOrderList() {
+        tvsList = findViewById(R.id.tvs_list)
+        lateinit var tvDragHelper: ItemTouchHelper
+        tvsAdapter = DeviceOrderAdapter(
+            onStartDrag = { vh -> tvDragHelper.startDrag(vh) },
+            onClick = { tv ->
+                startActivity(
+                    android.content.Intent(this@SettingsActivity, TvDetailActivity::class.java)
+                        .putExtra(TvDetailActivity.EXTRA_TV_ID, tv.id)
+                )
+            },
+            onOrderChanged = { orderedIds ->
+                TvStore.reorder(prefs, orderedIds)
+            },
+        )
+        tvsList.adapter = tvsAdapter
+        tvsList.layoutManager = LinearLayoutManager(this)
+        (tvsList.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)
+            ?.supportsChangeAnimations = false
+
+        tvDragHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN,
+            0,
+        ) {
+            override fun getMovementFlags(rv: RecyclerView, vh: RecyclerView.ViewHolder): Int {
+                val drag = if (tvsAdapter.itemCount > 1) ItemTouchHelper.UP or ItemTouchHelper.DOWN else 0
+                return makeMovementFlags(drag, 0)
+            }
+
+            override fun onMove(
+                rv: RecyclerView,
+                from: RecyclerView.ViewHolder,
+                to: RecyclerView.ViewHolder,
+            ): Boolean {
+                val f = from.bindingAdapterPosition
+                val t = to.bindingAdapterPosition
+                if (f < 0 || t < 0 || f == t) return false
+                tvsAdapter.moveItem(f, t)
+                from.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                return true
+            }
+
+            override fun onSelectedChanged(vh: RecyclerView.ViewHolder?, actionState: Int) {
+                super.onSelectedChanged(vh, actionState)
+                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && vh != null) {
+                    vh.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    vh.itemView.animate().scaleX(1.02f).scaleY(1.02f).alpha(0.92f).setDuration(100).start()
+                    tvsList.parent?.requestDisallowInterceptTouchEvent(true)
                 }
             }
+
+            override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
+                super.clearView(rv, vh)
+                vh.itemView.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(120).start()
+                tvsList.parent?.requestDisallowInterceptTouchEvent(false)
+                tvsAdapter.commitOrder()
+            }
+
+            override fun isLongPressDragEnabled() = false
+            override fun onSwiped(vh: RecyclerView.ViewHolder, dir: Int) {}
+        })
+        tvDragHelper.attachToRecyclerView(tvsList)
+    }
+
+    private fun refreshTvRows() {
+        tvsAdapter.submit(
+            devices = TvStore.list(prefs),
+            activeId = TvStore.activeId(prefs),
+            theme = ThemeManager.getActiveTheme(this),
+        )
+    }
+
+    private inner class DeviceOrderAdapter(
+        private val onStartDrag: (RecyclerView.ViewHolder) -> Unit,
+        private val onClick: (TvStore.Tv) -> Unit,
+        private val onOrderChanged: (List<String>) -> Unit,
+    ) : RecyclerView.Adapter<DeviceOrderAdapter.Holder>() {
+
+        private val items = ArrayList<TvStore.Tv>()
+        private var activeId: String? = null
+        private var theme: ThemeConfig = ThemeManager.getActiveTheme(this@SettingsActivity)
+        private var orderDirty = false
+
+        inner class Holder(
+            val container: android.widget.LinearLayout,
+            val row: android.widget.LinearLayout,
+            val handle: TextView,
+            val badge: android.widget.ImageView,
+            val title: TextView,
+            val subtitle: TextView,
+            val inUse: TextView,
+            val chevron: android.widget.ImageView,
+            val divider: View,
+        ) : RecyclerView.ViewHolder(container)
+
+        fun submit(devices: List<TvStore.Tv>, activeId: String?, theme: ThemeConfig) {
+            this.items.clear()
+            this.items.addAll(devices)
+            this.activeId = activeId
+            this.theme = theme
+            this.orderDirty = false
+            notifyDataSetChanged()
+        }
+
+        fun moveItem(from: Int, to: Int) {
+            if (from !in items.indices || to !in items.indices) return
+            val moved = items.removeAt(from)
+            items.add(to, moved)
+            orderDirty = true
+            notifyItemMoved(from, to)
+            onOrderChanged(items.map { it.id })
+        }
+
+        fun commitOrder() {
+            if (!orderDirty) return
+            orderDirty = false
+            onOrderChanged(items.map { it.id })
+        }
+
+        override fun getItemCount(): Int = items.size
+
+        @android.annotation.SuppressLint("ClickableViewAccessibility")
+        override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): Holder {
+            val d = resources.displayMetrics.density
+            val container = android.widget.LinearLayout(this@SettingsActivity).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                layoutParams = RecyclerView.LayoutParams(
+                    RecyclerView.LayoutParams.MATCH_PARENT,
+                    RecyclerView.LayoutParams.WRAP_CONTENT,
+                )
+            }
+            val row = android.widget.LinearLayout(this@SettingsActivity).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding((12 * d).toInt(), 0, (12 * d).toInt(), 0)
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    (56 * d).toInt(),
+                )
+                isClickable = true
+                isFocusable = true
+                val out = android.util.TypedValue()
+                getTheme().resolveAttribute(android.R.attr.selectableItemBackground, out, true)
+                setBackgroundResource(out.resourceId)
+            }
+            val handle = TextView(this@SettingsActivity).apply {
+                text = "≡"
+                textSize = 20f
+                gravity = android.view.Gravity.CENTER
+                contentDescription = "Drag to reorder"
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    (32 * d).toInt(),
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                ).also { it.marginEnd = (4 * d).toInt() }
+            }
+            val badge = android.widget.ImageView(this@SettingsActivity).apply {
+                val pad = (6 * d).toInt()
+                setPadding(pad, pad, pad, pad)
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    (28 * d).toInt(),
+                    (28 * d).toInt(),
+                ).also { it.marginEnd = (12 * d).toInt() }
+            }
+            val title = TextView(this@SettingsActivity).apply { textSize = 15f }
+            val subtitle = TextView(this@SettingsActivity).apply { textSize = 12f }
+            val textCol = android.widget.LinearLayout(this@SettingsActivity).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    0,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f,
+                )
+                addView(title)
+                addView(subtitle)
+            }
+            val inUse = TextView(this@SettingsActivity).apply {
+                text = "In use"
+                textSize = 12f
+                setPadding(0, 0, (8 * d).toInt(), 0)
+            }
+            val chevron = android.widget.ImageView(this@SettingsActivity).apply {
+                setImageResource(R.drawable.ic_chevron_right)
+                layoutParams = android.widget.LinearLayout.LayoutParams((16 * d).toInt(), (16 * d).toInt())
+            }
+            row.addView(handle)
+            row.addView(badge)
+            row.addView(textCol)
+            row.addView(inUse)
+            row.addView(chevron)
+            val divider = View(this@SettingsActivity).apply {
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    1,
+                ).also { it.marginStart = (16 * d).toInt() }
+            }
+            container.addView(row)
+            container.addView(divider)
+            val vh = Holder(container, row, handle, badge, title, subtitle, inUse, chevron, divider)
+            handle.setOnTouchListener { _, event ->
+                if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN && items.size > 1) {
+                    onStartDrag(vh)
+                    true
+                } else {
+                    false
+                }
+            }
+            return vh
+        }
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            val tv = items[position]
+            val d = resources.displayMetrics.density
             val isBtPc = TvStore.isBtPc(tv)
             val isWifiPc = TvStore.isWifiPc(tv)
+            val showHandle = items.size > 1
+            holder.handle.visibility = if (showHandle) View.VISIBLE else View.GONE
+            holder.handle.setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xAA))
+            holder.row.setPadding(
+                if (showHandle) (8 * d).toInt() else (16 * d).toInt(),
+                0,
+                (12 * d).toInt(),
+                0,
+            )
+
             val badgeTint = when {
                 isWifiPc -> 0xFF34C759.toInt()
                 isBtPc -> 0xFF5AC8FA.toInt()
                 else -> theme.secondaryText
             }
-            val badgeBg = ColorUtil.withAlpha(badgeTint, 0x22)
-            row.addView(android.widget.ImageView(this).apply {
-                setImageResource(if (isBtPc) R.drawable.ic_transport_bluetooth else R.drawable.ic_transport_wifi)
-                imageTintList = ColorStateList.valueOf(badgeTint)
-                val pad = (6 * d).toInt()
-                setPadding(pad, pad, pad, pad)
-                background = GradientDrawable().apply {
-                    cornerRadius = 8f * d
-                    setColor(badgeBg)
-                }
-                layoutParams = android.widget.LinearLayout.LayoutParams((28 * d).toInt(), (28 * d).toInt()).also {
-                    it.marginEnd = (12 * d).toInt()
-                }
-            })
-            val text = android.widget.LinearLayout(this).apply {
-                orientation = android.widget.LinearLayout.VERTICAL
-                layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                addView(TextView(this@SettingsActivity).apply {
-                    this.text = tv.name; textSize = 15f; setTextColor(theme.primaryText)
-                })
-                addView(TextView(this@SettingsActivity).apply {
-                    val kind = when {
-                        isWifiPc -> "Wi-Fi PC"
-                        isBtPc -> "Bluetooth PC"
-                        TvStore.isShield(tv) -> "NVIDIA Shield"
-                        TvStore.isSamsung(tv) -> "Samsung TV"
-                        else -> "LG TV"
-                    }
-                    this.text = if (tv.ip.isBlank()) "$kind · No address" else "$kind · ${tv.ip}"
-                    textSize = 12f
-                    setTextColor(theme.secondaryText)
-                })
+            holder.badge.setImageResource(
+                if (isBtPc) R.drawable.ic_transport_bluetooth else R.drawable.ic_transport_wifi
+            )
+            holder.badge.imageTintList = ColorStateList.valueOf(badgeTint)
+            holder.badge.background = GradientDrawable().apply {
+                cornerRadius = 8f * d
+                setColor(ColorUtil.withAlpha(badgeTint, 0x22))
             }
-            row.addView(text)
-            if (tv.id == activeId) row.addView(TextView(this).apply {
-                this.text = "In use"; textSize = 12f; setTextColor(theme.btnAccentBg)
-                setPadding(0, 0, (8 * d).toInt(), 0)
-            })
-            row.addView(android.widget.ImageView(this).apply {
-                setImageResource(R.drawable.ic_chevron_right)
-                imageTintList = ColorStateList.valueOf(if (theme.statusBarLightIcons) 0xFFAAAAAA.toInt() else 0xFF555555.toInt())
-                layoutParams = android.widget.LinearLayout.LayoutParams((16 * d).toInt(), (16 * d).toInt())
-            })
-            container.addView(row)
-            container.addView(View(this).apply {
-                setBackgroundColor(theme.divider)
-                layoutParams = android.widget.LinearLayout.LayoutParams(
-                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 1).also { it.marginStart = (16 * d).toInt() }
-            })
+
+            holder.title.text = tv.name
+            holder.title.setTextColor(theme.primaryText)
+            val kind = when {
+                isWifiPc -> "Wi-Fi PC"
+                isBtPc -> "Bluetooth PC"
+                TvStore.isShield(tv) -> "NVIDIA Shield"
+                TvStore.isAndroidTv(tv) -> "Android TV"
+                TvStore.isSamsung(tv) -> "Samsung TV"
+                else -> "LG TV"
+            }
+            holder.subtitle.text = if (tv.ip.isBlank()) "$kind · No address" else "$kind · ${tv.ip}"
+            holder.subtitle.setTextColor(theme.secondaryText)
+
+            holder.inUse.visibility = if (tv.id == activeId) View.VISIBLE else View.GONE
+            holder.inUse.setTextColor(theme.btnAccentBg)
+            holder.chevron.imageTintList = ColorStateList.valueOf(
+                if (theme.statusBarLightIcons) 0xFFAAAAAA.toInt() else 0xFF555555.toInt()
+            )
+            holder.divider.setBackgroundColor(theme.divider)
+            holder.row.setOnClickListener { onClick(tv) }
         }
     }
 

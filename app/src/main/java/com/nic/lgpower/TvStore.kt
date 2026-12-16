@@ -16,6 +16,7 @@ object TvStore {
     const val TYPE_WEBOS = "webos"
     const val TYPE_SAMSUNG = "samsung"
     const val TYPE_SHIELD = "shield"
+    const val TYPE_ANDROID_TV = "android_tv"
     const val TYPE_BT_PC = "bt_pc"
     const val TYPE_WIFI_PC = "wifi_pc"
 
@@ -58,6 +59,15 @@ object TvStore {
 
     fun activeIsShield(prefs: SharedPreferences): Boolean = isShield(active(prefs))
 
+    fun isAndroidTv(tv: Tv?): Boolean = tv?.type == TYPE_ANDROID_TV
+
+    fun activeIsAndroidTv(prefs: SharedPreferences): Boolean = isAndroidTv(active(prefs))
+
+    /** True for both NVIDIA Shield and generic Android TV / Google TV devices (Remote Protocol v2). */
+    fun isAndroidTvFamily(tv: Tv?): Boolean = isShield(tv) || isAndroidTv(tv)
+
+    fun activeIsAndroidTvFamily(prefs: SharedPreferences): Boolean = isAndroidTvFamily(active(prefs))
+
     fun isBtPc(tv: Tv?): Boolean = tv?.type == TYPE_BT_PC
 
     fun activeIsBtPc(prefs: SharedPreferences): Boolean = isBtPc(active(prefs))
@@ -83,6 +93,10 @@ object TvStore {
             TYPE_SHIELD -> {
                 val n = all.count { it.type == TYPE_SHIELD }
                 if (n == 0) "NVIDIA Shield" else "NVIDIA Shield ${n + 1}"
+            }
+            TYPE_ANDROID_TV -> {
+                val n = all.count { it.type == TYPE_ANDROID_TV }
+                if (n == 0) "Android TV" else "Android TV ${n + 1}"
             }
             TYPE_BT_PC, TYPE_WIFI_PC -> {
                 val n = all.count { it.type == TYPE_BT_PC || it.type == TYPE_WIFI_PC }
@@ -151,6 +165,34 @@ object TvStore {
             .putString("client_key", tv.clientKey)
             .putString("device_type", tv.type)
             .apply()
+    }
+
+    /** Reorders [current] to match [orderedIds]; any unlisted items remain at the end in original order. */
+    fun reorderList(current: List<Tv>, orderedIds: List<String>): List<Tv> {
+        if (current.size <= 1 || orderedIds.isEmpty()) return current
+        val byId = current.associateBy { it.id }
+        val seen = LinkedHashSet<String>(current.size)
+        val result = ArrayList<Tv>(current.size)
+        for (id in orderedIds) {
+            if (seen.add(id)) {
+                byId[id]?.let { result.add(it) }
+            }
+        }
+        for (tv in current) {
+            if (seen.add(tv.id)) {
+                result.add(tv)
+            }
+        }
+        return result
+    }
+
+    /** Persists a new user-defined order for saved devices (used left-to-right on the remote). */
+    @Synchronized fun reorder(prefs: SharedPreferences, orderedIds: List<String>) {
+        val current = read(prefs)
+        val updated = reorderList(current, orderedIds)
+        if (updated != current) {
+            write(prefs, updated)
+        }
     }
 
     /** Edits from the TV detail screen; the live prefs follow when it is the active TV. */

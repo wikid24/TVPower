@@ -24,9 +24,23 @@ internal object ShieldDiscovery {
 
     const val SERVICE_TYPE = "_androidtvremote2._tcp."
     const val REMOTE_PORT = 6466
+    private const val SHIELD_COMPANION_PORT = 8987
     private const val SCAN_MS = 3000L
 
-    data class FoundShield(val ip: String, val name: String?, val serviceName: String?)
+    data class FoundShield(
+        val ip: String,
+        val name: String?,
+        val serviceName: String?,
+        val isShield: Boolean = false,
+    )
+
+    internal fun classifyAsShield(name: String?, serviceName: String?, hasShieldPort: Boolean): Boolean {
+        if (hasShieldPort) return true
+        val matches: (String?) -> Boolean = { s ->
+            s != null && (s.contains("shield", ignoreCase = true) || s.contains("nvidia", ignoreCase = true))
+        }
+        return matches(name) || matches(serviceName)
+    }
 
     fun discover(context: Context, lanOnly: Boolean = false): List<FoundShield> {
         val names = ConcurrentHashMap<String, Pair<String?, String?>>()
@@ -45,16 +59,43 @@ internal object ShieldDiscovery {
         }, "shield-portscan").start()
 
         latch.await(SCAN_MS + 600L, TimeUnit.MILLISECONDS)
-        return ips.map { ip ->
+
+        // Probe NVIDIA Shield companion port (8987) in parallel for discovered Android TV hosts
+        // so NVIDIA Shield is classified distinctly from generic Android TV / Google TV devices.
+        val ipList = ips.toList()
+        val shieldFlags = ConcurrentHashMap<String, Boolean>()
+        if (ipList.isNotEmpty()) {
+            val probeLatch = CountDownLatch(ipList.size)
+            val pool = Executors.newFixedThreadPool(minOf(ipList.size, 8))
+            for (ip in ipList) {
+                pool.submit {
+                    try {
+                        val info = names[ip]
+                        val nameLooksShield = classifyAsShield(info?.first, info?.second, false)
+                        val portOpen = if (nameLooksShield) true else isPortOpen(context, ip, SHIELD_COMPANION_PORT, 800)
+                        shieldFlags[ip] = classifyAsShield(info?.first, info?.second, portOpen)
+                    } finally {
+                        probeLatch.countDown()
+                    }
+                }
+            }
+            probeLatch.await(1200L, TimeUnit.MILLISECONDS)
+            pool.shutdownNow()
+        }
+
+        return ipList.map { ip ->
             val info = names[ip]
-            FoundShield(ip, info?.first, info?.second)
+            FoundShield(ip, info?.first, info?.second, isShield = shieldFlags[ip] == true)
         }
     }
 
-    fun isShieldReachable(context: Context, ip: String): Boolean = try {
+    fun isShieldReachable(context: Context, ip: String): Boolean =
+        isPortOpen(context, ip, REMOTE_PORT, 400)
+
+    private fun isPortOpen(context: Context, ip: String, port: Int, timeoutMs: Int): Boolean = try {
         val network = if (LanNetwork.isTethered(context, ip)) null else LanNetwork.get(context)
         val socket = network?.socketFactory?.createSocket() ?: Socket()
-        socket.use { it.connect(InetSocketAddress(ip, REMOTE_PORT), 400) }
+        socket.use { it.connect(InetSocketAddress(ip, port), timeoutMs) }
         true
     } catch (_: Exception) {
         false

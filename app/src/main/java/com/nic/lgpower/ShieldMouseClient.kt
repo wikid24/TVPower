@@ -66,6 +66,7 @@ class ShieldMouseClient(context: Context) {
     @Volatile private var activeIp = ""
     @Volatile private var socket: SSLSocket? = null
     @Volatile private var outStream: OutputStream? = null
+    @Volatile private var connecting = false
     @Volatile private var ready = false
     @Volatile private var pendingDx = 0
     @Volatile private var pendingDy = 0
@@ -110,21 +111,39 @@ class ShieldMouseClient(context: Context) {
     }
 
     fun connectIfPaired(ip: String) {
-        if (ip.isBlank()) return
+        connectIfPaired(ip, waiter = null)
+    }
+
+    private fun connectIfPaired(ip: String, waiter: CountDownLatch?) {
+        if (ip.isBlank()) {
+            waiter?.countDown()
+            return
+        }
         if (!isPaired(ip)) {
             activeIp = ip
+            waiter?.countDown()
             onPairingNeeded?.invoke()
             return
         }
         val gen: Int
         synchronized(sessionLock) {
-            if (activeIp == ip && socket != null && socket?.isClosed == false) {
-                if (ready) onReady?.invoke()
+            if (activeIp == ip && (connecting || (socket != null && socket?.isClosed == false))) {
+                if (ready) {
+                    waiter?.countDown()
+                    onReady?.invoke()
+                } else if (waiter != null) {
+                    synchronized(readyWaiters) { readyWaiters.add(waiter) }
+                }
                 return
             }
-            activeIp = ip
+            // Close any previous session FIRST so the new waiter is never prematurely woken.
             closeSessionLocked()
+            activeIp = ip
+            connecting = true
             gen = ++sessionGeneration
+            if (waiter != null) {
+                synchronized(readyWaiters) { readyWaiters.add(waiter) }
+            }
         }
         Thread({ runLiveSession(ip, gen) }, "shield-mouse-$gen").start()
     }
@@ -133,14 +152,13 @@ class ShieldMouseClient(context: Context) {
         if (ip.isBlank() || !isPaired(ip)) return false
         if (isReady() && activeIp == ip) return true
         val latch = CountDownLatch(1)
-        readyWaiters.add(latch)
-        connectIfPaired(ip)
+        connectIfPaired(ip, waiter = latch)
         return try {
             if (isReady() && activeIp == ip) return true
             latch.await(timeoutMs, TimeUnit.MILLISECONDS)
             isReady() && activeIp == ip
         } finally {
-            readyWaiters.remove(latch)
+            synchronized(readyWaiters) { readyWaiters.remove(latch) }
         }
     }
 
@@ -166,7 +184,12 @@ class ShieldMouseClient(context: Context) {
                     cachedAppsByIp[ip] = result
                     return result
                 }
-                if (attempt == 1) return cachedAppsByIp[ip]
+                if (attempt == 0) {
+                    // Socket may have been half-open; force reconnect for the retry attempt.
+                    synchronized(sessionLock) { closeSessionLocked() }
+                } else {
+                    return cachedAppsByIp[ip]
+                }
             }
             return cachedAppsByIp[ip]
         }
@@ -191,7 +214,11 @@ class ShieldMouseClient(context: Context) {
                 val started = waiter.await(timeoutMs)
                 appStartWaiter.compareAndSet(waiter, null)
                 if (started != null) return started
-                if (attempt == 1) return null
+                if (attempt == 0) {
+                    synchronized(sessionLock) { closeSessionLocked() }
+                } else {
+                    return null
+                }
             }
             return null
         }
@@ -513,6 +540,7 @@ class ShieldMouseClient(context: Context) {
                 socket = sock
                 outStream = out
                 mouseRangeSent = false
+                connecting = false
                 ready = true
                 keepAliveFuture?.cancel(false)
                 keepAliveFuture = flushExecutor.scheduleWithFixedDelay(
@@ -553,16 +581,16 @@ class ShieldMouseClient(context: Context) {
                 }
             }
         } catch (e: Exception) {
-            synchronized(sessionLock) {
-                if (socket === sock) closeSessionLocked()
-            }
             if (sessionGeneration == gen) {
                 onError?.invoke(e.message ?: "Shield companion disconnected")
             }
         } finally {
             synchronized(sessionLock) {
-                if (socket === sock) closeSessionLocked()
+                if (sessionGeneration == gen) {
+                    closeSessionLocked()
+                }
             }
+            if (sock !== socket) runCatching { sock?.close() }
         }
     }
 
@@ -570,6 +598,7 @@ class ShieldMouseClient(context: Context) {
         keepAliveFuture?.cancel(false)
         keepAliveFuture = null
         mouseRangeSent = false
+        connecting = false
         ready = false
         outStream = null
         runCatching { socket?.close() }

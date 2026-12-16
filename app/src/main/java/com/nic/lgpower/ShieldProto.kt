@@ -75,6 +75,7 @@ internal object ShieldProto {
     const val KEYCODE_GUIDE = 172
     const val KEYCODE_CAPTIONS = 175
     const val KEYCODE_SETTINGS = 176
+    const val KEYCODE_TV_INPUT = 178
     const val KEYCODE_PROG_RED = 183
     const val KEYCODE_PROG_GREEN = 184
     const val KEYCODE_PROG_YELLOW = 185

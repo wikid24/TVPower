@@ -37,6 +37,14 @@ class PowerActivity : Activity() {
             }.start()
             return
         }
+        if (TvStore.activeIsAndroidTvFamily(prefs)) {
+            Thread {
+                val res = ShieldClient(this).pressPower()
+                if (res is WebOsClient.Result.Error) toast(res.message)
+                runOnUiThread { finish() }
+            }.start()
+            return
+        }
         val client = WebOsClient(this)
         Thread {
             // The shared session may be a socket left half-open while the phone slept; a dead one

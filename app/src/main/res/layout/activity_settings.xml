@@ -49,12 +49,13 @@
             android:orientation="vertical"
             android:background="@drawable/bg_section_group">
 
-            <!-- One row per saved TV, built in code -->
-            <LinearLayout
-                android:id="@+id/tvs_container"
+            <!-- One row per saved device, drag-to-reorder -->
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/tvs_list"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                android:nestedScrollingEnabled="false"
+                android:overScrollMode="never" />
 
             <LinearLayout
                 android:id="@+id/row_add_tv"
@@ -92,7 +93,7 @@
                 android:tag="row_value"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Tap a device to rename it or change its address. On the remote, tap the device name at the top to switch."
+                android:text="Tap a device to rename it or change its address. Drag ≡ to reorder how devices appear left-to-right on the remote."
                 android:textColor="#8E8E93"
                 android:textSize="12sp"
                 android:lineSpacingExtra="2dp"
