@@ -297,26 +297,26 @@ impl UinputState {
                     self.sync();
                 }
             }
-            InputEvent::MouseButton { bit, down } => {
-                if let Some(code) = Self::mouse_btn_code(*bit) {
+            InputEvent::MouseButton { button_bit, down } => {
+                if let Some(code) = Self::mouse_btn_code(*button_bit) {
                     if *down {
-                        self.held_buttons |= *bit;
+                        self.held_buttons |= *button_bit;
                     } else {
-                        self.held_buttons &= !*bit;
+                        self.held_buttons &= !*button_bit;
                     }
                     self.emit(EV_KEY, code, if *down { 1 } else { 0 });
                     self.sync();
                 }
             }
-            InputEvent::MouseClick { bit } => {
-                if let Some(code) = Self::mouse_btn_code(*bit) {
+            InputEvent::MouseClick { button_bit } => {
+                if let Some(code) = Self::mouse_btn_code(*button_bit) {
                     self.emit(EV_KEY, code, 1);
                     self.sync();
                     self.emit(EV_KEY, code, 0);
                     self.sync();
                 }
             }
-            InputEvent::KeyMod { mod_bit, down } => {
+            InputEvent::KeyModifier { mod_bit, down } => {
                 self.set_mod_bit(*mod_bit, *down);
                 self.sync();
             }
@@ -324,36 +324,38 @@ impl UinputState {
                 let Some(code) = hid_to_evdev(*hid_code) else {
                     return;
                 };
-                if *mods != 0 {
-                    self.apply_mod_mask(*mods, true);
+                let extra = *mods & !self.held_mods;
+                if extra != 0 {
+                    self.apply_mod_mask(extra, true);
                     self.sync();
                 }
                 self.emit(EV_KEY, code, 1);
                 self.sync();
                 self.emit(EV_KEY, code, 0);
                 self.sync();
-                if *mods != 0 {
-                    self.apply_mod_mask(*mods, false);
+                if extra != 0 {
+                    self.apply_mod_mask(extra, false);
                     self.sync();
                 }
             }
-            InputEvent::KeyCombo { mods, keys } => {
-                if *mods != 0 {
-                    self.apply_mod_mask(*mods, true);
+            InputEvent::KeyCombo { mods, hid_codes } => {
+                let extra = *mods & !self.held_mods;
+                if extra != 0 {
+                    self.apply_mod_mask(extra, true);
                 }
-                for &k in keys {
+                for &k in hid_codes {
                     if let Some(code) = hid_to_evdev(k) {
                         self.emit(EV_KEY, code, 1);
                     }
                 }
                 self.sync();
-                for &k in keys.iter().rev() {
+                for &k in hid_codes.iter().rev() {
                     if let Some(code) = hid_to_evdev(k) {
                         self.emit(EV_KEY, code, 0);
                     }
                 }
-                if *mods != 0 {
-                    self.apply_mod_mask(*mods, false);
+                if extra != 0 {
+                    self.apply_mod_mask(extra, false);
                 }
                 self.sync();
             }
@@ -559,25 +561,25 @@ impl XTestState {
                     }
                     (self.flush)(self.display);
                 }
-                InputEvent::MouseButton { bit, down } => {
-                    if let Some(b) = Self::x_btn(*bit) {
+                InputEvent::MouseButton { button_bit, down } => {
+                    if let Some(b) = Self::x_btn(*button_bit) {
                         if *down {
-                            self.held_buttons |= *bit;
+                            self.held_buttons |= *button_bit;
                         } else {
-                            self.held_buttons &= !*bit;
+                            self.held_buttons &= !*button_bit;
                         }
                         (self.fake_button)(self.display, b, if *down { 1 } else { 0 }, 0);
                         (self.flush)(self.display);
                     }
                 }
-                InputEvent::MouseClick { bit } => {
-                    if let Some(b) = Self::x_btn(*bit) {
+                InputEvent::MouseClick { button_bit } => {
+                    if let Some(b) = Self::x_btn(*button_bit) {
                         (self.fake_button)(self.display, b, 1, 0);
                         (self.fake_button)(self.display, b, 0, 0);
                         (self.flush)(self.display);
                     }
                 }
-                InputEvent::KeyMod { mod_bit, down } => {
+                InputEvent::KeyModifier { mod_bit, down } => {
                     self.set_mod(*mod_bit, *down);
                     (self.flush)(self.display);
                 }
@@ -585,33 +587,35 @@ impl XTestState {
                     let Some(evdev) = hid_to_evdev(*hid_code) else {
                         return;
                     };
-                    if *mods != 0 {
-                        self.apply_mods(*mods, true);
+                    let extra = *mods & !self.held_mods;
+                    if extra != 0 {
+                        self.apply_mods(extra, true);
                     }
                     let kc = Self::evdev_to_x11(evdev);
                     (self.fake_key)(self.display, kc, 1, 0);
                     (self.fake_key)(self.display, kc, 0, 0);
-                    if *mods != 0 {
-                        self.apply_mods(*mods, false);
+                    if extra != 0 {
+                        self.apply_mods(extra, false);
                     }
                     (self.flush)(self.display);
                 }
-                InputEvent::KeyCombo { mods, keys } => {
-                    if *mods != 0 {
-                        self.apply_mods(*mods, true);
+                InputEvent::KeyCombo { mods, hid_codes } => {
+                    let extra = *mods & !self.held_mods;
+                    if extra != 0 {
+                        self.apply_mods(extra, true);
                     }
-                    for &k in keys {
+                    for &k in hid_codes {
                         if let Some(evdev) = hid_to_evdev(k) {
                             (self.fake_key)(self.display, Self::evdev_to_x11(evdev), 1, 0);
                         }
                     }
-                    for &k in keys.iter().rev() {
+                    for &k in hid_codes.iter().rev() {
                         if let Some(evdev) = hid_to_evdev(k) {
                             (self.fake_key)(self.display, Self::evdev_to_x11(evdev), 0, 0);
                         }
                     }
-                    if *mods != 0 {
-                        self.apply_mods(*mods, false);
+                    if extra != 0 {
+                        self.apply_mods(extra, false);
                     }
                     (self.flush)(self.display);
                 }
