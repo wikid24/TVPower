@@ -1,62 +1,18 @@
-name: Build & Release APK + PC Servers
+name: Build & Release (Android / PC Server)
 
 on:
   push:
     tags:
       - 'v*'
+      - 'server-v*'
 
 permissions:
   contents: write
 
 jobs:
-  build-pc-windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Test & build Windows PC Server
-        working-directory: pc-server
-        run: |
-          $ver = "${{ github.ref_name }}" -replace '^v',''
-          (Get-Content Cargo.toml) -replace '^version = ".*"', "version = `"$ver`"" | Set-Content Cargo.toml
-          cargo test
-          cargo build --release
-          Copy-Item target\release\tvpower-server.exe target\release\tvpower-server-windows-x86_64.exe
-
-      - name: Upload Windows PC Server artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: tvpower-server-windows
-          path: pc-server/target/release/tvpower-server-windows-x86_64.exe
-
-  build-pc-linux:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Install Linux packaging tools (rpm, zstd)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y rpm zstd
-
-      - name: Test, build & package Linux PC Server (.deb, Arch .pkg.tar.zst, .rpm, .AppImage)
-        working-directory: pc-server
-        run: |
-          VER="${GITHUB_REF_NAME#v}"
-          sed -i "s/^version = \".*\"/version = \"${VER}\"/" Cargo.toml
-          cargo test
-          cargo build --release
-          chmod +x packaging/build-linux-packages.sh
-          ./packaging/build-linux-packages.sh "${VER}" target/release/tvpower-server dist
-
-      - name: Upload Linux PC Server packages
-        uses: actions/upload-artifact@v4
-        with:
-          name: tvpower-server-linux
-          path: pc-server/dist/*
-
-  build:
-    needs: [build-pc-windows, build-pc-linux]
+  # ── Android App Release (triggered ONLY by `v*` tags, e.g. v1.46.3) ─────────
+  release-android:
+    if: startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
 
     steps:
@@ -110,13 +66,7 @@ jobs:
             cp app/build/outputs/apk/debug/app-debug.apk "android-artifacts/tvpower-android-${VER}.apk"
           fi
 
-      - name: Download PC Server artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: pc-artifacts
-          merge-multiple: true
-
-      - name: Extract release notes
+      - name: Extract Android release notes
         run: |
           python3 - <<'PY'
           import os, re
@@ -128,25 +78,105 @@ jobs:
               pkg_ver = tag_ver or ver
               lines = [s.replace('\\"', '"') for s in re.findall(r'"((?:[^"\\]|\\.)*)"', body)]
               with open("release_notes.md", "w", encoding="utf-8") as f:
-                  f.write(f"## TV Power {ver} ({date})\n\n")
+                  f.write(f"## TV Power Android {ver} ({date})\n\n")
                   for line in lines:
                       f.write(f"- {line}\n")
                   f.write("\n### Downloads\n")
                   f.write(f"- **Android App:** `tvpower-android-{pkg_ver}.apk`\n")
-                  f.write("- **Windows PC Server:** `tvpower-server-windows-x86_64.exe`\n")
-                  f.write(f"- **Ubuntu / Debian / Mint:** `tvpower-server_{pkg_ver}_amd64.deb`\n")
-                  f.write(f"- **Arch / Manjaro / EndeavourOS:** `tvpower-server-{pkg_ver}-1-x86_64.pkg.tar.zst`\n")
-                  f.write(f"- **Fedora / openSUSE / RHEL:** `tvpower-server-{pkg_ver}-1.x86_64.rpm`\n")
-                  f.write(f"- **Universal Linux (portable, no install):** `TVPower-Server-{pkg_ver}-x86_64.AppImage`\n")
           else:
               open("release_notes.md", "w", encoding="utf-8").write("")
           PY
 
-      - name: Create GitHub Release
+      - name: Create Android GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          files: |
-            android-artifacts/*
-            pc-artifacts/*
+          name: TV Power Android ${{ github.ref_name }}
+          files: android-artifacts/*
           body_path: release_notes.md
+          generate_release_notes: true
+
+  # ── PC Server Release (triggered ONLY by `server-v*` tags, e.g. server-v1.46.3) ──
+  build-pc-windows:
+    if: startsWith(github.ref_name, 'server-v')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Test & build Windows PC Server
+        working-directory: pc-server
+        run: |
+          $ver = "${{ github.ref_name }}" -replace '^server-v',''
+          (Get-Content Cargo.toml) -replace '^version = ".*"', "version = `"$ver`"" | Set-Content Cargo.toml
+          cargo test
+          cargo build --release
+          Copy-Item target\release\tvpower-server.exe target\release\tvpower-server-windows-x86_64.exe
+
+      - name: Upload Windows PC Server artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tvpower-server-windows
+          path: pc-server/target/release/tvpower-server-windows-x86_64.exe
+
+  build-pc-linux:
+    if: startsWith(github.ref_name, 'server-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Linux packaging tools (rpm, zstd)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm zstd
+
+      - name: Test, build & package Linux PC Server (.deb, Arch .pkg.tar.zst, .rpm, .AppImage)
+        working-directory: pc-server
+        run: |
+          VER="${GITHUB_REF_NAME#server-v}"
+          sed -i "s/^version = \".*\"/version = \"${VER}\"/" Cargo.toml
+          cargo test
+          cargo build --release
+          chmod +x packaging/build-linux-packages.sh
+          ./packaging/build-linux-packages.sh "${VER}" target/release/tvpower-server dist
+
+      - name: Upload Linux PC Server packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: tvpower-server-linux
+          path: pc-server/dist/*
+
+  release-pc-server:
+    if: startsWith(github.ref_name, 'server-v')
+    needs: [build-pc-windows, build-pc-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Download PC Server artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: pc-artifacts
+          merge-multiple: true
+
+      - name: Build PC Server release notes
+        id: meta
+        run: |
+          VER="${GITHUB_REF_NAME#server-v}"
+          echo "ver=${VER}" >> "$GITHUB_OUTPUT"
+          cat > pc_release_notes.md <<EOF
+          ## TV Power PC Server v${VER}
+
+          ### Downloads
+          - **Windows 10/11:** \`tvpower-server-windows-x86_64.exe\`
+          - **Ubuntu / Debian / Mint / Pop!_OS:** \`tvpower-server_${VER}_amd64.deb\`
+          - **Arch / Manjaro / EndeavourOS:** \`tvpower-server-${VER}-1-x86_64.pkg.tar.zst\`
+          - **Fedora / openSUSE / RHEL:** \`tvpower-server-${VER}-1.x86_64.rpm\`
+          - **Universal Linux (portable, zero-admin):** \`TVPower-Server-${VER}-x86_64.AppImage\`
+          EOF
+
+      - name: Create PC Server GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          name: TV Power PC Server v${{ steps.meta.outputs.ver }}
+          files: pc-artifacts/*
+          body_path: pc_release_notes.md
           generate_release_notes: true

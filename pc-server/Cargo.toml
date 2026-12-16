@@ -1,6 +1,6 @@
 [package]
 name = "tvpower-server"
-version = "1.46.2"
+version = "1.46.3"
 edition = "2021"
 description = "Lightweight, ultra-low-latency Wi-Fi Mouse & Keyboard server for TV Power (Windows & Linux)"
 

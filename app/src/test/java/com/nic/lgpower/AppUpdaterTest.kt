@@ -47,4 +47,35 @@ class AppUpdaterTest {
         assertEquals("https://example.com/tvpower-android-1.46.0.apk", parsed.apkUrl)
         assertEquals(5765060L, parsed.apkSizeBytes)
     }
+
+    @Test
+    fun parseLatestAndroidReleaseSkipsServerOnlyReleases() {
+        val releases = """
+            [
+              {
+                "tag_name": "server-v1.46.3",
+                "draft": false,
+                "prerelease": false,
+                "html_url": "https://github.com/wikid24/TVPower/releases/tag/server-v1.46.3",
+                "assets": [
+                  { "name": "tvpower-server-windows-x86_64.exe", "size": 370000, "browser_download_url": "https://example.com/server.exe" }
+                ]
+              },
+              {
+                "tag_name": "v1.46.2",
+                "draft": false,
+                "prerelease": false,
+                "html_url": "https://github.com/wikid24/TVPower/releases/tag/v1.46.2",
+                "assets": [
+                  { "name": "tvpower-android-1.46.2.apk", "size": 1421191, "browser_download_url": "https://example.com/tvpower-android-1.46.2.apk" }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val parsed = AppUpdater.parseLatestAndroidRelease(releases)
+        assertNotNull(parsed)
+        assertEquals("1.46.2", parsed!!.version)
+        assertEquals("https://example.com/tvpower-android-1.46.2.apk", parsed.apkUrl)
+    }
 }

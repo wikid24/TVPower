@@ -13,6 +13,9 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(65, "1.46.3", "2026-12-15", listOf(
+            "Decoupled Android app and PC Server releases: the Android updater now tracks only Android releases and ignores PC-server-only updates",
+        )),
         Release(64, "1.46.2", "2026-12-15", listOf(
             "Fixed PC trackpad two-finger vertical scroll direction: dragging down now scrolls down and dragging up scrolls up (both Wi-Fi PC and Bluetooth PC)",
         )),

@@ -47,7 +47,7 @@ TV Power is a free, open source Android remote for **LG webOS TVs**, **NVIDIA Sh
 
 ## Download
 
-Grab the latest builds from the [Releases](../../releases/latest) page:
+Grab the latest builds from the [Releases](../../releases) page *(Android app releases `v*` and PC Server releases `server-v*` are versioned and updated independently)*:
 
 - **Android App:** `tvpower-android-<version>.apk` (you may need to allow installing from unknown sources).
 - **Windows PC Server:** `tvpower-server-windows-x86_64.exe` (single standalone executable, no installer or admin rights needed).

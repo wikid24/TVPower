@@ -27,8 +27,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object AppUpdater {
 
-    const val LATEST_RELEASE_API = "https://api.github.com/repos/wikid24/TVPower/releases/latest"
-    const val RELEASES_URL = "https://github.com/wikid24/TVPower/releases/latest"
+    const val RELEASES_API = "https://api.github.com/repos/wikid24/TVPower/releases?per_page=15"
+    const val RELEASES_URL = "https://github.com/wikid24/TVPower/releases"
 
     private const val PREF_LAST_CHECK_MS = "update_last_check_ms"
     private const val PREF_SKIPPED_VERSION = "update_skipped_version"
@@ -113,16 +113,37 @@ object AppUpdater {
         )
     }.getOrNull()
 
+    /**
+     * Parses the GitHub `/releases` array and returns the newest non-draft, non-prerelease
+     * release that ships an Android APK (ignoring PC-server-only `server-v*` releases).
+     */
+    fun parseLatestAndroidRelease(jsonArray: String): ReleaseInfo? = runCatching {
+        val trimmed = jsonArray.trim()
+        if (trimmed.startsWith("{")) {
+            return parseLatestRelease(trimmed)?.takeIf { it.apkUrl != null }
+        }
+        val arr = org.json.JSONArray(trimmed)
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) continue
+            val tag = obj.optString("tag_name").trim()
+            if (tag.startsWith("server-", ignoreCase = true)) continue
+            val parsed = parseLatestRelease(obj.toString()) ?: continue
+            if (parsed.apkUrl != null) return parsed
+        }
+        null
+    }.getOrNull()
+
     fun fetchLatest(): Result<ReleaseInfo> = runCatching {
         val req = Request.Builder()
-            .url(LATEST_RELEASE_API)
+            .url(RELEASES_API)
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "TVPower-Android/${BuildConfig.VERSION_NAME}")
             .build()
         http.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("GitHub returned HTTP ${resp.code}")
             val body = resp.body?.string().orEmpty()
-            parseLatestRelease(body) ?: error("Invalid release response")
+            parseLatestAndroidRelease(body) ?: error("No Android release found")
         }
     }
 

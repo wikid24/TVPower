@@ -7,8 +7,8 @@ use std::io::Write;
 use std::path::Path;
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const LATEST_API_URL: &str = "https://api.github.com/repos/wikid24/TVPower/releases/latest";
-pub const RELEASES_PAGE_URL: &str = "https://github.com/wikid24/TVPower/releases/latest";
+pub const RELEASES_API_URL: &str = "https://api.github.com/repos/wikid24/TVPower/releases?per_page=15";
+pub const RELEASES_PAGE_URL: &str = "https://github.com/wikid24/TVPower/releases";
 
 #[derive(Debug, Clone)]
 pub struct ReleaseInfo {
@@ -44,8 +44,13 @@ pub fn is_newer(remote: &str, current: &str) -> bool {
 }
 
 fn parse_semver(raw: &str) -> Vec<u32> {
-    let s = raw
-        .trim()
+    let trimmed = raw.trim();
+    let without_prefix = trimmed
+        .strip_prefix("server-v")
+        .or_else(|| trimmed.strip_prefix("server-V"))
+        .or_else(|| trimmed.strip_prefix("server-"))
+        .unwrap_or(trimmed);
+    let s = without_prefix
         .trim_start_matches('v')
         .trim_start_matches('V')
         .split(['-', '+'])
@@ -57,10 +62,122 @@ fn parse_semver(raw: &str) -> Vec<u32> {
     s.split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect()
 }
 
-/// Minimal escape-aware extractor for GitHub Releases `/releases/latest` JSON.
+/// Walks a GitHub `/releases` JSON array and returns the newest non-draft, non-prerelease
+/// release that includes PC Server assets (ignoring Android-only `v*` releases).
+pub fn parse_latest_server_release(json: &str) -> Option<ReleaseInfo> {
+    let trimmed = json.trim();
+    if trimmed.starts_with('{') {
+        return parse_github_release(trimmed).filter(has_server_asset);
+    }
+    let arr_start = trimmed.find('[')?;
+    let mut rest = &trimmed[arr_start + 1..];
+    while let Some(obj_start) = rest.find('{') {
+        rest = &rest[obj_start..];
+        let end = find_matching_brace(rest)?;
+        let obj = &rest[..=end];
+        if !is_bool_true(obj, "draft") && !is_bool_true(obj, "prerelease") {
+            if let Some(info) = parse_github_release(obj) {
+                if has_server_asset(&info) {
+                    return Some(info);
+                }
+            }
+        }
+        rest = &rest[end + 1..];
+    }
+    None
+}
+
+fn has_server_asset(info: &ReleaseInfo) -> bool {
+    info.assets.iter().any(|(name, _)| {
+        let lower = name.to_ascii_lowercase();
+        lower.contains("tvpower-server")
+            || lower.ends_with(".exe")
+            || lower.ends_with(".deb")
+            || lower.ends_with(".rpm")
+            || lower.ends_with(".pkg.tar.zst")
+            || lower.ends_with(".appimage")
+    })
+}
+
+fn find_matching_brace(src: &str) -> Option<usize> {
+    let mut depth = 0i32;
+    let mut in_str = false;
+    let mut esc = false;
+    for (i, ch) in src.char_indices() {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+        } else {
+            match ch {
+                '"' => in_str = true,
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(i);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+fn is_bool_true(obj: &str, key: &str) -> bool {
+    let bytes = obj.as_bytes();
+    let mut i = 0usize;
+    let mut depth = 0i32;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' | b'[' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' | b']' => {
+                depth -= 1;
+                i += 1;
+            }
+            b'"' => {
+                let Some((s, next_i)) = parse_json_string(obj, i) else {
+                    return false;
+                };
+                i = next_i;
+                if depth <= 1 && s == key {
+                    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                        i += 1;
+                    }
+                    if i < bytes.len() && bytes[i] == b':' {
+                        i += 1;
+                        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                            i += 1;
+                        }
+                        return obj[i..].starts_with("true");
+                    }
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    false
+}
+
+/// Minimal escape-aware extractor for a single GitHub Release JSON object.
 pub fn parse_github_release(json: &str) -> Option<ReleaseInfo> {
     let tag = find_top_json_string(json, "tag_name")?;
-    let version = tag.trim().trim_start_matches(['v', 'V']).to_string();
+    let version = tag
+        .trim()
+        .strip_prefix("server-v")
+        .or_else(|| tag.trim().strip_prefix("server-V"))
+        .or_else(|| tag.trim().strip_prefix("server-"))
+        .unwrap_or(tag.trim())
+        .trim_start_matches(['v', 'V'])
+        .to_string();
     if version.is_empty() {
         return None;
     }
@@ -73,8 +190,13 @@ pub fn parse_github_release(json: &str) -> Option<ReleaseInfo> {
         if let Some(arr_start) = slice.find('[') {
             let mut rest = &slice[arr_start + 1..];
             // Walk each asset object's "name" and "browser_download_url"
-            while let Some(obj_start) = rest.find('{') {
-                rest = &rest[obj_start + 1..];
+            loop {
+                let next_brace = rest.find('{').unwrap_or(usize::MAX);
+                let next_bracket = rest.find(']').unwrap_or(usize::MAX);
+                if next_brace == usize::MAX || next_bracket < next_brace {
+                    break;
+                }
+                rest = &rest[next_brace + 1..];
                 let mut depth = 1i32;
                 let mut in_str = false;
                 let mut esc = false;
@@ -112,12 +234,6 @@ pub fn parse_github_release(json: &str) -> Option<ReleaseInfo> {
                     assets.push((name, url));
                 }
                 rest = &rest[end + 1..];
-                // Stop if we reached the closing ']' of the assets array before the next '{'
-                let next_brace = rest.find('{').unwrap_or(usize::MAX);
-                let next_bracket = rest.find(']').unwrap_or(usize::MAX);
-                if next_bracket < next_brace {
-                    break;
-                }
             }
         }
     }
@@ -196,9 +312,10 @@ fn parse_json_string(src: &str, start_quote: usize) -> Option<(String, usize)> {
 }
 
 pub fn fetch_latest_release() -> Result<ReleaseInfo, String> {
-    let bytes = https_get_bytes(LATEST_API_URL, true)?;
+    let bytes = https_get_bytes(RELEASES_API_URL, true)?;
     let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
-    parse_github_release(&text).ok_or_else(|| "Could not parse GitHub release response".into())
+    parse_latest_server_release(&text)
+        .ok_or_else(|| "No PC Server release found on GitHub".into())
 }
 
 pub fn download_to_file(url: &str, dest: &Path) -> Result<usize, String> {
@@ -460,5 +577,39 @@ mod tests {
         assert_eq!(win_url, "https://example.com/tvpower-server-windows-x86_64.exe");
         let (_, deb_url) = info.find_asset(|n| n.ends_with(".deb")).unwrap();
         assert_eq!(deb_url, "https://example.com/tvpower-server_1.46.0_amd64.deb");
+    }
+
+    #[test]
+    fn skips_android_only_releases_and_parses_server_v_tags() {
+        let json = r#"[
+            {
+                "tag_name": "v1.47.0",
+                "draft": false,
+                "prerelease": false,
+                "html_url": "https://github.com/wikid24/TVPower/releases/tag/v1.47.0",
+                "assets": [
+                    {
+                        "name": "tvpower-android-1.47.0.apk",
+                        "browser_download_url": "https://example.com/tvpower-android-1.47.0.apk"
+                    }
+                ]
+            },
+            {
+                "tag_name": "server-v1.46.3",
+                "draft": false,
+                "prerelease": false,
+                "html_url": "https://github.com/wikid24/TVPower/releases/tag/server-v1.46.3",
+                "assets": [
+                    {
+                        "name": "tvpower-server-windows-x86_64.exe",
+                        "browser_download_url": "https://example.com/tvpower-server-windows-x86_64.exe"
+                    }
+                ]
+            }
+        ]"#;
+        let info = parse_latest_server_release(json).expect("should find server-v1.46.3");
+        assert_eq!(info.version, "1.46.3");
+        assert!(is_newer(&info.version, "1.46.2"));
+        assert!(!is_newer(&info.version, "1.46.3"));
     }
 }

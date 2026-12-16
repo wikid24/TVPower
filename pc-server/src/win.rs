@@ -582,6 +582,7 @@ extern "system" {
     ) -> SC_HANDLE;
     fn StartServiceW(hService: SC_HANDLE, dwNumServiceArgs: u32, lpServiceArgVectors: *const *const u16) -> BOOL;
     fn ControlService(hService: SC_HANDLE, dwControl: u32, lpServiceStatus: *mut SERVICE_STATUS) -> BOOL;
+    fn QueryServiceStatus(hService: SC_HANDLE, lpServiceStatus: *mut SERVICE_STATUS) -> BOOL;
     fn DeleteService(hService: SC_HANDLE) -> BOOL;
     fn CloseServiceHandle(hSCObject: SC_HANDLE) -> BOOL;
     fn RegOpenKeyExW(hKey: HKEY, lpSubKey: *const u16, ulOptions: u32, samDesired: u32, phkResult: *mut HKEY) -> i32;
@@ -1327,10 +1328,10 @@ pub fn install_windows_service() -> Result<(), String> {
         let _ = std::fs::copy(&user_tok, &svc_tok);
     }
 
-    // Stop any running instance of service before overwriting binary
+    // Stop any running instance of service and wait for it to reach SERVICE_STOPPED
     let _ = uninstall_windows_service_quiet();
     if cur_exe != target_exe {
-        std::fs::copy(&cur_exe, &target_exe).map_err(|e| format!("Copy failed: {}", e))?;
+        replace_exe_safe(&cur_exe, &target_exe)?;
     }
 
     // Open Windows Firewall ports (and clear any auto-generated Windows Block rules)
@@ -1346,21 +1347,29 @@ pub fn install_windows_service() -> Result<(), String> {
         if scm.is_null() {
             return Err("Administrator permission required to install Windows Service.".into());
         }
-        let svc = CreateServiceW(
-            scm,
-            name_w.as_ptr(),
-            disp_w.as_ptr(),
-            SERVICE_ALL_ACCESS,
-            SERVICE_WIN32_OWN_PROCESS,
-            SERVICE_AUTO_START,
-            SERVICE_ERROR_NORMAL,
-            bin_w.as_ptr(),
-            null(),
-            null_mut(),
-            null(),
-            null(), // LocalSystem
-            null(),
-        );
+        // Retry CreateServiceW briefly in case SCM is still finishing deleting the old service entry
+        let mut svc: SC_HANDLE = null_mut();
+        for _ in 0..10 {
+            svc = CreateServiceW(
+                scm,
+                name_w.as_ptr(),
+                disp_w.as_ptr(),
+                SERVICE_ALL_ACCESS,
+                SERVICE_WIN32_OWN_PROCESS,
+                SERVICE_AUTO_START,
+                SERVICE_ERROR_NORMAL,
+                bin_w.as_ptr(),
+                null(),
+                null_mut(),
+                null(),
+                null(), // LocalSystem
+                null(),
+            );
+            if !svc.is_null() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
         if svc.is_null() {
             CloseServiceHandle(scm);
             return Err("Could not register TVPowerPcService.".into());
@@ -1377,6 +1386,45 @@ pub fn install_windows_service() -> Result<(), String> {
     Ok(())
 }
 
+/// Safely replaces a Windows executable even if another process (e.g. tray companion or
+/// exiting input-agent) still holds a read/execute lock on `dst`: Windows allows renaming
+/// a running `.exe` out of the way before copying the new binary into place.
+fn replace_exe_safe(src: &PathBuf, dst: &PathBuf) -> Result<(), String> {
+    if let Some(dir) = dst.parent() {
+        // Best-effort cleanup of stale .old binaries from prior updates
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.extension().and_then(|s| s.to_str()) == Some("old") {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+        }
+    }
+
+    if dst.exists() {
+        // Fast path: try direct overwrite first
+        if std::fs::copy(src, dst).is_ok() {
+            return Ok(());
+        }
+        // Locked by another process (os error 32): rename live binary out of the way, then copy
+        let backup = dst.with_file_name(format!("tvpower-server.{}.old", std::process::id()));
+        let _ = std::fs::remove_file(&backup);
+        std::fs::rename(dst, &backup)
+            .map_err(|e| format!("Could not move previous binary aside: {}", e))?;
+        if let Err(e) = std::fs::copy(src, dst) {
+            let _ = std::fs::rename(&backup, dst);
+            return Err(format!("Copy failed: {}", e));
+        }
+        // Best-effort delete if lock already released; otherwise cleaned up on next update
+        let _ = std::fs::remove_file(&backup);
+        return Ok(());
+    }
+
+    std::fs::copy(src, dst).map_err(|e| format!("Copy failed: {}", e))?;
+    Ok(())
+}
+
 fn uninstall_windows_service_quiet() -> Result<(), String> {
     let name_w = to_wide(SERVICE_NAME);
     unsafe {
@@ -1388,9 +1436,16 @@ fn uninstall_windows_service_quiet() -> Result<(), String> {
         if !svc.is_null() {
             let mut st: SERVICE_STATUS = core::mem::zeroed();
             ControlService(svc, SERVICE_CONTROL_STOP, &mut st);
-            thread::sleep(Duration::from_millis(500));
+            // Poll up to 5s until the service actually stops and releases its handles
+            for _ in 0..33 {
+                if QueryServiceStatus(svc, &mut st) == 0 || st.dwCurrentState == SERVICE_STOPPED {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(150));
+            }
             DeleteService(svc);
             CloseServiceHandle(svc);
+            thread::sleep(Duration::from_millis(250));
         }
         CloseServiceHandle(scm);
     }
