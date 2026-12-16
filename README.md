@@ -37,7 +37,7 @@ TV Power is a free, open source Android remote for **LG webOS TVs**, **NVIDIA Sh
 - **Works on every LG webOS version**, including 2025 and 2026 sets (webOS 25 and 26).
 - **NVIDIA Shield remote** (Android TV Remote v2 + native Shield companion port `8987`, no Network Debugging required): Power, Touchpad & D-pad (hold-to-repeat + long-press OK & reliable Back in Kodi), Home, Back, Android TV Settings, Volume/Mute, live Keyboard text entry, merged Play/Pause + Rewind/Forward media controls, and real installed app shortcuts.
 - **App shortcuts (Compact Icons or Large Buttons)**: Up to eight shortcuts per TV or Shield, with Compact Icons or Large Buttons selectable in Settings.
-- **Power & Volume controls**: Wake-on-LAN turns LG TVs on from standby (with long-press IR fallback). Volume buttons can be shown or hidden in Settings, and volume/brightness swipe can be toggled off to prevent accidental jumps.
+- **Power, Volume & Brightness controls**: Wake-on-LAN turns LG TVs on from standby (with long-press IR fallback). Volume buttons and the LG TV brightness slider can each be shown or hidden in Settings, and volume/brightness swipe can be toggled off to prevent accidental jumps.
 - **Touchpad** (LG TV & NVIDIA Shield): Tap once to open a full-screen touchpad (or swap it in for the D-pad in Settings). On NVIDIA Shield, drives the native on-screen mouse cursor with multi-touch scroll, 2-finger right click, and Left/Right mouse buttons.
 - **Media keys, Numpad & TV Controls**: LG TV color keys, full numpad, Picture/Sound/Input pickers, Screen Off, and Home screen widgets for Power, Screen Off, OK, and app shortcuts.
 - **Themes**: Dark, Light, Nord, Dracula, Catppuccin, Monokai, One Light and Solarized Light, plus a custom theme editor with live preview.

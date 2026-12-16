@@ -30,6 +30,8 @@ object Tour {
     const val PREF_MAIN = "tour_pending"
     const val PREF_SETTINGS = "tour_settings_pending"
 
+    enum class DeviceKind { LG_TV, SHIELD, WIFI_PC, BLUETOOTH_PC }
+
     /** [parentOf] highlights the target's parent row instead of the view itself. */
     data class Step(val targetIds: List<Int>, val title: String, val body: String, val parentOf: Boolean = false) {
         constructor(targetId: Int, title: String, body: String, parentOf: Boolean = false) :
@@ -37,36 +39,94 @@ object Tour {
     }
 
     // Ordered top to bottom on each screen so the ring only ever travels one way
-    fun mainSteps(padInsteadOfDpad: Boolean) = listOf(
-        Step(R.id.tv_main_title, "Your TVs",
-            "The current TV. Tap it to switch to another saved TV or to add one."),
-        Step(R.id.btn_app_settings, "Settings",
-            "Shortcuts, themes and the rest live behind the gear. The tour ends in there."),
-        Step(R.id.shortcuts_row, "App shortcuts",
-            "These launch apps on the TV. You pick them in Settings, up to eight."),
-        Step(listOf(R.id.btn_power, R.id.status_dot), "Power",
-            "Turns the TV on from standby over the network, or with the phone's IR blaster if it has one. The dot in the corner shows whether the TV is on."),
-        if (padInsteadOfDpad)
-            Step(R.id.btn_dpad, "D-pad",
-                "The touchpad stands in for the d-pad here. Tap this to swap the arrows and OK in; tap anywhere else to swap back.")
-        else
-            Step(R.id.btn_touchpad, "Touchpad",
-                "Tap once to open the full-screen touchpad, or press and drag straight from this button to move the pointer. Back or Exit closes it."),
-        Step(R.id.btn_keyboard, "Keyboard",
-            "Type on the phone, send to the TV. Works in the TV's search and browser; YouTube and Netflix only accept their own on-screen keyboard."),
-        Step(R.id.volume_pill, "Volume",
-            "Tap the ends to step, or drag anywhere on the pill to slide. The phone's volume keys work here too."),
-        Step(R.id.btn_media, "Media keys",
-            "Rewind, play, pause and forward slide in at the bottom. Colors next to the numpad does the same for the colour keys."),
-        Step(R.id.btn_numpad, "Numpad and more keys",
-            "Channel numbers, Guide, Info, subtitles and an OK key. Next opens Settings."),
-    )
+    fun mainSteps(padInsteadOfDpad: Boolean, kind: DeviceKind = DeviceKind.LG_TV): List<Step> = when (kind) {
+        DeviceKind.LG_TV -> listOf(
+            Step(R.id.tv_main_title, "Your devices",
+                "The active LG TV. Tap it to switch to another saved TV, Shield, or PC, or to add one."),
+            Step(R.id.btn_app_settings, "Settings",
+                "Shortcuts, volume & brightness toggles, themes, and the rest live behind the gear. The tour ends in there."),
+            Step(R.id.shortcuts_row, "App shortcuts",
+                "Launch apps on the TV in one tap. Pick up to eight in Settings."),
+            Step(listOf(R.id.btn_power, R.id.status_dot), "Power",
+                "Turns the TV on from standby over the network, or with the phone's IR blaster if it has one. The dot shows whether the TV is on."),
+            if (padInsteadOfDpad)
+                Step(R.id.btn_dpad, "D-pad",
+                    "The touchpad stands in for the d-pad here. Tap this to swap the arrows and OK in; tap anywhere else to swap back.")
+            else
+                Step(R.id.btn_touchpad, "Touchpad",
+                    "Tap once to open the full-screen touchpad, or press and drag straight from this button to move the pointer. Back or Exit closes it."),
+            Step(R.id.btn_keyboard, "Keyboard",
+                "Type on the phone, send to the TV. Works in the TV's search and browser; YouTube and Netflix only accept their own on-screen keyboard."),
+            Step(R.id.volume_pill, "Volume",
+                "Tap the ends to step, or drag anywhere on the pill to slide. You can hide this or turn off swipe in Settings."),
+            Step(R.id.brightness_pill, "Brightness / Channel",
+                "Adjusts backlight brightness (or switches channels if toggled in Settings). Can also be hidden in Settings."),
+            Step(R.id.btn_media, "Media keys",
+                "Rewind, play, pause and forward slide in at the bottom. Colors next to the numpad does the same for the colour keys."),
+            Step(R.id.btn_numpad, "Numpad and more keys",
+                "Channel numbers, Guide, Info, subtitles and an OK key. Next opens Settings."),
+        )
 
-    val settingsSteps = listOf(
-        Step(R.id.group_connection, "Saved TVs",
-            "Every TV you have paired. Tap one to rename it or change its address, or add another."),
-        Step(R.id.group_shortcuts, "Pick your shortcuts",
-            "Load the app list from the TV, then tap apps to add them, up to eight. Tap a numbered one to remove it, long-press and drag to reorder."),
+        DeviceKind.SHIELD -> listOf(
+            Step(R.id.tv_main_title, "Your devices",
+                "The active NVIDIA Shield. Tap it to switch between your Shield, LG TV, or PCs, or to add a new device."),
+            Step(R.id.btn_app_settings, "Settings",
+                "Pick Shield app shortcuts, toggle volume buttons, choose themes, and check for updates behind the gear."),
+            Step(R.id.shortcuts_row, "Shield app shortcuts",
+                "Launch apps installed on your NVIDIA Shield in one tap. Pick up to eight in Settings."),
+            Step(listOf(R.id.btn_power, R.id.status_dot), "Power",
+                "Wakes or puts your NVIDIA Shield to sleep over Wi-Fi. The dot shows the connection status."),
+            if (padInsteadOfDpad)
+                Step(R.id.btn_dpad, "D-pad",
+                    "The touchpad stands in for the d-pad here. Tap this to swap the arrows and OK in; tap anywhere else to swap back.")
+            else
+                Step(R.id.btn_touchpad, "Touchpad & mouse cursor",
+                    "Tap once to drive the Shield's native on-screen mouse cursor with multi-touch scroll and Left/Right mouse buttons."),
+            Step(R.id.btn_keyboard, "Keyboard",
+                "Type on your phone and send text straight to search bars and text fields on your NVIDIA Shield."),
+            Step(R.id.volume_pill, "Volume",
+                "Tap the ends to step, or drag along the pill. Hardware volume keys work too, and you can hide this pill in Settings."),
+            Step(R.id.media_buttons_row, "Playback controls",
+                "Rewind, Play/Pause, and Fast-Forward are always one tap away. Next opens Settings."),
+        )
+
+        DeviceKind.WIFI_PC, DeviceKind.BLUETOOTH_PC -> {
+            val transportNote = if (kind == DeviceKind.WIFI_PC) {
+                "Connected over Wi-Fi via TV Power PC Server for sub-millisecond cursor latency, display presets, and Wake-on-LAN."
+            } else {
+                "Connected directly over Bluetooth HID — no PC companion software required."
+            }
+            listOf(
+                Step(R.id.tv_main_title, if (kind == DeviceKind.WIFI_PC) "Wi-Fi PC remote" else "Bluetooth PC remote",
+                    "Tap the title to switch between your PC, LG TV, or NVIDIA Shield, or to add another device. $transportNote"),
+                Step(R.id.btn_app_settings, "Settings",
+                    "Organize shortcut categories, reorder or move shortcuts between categories, add custom categories, and pick themes."),
+                Step(R.id.pc_category_bar_row, "Shortcut categories",
+                    "Switch between Shortcuts, Media, Display, Power, and your custom categories. Tap Hide/Show to choose visible tabs, or ▴ to collapse for a full-screen trackpad."),
+                Step(R.id.pc_shortcuts_wrap, "Shortcuts & PC actions",
+                    "Tap any chip to run a keyboard combo, media control, display switch, or power action. Long-press to edit, tap + to add, or Aa to resize."),
+                Step(R.id.pc_touchpad_surface, "Multi-touch trackpad",
+                    "1-finger drag moves the cursor, 1-finger tap left-clicks, 2-finger tap right-clicks, 2-finger drag scrolls, pinch zooms, and long-press & drag moves windows."),
+                Step(R.id.btn_pc_keyboard, "Keyboard & special keys",
+                    "Opens the inline keyboard while keeping the trackpad active above it — with Ctrl/Shift/Alt/Win modifiers, arrow keys, and the Fn drawer (F1–F12, Home, End, PgUp/PgDn). Next opens Settings."),
+            )
+        }
+    }
+
+    fun settingsSteps(kind: DeviceKind = DeviceKind.LG_TV): List<Step> = listOf(
+        Step(R.id.group_connection, "Saved devices",
+            "Every TV, NVIDIA Shield, and PC you have paired. Tap one to switch, rename, or remove it, or add another."),
+        when (kind) {
+            DeviceKind.WIFI_PC, DeviceKind.BLUETOOTH_PC ->
+                Step(R.id.group_shortcuts, "PC shortcut categories",
+                    "Tap any category to expand its shortcuts. Drag ≡ to reorder categories or move shortcuts between categories, add custom categories, or reset defaults.")
+            DeviceKind.SHIELD ->
+                Step(R.id.group_shortcuts, "Shield app shortcuts",
+                    "Load installed apps from your NVIDIA Shield and tap up to eight to pin them. Long-press and drag to reorder.")
+            DeviceKind.LG_TV ->
+                Step(R.id.group_shortcuts, "Pick your shortcuts",
+                    "Load the app list from the TV, then tap apps to add them, up to eight. Tap a numbered one to remove it, long-press and drag to reorder.")
+        },
         Step(R.id.group_appearance, "Themes",
             "Pick a theme, or create your own with a few colours."),
     )
@@ -162,7 +222,7 @@ private class SpotlightView(
     private fun targetViews(step: Tour.Step): List<View> = step.targetIds.mapNotNull { id ->
         val v = (context as Activity).findViewById<View>(id) ?: return@mapNotNull null
         val t = if (step.parentOf) (v.parent as? View ?: v) else v
-        t.takeIf { it.visibility == View.VISIBLE && it.width > 0 }
+        t.takeIf { it.isShown && it.width > 0 && it.height > 0 }
     }
 
     private fun rectOf(target: View): RectF {
@@ -246,8 +306,13 @@ private class SpotlightView(
         val lp = card.layoutParams as LayoutParams
         val gap = dp(16)
         lp.gravity = Gravity.TOP
-        lp.topMargin = if (rect.centerY() < height / 2f) (rect.bottom + gap).toInt()
-                       else (rect.top - gap - card.measuredHeight).toInt().coerceAtLeast(dp(8))
+        val maxTop = (height - card.measuredHeight - dp(16)).coerceAtLeast(dp(8))
+        val preferredTop = if (rect.centerY() < height / 2f) {
+            (rect.bottom + gap).toInt()
+        } else {
+            (rect.top - gap - card.measuredHeight).toInt()
+        }
+        lp.topMargin = preferredTop.coerceIn(dp(8), maxTop)
         card.layoutParams = lp
     }
 

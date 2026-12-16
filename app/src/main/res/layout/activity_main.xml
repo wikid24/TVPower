@@ -43,20 +43,6 @@
             android:paddingHorizontal="12dp"
             android:paddingVertical="4dp" />
 
-        <!-- Clear connection transport indicator (Wi-Fi vs Bluetooth) -->
-        <TextView
-            android:id="@+id/tv_transport_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:gravity="center_vertical"
-            android:textSize="11sp"
-            android:textStyle="bold"
-            android:drawablePadding="5dp"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="3dp"
-            android:visibility="gone" />
-
         <!-- Quick 1-tap switcher shown when 2+ devices (e.g. TV + NVIDIA Shield + PCs) are saved -->
         <HorizontalScrollView
             android:id="@+id/device_quick_switch_scroll"
@@ -222,7 +208,7 @@
                     android:layout_width="72dp"
                     android:layout_height="72dp"
                     android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
-                    android:src="@drawable/ic_keyboard"
+                    android:src="@drawable/ic_android_keyboard"
                     android:scaleType="center"
                     android:contentDescription="Keyboard" />
 
@@ -291,7 +277,7 @@
                         android:layout_width="52dp"
                         android:layout_height="52dp"
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
-                        android:src="@drawable/ic_mute"
+                        android:src="@drawable/ic_android_mute"
                         android:scaleType="center"
                         android:contentDescription="Mute" />
                     <TextView
@@ -653,7 +639,7 @@
                         android:layout_width="52dp"
                         android:layout_height="52dp"
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
-                        android:src="@drawable/ic_back"
+                        android:src="@drawable/ic_android_back"
                         android:scaleType="center"
                         android:contentDescription="Back" />
                     <TextView
@@ -1172,10 +1158,10 @@
                     android:layout_gravity="center"
                     android:gravity="center"
                     android:paddingHorizontal="20dp"
-                    android:text="1-tap Left · 2-tap Right · 2-drag Scroll\nPinch Zoom · Long-press Drag (tap to release)"
-                    android:textColor="#66FFFFFF"
-                    android:textSize="12sp"
-                    android:lineSpacingExtra="4dp" />
+                    android:text="1-finger drag — Move cursor\n1-finger tap — Left mouse click\n2-finger tap — Right mouse click\n2-finger drag — Scroll\nPinch — Zoom in / out\nLong-press &amp; drag — Click &amp; drag (tap to release)"
+                    android:textColor="#88FFFFFF"
+                    android:textSize="12.5sp"
+                    android:lineSpacingExtra="5dp" />
 
                 <TextView
                     android:id="@+id/pc_drag_badge"
@@ -1892,7 +1878,7 @@
             android:layout_height="72dp"
             android:layout_marginEnd="12dp"
             android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
-            android:src="@drawable/ic_back"
+            android:src="@drawable/ic_android_back"
             android:scaleType="center"
             android:contentDescription="Back" />
 

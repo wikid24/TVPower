@@ -75,23 +75,42 @@ class SettingsActivity : AppCompatActivity() {
             prefs.edit().putBoolean(MainActivity.PREF_SHOW_VOLUME_BUTTONS, v).apply()
             showVolumeSwipeRow(v)
         }
+        val switchShowBrightnessSlider = findViewById<Switch>(R.id.switch_show_brightness_slider)
+        switchShowBrightnessSlider.isChecked = prefs.getBoolean(MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, true)
         val switchBrightnessSwipe = findViewById<Switch>(R.id.switch_brightness_swipe)
         switchBrightnessSwipe.isChecked = prefs.getBoolean(MainActivity.PREF_BRIGHTNESS_SWIPE, true)
         switchBrightnessSwipe.setOnCheckedChangeListener { _, v ->
             prefs.edit().putBoolean(MainActivity.PREF_BRIGHTNESS_SWIPE, v).apply()
         }
-        // The brightness pill only exists while the right pill is on brightness.
-        fun showBrightnessSwipeRow(channel: Boolean) {
-            val vis = if (channel) View.GONE else View.VISIBLE
-            findViewById<View>(R.id.row_brightness_swipe).visibility = vis
-            findViewById<View>(R.id.divider_brightness_swipe).visibility = vis
+        // Brightness slider and swipe only exist on LG TV when the right pill isn't Channel.
+        fun refreshBrightnessRows() {
+            val isLgTv = !TvStore.activeIsShield(prefs) && !TvStore.activeIsPc(prefs)
+            val showSliderRow = isLgTv && !switchChannelPill.isChecked
+            val sliderVis = if (showSliderRow) View.VISIBLE else View.GONE
+            findViewById<View>(R.id.row_show_brightness_slider).visibility = sliderVis
+            findViewById<View>(R.id.divider_show_brightness_slider).visibility = sliderVis
+            val swipeVis = if (showSliderRow && switchShowBrightnessSlider.isChecked) View.VISIBLE else View.GONE
+            findViewById<View>(R.id.row_brightness_swipe).visibility = swipeVis
+            findViewById<View>(R.id.divider_brightness_swipe).visibility = swipeVis
         }
-        showBrightnessSwipeRow(switchChannelPill.isChecked)
+        refreshBrightnessRows()
+        switchShowBrightnessSlider.setOnCheckedChangeListener { _, v ->
+            prefs.edit().putBoolean(MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, v).apply()
+            refreshBrightnessRows()
+        }
         switchChannelPill.setOnCheckedChangeListener { _, v ->
             RightPill.set(prefs, if (v) RightPill.CHANNEL else RightPill.BRIGHTNESS)
-            showBrightnessSwipeRow(v)
+            refreshBrightnessRows()
         }
-        listOf(switchKeepScreenOn, switchChannelPill, switchPad, switchShowVolumeButtons, switchVolumeSwipe, switchBrightnessSwipe).forEach { makeRowToggle(it) }
+        listOf(
+            switchKeepScreenOn,
+            switchChannelPill,
+            switchPad,
+            switchShowVolumeButtons,
+            switchVolumeSwipe,
+            switchShowBrightnessSlider,
+            switchBrightnessSwipe,
+        ).forEach { makeRowToggle(it) }
         switchKeepScreenOn.setOnCheckedChangeListener { sw, v ->
             if (!v) { prefs.edit().putBoolean("keep_screen_on", false).apply(); return@setOnCheckedChangeListener }
             if (prefs.getBoolean("keep_screen_on", false)) return@setOnCheckedChangeListener
@@ -509,7 +528,11 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.tv_section_advanced).visibility = lgOnlyVis
         findViewById<View>(R.id.group_advanced).visibility = lgOnlyVis
 
-        val brightnessSwipeVis = if (isLgTv && RightPill.get(prefs) != RightPill.CHANNEL) View.VISIBLE else View.GONE
+        val isBrightnessMode = isLgTv && RightPill.get(prefs) != RightPill.CHANNEL
+        val showBrightnessVis = if (isBrightnessMode) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_show_brightness_slider).visibility = showBrightnessVis
+        findViewById<View>(R.id.divider_show_brightness_slider).visibility = showBrightnessVis
+        val brightnessSwipeVis = if (isBrightnessMode && prefs.getBoolean(MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, true)) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_brightness_swipe).visibility = brightnessSwipeVis
         findViewById<View>(R.id.divider_brightness_swipe).visibility = brightnessSwipeVis
 
@@ -776,8 +799,14 @@ class SettingsActivity : AppCompatActivity() {
         refreshDeviceSpecificUi()
         if (prefs.getBoolean(Tour.PREF_SETTINGS, false)) {
             prefs.edit().putBoolean(Tour.PREF_SETTINGS, false).apply()
+            val tourKind = when {
+                TvStore.activeIsWifiPc(prefs) -> Tour.DeviceKind.WIFI_PC
+                TvStore.activeIsPc(prefs) -> Tour.DeviceKind.BLUETOOTH_PC
+                TvStore.activeIsShield(prefs) -> Tour.DeviceKind.SHIELD
+                else -> Tour.DeviceKind.LG_TV
+            }
             findViewById<View>(R.id.settings_root).postDelayed({
-                if (!isFinishing) showSpotlightTour(Tour.settingsSteps)
+                if (!isFinishing) showSpotlightTour(Tour.settingsSteps(tourKind))
             }, 450)
         }
     }
@@ -803,8 +832,15 @@ class SettingsActivity : AppCompatActivity() {
             arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
             intArrayOf(theme.switchThumbOn, theme.switchThumbOff)
         )
-        listOf(R.id.switch_channel_pill, R.id.switch_pad_instead_of_dpad, R.id.switch_show_volume_buttons, R.id.switch_volume_swipe, R.id.switch_brightness_swipe, R.id.switch_keep_screen_on)
-            .forEach { id ->
+        listOf(
+            R.id.switch_channel_pill,
+            R.id.switch_pad_instead_of_dpad,
+            R.id.switch_show_volume_buttons,
+            R.id.switch_volume_swipe,
+            R.id.switch_show_brightness_slider,
+            R.id.switch_brightness_swipe,
+            R.id.switch_keep_screen_on,
+        ).forEach { id ->
                 val sw = findViewById<Switch>(id) ?: return@forEach
                 sw.trackTintList = trackCsl
                 sw.thumbTintList = thumbCsl

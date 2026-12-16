@@ -13,6 +13,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(70, "1.46.8", "2026-12-15", listOf(
+            "Updated Show the Tour to support NVIDIA Shield, Wi-Fi PC, and Bluetooth PC in addition to LG TV, with tailored remote and Settings walkthroughs",
+            "Added a Show brightness slider toggle in Settings for LG TVs (matching Show volume buttons)",
+            "Unified Mute, Back, Keyboard, and Settings button icons across LG TV, NVIDIA Shield, PC, and Touchpad Overlay",
+            "Made PC touchpad gesture instructions clearer and centered, and removed the redundant Wi-Fi/Bluetooth header row for more trackpad space",
+        )),
         Release(69, "1.46.7", "2026-12-15", listOf(
             "Simplified PC Shortcuts in Settings: categories start collapsed with distinct elevated cards and left accent bars, while shortcuts are indented with a vertical guide rail in compact single-line rows",
             "Removed the shortcut color picker to keep the Add/Edit PC Shortcut dialog clean and uncluttered",

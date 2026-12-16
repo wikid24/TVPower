@@ -58,6 +58,7 @@ class MainActivity : AppCompatActivity() {
         const val PREF_PAD_INSTEAD_OF_DPAD = "touchpad_instead_of_dpad"
         const val PREF_SHOW_VOLUME_BUTTONS = "show_volume_buttons"
         const val PREF_VOLUME_SWIPE = "volume_swipe"
+        const val PREF_SHOW_BRIGHTNESS_SLIDER = "show_brightness_slider"
         const val PREF_BRIGHTNESS_SWIPE = "brightness_swipe"
         const val PREF_SHORTCUT_STYLE = "shortcut_style"
         const val STYLE_ICONS = "icons"
@@ -801,12 +802,21 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<TextView>(R.id.tv_main_title).text = TvStore.activeName(appPrefs)
         refreshQuickSwitch()
-        if (!pcMode && appPrefs.getBoolean(PREF_TOUR_PENDING, false)) {
+        if (appPrefs.getBoolean(PREF_TOUR_PENDING, false)) {
             appPrefs.edit().putBoolean(PREF_TOUR_PENDING, false).apply()
+            val tourKind = when {
+                wifiPcMode -> Tour.DeviceKind.WIFI_PC
+                pcMode -> Tour.DeviceKind.BLUETOOTH_PC
+                shieldMode -> Tour.DeviceKind.SHIELD
+                else -> Tour.DeviceKind.LG_TV
+            }
             // Let the enter transition settle so the highlight lands on laid-out views
             findViewById<View>(R.id.main_root).postDelayed({
                 if (isFinishing) return@postDelayed
-                showSpotlightTour(Tour.mainSteps(appPrefs.getBoolean(PREF_PAD_INSTEAD_OF_DPAD, false)), lastLabel = "Open Settings") {
+                showSpotlightTour(
+                    Tour.mainSteps(appPrefs.getBoolean(PREF_PAD_INSTEAD_OF_DPAD, false), tourKind),
+                    lastLabel = "Open Settings",
+                ) {
                     appPrefs.edit().putBoolean(Tour.PREF_SETTINGS, true).apply()
                     startActivity(android.content.Intent(this, SettingsActivity::class.java))
                 }
@@ -1221,7 +1231,7 @@ class MainActivity : AppCompatActivity() {
             setStroke((1f * pcD).toInt(), theme.btnGhostBorder)
         }
         findViewById<TextView>(R.id.pc_touchpad_hint)?.setTextColor(
-            ColorUtil.withAlpha(theme.secondaryText, 0x70)
+            ColorUtil.withAlpha(theme.secondaryText, 0x8C)
         )
         findViewById<TextView>(R.id.pc_drag_badge)?.apply {
             background = GradientDrawable().apply {
@@ -1565,39 +1575,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshTransportBadge() {
-        val badge = findViewById<TextView>(R.id.tv_transport_badge) ?: return
-        val active = TvStore.active(appPrefs)
-        if (active == null || !TvStore.isPc(active)) {
-            badge.visibility = View.GONE
-            return
-        }
-        val d = resources.displayMetrics.density
-        val isWifi = TvStore.isWifiPc(active)
-        val iconRes = if (isWifi) R.drawable.ic_transport_wifi else R.drawable.ic_transport_bluetooth
-        val accent = if (isWifi) 0xFF34C759.toInt() else 0xFF5AC8FA.toInt()
-        val bg = ColorUtil.withAlpha(accent, 0x24)
-        val stroke = ColorUtil.withAlpha(accent, 0x55)
-        badge.text = if (isWifi) {
-            if (active.ip.isNotBlank()) "Wi-Fi · ${active.ip}" else "Wi-Fi"
-        } else {
-            "Bluetooth"
-        }
-        badge.setTextColor(accent)
-        val icon = AppCompatResources.getDrawable(this, iconRes)?.mutate()
-        icon?.setBounds(0, 0, (13 * d).toInt(), (13 * d).toInt())
-        icon?.setTint(accent)
-        badge.setCompoundDrawablesRelative(icon, null, null, null)
-        badge.background = GradientDrawable().apply {
-            cornerRadius = 10f * d
-            setColor(bg)
-            setStroke((1f * d).toInt(), stroke)
-        }
-        badge.visibility = View.VISIBLE
-    }
-
     private fun refreshQuickSwitch() {
-        refreshTransportBadge()
         val scroll = findViewById<View>(R.id.device_quick_switch_scroll)
         val container = findViewById<LinearLayout>(R.id.device_quick_switch)
         val devices = TvStore.list(appPrefs)
@@ -1672,17 +1650,19 @@ class MainActivity : AppCompatActivity() {
         val btnSettings = findViewById<android.widget.ImageButton>(R.id.btn_settings)
         val btnMute = findViewById<android.widget.ImageButton>(R.id.btn_mute)
         val btnKeyboard = findViewById<android.widget.ImageButton>(R.id.btn_keyboard)
+        // Use one consistent Android Material icon set across LG TV, NVIDIA Shield, and PC
+        btnKeyboard.setImageResource(R.drawable.ic_android_keyboard)
+        btnMute.setImageResource(R.drawable.ic_android_mute)
+        btnBack.setImageResource(R.drawable.ic_android_back)
+        btnSettings.setImageResource(R.drawable.ic_settings)
+        btnSettings.contentDescription = "Settings"
+
         if (shieldMode) {
             findViewById<View>(R.id.space_top_left).visibility = View.VISIBLE
             findViewById<View>(R.id.brightness_col).visibility = View.INVISIBLE
             findViewById<View>(R.id.col_media).visibility = View.INVISIBLE
 
-            btnKeyboard.setImageResource(R.drawable.ic_android_keyboard)
-            btnMute.setImageResource(R.drawable.ic_android_mute)
             (btnInput.parent as? View)?.visibility = View.INVISIBLE
-            btnBack.setImageResource(R.drawable.ic_android_back)
-            btnSettings.setImageResource(R.drawable.ic_menu)
-            btnSettings.contentDescription = "Settings"
             findViewById<View>(R.id.pad_mouse_buttons).visibility = View.VISIBLE
             findViewById<Button>(R.id.btn_touchpad_click).text = "Left"
             findViewById<View>(R.id.btn_touchpad_right_click).visibility = View.VISIBLE
@@ -1696,17 +1676,12 @@ class MainActivity : AppCompatActivity() {
             colorRowOpen = false
         } else {
             findViewById<View>(R.id.space_top_left).visibility = View.VISIBLE
-            findViewById<View>(R.id.brightness_col).visibility = View.VISIBLE
             findViewById<View>(R.id.col_media).visibility = View.VISIBLE
 
-            btnKeyboard.setImageResource(R.drawable.ic_keyboard)
-            btnMute.setImageResource(R.drawable.ic_mute)
             (btnInput.parent as? View)?.visibility = View.VISIBLE
             btnInput.setImageResource(R.drawable.ic_input)
             btnInput.contentDescription = "Input Source"
             findViewById<TextView>(R.id.tv_input_label).text = "Input"
-            btnBack.setImageResource(R.drawable.ic_back)
-            btnSettings.setImageResource(R.drawable.ic_settings)
             findViewById<View>(R.id.pad_mouse_buttons).visibility = View.GONE
             findViewById<Button>(R.id.btn_touchpad_click).text = "Click"
             findViewById<View>(R.id.btn_touchpad_right_click).visibility = View.GONE
@@ -1722,6 +1697,7 @@ class MainActivity : AppCompatActivity() {
             (mediaRow as? LinearLayout)?.weightSum = 4f
             mediaRow.visibility = View.GONE
         }
+        applyBrightnessVisibility()
     }
 
     private fun showTvActions(id: String) {
@@ -1794,6 +1770,18 @@ class MainActivity : AppCompatActivity() {
         val vis = if (appPrefs.getBoolean(PREF_SHOW_VOLUME_BUTTONS, true)) View.VISIBLE else View.INVISIBLE
         findViewById<View>(R.id.volume_col).visibility = vis
         findViewById<View>(R.id.volume_pill).visibility = vis
+        applyBrightnessVisibility()
+    }
+
+    private fun applyBrightnessVisibility() {
+        val show = when {
+            shieldMode || pcMode -> false
+            RightPill.get(appPrefs) == RightPill.CHANNEL -> true
+            else -> appPrefs.getBoolean(PREF_SHOW_BRIGHTNESS_SLIDER, true)
+        }
+        val vis = if (show) View.VISIBLE else View.INVISIBLE
+        findViewById<View>(R.id.brightness_col).visibility = vis
+        findViewById<View>(R.id.brightness_pill).visibility = vis
     }
 
     private fun configureRightPill() {
