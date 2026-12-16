@@ -325,8 +325,8 @@ internal class PcTouchpadGesture(
 
                 if (wheelUnits != 0 || panUnits != 0) {
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    // Natural scrolling: drag fingers down -> scroll up (+wheel), drag right -> pan left (-pan)
-                    hid.scroll(wheel = wheelUnits, pan = -panUnits)
+                    // Drag fingers down (+dy) -> scroll down (-wheel); drag up (-dy) -> scroll up (+wheel)
+                    hid.scroll(wheel = -wheelUnits, pan = -panUnits)
                 }
             }
             TwoFingerMode.PINCH -> {

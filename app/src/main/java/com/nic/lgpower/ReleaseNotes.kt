@@ -13,6 +13,9 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(64, "1.46.2", "2026-12-15", listOf(
+            "Fixed PC trackpad two-finger vertical scroll direction: dragging down now scrolls down and dragging up scrolls up (both Wi-Fi PC and Bluetooth PC)",
+        )),
         Release(63, "1.46.1", "2026-12-15", listOf(
             "Organized PC shortcuts into clean categories (Shortcuts, Media, Display, Power) with a compact top tab strip, 1-tap Hide/Show category picker, and collapsible bar",
             "Added Media presets (Previous Track, Play/Pause, Next Track, Stop, Mute, Vol+/Vol-)",
