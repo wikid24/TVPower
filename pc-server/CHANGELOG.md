@@ -1,5 +1,10 @@
 # TV Power PC Server Changelog
 
+## v2.1.5 (2026-12-16)
+- Security hardening (Windows): locked down `C:\ProgramData\TVPowerServer` and `tokens.txt` ACLs so standard users cannot read/modify service tokens or overwrite the `LocalSystem` executable; restricted firewall allow rules to Private/Domain networks only; upgraded the input-agent loopback secret to 256-bit constant-time verification.
+- Security hardening (Auth & Protocol): added 5-attempt PIN invalidation with a 30-second lockout, 500 ms failed-auth throttling, loopback pairing block, concurrent TCP client caps & idle timeouts, peer-IP binding for UDP motion sessions, and sanitized client names (no plaintext PINs in logs).
+- Security hardening (Self-Updater): replaced Windows `cmd /C` shell execution with a shell-free `--apply-update` helper staged in a private per-user directory, switched Linux downloads to private `0700` temp folders with sanitized filenames, enforced official GitHub HTTPS-only URLs, blocked HTTPS-to-HTTP redirect downgrades, and added strict payload size caps.
+
 ## v2.1.4 (2026-12-16)
 - Removed **Hide Tray Icon (Service Keeps Running)** from the Windows tray menu so the taskbar icon always stays visible whenever the Windows Service is running.
 

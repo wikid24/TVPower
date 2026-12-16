@@ -7,7 +7,7 @@
 
 #![allow(non_snake_case, non_camel_case_types, dead_code)]
 
-use crate::auth::{generate_udp_key, AuthStore};
+use crate::auth::{constant_time_eq, generate_secret_hex, AuthStore};
 use crate::hid_map::{
     ascii_to_hid, consumer_to_vk, hid_to_scancode, hid_to_vk, MOD_LEFT_ALT, MOD_LEFT_CTRL,
     MOD_LEFT_GUI, MOD_LEFT_SHIFT, MOD_RIGHT_ALT, MOD_RIGHT_CTRL, MOD_RIGHT_GUI, MOD_RIGHT_SHIFT,
@@ -24,7 +24,7 @@ use crate::server::{
 };
 use crate::updater;
 use core::ffi::c_void;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
@@ -1088,10 +1088,7 @@ impl SessionAgentBackend {
         };
         let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
         let _ = listener.set_nonblocking(true);
-        let secret = generate_udp_key()
-            .iter()
-            .map(|b| format!("{:02x}", b))
-            .collect::<String>();
+        let secret = generate_secret_hex();
 
         // Accept authenticated --input-agent connection
         let b_accept = backend.clone();
@@ -1104,7 +1101,7 @@ impl SessionAgentBackend {
                         let _ = s.set_nodelay(true);
                         let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
                         if let Ok((0xFE, payload)) = read_frame(&mut s) {
-                            if payload == secret_accept.as_bytes() {
+                            if constant_time_eq(&payload, secret_accept.as_bytes()) {
                                 let _ = s.set_write_timeout(Some(Duration::from_millis(500)));
                                 if let Ok(mut reader) = s.try_clone() {
                                     let _ = reader.set_read_timeout(Some(Duration::from_millis(500)));
@@ -1349,9 +1346,13 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
     SERVICE_RUNNING_FLAG.store(true, Ordering::SeqCst);
 
     let running = Arc::new(AtomicBool::new(true));
-    let auth = Arc::new(AuthStore::new(service_tokens_path()));
+    let svc_tokens = service_tokens_path();
+    if let Some(dir) = svc_tokens.parent() {
+        harden_service_directory_acls(dir, &svc_tokens);
+    }
+    let auth = Arc::new(AuthStore::new(svc_tokens));
     let log = Arc::new(LogBuffer::new());
-    log.push("Windows Service (LocalSystem) starting — Login Screen & UAC input ready.");
+    log.push("Windows Service (LocalSystem) starting — full system access ready.");
     let backend = SessionAgentBackend::new(running.clone());
     let last_pin: Arc<Mutex<Option<(String, String)>>> = Arc::new(Mutex::new(None));
     let last_pin_cb = last_pin.clone();
@@ -1390,8 +1391,10 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                     Ok((mut s, _)) => {
                         let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
                         let mut line = String::new();
-                        let mut br = BufReader::new(s.try_clone().unwrap());
-                        let _ = br.read_line(&mut line);
+                        if let Ok(cloned) = s.try_clone() {
+                            let mut br = BufReader::new(cloned.take(128));
+                            let _ = br.read_line(&mut line);
+                        }
                         match line.trim() {
                             "CLEAR" => {
                                 auth_ipc.clear_tokens();
@@ -1487,7 +1490,7 @@ pub fn install_windows_service() -> Result<(), String> {
     let user_tok = user_tokens_path();
     let svc_tok = service_tokens_path();
     if user_tok.exists() {
-        let svc_auth = AuthStore::new(svc_tok);
+        let svc_auth = AuthStore::new(svc_tok.clone());
         svc_auth.merge_from_file(&user_tok);
     }
 
@@ -1496,6 +1499,10 @@ pub fn install_windows_service() -> Result<(), String> {
     if cur_exe != target_exe {
         replace_exe_safe(&cur_exe, &target_exe)?;
     }
+
+    // Lock down C:\ProgramData\TVPowerServer ACLs so standard users cannot modify the
+    // LocalSystem binary or read/modify service auth tokens.
+    harden_service_directory_acls(&target_dir, &svc_tok);
 
     // Open Windows Firewall ports (and clear any auto-generated Windows Block rules)
     let _ = fix_windows_firewall();
@@ -1687,7 +1694,7 @@ pub fn fix_windows_firewall() -> Result<(), String> {
                 "action=allow",
                 &format!("protocol={}", proto),
                 &format!("localport={}", port),
-                "profile=any",
+                "profile=private,domain",
             ])
             .status()
             .map(|s| s.success())
@@ -3527,7 +3534,18 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
         return;
     }
 
-    let tmp_exe = std::env::temp_dir().join("tvpower-server-update.exe");
+    // Download into a private per-user randomized staging directory (not shared %TEMP%)
+    let staging_dir = std::env::var("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join("TVPowerServer")
+        .join("updates")
+        .join(&generate_secret_hex()[..16]);
+    if let Err(e) = std::fs::create_dir_all(&staging_dir) {
+        show_info_box("TV Power PC Server — Update Failed", &e.to_string());
+        return;
+    }
+    let tmp_exe = staging_dir.join("tvpower-server-update.exe");
     log_tray_msg(&format!("Downloading v{} from GitHub...", info.version));
     if let Err(e) = updater::download_to_file(exe_url, &tmp_exe) {
         log_tray_msg(&format!("Update download failed: {}", e));
@@ -3585,45 +3603,27 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
                 SW_HIDE,
             );
         }
-        // Also replace current tray exe if running from a user folder, and relaunch updated tray
         let svc_exe = service_tokens_path()
             .parent()
             .unwrap()
             .join("tvpower-server.exe");
-        let launch_target = if cur_exe == svc_exe {
-            svc_exe.display().to_string()
-        } else {
-            let script = format!(
-                "ping 127.0.0.1 -n 4 >nul & copy /Y \"{}\" \"{}\" >nul & start \"\" \"{}\"",
-                tmp_exe.display(),
-                cur_exe.display(),
-                cur_exe.display()
-            );
-            let _ = Command::new("cmd")
+        // Spawn the new binary directly (no cmd.exe shell interpolation) to replace/relaunch tray
+        if cur_exe == svc_exe {
+            let _ = Command::new(&tmp_exe)
                 .creation_flags(CREATE_NO_WINDOW)
-                .args(["/C", &script])
+                .args(["--apply-update", "4500", &svc_exe.to_string_lossy()])
                 .spawn();
-            String::new()
-        };
-        if !launch_target.is_empty() {
-            let script = format!("ping 127.0.0.1 -n 5 >nul & start \"\" \"{}\"", launch_target);
-            let _ = Command::new("cmd")
+        } else {
+            let _ = Command::new(&tmp_exe)
                 .creation_flags(CREATE_NO_WINDOW)
-                .args(["/C", &script])
+                .args(["--apply-update", "3500", &cur_exe.to_string_lossy(), "--copy"])
                 .spawn();
         }
     } else {
-        // User Mode: wait briefly for this PID to exit, overwrite exe in place, and relaunch
-        let script = format!(
-            "ping 127.0.0.1 -n 2 >nul & copy /Y \"{}\" \"{}\" >nul & start \"\" \"{}\" & del /Q \"{}\" >nul 2>&1",
-            tmp_exe.display(),
-            cur_exe.display(),
-            cur_exe.display(),
-            tmp_exe.display()
-        );
-        let _ = Command::new("cmd")
+        // User Mode: spawn the new binary directly (no cmd.exe) to wait, replace exe, and relaunch
+        let _ = Command::new(&tmp_exe)
             .creation_flags(CREATE_NO_WINDOW)
-            .args(["/C", &script])
+            .args(["--apply-update", "1500", &cur_exe.to_string_lossy(), "--copy"])
             .spawn();
     }
 
@@ -3632,6 +3632,70 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
             PostMessageW(h as HWND, WM_QUIT_FOR_UPDATE, 0, 0);
         }
     }
+}
+
+/// Safe shell-free self-update helper invoked by the newly downloaded binary (`--apply-update`).
+/// Waits briefly for the previous tray process to exit, replaces `target_exe` if requested,
+/// and relaunches `target_exe` directly via `Command::new` (zero cmd.exe interpolation).
+pub fn apply_self_update(delay_ms: u64, target_exe: &str, copy_self: bool) {
+    thread::sleep(Duration::from_millis(delay_ms));
+    let dst = PathBuf::from(target_exe);
+    if copy_self {
+        if let Ok(self_exe) = std::env::current_exe() {
+            if self_exe != dst {
+                for _ in 0..8 {
+                    if replace_exe_safe(&self_exe, &dst).is_ok() {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(350));
+                }
+            }
+        }
+    }
+    if dst.exists() {
+        let _ = Command::new(&dst).spawn();
+    }
+}
+
+/// Locks down `C:\ProgramData\TVPowerServer` and its `tokens.txt` using language-independent
+/// well-known Windows SIDs:
+/// - Service directory: SYSTEM (Full), Administrators (Full), Users (Read & Execute only)
+///   so the unprivileged tray companion can run `tvpower-server.exe` without write access.
+/// - `tokens.txt`: SYSTEM (Full) & Administrators (Full) only — blocks standard users from
+///   reading or injecting paired device tokens for the LocalSystem service.
+fn harden_service_directory_acls(dir: &std::path::Path, tokens_path: &std::path::Path) {
+    let _ = std::fs::create_dir_all(dir);
+    let _ = Command::new("icacls")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args([
+            &dir.to_string_lossy(),
+            "/inheritance:r",
+            "/grant:r",
+            "*S-1-5-18:(OI)(CI)F",
+            "/grant:r",
+            "*S-1-5-32-544:(OI)(CI)F",
+            "/grant:r",
+            "*S-1-5-32-545:(OI)(CI)RX",
+        ])
+        .status();
+
+    if !tokens_path.exists() {
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .open(tokens_path);
+    }
+    let _ = Command::new("icacls")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args([
+            &tokens_path.to_string_lossy(),
+            "/inheritance:r",
+            "/grant:r",
+            "*S-1-5-18:F",
+            "/grant:r",
+            "*S-1-5-32-544:F",
+        ])
+        .status();
 }
 
 #[allow(dead_code)]

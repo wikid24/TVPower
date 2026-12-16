@@ -11,11 +11,17 @@ use crate::protocol::{
     UDP_PACKET_LEN, UDP_PORT,
 };
 use std::collections::{HashMap, VecDeque};
-use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const MAX_CONCURRENT_TCP_CLIENTS: usize = 8;
+const UNAUTH_IDLE_TIMEOUT: Duration = Duration::from_secs(20);
+const PAIRING_IDLE_TIMEOUT: Duration = Duration::from_secs(130);
+const FAILED_AUTH_DELAY: Duration = Duration::from_millis(500);
+const MAX_TEXT_CHARS_PER_FRAME: usize = 512;
 
 pub trait InputBackend: Send + Sync + 'static {
     fn inject(&self, ev: &InputEvent);
@@ -91,8 +97,16 @@ impl LogBuffer {
 }
 
 struct UdpSession {
+    peer_ip: IpAddr,
     last_seq: u32,
     logged_first_packet: bool,
+}
+
+struct ActiveClientGuard(Arc<AtomicUsize>);
+impl Drop for ActiveClientGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 pub struct ServerHandle {
@@ -135,6 +149,7 @@ pub fn start_server(
     on_notice: NoticeCallback,
 ) -> std::io::Result<ServerHandle> {
     let running = Arc::new(AtomicBool::new(true));
+    let active_clients = Arc::new(AtomicUsize::new(0));
     let sessions: Arc<Mutex<HashMap<[u8; 8], UdpSession>>> = Arc::new(Mutex::new(HashMap::new()));
     let connected_client: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let mut threads = Vec::new();
@@ -215,7 +230,7 @@ pub fn start_server(
                         let mut guard = sessions_u.lock().unwrap();
                         if let Some(sess) = guard.get_mut(&pkt.udp_key) {
                             let diff = pkt.seq.wrapping_sub(sess.last_seq);
-                            if diff > 0 && diff < 0x8000_0000 {
+                            if sess.peer_ip == src.ip() && diff > 0 && diff < 0x8000_0000 {
                                 sess.last_seq = pkt.seq;
                                 if !sess.logged_first_packet {
                                     sess.logged_first_packet = true;
@@ -248,6 +263,7 @@ pub fn start_server(
     // 3. TCP accept loop
     {
         let running_t = running.clone();
+        let active_t = active_clients.clone();
         let auth_t = auth.clone();
         let backend_t = backend.clone();
         let sessions_t = sessions.clone();
@@ -260,6 +276,17 @@ pub fn start_server(
                 while running_t.load(Ordering::Relaxed) {
                     match tcp_listener.accept() {
                         Ok((stream, addr)) => {
+                            let prev = active_t.fetch_add(1, Ordering::Relaxed);
+                            if prev >= MAX_CONCURRENT_TCP_CLIENTS {
+                                active_t.fetch_sub(1, Ordering::Relaxed);
+                                log_t.push(format!(
+                                    "Rejected TCP connection from {} (max {} concurrent clients)",
+                                    addr, MAX_CONCURRENT_TCP_CLIENTS
+                                ));
+                                drop(stream);
+                                continue;
+                            }
+                            let guard = ActiveClientGuard(active_t.clone());
                             log_t.push(format!("TCP connection from {}", addr));
                             let r = running_t.clone();
                             let a = auth_t.clone();
@@ -268,9 +295,15 @@ pub fn start_server(
                             let c = connected_t.clone();
                             let l = log_t.clone();
                             let n = notice_t.clone();
-                            let _ = thread::Builder::new()
+                            let spawn_res = thread::Builder::new()
                                 .name(format!("tvp-client-{}", addr.port()))
-                                .spawn(move || handle_tcp_client(stream, addr, r, a, b, s, c, l, n));
+                                .spawn(move || {
+                                    let _client_guard = guard;
+                                    handle_tcp_client(stream, addr, r, a, b, s, c, l, n);
+                                });
+                            if spawn_res.is_err() {
+                                // guard dropped automatically on spawn error
+                            }
                         }
                         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                             thread::sleep(Duration::from_millis(15));
@@ -310,6 +343,8 @@ fn handle_tcp_client(
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
 
     let mut authenticated = false;
+    let mut pairing_in_progress = false;
+    let connected_at = Instant::now();
     let mut active_udp_key: Option<[u8; 8]> = None;
     let mut client_name = addr.ip().to_string();
     let mut last_led_mask: Option<u8> = None;
@@ -330,6 +365,16 @@ fn handle_tcp_client(
     };
 
     while running.load(Ordering::Relaxed) {
+        if !authenticated {
+            let limit = if pairing_in_progress {
+                PAIRING_IDLE_TIMEOUT
+            } else {
+                UNAUTH_IDLE_TIMEOUT
+            };
+            if connected_at.elapsed() > limit {
+                break;
+            }
+        }
         let (op, payload) = match read_frame(&mut stream) {
             Ok(f) => f,
             Err(e)
@@ -348,27 +393,52 @@ fn handle_tcp_client(
         if !authenticated {
             match op {
                 OP_PAIR_REQ => {
+                    // Reject loopback pairing to prevent unprivileged local processes from
+                    // self-pairing with an elevated TVPowerPcService instance.
+                    if addr.ip().is_loopback() {
+                        log.push("Rejected pairing request from loopback address");
+                        let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Loopback pairing not permitted");
+                        break;
+                    }
                     if let Some(name) = parse_client_name(&payload) {
                         client_name = name;
                     }
-                    let pin = auth.issue_pin();
-                    log.push(format!(
-                        "Pairing requested by '{}' ({}) — PIN {} issued",
-                        client_name,
-                        addr.ip(),
-                        pin
-                    ));
-                    on_notice(ServerNotice::PairingPin {
-                        pin,
-                        client_name: client_name.clone(),
-                    });
-                    if write_frame(&mut stream, OP_PAIR_CHALLENGE, &[]).is_err() {
-                        break;
+                    match auth.try_issue_pin() {
+                        Ok(pin) => {
+                            pairing_in_progress = true;
+                            log.push(format!(
+                                "Pairing requested by '{}' ({}) — 6-digit PIN shown on screen",
+                                client_name,
+                                addr.ip(),
+                            ));
+                            on_notice(ServerNotice::PairingPin {
+                                pin,
+                                client_name: client_name.clone(),
+                            });
+                            if write_frame(&mut stream, OP_PAIR_CHALLENGE, &[]).is_err() {
+                                break;
+                            }
+                        }
+                        Err(wait) => {
+                            let secs = wait.as_secs().max(1);
+                            log.push(format!(
+                                "Pairing temporarily locked ({}s remaining) — request from {} rejected",
+                                secs, addr.ip()
+                            ));
+                            let msg = format!("Too many failed PIN attempts — wait {}s", secs);
+                            let _ = write_frame(&mut stream, OP_AUTH_ERR, msg.as_bytes());
+                            thread::sleep(FAILED_AUTH_DELAY);
+                        }
                     }
                 }
                 OP_PAIR_VERIFY => {
+                    if addr.ip().is_loopback() {
+                        let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Loopback pairing not permitted");
+                        break;
+                    }
                     if payload.len() < 6 {
                         log.push(format!("Pairing rejected from {}: short PIN", addr.ip()));
+                        thread::sleep(FAILED_AUTH_DELAY);
                         let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Invalid PIN format");
                         continue;
                     }
@@ -383,6 +453,7 @@ fn handle_tcp_client(
                         sessions.lock().unwrap().insert(
                             udp_key,
                             UdpSession {
+                                peer_ip: addr.ip(),
                                 last_seq: 0,
                                 logged_first_packet: false,
                             },
@@ -405,6 +476,7 @@ fn handle_tcp_client(
                         }
                     } else {
                         log.push(format!("Pairing failed from {}: wrong or expired PIN", addr.ip()));
+                        thread::sleep(FAILED_AUTH_DELAY);
                         let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Incorrect or expired PIN");
                     }
                 }
@@ -415,6 +487,7 @@ fn handle_tcp_client(
                         sessions.lock().unwrap().insert(
                             udp_key,
                             UdpSession {
+                                peer_ip: addr.ip(),
                                 last_seq: 0,
                                 logged_first_packet: false,
                             },
@@ -434,6 +507,7 @@ fn handle_tcp_client(
                         }
                     } else {
                         log.push(format!("Token rejected from {} (needs re-pairing)", addr.ip()));
+                        thread::sleep(FAILED_AUTH_DELAY);
                         let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Re-pairing required");
                     }
                 }
@@ -453,7 +527,12 @@ fn handle_tcp_client(
             continue;
         }
 
-        if let Some(ev) = decode_input_event(op, &payload) {
+        if let Some(mut ev) = decode_input_event(op, &payload) {
+            if let InputEvent::TextUtf8(ref mut s) = ev {
+                if s.chars().count() > MAX_TEXT_CHARS_PER_FRAME {
+                    *s = s.chars().take(MAX_TEXT_CHARS_PER_FRAME).collect();
+                }
+            }
             let is_lock_key = matches!(
                 ev,
                 InputEvent::KeyTap { hid_code: 0x39 | 0x47 | 0x53, .. }
@@ -494,10 +573,19 @@ fn parse_client_name(buf: &[u8]) -> Option<String> {
     } else {
         &buf[..buf.len().min(64)]
     };
-    String::from_utf8(slice.to_vec())
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+    let raw = String::from_utf8(slice.to_vec()).ok()?;
+    // Strip control chars and '|' to prevent log forging or IPC field injection
+    let clean: String = raw
+        .chars()
+        .filter(|&c| !c.is_control() && c != '|')
+        .take(64)
+        .collect();
+    let trimmed = clean.trim().to_string();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
 }
 
 /// Detects the primary outbound LAN IPv4 address without making external network calls.

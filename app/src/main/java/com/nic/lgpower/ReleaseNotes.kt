@@ -13,6 +13,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(73, "1.46.11", "2026-12-16", listOf(
+            "Security hardening: restricted SettingsActivity to internal-only access and enforced HTTPS-only GitHub domains via network_security_config.xml",
+            "Hardened the in-app updater to validate official GitHub HTTPS URLs across metadata and redirects, block SSL downgrade redirects, cap APK size, and verify APK archive headers before installing",
+        )),
         Release(72, "1.46.10", "2026-12-16", listOf(
             "Added live Caps Lock & Scroll Lock state indicators on the PC remote (highlights Caps ● / ScrLk ● in the Fn drawer, Fn ● badge when collapsed, and CAPS/SCRLK ON in the input box) across both Bluetooth PC and Wi-Fi PC — including toggles from a physical PC keyboard",
             "PC Server v2.1.0: streams live host lock-key state (Windows & Linux) and cleans up the Windows tray menu (Install/Uninstall Windows Service, Start on Windows Boot when service is not installed, Clear All Paired Devices, and mutually exclusive Firewall option)",

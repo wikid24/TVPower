@@ -3,6 +3,7 @@ package com.nic.lgpower
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,6 +20,17 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun trustedGitHubUrlValidationRejectsUntrustedHostsAndHttp() {
+        assertTrue(AppUpdater.isTrustedGitHubUrl(AppUpdater.LATEST_RELEASE_API))
+        assertTrue(AppUpdater.isTrustedGitHubUrl("https://github.com/wikid24/TVPower/releases/download/v2026.12.3/tvpower-android-1.46.10.apk"))
+        assertTrue(AppUpdater.isTrustedGitHubUrl("https://objects.githubusercontent.com/github-production-release-asset/12345"))
+        assertFalse(AppUpdater.isTrustedGitHubUrl("http://github.com/wikid24/TVPower"))
+        assertFalse(AppUpdater.isTrustedGitHubUrl("https://github.com.evil.com/tvpower.apk"))
+        assertFalse(AppUpdater.isTrustedGitHubUrl("https://github.com@evil.com/tvpower.apk"))
+        assertFalse(AppUpdater.isTrustedGitHubUrl("https://example.com/tvpower-android-1.46.0.apk"))
+    }
+
+    @Test
     fun parseLatestReleasePrefersNamedAndroidApkAsset() {
         val sample = """
             {
@@ -29,12 +41,12 @@ class AppUpdaterTest {
                 {
                   "name": "tvpower-server-windows-x86_64.exe",
                   "size": 350000,
-                  "browser_download_url": "https://example.com/server.exe"
+                  "browser_download_url": "https://github.com/wikid24/TVPower/releases/download/v1.46.0/server.exe"
                 },
                 {
                   "name": "tvpower-android-1.46.0.apk",
                   "size": 5765060,
-                  "browser_download_url": "https://example.com/tvpower-android-1.46.0.apk"
+                  "browser_download_url": "https://github.com/wikid24/TVPower/releases/download/v1.46.0/tvpower-android-1.46.0.apk"
                 }
               ]
             }
@@ -44,8 +56,31 @@ class AppUpdaterTest {
         assertNotNull(parsed)
         assertEquals("1.46.0", parsed!!.version)
         assertEquals("v1.46.0", parsed.tag)
-        assertEquals("https://example.com/tvpower-android-1.46.0.apk", parsed.apkUrl)
+        assertEquals("https://github.com/wikid24/TVPower/releases/download/v1.46.0/tvpower-android-1.46.0.apk", parsed.apkUrl)
         assertEquals(5765060L, parsed.apkSizeBytes)
+    }
+
+    @Test
+    fun parseLatestReleaseDropsUntrustedAssetUrls() {
+        val sample = """
+            {
+              "tag_name": "v1.46.99",
+              "html_url": "https://evil.example/fake",
+              "body": "Android App: v1.46.99",
+              "assets": [
+                {
+                  "name": "tvpower-android-1.46.99.apk",
+                  "size": 5000000,
+                  "browser_download_url": "https://evil.example/malware.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = AppUpdater.parseLatestRelease(sample)
+        assertNotNull(parsed)
+        assertNull(parsed!!.apkUrl)
+        assertEquals(AppUpdater.RELEASES_URL, parsed.htmlUrl)
     }
 
     @Test
@@ -59,12 +94,12 @@ class AppUpdaterTest {
                 {
                   "name": "tvpower-android-1.46.4.apk",
                   "size": 1421191,
-                  "browser_download_url": "https://example.com/tvpower-android-1.46.4.apk"
+                  "browser_download_url": "https://github.com/wikid24/TVPower/releases/download/v1.46.4-s2.1.0/tvpower-android-1.46.4.apk"
                 },
                 {
                   "name": "tvpower-server-windows-x86_64-2.1.0.exe",
                   "size": 380000,
-                  "browser_download_url": "https://example.com/tvpower-server-windows-x86_64-2.1.0.exe"
+                  "browser_download_url": "https://github.com/wikid24/TVPower/releases/download/v1.46.4-s2.1.0/tvpower-server-windows-x86_64-2.1.0.exe"
                 }
               ]
             }

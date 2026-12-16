@@ -1264,10 +1264,28 @@ pub fn check_for_updates(apply: bool) -> Result<(), String> {
         }
     }
 
+    let make_private_download_path = |asset_name: &str| -> Result<PathBuf, String> {
+        use std::os::unix::fs::PermissionsExt;
+        let safe_name = std::path::Path::new(asset_name)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty() && !s.contains(".."))
+            .ok_or_else(|| "Invalid update asset filename".to_string())?;
+        let dir = std::env::temp_dir().join(format!(
+            "tvpower-upd-{}-{}",
+            std::process::id(),
+            &crate::auth::generate_secret_hex()[..12]
+        ));
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+            .map_err(|e| e.to_string())?;
+        Ok(dir.join(safe_name))
+    };
+
     // 2. Debian / Ubuntu (.deb)
     if Command::new("dpkg").args(["-s", "tvpower-server"]).status().map(|s| s.success()).unwrap_or(false) {
         if let Some((name, url)) = info.find_asset(|n| n.ends_with(".deb")) {
-            let dest = PathBuf::from("/tmp").join(name);
+            let dest = make_private_download_path(name)?;
             println!("Downloading {}...", name);
             updater::download_to_file(url, &dest)?;
             let st = Command::new("sudo")
@@ -1275,6 +1293,7 @@ pub fn check_for_updates(apply: bool) -> Result<(), String> {
                 .status()
                 .map_err(|e| e.to_string())?;
             if st.success() {
+                let _ = fs::remove_file(&dest);
                 println!("Updated tvpower-server to v{} via apt.", info.version);
                 return Ok(());
             }
@@ -1285,7 +1304,7 @@ pub fn check_for_updates(apply: bool) -> Result<(), String> {
     // 3. Arch Linux (.pkg.tar.zst)
     if Command::new("pacman").args(["-Q", "tvpower-server"]).status().map(|s| s.success()).unwrap_or(false) {
         if let Some((name, url)) = info.find_asset(|n| n.ends_with(".pkg.tar.zst")) {
-            let dest = PathBuf::from("/tmp").join(name);
+            let dest = make_private_download_path(name)?;
             println!("Downloading {}...", name);
             updater::download_to_file(url, &dest)?;
             let st = Command::new("sudo")
@@ -1293,6 +1312,7 @@ pub fn check_for_updates(apply: bool) -> Result<(), String> {
                 .status()
                 .map_err(|e| e.to_string())?;
             if st.success() {
+                let _ = fs::remove_file(&dest);
                 println!("Updated tvpower-server to v{} via pacman.", info.version);
                 return Ok(());
             }
@@ -1303,7 +1323,7 @@ pub fn check_for_updates(apply: bool) -> Result<(), String> {
     // 4. Fedora / openSUSE / RHEL (.rpm)
     if Command::new("rpm").args(["-q", "tvpower-server"]).status().map(|s| s.success()).unwrap_or(false) {
         if let Some((name, url)) = info.find_asset(|n| n.ends_with(".rpm")) {
-            let dest = PathBuf::from("/tmp").join(name);
+            let dest = make_private_download_path(name)?;
             println!("Downloading {}...", name);
             updater::download_to_file(url, &dest)?;
             let st = Command::new("sudo")

@@ -273,15 +273,44 @@ fn parse_json_string(src: &str, start_quote: usize) -> Option<(String, usize)> {
     None
 }
 
+const MAX_API_BYTES: usize = 1024 * 1024; // 1 MiB
+const MAX_DOWNLOAD_BYTES: usize = 32 * 1024 * 1024; // 32 MiB
+
+/// Verifies that a URL uses HTTPS on an official GitHub domain (blocking userinfo tricks,
+/// HTTP downgrades, and third-party redirect/asset hosts).
+pub fn is_trusted_github_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    let (host, port_ok) = match authority.rsplit_once(':') {
+        Some((h, p)) => (h, p == "443"),
+        None => (authority, true),
+    };
+    if !port_ok {
+        return false;
+    }
+    let h = host.to_ascii_lowercase();
+    h == "github.com"
+        || h == "api.github.com"
+        || h.ends_with(".githubusercontent.com")
+}
+
 pub fn fetch_latest_release() -> Result<ReleaseInfo, String> {
-    let bytes = https_get_bytes(LATEST_RELEASE_API_URL, true)?;
+    let bytes = https_get_bytes(LATEST_RELEASE_API_URL, true, MAX_API_BYTES)?;
     let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
     parse_github_release(&text)
         .ok_or_else(|| "Unexpected response from GitHub Releases API".into())
 }
 
 pub fn download_to_file(url: &str, dest: &Path) -> Result<usize, String> {
-    let bytes = https_get_bytes(url, false)?;
+    if !is_trusted_github_url(url) {
+        return Err("Refusing to download update from untrusted URL".into());
+    }
+    let bytes = https_get_bytes(url, false, MAX_DOWNLOAD_BYTES)?;
     if bytes.len() < 16 * 1024 {
         return Err("Downloaded file looks unexpectedly small".into());
     }
@@ -294,9 +323,13 @@ pub fn download_to_file(url: &str, dest: &Path) -> Result<usize, String> {
 // ── Windows WinHTTP zero-dependency HTTPS client ─────────────────────────────
 
 #[cfg(windows)]
-fn https_get_bytes(url: &str, github_api: bool) -> Result<Vec<u8>, String> {
+fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<u8>, String> {
     use core::ffi::c_void;
     use core::ptr::{null, null_mut};
+
+    if !is_trusted_github_url(url) {
+        return Err("Refusing request to untrusted URL".into());
+    }
 
     type HINTERNET = *mut c_void;
     type BOOL = i32;
@@ -305,6 +338,8 @@ fn https_get_bytes(url: &str, github_api: bool) -> Result<Vec<u8>, String> {
     const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
     const WINHTTP_QUERY_STATUS_CODE: u32 = 19;
     const WINHTTP_QUERY_FLAG_NUMBER: u32 = 0x2000_0000;
+    const WINHTTP_OPTION_REDIRECT_POLICY: u32 = 88;
+    const WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP: u32 = 1;
 
     #[link(name = "winhttp")]
     extern "system" {
@@ -330,6 +365,12 @@ fn https_get_bytes(url: &str, github_api: bool) -> Result<Vec<u8>, String> {
             ppwszAcceptTypes: *const *const u16,
             dwFlags: u32,
         ) -> HINTERNET;
+        fn WinHttpSetOption(
+            hInternet: HINTERNET,
+            dwOption: u32,
+            lpBuffer: *const c_void,
+            dwBufferLength: u32,
+        ) -> BOOL;
         fn WinHttpAddRequestHeaders(
             hRequest: HINTERNET,
             lpszHeaders: *const u16,
@@ -416,6 +457,15 @@ fn https_get_bytes(url: &str, github_api: bool) -> Result<Vec<u8>, String> {
             return Err("WinHttpOpenRequest failed".into());
         }
 
+        // Prevent HTTPS -> HTTP downgrade on redirects
+        let redir_policy: u32 = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+        WinHttpSetOption(
+            h_req,
+            WINHTTP_OPTION_REDIRECT_POLICY,
+            (&redir_policy as *const u32) as *const c_void,
+            core::mem::size_of::<u32>() as u32,
+        );
+
         if github_api {
             let hdr = wide("Accept: application/vnd.github+json\r\n");
             WinHttpAddRequestHeaders(h_req, hdr.as_ptr(), u32::MAX, 0x2000_0000);
@@ -463,6 +513,12 @@ fn https_get_bytes(url: &str, github_api: bool) -> Result<Vec<u8>, String> {
             if read == 0 {
                 break;
             }
+            if data.len().saturating_add(read as usize) > max_bytes {
+                WinHttpCloseHandle(h_req);
+                WinHttpCloseHandle(h_connect);
+                WinHttpCloseHandle(h_session);
+                return Err("Downloaded payload exceeded maximum allowed size".into());
+            }
             data.extend_from_slice(&chunk[..read as usize]);
         }
 
@@ -476,11 +532,20 @@ fn https_get_bytes(url: &str, github_api: bool) -> Result<Vec<u8>, String> {
 // ── Linux curl HTTPS client ──────────────────────────────────────────────────
 
 #[cfg(not(windows))]
-fn https_get_bytes(url: &str, github_api: bool) -> Result<Vec<u8>, String> {
+fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<u8>, String> {
     use std::process::Command;
+    if !is_trusted_github_url(url) {
+        return Err("Refusing request to untrusted URL".into());
+    }
     let mut cmd = Command::new("curl");
     cmd.args([
         "-fsSL",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--max-filesize",
+        &max_bytes.to_string(),
         "--connect-timeout",
         "10",
         "--max-time",
@@ -491,6 +556,7 @@ fn https_get_bytes(url: &str, github_api: bool) -> Result<Vec<u8>, String> {
     if github_api {
         cmd.args(["-H", "Accept: application/vnd.github+json"]);
     }
+    cmd.arg("--");
     cmd.arg(url);
     let out = cmd
         .output()
@@ -501,12 +567,30 @@ fn https_get_bytes(url: &str, github_api: bool) -> Result<Vec<u8>, String> {
             String::from_utf8_lossy(&out.stderr).trim()
         ));
     }
+    if out.stdout.len() > max_bytes {
+        return Err("Downloaded payload exceeded maximum allowed size".into());
+    }
     Ok(out.stdout)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trusted_github_url_validation() {
+        assert!(is_trusted_github_url(LATEST_RELEASE_API_URL));
+        assert!(is_trusted_github_url(
+            "https://github.com/wikid24/TVPower/releases/download/v2026.12.3/tvpower-server.exe"
+        ));
+        assert!(is_trusted_github_url(
+            "https://objects.githubusercontent.com/github-production-release-asset/foo"
+        ));
+        assert!(!is_trusted_github_url("http://github.com/wikid24/TVPower"));
+        assert!(!is_trusted_github_url("https://github.com.evil.com/x.exe"));
+        assert!(!is_trusted_github_url("https://github.com@evil.com/x.exe"));
+        assert!(!is_trusted_github_url("https://evil.com/tvpower-server.exe"));
+    }
 
     #[test]
     fn semver_comparison_works() {

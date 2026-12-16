@@ -40,6 +40,14 @@ fn main() {
             }
             return;
         }
+        if let Some(pos) = args.iter().position(|a| a == "--apply-update") {
+            if args.len() > pos + 2 {
+                let delay_ms = args[pos + 1].parse::<u64>().unwrap_or(2000).min(15_000);
+                let copy_self = args.get(pos + 3).map(|s| s == "--copy").unwrap_or(false);
+                win::apply_self_update(delay_ms, &args[pos + 2], copy_self);
+            }
+            return;
+        }
         let quiet = args.iter().any(|a| a == "--quiet");
         if args.iter().any(|a| a == "--install-service") {
             match win::install_windows_service() {

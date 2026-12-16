@@ -48,12 +48,37 @@ object AppUpdater {
         val htmlUrl: String,
     )
 
+    private const val MAX_APK_BYTES = 50L * 1024L * 1024L // 50 MiB
+
     private val http by lazy {
         OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .followRedirects(true)
+            .followSslRedirects(false) // Never allow HTTPS -> HTTP redirect downgrade
             .build()
+    }
+
+    /** Returns true only for HTTPS URLs hosted on official GitHub domains (no userinfo/non-443 ports). */
+    fun isTrustedGitHubUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("https://")) return false
+        val rest = trimmed.removePrefix("https://")
+        val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#')
+        if (authority.isEmpty() || authority.contains('@')) return false
+        val host: String
+        val colon = authority.lastIndexOf(':')
+        if (colon >= 0) {
+            val port = authority.substring(colon + 1)
+            if (port != "443") return false
+            host = authority.substring(0, colon)
+        } else {
+            host = authority
+        }
+        val lower = host.lowercase(java.util.Locale.US)
+        return lower == "github.com" ||
+            lower == "api.github.com" ||
+            lower.endsWith(".githubusercontent.com")
     }
 
     /** Returns true if [remoteVersion] (e.g. "v1.46.4") is strictly newer than [currentVersion]. */
@@ -88,7 +113,8 @@ object AppUpdater {
         val tag = obj.optString("tag_name").trim()
         if (tag.isEmpty()) return null
         val notes = obj.optString("body").trim()
-        val htmlUrl = obj.optString("html_url").ifBlank { RELEASES_URL }
+        val rawHtmlUrl = obj.optString("html_url").trim()
+        val htmlUrl = if (isTrustedGitHubUrl(rawHtmlUrl)) rawHtmlUrl else RELEASES_URL
 
         var preferredName: String? = null
         var preferredUrl: String? = null
@@ -104,7 +130,7 @@ object AppUpdater {
                 val name = a.optString("name")
                 val url = a.optString("browser_download_url")
                 val size = a.optLong("size", 0L)
-                if (!name.endsWith(".apk", ignoreCase = true) || url.isBlank()) continue
+                if (!name.endsWith(".apk", ignoreCase = true) || !isTrustedGitHubUrl(url)) continue
                 if (name.startsWith("tvpower-android", ignoreCase = true)) {
                     preferredName = name
                     preferredUrl = url
@@ -154,6 +180,7 @@ object AppUpdater {
         onProgress: (downloaded: Long, total: Long) -> Unit,
         isCancelled: () -> Boolean,
     ): Result<File> = runCatching {
+        if (!isTrustedGitHubUrl(url)) error("Untrusted update download URL")
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val tmp = File(dir, "tvpower-update.apk.part")
         val out = File(dir, "tvpower-update.apk")
@@ -165,12 +192,16 @@ object AppUpdater {
             .build()
         http.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("Download failed (HTTP ${resp.code})")
+            val finalUrl = resp.request.url.toString()
+            if (!isTrustedGitHubUrl(finalUrl)) error("Redirected to untrusted host")
             val body = resp.body ?: error("Empty APK response")
             val total = body.contentLength()
+            if (total > MAX_APK_BYTES) error("APK exceeds maximum allowed size")
             body.byteStream().use { input ->
                 FileOutputStream(tmp).use { fos ->
                     val buf = ByteArray(16 * 1024)
                     var downloaded = 0L
+                    var headerChecked = false
                     while (true) {
                         if (isCancelled()) {
                             tmp.delete()
@@ -178,8 +209,19 @@ object AppUpdater {
                         }
                         val n = input.read(buf)
                         if (n <= 0) break
-                        fos.write(buf, 0, n)
+                        if (!headerChecked) {
+                            if (n < 4 || buf[0] != 0x50.toByte() || buf[1] != 0x4B.toByte()) {
+                                tmp.delete()
+                                error("Downloaded file is not a valid APK archive")
+                            }
+                            headerChecked = true
+                        }
                         downloaded += n
+                        if (downloaded > MAX_APK_BYTES) {
+                            tmp.delete()
+                            error("APK exceeds maximum allowed size")
+                        }
+                        fos.write(buf, 0, n)
                         onProgress(downloaded, total)
                     }
                     fos.flush()
@@ -442,8 +484,9 @@ object AppUpdater {
     }.getOrDefault(true)
 
     private fun openUrl(activity: AppCompatActivity, url: String) {
+        val safeUrl = if (isTrustedGitHubUrl(url)) url else RELEASES_URL
         runCatching {
-            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
         }
     }
 }
