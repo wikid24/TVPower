@@ -12,7 +12,7 @@ optdepends=(
   'libnotify: desktop notification for 6-digit pairing PINs'
 )
 makedepends=('cargo')
-_reltag=release-s2.1.2
+_reltag=v2026.12.1
 source=("$pkgname-$pkgver.tar.gz::https://github.com/wikid24/TVPower/archive/refs/tags/${_reltag}.tar.gz")
 sha256sums=('SKIP')
 
