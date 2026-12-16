@@ -1409,11 +1409,12 @@ pub fn install_windows_service() -> Result<(), String> {
     std::fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
     let target_exe = target_dir.join("tvpower-server.exe");
 
-    // Copy any already-paired user tokens so phones don't need to re-pair
+    // Merge any paired user tokens into service token store so phones don't need to re-pair
     let user_tok = user_tokens_path();
     let svc_tok = service_tokens_path();
-    if user_tok.exists() && !svc_tok.exists() {
-        let _ = std::fs::copy(&user_tok, &svc_tok);
+    if user_tok.exists() {
+        let svc_auth = AuthStore::new(svc_tok);
+        svc_auth.merge_from_file(&user_tok);
     }
 
     // Stop any running instance of service and wait for it to reach SERVICE_STOPPED
@@ -1706,6 +1707,27 @@ fn is_service_installed() -> bool {
         }
         CloseServiceHandle(scm);
         exists
+    }
+}
+
+fn is_service_running() -> bool {
+    let name_w = to_wide(SERVICE_NAME);
+    unsafe {
+        let scm = OpenSCManagerW(null(), null(), 0x0001); // SC_MANAGER_CONNECT
+        if scm.is_null() {
+            return false;
+        }
+        let svc = OpenServiceW(scm, name_w.as_ptr(), SERVICE_QUERY_STATUS);
+        if svc.is_null() {
+            CloseServiceHandle(scm);
+            return false;
+        }
+        let mut st: SERVICE_STATUS = core::mem::zeroed();
+        let running = QueryServiceStatus(svc, &mut st) != 0
+            && (st.dwCurrentState == SERVICE_RUNNING || st.dwCurrentState == SERVICE_START_PENDING);
+        CloseServiceHandle(svc);
+        CloseServiceHandle(scm);
+        running
     }
 }
 
@@ -2028,6 +2050,7 @@ pub fn run_tray_app() {
     let icon_stopped = create_tray_icon(IconBadge::Stopped);
     let icon_blocked = create_tray_icon(IconBadge::Blocked);
     let auth = Arc::new(AuthStore::new(user_tokens_path()));
+    auth.merge_from_file(&service_tokens_path());
     let log = Arc::new(LogBuffer::new());
     if is_firewall_blocking_exe() {
         log.push("WARNING: Windows Firewall currently has a Block rule for tvpower-server.exe.");
@@ -2131,12 +2154,18 @@ pub fn run_tray_app() {
                             unsafe { PostMessageW(hwnd_raw as HWND, WM_CLIENT_CONNECTED, 0, 0); }
                         }
                     }
-                } else if was_svc_running {
-                    was_svc_running = false;
-                    if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
-                        st.connected_name.clear();
+                } else {
+                    if was_svc_running {
+                        was_svc_running = false;
+                        if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+                            st.connected_name.clear();
+                        }
+                        unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
                     }
-                    unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+                    // Self-heal if the Windows Service was uninstalled while tray stayed alive
+                    if !is_service_installed() {
+                        resume_user_mode_after_service_removal(hwnd_raw);
+                    }
                 }
             }
         });
@@ -2320,9 +2349,54 @@ fn install_service_keeping_tray(hwnd_raw: usize) {
     });
 }
 
+/// Switches a running tray process from Service Companion Mode back to live User Mode:
+/// merges any tokens paired while the service was running and retries port binding briefly
+/// while SCM releases TCP/UDP sockets.
+fn resume_user_mode_after_service_removal(hwnd_raw: usize) {
+    let (auth, log) = {
+        let mut guard = TRAY_STATE.lock().unwrap();
+        let Some(ref mut st) = *guard else { return };
+        if !st.service_mode && st.local_server.is_some() {
+            return;
+        }
+        st.auth.merge_from_file(&service_tokens_path());
+        st.service_mode = false;
+        st.user_stopped = false;
+        st.connected_name.clear();
+        st.active_pin.clear();
+        (st.auth.clone(), st.log.clone())
+    };
+
+    let mut bound = None;
+    let mut last_err = String::new();
+    for _ in 0..14 {
+        match spawn_local_server(hwnd_raw, auth.clone(), log.clone()) {
+            Ok(handle) => {
+                bound = Some(handle);
+                break;
+            }
+            Err(e) => {
+                last_err = e.to_string();
+                thread::sleep(Duration::from_millis(350));
+            }
+        }
+    }
+
+    if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+        if let Some(handle) = bound {
+            st.local_server = Some(handle);
+            st.log.push("Windows Service removed — resumed User Mode seamlessly.");
+        } else {
+            st.log.push(format!("Service removed, User Mode bind error: {}", last_err));
+        }
+    }
+    unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+}
+
 /// Uninstalls the Windows Service while keeping the tray icon alive, automatically resuming
-/// User Mode once the service has been removed.
+/// User Mode once the service has been stopped/removed so paired devices stay connected.
 fn uninstall_service_keeping_tray(hwnd_raw: usize) {
+    let was_running = is_service_running() || query_service_ipc("STATUS").is_some();
     if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
         st.log.push("Uninstalling Windows Service...");
     }
@@ -2330,35 +2404,20 @@ fn uninstall_service_keeping_tray(hwnd_raw: usize) {
 
     let _ = thread::spawn(move || {
         let mut removed = false;
-        for _ in 0..40 {
+        for _ in 0..50 {
             thread::sleep(Duration::from_millis(500));
-            if !is_service_installed() {
+            let gone = !is_service_installed()
+                || (was_running && !is_service_running() && query_service_ipc("STATUS").is_none());
+            if gone {
                 removed = true;
                 break;
             }
         }
         if removed {
-            // Give SCM a moment to release TCP/UDP ports before re-binding in User Mode
-            thread::sleep(Duration::from_millis(400));
-            let mut guard = TRAY_STATE.lock().unwrap();
-            if let Some(ref mut st) = *guard {
-                st.service_mode = false;
-                st.connected_name.clear();
-                st.active_pin.clear();
-                if st.local_server.is_none() && !st.user_stopped {
-                    match spawn_local_server(hwnd_raw, st.auth.clone(), st.log.clone()) {
-                        Ok(handle) => {
-                            st.local_server = Some(handle);
-                            st.log.push("Windows Service removed — resumed User Mode.");
-                        }
-                        Err(e) => {
-                            st.log.push(format!("Service removed, User Mode bind error: {}", e));
-                        }
-                    }
-                }
-            }
+            resume_user_mode_after_service_removal(hwnd_raw);
+        } else {
+            unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
         }
-        unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
     });
 }
 

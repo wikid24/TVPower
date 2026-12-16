@@ -97,6 +97,28 @@ impl AuthStore {
         let _ = fs::remove_file(&self.tokens_path);
     }
 
+    /// Merges any valid paired tokens from another token file (e.g. Service <-> User mode
+    /// handoff) so already-paired devices stay connected without re-pairing.
+    #[allow(dead_code)]
+    pub fn merge_from_file(&self, other_path: &std::path::Path) {
+        let Ok(contents) = fs::read_to_string(other_path) else {
+            return;
+        };
+        let mut tokens = self.tokens.lock().unwrap();
+        let mut added = false;
+        for line in contents.lines() {
+            let t = line.trim();
+            if t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()) {
+                if tokens.insert(t.to_string()) {
+                    added = true;
+                }
+            }
+        }
+        if added {
+            self.save_locked(&tokens);
+        }
+    }
+
     pub fn paired_count(&self) -> usize {
         self.tokens.lock().unwrap().len()
     }
