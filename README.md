@@ -47,10 +47,10 @@ TV Power is a free, open source Android remote for **LG webOS TVs**, **NVIDIA Sh
 
 ## Download
 
-Grab the latest builds from the [Releases](../../releases) page *(Android app releases `v*` and PC Server releases `server-v*` are versioned and updated independently)*:
+Grab the latest builds from the [Latest Release](../../releases/latest) page *(each release bundles both the Android app `v1.x` and PC Server `v2.x` together, while each app's auto-updater tracks only its own independent version)*:
 
 - **Android App:** `tvpower-android-<version>.apk` (you may need to allow installing from unknown sources).
-- **Windows PC Server:** `tvpower-server-windows-x86_64.exe` (single standalone executable, no installer or admin rights needed).
+- **Windows PC Server:** `tvpower-server-windows-x86_64-<version>.exe` (single standalone executable, no installer or admin rights needed).
 - **Linux PC Server:**
   - **Ubuntu / Debian / Mint / Pop!_OS:** `tvpower-server_<version>_amd64.deb` (`sudo apt install ./tvpower-server_*_amd64.deb`)
   - **Arch / Manjaro / EndeavourOS:** `tvpower-server-<version>-1-x86_64.pkg.tar.zst` (`sudo pacman -U ./tvpower-server-*-x86_64.pkg.tar.zst`) — or build with [PKGBUILD](pc-server/packaging/arch/PKGBUILD)
@@ -60,7 +60,7 @@ Grab the latest builds from the [Releases](../../releases) page *(Android app re
 ## Setup
 
 ### PC over Wi-Fi (Windows & Linux)
-1. **Windows:** Download and run `tvpower-server-windows-x86_64.exe`. A TV Power remote icon appears in your taskbar tray (no admin rights needed).
+1. **Windows:** Download and run `tvpower-server-windows-x86_64-<version>.exe`. A TV Power remote icon appears in your taskbar tray (no admin rights needed).
    - *Windows Firewall:* Allow access if prompted, or click the tray icon → **Allow Through Windows Firewall** (and **Remove Windows Firewall Rules** anytime).
    - *Optional Login Screen & UAC support:* Click the tray icon → **Enable Login Screen & UAC Support (Install Service)** (uninstallable anytime from the tray menu).
 2. **Linux:** Install the package for your distro (`.deb`, `.pkg.tar.zst`, `.rpm`) and launch **TV Power PC Server** from your application menu, or run the portable `.AppImage` with no root required.

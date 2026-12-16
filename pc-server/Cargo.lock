@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "tvpower-server"
-version = "1.46.4"
+version = "2.0.0"

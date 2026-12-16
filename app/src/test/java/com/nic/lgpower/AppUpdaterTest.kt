@@ -49,33 +49,31 @@ class AppUpdaterTest {
     }
 
     @Test
-    fun parseLatestAndroidReleaseSkipsServerOnlyReleases() {
-        val releases = """
-            [
-              {
-                "tag_name": "server-v1.46.3",
-                "draft": false,
-                "prerelease": false,
-                "html_url": "https://github.com/wikid24/TVPower/releases/tag/server-v1.46.3",
-                "assets": [
-                  { "name": "tvpower-server-windows-x86_64.exe", "size": 370000, "browser_download_url": "https://example.com/server.exe" }
-                ]
-              },
-              {
-                "tag_name": "v1.46.2",
-                "draft": false,
-                "prerelease": false,
-                "html_url": "https://github.com/wikid24/TVPower/releases/tag/v1.46.2",
-                "assets": [
-                  { "name": "tvpower-android-1.46.2.apk", "size": 1421191, "browser_download_url": "https://example.com/tvpower-android-1.46.2.apk" }
-                ]
-              }
-            ]
+    fun unifiedReleaseWithOnlyServerUpdateDoesNotTriggerAndroidUpdate() {
+        val unified = """
+            {
+              "tag_name": "v1.46.4-s2.1.0",
+              "html_url": "https://github.com/wikid24/TVPower/releases/tag/v1.46.4-s2.1.0",
+              "body": "Android App: v1.46.4\nPC Server: v2.1.0",
+              "assets": [
+                {
+                  "name": "tvpower-android-1.46.4.apk",
+                  "size": 1421191,
+                  "browser_download_url": "https://example.com/tvpower-android-1.46.4.apk"
+                },
+                {
+                  "name": "tvpower-server-windows-x86_64-2.1.0.exe",
+                  "size": 380000,
+                  "browser_download_url": "https://example.com/tvpower-server-windows-x86_64-2.1.0.exe"
+                }
+              ]
+            }
         """.trimIndent()
 
-        val parsed = AppUpdater.parseLatestAndroidRelease(releases)
+        val parsed = AppUpdater.parseLatestRelease(unified)
         assertNotNull(parsed)
-        assertEquals("1.46.2", parsed!!.version)
-        assertEquals("https://example.com/tvpower-android-1.46.2.apk", parsed.apkUrl)
+        assertEquals("1.46.4", parsed!!.version)
+        assertFalse(AppUpdater.isNewer(parsed.version, "1.46.4"))
+        assertTrue(AppUpdater.isNewer(parsed.version, "1.46.3"))
     }
 }

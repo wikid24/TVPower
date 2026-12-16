@@ -1,6 +1,6 @@
 # Maintainer: TV Power Contributors
 pkgname=tvpower-server
-pkgver=1.46.4
+pkgver=2.0.0
 pkgrel=1
 pkgdesc="Lightweight native Wi-Fi PC Mouse & Keyboard companion server for the TV Power Android app"
 arch=('x86_64' 'aarch64')
@@ -12,21 +12,22 @@ optdepends=(
   'libnotify: desktop notification for 6-digit pairing PINs'
 )
 makedepends=('cargo')
-source=("$pkgname-$pkgver.tar.gz::https://github.com/wikid24/TVPower/archive/refs/tags/server-v$pkgver.tar.gz")
+_reltag=v1.46.4
+source=("$pkgname-$pkgver.tar.gz::https://github.com/wikid24/TVPower/archive/refs/tags/${_reltag}.tar.gz")
 sha256sums=('SKIP')
 
 build() {
-  cd "$srcdir/TVPower-server-v$pkgver/pc-server"
+  cd "$srcdir/TVPower-${_reltag#v}/pc-server"
   cargo build --release --locked
 }
 
 check() {
-  cd "$srcdir/TVPower-server-v$pkgver/pc-server"
+  cd "$srcdir/TVPower-${_reltag#v}/pc-server"
   cargo test --locked
 }
 
 package() {
-  cd "$srcdir/TVPower-server-v$pkgver/pc-server"
+  cd "$srcdir/TVPower-${_reltag#v}/pc-server"
   install -Dm755 "target/release/tvpower-server" "$pkgdir/usr/bin/tvpower-server"
   install -Dm644 "packaging/tvpower-server.desktop" "$pkgdir/usr/share/applications/tvpower-server.desktop"
   install -Dm644 "packaging/tvpower-server.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/tvpower-server.svg"

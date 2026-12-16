@@ -27,12 +27,17 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object AppUpdater {
 
-    const val RELEASES_API = "https://api.github.com/repos/wikid24/TVPower/releases?per_page=30"
+    const val LATEST_RELEASE_API = "https://api.github.com/repos/wikid24/TVPower/releases/latest"
     const val RELEASES_URL = "https://github.com/wikid24/TVPower/releases"
 
     private const val PREF_LAST_CHECK_MS = "update_last_check_ms"
     private const val PREF_SKIPPED_VERSION = "update_skipped_version"
     private const val AUTO_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+
+    private val APK_VERSION_REGEX =
+        Regex("""tvpower-android-v?(\d+(?:\.\d+)+)\.apk""", RegexOption.IGNORE_CASE)
+    private val BODY_ANDROID_VERSION_REGEX =
+        Regex("""Android(?:\s+App)?\s*:\**\s*v?(\d+(?:\.\d+)+)""", RegexOption.IGNORE_CASE)
 
     data class ReleaseInfo(
         val version: String,
@@ -51,7 +56,7 @@ object AppUpdater {
             .build()
     }
 
-    /** Returns true if [remoteVersion] (e.g. "v1.46.0") is strictly newer than [currentVersion]. */
+    /** Returns true if [remoteVersion] (e.g. "v1.46.4") is strictly newer than [currentVersion]. */
     fun isNewer(remoteVersion: String, currentVersion: String): Boolean {
         val r = parseSemver(remoteVersion)
         val c = parseSemver(currentVersion)
@@ -71,17 +76,24 @@ object AppUpdater {
         return cleaned.split('.').map { it.toIntOrNull() ?: 0 }
     }
 
-    /** Parses a GitHub Releases API JSON payload and picks the best matching Android APK asset. */
+    /**
+     * Parses a unified GitHub Release JSON payload and extracts Android's own version
+     * independently of the PC Server version or release tag:
+     *   1. `tvpower-android-<ver>.apk` asset filename
+     *   2. `Android App: v<ver>` line in release notes
+     *   3. Fallback to `tag_name`
+     */
     fun parseLatestRelease(json: String): ReleaseInfo? = runCatching {
         val obj = JSONObject(json)
         val tag = obj.optString("tag_name").trim()
         if (tag.isEmpty()) return null
-        val version = tag.removePrefix("v").removePrefix("V")
         val notes = obj.optString("body").trim()
         val htmlUrl = obj.optString("html_url").ifBlank { RELEASES_URL }
 
+        var preferredName: String? = null
         var preferredUrl: String? = null
         var preferredSize = 0L
+        var fallbackName: String? = null
         var fallbackUrl: String? = null
         var fallbackSize = 0L
 
@@ -94,15 +106,25 @@ object AppUpdater {
                 val size = a.optLong("size", 0L)
                 if (!name.endsWith(".apk", ignoreCase = true) || url.isBlank()) continue
                 if (name.startsWith("tvpower-android", ignoreCase = true)) {
+                    preferredName = name
                     preferredUrl = url
                     preferredSize = size
                     break
                 } else if (fallbackUrl == null) {
+                    fallbackName = name
                     fallbackUrl = url
                     fallbackSize = size
                 }
             }
         }
+
+        val apkName = preferredName ?: fallbackName
+        val versionFromApk = apkName?.let { APK_VERSION_REGEX.find(it)?.groupValues?.getOrNull(1) }
+        val versionFromBody = BODY_ANDROID_VERSION_REGEX.find(notes)?.groupValues?.getOrNull(1)
+        val version = versionFromApk
+            ?: versionFromBody
+            ?: tag.removePrefix("v").removePrefix("V")
+
         ReleaseInfo(
             version = version,
             tag = tag,
@@ -113,40 +135,16 @@ object AppUpdater {
         )
     }.getOrNull()
 
-    /**
-     * Parses the GitHub `/releases` array and returns the highest-version non-draft, non-prerelease
-     * release that ships an Android APK (ignoring PC-server-only `server-v*` releases).
-     */
-    fun parseLatestAndroidRelease(jsonArray: String): ReleaseInfo? = runCatching {
-        val trimmed = jsonArray.trim()
-        if (trimmed.startsWith("{")) {
-            return parseLatestRelease(trimmed)?.takeIf { it.apkUrl != null }
-        }
-        val arr = org.json.JSONArray(trimmed)
-        var best: ReleaseInfo? = null
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) continue
-            val tag = obj.optString("tag_name").trim()
-            if (tag.startsWith("server-", ignoreCase = true)) continue
-            val parsed = parseLatestRelease(obj.toString()) ?: continue
-            if (parsed.apkUrl != null && (best == null || isNewer(parsed.version, best.version))) {
-                best = parsed
-            }
-        }
-        best
-    }.getOrNull()
-
     fun fetchLatest(): Result<ReleaseInfo> = runCatching {
         val req = Request.Builder()
-            .url(RELEASES_API)
+            .url(LATEST_RELEASE_API)
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "TVPower-Android/${BuildConfig.VERSION_NAME}")
             .build()
         http.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("GitHub returned HTTP ${resp.code}")
             val body = resp.body?.string().orEmpty()
-            parseLatestAndroidRelease(body) ?: error("No Android release found")
+            parseLatestRelease(body) ?: error("Invalid release response")
         }
     }
 

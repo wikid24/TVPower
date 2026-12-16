@@ -13,6 +13,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(66, "1.46.4", "2026-12-15", listOf(
+            "Unified GitHub Releases bundle both Android and PC Server (now on its own v2.0.0+ version schema) while each auto-updater checks only its own component version",
+            "Fixed Windows PC Server self-update file lock error (os error 32) when updating in Windows Service mode",
+        )),
         Release(65, "1.46.3", "2026-12-15", listOf(
             "Decoupled Android app and PC Server releases: the Android updater now tracks only Android releases and ignores PC-server-only updates",
         )),
