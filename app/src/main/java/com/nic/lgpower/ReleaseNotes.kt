@@ -13,6 +13,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(75, "1.47.1", "2026-12-16", listOf(
+            "Fixed slow cascading backspaces and re-typing when editing mid-sentence in the PC remote textbox: now tracks the PC caret and coalesces rapid corrections into one minimal edit without touching the rest of the sentence",
+            "Changed the ✕ button on the PC keyboard bar to clear only the textbox while keeping the keyboard open",
+        )),
         Release(74, "1.47.0", "2026-12-16", listOf(
             "Added full Samsung Smart TV (Tizen 2016–2026) support with automatic SSDP/LAN discovery, one-tap pairing, Wake-on-LAN, and Frame TV long-press full power-off",
             "Tailored the Samsung TV remote layout with Source, Ambient/Art Mode, TV Guide, Channel +/- pill, Media, Colors, Numpad, Keyboard typing, and Samsung app shortcuts",

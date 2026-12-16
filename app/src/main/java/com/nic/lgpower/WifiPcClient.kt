@@ -81,6 +81,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         data class Click(val buttonBit: Int) : Action()
         data class ModifierState(val modBit: Int, val down: Boolean) : Action()
         data class KeyTap(val keyCode: Int, val modifiers: Int) : Action()
+        data class KeyRepeat(val keyCode: Int, val count: Int, val modifiers: Int) : Action()
         data class KeyCombo(val modifiers: Int, val keyCodes: IntArray) : Action()
         data class Text(val text: String) : Action()
         data class ConsumerTap(val usage: Int) : Action()
@@ -96,6 +97,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     @Volatile private var targetToken = ""
     @Volatile private var targetName = "PC"
     @Volatile private var connectionGen = 0
+    @Volatile private var serverCaps = 0
 
     @Volatile private var currentState: State = State.Disconnected
     @Volatile private var tcpSocket: Socket? = null
@@ -238,6 +240,10 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
 
     override fun sendKeyTap(keyCode: Int, modifiers: Int) = enqueue(Action.KeyTap(keyCode, modifiers))
 
+    override fun sendKeyRepeat(keyCode: Int, count: Int, modifiers: Int) {
+        if (count > 0) enqueue(Action.KeyRepeat(keyCode, count, modifiers))
+    }
+
     override fun sendShortcut(parsed: HidProtocol.ParsedShortcut) {
         enqueue(
             when (parsed) {
@@ -290,6 +296,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                     error("Unexpected auth reply: ${reply.op}")
                 }
                 val sessionUdpKey = reply.payload.copyOfRange(0, 8)
+                val caps = if (reply.payload.size >= 9) reply.payload[8].toInt() and 0xFF else 0
                 val targetAddr = InetAddress.getByName(ip)
                 uSock = DatagramSocket()
                 if (!LanNetwork.isTethered(appContext, ip)) {
@@ -307,6 +314,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                     udpSocket = uSock
                     udpTargetAddr = targetAddr
                     udpKey = sessionUdpKey
+                    serverCaps = caps
                     udpSeq.set(1)
                 }
 
@@ -444,6 +452,19 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 sendTcpSafe(WifiPcProto.OP_KEY_MOD, WifiPcProto.keyModPayload(action.modBit, action.down))
             is Action.KeyTap ->
                 sendTcpSafe(WifiPcProto.OP_KEY_TAP, WifiPcProto.keyTapPayload(action.keyCode, action.modifiers))
+            is Action.KeyRepeat -> {
+                if ((serverCaps and WifiPcProto.CAP_KEY_REPEAT) != 0) {
+                    sendTcpSafe(
+                        WifiPcProto.OP_KEY_REPEAT,
+                        WifiPcProto.keyRepeatPayload(action.keyCode, action.count, action.modifiers),
+                    )
+                } else {
+                    val payload = WifiPcProto.keyTapPayload(action.keyCode, action.modifiers)
+                    repeat(action.count) {
+                        if (!sendTcpSafe(WifiPcProto.OP_KEY_TAP, payload)) return
+                    }
+                }
+            }
             is Action.KeyCombo ->
                 sendTcpSafe(WifiPcProto.OP_KEY_COMBO, WifiPcProto.keyComboPayload(action.modifiers, action.keyCodes))
             is Action.Text ->

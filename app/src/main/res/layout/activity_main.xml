@@ -1491,7 +1491,7 @@
                         android:text="✕"
                         android:textSize="14sp"
                         android:textStyle="bold"
-                        android:contentDescription="Hide keyboard"
+                        android:contentDescription="Clear text"
                         android:clickable="true"
                         android:focusable="true"
                         android:visibility="gone" />

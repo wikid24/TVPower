@@ -14,6 +14,10 @@ interface PcInputSink {
     fun click(buttonBit: Int)
     fun setModifier(modBit: Int, down: Boolean)
     fun sendKeyTap(keyCode: Int, modifiers: Int = 0)
+    /** Fast repeated key tap for text-editing cursor movement and multi-backspace. */
+    fun sendKeyRepeat(keyCode: Int, count: Int, modifiers: Int = 0) {
+        repeat(count.coerceAtLeast(0)) { sendKeyTap(keyCode, modifiers) }
+    }
     fun sendShortcut(parsed: HidProtocol.ParsedShortcut)
     fun sendText(text: String)
     fun sendSystemAction(actionId: Int): Boolean = false

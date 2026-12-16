@@ -54,8 +54,33 @@ object PcKeyboardLogic {
     data class TextDiff(val backspaces: Int, val textToType: String)
 
     /**
+     * Minimal cursor-aware edit needed to transform [previous] (with PC caret at [previousCursor])
+     * into [current] without deleting or re-typing the unchanged suffix after the edit point.
+     *
+     * - [cursorDelta]: negative = press LEFT `|cursorDelta|` times, positive = press RIGHT `cursorDelta` times
+     * - [backspaces]: number of BACKSPACE presses after moving the caret
+     * - [textToType]: exact substring to type after backspaces
+     * - [newCursor]: resulting UTF-16 caret offset in [current]
+     */
+    data class CursorEdit(
+        val cursorDelta: Int,
+        val backspaces: Int,
+        val textToType: String,
+        val newCursor: Int,
+    ) {
+        val isNoOp: Boolean get() = cursorDelta == 0 && backspaces == 0 && textToType.isEmpty()
+
+        /**
+         * Normal single-character typing or single-character backspace right at the current PC
+         * caret flushes immediately (0 ms). Cursor jumps or multi-char replacements coalesce briefly
+         * so rapid mid-sentence corrections send ONE concise edit instead of cascading repeatedly.
+         */
+        val shouldCoalesce: Boolean get() = cursorDelta != 0 || backspaces > 1
+    }
+
+    /**
      * Computes minimal backspaces + appended text needed to transform [previous] into [current]
-     * on the remote PC (supports normal typing, swipe/glide typing, and IME autocorrect).
+     * from the end of the buffer (kept for simple append-only callers).
      */
     fun computeTextDiff(previous: String, current: String): TextDiff {
         val minLen = minOf(previous.length, current.length)
@@ -66,6 +91,70 @@ object PcKeyboardLogic {
         return TextDiff(
             backspaces = previous.length - common,
             textToType = current.substring(common),
+        )
+    }
+
+    /**
+     * Computes the minimal cursor-aware edit transforming [previous] (with PC caret at
+     * [previousCursor]) into [current] without touching the unchanged suffix.
+     *
+     * Passing Android's [currentSelectionEnd] disambiguates edits inside repeated characters
+     * (e.g. `"boook"` -> `"book"`) so the PC caret lands at the exact Android caret position.
+     */
+    fun computeCursorEdit(
+        previous: String,
+        current: String,
+        previousCursor: Int = previous.length,
+        currentSelectionEnd: Int = -1,
+    ): CursorEdit {
+        val prevCursor = previousCursor.coerceIn(0, previous.length)
+        if (previous == current) {
+            return CursorEdit(0, 0, "", prevCursor)
+        }
+
+        val minLen = minOf(previous.length, current.length)
+        var prefix = 0
+        while (prefix < minLen && previous[prefix] == current[prefix]) {
+            prefix++
+        }
+
+        // Disambiguate repeated-character edits using the Android EditText's caret when valid
+        if (currentSelectionEnd in 0..current.length) {
+            val delta = current.length - previous.length
+            val selBound = if (delta > 0) (currentSelectionEnd - delta).coerceAtLeast(0) else currentSelectionEnd
+            if (selBound < prefix) prefix = selBound
+        }
+
+        // Never split a UTF-16 surrogate pair
+        if (prefix > 0 && Character.isHighSurrogate(previous[prefix - 1])) {
+            prefix--
+        }
+
+        var suffix = 0
+        val maxSuffix = minLen - prefix
+        while (suffix < maxSuffix &&
+            previous[previous.length - 1 - suffix] == current[current.length - 1 - suffix]
+        ) {
+            suffix++
+        }
+        if (suffix > 0 && Character.isLowSurrogate(previous[previous.length - suffix])) {
+            suffix--
+        }
+
+        val editEndInPrev = previous.length - suffix
+        val editEndInCurr = current.length - suffix
+        val cursorDelta = when {
+            editEndInPrev < prevCursor -> -previous.codePointCount(editEndInPrev, prevCursor)
+            editEndInPrev > prevCursor -> previous.codePointCount(prevCursor, editEndInPrev)
+            else -> 0
+        }
+        val backspaces = previous.codePointCount(prefix, editEndInPrev)
+        val insertText = current.substring(prefix, editEndInCurr)
+        return CursorEdit(
+            cursorDelta = cursorDelta,
+            backspaces = backspaces,
+            textToType = insertText,
+            newCursor = editEndInCurr,
         )
     }
 

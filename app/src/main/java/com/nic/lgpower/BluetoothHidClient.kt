@@ -92,6 +92,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         data class Click(val buttonBit: Int) : Action()
         data class KeyCombo(val modifiers: Int, val keyCodes: IntArray) : Action()
         data class KeyTap(val modifiers: Int, val keyCode: Int) : Action()
+        data class KeyRepeat(val modifiers: Int, val keyCode: Int, val count: Int) : Action()
         data class ModifierState(val modBit: Int, val down: Boolean) : Action()
         data class Text(val text: String) : Action()
         data class ConsumerTap(val usage: Int) : Action()
@@ -406,6 +407,10 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
 
     override fun sendKeyTap(keyCode: Int, modifiers: Int) = enqueue(Action.KeyTap(modifiers, keyCode))
 
+    override fun sendKeyRepeat(keyCode: Int, count: Int, modifiers: Int) {
+        if (count > 0) enqueue(Action.KeyRepeat(modifiers, keyCode, count))
+    }
+
     override fun sendShortcut(parsed: HidProtocol.ParsedShortcut) {
         enqueue(
             when (parsed) {
@@ -532,6 +537,17 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
                 sleepQuiet(8L)
                 HidProtocol.fillKeyboardReport(keyBuf, heldModifiers)
                 sendReport(HidProtocol.REPORT_ID_KEYBOARD, keyBuf)
+            }
+            is Action.KeyRepeat -> {
+                val mods = heldModifiers or action.modifiers
+                repeat(action.count) {
+                    HidProtocol.fillKeyboardReport(keyBuf, mods, intArrayOf(action.keyCode))
+                    sendReport(HidProtocol.REPORT_ID_KEYBOARD, keyBuf)
+                    sleepQuiet(4L)
+                    HidProtocol.fillKeyboardReport(keyBuf, heldModifiers)
+                    sendReport(HidProtocol.REPORT_ID_KEYBOARD, keyBuf)
+                    sleepQuiet(2L)
+                }
             }
             is Action.KeyCombo -> {
                 HidProtocol.fillKeyboardReport(keyBuf, heldModifiers or action.modifiers, action.keyCodes)

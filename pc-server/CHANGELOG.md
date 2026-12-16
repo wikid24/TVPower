@@ -1,5 +1,8 @@
 # TV Power PC Server Changelog
 
+## v2.1.6 (2026-12-16)
+- Added fast batched key-repeat support (`OP_KEY_REPEAT` / `CAP_KEY_REPEAT`) on Windows and Linux so mid-sentence cursor navigation and multi-backspace edits from the Android PC remote complete in milliseconds while preserving standard 40 ms hold timing for manual key taps.
+
 ## v2.1.5 (2026-12-16)
 - Security hardening (Windows): locked down `C:\ProgramData\TVPowerServer` and `tokens.txt` ACLs so standard users cannot read/modify service tokens or overwrite the `LocalSystem` executable; restricted firewall allow rules to Private/Domain networks only; upgraded the input-agent loopback secret to 256-bit constant-time verification.
 - Security hardening (Auth & Protocol): added 5-attempt PIN invalidation with a 30-second lockout, 500 ms failed-auth throttling, loopback pairing block, concurrent TCP client caps & idle timeouts, peer-IP binding for UDP motion sessions, and sanitized client names (no plaintext PINs in logs).

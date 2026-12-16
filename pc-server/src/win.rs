@@ -749,6 +749,51 @@ impl InputBackend for WinDirectInjector {
                     send_inputs(&mod_up);
                 }
             }
+            InputEvent::KeyRepeat { mods, hid_code, count } => {
+                let n = (*count as usize).min(1024);
+                if n == 0 {
+                    return;
+                }
+                let (Some(down), Some(up)) = (
+                    hid_key_input(*hid_code, false),
+                    hid_key_input(*hid_code, true),
+                ) else {
+                    return;
+                };
+                let held = self.state.lock().unwrap().key_mods;
+                let extra = *mods & !held;
+                if extra != 0 {
+                    let mut mod_down = Vec::new();
+                    push_mod_inputs(&mut mod_down, extra, true);
+                    send_inputs(&mod_down);
+                    thread::sleep(Duration::from_millis(MOD_SETTLE_MS));
+                }
+                // Batch up to 16 down/up pairs per SendInput call with 2ms pacing so
+                // cursor navigation and multi-backspace complete in milliseconds without
+                // overflowing slower foreground app message queues.
+                const CHUNK: usize = 16;
+                let mut remaining = n;
+                let mut batch = Vec::with_capacity(CHUNK * 2);
+                while remaining > 0 {
+                    let step = remaining.min(CHUNK);
+                    batch.clear();
+                    for _ in 0..step {
+                        batch.push(down);
+                        batch.push(up);
+                    }
+                    send_inputs(&batch);
+                    remaining -= step;
+                    if remaining > 0 {
+                        thread::sleep(Duration::from_millis(2));
+                    }
+                }
+                if extra != 0 {
+                    thread::sleep(Duration::from_millis(MOD_SETTLE_MS));
+                    let mut mod_up = Vec::new();
+                    push_mod_inputs(&mut mod_up, extra, false);
+                    send_inputs(&mod_up);
+                }
+            }
             InputEvent::KeyCombo { mods, hid_codes } => {
                 let held = self.state.lock().unwrap().key_mods;
                 let extra = *mods & !held;

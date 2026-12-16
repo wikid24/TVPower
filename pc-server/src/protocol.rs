@@ -27,7 +27,11 @@ pub const OP_TEXT_UTF8: u8 = 0x23;
 pub const OP_CONSUMER_TAP: u8 = 0x24;
 pub const OP_RELEASE_ALL: u8 = 0x25;
 pub const OP_SYS_ACTION: u8 = 0x26;
+pub const OP_KEY_REPEAT: u8 = 0x27;
 pub const OP_PING: u8 = 0x30;
+
+// Optional capability bitmask appended as byte 8 of OP_AUTH_OK
+pub const CAP_KEY_REPEAT: u8 = 0x01;
 
 // System action IDs for OP_SYS_ACTION
 pub const SYS_DISPLAY_INTERNAL: u8 = 0x01; // PC Screen Only
@@ -61,6 +65,7 @@ pub enum InputEvent {
     MouseClick { button_bit: u8 },
     KeyModifier { mod_bit: u8, down: bool },
     KeyTap { mods: u8, hid_code: u8 },
+    KeyRepeat { mods: u8, hid_code: u8, count: u16 },
     KeyCombo { mods: u8, hid_codes: Vec<u8> },
     TextUtf8(String),
     ConsumerTap { usage: u16 },
@@ -156,6 +161,11 @@ pub fn decode_input_event(op: u8, payload: &[u8]) -> Option<InputEvent> {
             mods: payload[0],
             hid_code: payload[1],
         }),
+        OP_KEY_REPEAT if payload.len() >= 4 => Some(InputEvent::KeyRepeat {
+            mods: payload[0],
+            hid_code: payload[1],
+            count: u16::from_be_bytes([payload[2], payload[3]]).min(1024),
+        }),
         OP_KEY_COMBO if payload.len() >= 2 => {
             let mods = payload[0];
             let count = (payload[1] as usize).min(6);
@@ -200,6 +210,10 @@ pub fn encode_input_event(ev: &InputEvent) -> (u8, Vec<u8>) {
             (OP_KEY_MOD, vec![*mod_bit, if *down { 1 } else { 0 }])
         }
         InputEvent::KeyTap { mods, hid_code } => (OP_KEY_TAP, vec![*mods, *hid_code]),
+        InputEvent::KeyRepeat { mods, hid_code, count } => {
+            let c = (*count).min(1024).to_be_bytes();
+            (OP_KEY_REPEAT, vec![*mods, *hid_code, c[0], c[1]])
+        }
         InputEvent::KeyCombo { mods, hid_codes } => {
             let n = hid_codes.len().min(6);
             let mut p = Vec::with_capacity(2 + n);
@@ -259,6 +273,7 @@ mod tests {
             InputEvent::MouseClick { button_bit: 2 },
             InputEvent::KeyModifier { mod_bit: 0x01, down: true },
             InputEvent::KeyTap { mods: 0x04, hid_code: 0x3D },
+            InputEvent::KeyRepeat { mods: 0x00, hid_code: 0x50, count: 84 },
             InputEvent::KeyCombo { mods: 0x0A, hid_codes: vec![0x50] },
             InputEvent::TextUtf8("Hello PC!".into()),
             InputEvent::ConsumerTap { usage: 0x00CD },

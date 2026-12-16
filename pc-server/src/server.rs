@@ -6,9 +6,9 @@
 use crate::auth::{generate_udp_key, AuthStore};
 use crate::protocol::{
     decode_input_event, format_discovery_reply, parse_udp_motion, read_frame, write_frame,
-    InputEvent, DISCOVERY_MAGIC, DISCOVERY_PORT, OP_AUTH, OP_AUTH_ERR, OP_AUTH_OK, OP_LED_STATE,
-    OP_PAIR_CHALLENGE, OP_PAIR_OK, OP_PAIR_REQ, OP_PAIR_VERIFY, OP_PING, OP_PONG, TCP_PORT,
-    UDP_PACKET_LEN, UDP_PORT,
+    InputEvent, CAP_KEY_REPEAT, DISCOVERY_MAGIC, DISCOVERY_PORT, OP_AUTH, OP_AUTH_ERR, OP_AUTH_OK,
+    OP_LED_STATE, OP_PAIR_CHALLENGE, OP_PAIR_OK, OP_PAIR_REQ, OP_PAIR_VERIFY, OP_PING, OP_PONG,
+    TCP_PORT, UDP_PACKET_LEN, UDP_PORT,
 };
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -499,7 +499,10 @@ fn handle_tcp_client(
                         on_notice(ServerNotice::ClientConnected {
                             client_name: client_name.clone(),
                         });
-                        if write_frame(&mut stream, OP_AUTH_OK, &udp_key).is_err() {
+                        let mut auth_ok = Vec::with_capacity(9);
+                        auth_ok.extend_from_slice(&udp_key);
+                        auth_ok.push(CAP_KEY_REPEAT);
+                        if write_frame(&mut stream, OP_AUTH_OK, &auth_ok).is_err() {
                             break;
                         }
                         if !push_leds_if_changed(&mut stream, &backend, &mut last_led_mask) {

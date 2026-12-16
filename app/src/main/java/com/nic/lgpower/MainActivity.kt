@@ -59,6 +59,8 @@ class MainActivity : AppCompatActivity() {
     private var pcLedMask = 0
     private var pcResettingInput = false
     private var pcLastSentText = ""
+    private var pcCursorPos = 0
+    private var pcPendingEditRunnable: Runnable? = null
     private var pcFnDrawerOpen = false
     private var pcKeyRepeatRunnable: Runnable? = null
 
@@ -1123,6 +1125,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         TestLog.paused(this)
+        flushPendingPcTextEdit()
         pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
         pcKeyRepeatRunnable = null
         pcTouchpadGesture?.cancelActiveState()
@@ -2851,18 +2854,18 @@ class MainActivity : AppCompatActivity() {
         populateFnRow(R.id.pc_fn_fkeys_row, HidProtocol.FUNCTION_KEYS)
         refreshPcFnDrawerUi()
 
+        val input = findViewById<PcKeyEditText>(R.id.pc_keyboard_input)
         val closeBtn = findViewById<View>(R.id.btn_pc_keyboard_close)
         closeBtn.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            dismissPcSoftKeyboard()
+            flushPendingPcTextEdit(input)
+            clearPcKeyboardBuffer(input)
         }
 
-        val input = findViewById<PcKeyEditText>(R.id.pc_keyboard_input)
         clearPcKeyboardBuffer(input)
 
         input.setOnFocusChangeListener { _, hasFocus ->
             pcInputFocused = hasFocus
-            closeBtn.visibility = if (hasFocus) View.VISIBLE else View.GONE
         }
 
         input.onEmptyBackspace = {
@@ -2935,37 +2938,99 @@ class MainActivity : AppCompatActivity() {
             updatePcKeyboardPlaceholderVisibility(current.isEmpty())
 
             val activeMods = pcOneShotMods or pcLockedMods
-            val diff = PcKeyboardLogic.computeTextDiff(pcLastSentText, current)
-
             // When Ctrl/Shift/Alt/Win is active and the user taps a key on the soft keyboard,
             // send that modified combo directly without polluting the visible text line.
-            if (activeMods != 0 && diff.textToType.isNotEmpty() && diff.backspaces == 0) {
-                sendPcTypedWithActiveMods(diff.textToType)
-                pcResettingInput = true
-                input.setText(pcLastSentText)
-                input.setSelection(pcLastSentText.length)
-                pcResettingInput = false
-                updatePcKeyboardPlaceholderVisibility(pcLastSentText.isEmpty())
+            if (activeMods != 0) {
+                cancelPendingPcTextEdit()
+                val diff = PcKeyboardLogic.computeCursorEdit(pcLastSentText, current, pcCursorPos, input.selectionEnd)
+                if (diff.textToType.isNotEmpty() && diff.backspaces == 0) {
+                    sendPcTypedWithActiveMods(diff.textToType)
+                    pcResettingInput = true
+                    input.setText(pcLastSentText)
+                    input.setSelection(pcCursorPos.coerceIn(0, pcLastSentText.length))
+                    pcResettingInput = false
+                    updatePcKeyboardPlaceholderVisibility(pcLastSentText.isEmpty())
+                    return@doAfterTextChanged
+                }
+            }
+
+            val previewEdit = PcKeyboardLogic.computeCursorEdit(
+                previous = pcLastSentText,
+                current = current,
+                previousCursor = pcCursorPos,
+                currentSelectionEnd = input.selectionEnd,
+            )
+            if (previewEdit.isNoOp) {
+                cancelPendingPcTextEdit()
                 return@doAfterTextChanged
             }
 
-            if (diff.backspaces > 0) {
-                repeat(diff.backspaces) { sendPcKeyWithActiveMods(HidProtocol.KEY_BACKSPACE, fromTextDiff = true) }
+            if (previewEdit.shouldCoalesce || pcPendingEditRunnable != null) {
+                // Coalesce rapid mid-sentence edits / multi-char replacements so we move the PC
+                // caret ONCE and apply one concise diff instead of cascading back and forth.
+                schedulePcTextEditFlush(input)
+            } else {
+                flushPendingPcTextEdit(input)
             }
-            if (diff.textToType.isNotEmpty()) {
-                sendPcTypedWithActiveMods(diff.textToType)
-            }
-            pcLastSentText = current
         }
+    }
+
+    private fun cancelPendingPcTextEdit() {
+        pcPendingEditRunnable?.let { statusHandler.removeCallbacks(it) }
+        pcPendingEditRunnable = null
+    }
+
+    private fun schedulePcTextEditFlush(input: EditText) {
+        cancelPendingPcTextEdit()
+        val task = Runnable {
+            pcPendingEditRunnable = null
+            flushPendingPcTextEdit(input)
+        }
+        pcPendingEditRunnable = task
+        statusHandler.postDelayed(task, 220L)
+    }
+
+    private fun flushPendingPcTextEdit(input: EditText? = findViewById(R.id.pc_keyboard_input)) {
+        cancelPendingPcTextEdit()
+        if (!pcMode || input == null) return
+        val current = input.text?.toString() ?: ""
+        val edit = PcKeyboardLogic.computeCursorEdit(
+            previous = pcLastSentText,
+            current = current,
+            previousCursor = pcCursorPos,
+            currentSelectionEnd = input.selectionEnd,
+        )
+        if (edit.isNoOp) return
+        if (!pcSink().isConnected()) {
+            reconnectActivePc()
+            return
+        }
+        if (edit.cursorDelta < 0) {
+            pcSink().sendKeyRepeat(HidProtocol.KEY_LEFT, -edit.cursorDelta)
+        } else if (edit.cursorDelta > 0) {
+            pcSink().sendKeyRepeat(HidProtocol.KEY_RIGHT, edit.cursorDelta)
+        }
+        if (edit.backspaces > 0) {
+            pcSink().sendKeyRepeat(HidProtocol.KEY_BACKSPACE, edit.backspaces)
+        }
+        if (edit.textToType.isNotEmpty()) {
+            sendPcTypedWithActiveMods(edit.textToType)
+        }
+        pcLastSentText = current
+        pcCursorPos = edit.newCursor
     }
 
     private fun updatePcKeyboardPlaceholderVisibility(empty: Boolean) {
         findViewById<View>(R.id.pc_keyboard_placeholder)?.visibility =
             if (empty) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.btn_pc_keyboard_close)?.visibility =
+            if (empty) View.GONE else View.VISIBLE
     }
 
     private fun clearPcKeyboardBuffer(input: EditText? = findViewById(R.id.pc_keyboard_input)) {
+        cancelPendingPcTextEdit()
         pcLastSentText = ""
+        pcCursorPos = 0
         if (input != null) {
             pcResettingInput = true
             input.setText("")
@@ -2975,6 +3040,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun togglePcModifier(modBit: Int, lockDirect: Boolean) {
+        flushPendingPcTextEdit()
         val next = PcKeyboardLogic.nextModifierState(
             PcKeyboardLogic.ModState(pcOneShotMods, pcLockedMods),
             modBit,
@@ -3021,6 +3087,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun sendPcKeyWithActiveMods(hidKeyCode: Int, fromTextDiff: Boolean = false) {
+        if (!fromTextDiff) {
+            flushPendingPcTextEdit()
+        }
         if (!pcSink().isConnected()) {
             reconnectActivePc()
             return
@@ -3031,15 +3100,33 @@ class MainActivity : AppCompatActivity() {
         if (!fromTextDiff && pcLastSentText.isNotEmpty()) {
             when (hidKeyCode) {
                 HidProtocol.KEY_BACKSPACE -> {
-                    val trimmed = pcLastSentText.dropLast(1)
-                    pcLastSentText = trimmed
-                    findViewById<EditText>(R.id.pc_keyboard_input)?.let { input ->
-                        pcResettingInput = true
-                        input.setText(trimmed)
-                        input.setSelection(trimmed.length)
-                        pcResettingInput = false
+                    if (pcCursorPos > 0) {
+                        val removeStart = Character.offsetByCodePoints(pcLastSentText, pcCursorPos, -1)
+                        val updated = pcLastSentText.removeRange(removeStart, pcCursorPos)
+                        pcLastSentText = updated
+                        pcCursorPos = removeStart
+                        findViewById<EditText>(R.id.pc_keyboard_input)?.let { input ->
+                            pcResettingInput = true
+                            input.setText(updated)
+                            input.setSelection(pcCursorPos)
+                            pcResettingInput = false
+                        }
+                        updatePcKeyboardPlaceholderVisibility(updated.isEmpty())
                     }
-                    updatePcKeyboardPlaceholderVisibility(trimmed.isEmpty())
+                }
+                HidProtocol.KEY_DELETE -> {
+                    if (pcCursorPos < pcLastSentText.length) {
+                        val removeEnd = Character.offsetByCodePoints(pcLastSentText, pcCursorPos, 1)
+                        val updated = pcLastSentText.removeRange(pcCursorPos, removeEnd)
+                        pcLastSentText = updated
+                        findViewById<EditText>(R.id.pc_keyboard_input)?.let { input ->
+                            pcResettingInput = true
+                            input.setText(updated)
+                            input.setSelection(pcCursorPos.coerceIn(0, updated.length))
+                            pcResettingInput = false
+                        }
+                        updatePcKeyboardPlaceholderVisibility(updated.isEmpty())
+                    }
                 }
                 HidProtocol.KEY_ENTER,
                 HidProtocol.KEY_TAB,
@@ -3167,6 +3254,7 @@ class MainActivity : AppCompatActivity() {
     private fun dismissPcSoftKeyboard() {
         val input = findViewById<EditText>(R.id.pc_keyboard_input)
         val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        flushPendingPcTextEdit(input)
         pcFnDrawerOpen = false
         pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
         pcKeyRepeatRunnable = null

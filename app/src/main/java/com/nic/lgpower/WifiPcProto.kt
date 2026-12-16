@@ -40,7 +40,11 @@ object WifiPcProto {
     const val OP_CONSUMER_TAP = 0x24
     const val OP_RELEASE_ALL = 0x25
     const val OP_SYS_ACTION = 0x26
+    const val OP_KEY_REPEAT = 0x27
     const val OP_PING = 0x30
+
+    // Optional server capability bitmask in OP_AUTH_OK byte 8 (backwards-compatible)
+    const val CAP_KEY_REPEAT = 0x01
 
     // System action IDs for OP_SYS_ACTION (matching pc-server/src/protocol.rs)
     const val SYS_DISPLAY_INTERNAL = 0x01 // PC Screen Only
@@ -225,6 +229,17 @@ object WifiPcProto {
     /** Wire format matches pc-server/src/protocol.rs OP_KEY_TAP: [mods: u8][hid_code: u8]. */
     fun keyTapPayload(hidCode: Int, modifiers: Int): ByteArray =
         byteArrayOf((modifiers and 0xFF).toByte(), (hidCode and 0xFF).toByte())
+
+    /** Wire format for OP_KEY_REPEAT: [mods: u8][hid_code: u8][count: u16 BE]. */
+    fun keyRepeatPayload(hidCode: Int, count: Int, modifiers: Int = 0): ByteArray {
+        val c = count.coerceIn(0, 1024)
+        return byteArrayOf(
+            (modifiers and 0xFF).toByte(),
+            (hidCode and 0xFF).toByte(),
+            ((c ushr 8) and 0xFF).toByte(),
+            (c and 0xFF).toByte(),
+        )
+    }
 
     fun keyComboPayload(modifiers: Int, keyCodes: IntArray): ByteArray {
         val count = keyCodes.size.coerceAtMost(6)

@@ -347,6 +347,35 @@ impl UinputState {
                     self.sync();
                 }
             }
+            InputEvent::KeyRepeat { hid_code, mods, count } => {
+                let n = (*count as usize).min(1024);
+                if n == 0 {
+                    return;
+                }
+                let Some(code) = hid_to_evdev(*hid_code) else {
+                    return;
+                };
+                let extra = *mods & !self.held_mods;
+                if extra != 0 {
+                    self.apply_mod_mask(extra, true);
+                    self.sync();
+                    thread::sleep(Duration::from_millis(12));
+                }
+                for i in 0..n {
+                    self.emit(EV_KEY, code, 1);
+                    self.sync();
+                    self.emit(EV_KEY, code, 0);
+                    self.sync();
+                    if i + 1 < n {
+                        thread::sleep(Duration::from_millis(2));
+                    }
+                }
+                if extra != 0 {
+                    thread::sleep(Duration::from_millis(12));
+                    self.apply_mod_mask(extra, false);
+                    self.sync();
+                }
+            }
             InputEvent::KeyCombo { mods, hid_codes } => {
                 let extra = *mods & !self.held_mods;
                 if extra != 0 {
@@ -632,6 +661,35 @@ impl XTestState {
                     thread::sleep(Duration::from_millis(40));
                     (self.fake_key)(self.display, kc, 0, 0);
                     (self.flush)(self.display);
+                    if extra != 0 {
+                        thread::sleep(Duration::from_millis(12));
+                        self.apply_mods(extra, false);
+                        (self.flush)(self.display);
+                    }
+                }
+                InputEvent::KeyRepeat { hid_code, mods, count } => {
+                    let n = (*count as usize).min(1024);
+                    if n == 0 {
+                        return;
+                    }
+                    let Some(evdev) = hid_to_evdev(*hid_code) else {
+                        return;
+                    };
+                    let extra = *mods & !self.held_mods;
+                    if extra != 0 {
+                        self.apply_mods(extra, true);
+                        (self.flush)(self.display);
+                        thread::sleep(Duration::from_millis(12));
+                    }
+                    let kc = Self::evdev_to_x11(evdev);
+                    for i in 0..n {
+                        (self.fake_key)(self.display, kc, 1, 0);
+                        (self.fake_key)(self.display, kc, 0, 0);
+                        (self.flush)(self.display);
+                        if i + 1 < n {
+                            thread::sleep(Duration::from_millis(2));
+                        }
+                    }
                     if extra != 0 {
                         thread::sleep(Duration::from_millis(12));
                         self.apply_mods(extra, false);
