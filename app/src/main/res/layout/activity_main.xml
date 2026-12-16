@@ -759,6 +759,7 @@
                         android:scaleType="center"
                         android:contentDescription="Picture Mode" />
                     <TextView
+                        android:id="@+id/tv_picture_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Picture"
@@ -833,6 +834,7 @@
                         android:scaleType="center"
                         android:contentDescription="Sound Mode" />
                     <TextView
+                        android:id="@+id/tv_sound_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Sound"

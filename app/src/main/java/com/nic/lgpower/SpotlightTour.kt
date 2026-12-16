@@ -30,7 +30,7 @@ object Tour {
     const val PREF_MAIN = "tour_pending"
     const val PREF_SETTINGS = "tour_settings_pending"
 
-    enum class DeviceKind { LG_TV, SHIELD, WIFI_PC, BLUETOOTH_PC }
+    enum class DeviceKind { LG_TV, SAMSUNG_TV, SHIELD, WIFI_PC, BLUETOOTH_PC }
 
     /** [parentOf] highlights the target's parent row instead of the view itself. */
     data class Step(val targetIds: List<Int>, val title: String, val body: String, val parentOf: Boolean = false) {
@@ -65,6 +65,27 @@ object Tour {
                 "Rewind, play, pause and forward slide in at the bottom. Colors next to the numpad does the same for the colour keys."),
             Step(R.id.btn_numpad, "Numpad and more keys",
                 "Channel numbers, Guide, Info, subtitles and an OK key. Next opens Settings."),
+        )
+
+        DeviceKind.SAMSUNG_TV -> listOf(
+            Step(R.id.tv_main_title, "Your devices",
+                "The active Samsung Smart TV. Tap it to switch between your saved TVs, Shield, or PCs, or to add another."),
+            Step(R.id.btn_app_settings, "Settings",
+                "Pick Samsung TV app shortcuts, toggle volume buttons, choose themes, and check for updates behind the gear."),
+            Step(R.id.shortcuts_row, "App shortcuts",
+                "Launch apps on your Samsung TV in one tap. Pick up to eight in Settings."),
+            Step(listOf(R.id.btn_power, R.id.status_dot), "Power & Frame TV hold",
+                "Tap to wake via Wake-on-LAN or toggle standby. Long-press to fully power off Samsung Frame TVs (or use the IR blaster)."),
+            Step(R.id.btn_keyboard, "Keyboard",
+                "Type on your phone and send text directly to search fields on your Samsung TV."),
+            Step(R.id.volume_pill, "Volume",
+                "Tap the ends to step volume up or down, or drag anywhere on the pill to slide."),
+            Step(R.id.brightness_pill, "Channels",
+                "Tap or hold the top and bottom of the right pill to flip through channels."),
+            Step(R.id.btn_picture, "Ambient / Art Mode",
+                "Toggles Samsung Ambient Mode (or Art Mode on The Frame). Next to it are Numpad, Color keys, and TV Guide."),
+            Step(R.id.btn_media, "Media keys",
+                "Rewind, play, pause, and fast-forward slide in at the bottom. Next opens Settings."),
         )
 
         DeviceKind.SHIELD -> listOf(
@@ -123,6 +144,9 @@ object Tour {
             DeviceKind.SHIELD ->
                 Step(R.id.group_shortcuts, "Shield app shortcuts",
                     "Load installed apps from your NVIDIA Shield and tap up to eight to pin them. Long-press and drag to reorder.")
+            DeviceKind.SAMSUNG_TV ->
+                Step(R.id.group_shortcuts, "Samsung app shortcuts",
+                    "Load apps from your Samsung TV and tap up to eight to pin them. Long-press and drag to reorder.")
             DeviceKind.LG_TV ->
                 Step(R.id.group_shortcuts, "Pick your shortcuts",
                     "Load the app list from the TV, then tap apps to add them, up to eight. Tap a numbered one to remove it, long-press and drag to reorder.")

@@ -18,13 +18,20 @@ class AppShortcutActivity : Activity() {
 
         Thread {
             val prefs = getSharedPreferences("webos", MODE_PRIVATE)
-            val result = if (TvStore.activeIsShield(prefs)) {
-                ShieldClient(this).launchApp(appId)
-            } else {
-                val client = WebOsClient(this)
-                // The shared session may be a socket left half-open while the phone slept
-                client.resetConnection()
-                client.launchApp(appId)
+            val result = when {
+                TvStore.activeIsShield(prefs) -> ShieldClient(this).launchApp(appId)
+                TvStore.activeIsSamsung(prefs) -> {
+                    when (val r = SamsungTvClient(this).launchApp(appId)) {
+                        SamsungTvClient.Result.Success -> WebOsClient.Result.Success
+                        is SamsungTvClient.Result.Error -> WebOsClient.Result.Error(r.message)
+                    }
+                }
+                else -> {
+                    val client = WebOsClient(this)
+                    // The shared session may be a socket left half-open while the phone slept
+                    client.resetConnection()
+                    client.launchApp(appId)
+                }
             }
             runOnUiThread {
                 when (result) {

@@ -19,9 +19,25 @@ class PowerActivity : Activity() {
         super.onCreate(savedInstanceState)
         getSystemService(Vibrator::class.java)
             ?.vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
-        val client = WebOsClient(this)
+        val prefs = getSharedPreferences("webos", MODE_PRIVATE)
         val irManager = getSystemService(CONSUMER_IR_SERVICE) as? ConsumerIrManager
         val hasIr = irManager?.hasIrEmitter() == true
+        if (TvStore.activeIsSamsung(prefs)) {
+            Thread {
+                val samsung = SamsungTvClient(this)
+                val res = samsung.togglePower(fullPowerOff = false)
+                if (res is SamsungTvClient.Result.Error) {
+                    if (hasIr) {
+                        runCatching { irManager!!.transmit(38000, SamsungProto.SAMSUNG_IR_POWER_PATTERN) }
+                    } else {
+                        toast(res.message)
+                    }
+                }
+                runOnUiThread { finish() }
+            }.start()
+            return
+        }
+        val client = WebOsClient(this)
         Thread {
             // The shared session may be a socket left half-open while the phone slept; a dead one
             // would report no power state in time and send a wake to a TV that is already on

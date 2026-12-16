@@ -136,8 +136,19 @@
                         android:layout_marginEnd="6dp"
                         android:text="LG TV"
                         android:textAllCaps="false"
-                        android:textSize="12sp"
-                        android:paddingHorizontal="4dp" />
+                        android:textSize="11sp"
+                        android:paddingHorizontal="2dp" />
+
+                    <Button
+                        android:id="@+id/btn_manual_type_samsung"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="6dp"
+                        android:text="Samsung"
+                        android:textAllCaps="false"
+                        android:textSize="11sp"
+                        android:paddingHorizontal="2dp" />
 
                     <Button
                         android:id="@+id/btn_manual_type_shield"
@@ -147,8 +158,8 @@
                         android:layout_marginEnd="6dp"
                         android:text="Shield"
                         android:textAllCaps="false"
-                        android:textSize="12sp"
-                        android:paddingHorizontal="4dp" />
+                        android:textSize="11sp"
+                        android:paddingHorizontal="2dp" />
 
                     <Button
                         android:id="@+id/btn_manual_type_wifi_pc"
@@ -157,8 +168,8 @@
                         android:layout_weight="1"
                         android:text="PC (Wi-Fi)"
                         android:textAllCaps="false"
-                        android:textSize="12sp"
-                        android:paddingHorizontal="4dp" />
+                        android:textSize="11sp"
+                        android:paddingHorizontal="2dp" />
 
                 </LinearLayout>
 

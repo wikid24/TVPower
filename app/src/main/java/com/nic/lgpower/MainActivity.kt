@@ -37,14 +37,21 @@ import kotlin.math.abs
 class MainActivity : AppCompatActivity() {
 
     private val client by lazy { WebOsClient(this) }
+    private val samsungClient by lazy { SamsungTvClient(this) }
     private val shieldClient by lazy { ShieldClient(this) }
     private val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
     private val btHid by lazy { BluetoothHidClient.getInstance(this) }
     private val wifiPc by lazy { WifiPcClient.getInstance(this) }
+    private var samsungMode = false
     private var shieldMode = false
     private var pcMode = false
     private var wifiPcMode = false
     private fun pcSink(): PcInputSink = if (wifiPcMode) wifiPc else btHid
+    private fun sendSamsungKeyResult(key: String): WebOsClient.Result =
+        when (val r = samsungClient.sendKey(key)) {
+            SamsungTvClient.Result.Success -> WebOsClient.Result.Success
+            is SamsungTvClient.Result.Error -> WebOsClient.Result.Error(r.message)
+        }
     private var pcTouchpadGesture: PcTouchpadGesture? = null
     private var pcInputFocused = false
     private var pcOneShotMods = 0
@@ -148,6 +155,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         setContentView(R.layout.activity_main)
+        samsungMode = TvStore.activeIsSamsung(appPrefs)
         shieldMode = TvStore.activeIsShield(appPrefs)
         pcMode = TvStore.activeIsPc(appPrefs)
         wifiPcMode = TvStore.activeIsWifiPc(appPrefs)
@@ -192,9 +200,23 @@ class MainActivity : AppCompatActivity() {
         @Suppress("DEPRECATION")
         setTaskDescription(ActivityManager.TaskDescription(getString(R.string.app_name), iconBmp, Color.TRANSPARENT))
 
-        // Power — tap = WiFi (turn off, or WoL + retry until webOS answers); long-press = IR blaster
+        // Power — tap = WiFi (turn off, or WoL + retry until TV answers); long-press = Frame TV full off / IR blaster
         findViewById<View>(R.id.btn_power).setOnLongClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            if (samsungMode) {
+                if (samsungClient.isFrameTv) {
+                    Toast.makeText(this, "Powering off Frame TV…", Toast.LENGTH_SHORT).show()
+                    Thread { samsungClient.togglePower(fullPowerOff = true) }.start()
+                } else {
+                    val irManager = getSystemService(CONSUMER_IR_SERVICE) as? ConsumerIrManager
+                    if (irManager?.hasIrEmitter() == true) {
+                        runCatching { irManager.transmit(38000, SamsungProto.SAMSUNG_IR_POWER_PATTERN) }
+                    } else {
+                        Thread { samsungClient.togglePower(fullPowerOff = true) }.start()
+                    }
+                }
+                return@setOnLongClickListener true
+            }
             val irManager = getSystemService(CONSUMER_IR_SERVICE) as? ConsumerIrManager
             if (irManager?.hasIrEmitter() == true)
                 runCatching { irManager.transmit(38000, LGPowerWidget.LG_POWER_PATTERN) }
@@ -206,27 +228,31 @@ class MainActivity : AppCompatActivity() {
                 sendKeyCommand { shieldClient.pressPower() }
                 return@setOnClickListener
             }
+            if (samsungMode) {
+                Thread { samsungClient.togglePower(fullPowerOff = false) }.start()
+                return@setOnClickListener
+            }
             val gen = ++wakeHomeGen
             Thread {
                 if (tvIsOn()) client.turnOff() else wakeTv(gen) { client.afterWake() }
             }.start()
         }
 
-        // Screen Off — WiFi
+        // Screen Off — WiFi (LG webOS only)
         findViewById<View>(R.id.btn_screen_off).setOnClickListener {
-            if (shieldMode || currentScreenOff) return@setOnClickListener
+            if (shieldMode || samsungMode || currentScreenOff) return@setOnClickListener
             setScreenOffButton(true)
             sendCommand { client.turnOffScreen() }
         }
 
         // D-pad
         val dpadHl = setupDpadHighlight()
-        setDpadRepeatListener(findViewById(R.id.btn_up),    0, dpadHl, ShieldProto.KEYCODE_DPAD_UP)    { client.pressUp() }
-        setDpadRepeatListener(findViewById(R.id.btn_right), 1, dpadHl, ShieldProto.KEYCODE_DPAD_RIGHT) { client.pressRight() }
-        setDpadRepeatListener(findViewById(R.id.btn_down),  2, dpadHl, ShieldProto.KEYCODE_DPAD_DOWN)  { client.pressDown() }
-        setDpadRepeatListener(findViewById(R.id.btn_left),  3, dpadHl, ShieldProto.KEYCODE_DPAD_LEFT)  { client.pressLeft() }
+        setDpadRepeatListener(findViewById(R.id.btn_up),    0, dpadHl, ShieldProto.KEYCODE_DPAD_UP)    { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_UP) else client.pressUp() }
+        setDpadRepeatListener(findViewById(R.id.btn_right), 1, dpadHl, ShieldProto.KEYCODE_DPAD_RIGHT) { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_RIGHT) else client.pressRight() }
+        setDpadRepeatListener(findViewById(R.id.btn_down),  2, dpadHl, ShieldProto.KEYCODE_DPAD_DOWN)  { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_DOWN) else client.pressDown() }
+        setDpadRepeatListener(findViewById(R.id.btn_left),  3, dpadHl, ShieldProto.KEYCODE_DPAD_LEFT)  { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_LEFT) else client.pressLeft() }
         setShieldHoldButton(findViewById(R.id.btn_ok), ShieldProto.KEYCODE_DPAD_CENTER) {
-            sendKeyCommand { client.pressEnter() }
+            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_ENTER) else client.pressEnter() }
         }
 
         // Like Colors/Media: the ring stays until a tap lands outside it (dispatchTouchEvent)
@@ -237,24 +263,52 @@ class MainActivity : AppCompatActivity() {
 
         // Home / Back / Settings
         setShieldHoldButton(findViewById(R.id.btn_home), ShieldProto.KEYCODE_HOME) {
-            sendKeyCommand { client.pressKey("HOME") }
+            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_HOME) else client.pressKey("HOME") }
         }
         setDualPressButton(
             view = findViewById(R.id.btn_back),
-            onShortPress = { sendKeyCommand { if (shieldMode) shieldClient.pressBack() else client.pressKey("BACK") } },
-            onLongPress = { sendKeyCommand { if (shieldMode) shieldClient.pressHome() else client.pressKey("EXIT") } },
+            onShortPress = {
+                sendKeyCommand {
+                    when {
+                        shieldMode -> shieldClient.pressBack()
+                        samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_RETURN)
+                        else -> client.pressKey("BACK")
+                    }
+                }
+            },
+            onLongPress = {
+                sendKeyCommand {
+                    when {
+                        shieldMode -> shieldClient.pressHome()
+                        samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_EXIT)
+                        else -> client.pressKey("EXIT")
+                    }
+                }
+            },
         )
         findViewById<View>(R.id.btn_settings).setOnClickListener {
             if (shieldMode) releaseAllActiveHolds()
             if (shieldMode && !shieldClient.isServicePaired()) {
                 promptShieldMousePairing { sendKeyCommand { shieldClient.pressSettings() } }
             } else {
-                sendKeyCommand { if (shieldMode) shieldClient.pressSettings() else client.pressKey("MENU") }
+                sendKeyCommand {
+                    when {
+                        shieldMode -> shieldClient.pressSettings()
+                        samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_MENU)
+                        else -> client.pressKey("MENU")
+                    }
+                }
             }
         }
         findViewById<View>(R.id.btn_settings).setOnLongClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            sendKeyCommand { if (shieldMode) shieldClient.pressMenu() else client.pressKey("HOME") }
+            sendKeyCommand {
+                when {
+                    shieldMode -> shieldClient.pressMenu()
+                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_TOOLS)
+                    else -> client.pressKey("HOME")
+                }
+            }
             true
         }
 
@@ -277,10 +331,10 @@ class MainActivity : AppCompatActivity() {
                         keyExecutor.execute {
                             try {
                                 runKey(queuedAt) {
-                                    if (shieldMode) {
-                                        if (up) shieldClient.volumeUp() else shieldClient.volumeDown()
-                                    } else {
-                                        if (up) client.volumeUp() else client.volumeDown()
+                                    when {
+                                        shieldMode -> if (up) shieldClient.volumeUp() else shieldClient.volumeDown()
+                                        samsungMode -> sendSamsungKeyResult(if (up) SamsungProto.KEY_VOLUP else SamsungProto.KEY_VOLDOWN)
+                                        else -> if (up) client.volumeUp() else client.volumeDown()
                                     }
                                 }
                             }
@@ -294,7 +348,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (volumeStepping && !volumeDragging && volumeDragLevel == volumeSentLevel) {
                     volumeSendRunnable = null
-                    if (!shieldMode) scheduleVolumeRefresh()
+                    if (!shieldMode && !samsungMode) scheduleVolumeRefresh()
                     return
                 }
                 statusHandler.postDelayed(this, if (volumeStepping) 80 else 50)
@@ -307,18 +361,30 @@ class MainActivity : AppCompatActivity() {
             onTapUp   = { currentVolume?.let { setVolumeState((it + 1).coerceIn(0, 100), currentMuted) }
                           val queuedAt = keyGate.now()
                           keyExecutor.execute {
-                              runKey(queuedAt) { if (shieldMode) shieldClient.volumeUp() else client.volumeUp() }
-                              if (!shieldMode) scheduleVolumeRefresh()
+                              runKey(queuedAt) {
+                                  when {
+                                      shieldMode -> shieldClient.volumeUp()
+                                      samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_VOLUP)
+                                      else -> client.volumeUp()
+                                  }
+                              }
+                              if (!shieldMode && !samsungMode) scheduleVolumeRefresh()
                           } },
             onTapDown = { currentVolume?.let { setVolumeState((it - 1).coerceIn(0, 100), currentMuted) }
                           val queuedAt = keyGate.now()
                           keyExecutor.execute {
-                              runKey(queuedAt) { if (shieldMode) shieldClient.volumeDown() else client.volumeDown() }
-                              if (!shieldMode) scheduleVolumeRefresh()
+                              runKey(queuedAt) {
+                                  when {
+                                      shieldMode -> shieldClient.volumeDown()
+                                      samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_VOLDOWN)
+                                      else -> client.volumeDown()
+                                  }
+                              }
+                              if (!shieldMode && !samsungMode) scheduleVolumeRefresh()
                           } },
             onDragEnd = { level ->
                 volumeDragging = false
-                setVolumeState(level, currentMuted)
+                if (!samsungMode) setVolumeState(level, currentMuted)
                 if (volumeStepping) {
                     volumeDragLevel = level
                     if (volumeSendRunnable == null) {
@@ -343,7 +409,7 @@ class MainActivity : AppCompatActivity() {
                 if (!volumeDragging) {
                     volumeDragging = true
                     if (volumeSendRunnable == null) {
-                        volumeStepping = shieldMode || client.volumeNeedsKeys
+                        volumeStepping = shieldMode || samsungMode || client.volumeNeedsKeys
                         if (volumeStepping) volumeSentLevel = currentVolume ?: level
                     }
                 }
@@ -359,25 +425,31 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btn_mute).setOnClickListener {
             val nextMuted = !currentMuted
             val v = currentVolume
-            if (v != null) setVolumeState(v, nextMuted) else applyMuteUi(nextMuted)
+            if (v != null && !samsungMode) setVolumeState(v, nextMuted) else applyMuteUi(nextMuted)
             sendKeyCommand {
-                if (shieldMode) {
-                    shieldClient.muteToggle()
-                } else {
-                    val r = client.muteToggle()
-                    statusHandler.removeCallbacks(volumeRefreshRunnable)
-                    statusHandler.postDelayed(volumeRefreshRunnable, 1500)
-                    r
+                when {
+                    shieldMode -> shieldClient.muteToggle()
+                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_MUTE)
+                    else -> {
+                        val r = client.muteToggle()
+                        statusHandler.removeCallbacks(volumeRefreshRunnable)
+                        statusHandler.postDelayed(volumeRefreshRunnable, 1500)
+                        r
+                    }
                 }
             }
         }
 
         // Right pill (brightness or channel) — configured in onResume via configureRightPill()
 
-        // Input source (disabled on NVIDIA Shield)
+        // Input / Source (disabled on NVIDIA Shield)
         findViewById<View>(R.id.btn_input).setOnClickListener {
             if (shieldMode) return@setOnClickListener
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            if (samsungMode) {
+                sendKeyCommand { sendSamsungKeyResult(SamsungProto.KEY_SOURCE) }
+                return@setOnClickListener
+            }
             Thread {
                 val (inputs, error) = client.getExternalInputList()
                 runOnUiThread {
@@ -390,17 +462,25 @@ class MainActivity : AppCompatActivity() {
             }.start()
         }
 
-        // Picture mode
+        // Picture mode (LG) / Ambient & Art Mode (Samsung)
         findViewById<View>(R.id.btn_picture).setOnClickListener {
             if (shieldMode) return@setOnClickListener
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            if (samsungMode) {
+                sendKeyCommand { sendSamsungKeyResult(SamsungProto.KEY_AMBIENT) }
+                return@setOnClickListener
+            }
             showPicturePicker()
         }
 
-        // Sound mode
+        // Sound mode (LG) / TV Guide (Samsung)
         findViewById<View>(R.id.btn_sound).setOnClickListener {
             if (shieldMode) return@setOnClickListener
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            if (samsungMode) {
+                sendKeyCommand { sendSamsungKeyResult(SamsungProto.KEY_GUIDE) }
+                return@setOnClickListener
+            }
             showSoundPicker()
         }
 
@@ -436,7 +516,10 @@ class MainActivity : AppCompatActivity() {
             Triple(R.id.btn_media_ff, "FASTFORWARD", ShieldProto.KEYCODE_MEDIA_FAST_FORWARD),
         ).forEach { (id, webOsKey, shieldKey) ->
             setShieldHoldButton(findViewById(id), shieldKey) {
-                sendKeyCommand { client.pressKey(webOsKey) }
+                sendKeyCommand {
+                    if (samsungMode) sendSamsungKeyResult(SamsungProto.mapKey(webOsKey))
+                    else client.pressKey(webOsKey)
+                }
             }
         }
 
@@ -459,37 +542,66 @@ class MainActivity : AppCompatActivity() {
                     onBeforeDown = { echoReadout("$digit") },
                 ) {
                     echoReadout("$digit")
-                    sendKeyCommand { client.pressKey("$digit") }
+                    sendKeyCommand {
+                        if (samsungMode) sendSamsungKeyResult("KEY_$digit")
+                        else client.pressKey("$digit")
+                    }
                 }
             }
         findViewById<View>(R.id.btn_num_list).setOnClickListener {
-            sendKeyCommand { if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_MENU) else client.pressKey("LIST") }
+            sendKeyCommand {
+                when {
+                    shieldMode -> shieldClient.sendKey(ShieldProto.KEYCODE_MENU)
+                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_CH_LIST)
+                    else -> client.pressKey("LIST")
+                }
+            }
         }
         findViewById<View>(R.id.btn_num_dash).setOnClickListener {
             echoReadout("–")
-            sendKeyCommand { if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_BACK) else client.pressKey("DASH") }
+            sendKeyCommand {
+                when {
+                    shieldMode -> shieldClient.sendKey(ShieldProto.KEYCODE_BACK)
+                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_MINUS)
+                    else -> client.pressKey("DASH")
+                }
+            }
         }
         setShieldHoldButton(findViewById(R.id.btn_np_ch_up), ShieldProto.KEYCODE_CHANNEL_UP) {
-            sendKeyCommand { client.channelUp() }
+            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_CHUP) else client.channelUp() }
         }
         setShieldHoldButton(findViewById(R.id.btn_np_ch_down), ShieldProto.KEYCODE_CHANNEL_DOWN) {
-            sendKeyCommand { client.channelDown() }
+            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_CHDOWN) else client.channelDown() }
         }
         setShieldHoldButton(findViewById(R.id.btn_np_guide), ShieldProto.KEYCODE_GUIDE) {
-            sendKeyCommand { client.pressKey("GUIDE") }
+            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_GUIDE) else client.pressKey("GUIDE") }
         }
         setShieldHoldButton(findViewById(R.id.btn_np_info), ShieldProto.KEYCODE_INFO) {
-            sendKeyCommand { client.pressKey("INFO") }
+            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_INFO) else client.pressKey("INFO") }
         }
         setShieldHoldButton(findViewById(R.id.btn_np_cc), ShieldProto.KEYCODE_CAPTIONS) {
-            sendKeyCommand { client.pressKey("CC") }
+            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_CAPTION) else client.pressKey("CC") }
         }
-        findViewById<View>(R.id.btn_np_exit).setOnClickListener { sendKeyCommand { if (shieldMode) shieldClient.pressBack() else client.pressKey("EXIT") } }
+        findViewById<View>(R.id.btn_np_exit).setOnClickListener {
+            sendKeyCommand {
+                when {
+                    shieldMode -> shieldClient.pressBack()
+                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_EXIT)
+                    else -> client.pressKey("EXIT")
+                }
+            }
+        }
         setShieldHoldButton(findViewById(R.id.btn_np_enter), ShieldProto.KEYCODE_DPAD_CENTER) {
-            sendKeyCommand { client.pressEnter() }
+            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_ENTER) else client.pressEnter() }
         }
         findViewById<View>(R.id.btn_np_tv).setOnClickListener {
-            sendCommand { if (shieldMode) shieldClient.sendKey(ShieldProto.KEYCODE_TV) else client.launchApp("com.webos.app.livetv") }
+            sendCommand {
+                when {
+                    shieldMode -> shieldClient.sendKey(ShieldProto.KEYCODE_TV)
+                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_TV)
+                    else -> client.launchApp("com.webos.app.livetv")
+                }
+            }
         }
 
         // App settings
@@ -801,7 +913,8 @@ class MainActivity : AppCompatActivity() {
         TestLog.resumed(this)
         LowLatencyWifi.acquire(this)
         TvStore.syncFromLive(appPrefs)
-        if (shieldMode != TvStore.activeIsShield(appPrefs) ||
+        if (samsungMode != TvStore.activeIsSamsung(appPrefs) ||
+            shieldMode != TvStore.activeIsShield(appPrefs) ||
             pcMode != TvStore.activeIsPc(appPrefs) ||
             wifiPcMode != TvStore.activeIsWifiPc(appPrefs)
         ) {
@@ -816,6 +929,7 @@ class MainActivity : AppCompatActivity() {
                 wifiPcMode -> Tour.DeviceKind.WIFI_PC
                 pcMode -> Tour.DeviceKind.BLUETOOTH_PC
                 shieldMode -> Tour.DeviceKind.SHIELD
+                samsungMode -> Tour.DeviceKind.SAMSUNG_TV
                 else -> Tour.DeviceKind.LG_TV
             }
             // Let the enter transition settle so the highlight lands on laid-out views
@@ -862,11 +976,13 @@ class MainActivity : AppCompatActivity() {
             startWatching()
             return
         }
-        if (shieldMode) {
-            shieldClient.resumeConnection()
-        } else {
-            client.resumeConnection()
-            TvIpHeal.begin()
+        when {
+            shieldMode -> shieldClient.resumeConnection()
+            samsungMode -> Unit
+            else -> {
+                client.resumeConnection()
+                TvIpHeal.begin()
+            }
         }
         configureRightPill()
         applyPadMode()
@@ -876,14 +992,16 @@ class MainActivity : AppCompatActivity() {
         maybePromptShortcutStyle()
         maybePromptShieldCompanionPairing()
         // Restore cached values immediately so bars aren't empty while network fetches
-        if (shieldMode) {
-            applyMuteUi(appPrefs.getBoolean("shield_last_muted_${shieldClient.deviceIp}", false))
-        } else {
-            val cachedVolume = appPrefs.getInt("last_volume", -1)
-            val cachedMuted  = appPrefs.getBoolean("last_muted", false)
-            if (cachedVolume >= 0) setVolumeState(cachedVolume, cachedMuted)
-            val cachedBrightness = appPrefs.getInt("last_brightness", -1)
-            if (cachedBrightness >= 0) setBrightnessBar(cachedBrightness)
+        when {
+            shieldMode -> applyMuteUi(appPrefs.getBoolean("shield_last_muted_${shieldClient.deviceIp}", false))
+            samsungMode -> applyMuteUi(appPrefs.getBoolean("samsung_last_muted_${samsungClient.tvIp}", false))
+            else -> {
+                val cachedVolume = appPrefs.getInt("last_volume", -1)
+                val cachedMuted  = appPrefs.getBoolean("last_muted", false)
+                if (cachedVolume >= 0) setVolumeState(cachedVolume, cachedMuted)
+                val cachedBrightness = appPrefs.getInt("last_brightness", -1)
+                if (cachedBrightness >= 0) setBrightnessBar(cachedBrightness)
+            }
         }
         startWatching()
     }
@@ -892,7 +1010,11 @@ class MainActivity : AppCompatActivity() {
         if (appPrefs.contains(PREF_SHORTCUT_STYLE)) return
         if (appPrefs.getBoolean(PREF_TOUR_PENDING, false)) return
         if (shortcutPromptDialog?.isShowing == true) return
-        val shortcuts = if (shieldMode) shieldClient.loadShortcuts() else client.loadShortcuts()
+        val shortcuts = when {
+            shieldMode -> shieldClient.loadShortcuts()
+            samsungMode -> samsungClient.loadShortcuts()
+            else -> client.loadShortcuts()
+        }
         if (shortcuts.isEmpty()) return
 
         findViewById<View>(R.id.main_root).postDelayed({
@@ -1417,6 +1539,36 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
+        if (samsungMode) {
+            setStatus(TvStatus.CHECKING)
+            val alive = AtomicBoolean(true)
+            stopWatching = { alive.set(false) }
+            Thread({
+                while (alive.get()) {
+                    val info = samsungClient.probeInfo(timeoutMs = 1500)
+                    if (!alive.get()) break
+                    if (info != null) {
+                        samsungClient.isFrameTv = info.frameTvSupport
+                        if (samsungClient.tvMac.isBlank() && info.wifiMac.isNotBlank()) {
+                            appPrefs.edit().putString("tv_mac", info.wifiMac).apply()
+                            TvStore.syncFromLive(appPrefs)
+                        }
+                    }
+                    val on = info != null && info.powerState.equals("on", ignoreCase = true)
+                    runOnUiThread {
+                        if (alive.get() && stopWatching != null) {
+                            setStatus(if (on) TvStatus.CONNECTED else TvStatus.DISCONNECTED)
+                        }
+                    }
+                    var slept = 0L
+                    while (alive.get() && slept < 4000L) {
+                        try { Thread.sleep(250L) } catch (_: InterruptedException) { break }
+                        slept += 250L
+                    }
+                }
+            }, "samsung-watch").apply { isDaemon = true }.start()
+            return
+        }
         if (client.tvIp.isBlank()) {
             setStatus(TvStatus.SEARCHING)
             autoDiscover()
@@ -1575,6 +1727,7 @@ class MainActivity : AppCompatActivity() {
                     TvStore.isWifiPc(it) -> "${it.name} (Wi-Fi PC)"
                     TvStore.isBtPc(it) -> "${it.name} (Bluetooth PC)"
                     TvStore.isShield(it) -> "${it.name} (Shield)"
+                    TvStore.isSamsung(it) -> "${it.name} (Samsung)"
                     else -> it.name
                 }
                 Triple(it.id, label, it.id == activeId)
@@ -1671,6 +1824,11 @@ class MainActivity : AppCompatActivity() {
         btnSettings.setImageResource(R.drawable.ic_settings)
         btnSettings.contentDescription = "Settings"
 
+        val btnPicture = findViewById<android.widget.ImageButton>(R.id.btn_picture)
+        val btnSound = findViewById<android.widget.ImageButton>(R.id.btn_sound)
+        val tvPictureLabel = findViewById<TextView>(R.id.tv_picture_label)
+        val tvSoundLabel = findViewById<TextView>(R.id.tv_sound_label)
+
         if (shieldMode) {
             findViewById<View>(R.id.space_top_left).visibility = View.VISIBLE
             findViewById<View>(R.id.brightness_col).visibility = View.INVISIBLE
@@ -1688,6 +1846,39 @@ class MainActivity : AppCompatActivity() {
             (mediaRow as? LinearLayout)?.weightSum = 3f
             mediaRow.visibility = View.VISIBLE
             colorRowOpen = false
+        } else if (samsungMode) {
+            // Samsung Tizen has no Magic Remote pointer — hide Touchpad cleanly so Power + Keyboard stay centered
+            findViewById<View>(R.id.space_top_left).visibility = View.GONE
+            findViewById<View>(R.id.touchpad_col).visibility = View.GONE
+            findViewById<View>(R.id.dpad_btn_col).visibility = View.GONE
+            findViewById<View>(R.id.col_media).visibility = View.VISIBLE
+
+            (btnInput.parent as? View)?.visibility = View.VISIBLE
+            btnInput.setImageResource(R.drawable.ic_input)
+            btnInput.contentDescription = "Source"
+            findViewById<TextView>(R.id.tv_input_label).text = "Source"
+            findViewById<View>(R.id.pad_mouse_buttons).visibility = View.GONE
+            findViewById<Button>(R.id.btn_touchpad_click).text = "Click"
+            findViewById<View>(R.id.btn_touchpad_right_click).visibility = View.GONE
+
+            // Hide LG-only Screen Off; repurpose Picture -> Ambient/Art Mode, Sound -> TV Guide
+            findViewById<View>(R.id.col_screen_off).visibility = View.GONE
+            findViewById<View>(R.id.col_picture).visibility = View.VISIBLE
+            findViewById<View>(R.id.col_sound).visibility = View.VISIBLE
+            btnPicture.setImageResource(R.drawable.ic_picture)
+            btnPicture.contentDescription = "Ambient Mode"
+            tvPictureLabel.text = "Ambient"
+            btnSound.setImageResource(R.drawable.ic_guide)
+            btnSound.contentDescription = "TV Guide"
+            tvSoundLabel.text = "Guide"
+
+            normalRow.weightSum = 4f
+            normalRow.visibility = View.VISIBLE
+            findViewById<View>(R.id.col_media_play).visibility = View.VISIBLE
+            findViewById<View>(R.id.col_media_pause).visibility = View.VISIBLE
+            findViewById<View>(R.id.col_media_play_pause).visibility = View.GONE
+            (mediaRow as? LinearLayout)?.weightSum = 4f
+            mediaRow.visibility = View.GONE
         } else {
             findViewById<View>(R.id.space_top_left).visibility = View.VISIBLE
             findViewById<View>(R.id.col_media).visibility = View.VISIBLE
@@ -1703,6 +1894,13 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.col_screen_off).visibility = View.VISIBLE
             findViewById<View>(R.id.col_picture).visibility = View.VISIBLE
             findViewById<View>(R.id.col_sound).visibility = View.VISIBLE
+            btnPicture.setImageResource(R.drawable.ic_picture)
+            btnPicture.contentDescription = "Picture Mode"
+            tvPictureLabel.text = "Picture"
+            btnSound.setImageResource(R.drawable.ic_sound)
+            btnSound.contentDescription = "Sound Mode"
+            tvSoundLabel.text = "Sound"
+
             normalRow.weightSum = 5f
             normalRow.visibility = View.VISIBLE
             findViewById<View>(R.id.col_media_play).visibility = View.VISIBLE
@@ -1772,6 +1970,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyPadMode() {
+        if (samsungMode) {
+            dpadSwapped = false
+            findViewById<View>(R.id.dpad_group).visibility = View.VISIBLE
+            findViewById<View>(R.id.pad_surface).visibility = View.GONE
+            findViewById<View>(R.id.touchpad_col).visibility = View.GONE
+            findViewById<View>(R.id.dpad_btn_col).visibility = View.GONE
+            return
+        }
         val pad = appPrefs.getBoolean(PREF_PAD_INSTEAD_OF_DPAD, false)
         if (!pad) dpadSwapped = false
         findViewById<View>(R.id.dpad_group).visibility = if (pad && !dpadSwapped) View.GONE else View.VISIBLE
@@ -1790,6 +1996,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyBrightnessVisibility() {
         val show = when {
             shieldMode || pcMode -> false
+            samsungMode -> true
             RightPill.get(appPrefs) == RightPill.CHANNEL -> true
             else -> appPrefs.getBoolean(PREF_SHOW_BRIGHTNESS_SLIDER, true)
         }
@@ -1799,7 +2006,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun configureRightPill() {
-        if (shieldMode || RightPill.get(appPrefs) == RightPill.CHANNEL) setupChannelPill()
+        if (shieldMode || samsungMode || RightPill.get(appPrefs) == RightPill.CHANNEL) setupChannelPill()
         else setupBrightnessPill()
     }
 
@@ -1871,8 +2078,19 @@ class MainActivity : AppCompatActivity() {
                 chRepeating = true
                 pill.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 sendKeyCommand {
-                    if (chIsUp) { if (shieldMode) shieldClient.channelUp() else client.channelUp() }
-                    else { if (shieldMode) shieldClient.channelDown() else client.channelDown() }
+                    if (chIsUp) {
+                        when {
+                            shieldMode -> shieldClient.channelUp()
+                            samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_CHUP)
+                            else -> client.channelUp()
+                        }
+                    } else {
+                        when {
+                            shieldMode -> shieldClient.channelDown()
+                            samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_CHDOWN)
+                            else -> client.channelDown()
+                        }
+                    }
                 }
                 chHandler.postDelayed(this, 140L)
             }
@@ -1901,9 +2119,21 @@ class MainActivity : AppCompatActivity() {
                     if (!didRepeat) {
                         v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         if (chIsUp) {
-                            sendKeyCommand { if (shieldMode) shieldClient.channelUp() else client.channelUp() }
+                            sendKeyCommand {
+                                when {
+                                    shieldMode -> shieldClient.channelUp()
+                                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_CHUP)
+                                    else -> client.channelUp()
+                                }
+                            }
                         } else {
-                            sendKeyCommand { if (shieldMode) shieldClient.channelDown() else client.channelDown() }
+                            sendKeyCommand {
+                                when {
+                                    shieldMode -> shieldClient.channelDown()
+                                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_CHDOWN)
+                                    else -> client.channelDown()
+                                }
+                            }
                         }
                     }
                 }
@@ -2078,7 +2308,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyMuteUi(muted: Boolean) {
         currentMuted = muted
-        val muteKey = if (shieldMode) "shield_last_muted_${shieldClient.deviceIp}" else "last_muted"
+        val muteKey = when {
+            shieldMode -> "shield_last_muted_${shieldClient.deviceIp}"
+            samsungMode -> "samsung_last_muted_${samsungClient.tvIp}"
+            else -> "last_muted"
+        }
         appPrefs.edit().putBoolean(muteKey, muted).apply()
         findViewById<View>(R.id.volume_bar)?.backgroundTintList = ColorStateList.valueOf(
             if (muted) 0x66888888.toInt() else 0x664FC3F7.toInt()
@@ -2171,12 +2405,14 @@ class MainActivity : AppCompatActivity() {
     private fun refreshShortcuts() {
         val container = findViewById<LinearLayout>(R.id.shortcuts_row)
         container.removeAllViews()
-        val shortcuts = if (shieldMode) {
-            val saved = shieldClient.loadShortcuts()
-            ShieldAdbClient.seedAppColors(appPrefs, saved)
-            saved
-        } else {
-            client.loadShortcuts()
+        val shortcuts = when {
+            shieldMode -> {
+                val saved = shieldClient.loadShortcuts()
+                ShieldAdbClient.seedAppColors(appPrefs, saved)
+                saved
+            }
+            samsungMode -> samsungClient.loadShortcuts()
+            else -> client.loadShortcuts()
         }
         if (shortcuts.isEmpty()) return
 
@@ -2191,6 +2427,16 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     sendCommand { shieldClient.launchApp(app.id) }
                 }
+                return
+            }
+            if (samsungMode) {
+                Thread {
+                    if (!tvConnected) {
+                        samsungClient.sendWakeOnLan()
+                        Thread.sleep(2500)
+                    }
+                    samsungClient.launchApp(app.id)
+                }.start()
                 return
             }
             val gen = ++wakeHomeGen
@@ -2253,7 +2499,7 @@ class MainActivity : AppCompatActivity() {
                 container.addView(row)
             }
 
-            if (missing.isNotEmpty()) {
+            if (missing.isNotEmpty() && !samsungMode) {
                 Thread {
                     val tvIconUrls: Map<String, String?> = if (!shieldMode && missing.any { it.first.iconUrl.isNullOrEmpty() }) {
                         val (allTvApps, _) = client.listApps()
@@ -2392,15 +2638,27 @@ class MainActivity : AppCompatActivity() {
         }
         return when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> {
-                currentVolume?.let { setVolumeState((it + 1).coerceIn(0, 100), currentMuted) }
-                sendKeyCommand { if (shieldMode) shieldClient.volumeUp() else client.volumeUp() }
-                if (!shieldMode) scheduleVolumeRefresh()
+                if (!samsungMode) currentVolume?.let { setVolumeState((it + 1).coerceIn(0, 100), currentMuted) }
+                sendKeyCommand {
+                    when {
+                        shieldMode -> shieldClient.volumeUp()
+                        samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_VOLUP)
+                        else -> client.volumeUp()
+                    }
+                }
+                if (!shieldMode && !samsungMode) scheduleVolumeRefresh()
                 true
             }
             KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                currentVolume?.let { setVolumeState((it - 1).coerceIn(0, 100), currentMuted) }
-                sendKeyCommand { if (shieldMode) shieldClient.volumeDown() else client.volumeDown() }
-                if (!shieldMode) scheduleVolumeRefresh()
+                if (!samsungMode) currentVolume?.let { setVolumeState((it - 1).coerceIn(0, 100), currentMuted) }
+                sendKeyCommand {
+                    when {
+                        shieldMode -> shieldClient.volumeDown()
+                        samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_VOLDOWN)
+                        else -> client.volumeDown()
+                    }
+                }
+                if (!shieldMode && !samsungMode) scheduleVolumeRefresh()
                 true
             }
             else -> super.onKeyDown(keyCode, event)
@@ -3478,11 +3736,11 @@ class MainActivity : AppCompatActivity() {
         var error: String? = null
         var syncedText = ""
         var focus = when {
-            pcMode -> KeyboardFocus.FIELD
+            pcMode || samsungMode -> KeyboardFocus.FIELD
             shieldMode -> if (shieldClient.hasActiveImeField()) KeyboardFocus.FIELD else KeyboardFocus.NO_FIELD
             else -> KeyboardFocus.UNKNOWN
         }
-        var searchOnly = !shieldMode && !pcMode && TypingSupport.isRefused(appPrefs)
+        var searchOnly = !shieldMode && !pcMode && !samsungMode && TypingSupport.isRefused(appPrefs)
         if (pcMode && !pcSink().isConnected()) {
             error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
         }
@@ -3509,7 +3767,7 @@ class MainActivity : AppCompatActivity() {
         if (error != null || searchOnly || (shieldMode && focus == KeyboardFocus.NO_FIELD)) showStatus()
         // A firmware update lifts the refusal; the version is read now, so the sheet leaves search
         // mode on its own when the TV reports a new one
-        if (!shieldMode && !pcMode) {
+        if (!shieldMode && !pcMode && !samsungMode) {
             Thread {
                 client.refreshSoftwareVersion()
                 if (searchOnly && !TypingSupport.isRefused(appPrefs)) runOnUiThread {
@@ -3561,6 +3819,27 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
+                return
+            }
+            if (samsungMode) {
+                if (text.isEmpty()) { dialog.dismiss(); return }
+                sendBtn.isEnabled = false
+                window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                Thread {
+                    val res = samsungClient.sendText(text, finishInput = true)
+                    runOnUiThread {
+                        sendBtn.isEnabled = true
+                        when (res) {
+                            SamsungTvClient.Result.Success -> dialog.dismiss()
+                            is SamsungTvClient.Result.Error -> {
+                                if (dialog.isShowing) {
+                                    error = res.message
+                                    showStatus()
+                                }
+                            }
+                        }
+                    }
+                }.start()
                 return
             }
             if (text.isEmpty()) { dialog.dismiss(); return }
@@ -3660,7 +3939,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val stopFocusWatch: () -> Unit = when {
-            pcMode -> { {} }
+            pcMode || samsungMode -> { {} }
             shieldMode -> {
                 shieldClient.onImeFocusChanged = { hasField ->
                     runOnUiThread {

@@ -1,32 +1,33 @@
-<img src="screenshots/v6/banner.png" width="100%" alt="TV Power — A remote for LG webOS TVs, NVIDIA Shield, and PCs over Wi-Fi & Bluetooth.">
+<img src="screenshots/v6/banner.png" width="100%" alt="TV Power — A remote for LG webOS TVs, Samsung Smart TVs, NVIDIA Shield, and PCs over Wi-Fi & Bluetooth.">
 
 <p align="center">
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/wikid24/TVPower?label=release&color=e63946" alt="Latest release"></a>
 </p>
 
-**TV Power** is a free, open-source Android remote for **LG webOS TVs**, **NVIDIA Shield**, and **PCs (mouse & keyboard over Wi-Fi or Bluetooth)**. Control all of your devices from one clean app — no ads, no accounts, nothing tracked.
+**TV Power** is a free, open-source Android remote for **LG webOS TVs**, **Samsung Smart TVs**, **NVIDIA Shield**, and **PCs (mouse & keyboard over Wi-Fi or Bluetooth)**. Control all of your devices from one clean app — no ads, no accounts, nothing tracked.
 
 <p align="center">
   <img src="screenshots/v6/01_main_dark.png" width="24%" alt="LG TV remote">
+  <img src="screenshots/v6/12_samsung.png" width="24%" alt="Samsung Smart TV remote">
   <img src="screenshots/v6/09_shield.png" width="24%" alt="NVIDIA Shield remote">
   <img src="screenshots/v6/11_pc_wifi.png" width="24%" alt="PC over Wi-Fi">
-  <img src="screenshots/v6/10_pc_bluetooth.png" width="24%" alt="PC over Bluetooth">
 </p>
 <p align="center">
+  <img src="screenshots/v6/10_pc_bluetooth.png" width="24%" alt="PC over Bluetooth">
   <img src="screenshots/v6/02_tvs.png" width="24%" alt="Multiple devices in one place">
   <img src="screenshots/v6/03_touchpad.png" width="24%" alt="Touchpad">
-  <img src="screenshots/v6/04_keyboard.png" width="24%" alt="Keyboard">
   <img src="screenshots/v6/07_main_light.png" width="24%" alt="Light and custom themes">
 </p>
 
 ## Features
 
-- **All your devices in one app** — Pair multiple LG TVs, NVIDIA Shields, and PCs, and switch between them in one tap.
-- **PC Mouse & Keyboard (Wi-Fi or Bluetooth)** — Use your phone as a responsive multi-touch trackpad (left/right click, two-finger scroll, pinch to zoom, long-press to drag) with a keyboard that includes `Ctrl`, `Shift`, `Alt`, `Win`, arrow keys, and `F1`–`F12`.
+- **All your devices in one app** — Pair multiple LG TVs, Samsung TVs, NVIDIA Shields, and PCs, and switch between them in one tap.
+- **PC Mouse & Keyboard (Wi-Fi or Bluetooth)** — Use your phone as a responsive multi-touch trackpad (left/right click, two-finger scroll, pinch to zoom, long-press to drag) with a keyboard that includes `Ctrl`, `Shift`, `Alt`, `Win`, arrow keys, `F1`–`F12`, and live Caps Lock / Scroll Lock indicators.
   - **Over Wi-Fi (Windows & Linux):** Pairs with the lightweight [TV Power PC Server](pc-server/README.md) tray app for fast wireless control, display switching, and power actions.
   - **Over Bluetooth (Windows, macOS & Linux):** Connects directly as a wireless mouse and keyboard with no PC software needed.
 - **Customizable PC Shortcuts** — Built-in **Shortcuts**, **Media**, **Display** (PC Only, Duplicate, Extend, Second Screen), and **Power** (Wake-on-LAN, Lock, Sleep, Screen Off, Reboot, Power Off) categories, plus your own custom categories with drag-to-reorder and resizable buttons.
 - **LG TV Remote** — Works across LG webOS TVs (including 2025/2026 models) with power on from standby, customizable volume and brightness controls, touchpad, keyboard, media & numpad keys, app shortcuts, and home screen widgets.
+- **Samsung Smart TV Remote** — Works across Samsung Tizen TVs (2016–2026) with automatic discovery, one-tap pairing, Wake-on-LAN, Frame TV long-press full power-off, Source, Ambient/Art Mode, TV Guide, Channel +/-, Media, Colors, Numpad, Keyboard typing, and app shortcuts.
 - **NVIDIA Shield Remote** — D-pad, on-screen mouse cursor touchpad, live keyboard, playback controls, quick Settings access, and shortcuts to your installed Shield apps.
 - **Themes & Built-in Updates** — 8 built-in themes plus a custom theme editor, interactive guided tour for every device type, and built-in update checks.
 
@@ -61,6 +62,11 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 2. Open TV Power, tap your TV, and accept the pairing prompt on the TV screen.
 3. *(Optional)* To turn the TV on from standby, enable **Turn on via Wi-Fi** (or **Wake on LAN**) and **Quick Start+** in your TV's settings.
 
+### Samsung Smart TV
+1. Connect your phone and Samsung TV to the same Wi-Fi network.
+2. Open TV Power, tap your Samsung TV (or enter its IP under **Enter IP address manually › Samsung**), and select **Allow** on the TV screen.
+3. *(Optional)* To wake the TV from standby, enable **Power On with Mobile** in your Samsung TV's Network settings.
+
 ### NVIDIA Shield
 1. Connect your phone and Shield to the same Wi-Fi network.
 2. Tap **Add TV, Shield, or PC**, select your Shield, and enter the pairing code shown on your TV.
@@ -72,4 +78,4 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 
 ## Disclaimer
 
-TV Power is an independent hobby project and is not affiliated with, endorsed by, or connected to LG Electronics or NVIDIA. LG and webOS are trademarks of LG Electronics Inc.
+TV Power is an independent hobby project and is not affiliated with, endorsed by, or connected to LG Electronics, Samsung Electronics, or NVIDIA. LG, webOS, Samsung, and Tizen are trademarks of their respective owners.

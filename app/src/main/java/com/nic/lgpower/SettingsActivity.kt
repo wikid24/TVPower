@@ -24,6 +24,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private val prefs  by lazy { getSharedPreferences("webos", MODE_PRIVATE) }
     private val client by lazy { WebOsClient(this) }
+    private val samsungClient by lazy { SamsungTvClient(this) }
     private val shieldClient by lazy { ShieldClient(this) }
     private val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
     private var shieldPairDialog: androidx.appcompat.app.AlertDialog? = null
@@ -84,7 +85,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         // Brightness slider and swipe only exist on LG TV when the right pill isn't Channel.
         fun refreshBrightnessRows() {
-            val isLgTv = !TvStore.activeIsShield(prefs) && !TvStore.activeIsPc(prefs)
+            val isLgTv = TvStore.activeIsLgTv(prefs)
             val showSliderRow = isLgTv && !switchChannelPill.isChecked
             val sliderVis = if (showSliderRow) View.VISIBLE else View.GONE
             findViewById<View>(R.id.row_show_brightness_slider).visibility = sliderVis
@@ -133,10 +134,10 @@ class SettingsActivity : AppCompatActivity() {
 
         // Auto-save on every selection/reorder change
         adapter = AppGridAdapter(this, client) { chosen ->
-            if (TvStore.activeIsShield(prefs)) {
-                shieldClient.saveShortcuts(chosen)
-            } else {
-                client.saveShortcuts(chosen)
+            when {
+                TvStore.activeIsShield(prefs) -> shieldClient.saveShortcuts(chosen)
+                TvStore.activeIsSamsung(prefs) -> samsungClient.saveShortcuts(chosen)
+                else -> client.saveShortcuts(chosen)
             }
             updateSummary(chosen)
             Thread {
@@ -418,6 +419,25 @@ class SettingsActivity : AppCompatActivity() {
                 }.start()
                 return@setOnClickListener
             }
+            if (TvStore.activeIsSamsung(prefs)) {
+                loadAppsSpinner.visibility = View.VISIBLE
+                loadBtn.isEnabled = false
+                Thread {
+                    val apps = samsungClient.fetchInstalledApps()
+                    runOnUiThread {
+                        loadAppsSpinner.visibility = View.GONE
+                        loadBtn.isEnabled = true
+                        if (apps.isEmpty()) {
+                            Toast.makeText(this, "No apps returned by Samsung TV", Toast.LENGTH_SHORT).show()
+                            return@runOnUiThread
+                        }
+                        adapter.setApps(apps, adapter.selectedApps.ifEmpty { samsungClient.loadShortcuts() })
+                        appsGrid.visibility = View.VISIBLE
+                        updateSummary(adapter.selectedApps)
+                    }
+                }.start()
+                return@setOnClickListener
+            }
             loadAppsSpinner.visibility = View.VISIBLE
             loadBtn.isEnabled = false
             Thread {
@@ -515,12 +535,14 @@ class SettingsActivity : AppCompatActivity() {
     private fun refreshDeviceSpecificUi() {
         val activeId = TvStore.activeId(prefs)
         val isShield = TvStore.activeIsShield(prefs)
+        val isSamsung = TvStore.activeIsSamsung(prefs)
         val isPc = TvStore.activeIsPc(prefs)
-        val isLgTv = !isShield && !isPc
+        val isLgTv = TvStore.activeIsLgTv(prefs)
 
         // Hide device-irrelevant Controls & Advanced rows so Settings stays clean for the active device
         val lgOnlyVis = if (isLgTv) View.VISIBLE else View.GONE
         val tvOrShieldVis = if (isPc) View.GONE else View.VISIBLE
+        val hasTouchpadVis = if (isPc || isSamsung) View.GONE else View.VISIBLE
         findViewById<View>(R.id.row_channel_pill).visibility = lgOnlyVis
         findViewById<View>(R.id.divider_channel_pill).visibility = lgOnlyVis
         findViewById<View>(R.id.row_wake_action).visibility = lgOnlyVis
@@ -536,8 +558,8 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.row_brightness_swipe).visibility = brightnessSwipeVis
         findViewById<View>(R.id.divider_brightness_swipe).visibility = brightnessSwipeVis
 
-        findViewById<View>(R.id.row_pad_instead_of_dpad).visibility = tvOrShieldVis
-        findViewById<View>(R.id.divider_pad_instead_of_dpad).visibility = tvOrShieldVis
+        findViewById<View>(R.id.row_pad_instead_of_dpad).visibility = hasTouchpadVis
+        findViewById<View>(R.id.divider_pad_instead_of_dpad).visibility = hasTouchpadVis
         findViewById<View>(R.id.row_show_volume_buttons).visibility = tvOrShieldVis
         findViewById<View>(R.id.divider_show_volume_buttons).visibility = tvOrShieldVis
         val volSwipeVis = if (!isPc && prefs.getBoolean(MainActivity.PREF_SHOW_VOLUME_BUTTONS, true)) View.VISIBLE else View.GONE
@@ -613,12 +635,14 @@ class SettingsActivity : AppCompatActivity() {
         if (activeId == lastLoadedDeviceId) return
         lastLoadedDeviceId = activeId
 
-        val current = if (isShield) {
-            val saved = shieldClient.loadShortcuts()
-            ShieldAdbClient.seedAppColors(prefs, saved)
-            saved
-        } else {
-            client.loadShortcuts()
+        val current = when {
+            isShield -> {
+                val saved = shieldClient.loadShortcuts()
+                ShieldAdbClient.seedAppColors(prefs, saved)
+                saved
+            }
+            isSamsung -> samsungClient.loadShortcuts()
+            else -> client.loadShortcuts()
         }
         if (current.isNotEmpty()) {
             adapter.setApps(current, current)
@@ -803,6 +827,7 @@ class SettingsActivity : AppCompatActivity() {
                 TvStore.activeIsWifiPc(prefs) -> Tour.DeviceKind.WIFI_PC
                 TvStore.activeIsPc(prefs) -> Tour.DeviceKind.BLUETOOTH_PC
                 TvStore.activeIsShield(prefs) -> Tour.DeviceKind.SHIELD
+                TvStore.activeIsSamsung(prefs) -> Tour.DeviceKind.SAMSUNG_TV
                 else -> Tour.DeviceKind.LG_TV
             }
             findViewById<View>(R.id.settings_root).postDelayed({
@@ -916,6 +941,7 @@ class SettingsActivity : AppCompatActivity() {
                         isWifiPc -> "Wi-Fi PC"
                         isBtPc -> "Bluetooth PC"
                         TvStore.isShield(tv) -> "NVIDIA Shield"
+                        TvStore.isSamsung(tv) -> "Samsung TV"
                         else -> "LG TV"
                     }
                     this.text = if (tv.ip.isBlank()) "$kind · No address" else "$kind · ${tv.ip}"

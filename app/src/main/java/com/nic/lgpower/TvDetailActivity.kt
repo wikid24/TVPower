@@ -26,6 +26,7 @@ class TvDetailActivity : AppCompatActivity() {
         applyTheme()
 
         val isActive = TvStore.activeId(prefs) == tvId
+        val isSamsung = TvStore.isSamsung(tv)
         val isShield = TvStore.isShield(tv)
         val isBtPc = TvStore.isBtPc(tv)
         val isWifiPc = TvStore.isWifiPc(tv)
@@ -57,6 +58,10 @@ class TvDetailActivity : AppCompatActivity() {
                     "NVIDIA Shield connects over Wi-Fi or Ethernet on TCP port 6466. Assign a static IP in your router if the address changes. HDMI-CEC can wake the Shield when your TV turns on."
                 findViewById<Button>(R.id.btn_use_tv).text = "Use this Shield"
                 findViewById<Button>(R.id.btn_remove_tv).text = "Remove this Shield"
+            }
+            isSamsung -> {
+                findViewById<TextView>(R.id.tv_mac_hint).text =
+                    "Samsung Smart TV connects over Wi-Fi or Ethernet on ports 8001 / 8002. The MAC address is used for Wake-on-LAN to wake the TV from standby."
             }
         }
         findViewById<Button>(R.id.btn_use_tv).visibility = if (isActive) View.GONE else View.VISIBLE

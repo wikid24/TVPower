@@ -14,6 +14,7 @@ import java.util.UUID
 object TvStore {
 
     const val TYPE_WEBOS = "webos"
+    const val TYPE_SAMSUNG = "samsung"
     const val TYPE_SHIELD = "shield"
     const val TYPE_BT_PC = "bt_pc"
     const val TYPE_WIFI_PC = "wifi_pc"
@@ -45,6 +46,14 @@ object TvStore {
 
     fun active(prefs: SharedPreferences): Tv? = list(prefs).firstOrNull { it.id == activeId(prefs) }
 
+    fun isSamsung(tv: Tv?): Boolean = tv?.type == TYPE_SAMSUNG
+
+    fun activeIsSamsung(prefs: SharedPreferences): Boolean = isSamsung(active(prefs))
+
+    fun isLgTv(tv: Tv?): Boolean = tv == null || tv.type == TYPE_WEBOS
+
+    fun activeIsLgTv(prefs: SharedPreferences): Boolean = isLgTv(active(prefs))
+
     fun isShield(tv: Tv?): Boolean = tv?.type == TYPE_SHIELD
 
     fun activeIsShield(prefs: SharedPreferences): Boolean = isShield(active(prefs))
@@ -67,6 +76,10 @@ object TvStore {
     fun nextDefaultName(prefs: SharedPreferences, type: String = TYPE_WEBOS): String {
         val all = list(prefs)
         return when (type) {
+            TYPE_SAMSUNG -> {
+                val n = all.count { it.type == TYPE_SAMSUNG }
+                if (n == 0) "Samsung TV" else "Samsung TV ${n + 1}"
+            }
             TYPE_SHIELD -> {
                 val n = all.count { it.type == TYPE_SHIELD }
                 if (n == 0) "NVIDIA Shield" else "NVIDIA Shield ${n + 1}"
