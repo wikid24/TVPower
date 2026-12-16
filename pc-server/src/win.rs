@@ -2664,13 +2664,10 @@ unsafe fn show_tray_menu(hwnd: HWND) {
         AppendMenuW(menu, auto_flags, IDM_AUTOSTART, to_wide("Start on Windows Boot").as_ptr());
     }
     AppendMenuW(menu, MF_STRING, IDM_CLEAR_TOKENS, to_wide("Clear All Paired Devices").as_ptr());
-    AppendMenuW(menu, MF_SEPARATOR, 0, null());
-    AppendMenuW(
-        menu,
-        MF_STRING,
-        IDM_EXIT,
-        to_wide(if svc_mode { "Hide Tray Icon (Service Keeps Running)" } else { "Exit" }).as_ptr(),
-    );
+    if !svc_mode && !svc_installed {
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        AppendMenuW(menu, MF_STRING, IDM_EXIT, to_wide("Exit").as_ptr());
+    }
 
     let mut pt = POINT { x: 0, y: 0 };
     GetCursorPos(&mut pt);

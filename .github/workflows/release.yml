@@ -138,14 +138,34 @@ jobs:
           server_ver = os.environ["SERVER_VER"]
           src = open("app/src/main/java/com/nic/lgpower/ReleaseNotes.kt", encoding="utf-8").read()
           m = re.search(r'Release\(\s*\d+,\s*"([^"]+)",\s*"([^"]+)",\s*listOf\((.*?)\)\)', src, re.S)
+          srv_notes = []
+          srv_date = ""
+          if os.path.exists("pc-server/CHANGELOG.md"):
+              chg = open("pc-server/CHANGELOG.md", encoding="utf-8").read()
+              sm = re.search(
+                  rf"^## v{re.escape(server_ver)}(?:\s*\(([^)]+)\))?\s*\n(.*?)(?=^## |\Z)",
+                  chg,
+                  re.M | re.S,
+              )
+              if not sm:
+                  sm = re.search(r"^## v[^\s]+(?:\s*\(([^)]+)\))?\s*\n(.*?)(?=^## |\Z)", chg, re.M | re.S)
+              if sm:
+                  srv_date = (sm.group(1) or "").strip()
+                  srv_notes = [ln.strip()[2:].strip() for ln in sm.group(2).splitlines() if ln.strip().startswith("- ")]
           with open("release_notes.md", "w", encoding="utf-8") as f:
               f.write(f"## TV Power — Android v{android_ver} & PC Server v{server_ver}\n\n")
               f.write(f"- **Android App:** v{android_ver}\n")
               f.write(f"- **PC Server:** v{server_ver}\n\n")
+              if srv_notes:
+                  hdr = f"### PC Server v{server_ver}" + (f" ({srv_date})" if srv_date else "")
+                  f.write(f"{hdr}\n")
+                  for line in srv_notes:
+                      f.write(f"- {line}\n")
+                  f.write("\n")
               if m:
                   ver, date, body = m.groups()
                   lines = [s.replace('\\"', '"') for s in re.findall(r'"((?:[^"\\]|\\.)*)"', body)]
-                  f.write(f"### What's New ({date})\n")
+                  f.write(f"### Android App v{ver} ({date})\n")
                   for line in lines:
                       f.write(f"- {line}\n")
                   f.write("\n")
