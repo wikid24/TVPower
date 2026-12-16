@@ -1,0 +1,475 @@
+package com.nic.lgpower
+
+import android.content.Context
+import android.os.Build
+import android.os.Process
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.LockSupport
+
+/**
+ * Ultra-low-latency Wi-Fi PC Mouse & Keyboard client implementing [PcInputSink].
+ *
+ * - Pointer motion & two-finger scroll deltas are coalesced lock-free via Atomics and sent
+ *   on a dedicated [Process.THREAD_PRIORITY_URGENT_DISPLAY] thread over UDP 47892 as 20-byte
+ *   pre-allocated datagrams (zero allocation per touch move, zero Nagle delay).
+ * - Clicks, drag-holds, modifiers, keyboard shortcuts, and Unicode text travel over TCP 47891
+ *   (`TCP_NODELAY = true`), flushing any pending pointer movement first so clicks land accurately.
+ * - Authenticates via a persistent 64-char hex token issued during 6-digit PIN pairing.
+ */
+class WifiPcClient private constructor(context: Context) : PcInputSink {
+
+    sealed class State {
+        data object Disconnected : State()
+        data object Connecting : State()
+        data object NeedsPairing : State()
+        data class Connected(val ip: String, val name: String) : State()
+    }
+
+    /** Short-lived TCP session used during 6-digit PIN pairing in Setup or re-pairing. */
+    class PairingSession internal constructor(
+        private val socket: Socket,
+        private val input: BufferedInputStream,
+        private val output: BufferedOutputStream,
+    ) {
+        /** Sends the 6-digit PIN shown on the PC taskbar and returns the persistent auth token. */
+        fun submitPin(pin: String): Result<String> = runCatching {
+            WifiPcProto.writeFrame(output, WifiPcProto.OP_PAIR_VERIFY, WifiPcProto.pairVerifyPayload(pin))
+            val reply = WifiPcProto.readFrame(input) ?: error("Connection closed by PC")
+            when (reply.op) {
+                WifiPcProto.OP_PAIR_OK -> {
+                    if (reply.payload.size < 72) error("Invalid pairing response")
+                    String(reply.payload, 0, 64, StandardCharsets.US_ASCII)
+                }
+                WifiPcProto.OP_AUTH_ERR -> {
+                    val msg = String(reply.payload, StandardCharsets.UTF_8).ifBlank { "Invalid PIN" }
+                    error(msg)
+                }
+                else -> error("Unexpected server reply (${reply.op})")
+            }
+        }
+
+        fun close() {
+            runCatching { socket.close() }
+        }
+    }
+
+    companion object {
+        // 4 ms (250 Hz) motion coalescing cap keeps Wi-Fi airtime crisp with 0 ms first-packet delay.
+        private const val MOTION_INTERVAL_NS = 4_000_000L
+        private const val TCP_CONNECT_TIMEOUT_MS = 3500
+        private const val PING_INTERVAL_MS = 10_000L
+
+        @Volatile private var instance: WifiPcClient? = null
+
+        fun getInstance(context: Context): WifiPcClient =
+            instance ?: synchronized(this) {
+                instance ?: WifiPcClient(context.applicationContext).also { instance = it }
+            }
+    }
+
+    private sealed class Action {
+        data class MouseButton(val buttonBit: Int, val down: Boolean) : Action()
+        data class Click(val buttonBit: Int) : Action()
+        data class ModifierState(val modBit: Int, val down: Boolean) : Action()
+        data class KeyTap(val keyCode: Int, val modifiers: Int) : Action()
+        data class KeyCombo(val modifiers: Int, val keyCodes: IntArray) : Action()
+        data class Text(val text: String) : Action()
+        data class ConsumerTap(val usage: Int) : Action()
+        data object ReleaseAll : Action()
+    }
+
+    private val appContext = context.applicationContext
+    private val connLock = Any()
+
+    @Volatile private var wantConnected = false
+    @Volatile private var targetIp = ""
+    @Volatile private var targetToken = ""
+    @Volatile private var targetName = "PC"
+    @Volatile private var connectionGen = 0
+
+    @Volatile private var currentState: State = State.Disconnected
+    @Volatile private var tcpSocket: Socket? = null
+    @Volatile private var tcpOut: BufferedOutputStream? = null
+    @Volatile private var udpSocket: DatagramSocket? = null
+    @Volatile private var udpTargetAddr: InetAddress? = null
+    @Volatile private var udpKey: ByteArray? = null
+    private val udpSeq = AtomicInteger(1)
+
+    // Lock-free hot path for 120Hz+ touchpad deltas
+    private val pendingDx = AtomicInteger(0)
+    private val pendingDy = AtomicInteger(0)
+    private val pendingWheel = AtomicInteger(0)
+    private val pendingPan = AtomicInteger(0)
+    private val actions = ConcurrentLinkedQueue<Action>()
+
+    // Pre-allocated 20-byte UDP buffer + packet used exclusively on senderThread
+    private val udpBuf = ByteArray(WifiPcProto.UDP_PACKET_LEN)
+    private val udpPacket = DatagramPacket(udpBuf, WifiPcProto.UDP_PACKET_LEN)
+
+    @Volatile var onStateChanged: ((State) -> Unit)? = null
+
+    private val senderThread: Thread = Thread({ runSenderLoop() }, "wifi-pc-sender").apply {
+        isDaemon = true
+        start()
+    }
+
+    fun state(): State = currentState
+
+    override fun isConnected(): Boolean = currentState is State.Connected && tcpOut != null
+
+    /** Opens a pairing session with [ip] so the PC shows its 6-digit PIN notification. */
+    fun startPairing(ip: String): Result<PairingSession> = runCatching {
+        val sock = openBoundTcpSocket(ip, WifiPcProto.TCP_PORT, TCP_CONNECT_TIMEOUT_MS)
+        sock.soTimeout = 15_000
+        val input = BufferedInputStream(sock.getInputStream())
+        val output = BufferedOutputStream(sock.getOutputStream())
+        val phoneName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+        WifiPcProto.writeFrame(output, WifiPcProto.OP_PAIR_REQ, WifiPcProto.pairReqPayload(phoneName))
+        val reply = WifiPcProto.readFrame(input) ?: run {
+            runCatching { sock.close() }
+            error("PC closed connection before sending pairing challenge")
+        }
+        if (reply.op != WifiPcProto.OP_PAIR_CHALLENGE) {
+            runCatching { sock.close() }
+            error("Unexpected pairing response from PC")
+        }
+        sock.soTimeout = 120_000
+        PairingSession(sock, input, output)
+    }
+
+    fun connect(ip: String, token: String, name: String) {
+        if (ip.isBlank()) {
+            disconnect()
+            return
+        }
+        val alreadySame = synchronized(connLock) {
+            wantConnected &&
+                targetIp == ip &&
+                targetToken == token &&
+                (currentState is State.Connected || currentState is State.Connecting)
+        }
+        if (alreadySame) {
+            publishState(currentState)
+            return
+        }
+        val gen: Int
+        synchronized(connLock) {
+            wantConnected = true
+            targetIp = ip
+            targetToken = token
+            targetName = name.ifBlank { "PC" }
+            connectionGen++
+            gen = connectionGen
+            closeSocketsLocked()
+        }
+        if (token.isBlank()) {
+            publishState(State.NeedsPairing)
+            return
+        }
+        publishState(State.Connecting)
+        Thread({ runConnectionLoop(gen, ip, token, targetName) }, "wifi-pc-conn-$gen").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    fun reconnectNow() {
+        val ip = targetIp
+        val token = targetToken
+        val name = targetName
+        if (ip.isBlank()) return
+        synchronized(connLock) {
+            connectionGen++
+            closeSocketsLocked()
+        }
+        connect(ip, token, name)
+    }
+
+    fun disconnect() {
+        releaseAll()
+        synchronized(connLock) {
+            wantConnected = false
+            connectionGen++
+            closeSocketsLocked()
+        }
+        publishState(State.Disconnected)
+    }
+
+    // ── PcInputSink implementation ────────────────────────────────────────────
+
+    override fun move(dx: Int, dy: Int) {
+        if (dx == 0 && dy == 0) return
+        pendingDx.addAndGet(dx)
+        pendingDy.addAndGet(dy)
+        LockSupport.unpark(senderThread)
+    }
+
+    override fun scroll(wheel: Int, pan: Int) {
+        if (wheel == 0 && pan == 0) return
+        if (wheel != 0) pendingWheel.addAndGet(wheel)
+        if (pan != 0) pendingPan.addAndGet(pan)
+        LockSupport.unpark(senderThread)
+    }
+
+    override fun setMouseButton(buttonBit: Int, down: Boolean) {
+        actions.add(Action.MouseButton(buttonBit, down))
+        LockSupport.unpark(senderThread)
+    }
+
+    override fun click(buttonBit: Int) {
+        actions.add(Action.Click(buttonBit))
+        LockSupport.unpark(senderThread)
+    }
+
+    override fun setModifier(modBit: Int, down: Boolean) {
+        actions.add(Action.ModifierState(modBit, down))
+        LockSupport.unpark(senderThread)
+    }
+
+    override fun sendKeyTap(keyCode: Int, modifiers: Int) {
+        actions.add(Action.KeyTap(keyCode, modifiers))
+        LockSupport.unpark(senderThread)
+    }
+
+    override fun sendShortcut(parsed: HidProtocol.ParsedShortcut) {
+        when (parsed) {
+            is HidProtocol.ParsedShortcut.KeyCombo ->
+                actions.add(Action.KeyCombo(parsed.modifiers, parsed.keyCodes))
+            is HidProtocol.ParsedShortcut.ConsumerKey ->
+                actions.add(Action.ConsumerTap(parsed.usage))
+        }
+        LockSupport.unpark(senderThread)
+    }
+
+    override fun sendText(text: String) {
+        if (text.isEmpty()) return
+        actions.add(Action.Text(text))
+        LockSupport.unpark(senderThread)
+    }
+
+    override fun releaseAll() {
+        pendingDx.set(0)
+        pendingDy.set(0)
+        pendingWheel.set(0)
+        pendingPan.set(0)
+        actions.add(Action.ReleaseAll)
+        LockSupport.unpark(senderThread)
+    }
+
+    // ── Connection & reader loop ──────────────────────────────────────────────
+
+    private fun runConnectionLoop(gen: Int, ip: String, token: String, name: String) {
+        var backoffMs = 800L
+        while (wantConnected && connectionGen == gen) {
+            publishState(State.Connecting)
+            var sock: Socket? = null
+            var uSock: DatagramSocket? = null
+            try {
+                sock = openBoundTcpSocket(ip, WifiPcProto.TCP_PORT, TCP_CONNECT_TIMEOUT_MS)
+                sock.soTimeout = 6000
+                val input = BufferedInputStream(sock.getInputStream())
+                val output = BufferedOutputStream(sock.getOutputStream())
+                WifiPcProto.writeFrame(output, WifiPcProto.OP_AUTH, WifiPcProto.authPayload(token))
+                val reply = WifiPcProto.readFrame(input) ?: error("EOF during auth")
+                if (reply.op == WifiPcProto.OP_AUTH_ERR) {
+                    runCatching { sock.close() }
+                    if (connectionGen == gen) {
+                        publishState(State.NeedsPairing)
+                    }
+                    return
+                }
+                if (reply.op != WifiPcProto.OP_AUTH_OK || reply.payload.size < 8) {
+                    error("Unexpected auth reply: ${reply.op}")
+                }
+                val sessionUdpKey = reply.payload.copyOfRange(0, 8)
+                val targetAddr = InetAddress.getByName(ip)
+                uSock = DatagramSocket()
+                if (!LanNetwork.isTethered(appContext, ip)) {
+                    LanNetwork.get(appContext)?.let { net -> runCatching { net.bindSocket(uSock) } }
+                }
+
+                synchronized(connLock) {
+                    if (!wantConnected || connectionGen != gen) {
+                        runCatching { sock.close() }
+                        runCatching { uSock.close() }
+                        return
+                    }
+                    tcpSocket = sock
+                    tcpOut = output
+                    udpSocket = uSock
+                    udpTargetAddr = targetAddr
+                    udpKey = sessionUdpKey
+                    udpSeq.set(1)
+                }
+
+                backoffMs = 800L
+                publishState(State.Connected(ip, name))
+                LockSupport.unpark(senderThread)
+
+                // Keepalive & disconnect detection loop
+                sock.soTimeout = PING_INTERVAL_MS.toInt()
+                var missedPings = 0
+                while (wantConnected && connectionGen == gen) {
+                    val frame = try {
+                        WifiPcProto.readFrame(input)
+                    } catch (_: java.net.SocketTimeoutException) {
+                        if (missedPings >= 2) break
+                        missedPings++
+                        val ok = sendTcpSafe(WifiPcProto.OP_PING, WifiPcProto.EMPTY)
+                        if (!ok) break
+                        continue
+                    }
+                    if (frame == null) break
+                    missedPings = 0
+                }
+            } catch (_: Exception) {
+                // Retry with backoff
+            } finally {
+                synchronized(connLock) {
+                    if (tcpSocket === sock) {
+                        closeSocketsLocked()
+                    } else {
+                        runCatching { sock?.close() }
+                        runCatching { uSock?.close() }
+                    }
+                }
+            }
+
+            if (!wantConnected || connectionGen != gen) break
+            publishState(State.Disconnected)
+            try {
+                Thread.sleep(backoffMs)
+            } catch (_: InterruptedException) {
+                break
+            }
+            backoffMs = (backoffMs * 2).coerceAtMost(4000L)
+        }
+    }
+
+    private fun openBoundTcpSocket(ip: String, port: Int, timeoutMs: Int): Socket {
+        val net = if (LanNetwork.isTethered(appContext, ip)) null else LanNetwork.get(appContext)
+        val sock = net?.socketFactory?.createSocket() ?: Socket()
+        sock.tcpNoDelay = true
+        sock.keepAlive = true
+        sock.connect(InetSocketAddress(ip, port), timeoutMs)
+        return sock
+    }
+
+    private fun closeSocketsLocked() {
+        runCatching { tcpSocket?.close() }
+        runCatching { udpSocket?.close() }
+        tcpSocket = null
+        tcpOut = null
+        udpSocket = null
+        udpTargetAddr = null
+        udpKey = null
+    }
+
+    // ── Dedicated urgent sender loop ──────────────────────────────────────────
+
+    private fun runSenderLoop() {
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY) }
+        var lastMotionNs = 0L
+        while (true) {
+            val action = actions.poll()
+            if (action != null) {
+                flushMotionDeltas()
+                lastMotionNs = System.nanoTime()
+                handleAction(action)
+                continue
+            }
+
+            if (hasPendingMotion()) {
+                val now = System.nanoTime()
+                val elapsed = now - lastMotionNs
+                if (elapsed >= MOTION_INTERVAL_NS) {
+                    flushMotionDeltas()
+                    lastMotionNs = System.nanoTime()
+                    continue
+                } else {
+                    LockSupport.parkNanos(MOTION_INTERVAL_NS - elapsed)
+                    continue
+                }
+            }
+
+            LockSupport.park()
+        }
+    }
+
+    private fun hasPendingMotion(): Boolean =
+        pendingDx.get() != 0 || pendingDy.get() != 0 ||
+            pendingWheel.get() != 0 || pendingPan.get() != 0
+
+    private fun flushMotionDeltas() {
+        val dx = pendingDx.getAndSet(0)
+        val dy = pendingDy.getAndSet(0)
+        val wheel = pendingWheel.getAndSet(0)
+        val pan = pendingPan.getAndSet(0)
+        if (dx == 0 && dy == 0 && wheel == 0 && pan == 0) return
+
+        val uSock = udpSocket
+        val addr = udpTargetAddr
+        val key = udpKey
+        if (uSock != null && addr != null && key != null) {
+            val seq = udpSeq.getAndIncrement()
+            WifiPcProto.encodeUdpMotion(key, seq, dx, dy, wheel, pan, udpBuf)
+            udpPacket.address = addr
+            udpPacket.port = WifiPcProto.UDP_PORT
+            udpPacket.length = WifiPcProto.UDP_PACKET_LEN
+            val sent = runCatching { uSock.send(udpPacket); true }.getOrDefault(false)
+            if (sent) return
+        }
+        // Fallback to TCP if UDP socket isn't ready
+        sendTcpSafe(WifiPcProto.OP_MOUSE_MOVE, WifiPcProto.mouseMovePayload(dx, dy, wheel, pan))
+    }
+
+    private fun handleAction(action: Action) {
+        when (action) {
+            is Action.MouseButton ->
+                sendTcpSafe(WifiPcProto.OP_MOUSE_BTN, WifiPcProto.mouseBtnPayload(action.buttonBit, action.down))
+            is Action.Click ->
+                sendTcpSafe(WifiPcProto.OP_MOUSE_CLICK, WifiPcProto.mouseClickPayload(action.buttonBit))
+            is Action.ModifierState ->
+                sendTcpSafe(WifiPcProto.OP_KEY_MOD, WifiPcProto.keyModPayload(action.modBit, action.down))
+            is Action.KeyTap ->
+                sendTcpSafe(WifiPcProto.OP_KEY_TAP, WifiPcProto.keyTapPayload(action.keyCode, action.modifiers))
+            is Action.KeyCombo ->
+                sendTcpSafe(WifiPcProto.OP_KEY_COMBO, WifiPcProto.keyComboPayload(action.modifiers, action.keyCodes))
+            is Action.Text ->
+                sendTcpSafe(WifiPcProto.OP_TEXT_UTF8, WifiPcProto.textPayload(action.text))
+            is Action.ConsumerTap ->
+                sendTcpSafe(WifiPcProto.OP_CONSUMER_TAP, WifiPcProto.consumerTapPayload(action.usage))
+            Action.ReleaseAll ->
+                sendTcpSafe(WifiPcProto.OP_RELEASE_ALL, WifiPcProto.EMPTY)
+        }
+    }
+
+    private val tcpWriteLock = Any()
+
+    private fun sendTcpSafe(op: Int, payload: ByteArray): Boolean {
+        val out = tcpOut ?: return false
+        return synchronized(tcpWriteLock) {
+            try {
+                WifiPcProto.writeFrame(out, op, payload)
+                true
+            } catch (_: Exception) {
+                runCatching { tcpSocket?.close() }
+                false
+            }
+        }
+    }
+
+    private fun publishState(state: State) {
+        currentState = state
+        onStateChanged?.invoke(state)
+    }
+}

@@ -1,4 +1,4 @@
-name: Build & Release APK + AAB
+name: Build & Release APK + PC Servers
 
 on:
   push:
@@ -9,7 +9,44 @@ permissions:
   contents: write
 
 jobs:
+  build-pc-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Test & build Windows PC Server
+        working-directory: pc-server
+        run: |
+          cargo test
+          cargo build --release
+          Copy-Item target\release\tvpower-server.exe target\release\tvpower-server-windows-x86_64.exe
+
+      - name: Upload Windows PC Server artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tvpower-server-windows
+          path: pc-server/target/release/tvpower-server-windows-x86_64.exe
+
+  build-pc-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Test & build Linux PC Server
+        working-directory: pc-server
+        run: |
+          cargo test
+          cargo build --release
+          cp target/release/tvpower-server target/release/tvpower-server-linux-x86_64
+
+      - name: Upload Linux PC Server artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tvpower-server-linux
+          path: pc-server/target/release/tvpower-server-linux-x86_64
+
   build:
+    needs: [build-pc-windows, build-pc-linux]
     runs-on: ubuntu-latest
     env:
       # Empty until the Play service-account secret is added; the publish step is skipped while empty.
@@ -39,6 +76,9 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      - name: Run Android unit tests
+        run: ./gradlew testDebugUnitTest
+
       - name: Build release APK + AAB
         if: steps.sign.outputs.signed == 'true'
         env:
@@ -51,6 +91,12 @@ jobs:
       - name: Build debug APK (fallback when release keystore secret is not configured)
         if: steps.sign.outputs.signed != 'true'
         run: ./gradlew assembleDebug
+
+      - name: Download PC Server artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: pc-artifacts
+          merge-multiple: true
 
       - name: Extract release notes
         run: |
@@ -65,6 +111,10 @@ jobs:
                   f.write(f"## TV Power {ver} ({date})\n\n")
                   for line in lines:
                       f.write(f"- {line}\n")
+                  f.write("\n### Downloads\n")
+                  f.write("- **Android App:** `app-release.apk` (or `app-debug.apk`)\n")
+                  f.write("- **Windows PC Server:** `tvpower-server-windows-x86_64.exe`\n")
+                  f.write("- **Linux PC Server:** `tvpower-server-linux-x86_64`\n")
           else:
               open("release_notes.md", "w", encoding="utf-8").write("")
           PY
@@ -76,6 +126,8 @@ jobs:
           files: |
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/bundle/release/app-release.aab
+            pc-artifacts/tvpower-server-windows-x86_64.exe
+            pc-artifacts/tvpower-server-linux-x86_64
           body_path: release_notes.md
           generate_release_notes: true
 
@@ -85,6 +137,8 @@ jobs:
         with:
           files: |
             app/build/outputs/apk/debug/app-debug.apk
+            pc-artifacts/tvpower-server-windows-x86_64.exe
+            pc-artifacts/tvpower-server-linux-x86_64
           body_path: release_notes.md
           generate_release_notes: true
 

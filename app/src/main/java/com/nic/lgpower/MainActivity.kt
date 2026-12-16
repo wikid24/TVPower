@@ -40,8 +40,11 @@ class MainActivity : AppCompatActivity() {
     private val shieldClient by lazy { ShieldClient(this) }
     private val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
     private val btHid by lazy { BluetoothHidClient.getInstance(this) }
+    private val wifiPc by lazy { WifiPcClient.getInstance(this) }
     private var shieldMode = false
     private var pcMode = false
+    private var wifiPcMode = false
+    private fun pcSink(): PcInputSink = if (wifiPcMode) wifiPc else btHid
     private var pcTouchpadGesture: PcTouchpadGesture? = null
     private var pcKeyboardOpen = false
     private var pcOneShotMods = 0
@@ -144,7 +147,8 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(R.layout.activity_main)
         shieldMode = TvStore.activeIsShield(appPrefs)
-        pcMode = TvStore.activeIsBtPc(appPrefs)
+        pcMode = TvStore.activeIsPc(appPrefs)
+        wifiPcMode = TvStore.activeIsWifiPc(appPrefs)
         SystemBars.applyTo(
             this,
             findViewById(R.id.main_root),
@@ -785,7 +789,10 @@ class MainActivity : AppCompatActivity() {
         TestLog.resumed(this)
         LowLatencyWifi.acquire(this)
         TvStore.syncFromLive(appPrefs)
-        if (shieldMode != TvStore.activeIsShield(appPrefs) || pcMode != TvStore.activeIsBtPc(appPrefs)) {
+        if (shieldMode != TvStore.activeIsShield(appPrefs) ||
+            pcMode != TvStore.activeIsPc(appPrefs) ||
+            wifiPcMode != TvStore.activeIsWifiPc(appPrefs)
+        ) {
             recreate()
             return
         }
@@ -1319,6 +1326,24 @@ class MainActivity : AppCompatActivity() {
         stopWatching?.invoke()
         stopWatching = null
         if (pcMode) {
+            if (wifiPcMode) {
+                val active = TvStore.active(appPrefs)
+                val ip = active?.ip.orEmpty()
+                val token = active?.clientKey.orEmpty()
+                val name = active?.name ?: "PC"
+                wifiPc.onStateChanged = { st ->
+                    runOnUiThread {
+                        if (stopWatching != null) applyWifiPcState(st)
+                    }
+                }
+                stopWatching = {
+                    wifiPc.onStateChanged = null
+                    wifiPc.releaseAll()
+                }
+                wifiPc.connect(ip, token, name)
+                applyWifiPcState(wifiPc.state())
+                return
+            }
             val addr = TvStore.active(appPrefs)?.ip.orEmpty()
             btHid.setKeepActive(true)
             btHid.onStateChanged = { st ->
@@ -1520,12 +1545,13 @@ class MainActivity : AppCompatActivity() {
             val activeId = TvStore.activeId(appPrefs)
             val items = tvs.map {
                 val label = when {
+                    TvStore.isWifiPc(it) -> "${it.name} (Wi-Fi PC)"
                     TvStore.isBtPc(it) -> "${it.name} (Bluetooth PC)"
                     TvStore.isShield(it) -> "${it.name} (Shield)"
                     else -> it.name
                 }
                 Triple(it.id, label, it.id == activeId)
-            } + Triple("__add", "Add TV, Shield, or Bluetooth PC…", false)
+            } + Triple("__add", "Add TV, Shield, or PC…", false)
             showPickerSheet("Devices", items, onLongPress = { id -> if (id != "__add") showTvActions(id) }) { id ->
                 when {
                     id == "__add" -> startActivity(android.content.Intent(this, SetupActivity::class.java)
@@ -1536,7 +1562,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshTransportBadge() {
+        val badge = findViewById<TextView>(R.id.tv_transport_badge) ?: return
+        val active = TvStore.active(appPrefs)
+        if (active == null || !TvStore.isPc(active)) {
+            badge.visibility = View.GONE
+            return
+        }
+        val d = resources.displayMetrics.density
+        val isWifi = TvStore.isWifiPc(active)
+        val iconRes = if (isWifi) R.drawable.ic_transport_wifi else R.drawable.ic_transport_bluetooth
+        val accent = if (isWifi) 0xFF34C759.toInt() else 0xFF5AC8FA.toInt()
+        val bg = ColorUtil.withAlpha(accent, 0x24)
+        val stroke = ColorUtil.withAlpha(accent, 0x55)
+        badge.text = if (isWifi) {
+            if (active.ip.isNotBlank()) "Wi-Fi · ${active.ip}" else "Wi-Fi"
+        } else {
+            "Bluetooth"
+        }
+        badge.setTextColor(accent)
+        val icon = AppCompatResources.getDrawable(this, iconRes)?.mutate()
+        icon?.setBounds(0, 0, (13 * d).toInt(), (13 * d).toInt())
+        icon?.setTint(accent)
+        badge.setCompoundDrawablesRelative(icon, null, null, null)
+        badge.background = GradientDrawable().apply {
+            cornerRadius = 10f * d
+            setColor(bg)
+            setStroke((1f * d).toInt(), stroke)
+        }
+        badge.visibility = View.VISIBLE
+    }
+
     private fun refreshQuickSwitch() {
+        refreshTransportBadge()
         val scroll = findViewById<View>(R.id.device_quick_switch_scroll)
         val container = findViewById<LinearLayout>(R.id.device_quick_switch)
         val devices = TvStore.list(appPrefs)
@@ -1551,15 +1609,32 @@ class MainActivity : AppCompatActivity() {
         val d = resources.displayMetrics.density
         devices.forEachIndexed { idx, dev ->
             val selected = dev.id == activeId
+            val isWifiPc = TvStore.isWifiPc(dev)
+            val isBtPc = TvStore.isBtPc(dev)
             val pill = TextView(this).apply {
                 text = dev.name
                 textSize = 12f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                maxWidth = (140 * d).toInt()
-                setTextColor(if (selected) theme.btnAccentText else theme.secondaryText)
+                maxWidth = (165 * d).toInt()
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                val fgColor = if (selected) theme.btnAccentText else theme.secondaryText
+                setTextColor(fgColor)
                 setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-                setPadding((12 * d).toInt(), (5 * d).toInt(), (12 * d).toInt(), (5 * d).toInt())
+                setPadding((11 * d).toInt(), (5 * d).toInt(), (12 * d).toInt(), (5 * d).toInt())
+                if (isWifiPc || isBtPc) {
+                    val iconRes = if (isWifiPc) R.drawable.ic_transport_wifi else R.drawable.ic_transport_bluetooth
+                    val iconTint = when {
+                        selected -> theme.btnAccentText
+                        isWifiPc -> 0xFF34C759.toInt()
+                        else -> 0xFF5AC8FA.toInt()
+                    }
+                    val dr = AppCompatResources.getDrawable(this@MainActivity, iconRes)?.mutate()
+                    dr?.setBounds(0, 0, (13 * d).toInt(), (13 * d).toInt())
+                    dr?.setTint(iconTint)
+                    setCompoundDrawablesRelative(dr, null, null, null)
+                    compoundDrawablePadding = (5 * d).toInt()
+                }
                 background = GradientDrawable().apply {
                     cornerRadius = 14 * d
                     setColor(if (selected) theme.btnAccentBg else theme.surfaceBg)
@@ -2300,11 +2375,11 @@ class MainActivity : AppCompatActivity() {
         if (pcMode) {
             return when (keyCode) {
                 KeyEvent.KEYCODE_VOLUME_UP -> {
-                    btHid.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_UP))
+                    pcSink().sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_UP))
                     true
                 }
                 KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                    btHid.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_DOWN))
+                    pcSink().sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_DOWN))
                     true
                 }
                 else -> super.onKeyDown(keyCode, event)
@@ -2329,7 +2404,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_BT_PERMS && pcMode) {
+        if (requestCode == REQ_BT_PERMS && pcMode && !wifiPcMode) {
             startWatching()
         }
     }
@@ -2341,7 +2416,7 @@ class MainActivity : AppCompatActivity() {
         surface.isFocusableInTouchMode = false
         val dragBadge = findViewById<View>(R.id.pc_drag_badge)
         pcTouchpadGesture = PcTouchpadGesture(
-            hid = btHid,
+            hid = pcSink(),
             density = resources.displayMetrics.density,
             onDragLockChanged = { dragging ->
                 dragBadge.visibility = if (dragging) View.VISIBLE else View.GONE
@@ -2355,7 +2430,7 @@ class MainActivity : AppCompatActivity() {
             setPcKeyboardOpen(true)
         }
         findViewById<View>(R.id.pc_status_banner).setOnClickListener {
-            reconnectBluetoothPc()
+            reconnectActivePc()
         }
         setupPcInlineKeyboard()
     }
@@ -2410,10 +2485,10 @@ class MainActivity : AppCompatActivity() {
                                     didRepeat = true
                                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                                 }
-                                if (!btHid.isConnected()) {
-                                    reconnectBluetoothPc()
+                                if (!pcSink().isConnected()) {
+                                    reconnectActivePc()
                                 } else {
-                                    btHid.sendKeyTap(hidCode, pcOneShotMods or pcLockedMods)
+                                    pcSink().sendKeyTap(hidCode, pcOneShotMods or pcLockedMods)
                                 }
                                 statusHandler.postDelayed(this, 55L)
                             }
@@ -2618,7 +2693,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val active = ((pcOneShotMods or pcLockedMods) and modBit) != 0
-        btHid.setModifier(modBit, active)
+        pcSink().setModifier(modBit, active)
         refreshPcModifierUi()
     }
 
@@ -2633,7 +2708,7 @@ class MainActivity : AppCompatActivity() {
             HidProtocol.MOD_LEFT_GUI,
         ).forEach { bit ->
             if ((toRelease and bit) != 0 && (pcLockedMods and bit) == 0) {
-                btHid.setModifier(bit, false)
+                pcSink().setModifier(bit, false)
             }
         }
         refreshPcModifierUi()
@@ -2650,30 +2725,30 @@ class MainActivity : AppCompatActivity() {
                 HidProtocol.MOD_LEFT_ALT,
                 HidProtocol.MOD_LEFT_GUI,
             ).forEach { bit ->
-                if ((all and bit) != 0) btHid.setModifier(bit, false)
+                if ((all and bit) != 0) pcSink().setModifier(bit, false)
             }
         }
         refreshPcModifierUi()
     }
 
     private fun sendPcKeyWithActiveMods(hidKeyCode: Int) {
-        if (!btHid.isConnected()) {
-            reconnectBluetoothPc()
+        if (!pcSink().isConnected()) {
+            reconnectActivePc()
             return
         }
         val mods = pcOneShotMods or pcLockedMods
-        btHid.sendKeyTap(hidKeyCode, mods)
+        pcSink().sendKeyTap(hidKeyCode, mods)
         consumePcOneShotModifiers()
     }
 
     private fun sendPcTypedWithActiveMods(typed: String) {
-        if (!btHid.isConnected()) {
-            reconnectBluetoothPc()
+        if (!pcSink().isConnected()) {
+            reconnectActivePc()
             return
         }
         val activeMods = pcOneShotMods or pcLockedMods
         if (activeMods == 0) {
-            btHid.sendText(typed)
+            pcSink().sendText(typed)
             return
         }
         // Apply active modifiers (Ctrl / Shift / Alt / Win) to each typed character cleanly
@@ -2681,7 +2756,7 @@ class MainActivity : AppCompatActivity() {
             val mapped = HidProtocol.charToHid(ch) ?: continue
             val (charMod, keyCode) = mapped
             val currentMods = pcOneShotMods or pcLockedMods
-            btHid.sendKeyTap(keyCode, currentMods or charMod)
+            pcSink().sendKeyTap(keyCode, currentMods or charMod)
             consumePcOneShotModifiers()
         }
     }
@@ -2808,6 +2883,89 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyWifiPcState(state: WifiPcClient.State) {
+        val banner = findViewById<TextView>(R.id.pc_status_banner)
+        when (state) {
+            is WifiPcClient.State.Connected -> {
+                setStatus(TvStatus.CONNECTED)
+                banner.visibility = View.GONE
+            }
+            WifiPcClient.State.Connecting -> {
+                setStatus(TvStatus.CHECKING)
+                banner.text = "Connecting to PC over Wi-Fi…"
+                banner.visibility = View.VISIBLE
+            }
+            WifiPcClient.State.NeedsPairing -> {
+                setStatus(TvStatus.PAIRING)
+                banner.text = "Pairing required — tap to enter 6-digit PIN"
+                banner.visibility = View.VISIBLE
+            }
+            WifiPcClient.State.Disconnected -> {
+                setStatus(TvStatus.DISCONNECTED)
+                banner.text = "PC unreachable over Wi-Fi — tap to reconnect"
+                banner.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun reconnectActivePc() {
+        if (wifiPcMode) {
+            val active = TvStore.active(appPrefs) ?: return
+            if (wifiPc.state() is WifiPcClient.State.NeedsPairing || active.clientKey.isBlank()) {
+                promptWifiPcRepair(active.ip, active.name)
+            } else {
+                wifiPc.reconnectNow()
+            }
+            return
+        }
+        reconnectBluetoothPc()
+    }
+
+    private fun promptWifiPcRepair(ip: String, name: String) {
+        if (ip.isBlank()) return
+        Toast.makeText(this, "Requesting pairing PIN from $name…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val res = wifiPc.startPairing(ip)
+            runOnUiThread {
+                if (isFinishing) { res.getOrNull()?.close(); return@runOnUiThread }
+                val session = res.getOrNull()
+                if (session == null) {
+                    Toast.makeText(this, "Can't reach TV Power PC Server at $ip", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                val input = EditText(this).apply {
+                    hint = "6-digit PIN"
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                    setSingleLine(true)
+                }
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("Pair with $name")
+                    .setMessage("Enter the 6-digit PIN shown in your PC's taskbar notification.")
+                    .setView(input)
+                    .setPositiveButton("Pair") { _, _ ->
+                        val pin = input.text.toString().trim()
+                        Thread {
+                            val tokenRes = session.submitPin(pin)
+                            session.close()
+                            runOnUiThread {
+                                val token = tokenRes.getOrNull()
+                                if (token != null) {
+                                    appPrefs.edit().putString("client_key", token).apply()
+                                    TvStore.syncFromLive(appPrefs)
+                                    wifiPc.connect(ip, token, name)
+                                } else {
+                                    Toast.makeText(this, "PIN didn't match — try again", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }.start()
+                    }
+                    .setNegativeButton("Cancel") { _, _ -> session.close() }
+                    .setOnCancelListener { session.close() }
+                    .show()
+            }
+        }.start()
+    }
+
     private fun reconnectBluetoothPc() {
         if (!BluetoothHidClient.hasConnectPermission(this)) {
             val perms = BluetoothHidClient.requiredPermissions()
@@ -2855,12 +3013,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    if (!btHid.isConnected()) {
-                        reconnectBluetoothPc()
+                    if (!pcSink().isConnected()) {
+                        reconnectActivePc()
                         Toast.makeText(this@MainActivity, "Connecting to PC…", Toast.LENGTH_SHORT).show()
                         return@setOnClickListener
                     }
-                    HidProtocol.parseShortcut(item.spec)?.let { parsed -> btHid.sendShortcut(parsed) }
+                    HidProtocol.parseShortcut(item.spec)?.let { parsed -> pcSink().sendShortcut(parsed) }
                 }
                 setOnLongClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -3090,8 +3248,8 @@ class MainActivity : AppCompatActivity() {
             else -> KeyboardFocus.UNKNOWN
         }
         var searchOnly = !shieldMode && !pcMode && TypingSupport.isRefused(appPrefs)
-        if (pcMode && !btHid.isConnected()) {
-            error = "PC not connected over Bluetooth"
+        if (pcMode && !pcSink().isConnected()) {
+            error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
         }
         fun showStatus() {
             val e = error
@@ -3132,10 +3290,10 @@ class MainActivity : AppCompatActivity() {
             if (!sendBtn.isEnabled) return
             val text = editText.text.toString()
             if (pcMode) {
-                if (!btHid.isConnected()) {
-                    error = "PC not connected over Bluetooth"
+                if (!pcSink().isConnected()) {
+                    error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
                     showStatus()
-                    reconnectBluetoothPc()
+                    reconnectActivePc()
                     return
                 }
                 val pending = if (text.length > syncedText.length && text.startsWith(syncedText)) {
@@ -3143,8 +3301,8 @@ class MainActivity : AppCompatActivity() {
                 } else ""
                 syncedText = text
                 window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                if (pending.isNotEmpty()) btHid.sendText(pending)
-                btHid.sendKeyTap(HidProtocol.KEY_ENTER)
+                if (pending.isNotEmpty()) pcSink().sendText(pending)
+                pcSink().sendKeyTap(HidProtocol.KEY_ENTER)
                 dialog.dismiss()
                 return
             }
@@ -3216,7 +3374,7 @@ class MainActivity : AppCompatActivity() {
             if ((shieldMode || pcMode) && event.action == KeyEvent.ACTION_DOWN) {
                 when (keyCode) {
                     KeyEvent.KEYCODE_DEL -> if (editText.text.isEmpty()) {
-                        if (pcMode) btHid.sendKeyTap(HidProtocol.KEY_BACKSPACE)
+                        if (pcMode) pcSink().sendKeyTap(HidProtocol.KEY_BACKSPACE)
                         else keyExecutor.execute { shieldClient.sendBackspace(1) }
                         return@setOnKeyListener true
                     }
@@ -3241,13 +3399,13 @@ class MainActivity : AppCompatActivity() {
             val deletes = prev.length - prefix
             val inserts = current.substring(prefix)
             if (pcMode) {
-                if (!btHid.isConnected()) {
-                    error = "PC not connected over Bluetooth"
+                if (!pcSink().isConnected()) {
+                    error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
                     showStatus()
                     return@doAfterTextChanged
                 }
-                repeat(deletes) { btHid.sendKeyTap(HidProtocol.KEY_BACKSPACE) }
-                if (inserts.isNotEmpty()) btHid.sendText(inserts)
+                repeat(deletes) { pcSink().sendKeyTap(HidProtocol.KEY_BACKSPACE) }
+                if (inserts.isNotEmpty()) pcSink().sendText(inserts)
                 return@doAfterTextChanged
             }
             keyExecutor.execute {

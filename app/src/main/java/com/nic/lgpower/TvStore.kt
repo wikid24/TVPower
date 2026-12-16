@@ -16,6 +16,7 @@ object TvStore {
     const val TYPE_WEBOS = "webos"
     const val TYPE_SHIELD = "shield"
     const val TYPE_BT_PC = "bt_pc"
+    const val TYPE_WIFI_PC = "wifi_pc"
 
     data class Tv(
         val id: String,
@@ -52,6 +53,14 @@ object TvStore {
 
     fun activeIsBtPc(prefs: SharedPreferences): Boolean = isBtPc(active(prefs))
 
+    fun isWifiPc(tv: Tv?): Boolean = tv?.type == TYPE_WIFI_PC
+
+    fun activeIsWifiPc(prefs: SharedPreferences): Boolean = isWifiPc(active(prefs))
+
+    fun isPc(tv: Tv?): Boolean = isBtPc(tv) || isWifiPc(tv)
+
+    fun activeIsPc(prefs: SharedPreferences): Boolean = isPc(active(prefs))
+
     /** Display name for the remote's title. */
     fun activeName(prefs: SharedPreferences): String = active(prefs)?.name ?: "TV Power"
 
@@ -62,8 +71,8 @@ object TvStore {
                 val n = all.count { it.type == TYPE_SHIELD }
                 if (n == 0) "NVIDIA Shield" else "NVIDIA Shield ${n + 1}"
             }
-            TYPE_BT_PC -> {
-                val n = all.count { it.type == TYPE_BT_PC }
+            TYPE_BT_PC, TYPE_WIFI_PC -> {
+                val n = all.count { it.type == TYPE_BT_PC || it.type == TYPE_WIFI_PC }
                 if (n == 0) "PC" else "PC ${n + 1}"
             }
             else -> {

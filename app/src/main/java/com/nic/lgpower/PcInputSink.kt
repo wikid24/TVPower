@@ -1,0 +1,20 @@
+package com.nic.lgpower
+
+/**
+ * Common low-latency PC mouse + keyboard input interface implemented by both
+ * [BluetoothHidClient] (Bluetooth HID) and [WifiPcClient] (Wi-Fi companion server).
+ * Lets [PcTouchpadGesture] and the PC remote UI drive either transport identically.
+ */
+interface PcInputSink {
+    fun isConnected(): Boolean
+    fun wakeLink() {}
+    fun move(dx: Int, dy: Int)
+    fun scroll(wheel: Int, pan: Int = 0)
+    fun setMouseButton(buttonBit: Int, down: Boolean)
+    fun click(buttonBit: Int)
+    fun setModifier(modBit: Int, down: Boolean)
+    fun sendKeyTap(keyCode: Int, modifiers: Int = 0)
+    fun sendShortcut(parsed: HidProtocol.ParsedShortcut)
+    fun sendText(text: String)
+    fun releaseAll()
+}

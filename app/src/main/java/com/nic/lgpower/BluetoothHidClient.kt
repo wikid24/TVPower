@@ -28,7 +28,7 @@ import java.util.concurrent.locks.LockSupport
  * Motion and scroll deltas are coalesced lock-free via Atomics and drained on a dedicated
  * high-priority sender thread with pre-allocated report buffers (zero allocations per move).
  */
-class BluetoothHidClient private constructor(context: Context) {
+class BluetoothHidClient private constructor(context: Context) : PcInputSink {
 
     sealed class State {
         data object Unsupported : State()
@@ -215,7 +215,7 @@ class BluetoothHidClient private constructor(context: Context) {
 
     fun state(): State = currentState
 
-    fun isConnected(): Boolean = connectedDevice != null && hidProxy != null && appRegistered
+    override fun isConnected(): Boolean = connectedDevice != null && hidProxy != null && appRegistered
 
     fun connectedAddress(): String? = connectedDevice?.address
 
@@ -358,7 +358,7 @@ class BluetoothHidClient private constructor(context: Context) {
         if (active) LockSupport.unpark(senderThread)
     }
 
-    fun wakeLink() {
+    override fun wakeLink() {
         if (!isConnected()) return
         if (System.nanoTime() - lastReportNs > 120_000_000L) {
             buttonDirty.set(true)
@@ -366,21 +366,21 @@ class BluetoothHidClient private constructor(context: Context) {
         }
     }
 
-    fun move(dx: Int, dy: Int) {
+    override fun move(dx: Int, dy: Int) {
         if (dx == 0 && dy == 0) return
         pendingDx.addAndGet(dx)
         pendingDy.addAndGet(dy)
         LockSupport.unpark(senderThread)
     }
 
-    fun scroll(wheel: Int, pan: Int = 0) {
+    override fun scroll(wheel: Int, pan: Int) {
         if (wheel == 0 && pan == 0) return
         if (wheel != 0) pendingWheel.addAndGet(wheel)
         if (pan != 0) pendingPan.addAndGet(pan)
         LockSupport.unpark(senderThread)
     }
 
-    fun setMouseButton(buttonBit: Int, down: Boolean) {
+    override fun setMouseButton(buttonBit: Int, down: Boolean) {
         while (true) {
             val prev = buttonMask.get()
             val next = if (down) (prev or buttonBit) else (prev and buttonBit.inv())
@@ -391,22 +391,22 @@ class BluetoothHidClient private constructor(context: Context) {
         LockSupport.unpark(senderThread)
     }
 
-    fun click(buttonBit: Int) {
+    override fun click(buttonBit: Int) {
         actions.add(Action.Click(buttonBit))
         LockSupport.unpark(senderThread)
     }
 
-    fun setModifier(modBit: Int, down: Boolean) {
+    override fun setModifier(modBit: Int, down: Boolean) {
         actions.add(Action.ModifierState(modBit, down))
         LockSupport.unpark(senderThread)
     }
 
-    fun sendKeyTap(keyCode: Int, modifiers: Int = 0) {
+    override fun sendKeyTap(keyCode: Int, modifiers: Int) {
         actions.add(Action.KeyTap(modifiers, keyCode))
         LockSupport.unpark(senderThread)
     }
 
-    fun sendShortcut(parsed: HidProtocol.ParsedShortcut) {
+    override fun sendShortcut(parsed: HidProtocol.ParsedShortcut) {
         when (parsed) {
             is HidProtocol.ParsedShortcut.KeyCombo ->
                 actions.add(Action.KeyCombo(parsed.modifiers, parsed.keyCodes))
@@ -416,13 +416,13 @@ class BluetoothHidClient private constructor(context: Context) {
         LockSupport.unpark(senderThread)
     }
 
-    fun sendText(text: String) {
+    override fun sendText(text: String) {
         if (text.isEmpty()) return
         actions.add(Action.Text(text))
         LockSupport.unpark(senderThread)
     }
 
-    fun releaseAll() {
+    override fun releaseAll() {
         buttonMask.set(0)
         pendingDx.set(0)
         pendingDy.set(0)

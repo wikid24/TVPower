@@ -24,6 +24,7 @@ class SetupActivity : AppCompatActivity() {
     private val client by lazy { WebOsClient(this) }
     private val shieldClient by lazy { ShieldClient(this) }
     private val btHid by lazy { BluetoothHidClient.getInstance(this) }
+    private val wifiPc by lazy { WifiPcClient.getInstance(this) }
     private val prefs by lazy { getSharedPreferences("webos", MODE_PRIVATE) }
     // Adding a second device from the remote, as opposed to first-run setup
     private val addMode by lazy { intent.getBooleanExtra(EXTRA_ADD_TV, false) }
@@ -66,7 +67,7 @@ class SetupActivity : AppCompatActivity() {
             // A recreated activity (rotation) must not run this again: by then the live prefs may
             // already hold the new TV, and beginAdd would copy them into the active entry
             if (savedInstanceState == null) TvStore.beginAdd(prefs)
-            findViewById<TextView>(R.id.setup_subtitle).text = "Add a TV, Shield, or Bluetooth PC"
+            findViewById<TextView>(R.id.setup_subtitle).text = "Add a TV, Shield, or PC"
         }
         findViewById<View>(R.id.btn_bt_pc_mode).setOnClickListener { openBluetoothPcSetup() }
         findViewById<View>(R.id.btn_bt_scan).setOnClickListener { startNearbyPcScan() }
@@ -121,9 +122,11 @@ class SetupActivity : AppCompatActivity() {
         Thread {
             val tvList = java.util.concurrent.atomic.AtomicReference<List<TvDiscovery.Found>>(emptyList())
             val shieldList = java.util.concurrent.atomic.AtomicReference<List<ShieldDiscovery.FoundShield>>(emptyList())
-            val latch = java.util.concurrent.CountDownLatch(2)
+            val pcList = java.util.concurrent.atomic.AtomicReference<List<WifiPcProto.DiscoveredPc>>(emptyList())
+            val latch = java.util.concurrent.CountDownLatch(3)
             Thread { tvList.set(TvDiscovery.discoverDetailed(this)); latch.countDown() }.start()
             Thread { shieldList.set(ShieldDiscovery.discover(this)); latch.countDown() }.start()
+            Thread { pcList.set(WifiPcDiscovery.discover(this)); latch.countDown() }.start()
             latch.await()
 
             val devices = ArrayList<DiscoveredDevice>()
@@ -133,6 +136,10 @@ class SetupActivity : AppCompatActivity() {
             }
             shieldList.get().forEach { s ->
                 devices.add(DiscoveredDevice(s.ip, s.name ?: "NVIDIA Shield", s.serviceName, TvStore.TYPE_SHIELD))
+            }
+            pcList.get().forEach { p ->
+                val label = p.hostname.ifBlank { "PC" }
+                devices.add(DiscoveredDevice(p.ip, label, null, TvStore.TYPE_WIFI_PC))
             }
             runOnUiThread {
                 if (currentScreen == Screen.SEARCHING) showTvList(devices)
@@ -191,7 +198,6 @@ class SetupActivity : AppCompatActivity() {
                 })
             }
             val already = TvStore.match(prefs, dev.ip, dev.udn, dev.type)
-            val isShield = dev.type == TvStore.TYPE_SHIELD
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -203,12 +209,19 @@ class SetupActivity : AppCompatActivity() {
                 )
                 if (already == null) {
                     setOnClickListener {
-                        if (isShield) selectShield(dev.ip, dev.name)
-                        else selectTv(dev.ip)
+                        when (dev.type) {
+                            TvStore.TYPE_SHIELD -> selectShield(dev.ip, dev.name)
+                            TvStore.TYPE_WIFI_PC -> selectWifiPc(dev.ip, dev.name)
+                            else -> selectTv(dev.ip)
+                        }
                     }
                 }
             }
-            val typeTag = if (isShield) "NVIDIA Shield" else "LG TV"
+            val typeTag = when (dev.type) {
+                TvStore.TYPE_SHIELD -> "NVIDIA Shield"
+                TvStore.TYPE_WIFI_PC -> "Wi-Fi PC"
+                else -> "LG TV"
+            }
             row.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -237,21 +250,26 @@ class SetupActivity : AppCompatActivity() {
         val connect = findViewById<android.widget.Button>(R.id.btn_manual_connect)
         val btnTv = findViewById<android.widget.Button>(R.id.btn_manual_type_tv)
         val btnShield = findViewById<android.widget.Button>(R.id.btn_manual_type_shield)
+        val btnWifiPc = findViewById<android.widget.Button>(R.id.btn_manual_type_wifi_pc)
         val hint = findViewById<TextView>(R.id.manual_ip_hint)
 
         fun refreshManualType() {
-            val shield = manualType == TvStore.TYPE_SHIELD
-            applyButton(btnTv, theme, accent = !shield)
-            applyButton(btnShield, theme, accent = shield)
-            hint.text = if (shield) {
-                "Find it under Settings › Network & Internet on your NVIDIA Shield. Port 6466 / 6467 must be reachable."
-            } else {
-                "Find it under Settings › General › Network on the TV. The phone must be able to reach the TV on port 3001."
+            applyButton(btnTv, theme, accent = manualType == TvStore.TYPE_WEBOS)
+            applyButton(btnShield, theme, accent = manualType == TvStore.TYPE_SHIELD)
+            applyButton(btnWifiPc, theme, accent = manualType == TvStore.TYPE_WIFI_PC)
+            hint.text = when (manualType) {
+                TvStore.TYPE_SHIELD ->
+                    "Find it under Settings › Network & Internet on your NVIDIA Shield. Port 6466 / 6467 must be reachable."
+                TvStore.TYPE_WIFI_PC ->
+                    "Run TV Power PC Server on your Windows or Linux PC and check its taskbar icon for the IP (TCP 47891 / UDP 47892)."
+                else ->
+                    "Find it under Settings › General › Network on the TV. The phone must be able to reach the TV on port 3001."
             }
         }
         refreshManualType()
         btnTv.setOnClickListener { manualType = TvStore.TYPE_WEBOS; refreshManualType() }
         btnShield.setOnClickListener { manualType = TvStore.TYPE_SHIELD; refreshManualType() }
+        btnWifiPc.setOnClickListener { manualType = TvStore.TYPE_WIFI_PC; refreshManualType() }
 
         applyButton(toggle, theme, accent = false)
         applyButton(connect, theme, accent = true)
@@ -279,7 +297,11 @@ class SetupActivity : AppCompatActivity() {
             if (IPV4.matches(ip)) {
                 (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                     .hideSoftInputFromWindow(field.windowToken, 0)
-                if (manualType == TvStore.TYPE_SHIELD) selectShield(ip, null) else selectTv(ip)
+                when (manualType) {
+                    TvStore.TYPE_SHIELD -> selectShield(ip, null)
+                    TvStore.TYPE_WIFI_PC -> selectWifiPc(ip, null)
+                    else -> selectTv(ip)
+                }
             } else {
                 field.error = "Enter a valid IPv4 address"
             }
@@ -436,14 +458,134 @@ class SetupActivity : AppCompatActivity() {
             .showSoftInput(pinField, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
     }
 
-    private fun showPairingFailed(ip: String, isShield: Boolean, suggestedName: String?) {
+    private fun selectWifiPc(ip: String, suggestedName: String?) {
+        showPairingScreen(ip, connecting = true, deviceType = TvStore.TYPE_WIFI_PC)
+        pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        stopPairing = { cancelled.set(true) }
+        pairingTimeout = Runnable {
+            cancelled.set(true)
+            stopPairing = null
+            showPairingFailed(ip, deviceType = TvStore.TYPE_WIFI_PC, suggestedName = suggestedName)
+        }.also { timeoutHandler.postDelayed(it, 10_000) }
+
+        Thread {
+            val res = wifiPc.startPairing(ip)
+            runOnUiThread {
+                pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
+                if (cancelled.get() || addCancelled || isFinishing) {
+                    res.getOrNull()?.close()
+                    return@runOnUiThread
+                }
+                val session = res.getOrNull()
+                if (session == null) {
+                    showPairingFailed(ip, deviceType = TvStore.TYPE_WIFI_PC, suggestedName = suggestedName)
+                } else {
+                    showWifiPcPinPrompt(ip, session, suggestedName)
+                }
+            }
+        }.start()
+    }
+
+    private fun showWifiPcPinPrompt(
+        ip: String,
+        session: WifiPcClient.PairingSession,
+        suggestedName: String?,
+    ) {
+        val theme = ThemeManager.getActiveTheme(this)
+        val d = resources.displayMetrics.density
+        findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.GONE
+        findViewById<TextView>(R.id.pairing_message).apply {
+            text = "Enter the 6-digit PIN shown\nin your PC's taskbar notification"
+            setTextColor(theme.secondaryText)
+        }
+
+        val pinGroup = findViewById<View>(R.id.pin_group)
+        val pinField = findViewById<android.widget.EditText>(R.id.edit_shield_pin)
+        val pinError = findViewById<TextView>(R.id.pin_error)
+        val pinSubmit = findViewById<android.widget.Button>(R.id.btn_pin_submit)
+
+        findViewById<TextView>(R.id.pin_label).setTextColor(theme.sectionLabel)
+        pinField.setTextColor(theme.primaryText)
+        pinField.setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x78))
+        pinField.background = GradientDrawable().apply {
+            setColor(theme.windowBg); cornerRadius = 10 * d
+            setStroke((1f * d).toInt(), theme.btnGhostBorder)
+        }
+        pinField.setText("")
+        pinError.visibility = View.GONE
+        applyButton(pinSubmit, theme, accent = true)
+        pinSubmit.isEnabled = true
+        pinSubmit.text = "Pair"
+        pinGroup.visibility = View.VISIBLE
+
+        stopPairing = { session.close() }
+
+        val submit = {
+            val pin = pinField.text.toString().trim()
+            if (pin.length != 6 || !pin.all { it.isDigit() }) {
+                pinError.text = "Enter the 6-digit PIN shown on your PC"
+                pinError.visibility = View.VISIBLE
+            } else {
+                pinError.visibility = View.GONE
+                pinSubmit.isEnabled = false
+                pinSubmit.text = "Pairing…"
+                Thread {
+                    val res = session.submitPin(pin)
+                    runOnUiThread {
+                        if (addCancelled || isFinishing) {
+                            session.close()
+                            return@runOnUiThread
+                        }
+                        val token = res.getOrNull()
+                        if (token != null) {
+                            session.close()
+                            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                                .hideSoftInputFromWindow(pinField.windowToken, 0)
+                            pinGroup.visibility = View.GONE
+                            prefs.edit()
+                                .putString("tv_ip", ip)
+                                .putString("tv_mac", "")
+                                .putString("client_key", token)
+                                .putString("device_type", TvStore.TYPE_WIFI_PC)
+                                .apply()
+                            pairedUdn = null
+                            showSuccess(ip, TvStore.TYPE_WIFI_PC, suggestedName)
+                        } else {
+                            pinSubmit.isEnabled = true
+                            pinSubmit.text = "Pair"
+                            pinError.text = res.exceptionOrNull()?.message
+                                ?: "PIN didn't match — check your PC taskbar and try again"
+                            pinError.visibility = View.VISIBLE
+                            pinField.selectAll()
+                        }
+                    }
+                }.start()
+            }
+        }
+        pinSubmit.setOnClickListener { submit() }
+        pinField.setOnEditorActionListener { _, _, _ -> submit(); true }
+        pinField.requestFocus()
+        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+            .showSoftInput(pinField, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun showPairingFailed(
+        ip: String,
+        isShield: Boolean = false,
+        suggestedName: String? = null,
+        deviceType: String = if (isShield) TvStore.TYPE_SHIELD else TvStore.TYPE_WEBOS,
+    ) {
         val theme = ThemeManager.getActiveTheme(this)
         findViewById<View>(R.id.pin_group).visibility = View.GONE
         findViewById<TextView>(R.id.pairing_message).apply {
-            text = if (isShield) {
-                "Can't reach the NVIDIA Shield.\nMake sure it's awake and on the same network,\nthen try again."
-            } else {
-                "Can't reach the TV.\nMake sure it's on, restart it,\nthen try again."
+            text = when (deviceType) {
+                TvStore.TYPE_SHIELD ->
+                    "Can't reach the NVIDIA Shield.\nMake sure it's awake and on the same network,\nthen try again."
+                TvStore.TYPE_WIFI_PC ->
+                    "Can't reach TV Power PC Server at $ip.\nMake sure tvpower-server is running, allowed through Windows Firewall (click its tray icon → Allow Through Windows Firewall), and on the same network."
+                else ->
+                    "Can't reach the TV.\nMake sure it's on, restart it,\nthen try again."
             }
             setTextColor(theme.secondaryText)
         }
@@ -455,12 +597,21 @@ class SetupActivity : AppCompatActivity() {
         retry.visibility = View.VISIBLE
         search.visibility = View.VISIBLE
         retry.setOnClickListener {
-            if (isShield) selectShield(ip, suggestedName) else selectTv(ip)
+            when (deviceType) {
+                TvStore.TYPE_SHIELD -> selectShield(ip, suggestedName)
+                TvStore.TYPE_WIFI_PC -> selectWifiPc(ip, suggestedName)
+                else -> selectTv(ip)
+            }
         }
         search.setOnClickListener { startDiscovery() }
     }
 
-    private fun showPairingScreen(ip: String, connecting: Boolean, isShield: Boolean = false) {
+    private fun showPairingScreen(
+        ip: String,
+        connecting: Boolean,
+        isShield: Boolean = false,
+        deviceType: String = if (isShield) TvStore.TYPE_SHIELD else TvStore.TYPE_WEBOS,
+    ) {
         showScreen(Screen.PAIRING)
         val theme = ThemeManager.getActiveTheme(this)
         val d = resources.displayMetrics.density
@@ -477,7 +628,8 @@ class SetupActivity : AppCompatActivity() {
         }
         findViewById<TextView>(R.id.pairing_message).apply {
             text = when {
-                isShield -> "Connecting to NVIDIA Shield…"
+                deviceType == TvStore.TYPE_SHIELD -> "Connecting to NVIDIA Shield…"
+                deviceType == TvStore.TYPE_WIFI_PC -> "Connecting to TV Power PC Server…"
                 connecting -> "Connecting…"
                 else -> "Accept the pairing prompt\non your TV to continue"
             }
@@ -507,7 +659,7 @@ class SetupActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.name_label).apply {
             text = when (type) {
                 TvStore.TYPE_SHIELD -> "NAME THIS SHIELD"
-                TvStore.TYPE_BT_PC -> "NAME THIS PC"
+                TvStore.TYPE_BT_PC, TvStore.TYPE_WIFI_PC -> "NAME THIS PC"
                 else -> "NAME THIS TV"
             }
             setTextColor(theme.sectionLabel)
@@ -524,6 +676,7 @@ class SetupActivity : AppCompatActivity() {
         group.visibility = View.VISIBLE
 
         var finishing = false
+        val isPcType = type == TvStore.TYPE_BT_PC || type == TvStore.TYPE_WIFI_PC
         val finishSetup = {
             if (!finishing) {
                 finishing = true
@@ -531,12 +684,12 @@ class SetupActivity : AppCompatActivity() {
                     .hideSoftInputFromWindow(field.windowToken, 0)
                 TvStore.addFromLive(prefs, field.text.toString(), pairedUdn ?: "", type)
                 added = true
-                if (!addMode && type != TvStore.TYPE_BT_PC) {
+                if (!addMode && !isPcType) {
                     prefs.edit().putBoolean(MainActivity.PREF_TOUR_PENDING, true).apply()
                 }
                 done.isEnabled = false
                 done.text = "Setting up…"
-                if (type == TvStore.TYPE_BT_PC) {
+                if (isPcType) {
                     PcShortcutStore.list(prefs)
                     startActivity(Intent(this, MainActivity::class.java))
                     finish()

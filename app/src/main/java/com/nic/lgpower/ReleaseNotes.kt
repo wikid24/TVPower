@@ -13,6 +13,14 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(59, "1.45.0", "2026-12-15", listOf(
+            "Added Wi-Fi PC Mouse & Keyboard mode with ultra-low-latency UDP pointer/scroll transport, LAN auto-discovery, and 6-digit PIN pairing",
+            "Added lightweight native Rust TV Power PC Server for Windows (~340 KB) and Linux — runs zero-admin in the taskbar tray by default",
+            "PC Server includes optional 1-click Windows Service install (Login Screen & UAC prompt support) and Linux systemd + /dev/uinput support, plus clean uninstall",
+            "PC Server features a matching TV Power remote tray icon, always-on-top 6-digit PIN window, Start/Stop controls, Windows Firewall allow/remove controls, and a live Connection Logs viewer",
+            "Added clear color-coded Wi-Fi (green) vs Bluetooth (blue) badges & icons across the remote header, quick-switch bar, and Settings device list",
+            "Cleaned up Setup & Settings device copy for multi-device TV, Shield, Wi-Fi PC, and Bluetooth PC setups",
+        )),
         Release(58, "1.44.1", "2026-12-15", listOf(
             "Added PC arrow keys (← ↑ ↓ →), Backspace, and a space-saving collapsible Fn drawer (F1–F12, Home, End, PgUp, PgDn, Ins, PrtSc, ScrLk, Pause, Caps, Menu) to the inline keyboard bar",
             "Added a 1-tap special-key picker (Arrows, F1–F12, Nav/System keys) inside the PC Custom Shortcut creator",

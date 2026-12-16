@@ -1,0 +1,12 @@
+[package]
+name = "tvpower-server"
+version = "1.0.0"
+edition = "2021"
+description = "Lightweight, ultra-low-latency Wi-Fi Mouse & Keyboard server for TV Power (Windows & Linux)"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

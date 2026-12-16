@@ -1,0 +1,3024 @@
+//! Windows implementation:
+//! - Direct Win32 `SendInput` (mouse, wheel, hwheel, keys, combos, Unicode UTF-8, media keys)
+//! - Native Win32 taskbar tray icon (`Shell_NotifyIconW`) with balloon PIN notifications (zero admin)
+//! - Optional `LocalSystem` Windows Service (`--install-service` / `--uninstall-service` / `--service`)
+//!   that spawns a console-session `--input-agent` attaching to `OpenInputDesktop` so input works on
+//!   the Windows Login Screen, Lock Screen, and UAC Secure Desktop prompts.
+
+#![allow(non_snake_case, non_camel_case_types, dead_code)]
+
+use crate::auth::{generate_udp_key, AuthStore};
+use crate::hid_map::{
+    consumer_to_vk, hid_to_vk, MOD_LEFT_ALT, MOD_LEFT_CTRL, MOD_LEFT_GUI, MOD_LEFT_SHIFT,
+    MOD_RIGHT_ALT, MOD_RIGHT_CTRL, MOD_RIGHT_GUI, MOD_RIGHT_SHIFT, MOUSE_LEFT, MOUSE_MIDDLE,
+    MOUSE_RIGHT,
+};
+use crate::protocol::{
+    decode_input_event, encode_input_event, read_frame, write_frame, InputEvent,
+};
+use crate::server::{
+    local_lan_ip, start_server, InputBackend, LogBuffer, ServerHandle, ServerNotice,
+};
+use core::ffi::c_void;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::Command;
+use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+const SERVICE_NAME: &str = "TVPowerPcService";
+const SERVICE_DISPLAY: &str = "TV Power PC Remote Service";
+const STATUS_IPC_PORT: u16 = 47893;
+
+// ── Win32 FFI ────────────────────────────────────────────────────────────────
+
+type HWND = *mut c_void;
+type HINSTANCE = *mut c_void;
+type HICON = *mut c_void;
+type HMENU = *mut c_void;
+type HBRUSH = *mut c_void;
+type HBITMAP = *mut c_void;
+type HDC = *mut c_void;
+type HANDLE = *mut c_void;
+type HDESK = *mut c_void;
+type SC_HANDLE = *mut c_void;
+type SERVICE_STATUS_HANDLE = *mut c_void;
+type HKEY = *mut c_void;
+type WPARAM = usize;
+type LPARAM = isize;
+type LRESULT = isize;
+type BOOL = i32;
+
+const INPUT_MOUSE: u32 = 0;
+const INPUT_KEYBOARD: u32 = 1;
+
+const MOUSEEVENTF_MOVE: u32 = 0x0001;
+const MOUSEEVENTF_LEFTDOWN: u32 = 0x0002;
+const MOUSEEVENTF_LEFTUP: u32 = 0x0004;
+const MOUSEEVENTF_RIGHTDOWN: u32 = 0x0008;
+const MOUSEEVENTF_RIGHTUP: u32 = 0x0010;
+const MOUSEEVENTF_MIDDLEDOWN: u32 = 0x0020;
+const MOUSEEVENTF_MIDDLEUP: u32 = 0x0040;
+const MOUSEEVENTF_WHEEL: u32 = 0x0800;
+const MOUSEEVENTF_HWHEEL: u32 = 0x1000;
+const WHEEL_DELTA: i32 = 120;
+
+const KEYEVENTF_EXTENDEDKEY: u32 = 0x0001;
+const KEYEVENTF_KEYUP: u32 = 0x0002;
+const KEYEVENTF_UNICODE: u32 = 0x0004;
+const MAPVK_VK_TO_VSC: u32 = 0;
+
+const VK_LSHIFT: u16 = 0xA0;
+const VK_RSHIFT: u16 = 0xA1;
+const VK_LCONTROL: u16 = 0xA2;
+const VK_RCONTROL: u16 = 0xA3;
+const VK_LMENU: u16 = 0xA4;
+const VK_RMENU: u16 = 0xA5;
+const VK_LWIN: u16 = 0x5B;
+const VK_RWIN: u16 = 0x5C;
+
+const WM_DESTROY: u32 = 0x0002;
+const WM_SIZE: u32 = 0x0005;
+const WM_PAINT: u32 = 0x000F;
+const WM_CLOSE: u32 = 0x0010;
+const WM_SETFONT: u32 = 0x0030;
+const WM_SETICON: u32 = 0x0080;
+const WM_KEYDOWN: u32 = 0x0100;
+const WM_COMMAND: u32 = 0x0111;
+const WM_TIMER: u32 = 0x0113;
+const WM_USER: u32 = 0x0400;
+const WM_TRAYICON: u32 = WM_USER + 1;
+const WM_NOTIFY_PIN: u32 = WM_USER + 2;
+const WM_CLIENT_CONNECTED: u32 = WM_USER + 3;
+const WM_REFRESH_TRAY: u32 = WM_USER + 4;
+const WM_LBUTTONUP: u32 = 0x0202;
+const WM_RBUTTONUP: u32 = 0x0205;
+const WM_LBUTTONDBLCLK: u32 = 0x0203;
+const WM_CONTEXTMENU: u32 = 0x007B;
+
+const NIM_ADD: u32 = 0x00000000;
+const NIM_MODIFY: u32 = 0x00000001;
+const NIM_DELETE: u32 = 0x00000002;
+const NIF_MESSAGE: u32 = 0x00000001;
+const NIF_ICON: u32 = 0x00000002;
+const NIF_TIP: u32 = 0x00000004;
+const NIF_INFO: u32 = 0x00000010;
+const NIIF_INFO: u32 = 0x00000001;
+
+const MF_STRING: u32 = 0x00000000;
+const MF_GRAYED: u32 = 0x00000001;
+const MF_CHECKED: u32 = 0x00000008;
+const MF_SEPARATOR: u32 = 0x00000800;
+const TPM_RIGHTBUTTON: u32 = 0x0002;
+const TPM_BOTTOMALIGN: u32 = 0x0020;
+
+const IDM_INSTALL_SERVICE: usize = 1001;
+const IDM_UNINSTALL_SERVICE: usize = 1002;
+const IDM_AUTOSTART: usize = 1003;
+const IDM_CLEAR_TOKENS: usize = 1004;
+const IDM_EXIT: usize = 1005;
+const IDM_FIX_FIREWALL: usize = 1006;
+const IDM_TOGGLE_SERVER: usize = 1007;
+const IDM_VIEW_LOGS: usize = 1008;
+const IDM_SHOW_PIN: usize = 1009;
+const IDM_REMOVE_FIREWALL: usize = 1010;
+
+const IDC_PIN_DISMISS: usize = 2001;
+const IDC_LOG_EDIT: usize = 3001;
+const IDC_LOG_REFRESH: usize = 3002;
+const IDC_LOG_COPY: usize = 3003;
+const IDC_LOG_CLEAR: usize = 3004;
+const IDC_LOG_CLOSE: usize = 3005;
+
+const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
+const WS_POPUP: u32 = 0x8000_0000;
+const WS_CHILD: u32 = 0x4000_0000;
+const WS_VISIBLE: u32 = 0x1000_0000;
+const WS_CAPTION: u32 = 0x00C0_0000;
+const WS_SYSMENU: u32 = 0x0008_0000;
+const WS_VSCROLL: u32 = 0x0020_0000;
+const WS_HSCROLL: u32 = 0x0010_0000;
+const WS_TABSTOP: u32 = 0x0001_0000;
+const WS_EX_TOPMOST: u32 = 0x0000_0008;
+const WS_EX_CLIENTEDGE: u32 = 0x0000_0200;
+
+const ES_MULTILINE: u32 = 0x0004;
+const ES_AUTOVSCROLL: u32 = 0x0040;
+const ES_AUTOHSCROLL: u32 = 0x0080;
+const ES_READONLY: u32 = 0x0800;
+const BS_DEFPUSHBUTTON: u32 = 0x0001;
+const BS_PUSHBUTTON: u32 = 0x0000;
+
+const SW_HIDE: i32 = 0;
+const SW_SHOW: i32 = 5;
+const SW_RESTORE: i32 = 9;
+const SM_CXSCREEN: i32 = 0;
+const SM_CYSCREEN: i32 = 1;
+const DT_CENTER: u32 = 0x0001;
+const DT_SINGLELINE: u32 = 0x0020;
+const DT_VCENTER: u32 = 0x0004;
+const DT_WORDBREAK: u32 = 0x0010;
+const TRANSPARENT: i32 = 1;
+const CF_UNICODETEXT: u32 = 13;
+const GMEM_MOVEABLE: u32 = 0x0002;
+const VK_RETURN: usize = 0x0D;
+const VK_ESCAPE: usize = 0x1B;
+const EM_SETSEL: u32 = 0x00B1;
+const EM_SCROLLCARET: u32 = 0x00B7;
+const LOG_TIMER_ID: usize = 1;
+
+const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
+const TOKEN_ALL_ACCESS: u32 = 0x000F_01FF;
+const SECURITY_IMPERSONATION: i32 = 2;
+const TOKEN_PRIMARY: i32 = 1;
+const TOKEN_SESSION_ID: i32 = 12;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+const SC_MANAGER_ALL_ACCESS: u32 = 0xF003F;
+const SERVICE_ALL_ACCESS: u32 = 0xF01FF;
+const SERVICE_QUERY_STATUS: u32 = 0x0004;
+const SERVICE_WIN32_OWN_PROCESS: u32 = 0x0000_0010;
+const SERVICE_AUTO_START: u32 = 0x0000_0002;
+const SERVICE_ERROR_NORMAL: u32 = 0x0000_0001;
+const SERVICE_CONTROL_STOP: u32 = 0x0000_0001;
+const SERVICE_CONTROL_SHUTDOWN: u32 = 0x0000_0005;
+const SERVICE_STOPPED: u32 = 1;
+const SERVICE_START_PENDING: u32 = 2;
+const SERVICE_STOP_PENDING: u32 = 3;
+const SERVICE_RUNNING: u32 = 4;
+const SERVICE_ACCEPT_STOP: u32 = 1;
+const SERVICE_ACCEPT_SHUTDOWN: u32 = 4;
+
+const HKEY_CURRENT_USER: HKEY = 0x8000_0001usize as HKEY;
+const HKEY_LOCAL_MACHINE: HKEY = 0x8000_0002usize as HKEY;
+const KEY_SET_VALUE: u32 = 0x0002;
+const KEY_QUERY_VALUE: u32 = 0x0001;
+const REG_SZ: u32 = 1;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct MOUSEINPUT {
+    dx: i32,
+    dy: i32,
+    mouseData: u32,
+    dwFlags: u32,
+    time: u32,
+    dwExtraInfo: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct KEYBDINPUT {
+    wVk: u16,
+    wScan: u16,
+    dwFlags: u32,
+    time: u32,
+    dwExtraInfo: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct HARDWAREINPUT {
+    uMsg: u32,
+    wParamL: u16,
+    wParamH: u16,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+union INPUT_UNION {
+    mi: MOUSEINPUT,
+    ki: KEYBDINPUT,
+    hi: HARDWAREINPUT,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct INPUT {
+    r#type: u32,
+    u: INPUT_UNION,
+}
+
+#[repr(C)]
+struct POINT {
+    x: i32,
+    y: i32,
+}
+
+#[repr(C)]
+struct MSG {
+    hwnd: HWND,
+    message: u32,
+    wParam: WPARAM,
+    lParam: LPARAM,
+    time: u32,
+    pt: POINT,
+}
+
+#[repr(C)]
+struct WNDCLASSW {
+    style: u32,
+    lpfnWndProc: Option<unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT>,
+    cbClsExtra: i32,
+    cbWndExtra: i32,
+    hInstance: HINSTANCE,
+    hIcon: HICON,
+    hCursor: HICON,
+    hbrBackground: HBRUSH,
+    lpszMenuName: *const u16,
+    lpszClassName: *const u16,
+}
+
+#[repr(C)]
+struct NOTIFYICONDATAW {
+    cbSize: u32,
+    hWnd: HWND,
+    uID: u32,
+    uFlags: u32,
+    uCallbackMessage: u32,
+    hIcon: HICON,
+    szTip: [u16; 128],
+    dwState: u32,
+    dwStateMask: u32,
+    szInfo: [u16; 256],
+    uTimeoutOrVersion: u32,
+    szInfoTitle: [u16; 64],
+    dwInfoFlags: u32,
+    guidItem: [u8; 16],
+    hBalloonIcon: HICON,
+}
+
+#[repr(C)]
+struct ICONINFO {
+    fIcon: BOOL,
+    xHotspot: u32,
+    yHotspot: u32,
+    hbmMask: HBITMAP,
+    hbmColor: HBITMAP,
+}
+
+#[repr(C)]
+struct BITMAPINFOHEADER {
+    biSize: u32,
+    biWidth: i32,
+    biHeight: i32,
+    biPlanes: u16,
+    biBitCount: u16,
+    biCompression: u32,
+    biSizeImage: u32,
+    biXPelsPerMeter: i32,
+    biYPelsPerMeter: i32,
+    biClrUsed: u32,
+    biClrImportant: u32,
+}
+
+#[repr(C)]
+struct SERVICE_TABLE_ENTRYW {
+    lpServiceName: *mut u16,
+    lpServiceProc: Option<unsafe extern "system" fn(u32, *mut *mut u16)>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct SERVICE_STATUS {
+    dwServiceType: u32,
+    dwCurrentState: u32,
+    dwControlsAccepted: u32,
+    dwWin32ExitCode: u32,
+    dwServiceSpecificExitCode: u32,
+    dwCheckPoint: u32,
+    dwWaitHint: u32,
+}
+
+#[repr(C)]
+struct STARTUPINFOW {
+    cb: u32,
+    lpReserved: *mut u16,
+    lpDesktop: *mut u16,
+    lpTitle: *mut u16,
+    dwX: u32,
+    dwY: u32,
+    dwXSize: u32,
+    dwYSize: u32,
+    dwXCountChars: u32,
+    dwYCountChars: u32,
+    dwFillAttribute: u32,
+    dwFlags: u32,
+    wShowWindow: u16,
+    cbReserved2: u16,
+    lpReserved2: *mut u8,
+    hStdInput: HANDLE,
+    hStdOutput: HANDLE,
+    hStdError: HANDLE,
+}
+
+#[repr(C)]
+struct PROCESS_INFORMATION {
+    hProcess: HANDLE,
+    hThread: HANDLE,
+    dwProcessId: u32,
+    dwThreadId: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RECT {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[repr(C)]
+struct PAINTSTRUCT {
+    hdc: HDC,
+    fErase: BOOL,
+    rcPaint: RECT,
+    fRestore: BOOL,
+    fIncUpdate: BOOL,
+    rgbReserved: [u8; 32],
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn SendInput(cInputs: u32, pInputs: *const INPUT, cbSize: i32) -> u32;
+    fn MapVirtualKeyW(uCode: u32, uMapType: u32) -> u32;
+    fn OpenInputDesktop(dwFlags: u32, fInherit: BOOL, dwDesiredAccess: u32) -> HDESK;
+    fn SetThreadDesktop(hDesktop: HDESK) -> BOOL;
+    fn CloseDesktop(hDesktop: HDESK) -> BOOL;
+    fn RegisterClassW(lpWndClass: *const WNDCLASSW) -> u16;
+    fn FindWindowW(lpClassName: *const u16, lpWindowName: *const u16) -> HWND;
+    fn CreateWindowExW(
+        dwExStyle: u32,
+        lpClassName: *const u16,
+        lpWindowName: *const u16,
+        dwStyle: u32,
+        x: i32,
+        y: i32,
+        nWidth: i32,
+        nHeight: i32,
+        hWndParent: HWND,
+        hMenu: HMENU,
+        hInstance: HINSTANCE,
+        lpParam: *mut c_void,
+    ) -> HWND;
+    fn DefWindowProcW(hWnd: HWND, msg: u32, wParam: WPARAM, lParam: LPARAM) -> LRESULT;
+    fn GetMessageW(lpMsg: *mut MSG, hWnd: HWND, wMsgFilterMin: u32, wMsgFilterMax: u32) -> BOOL;
+    fn TranslateMessage(lpMsg: *const MSG) -> BOOL;
+    fn DispatchMessageW(lpMsg: *const MSG) -> LRESULT;
+    fn PostQuitMessage(nExitCode: i32);
+    fn PostMessageW(hWnd: HWND, msg: u32, wParam: WPARAM, lParam: LPARAM) -> BOOL;
+    fn SendMessageW(hWnd: HWND, msg: u32, wParam: WPARAM, lParam: LPARAM) -> LRESULT;
+    fn DestroyWindow(hWnd: HWND) -> BOOL;
+    fn ShowWindow(hWnd: HWND, nCmdShow: i32) -> BOOL;
+    fn UpdateWindow(hWnd: HWND) -> BOOL;
+    fn SetWindowTextW(hWnd: HWND, lpString: *const u16) -> BOOL;
+    fn GetClientRect(hWnd: HWND, lpRect: *mut RECT) -> BOOL;
+    fn GetDlgItem(hDlg: HWND, nIDDlgItem: i32) -> HWND;
+    fn MoveWindow(hWnd: HWND, x: i32, y: i32, nWidth: i32, nHeight: i32, bRepaint: BOOL) -> BOOL;
+    fn GetSystemMetrics(nIndex: i32) -> i32;
+    fn InvalidateRect(hWnd: HWND, lpRect: *const RECT, bErase: BOOL) -> BOOL;
+    fn BeginPaint(hWnd: HWND, lpPaint: *mut PAINTSTRUCT) -> HDC;
+    fn EndPaint(hWnd: HWND, lpPaint: *const PAINTSTRUCT) -> BOOL;
+    fn FillRect(hDC: HDC, lprc: *const RECT, hbr: *mut c_void) -> i32;
+    fn DrawTextW(hdc: HDC, lpchText: *const u16, cchText: i32, lprc: *mut RECT, format: u32) -> i32;
+    fn SetTimer(hWnd: HWND, nIDEvent: usize, uElapse: u32, lpTimerFunc: Option<unsafe extern "system" fn(HWND, u32, usize, u32)>) -> usize;
+    fn KillTimer(hWnd: HWND, uIDEvent: usize) -> BOOL;
+    fn FlashWindow(hWnd: HWND, bInvert: BOOL) -> BOOL;
+    fn OpenClipboard(hWndNewOwner: HWND) -> BOOL;
+    fn EmptyClipboard() -> BOOL;
+    fn SetClipboardData(uFormat: u32, hMem: HANDLE) -> HANDLE;
+    fn CloseClipboard() -> BOOL;
+    fn CreatePopupMenu() -> HMENU;
+    fn AppendMenuW(hMenu: HMENU, uFlags: u32, uIDNewItem: usize, lpNewItem: *const u16) -> BOOL;
+    fn TrackPopupMenu(
+        hMenu: HMENU,
+        uFlags: u32,
+        x: i32,
+        y: i32,
+        nReserved: i32,
+        hWnd: HWND,
+        prcRect: *const c_void,
+    ) -> BOOL;
+    fn DestroyMenu(hMenu: HMENU) -> BOOL;
+    fn GetCursorPos(lpPoint: *mut POINT) -> BOOL;
+    fn SetForegroundWindow(hWnd: HWND) -> BOOL;
+    fn CreateIconIndirect(piconinfo: *const ICONINFO) -> HICON;
+    fn DestroyIcon(hIcon: HICON) -> BOOL;
+    fn MessageBoxW(hWnd: HWND, lpText: *const u16, lpCaption: *const u16, uType: u32) -> i32;
+}
+
+#[link(name = "gdi32")]
+extern "system" {
+    fn CreateDIBSection(
+        hdc: HDC,
+        pbmi: *const BITMAPINFOHEADER,
+        usage: u32,
+        ppvBits: *mut *mut c_void,
+        hSection: HANDLE,
+        offset: u32,
+    ) -> HBITMAP;
+    fn CreateBitmap(nWidth: i32, nHeight: i32, nPlanes: u32, nBitCount: u32, lpBits: *const c_void) -> HBITMAP;
+    fn CreateSolidBrush(color: u32) -> *mut c_void;
+    fn CreatePen(iStyle: i32, cWidth: i32, color: u32) -> *mut c_void;
+    fn CreateFontW(
+        cHeight: i32,
+        cWidth: i32,
+        cEscapement: i32,
+        cOrientation: i32,
+        cWeight: i32,
+        bItalic: u32,
+        bUnderline: u32,
+        bStrikeOut: u32,
+        iCharSet: u32,
+        iOutPrecision: u32,
+        iClipPrecision: u32,
+        iQuality: u32,
+        iPitchAndFamily: u32,
+        pszFaceName: *const u16,
+    ) -> *mut c_void;
+    fn SelectObject(hdc: HDC, h: *mut c_void) -> *mut c_void;
+    fn SetTextColor(hdc: HDC, color: u32) -> u32;
+    fn SetBkMode(hdc: HDC, mode: i32) -> i32;
+    fn RoundRect(hdc: HDC, left: i32, top: i32, right: i32, bottom: i32, width: i32, height: i32) -> BOOL;
+    fn DeleteObject(ho: *mut c_void) -> BOOL;
+}
+
+#[link(name = "shell32")]
+extern "system" {
+    fn Shell_NotifyIconW(dwMessage: u32, lpData: *const NOTIFYICONDATAW) -> BOOL;
+    fn ShellExecuteW(
+        hwnd: HWND,
+        lpOperation: *const u16,
+        lpFile: *const u16,
+        lpParameters: *const u16,
+        lpDirectory: *const u16,
+        nShowCmd: i32,
+    ) -> isize;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetModuleHandleW(lpModuleName: *const u16) -> HINSTANCE;
+    fn GetCurrentProcess() -> HANDLE;
+    fn WTSGetActiveConsoleSessionId() -> u32;
+    fn CloseHandle(hObject: HANDLE) -> BOOL;
+    fn TerminateProcess(hProcess: HANDLE, uExitCode: u32) -> BOOL;
+    fn WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: u32) -> u32;
+    fn SetPriorityClass(hProcess: HANDLE, dwPriorityClass: u32) -> BOOL;
+    fn GlobalAlloc(uFlags: u32, dwBytes: usize) -> HANDLE;
+    fn GlobalLock(hMem: HANDLE) -> *mut c_void;
+    fn GlobalUnlock(hMem: HANDLE) -> BOOL;
+}
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn OpenProcessToken(ProcessHandle: HANDLE, DesiredAccess: u32, TokenHandle: *mut HANDLE) -> BOOL;
+    fn DuplicateTokenEx(
+        hExistingToken: HANDLE,
+        dwDesiredAccess: u32,
+        lpTokenAttributes: *const c_void,
+        ImpersonationLevel: i32,
+        TokenType: i32,
+        phNewToken: *mut HANDLE,
+    ) -> BOOL;
+    fn SetTokenInformation(
+        TokenHandle: HANDLE,
+        TokenInformationClass: i32,
+        TokenInformation: *const c_void,
+        TokenInformationLength: u32,
+    ) -> BOOL;
+    fn CreateProcessAsUserW(
+        hToken: HANDLE,
+        lpApplicationName: *const u16,
+        lpCommandLine: *mut u16,
+        lpProcessAttributes: *const c_void,
+        lpThreadAttributes: *const c_void,
+        bInheritHandles: BOOL,
+        dwCreationFlags: u32,
+        lpEnvironment: *const c_void,
+        lpCurrentDirectory: *const u16,
+        lpStartupInfo: *const STARTUPINFOW,
+        lpProcessInformation: *mut PROCESS_INFORMATION,
+    ) -> BOOL;
+    fn StartServiceCtrlDispatcherW(lpServiceStartTable: *const SERVICE_TABLE_ENTRYW) -> BOOL;
+    fn RegisterServiceCtrlHandlerW(
+        lpServiceName: *const u16,
+        lpHandlerProc: unsafe extern "system" fn(u32),
+    ) -> SERVICE_STATUS_HANDLE;
+    fn SetServiceStatus(hServiceStatus: SERVICE_STATUS_HANDLE, lpServiceStatus: *const SERVICE_STATUS) -> BOOL;
+    fn OpenSCManagerW(lpMachineName: *const u16, lpDatabaseName: *const u16, dwDesiredAccess: u32) -> SC_HANDLE;
+    fn OpenServiceW(hSCManager: SC_HANDLE, lpServiceName: *const u16, dwDesiredAccess: u32) -> SC_HANDLE;
+    fn CreateServiceW(
+        hSCManager: SC_HANDLE,
+        lpServiceName: *const u16,
+        lpDisplayName: *const u16,
+        dwDesiredAccess: u32,
+        dwServiceType: u32,
+        dwStartType: u32,
+        dwErrorControl: u32,
+        lpBinaryPathName: *const u16,
+        lpLoadOrderGroup: *const u16,
+        lpdwTagId: *mut u32,
+        lpDependencies: *const u16,
+        lpServiceStartName: *const u16,
+        lpPassword: *const u16,
+    ) -> SC_HANDLE;
+    fn StartServiceW(hService: SC_HANDLE, dwNumServiceArgs: u32, lpServiceArgVectors: *const *const u16) -> BOOL;
+    fn ControlService(hService: SC_HANDLE, dwControl: u32, lpServiceStatus: *mut SERVICE_STATUS) -> BOOL;
+    fn DeleteService(hService: SC_HANDLE) -> BOOL;
+    fn CloseServiceHandle(hSCObject: SC_HANDLE) -> BOOL;
+    fn RegOpenKeyExW(hKey: HKEY, lpSubKey: *const u16, ulOptions: u32, samDesired: u32, phkResult: *mut HKEY) -> i32;
+    fn RegSetValueExW(
+        hKey: HKEY,
+        lpValueName: *const u16,
+        Reserved: u32,
+        dwType: u32,
+        lpData: *const u8,
+        cbData: u32,
+    ) -> i32;
+    fn RegDeleteValueW(hKey: HKEY, lpValueName: *const u16) -> i32;
+    fn RegQueryValueExW(
+        hKey: HKEY,
+        lpValueName: *const u16,
+        lpReserved: *mut u32,
+        lpType: *mut u32,
+        lpData: *mut u8,
+        lpcbData: *mut u32,
+    ) -> i32;
+    fn RegCloseKey(hKey: HKEY) -> i32;
+}
+
+fn to_wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(core::iter::once(0)).collect()
+}
+
+fn copy_wide_buf(dst: &mut [u16], src: &str) {
+    dst.fill(0);
+    for (i, u) in src.encode_utf16().take(dst.len().saturating_sub(1)).enumerate() {
+        dst[i] = u;
+    }
+}
+
+pub fn hostname() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".into())
+}
+
+pub fn user_tokens_path() -> PathBuf {
+    let base = std::env::var("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir());
+    base.join("TVPowerServer").join("tokens.txt")
+}
+
+pub fn service_tokens_path() -> PathBuf {
+    let base = std::env::var("ProgramData")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from(r"C:\ProgramData"));
+    base.join("TVPowerServer").join("tokens.txt")
+}
+
+// ── Direct Win32 Input Injector ──────────────────────────────────────────────
+
+pub struct WinDirectInjector {
+    switch_desktop: bool,
+    state: Mutex<HeldState>,
+}
+
+#[derive(Default)]
+struct HeldState {
+    mouse_buttons: u8,
+    key_mods: u8,
+}
+
+impl WinDirectInjector {
+    pub fn new(switch_desktop: bool) -> Self {
+        Self {
+            switch_desktop,
+            state: Mutex::new(HeldState::default()),
+        }
+    }
+
+    fn ensure_input_desktop(&self) {
+        if !self.switch_desktop {
+            return;
+        }
+        unsafe {
+            let desk = OpenInputDesktop(0, 0, MAXIMUM_ALLOWED);
+            if !desk.is_null() {
+                let _ = SetThreadDesktop(desk);
+                CloseDesktop(desk);
+            }
+        }
+    }
+}
+
+impl InputBackend for WinDirectInjector {
+    fn inject(&self, ev: &InputEvent) {
+        self.ensure_input_desktop();
+        match ev {
+            InputEvent::MouseMove { dx, dy, wheel, pan } => {
+                let mut inputs = Vec::with_capacity(3);
+                if *dx != 0 || *dy != 0 {
+                    inputs.push(mouse_input(*dx as i32, *dy as i32, 0, MOUSEEVENTF_MOVE));
+                }
+                if *wheel != 0 {
+                    inputs.push(mouse_input(0, 0, (*wheel as i32 * WHEEL_DELTA) as u32, MOUSEEVENTF_WHEEL));
+                }
+                if *pan != 0 {
+                    inputs.push(mouse_input(0, 0, (*pan as i32 * WHEEL_DELTA) as u32, MOUSEEVENTF_HWHEEL));
+                }
+                send_inputs(&inputs);
+            }
+            InputEvent::MouseButton { button_bit, down } => {
+                {
+                    let mut st = self.state.lock().unwrap();
+                    if *down {
+                        st.mouse_buttons |= *button_bit;
+                    } else {
+                        st.mouse_buttons &= !*button_bit;
+                    }
+                }
+                if let Some(flag) = mouse_btn_flag(*button_bit, *down) {
+                    send_inputs(&[mouse_input(0, 0, 0, flag)]);
+                }
+            }
+            InputEvent::MouseClick { button_bit } => {
+                if let (Some(d), Some(u)) = (
+                    mouse_btn_flag(*button_bit, true),
+                    mouse_btn_flag(*button_bit, false),
+                ) {
+                    send_inputs(&[mouse_input(0, 0, 0, d), mouse_input(0, 0, 0, u)]);
+                }
+            }
+            InputEvent::KeyModifier { mod_bit, down } => {
+                {
+                    let mut st = self.state.lock().unwrap();
+                    if *down {
+                        st.key_mods |= *mod_bit;
+                    } else {
+                        st.key_mods &= !*mod_bit;
+                    }
+                }
+                let mut inputs = Vec::new();
+                push_mod_inputs(&mut inputs, *mod_bit, *down);
+                send_inputs(&inputs);
+            }
+            InputEvent::KeyTap { mods, hid_code } => {
+                let held = self.state.lock().unwrap().key_mods;
+                let extra = *mods & !held;
+                let mut inputs = Vec::new();
+                push_mod_inputs(&mut inputs, extra, true);
+                if let Some((vk, ext)) = hid_to_vk(*hid_code) {
+                    inputs.push(vk_input(vk, ext, false));
+                    inputs.push(vk_input(vk, ext, true));
+                }
+                push_mod_inputs(&mut inputs, extra, false);
+                send_inputs(&inputs);
+            }
+            InputEvent::KeyCombo { mods, hid_codes } => {
+                let held = self.state.lock().unwrap().key_mods;
+                let extra = *mods & !held;
+                let mut inputs = Vec::new();
+                push_mod_inputs(&mut inputs, extra, true);
+                for &code in hid_codes {
+                    if let Some((vk, ext)) = hid_to_vk(code) {
+                        inputs.push(vk_input(vk, ext, false));
+                    }
+                }
+                for &code in hid_codes.iter().rev() {
+                    if let Some((vk, ext)) = hid_to_vk(code) {
+                        inputs.push(vk_input(vk, ext, true));
+                    }
+                }
+                push_mod_inputs(&mut inputs, extra, false);
+                send_inputs(&inputs);
+            }
+            InputEvent::TextUtf8(text) => {
+                let mut inputs = Vec::with_capacity(text.len() * 2);
+                for ch in text.chars() {
+                    match ch {
+                        '\n' | '\r' => {
+                            inputs.push(vk_input(0x0D, false, false));
+                            inputs.push(vk_input(0x0D, false, true));
+                        }
+                        '\t' => {
+                            inputs.push(vk_input(0x09, false, false));
+                            inputs.push(vk_input(0x09, false, true));
+                        }
+                        '\u{0008}' => {
+                            inputs.push(vk_input(0x08, false, false));
+                            inputs.push(vk_input(0x08, false, true));
+                        }
+                        other => {
+                            let mut buf = [0u16; 2];
+                            for &u in other.encode_utf16(&mut buf).iter() {
+                                inputs.push(unicode_input(u, false));
+                                inputs.push(unicode_input(u, true));
+                            }
+                        }
+                    }
+                }
+                send_inputs(&inputs);
+            }
+            InputEvent::ConsumerTap { usage } => {
+                if let Some(vk) = consumer_to_vk(*usage) {
+                    send_inputs(&[vk_input(vk, true, false), vk_input(vk, true, true)]);
+                }
+            }
+            InputEvent::ReleaseAll => {
+                let (btns, mods) = {
+                    let mut st = self.state.lock().unwrap();
+                    let out = (st.mouse_buttons, st.key_mods);
+                    st.mouse_buttons = 0;
+                    st.key_mods = 0;
+                    out
+                };
+                let mut inputs = Vec::new();
+                for bit in [MOUSE_LEFT, MOUSE_RIGHT, MOUSE_MIDDLE] {
+                    if (btns & bit) != 0 {
+                        if let Some(flag) = mouse_btn_flag(bit, false) {
+                            inputs.push(mouse_input(0, 0, 0, flag));
+                        }
+                    }
+                }
+                push_mod_inputs(&mut inputs, mods, false);
+                send_inputs(&inputs);
+            }
+        }
+    }
+}
+
+fn send_inputs(inputs: &[INPUT]) {
+    if inputs.is_empty() {
+        return;
+    }
+    unsafe {
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            core::mem::size_of::<INPUT>() as i32,
+        );
+    }
+}
+
+fn mouse_input(dx: i32, dy: i32, data: u32, flags: u32) -> INPUT {
+    INPUT {
+        r#type: INPUT_MOUSE,
+        u: INPUT_UNION {
+            mi: MOUSEINPUT {
+                dx,
+                dy,
+                mouseData: data,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
+}
+
+fn vk_input(vk: u16, extended: bool, key_up: bool) -> INPUT {
+    let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) as u16 };
+    let mut flags = 0u32;
+    if extended {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    if key_up {
+        flags |= KEYEVENTF_KEYUP;
+    }
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        u: INPUT_UNION {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: scan,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
+}
+
+fn unicode_input(unit: u16, key_up: bool) -> INPUT {
+    let mut flags = KEYEVENTF_UNICODE;
+    if key_up {
+        flags |= KEYEVENTF_KEYUP;
+    }
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        u: INPUT_UNION {
+            ki: KEYBDINPUT {
+                wVk: 0,
+                wScan: unit,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
+}
+
+fn mouse_btn_flag(bit: u8, down: bool) -> Option<u32> {
+    match (bit, down) {
+        (MOUSE_LEFT, true) => Some(MOUSEEVENTF_LEFTDOWN),
+        (MOUSE_LEFT, false) => Some(MOUSEEVENTF_LEFTUP),
+        (MOUSE_RIGHT, true) => Some(MOUSEEVENTF_RIGHTDOWN),
+        (MOUSE_RIGHT, false) => Some(MOUSEEVENTF_RIGHTUP),
+        (MOUSE_MIDDLE, true) => Some(MOUSEEVENTF_MIDDLEDOWN),
+        (MOUSE_MIDDLE, false) => Some(MOUSEEVENTF_MIDDLEUP),
+        _ => None,
+    }
+}
+
+fn push_mod_inputs(out: &mut Vec<INPUT>, mods: u8, down: bool) {
+    let table: [(u8, u16, bool); 8] = [
+        (MOD_LEFT_CTRL, VK_LCONTROL, false),
+        (MOD_LEFT_SHIFT, VK_LSHIFT, false),
+        (MOD_LEFT_ALT, VK_LMENU, false),
+        (MOD_LEFT_GUI, VK_LWIN, true),
+        (MOD_RIGHT_CTRL, VK_RCONTROL, true),
+        (MOD_RIGHT_SHIFT, VK_RSHIFT, true),
+        (MOD_RIGHT_ALT, VK_RMENU, true),
+        (MOD_RIGHT_GUI, VK_RWIN, true),
+    ];
+    for (bit, vk, ext) in table {
+        if (mods & bit) != 0 {
+            out.push(vk_input(vk, ext, !down));
+        }
+    }
+}
+
+// ── Session-0 Service <-> Active Console Session Input Agent ─────────────────
+
+struct SessionAgentBackend {
+    conn: Mutex<Option<TcpStream>>,
+}
+
+impl SessionAgentBackend {
+    fn new(running: Arc<AtomicBool>) -> Arc<Self> {
+        let backend = Arc::new(Self {
+            conn: Mutex::new(None),
+        });
+        let listener = match TcpListener::bind("127.0.0.1:0") {
+            Ok(l) => l,
+            Err(_) => return backend,
+        };
+        let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+        let _ = listener.set_nonblocking(true);
+        let secret = generate_udp_key()
+            .iter()
+            .map(|b| format!("{:02x}", b))
+            .collect::<String>();
+
+        // Accept authenticated --input-agent connection
+        let b_accept = backend.clone();
+        let r_accept = running.clone();
+        let secret_accept = secret.clone();
+        let _ = thread::Builder::new().name("tvp-agent-accept".into()).spawn(move || {
+            while r_accept.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut s, _)) => {
+                        let _ = s.set_nodelay(true);
+                        let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+                        if let Ok((0xFE, payload)) = read_frame(&mut s) {
+                            if payload == secret_accept.as_bytes() {
+                                let _ = s.set_write_timeout(Some(Duration::from_millis(500)));
+                                *b_accept.conn.lock().unwrap() = Some(s);
+                            }
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(_) => thread::sleep(Duration::from_millis(100)),
+                }
+            }
+        });
+
+        // Monitor WTSGetActiveConsoleSessionId() and keep --input-agent alive in that session
+        let b_mon = backend.clone();
+        let r_mon = running.clone();
+        let _ = thread::Builder::new().name("tvp-agent-mon".into()).spawn(move || {
+            let mut active_proc: HANDLE = null_mut();
+            let mut active_session: u32 = u32::MAX;
+            while r_mon.load(Ordering::Relaxed) {
+                let cur_session = unsafe { WTSGetActiveConsoleSessionId() };
+                let proc_dead = if active_proc.is_null() {
+                    true
+                } else {
+                    unsafe { WaitForSingleObject(active_proc, 0) == 0 }
+                };
+                if cur_session != 0xFFFF_FFFF && (cur_session != active_session || proc_dead) {
+                    if !active_proc.is_null() {
+                        unsafe {
+                            TerminateProcess(active_proc, 0);
+                            CloseHandle(active_proc);
+                        }
+                        active_proc = null_mut();
+                        *b_mon.conn.lock().unwrap() = None;
+                    }
+                    if let Some(h) = spawn_input_agent_in_session(cur_session, port, &secret) {
+                        active_proc = h;
+                        active_session = cur_session;
+                    }
+                }
+                thread::sleep(Duration::from_millis(500));
+            }
+            if !active_proc.is_null() {
+                unsafe {
+                    TerminateProcess(active_proc, 0);
+                    CloseHandle(active_proc);
+                }
+            }
+        });
+
+        backend
+    }
+}
+
+impl InputBackend for SessionAgentBackend {
+    fn inject(&self, ev: &InputEvent) {
+        let (op, payload) = encode_input_event(ev);
+        let mut guard = self.conn.lock().unwrap();
+        if let Some(ref mut s) = *guard {
+            if write_frame(s, op, &payload).is_err() {
+                *guard = None;
+            }
+        }
+    }
+}
+
+fn spawn_input_agent_in_session(session_id: u32, port: u16, secret: &str) -> Option<HANDLE> {
+    let exe = std::env::current_exe().ok()?;
+    let cmd = format!("\"{}\" --input-agent {} {}", exe.display(), port, secret);
+    let mut cmd_w = to_wide(&cmd);
+    let mut desktop_w = to_wide("winsta0\\default");
+
+    unsafe {
+        let mut cur_token: HANDLE = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &mut cur_token) == 0 {
+            return None;
+        }
+        let mut dup_token: HANDLE = null_mut();
+        let ok_dup = DuplicateTokenEx(
+            cur_token,
+            TOKEN_ALL_ACCESS,
+            null(),
+            SECURITY_IMPERSONATION,
+            TOKEN_PRIMARY,
+            &mut dup_token,
+        );
+        CloseHandle(cur_token);
+        if ok_dup == 0 {
+            return None;
+        }
+        let ok_sess = SetTokenInformation(
+            dup_token,
+            TOKEN_SESSION_ID,
+            (&session_id as *const u32) as *const c_void,
+            core::mem::size_of::<u32>() as u32,
+        );
+        if ok_sess == 0 {
+            CloseHandle(dup_token);
+            return None;
+        }
+        let mut si: STARTUPINFOW = core::mem::zeroed();
+        si.cb = core::mem::size_of::<STARTUPINFOW>() as u32;
+        si.lpDesktop = desktop_w.as_mut_ptr();
+        let mut pi: PROCESS_INFORMATION = core::mem::zeroed();
+        let ok_proc = CreateProcessAsUserW(
+            dup_token,
+            null(),
+            cmd_w.as_mut_ptr(),
+            null(),
+            null(),
+            0,
+            CREATE_NO_WINDOW,
+            null(),
+            null(),
+            &si,
+            &mut pi,
+        );
+        CloseHandle(dup_token);
+        if ok_proc == 0 {
+            return None;
+        }
+        CloseHandle(pi.hThread);
+        Some(pi.hProcess)
+    }
+}
+
+/// Worker spawned by `TVPowerPcService` inside the active console session as LocalSystem.
+/// Attaches to `OpenInputDesktop` (Default OR Winlogon for Login Screen & UAC prompts).
+pub fn run_input_agent(port: u16, secret: &str) {
+    unsafe {
+        SetPriorityClass(GetCurrentProcess(), 0x0000_0080); // HIGH_PRIORITY_CLASS
+    }
+    let injector = WinDirectInjector::new(true);
+    let mut stream = match TcpStream::connect(("127.0.0.1", port)) {
+        Ok(s) => s,
+        Err(_) => return,
+    };
+    let _ = stream.set_nodelay(true);
+    if write_frame(&mut stream, 0xFE, secret.as_bytes()).is_err() {
+        return;
+    }
+    loop {
+        match read_frame(&mut stream) {
+            Ok((op, payload)) => {
+                if let Some(ev) = decode_input_event(op, &payload) {
+                    injector.inject(&ev);
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    injector.inject(&InputEvent::ReleaseAll);
+}
+
+// ── Windows Service Entry (--service / --install-service / --uninstall-service) ──
+
+static mut SERVICE_STATUS_HANDLE_GLOBAL: SERVICE_STATUS_HANDLE = null_mut();
+static SERVICE_RUNNING_FLAG: AtomicBool = AtomicBool::new(false);
+
+pub fn run_windows_service() {
+    let mut name_w = to_wide(SERVICE_NAME);
+    let table = [
+        SERVICE_TABLE_ENTRYW {
+            lpServiceName: name_w.as_mut_ptr(),
+            lpServiceProc: Some(service_main),
+        },
+        SERVICE_TABLE_ENTRYW {
+            lpServiceName: null_mut(),
+            lpServiceProc: None,
+        },
+    ];
+    unsafe {
+        StartServiceCtrlDispatcherW(table.as_ptr());
+    }
+}
+
+unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
+    let name_w = to_wide(SERVICE_NAME);
+    SERVICE_STATUS_HANDLE_GLOBAL = RegisterServiceCtrlHandlerW(name_w.as_ptr(), service_ctrl_handler);
+    if SERVICE_STATUS_HANDLE_GLOBAL.is_null() {
+        return;
+    }
+    report_service_status(SERVICE_START_PENDING);
+    SERVICE_RUNNING_FLAG.store(true, Ordering::SeqCst);
+
+    let running = Arc::new(AtomicBool::new(true));
+    let auth = Arc::new(AuthStore::new(service_tokens_path()));
+    let log = Arc::new(LogBuffer::new());
+    log.push("Windows Service (LocalSystem) starting — Login Screen & UAC input ready.");
+    let backend = SessionAgentBackend::new(running.clone());
+    let last_pin: Arc<Mutex<Option<(String, String)>>> = Arc::new(Mutex::new(None));
+    let last_pin_cb = last_pin.clone();
+
+    let server = match start_server(
+        auth.clone(),
+        backend,
+        hostname(),
+        "windows",
+        log.clone(),
+        Arc::new(move |notice| {
+            if let ServerNotice::PairingPin { pin, client_name } = notice {
+                *last_pin_cb.lock().unwrap() = Some((pin, client_name));
+            }
+        }),
+    ) {
+        Ok(h) => h,
+        Err(_) => {
+            report_service_status(SERVICE_STOPPED);
+            return;
+        }
+    };
+
+    // Local loopback status/PIN/logs bridge so the taskbar tray app reflects service state
+    let running_ipc = running.clone();
+    let auth_ipc = auth.clone();
+    let log_ipc = log.clone();
+    let pin_ipc = last_pin.clone();
+    let connected_ref = Arc::new(Mutex::new(server));
+    let srv_ipc = connected_ref.clone();
+    let _ = thread::Builder::new().name("tvp-status-ipc".into()).spawn(move || {
+        if let Ok(l) = TcpListener::bind(("127.0.0.1", STATUS_IPC_PORT)) {
+            let _ = l.set_nonblocking(true);
+            while running_ipc.load(Ordering::Relaxed) {
+                match l.accept() {
+                    Ok((mut s, _)) => {
+                        let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+                        let mut line = String::new();
+                        let mut br = BufReader::new(s.try_clone().unwrap());
+                        let _ = br.read_line(&mut line);
+                        match line.trim() {
+                            "CLEAR" => {
+                                auth_ipc.clear_tokens();
+                                log_ipc.push("Cleared all paired phone tokens.");
+                                let _ = writeln!(s, "OK");
+                            }
+                            "CLEAR_LOGS" => {
+                                log_ipc.clear();
+                                let _ = writeln!(s, "OK");
+                            }
+                            "LOGS" => {
+                                for entry in log_ipc.lines() {
+                                    let _ = writeln!(s, "{}", entry);
+                                }
+                                let _ = writeln!(s, "__END_LOGS__");
+                            }
+                            _ => {
+                                let conn = srv_ipc.lock().unwrap().connected_name().unwrap_or_default();
+                                let pin = auth_ipc.active_pin().unwrap_or_default();
+                                let pin_who = pin_ipc
+                                    .lock()
+                                    .unwrap()
+                                    .as_ref()
+                                    .filter(|(p, _)| *p == pin && !pin.is_empty())
+                                    .map(|(_, c)| c.clone())
+                                    .unwrap_or_default();
+                                let _ = writeln!(
+                                    s,
+                                    "STATUS|{}|{}|{}|{}",
+                                    conn,
+                                    pin,
+                                    pin_who,
+                                    auth_ipc.paired_count()
+                                );
+                            }
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(100));
+                    }
+                    Err(_) => thread::sleep(Duration::from_millis(200)),
+                }
+            }
+        }
+    });
+
+    report_service_status(SERVICE_RUNNING);
+
+    while SERVICE_RUNNING_FLAG.load(Ordering::Relaxed) {
+        thread::sleep(Duration::from_millis(250));
+    }
+
+    report_service_status(SERVICE_STOP_PENDING);
+    running.store(false, Ordering::SeqCst);
+    connected_ref.lock().unwrap().stop();
+    thread::sleep(Duration::from_millis(300));
+    report_service_status(SERVICE_STOPPED);
+}
+
+unsafe extern "system" fn service_ctrl_handler(ctrl: u32) {
+    if ctrl == SERVICE_CONTROL_STOP || ctrl == SERVICE_CONTROL_SHUTDOWN {
+        SERVICE_RUNNING_FLAG.store(false, Ordering::SeqCst);
+    }
+}
+
+unsafe fn report_service_status(state: u32) {
+    if SERVICE_STATUS_HANDLE_GLOBAL.is_null() {
+        return;
+    }
+    let st = SERVICE_STATUS {
+        dwServiceType: SERVICE_WIN32_OWN_PROCESS,
+        dwCurrentState: state,
+        dwControlsAccepted: if state == SERVICE_RUNNING {
+            SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN
+        } else {
+            0
+        },
+        dwWin32ExitCode: 0,
+        dwServiceSpecificExitCode: 0,
+        dwCheckPoint: 0,
+        dwWaitHint: 0,
+    };
+    SetServiceStatus(SERVICE_STATUS_HANDLE_GLOBAL, &st);
+}
+
+pub fn install_windows_service() -> Result<(), String> {
+    let cur_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let target_dir = service_tokens_path().parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
+    let target_exe = target_dir.join("tvpower-server.exe");
+
+    // Copy any already-paired user tokens so phones don't need to re-pair
+    let user_tok = user_tokens_path();
+    let svc_tok = service_tokens_path();
+    if user_tok.exists() && !svc_tok.exists() {
+        let _ = std::fs::copy(&user_tok, &svc_tok);
+    }
+
+    // Stop any running instance of service before overwriting binary
+    let _ = uninstall_windows_service_quiet();
+    if cur_exe != target_exe {
+        std::fs::copy(&cur_exe, &target_exe).map_err(|e| format!("Copy failed: {}", e))?;
+    }
+
+    // Open Windows Firewall ports (and clear any auto-generated Windows Block rules)
+    let _ = fix_windows_firewall();
+
+    let bin_cmd = format!("\"{}\" --service", target_exe.display());
+    let name_w = to_wide(SERVICE_NAME);
+    let disp_w = to_wide(SERVICE_DISPLAY);
+    let bin_w = to_wide(&bin_cmd);
+
+    unsafe {
+        let scm = OpenSCManagerW(null(), null(), SC_MANAGER_ALL_ACCESS);
+        if scm.is_null() {
+            return Err("Administrator permission required to install Windows Service.".into());
+        }
+        let svc = CreateServiceW(
+            scm,
+            name_w.as_ptr(),
+            disp_w.as_ptr(),
+            SERVICE_ALL_ACCESS,
+            SERVICE_WIN32_OWN_PROCESS,
+            SERVICE_AUTO_START,
+            SERVICE_ERROR_NORMAL,
+            bin_w.as_ptr(),
+            null(),
+            null_mut(),
+            null(),
+            null(), // LocalSystem
+            null(),
+        );
+        if svc.is_null() {
+            CloseServiceHandle(scm);
+            return Err("Could not register TVPowerPcService.".into());
+        }
+        let started = StartServiceW(svc, 0, null());
+        CloseServiceHandle(svc);
+        CloseServiceHandle(scm);
+        if started == 0 {
+            return Err("Service installed, but failed to start immediately.".into());
+        }
+    }
+    // Ensure the taskbar tray companion starts automatically on Windows login
+    set_machine_tray_autostart(Some(&target_exe));
+    Ok(())
+}
+
+fn uninstall_windows_service_quiet() -> Result<(), String> {
+    let name_w = to_wide(SERVICE_NAME);
+    unsafe {
+        let scm = OpenSCManagerW(null(), null(), SC_MANAGER_ALL_ACCESS);
+        if scm.is_null() {
+            return Err("Administrator permission required.".into());
+        }
+        let svc = OpenServiceW(scm, name_w.as_ptr(), SERVICE_ALL_ACCESS);
+        if !svc.is_null() {
+            let mut st: SERVICE_STATUS = core::mem::zeroed();
+            ControlService(svc, SERVICE_CONTROL_STOP, &mut st);
+            thread::sleep(Duration::from_millis(500));
+            DeleteService(svc);
+            CloseServiceHandle(svc);
+        }
+        CloseServiceHandle(scm);
+    }
+    Ok(())
+}
+
+pub fn uninstall_windows_service() -> Result<(), String> {
+    uninstall_windows_service_quiet()?;
+    set_machine_tray_autostart(None);
+    // Clean up ProgramData copy if we aren't currently executing from it
+    if let (Ok(cur), Some(dir)) = (std::env::current_exe(), service_tokens_path().parent()) {
+        let copied = dir.join("tvpower-server.exe");
+        if cur != copied {
+            let _ = std::fs::remove_file(copied);
+        }
+    }
+    Ok(())
+}
+
+fn set_machine_tray_autostart(exe_path: Option<&PathBuf>) {
+    let sub_w = to_wide(RUN_SUBKEY);
+    let val_w = to_wide("TVPowerServerTray");
+    unsafe {
+        let mut hkey: HKEY = null_mut();
+        if RegOpenKeyExW(HKEY_LOCAL_MACHINE, sub_w.as_ptr(), 0, KEY_SET_VALUE, &mut hkey) != 0 {
+            return;
+        }
+        if let Some(p) = exe_path {
+            let cmd = format!("\"{}\"", p.display());
+            let cmd_w = to_wide(&cmd);
+            RegSetValueExW(
+                hkey,
+                val_w.as_ptr(),
+                0,
+                REG_SZ,
+                cmd_w.as_ptr() as *const u8,
+                (cmd_w.len() * 2) as u32,
+            );
+        } else {
+            RegDeleteValueW(hkey, val_w.as_ptr());
+        }
+        RegCloseKey(hkey);
+    }
+}
+
+/// Removes any auto-generated Windows Firewall Block rules for tvpower-server.exe and adds
+/// clean inbound Allow rules for UDP 47890 (discovery), TCP 47891 (control), and UDP 47892 (motion).
+pub fn fix_windows_firewall() -> Result<(), String> {
+    // Delete any stale Block rule Windows creates when the firewall popup is cancelled/dismissed
+    for stale in [
+        "tvpower-server.exe",
+        "TV Power PC Discovery",
+        "TV Power PC Control",
+        "TV Power PC Motion",
+    ] {
+        let _ = Command::new("netsh")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args(["advfirewall", "firewall", "delete", "rule", &format!("name={}", stale)])
+            .status();
+    }
+    let mut failed = false;
+    for (name, proto, port) in [
+        ("TV Power PC Discovery", "UDP", "47890"),
+        ("TV Power PC Control", "TCP", "47891"),
+        ("TV Power PC Motion", "UDP", "47892"),
+    ] {
+        let ok = Command::new("netsh")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args([
+                "advfirewall",
+                "firewall",
+                "add",
+                "rule",
+                &format!("name={}", name),
+                "dir=in",
+                "action=allow",
+                &format!("protocol={}", proto),
+                &format!("localport={}", port),
+                "profile=any",
+            ])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !ok {
+            failed = true;
+        }
+    }
+    if failed {
+        Err("Administrator permission required to update Windows Firewall rules.".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Removes all TV Power Windows Firewall rules (Discovery, Control, Motion, and exe rules).
+pub fn remove_windows_firewall() -> Result<(), String> {
+    let mut any_ok = false;
+    let mut any_access_denied = false;
+    for name in [
+        "TV Power PC Discovery",
+        "TV Power PC Control",
+        "TV Power PC Motion",
+        "tvpower-server.exe",
+    ] {
+        let out = Command::new("netsh")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args(["advfirewall", "firewall", "delete", "rule", &format!("name={}", name)])
+            .output();
+        if let Ok(o) = out {
+            let txt = String::from_utf8_lossy(&o.stdout);
+            if o.status.success() {
+                any_ok = true;
+            } else if txt.contains("elevation") || txt.contains("Administrator") || txt.contains("Access is denied") {
+                any_access_denied = true;
+            }
+        }
+    }
+    if any_access_denied && !any_ok {
+        Err("Administrator permission required to remove Windows Firewall rules.".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Non-admin check: returns true if any TV Power allow rule is currently present in Windows Firewall.
+fn has_tvpower_firewall_rules() -> bool {
+    for name in [
+        "TV Power PC Control",
+        "TV Power PC Discovery",
+        "TV Power PC Motion",
+    ] {
+        let out = Command::new("netsh")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args(["advfirewall", "firewall", "show", "rule", &format!("name={}", name)])
+            .output();
+        if let Ok(o) = out {
+            if o.status.success() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Non-admin check: detects whether Windows Defender Firewall has a Block rule for tvpower-server.exe.
+fn is_firewall_blocking_exe() -> bool {
+    let out = Command::new("netsh")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["advfirewall", "firewall", "show", "rule", "name=tvpower-server.exe"])
+        .output();
+    let Ok(out) = out else { return false };
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines().any(|l| {
+        let trimmed = l.trim();
+        trimmed.starts_with("Action:") && trimmed.contains("Block")
+    })
+}
+
+fn is_service_installed() -> bool {
+    let name_w = to_wide(SERVICE_NAME);
+    unsafe {
+        let scm = OpenSCManagerW(null(), null(), 0x0001); // SC_MANAGER_CONNECT
+        if scm.is_null() {
+            return false;
+        }
+        let svc = OpenServiceW(scm, name_w.as_ptr(), SERVICE_QUERY_STATUS);
+        let exists = !svc.is_null();
+        if exists {
+            CloseServiceHandle(svc);
+        }
+        CloseServiceHandle(scm);
+        exists
+    }
+}
+
+fn query_service_ipc(cmd: &str) -> Option<String> {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], STATUS_IPC_PORT));
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(120)).ok()?;
+    let _ = s.set_read_timeout(Some(Duration::from_millis(250)));
+    writeln!(s, "{}", cmd).ok()?;
+    let mut line = String::new();
+    BufReader::new(s).read_line(&mut line).ok()?;
+    Some(line.trim().to_string())
+}
+
+fn query_service_logs() -> Option<String> {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], STATUS_IPC_PORT));
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(150)).ok()?;
+    let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+    writeln!(s, "LOGS").ok()?;
+    let mut br = BufReader::new(s);
+    let mut lines = Vec::new();
+    let mut buf = String::new();
+    loop {
+        buf.clear();
+        let n = br.read_line(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        let trimmed = buf.trim_end_matches(&['\r', '\n'][..]);
+        if trimmed == "__END_LOGS__" {
+            break;
+        }
+        lines.push(trimmed.to_string());
+    }
+    if lines.is_empty() {
+        Some("(No connection events logged yet)".to_string())
+    } else {
+        Some(lines.join("\r\n"))
+    }
+}
+
+pub fn start_windows_service() -> Result<(), String> {
+    let name_w = to_wide(SERVICE_NAME);
+    unsafe {
+        let scm = OpenSCManagerW(null(), null(), SC_MANAGER_ALL_ACCESS);
+        if scm.is_null() {
+            return Err("Administrator permission required.".into());
+        }
+        let svc = OpenServiceW(scm, name_w.as_ptr(), SERVICE_ALL_ACCESS);
+        if svc.is_null() {
+            CloseServiceHandle(scm);
+            return Err("TVPowerPcService is not installed.".into());
+        }
+        let ok = StartServiceW(svc, 0, null()) != 0;
+        CloseServiceHandle(svc);
+        CloseServiceHandle(scm);
+        if ok { Ok(()) } else { Err("Could not start TVPowerPcService.".into()) }
+    }
+}
+
+pub fn stop_windows_service() -> Result<(), String> {
+    let name_w = to_wide(SERVICE_NAME);
+    unsafe {
+        let scm = OpenSCManagerW(null(), null(), SC_MANAGER_ALL_ACCESS);
+        if scm.is_null() {
+            return Err("Administrator permission required.".into());
+        }
+        let svc = OpenServiceW(scm, name_w.as_ptr(), SERVICE_ALL_ACCESS);
+        if svc.is_null() {
+            CloseServiceHandle(scm);
+            return Err("TVPowerPcService is not installed.".into());
+        }
+        let mut st: SERVICE_STATUS = core::mem::zeroed();
+        let ok = ControlService(svc, SERVICE_CONTROL_STOP, &mut st) != 0;
+        CloseServiceHandle(svc);
+        CloseServiceHandle(scm);
+        if ok { Ok(()) } else { Err("Could not stop TVPowerPcService.".into()) }
+    }
+}
+
+// ── User-mode Auto-Start Registry Helper (HKCU, zero admin rights) ───────────
+
+const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_VALUE: &str = "TVPowerServer";
+
+fn is_autostart_enabled() -> bool {
+    let sub_w = to_wide(RUN_SUBKEY);
+    let val_w = to_wide(RUN_VALUE);
+    unsafe {
+        let mut hkey: HKEY = null_mut();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, sub_w.as_ptr(), 0, KEY_QUERY_VALUE, &mut hkey) != 0 {
+            return false;
+        }
+        let mut sz: u32 = 0;
+        let exists = RegQueryValueExW(hkey, val_w.as_ptr(), null_mut(), null_mut(), null_mut(), &mut sz) == 0;
+        RegCloseKey(hkey);
+        exists
+    }
+}
+
+fn set_autostart(enable: bool) {
+    let sub_w = to_wide(RUN_SUBKEY);
+    let val_w = to_wide(RUN_VALUE);
+    unsafe {
+        let mut hkey: HKEY = null_mut();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, sub_w.as_ptr(), 0, KEY_SET_VALUE, &mut hkey) != 0 {
+            return;
+        }
+        if enable {
+            if let Ok(exe) = std::env::current_exe() {
+                let cmd = format!("\"{}\"", exe.display());
+                let cmd_w = to_wide(&cmd);
+                RegSetValueExW(
+                    hkey,
+                    val_w.as_ptr(),
+                    0,
+                    REG_SZ,
+                    cmd_w.as_ptr() as *const u8,
+                    (cmd_w.len() * 2) as u32,
+                );
+            }
+        } else {
+            RegDeleteValueW(hkey, val_w.as_ptr());
+        }
+        RegCloseKey(hkey);
+    }
+}
+
+fn run_elevated_self(arg: &str) {
+    if let Ok(exe) = std::env::current_exe() {
+        let verb = to_wide("runas");
+        let file = to_wide(&exe.display().to_string());
+        let params = to_wide(arg);
+        unsafe {
+            ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), params.as_ptr(), null(), SW_HIDE);
+        }
+    }
+}
+
+// ── Native Win32 Taskbar Tray Icon, Persistent PIN Dialog & Log Viewer ───────
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IconBadge {
+    Running,
+    Stopped,
+    Blocked,
+}
+
+struct TrayAppState {
+    hwnd: HWND,
+    icon_running: HICON,
+    icon_stopped: HICON,
+    icon_blocked: HICON,
+    auth: Arc<AuthStore>,
+    log: Arc<LogBuffer>,
+    local_server: Option<ServerHandle>,
+    service_mode: bool,
+    user_stopped: bool,
+    connected_name: String,
+    active_pin: String,
+    active_pin_who: String,
+    lan_ip: String,
+    pin_hwnd: HWND,
+    log_hwnd: HWND,
+    log_edit_hwnd: HWND,
+    log_last_text: String,
+}
+
+static TRAY_STATE: Mutex<Option<TrayAppState>> = Mutex::new(None);
+unsafe impl Send for TrayAppState {}
+
+pub fn show_info_box(title: &str, text: &str) {
+    let title_w = to_wide(title);
+    let text_w = to_wide(text);
+    unsafe {
+        MessageBoxW(null_mut(), text_w.as_ptr(), title_w.as_ptr(), 0x0000_0040);
+    }
+}
+
+fn spawn_local_server(
+    hwnd_raw: usize,
+    auth: Arc<AuthStore>,
+    log: Arc<LogBuffer>,
+) -> std::io::Result<ServerHandle> {
+    let backend = Arc::new(WinDirectInjector::new(false));
+    start_server(
+        auth,
+        backend,
+        hostname(),
+        "windows",
+        log,
+        Arc::new(move |notice| {
+            let mut guard = TRAY_STATE.lock().unwrap();
+            if let Some(ref mut st) = *guard {
+                match notice {
+                    ServerNotice::PairingPin { pin, client_name } => {
+                        st.active_pin = pin;
+                        st.active_pin_who = client_name;
+                        unsafe {
+                            PostMessageW(hwnd_raw as HWND, WM_NOTIFY_PIN, 0, 0);
+                        }
+                    }
+                    ServerNotice::ClientConnected { client_name } => {
+                        st.connected_name = client_name;
+                        st.active_pin.clear();
+                        unsafe {
+                            PostMessageW(hwnd_raw as HWND, WM_CLIENT_CONNECTED, 0, 0);
+                        }
+                    }
+                    ServerNotice::ClientDisconnected => {
+                        st.connected_name.clear();
+                    }
+                }
+            }
+        }),
+    )
+}
+
+fn refresh_tray_visuals(modify: bool) {
+    let info = {
+        let guard = TRAY_STATE.lock().unwrap();
+        guard.as_ref().map(|st| {
+            let fw_blocked = is_firewall_blocking_exe();
+            let running = if st.service_mode {
+                query_service_ipc("STATUS").is_some()
+            } else {
+                st.local_server.is_some()
+            };
+            let icon = if fw_blocked {
+                st.icon_blocked
+            } else if running {
+                st.icon_running
+            } else {
+                st.icon_stopped
+            };
+            let tip = if fw_blocked {
+                format!("TV Power Server (Firewall Blocked!) · {}", st.lan_ip)
+            } else if !running {
+                format!("TV Power Server (Stopped) · {}", st.lan_ip)
+            } else if !st.connected_name.is_empty() {
+                format!("TV Power Server · Connected: {}", st.connected_name)
+            } else if st.service_mode {
+                format!("TV Power Server (Service: Login & UAC Ready) · {}", st.lan_ip)
+            } else {
+                format!("TV Power Server · {}", st.lan_ip)
+            };
+            (st.hwnd, icon, tip, fw_blocked)
+        })
+    };
+    if let Some((hwnd, icon, tip, fw_blocked)) = info {
+        if !modify && fw_blocked {
+            add_or_update_tray_icon(
+                hwnd,
+                icon,
+                &tip,
+                Some((
+                    "Windows Firewall Blocking TV Power",
+                    "Click this tray icon → Fix Windows Firewall so your phone can connect.",
+                )),
+                false,
+            );
+        } else {
+            add_or_update_tray_icon(hwnd, icon, &tip, None, modify);
+        }
+    }
+}
+
+pub fn run_tray_app() {
+    let class_name = to_wide("TVPowerTrayWindow");
+    // Avoid spawning a duplicate tray icon if one is already running
+    unsafe {
+        if !FindWindowW(class_name.as_ptr(), null()).is_null() {
+            return;
+        }
+    }
+
+    let service_installed = is_service_installed();
+    let service_active = service_installed || query_service_ipc("STATUS").is_some();
+    let lan_ip = local_lan_ip();
+
+    let hinst = unsafe { GetModuleHandleW(null()) };
+    let wc = WNDCLASSW {
+        style: 0,
+        lpfnWndProc: Some(tray_wnd_proc),
+        cbClsExtra: 0,
+        cbWndExtra: 0,
+        hInstance: hinst,
+        hIcon: null_mut(),
+        hCursor: null_mut(),
+        hbrBackground: null_mut(),
+        lpszMenuName: null(),
+        lpszClassName: class_name.as_ptr(),
+    };
+    unsafe {
+        RegisterClassW(&wc);
+        register_pin_window_class(hinst);
+        register_log_window_class(hinst);
+    }
+
+    let hwnd = unsafe {
+        CreateWindowExW(
+            0,
+            class_name.as_ptr(),
+            to_wide("TV Power PC Server").as_ptr(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            null_mut(),
+            null_mut(),
+            hinst,
+            null_mut(),
+        )
+    };
+    if hwnd.is_null() {
+        return;
+    }
+
+    let icon_running = create_tray_icon(IconBadge::Running);
+    let icon_stopped = create_tray_icon(IconBadge::Stopped);
+    let icon_blocked = create_tray_icon(IconBadge::Blocked);
+    let auth = Arc::new(AuthStore::new(user_tokens_path()));
+    let log = Arc::new(LogBuffer::new());
+    if is_firewall_blocking_exe() {
+        log.push("WARNING: Windows Firewall currently has a Block rule for tvpower-server.exe.");
+    }
+
+    let local_server = if service_active {
+        log.push("Attached to TVPowerPcService (Login Screen & UAC mode).");
+        None
+    } else {
+        match spawn_local_server(hwnd as usize, auth.clone(), log.clone()) {
+            Ok(handle) => Some(handle),
+            Err(_) => {
+                unsafe {
+                    DestroyIcon(icon_running);
+                    DestroyIcon(icon_stopped);
+                    DestroyIcon(icon_blocked);
+                    DestroyWindow(hwnd);
+                }
+                return;
+            }
+        }
+    };
+
+    *TRAY_STATE.lock().unwrap() = Some(TrayAppState {
+        hwnd,
+        icon_running,
+        icon_stopped,
+        icon_blocked,
+        auth,
+        log,
+        local_server,
+        service_mode: service_active,
+        user_stopped: false,
+        connected_name: String::new(),
+        active_pin: String::new(),
+        active_pin_who: String::new(),
+        lan_ip,
+        pin_hwnd: null_mut(),
+        log_hwnd: null_mut(),
+        log_edit_hwnd: null_mut(),
+        log_last_text: String::new(),
+    });
+
+    refresh_tray_visuals(false);
+
+    // Lightweight background poller keeps PIN dialog, status & tray badge synced in Service Mode
+    // (including seamless runtime switches between User Mode and Service Mode).
+    {
+        let hwnd_raw = hwnd as usize;
+        let _ = thread::Builder::new().name("tvp-tray-poll".into()).spawn(move || {
+            let mut last_notified_pin = String::new();
+            let mut was_connected = false;
+            let mut was_svc_running = false;
+            loop {
+                thread::sleep(Duration::from_millis(500));
+                let in_svc_mode = {
+                    let guard = TRAY_STATE.lock().unwrap();
+                    let Some(ref st) = *guard else { break };
+                    st.service_mode
+                };
+                if !in_svc_mode {
+                    was_svc_running = false;
+                    was_connected = false;
+                    last_notified_pin.clear();
+                    continue;
+                }
+                if let Some(resp) = query_service_ipc("STATUS") {
+                    if !was_svc_running {
+                        was_svc_running = true;
+                        unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+                    }
+                    let parts: Vec<&str> = resp.split('|').collect();
+                    if parts.len() >= 4 && parts[0] == "STATUS" {
+                        let conn = parts[1].to_string();
+                        let pin = parts[2].to_string();
+                        let who = parts[3].to_string();
+                        let mut notify_pin = false;
+                        let mut notify_connected = false;
+                        {
+                            let mut guard = TRAY_STATE.lock().unwrap();
+                            let Some(ref mut st) = *guard else { break };
+                            st.connected_name = conn.clone();
+                            st.active_pin = pin.clone();
+                            st.active_pin_who = who;
+                            if !pin.is_empty() && pin != last_notified_pin {
+                                last_notified_pin = pin;
+                                notify_pin = true;
+                            }
+                            if !conn.is_empty() && !was_connected {
+                                was_connected = true;
+                                notify_connected = true;
+                            } else if conn.is_empty() && was_connected {
+                                was_connected = false;
+                                unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+                            }
+                        }
+                        if notify_pin {
+                            unsafe { PostMessageW(hwnd_raw as HWND, WM_NOTIFY_PIN, 0, 0); }
+                        }
+                        if notify_connected {
+                            unsafe { PostMessageW(hwnd_raw as HWND, WM_CLIENT_CONNECTED, 0, 0); }
+                        }
+                    }
+                } else if was_svc_running {
+                    was_svc_running = false;
+                    if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+                        st.connected_name.clear();
+                    }
+                    unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+                }
+            }
+        });
+    }
+
+    unsafe {
+        let mut msg: MSG = core::mem::zeroed();
+        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+
+    if let Some(st) = TRAY_STATE.lock().unwrap().take() {
+        if !st.pin_hwnd.is_null() {
+            unsafe { DestroyWindow(st.pin_hwnd); }
+        }
+        if !st.log_hwnd.is_null() {
+            unsafe { DestroyWindow(st.log_hwnd); }
+        }
+        remove_tray_icon(st.hwnd);
+        if let Some(srv) = st.local_server {
+            srv.stop();
+        }
+        unsafe {
+            DestroyIcon(st.icon_running);
+            DestroyIcon(st.icon_stopped);
+            DestroyIcon(st.icon_blocked);
+        }
+    }
+}
+
+unsafe extern "system" fn tray_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wParam: WPARAM,
+    lParam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_TRAYICON => {
+            let ev = (lParam & 0xFFFF) as u32;
+            if ev == WM_RBUTTONUP || ev == WM_LBUTTONUP || ev == WM_CONTEXTMENU || ev == WM_LBUTTONDBLCLK {
+                show_tray_menu(hwnd);
+            }
+            0
+        }
+        WM_NOTIFY_PIN => {
+            show_or_update_pin_window();
+            0
+        }
+        WM_CLIENT_CONNECTED => {
+            close_pin_window();
+            refresh_tray_visuals(true);
+            0
+        }
+        WM_REFRESH_TRAY => {
+            refresh_tray_visuals(true);
+            0
+        }
+        WM_COMMAND => {
+            let cmd = wParam & 0xFFFF;
+            match cmd {
+                IDM_TOGGLE_SERVER => {
+                    toggle_server_running();
+                }
+                IDM_SHOW_PIN => {
+                    show_or_update_pin_window();
+                }
+                IDM_VIEW_LOGS => {
+                    open_or_focus_log_window();
+                }
+                IDM_INSTALL_SERVICE => {
+                    install_service_keeping_tray(hwnd as usize);
+                }
+                IDM_UNINSTALL_SERVICE => {
+                    uninstall_service_keeping_tray(hwnd as usize);
+                }
+                IDM_AUTOSTART => {
+                    set_autostart(!is_autostart_enabled());
+                }
+                IDM_CLEAR_TOKENS => {
+                    let guard = TRAY_STATE.lock().unwrap();
+                    if let Some(ref st) = *guard {
+                        if st.service_mode {
+                            let _ = query_service_ipc("CLEAR");
+                        } else {
+                            st.auth.clear_tokens();
+                            st.log.push("Cleared all paired phone tokens.");
+                        }
+                    }
+                }
+                IDM_FIX_FIREWALL => {
+                    run_elevated_self("--fix-firewall");
+                    let hwnd_raw = hwnd as usize;
+                    let _ = thread::spawn(move || {
+                        for _ in 0..20 {
+                            thread::sleep(Duration::from_millis(500));
+                            if !is_firewall_blocking_exe() {
+                                unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+                                break;
+                            }
+                        }
+                    });
+                }
+                IDM_REMOVE_FIREWALL => {
+                    run_elevated_self("--remove-firewall");
+                    let hwnd_raw = hwnd as usize;
+                    let _ = thread::spawn(move || {
+                        for _ in 0..20 {
+                            thread::sleep(Duration::from_millis(500));
+                            if !has_tvpower_firewall_rules() {
+                                unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+                                break;
+                            }
+                        }
+                    });
+                }
+                IDM_EXIT => {
+                    PostQuitMessage(0);
+                }
+                _ => {}
+            }
+            0
+        }
+        WM_DESTROY => {
+            PostQuitMessage(0);
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, wParam, lParam),
+    }
+}
+
+/// Installs the Windows Service while keeping the tray icon alive, seamlessly switching to
+/// Service Companion Mode once running (or restoring User Mode if the UAC prompt is cancelled).
+fn install_service_keeping_tray(hwnd_raw: usize) {
+    let old_srv = {
+        let mut guard = TRAY_STATE.lock().unwrap();
+        let Some(ref mut st) = *guard else { return };
+        st.log.push("Installing Windows Service for Login Screen & UAC support...");
+        st.local_server.take()
+    };
+    if let Some(srv) = old_srv {
+        srv.stop();
+    }
+    refresh_tray_visuals(true);
+    run_elevated_self("--install-service");
+
+    let _ = thread::spawn(move || {
+        // Wait up to 25s for user to accept UAC and service to bind IPC
+        let mut installed = false;
+        for _ in 0..50 {
+            thread::sleep(Duration::from_millis(500));
+            if is_service_installed() && query_service_ipc("STATUS").is_some() {
+                installed = true;
+                break;
+            }
+        }
+        {
+            let mut guard = TRAY_STATE.lock().unwrap();
+            let Some(ref mut st) = *guard else { return };
+            if installed {
+                st.service_mode = true;
+                st.user_stopped = false;
+                st.log.push("Windows Service active — tray switched to Service Companion Mode.");
+            } else if st.local_server.is_none() && !st.user_stopped {
+                // User cancelled UAC or install failed: restore User Mode automatically
+                st.log.push("Service install not completed — resuming User Mode.");
+                if let Ok(handle) = spawn_local_server(hwnd_raw, st.auth.clone(), st.log.clone()) {
+                    st.local_server = Some(handle);
+                }
+            }
+        }
+        unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+    });
+}
+
+/// Uninstalls the Windows Service while keeping the tray icon alive, automatically resuming
+/// User Mode once the service has been removed.
+fn uninstall_service_keeping_tray(hwnd_raw: usize) {
+    if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+        st.log.push("Uninstalling Windows Service...");
+    }
+    run_elevated_self("--uninstall-service");
+
+    let _ = thread::spawn(move || {
+        let mut removed = false;
+        for _ in 0..40 {
+            thread::sleep(Duration::from_millis(500));
+            if !is_service_installed() {
+                removed = true;
+                break;
+            }
+        }
+        if removed {
+            // Give SCM a moment to release TCP/UDP ports before re-binding in User Mode
+            thread::sleep(Duration::from_millis(400));
+            let mut guard = TRAY_STATE.lock().unwrap();
+            if let Some(ref mut st) = *guard {
+                st.service_mode = false;
+                st.connected_name.clear();
+                st.active_pin.clear();
+                if st.local_server.is_none() && !st.user_stopped {
+                    match spawn_local_server(hwnd_raw, st.auth.clone(), st.log.clone()) {
+                        Ok(handle) => {
+                            st.local_server = Some(handle);
+                            st.log.push("Windows Service removed — resumed User Mode.");
+                        }
+                        Err(e) => {
+                            st.log.push(format!("Service removed, User Mode bind error: {}", e));
+                        }
+                    }
+                }
+            }
+        }
+        unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+    });
+}
+
+fn toggle_server_running() {
+    let action = {
+        let mut guard = TRAY_STATE.lock().unwrap();
+        let Some(ref mut st) = *guard else { return };
+        if st.service_mode {
+            let alive = query_service_ipc("STATUS").is_some();
+            if alive {
+                st.log.push("Requesting Windows Service stop...");
+                Some(("--stop-service", None, st.hwnd as usize))
+            } else {
+                st.log.push("Requesting Windows Service start...");
+                Some(("--start-service", None, st.hwnd as usize))
+            }
+        } else if let Some(srv) = st.local_server.take() {
+            st.user_stopped = true;
+            st.connected_name.clear();
+            st.active_pin.clear();
+            Some(("", Some(srv), st.hwnd as usize))
+        } else {
+            // Start server
+            let hwnd_raw = st.hwnd as usize;
+            let auth = st.auth.clone();
+            let log = st.log.clone();
+            match spawn_local_server(hwnd_raw, auth, log) {
+                Ok(handle) => {
+                    st.local_server = Some(handle);
+                    st.user_stopped = false;
+                }
+                Err(e) => {
+                    st.log.push(format!("Failed to start server: {}", e));
+                    show_info_box("TV Power PC Server", &format!("Could not start server:\n{}", e));
+                }
+            }
+            None
+        }
+    };
+
+    if let Some((svc_arg, maybe_srv, hwnd_raw)) = action {
+        if let Some(srv) = maybe_srv {
+            srv.stop();
+            close_pin_window();
+        } else if !svc_arg.is_empty() {
+            run_elevated_self(svc_arg);
+            let _ = thread::spawn(move || {
+                for _ in 0..16 {
+                    thread::sleep(Duration::from_millis(400));
+                    unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+                }
+            });
+        }
+    }
+    refresh_tray_visuals(true);
+}
+
+unsafe fn show_tray_menu(hwnd: HWND) {
+    let menu = CreatePopupMenu();
+    if menu.is_null() {
+        return;
+    }
+    let (svc_mode, local_running, conn, pin, ip) = {
+        let guard = TRAY_STATE.lock().unwrap();
+        if let Some(ref st) = *guard {
+            (
+                st.service_mode,
+                st.local_server.is_some(),
+                st.connected_name.clone(),
+                st.active_pin.clone(),
+                st.lan_ip.clone(),
+            )
+        } else {
+            (false, false, String::new(), String::new(), local_lan_ip())
+        }
+    };
+
+    let svc_running = if svc_mode {
+        query_service_ipc("STATUS").is_some()
+    } else {
+        false
+    };
+    let is_running = if svc_mode { svc_running } else { local_running };
+
+    let status_line = if !is_running {
+        "TV Power · Stopped".into()
+    } else if !conn.is_empty() {
+        format!("Connected: {}", conn)
+    } else if svc_mode {
+        "TV Power · Service (Login & UAC Ready)".into()
+    } else {
+        "TV Power · Running (User Mode)".into()
+    };
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&status_line).as_ptr());
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&format!("Wi-Fi IP: {} (Port 47891)", ip)).as_ptr());
+    if !pin.is_empty() {
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_SHOW_PIN,
+            to_wide(&format!("Show Pairing PIN ({})…", format_pin_spaced(&pin))).as_ptr(),
+        );
+    }
+    AppendMenuW(menu, MF_SEPARATOR, 0, null());
+
+    let toggle_label = if svc_mode {
+        if svc_running { "Stop Server (Service)" } else { "Start Server (Service)" }
+    } else if local_running {
+        "Stop Server"
+    } else {
+        "Start Server"
+    };
+    AppendMenuW(menu, MF_STRING, IDM_TOGGLE_SERVER, to_wide(toggle_label).as_ptr());
+    AppendMenuW(menu, MF_STRING, IDM_VIEW_LOGS, to_wide("View Connection Logs…").as_ptr());
+    AppendMenuW(menu, MF_SEPARATOR, 0, null());
+
+    let fw_blocked = is_firewall_blocking_exe();
+    let fw_has_rules = has_tvpower_firewall_rules();
+    let fw_label = if fw_blocked {
+        "Fix Windows Firewall (Blocked!)"
+    } else {
+        "Allow Through Windows Firewall"
+    };
+    AppendMenuW(menu, MF_STRING, IDM_FIX_FIREWALL, to_wide(fw_label).as_ptr());
+    if fw_has_rules || fw_blocked {
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_REMOVE_FIREWALL,
+            to_wide("Remove Windows Firewall Rules").as_ptr(),
+        );
+    }
+
+    if is_service_installed() {
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_UNINSTALL_SERVICE,
+            to_wide("Uninstall Login Screen & UAC Service").as_ptr(),
+        );
+    } else {
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_INSTALL_SERVICE,
+            to_wide("Enable Login Screen & UAC Support (Install Service)").as_ptr(),
+        );
+    }
+
+    let auto_flags = if is_autostart_enabled() {
+        MF_STRING | MF_CHECKED
+    } else {
+        MF_STRING
+    };
+    AppendMenuW(menu, auto_flags, IDM_AUTOSTART, to_wide("Start Tray with Windows").as_ptr());
+    AppendMenuW(menu, MF_STRING, IDM_CLEAR_TOKENS, to_wide("Clear Paired Phones").as_ptr());
+    AppendMenuW(menu, MF_SEPARATOR, 0, null());
+    AppendMenuW(
+        menu,
+        MF_STRING,
+        IDM_EXIT,
+        to_wide(if svc_mode { "Hide Tray Icon (Service Keeps Running)" } else { "Exit" }).as_ptr(),
+    );
+
+    let mut pt = POINT { x: 0, y: 0 };
+    GetCursorPos(&mut pt);
+    SetForegroundWindow(hwnd);
+    TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, hwnd, null());
+    DestroyMenu(menu);
+}
+
+// ── Persistent Always-On-Top PIN Dialog (Dark OLED Theme) ────────────────────
+
+const PIN_WND_CLASS: &str = "TVPowerPinDialog";
+
+fn format_pin_spaced(pin: &str) -> String {
+    if pin.len() == 6 {
+        format!("{}  {}", &pin[..3], &pin[3..])
+    } else {
+        pin.to_string()
+    }
+}
+
+unsafe fn register_pin_window_class(hinst: HINSTANCE) {
+    let cls = to_wide(PIN_WND_CLASS);
+    let wc = WNDCLASSW {
+        style: 0x0003, // CS_HREDRAW | CS_VREDRAW
+        lpfnWndProc: Some(pin_wnd_proc),
+        cbClsExtra: 0,
+        cbWndExtra: 0,
+        hInstance: hinst,
+        hIcon: null_mut(),
+        hCursor: null_mut(),
+        hbrBackground: null_mut(),
+        lpszMenuName: null(),
+        lpszClassName: cls.as_ptr(),
+    };
+    RegisterClassW(&wc);
+}
+
+fn show_or_update_pin_window() {
+    let (existing, icon, has_pin) = {
+        let guard = TRAY_STATE.lock().unwrap();
+        let Some(ref st) = *guard else { return };
+        (st.pin_hwnd, st.icon_running, !st.active_pin.is_empty())
+    };
+    if !has_pin {
+        return;
+    }
+    unsafe {
+        if !existing.is_null() {
+            InvalidateRect(existing, null(), 1);
+            ShowWindow(existing, SW_RESTORE);
+            SetForegroundWindow(existing);
+            FlashWindow(existing, 1);
+            return;
+        }
+        let hinst = GetModuleHandleW(null());
+        let w = 390;
+        let h = 265;
+        let sx = GetSystemMetrics(SM_CXSCREEN);
+        let sy = GetSystemMetrics(SM_CYSCREEN);
+        let x = ((sx - w) / 2).max(40);
+        let y = ((sy - h) / 2).max(40);
+
+        let hwnd = CreateWindowExW(
+            WS_EX_TOPMOST,
+            to_wide(PIN_WND_CLASS).as_ptr(),
+            to_wide("TV Power — Pairing PIN").as_ptr(),
+            WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+            x,
+            y,
+            w,
+            h,
+            null_mut(),
+            null_mut(),
+            hinst,
+            null_mut(),
+        );
+        if hwnd.is_null() {
+            return;
+        }
+        SendMessageW(hwnd, WM_SETICON, 0, icon as LPARAM);
+        SendMessageW(hwnd, WM_SETICON, 1, icon as LPARAM);
+
+        let btn = CreateWindowExW(
+            0,
+            to_wide("BUTTON").as_ptr(),
+            to_wide("Dismiss").as_ptr(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
+            (w - 130) / 2 - 8,
+            175,
+            130,
+            36,
+            hwnd,
+            IDC_PIN_DISMISS as HMENU,
+            hinst,
+            null_mut(),
+        );
+        let btn_font = create_ui_font(16, 600, "Segoe UI");
+        if !btn_font.is_null() {
+            SendMessageW(btn, WM_SETFONT, btn_font as WPARAM, 1);
+        }
+
+        if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+            st.pin_hwnd = hwnd;
+        }
+        ShowWindow(hwnd, SW_SHOW);
+        UpdateWindow(hwnd);
+        SetForegroundWindow(hwnd);
+        FlashWindow(hwnd, 1);
+    }
+}
+
+fn close_pin_window() {
+    let hwnd = {
+        let mut guard = TRAY_STATE.lock().unwrap();
+        if let Some(ref mut st) = *guard {
+            let h = st.pin_hwnd;
+            st.pin_hwnd = null_mut();
+            h
+        } else {
+            null_mut()
+        }
+    };
+    if !hwnd.is_null() {
+        unsafe {
+            DestroyWindow(hwnd);
+        }
+    }
+}
+
+unsafe extern "system" fn pin_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wParam: WPARAM,
+    lParam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_PAINT => {
+            let (pin, who, ip) = {
+                let guard = TRAY_STATE.lock().unwrap();
+                if let Some(ref st) = *guard {
+                    (st.active_pin.clone(), st.active_pin_who.clone(), st.lan_ip.clone())
+                } else {
+                    (String::new(), String::new(), String::new())
+                }
+            };
+            let mut ps: PAINTSTRUCT = core::mem::zeroed();
+            let hdc = BeginPaint(hwnd, &mut ps);
+            let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            GetClientRect(hwnd, &mut rc);
+
+            // Dark OLED background (#121212)
+            let bg_brush = CreateSolidBrush(0x0012_1212);
+            FillRect(hdc, &rc, bg_brush);
+            DeleteObject(bg_brush);
+
+            SetBkMode(hdc, TRANSPARENT);
+
+            // Header subtitle
+            let header_font = create_ui_font(17, 600, "Segoe UI");
+            let old_font = SelectObject(hdc, header_font);
+            SetTextColor(hdc, 0x00E5_E5EA);
+            let mut rc_hdr = RECT { left: 16, top: 16, right: rc.right - 16, bottom: 44 };
+            let hdr_text = if who.is_empty() {
+                "Pairing Request".to_string()
+            } else {
+                format!("Pairing request from {}", who)
+            };
+            let hdr_w = to_wide(&hdr_text);
+            DrawTextW(hdc, hdr_w.as_ptr(), -1, &mut rc_hdr, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+
+            // Rounded PIN surface box (#1E1E22 with subtle border #34343A)
+            let card_brush = CreateSolidBrush(0x0022_1E1E);
+            let card_pen = CreatePen(0, 1, 0x003A_3434);
+            let old_brush = SelectObject(hdc, card_brush);
+            let old_pen = SelectObject(hdc, card_pen);
+            RoundRect(hdc, 28, 52, rc.right - 28, 126, 16, 16);
+            SelectObject(hdc, old_brush);
+            SelectObject(hdc, old_pen);
+            DeleteObject(card_brush);
+            DeleteObject(card_pen);
+
+            // Huge crisp spaced 6-digit PIN
+            let pin_font = create_ui_font(48, 700, "Segoe UI");
+            SelectObject(hdc, pin_font);
+            SetTextColor(hdc, 0x00FF_FFFF);
+            let mut rc_pin = RECT { left: 28, top: 52, right: rc.right - 28, bottom: 126 };
+            let pin_display = to_wide(&format_pin_spaced(&pin));
+            DrawTextW(hdc, pin_display.as_ptr(), -1, &mut rc_pin, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+
+            // Helper caption
+            let sub_font = create_ui_font(14, 400, "Segoe UI");
+            SelectObject(hdc, sub_font);
+            SetTextColor(hdc, 0x00A0_9A96);
+            let mut rc_sub = RECT { left: 20, top: 134, right: rc.right - 20, bottom: 168 };
+            let sub_text = format!(
+                "Enter this code in TV Power on your phone (PC IP: {}).\nCloses automatically once paired.",
+                ip
+            );
+            let sub_w = to_wide(&sub_text);
+            DrawTextW(hdc, sub_w.as_ptr(), -1, &mut rc_sub, DT_CENTER | DT_WORDBREAK);
+
+            SelectObject(hdc, old_font);
+            DeleteObject(header_font);
+            DeleteObject(pin_font);
+            DeleteObject(sub_font);
+
+            EndPaint(hwnd, &ps);
+            0
+        }
+        WM_COMMAND => {
+            if (wParam & 0xFFFF) == IDC_PIN_DISMISS {
+                close_pin_window();
+            }
+            0
+        }
+        WM_KEYDOWN => {
+            if wParam == VK_ESCAPE || wParam == VK_RETURN {
+                close_pin_window();
+            }
+            0
+        }
+        WM_CLOSE => {
+            close_pin_window();
+            0
+        }
+        WM_DESTROY => {
+            if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+                if st.pin_hwnd == hwnd {
+                    st.pin_hwnd = null_mut();
+                }
+            }
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, wParam, lParam),
+    }
+}
+
+// ── Live Connection Logs Viewer Window ───────────────────────────────────────
+
+const LOG_WND_CLASS: &str = "TVPowerLogWindow";
+
+unsafe fn register_log_window_class(hinst: HINSTANCE) {
+    let cls = to_wide(LOG_WND_CLASS);
+    let wc = WNDCLASSW {
+        style: 0x0003,
+        lpfnWndProc: Some(log_wnd_proc),
+        cbClsExtra: 0,
+        cbWndExtra: 0,
+        hInstance: hinst,
+        hIcon: null_mut(),
+        hCursor: null_mut(),
+        hbrBackground: CreateSolidBrush(0x001E_1E1E),
+        lpszMenuName: null(),
+        lpszClassName: cls.as_ptr(),
+    };
+    RegisterClassW(&wc);
+}
+
+fn fetch_current_logs_text() -> String {
+    let (svc_mode, local_log) = {
+        let guard = TRAY_STATE.lock().unwrap();
+        let Some(ref st) = *guard else {
+            return String::new();
+        };
+        (st.service_mode, st.log.clone())
+    };
+    if svc_mode {
+        if let Some(text) = query_service_logs() {
+            return text;
+        }
+    }
+    local_log.dump_crlf()
+}
+
+fn refresh_log_edit_box(force: bool) {
+    let text = fetch_current_logs_text();
+    let edit = {
+        let mut guard = TRAY_STATE.lock().unwrap();
+        let Some(ref mut st) = *guard else { return };
+        if st.log_edit_hwnd.is_null() {
+            return;
+        }
+        if !force && st.log_last_text == text {
+            return;
+        }
+        st.log_last_text = text.clone();
+        st.log_edit_hwnd
+    };
+    unsafe {
+        let wide = to_wide(&text);
+        SetWindowTextW(edit, wide.as_ptr());
+        let len = wide.len().saturating_sub(1);
+        SendMessageW(edit, EM_SETSEL, len, len as LPARAM);
+        SendMessageW(edit, EM_SCROLLCARET, 0, 0);
+    }
+}
+
+fn open_or_focus_log_window() {
+    let (existing, icon) = {
+        let guard = TRAY_STATE.lock().unwrap();
+        let Some(ref st) = *guard else { return };
+        (st.log_hwnd, st.icon_running)
+    };
+    unsafe {
+        if !existing.is_null() {
+            refresh_log_edit_box(true);
+            ShowWindow(existing, SW_RESTORE);
+            SetForegroundWindow(existing);
+            return;
+        }
+        let hinst = GetModuleHandleW(null());
+        let w = 680;
+        let h = 440;
+        let sx = GetSystemMetrics(SM_CXSCREEN);
+        let sy = GetSystemMetrics(SM_CYSCREEN);
+        let x = ((sx - w) / 2).max(40);
+        let y = ((sy - h) / 2).max(40);
+
+        let hwnd = CreateWindowExW(
+            0,
+            to_wide(LOG_WND_CLASS).as_ptr(),
+            to_wide("TV Power PC Server — Connection Logs").as_ptr(),
+            WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+            x,
+            y,
+            w,
+            h,
+            null_mut(),
+            null_mut(),
+            hinst,
+            null_mut(),
+        );
+        if hwnd.is_null() {
+            return;
+        }
+        SendMessageW(hwnd, WM_SETICON, 0, icon as LPARAM);
+        SendMessageW(hwnd, WM_SETICON, 1, icon as LPARAM);
+
+        let edit = CreateWindowExW(
+            WS_EX_CLIENTEDGE,
+            to_wide("EDIT").as_ptr(),
+            to_wide("").as_ptr(),
+            WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_READONLY,
+            12,
+            12,
+            640,
+            340,
+            hwnd,
+            IDC_LOG_EDIT as HMENU,
+            hinst,
+            null_mut(),
+        );
+        let mono_font = create_ui_font(15, 400, "Consolas");
+        if !mono_font.is_null() {
+            SendMessageW(edit, WM_SETFONT, mono_font as WPARAM, 1);
+        }
+
+        let ui_font = create_ui_font(15, 400, "Segoe UI");
+        for (id, label, bx) in [
+            (IDC_LOG_REFRESH, "Refresh", 12),
+            (IDC_LOG_COPY, "Copy All", 112),
+            (IDC_LOG_CLEAR, "Clear", 212),
+            (IDC_LOG_CLOSE, "Close", 552),
+        ] {
+            let b = CreateWindowExW(
+                0,
+                to_wide("BUTTON").as_ptr(),
+                to_wide(label).as_ptr(),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                bx,
+                362,
+                92,
+                30,
+                hwnd,
+                id as HMENU,
+                hinst,
+                null_mut(),
+            );
+            if !ui_font.is_null() {
+                SendMessageW(b, WM_SETFONT, ui_font as WPARAM, 1);
+            }
+        }
+
+        if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+            st.log_hwnd = hwnd;
+            st.log_edit_hwnd = edit;
+            st.log_last_text.clear();
+        }
+        layout_log_window(hwnd);
+        refresh_log_edit_box(true);
+        SetTimer(hwnd, LOG_TIMER_ID, 1000, None);
+        ShowWindow(hwnd, SW_SHOW);
+        UpdateWindow(hwnd);
+        SetForegroundWindow(hwnd);
+    }
+}
+
+unsafe fn layout_log_window(hwnd: HWND) {
+    let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    GetClientRect(hwnd, &mut rc);
+    let w = (rc.right - rc.left).max(280);
+    let h = (rc.bottom - rc.top).max(160);
+    let edit_h = (h - 58).max(80);
+    let btn_y = h - 38;
+    let edit = {
+        TRAY_STATE.lock().unwrap().as_ref().map(|s| s.log_edit_hwnd).unwrap_or(null_mut())
+    };
+    if !edit.is_null() {
+        MoveWindow(edit, 10, 10, w - 20, edit_h, 1);
+    }
+    let btn_specs = [
+        (IDC_LOG_REFRESH, 10),
+        (IDC_LOG_COPY, 110),
+        (IDC_LOG_CLEAR, 210),
+        (IDC_LOG_CLOSE, (w - 102).max(310)),
+    ];
+    for (id, bx) in btn_specs {
+        let child = GetDlgItem(hwnd, id as i32);
+        if !child.is_null() {
+            MoveWindow(child, bx, btn_y, 92, 28, 1);
+        }
+    }
+}
+
+unsafe fn copy_text_to_clipboard(hwnd: HWND, text: &str) {
+    if OpenClipboard(hwnd) == 0 {
+        return;
+    }
+    EmptyClipboard();
+    let wide = to_wide(text);
+    let byte_len = wide.len() * 2;
+    let hmem = GlobalAlloc(GMEM_MOVEABLE, byte_len);
+    if !hmem.is_null() {
+        let ptr = GlobalLock(hmem) as *mut u16;
+        if !ptr.is_null() {
+            core::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+            GlobalUnlock(hmem);
+            SetClipboardData(CF_UNICODETEXT, hmem);
+        }
+    }
+    CloseClipboard();
+}
+
+unsafe extern "system" fn log_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wParam: WPARAM,
+    lParam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_SIZE => {
+            layout_log_window(hwnd);
+            0
+        }
+        WM_TIMER => {
+            if wParam == LOG_TIMER_ID {
+                refresh_log_edit_box(false);
+            }
+            0
+        }
+        WM_COMMAND => {
+            match wParam & 0xFFFF {
+                IDC_LOG_REFRESH => refresh_log_edit_box(true),
+                IDC_LOG_COPY => {
+                    let txt = fetch_current_logs_text();
+                    copy_text_to_clipboard(hwnd, &txt);
+                }
+                IDC_LOG_CLEAR => {
+                    let guard = TRAY_STATE.lock().unwrap();
+                    if let Some(ref st) = *guard {
+                        if st.service_mode {
+                            let _ = query_service_ipc("CLEAR_LOGS");
+                        } else {
+                            st.log.clear();
+                        }
+                    }
+                    drop(guard);
+                    refresh_log_edit_box(true);
+                }
+                IDC_LOG_CLOSE => {
+                    DestroyWindow(hwnd);
+                }
+                _ => {}
+            }
+            0
+        }
+        WM_CLOSE => {
+            DestroyWindow(hwnd);
+            0
+        }
+        WM_DESTROY => {
+            KillTimer(hwnd, LOG_TIMER_ID);
+            if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+                if st.log_hwnd == hwnd {
+                    st.log_hwnd = null_mut();
+                    st.log_edit_hwnd = null_mut();
+                    st.log_last_text.clear();
+                }
+            }
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, wParam, lParam),
+    }
+}
+
+unsafe fn create_ui_font(height: i32, weight: i32, face: &str) -> *mut c_void {
+    CreateFontW(
+        -height,
+        0,
+        0,
+        0,
+        weight,
+        0,
+        0,
+        0,
+        1, // DEFAULT_CHARSET
+        0,
+        0,
+        5, // CLEARTYPE_QUALITY
+        0,
+        to_wide(face).as_ptr(),
+    )
+}
+
+fn add_or_update_tray_icon(
+    hwnd: HWND,
+    icon: HICON,
+    tip: &str,
+    balloon: Option<(&str, &str)>,
+    modify: bool,
+) {
+    unsafe {
+        let mut nid: NOTIFYICONDATAW = core::mem::zeroed();
+        nid.cbSize = core::mem::size_of::<NOTIFYICONDATAW>() as u32;
+        nid.hWnd = hwnd;
+        nid.uID = 1;
+        nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        nid.uCallbackMessage = WM_TRAYICON;
+        nid.hIcon = icon;
+        copy_wide_buf(&mut nid.szTip, tip);
+        if let Some((title, body)) = balloon {
+            nid.uFlags |= NIF_INFO;
+            copy_wide_buf(&mut nid.szInfoTitle, title);
+            copy_wide_buf(&mut nid.szInfo, body);
+            nid.dwInfoFlags = NIIF_INFO;
+        }
+        Shell_NotifyIconW(if modify { NIM_MODIFY } else { NIM_ADD }, &nid);
+    }
+}
+
+fn remove_tray_icon(hwnd: HWND) {
+    unsafe {
+        let mut nid: NOTIFYICONDATAW = core::mem::zeroed();
+        nid.cbSize = core::mem::size_of::<NOTIFYICONDATAW>() as u32;
+        nid.hWnd = hwnd;
+        nid.uID = 1;
+        Shell_NotifyIconW(NIM_DELETE, &nid);
+    }
+}
+
+/// Renders a crisp 32x32 4x-supersampled icon matching the Android TV Power launcher icon:
+/// dark OLED rounded tile + white 40°-tilted remote silhouette with dot button cutouts + status dot.
+fn create_tray_icon(badge: IconBadge) -> HICON {
+    const W: i32 = 32;
+    const H: i32 = 32;
+    // Matches ic_launcher_foreground.xml: rotation = +40 deg around (54, 54) in 108x108 viewport
+    let angle = -40.0f32.to_radians(); // inverse rotation maps pixel -> remote local space
+    let cos_a = angle.cos();
+    let sin_a = angle.sin();
+
+    let (badge_r, badge_g, badge_b): (f32, f32, f32) = match badge {
+        IconBadge::Running => (52.0, 199.0, 89.0),  // #34C759 green
+        IconBadge::Stopped => (118.0, 118.0, 124.0), // muted grey
+        IconBadge::Blocked => (255.0, 159.0, 10.0),  // #FF9F0A amber
+    };
+
+    // Sample one sub-pixel (px, py) in [0, 32) -> (r, g, b, a) in 0..255
+    let sample = |px: f32, py: f32| -> (f32, f32, f32, f32) {
+        // 1. Rounded square tile background (radius 7px inside 32x32)
+        let cx = (px - 16.0).abs() - 9.0;
+        let cy = (py - 16.0).abs() - 9.0;
+        let dist_tile = (cx.max(0.0).hypot(cy.max(0.0))) + cx.max(cy).min(0.0) - 6.8;
+        if dist_tile > 0.0 {
+            return (0.0, 0.0, 0.0, 0.0);
+        }
+
+        // Base dark OLED tile (#121214) with subtle border (#303034)
+        let (mut r, mut g, mut b) = if dist_tile > -1.2 {
+            (52.0, 52.0, 56.0)
+        } else {
+            (18.0, 18.0, 20.0)
+        };
+
+        // 2. Map to Android icon 108x108 viewport (centered, scaled to fill tile cleanly)
+        let vx = (px - 16.0) * 2.55 + 54.0;
+        let vy = (py - 16.0) * 2.55 + 54.0;
+        let dx = vx - 54.0;
+        let dy = vy - 54.0;
+        let lx = dx * cos_a - dy * sin_a + 54.0;
+        let ly = dx * sin_a + dy * cos_a + 54.0;
+
+        // Remote body rounded rect: x in [37, 71], y in [26, 88], corner radius 9
+        let rx = (lx - 54.0).abs() - 8.0;
+        let ry = (ly - 57.0).abs() - 22.0;
+        let dist_remote = (rx.max(0.0).hypot(ry.max(0.0))) + rx.max(ry).min(0.0) - 9.0;
+
+        if dist_remote <= 0.0 {
+            // Check button cutouts from ic_launcher_foreground.xml
+            let cutouts: &[(f32, f32, f32)] = &[
+                (47.0, 38.0, 4.2), // top-left power cutout
+                (61.0, 38.0, 4.2), // top-right cutout
+                (44.0, 53.0, 3.1),
+                (54.0, 53.0, 3.1),
+                (64.0, 53.0, 3.1),
+                (44.0, 63.0, 3.1),
+                (54.0, 63.0, 3.1),
+                (64.0, 63.0, 3.1),
+                (44.0, 73.0, 3.1),
+                (54.0, 73.0, 3.1),
+                (64.0, 73.0, 3.1),
+            ];
+            let mut in_hole = false;
+            for &(hx, hy, hr) in cutouts {
+                if (lx - hx).hypot(ly - hy) <= hr {
+                    in_hole = true;
+                    break;
+                }
+            }
+            if !in_hole {
+                let tone = if badge == IconBadge::Stopped { 165.0 } else { 255.0 };
+                r = tone;
+                g = tone;
+                b = tone;
+            } else if (lx - 47.0).hypot(ly - 38.0) <= 3.0 {
+                // Subtle signature TV Power red power dot inside top-left button
+                r = 229.0;
+                g = 57.0;
+                b = 53.0;
+            }
+        }
+
+        // 3. Bottom-right status indicator dot with dark halo
+        let bdist = (px - 25.5).hypot(py - 25.5);
+        if bdist <= 4.3 {
+            r = 18.0;
+            g = 18.0;
+            b = 20.0;
+        }
+        if bdist <= 3.1 {
+            r = badge_r;
+            g = badge_g;
+            b = badge_b;
+        }
+
+        (r, g, b, 255.0)
+    };
+
+    unsafe {
+        let bmi = BITMAPINFOHEADER {
+            biSize: core::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: W,
+            biHeight: -H,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: 0,
+            biSizeImage: 0,
+            biXPelsPerMeter: 0,
+            biYPelsPerMeter: 0,
+            biClrUsed: 0,
+            biClrImportant: 0,
+        };
+        let mut bits: *mut c_void = null_mut();
+        let hbm_color = CreateDIBSection(null_mut(), &bmi, 0, &mut bits, null_mut(), 0);
+        if !bits.is_null() {
+            let pixels = core::slice::from_raw_parts_mut(bits as *mut u32, (W * H) as usize);
+            for y in 0..H {
+                for x in 0..W {
+                    let (mut sr, mut sg, mut sb, mut sa) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+                    for sy in 0..4 {
+                        for sx in 0..4 {
+                            let (r, g, b, a) = sample(
+                                x as f32 + (sx as f32 + 0.5) * 0.25,
+                                y as f32 + (sy as f32 + 0.5) * 0.25,
+                            );
+                            sr += r * (a / 255.0);
+                            sg += g * (a / 255.0);
+                            sb += b * (a / 255.0);
+                            sa += a;
+                        }
+                    }
+                    let a = (sa / 16.0).clamp(0.0, 255.0) as u32;
+                    let r = (sr / 16.0).clamp(0.0, 255.0) as u32;
+                    let g = (sg / 16.0).clamp(0.0, 255.0) as u32;
+                    let b = (sb / 16.0).clamp(0.0, 255.0) as u32;
+                    // Premultiplied BGRA in little-endian u32: 0xAARRGGBB
+                    pixels[(y * W + x) as usize] = (a << 24) | (r << 16) | (g << 8) | b;
+                }
+            }
+        }
+        let mask = [0u8; (W * H / 8) as usize];
+        let hbm_mask = CreateBitmap(W, H, 1, 1, mask.as_ptr() as *const c_void);
+        let ii = ICONINFO {
+            fIcon: 1,
+            xHotspot: 0,
+            yHotspot: 0,
+            hbmMask: hbm_mask,
+            hbmColor: hbm_color,
+        };
+        let hicon = CreateIconIndirect(&ii);
+        DeleteObject(hbm_color);
+        DeleteObject(hbm_mask);
+        hicon
+    }
+}
+
+#[allow(dead_code)]
+pub fn show_message_box(title: &str, body: &str) {
+    unsafe {
+        MessageBoxW(null_mut(), to_wide(body).as_ptr(), to_wide(title).as_ptr(), 0);
+    }
+}

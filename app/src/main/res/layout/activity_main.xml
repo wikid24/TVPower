@@ -43,7 +43,21 @@
             android:paddingHorizontal="12dp"
             android:paddingVertical="4dp" />
 
-        <!-- Quick 1-tap switcher shown when 2+ devices (e.g. TV + NVIDIA Shield) are saved -->
+        <!-- Clear connection transport indicator (Wi-Fi vs Bluetooth) -->
+        <TextView
+            android:id="@+id/tv_transport_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:gravity="center_vertical"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:drawablePadding="5dp"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="3dp"
+            android:visibility="gone" />
+
+        <!-- Quick 1-tap switcher shown when 2+ devices (e.g. TV + NVIDIA Shield + PCs) are saved -->
         <HorizontalScrollView
             android:id="@+id/device_quick_switch_scroll"
             android:layout_width="wrap_content"

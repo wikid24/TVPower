@@ -18,7 +18,7 @@ import kotlin.math.hypot
  * - 2-finger pinch: zoom in/out via Left Ctrl + scroll wheel
  */
 internal class PcTouchpadGesture(
-    private val hid: BluetoothHidClient,
+    private val hid: PcInputSink,
     private val density: Float,
     private val onDragLockChanged: (Boolean) -> Unit,
 ) {

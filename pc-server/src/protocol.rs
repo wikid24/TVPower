@@ -1,0 +1,247 @@
+//! Compact binary LAN protocol shared between TV Power Android and `tvpower-server`.
+
+use std::io::{self, Read, Write};
+
+pub const DISCOVERY_PORT: u16 = 47890;
+pub const TCP_PORT: u16 = 47891;
+pub const UDP_PORT: u16 = 47892;
+pub const PROTOCOL_VERSION: u8 = 1;
+
+pub const DISCOVERY_MAGIC: &str = "TVPOWER_PC_DISCOVER";
+pub const DISCOVERY_REPLY_PREFIX: &str = "TVPOWER_PC_HERE";
+
+pub const UDP_MAGIC: [u8; 2] = [0x54, 0x50]; // "TP"
+pub const UDP_PACKET_LEN: usize = 20;
+
+// Client -> Server TCP opcodes
+pub const OP_PAIR_REQ: u8 = 0x01;
+pub const OP_PAIR_VERIFY: u8 = 0x02;
+pub const OP_AUTH: u8 = 0x03;
+pub const OP_MOUSE_MOVE: u8 = 0x10;
+pub const OP_MOUSE_BTN: u8 = 0x11;
+pub const OP_MOUSE_CLICK: u8 = 0x12;
+pub const OP_KEY_MOD: u8 = 0x20;
+pub const OP_KEY_TAP: u8 = 0x21;
+pub const OP_KEY_COMBO: u8 = 0x22;
+pub const OP_TEXT_UTF8: u8 = 0x23;
+pub const OP_CONSUMER_TAP: u8 = 0x24;
+pub const OP_RELEASE_ALL: u8 = 0x25;
+pub const OP_PING: u8 = 0x30;
+
+// Server -> Client TCP opcodes
+pub const OP_PAIR_CHALLENGE: u8 = 0x81;
+pub const OP_PAIR_OK: u8 = 0x82;
+pub const OP_AUTH_ERR: u8 = 0x83;
+pub const OP_AUTH_OK: u8 = 0x84;
+pub const OP_PONG: u8 = 0xB0;
+
+pub const MAX_FRAME_LEN: usize = 4096;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InputEvent {
+    MouseMove { dx: i16, dy: i16, wheel: i8, pan: i8 },
+    MouseButton { button_bit: u8, down: bool },
+    MouseClick { button_bit: u8 },
+    KeyModifier { mod_bit: u8, down: bool },
+    KeyTap { mods: u8, hid_code: u8 },
+    KeyCombo { mods: u8, hid_codes: Vec<u8> },
+    TextUtf8(String),
+    ConsumerTap { usage: u16 },
+    ReleaseAll,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UdpMotionPacket {
+    pub udp_key: [u8; 8],
+    pub seq: u32,
+    pub dx: i16,
+    pub dy: i16,
+    pub wheel: i8,
+    pub pan: i8,
+}
+
+#[allow(dead_code)]
+pub fn encode_udp_motion(pkt: &UdpMotionPacket) -> [u8; UDP_PACKET_LEN] {
+    let mut out = [0u8; UDP_PACKET_LEN];
+    out[0] = UDP_MAGIC[0];
+    out[1] = UDP_MAGIC[1];
+    out[2..10].copy_from_slice(&pkt.udp_key);
+    out[10..14].copy_from_slice(&pkt.seq.to_be_bytes());
+    out[14..16].copy_from_slice(&pkt.dx.to_be_bytes());
+    out[16..18].copy_from_slice(&pkt.dy.to_be_bytes());
+    out[18] = pkt.wheel as u8;
+    out[19] = pkt.pan as u8;
+    out
+}
+
+pub fn parse_udp_motion(buf: &[u8]) -> Option<UdpMotionPacket> {
+    if buf.len() != UDP_PACKET_LEN || buf[0] != UDP_MAGIC[0] || buf[1] != UDP_MAGIC[1] {
+        return None;
+    }
+    let mut udp_key = [0u8; 8];
+    udp_key.copy_from_slice(&buf[2..10]);
+    let seq = u32::from_be_bytes([buf[10], buf[11], buf[12], buf[13]]);
+    let dx = i16::from_be_bytes([buf[14], buf[15]]);
+    let dy = i16::from_be_bytes([buf[16], buf[17]]);
+    let wheel = buf[18] as i8;
+    let pan = buf[19] as i8;
+    Some(UdpMotionPacket { udp_key, seq, dx, dy, wheel, pan })
+}
+
+pub fn read_frame<R: Read>(r: &mut R) -> io::Result<(u8, Vec<u8>)> {
+    let mut hdr = [0u8; 2];
+    r.read_exact(&mut hdr)?;
+    let len = u16::from_be_bytes(hdr) as usize;
+    if len == 0 || len > MAX_FRAME_LEN {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid frame length"));
+    }
+    let mut body = vec![0u8; len];
+    r.read_exact(&mut body)?;
+    let op = body[0];
+    let payload = body[1..].to_vec();
+    Ok((op, payload))
+}
+
+pub fn write_frame<W: Write>(w: &mut W, op: u8, payload: &[u8]) -> io::Result<()> {
+    let total = 1 + payload.len();
+    if total > MAX_FRAME_LEN {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "frame too large"));
+    }
+    let mut buf = Vec::with_capacity(2 + total);
+    buf.extend_from_slice(&(total as u16).to_be_bytes());
+    buf.push(op);
+    buf.extend_from_slice(payload);
+    w.write_all(&buf)?;
+    w.flush()
+}
+
+pub fn decode_input_event(op: u8, payload: &[u8]) -> Option<InputEvent> {
+    match op {
+        OP_MOUSE_MOVE if payload.len() >= 6 => Some(InputEvent::MouseMove {
+            dx: i16::from_be_bytes([payload[0], payload[1]]),
+            dy: i16::from_be_bytes([payload[2], payload[3]]),
+            wheel: payload[4] as i8,
+            pan: payload[5] as i8,
+        }),
+        OP_MOUSE_BTN if payload.len() >= 2 => Some(InputEvent::MouseButton {
+            button_bit: payload[0],
+            down: payload[1] != 0,
+        }),
+        OP_MOUSE_CLICK if !payload.is_empty() => Some(InputEvent::MouseClick {
+            button_bit: payload[0],
+        }),
+        OP_KEY_MOD if payload.len() >= 2 => Some(InputEvent::KeyModifier {
+            mod_bit: payload[0],
+            down: payload[1] != 0,
+        }),
+        OP_KEY_TAP if payload.len() >= 2 => Some(InputEvent::KeyTap {
+            mods: payload[0],
+            hid_code: payload[1],
+        }),
+        OP_KEY_COMBO if payload.len() >= 2 => {
+            let mods = payload[0];
+            let count = (payload[1] as usize).min(6);
+            if payload.len() < 2 + count {
+                return None;
+            }
+            Some(InputEvent::KeyCombo {
+                mods,
+                hid_codes: payload[2..2 + count].to_vec(),
+            })
+        }
+        OP_TEXT_UTF8 => {
+            let s = String::from_utf8(payload.to_vec()).ok()?;
+            Some(InputEvent::TextUtf8(s))
+        }
+        OP_CONSUMER_TAP if payload.len() >= 2 => Some(InputEvent::ConsumerTap {
+            usage: u16::from_be_bytes([payload[0], payload[1]]),
+        }),
+        OP_RELEASE_ALL => Some(InputEvent::ReleaseAll),
+        _ => None,
+    }
+}
+
+pub fn encode_input_event(ev: &InputEvent) -> (u8, Vec<u8>) {
+    match ev {
+        InputEvent::MouseMove { dx, dy, wheel, pan } => {
+            let mut p = Vec::with_capacity(6);
+            p.extend_from_slice(&dx.to_be_bytes());
+            p.extend_from_slice(&dy.to_be_bytes());
+            p.push(*wheel as u8);
+            p.push(*pan as u8);
+            (OP_MOUSE_MOVE, p)
+        }
+        InputEvent::MouseButton { button_bit, down } => {
+            (OP_MOUSE_BTN, vec![*button_bit, if *down { 1 } else { 0 }])
+        }
+        InputEvent::MouseClick { button_bit } => (OP_MOUSE_CLICK, vec![*button_bit]),
+        InputEvent::KeyModifier { mod_bit, down } => {
+            (OP_KEY_MOD, vec![*mod_bit, if *down { 1 } else { 0 }])
+        }
+        InputEvent::KeyTap { mods, hid_code } => (OP_KEY_TAP, vec![*mods, *hid_code]),
+        InputEvent::KeyCombo { mods, hid_codes } => {
+            let n = hid_codes.len().min(6);
+            let mut p = Vec::with_capacity(2 + n);
+            p.push(*mods);
+            p.push(n as u8);
+            p.extend_from_slice(&hid_codes[..n]);
+            (OP_KEY_COMBO, p)
+        }
+        InputEvent::TextUtf8(s) => (OP_TEXT_UTF8, s.as_bytes().to_vec()),
+        InputEvent::ConsumerTap { usage } => (OP_CONSUMER_TAP, usage.to_be_bytes().to_vec()),
+        InputEvent::ReleaseAll => (OP_RELEASE_ALL, Vec::new()),
+    }
+}
+
+pub fn format_discovery_reply(hostname: &str, os_name: &str) -> String {
+    let clean_host = hostname.replace('|', "-").trim().to_string();
+    let host = if clean_host.is_empty() { "PC" } else { &clean_host };
+    format!(
+        "{}|{}|{}|{}|{}|{}",
+        DISCOVERY_REPLY_PREFIX, host, os_name, TCP_PORT, UDP_PORT, PROTOCOL_VERSION
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn udp_motion_packet_roundtrips() {
+        let pkt = UdpMotionPacket {
+            udp_key: [1, 2, 3, 4, 5, 6, 7, 8],
+            seq: 42,
+            dx: -120,
+            dy: 340,
+            wheel: -3,
+            pan: 2,
+        };
+        let bytes = encode_udp_motion(&pkt);
+        assert_eq!(bytes.len(), UDP_PACKET_LEN);
+        assert_eq!(parse_udp_motion(&bytes), Some(pkt));
+    }
+
+    #[test]
+    fn tcp_frame_and_input_events_roundtrip() {
+        let events = vec![
+            InputEvent::MouseMove { dx: 12, dy: -8, wheel: 1, pan: -1 },
+            InputEvent::MouseButton { button_bit: 1, down: true },
+            InputEvent::MouseClick { button_bit: 2 },
+            InputEvent::KeyModifier { mod_bit: 0x01, down: true },
+            InputEvent::KeyTap { mods: 0x04, hid_code: 0x3D },
+            InputEvent::KeyCombo { mods: 0x0A, hid_codes: vec![0x50] },
+            InputEvent::TextUtf8("Hello PC!".into()),
+            InputEvent::ConsumerTap { usage: 0x00CD },
+            InputEvent::ReleaseAll,
+        ];
+        for ev in events {
+            let (op, payload) = encode_input_event(&ev);
+            let mut wire = Vec::new();
+            write_frame(&mut wire, op, &payload).unwrap();
+            let mut cursor = std::io::Cursor::new(wire);
+            let (op2, payload2) = read_frame(&mut cursor).unwrap();
+            assert_eq!(op, op2);
+            assert_eq!(decode_input_event(op2, &payload2), Some(ev));
+        }
+    }
+}

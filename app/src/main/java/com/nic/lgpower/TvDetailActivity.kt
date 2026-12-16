@@ -28,6 +28,8 @@ class TvDetailActivity : AppCompatActivity() {
         val isActive = TvStore.activeId(prefs) == tvId
         val isShield = TvStore.isShield(tv)
         val isBtPc = TvStore.isBtPc(tv)
+        val isWifiPc = TvStore.isWifiPc(tv)
+        val isPc = isBtPc || isWifiPc
         findViewById<TextView>(R.id.tv_detail_title).text = tv.name
         findViewById<EditText>(R.id.edit_name).setText(tv.name)
         findViewById<EditText>(R.id.edit_tv_ip).setText(tv.ip)
@@ -40,6 +42,15 @@ class TvDetailActivity : AppCompatActivity() {
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
                 findViewById<TextView>(R.id.tv_mac_hint).text =
                     "Connects directly over Bluetooth HID as a wireless mouse & keyboard. No companion software is needed on your PC."
+                findViewById<Button>(R.id.btn_use_tv).text = "Use this PC"
+                findViewById<Button>(R.id.btn_remove_tv).text = "Remove this PC"
+            }
+            isWifiPc -> {
+                findViewById<TextView>(R.id.label_tv_ip).text = "PC IP Address"
+                findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
+                findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
+                findViewById<TextView>(R.id.tv_mac_hint).text =
+                    "Connects over Wi-Fi to TV Power PC Server (TCP 47891 / UDP 47892). Works on Windows and Linux — install the Windows Service from the PC tray icon for Login Screen and UAC support."
                 findViewById<Button>(R.id.btn_use_tv).text = "Use this PC"
                 findViewById<Button>(R.id.btn_remove_tv).text = "Remove this PC"
             }
@@ -60,13 +71,14 @@ class TvDetailActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_remove_tv).setOnClickListener {
             showWarningSheet(
                 chipText = when {
-                    isBtPc -> "REMOVE PC"
+                    isPc -> "REMOVE PC"
                     isShield -> "REMOVE SHIELD"
                     else -> "REMOVE TV"
                 },
                 title = "Remove ${tv.name}?",
                 body = when {
                     isBtPc -> "This PC and its custom shortcuts are removed from TV Power. Your phone's system Bluetooth pairing is unchanged."
+                    isWifiPc -> "This Wi-Fi PC and its custom shortcuts are removed from TV Power. Pairing again will ask for a 6-digit PIN from the PC taskbar."
                     isShield -> "The pairing with this NVIDIA Shield is forgotten. Adding it again asks for a new pairing code on the screen."
                     else -> "The pairing with this TV is forgotten. Adding it again asks the TV to pair once more."
                 },

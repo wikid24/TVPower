@@ -387,12 +387,12 @@ class SettingsActivity : AppCompatActivity() {
     private fun refreshDeviceSpecificUi() {
         val activeId = TvStore.activeId(prefs)
         val isShield = TvStore.activeIsShield(prefs)
-        val isBtPc = TvStore.activeIsBtPc(prefs)
-        val isLgTv = !isShield && !isBtPc
+        val isPc = TvStore.activeIsPc(prefs)
+        val isLgTv = !isShield && !isPc
 
         // Hide device-irrelevant Controls & Advanced rows so Settings stays clean for the active device
         val lgOnlyVis = if (isLgTv) View.VISIBLE else View.GONE
-        val tvOrShieldVis = if (isBtPc) View.GONE else View.VISIBLE
+        val tvOrShieldVis = if (isPc) View.GONE else View.VISIBLE
         findViewById<View>(R.id.row_channel_pill).visibility = lgOnlyVis
         findViewById<View>(R.id.divider_channel_pill).visibility = lgOnlyVis
         findViewById<View>(R.id.row_wake_action).visibility = lgOnlyVis
@@ -408,23 +408,23 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.divider_pad_instead_of_dpad).visibility = tvOrShieldVis
         findViewById<View>(R.id.row_show_volume_buttons).visibility = tvOrShieldVis
         findViewById<View>(R.id.divider_show_volume_buttons).visibility = tvOrShieldVis
-        val volSwipeVis = if (!isBtPc && prefs.getBoolean(MainActivity.PREF_SHOW_VOLUME_BUTTONS, true)) View.VISIBLE else View.GONE
+        val volSwipeVis = if (!isPc && prefs.getBoolean(MainActivity.PREF_SHOW_VOLUME_BUTTONS, true)) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_volume_swipe).visibility = volSwipeVis
         findViewById<View>(R.id.divider_volume_swipe).visibility = volSwipeVis
 
         findViewById<TextView>(R.id.tv_section_shortcuts).text =
-            if (isBtPc) "PC KEYBOARD SHORTCUTS" else "APP SHORTCUTS"
-        findViewById<View>(R.id.row_load_apps).visibility = if (isBtPc) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.divider_load_apps).visibility = if (isBtPc) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.row_shortcut_style).visibility = if (isBtPc) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.divider_shortcut_style).visibility = if (isBtPc) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.settings_pc_shortcuts_wrap).visibility = if (isBtPc) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.divider_add_pc_shortcut).visibility = if (isBtPc) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.row_add_pc_shortcut).visibility = if (isBtPc) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.divider_pc_shortcut_size).visibility = if (isBtPc) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.row_pc_shortcut_size).visibility = if (isBtPc) View.VISIBLE else View.GONE
+            if (isPc) "PC KEYBOARD SHORTCUTS" else "APP SHORTCUTS"
+        findViewById<View>(R.id.row_load_apps).visibility = if (isPc) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.divider_load_apps).visibility = if (isPc) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.row_shortcut_style).visibility = if (isPc) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.divider_shortcut_style).visibility = if (isPc) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.settings_pc_shortcuts_wrap).visibility = if (isPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.divider_add_pc_shortcut).visibility = if (isPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_add_pc_shortcut).visibility = if (isPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.divider_pc_shortcut_size).visibility = if (isPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_pc_shortcut_size).visibility = if (isPc) View.VISIBLE else View.GONE
 
-        if (isBtPc) {
+        if (isPc) {
             findViewById<View>(R.id.divider_add_shield_app).visibility = View.GONE
             findViewById<View>(R.id.row_add_shield_app).visibility = View.GONE
             appsGrid.visibility = View.GONE
@@ -736,6 +736,27 @@ class SettingsActivity : AppCompatActivity() {
                         .putExtra(TvDetailActivity.EXTRA_TV_ID, tv.id))
                 }
             }
+            val isBtPc = TvStore.isBtPc(tv)
+            val isWifiPc = TvStore.isWifiPc(tv)
+            val badgeTint = when {
+                isWifiPc -> 0xFF34C759.toInt()
+                isBtPc -> 0xFF5AC8FA.toInt()
+                else -> theme.secondaryText
+            }
+            val badgeBg = ColorUtil.withAlpha(badgeTint, 0x22)
+            row.addView(android.widget.ImageView(this).apply {
+                setImageResource(if (isBtPc) R.drawable.ic_transport_bluetooth else R.drawable.ic_transport_wifi)
+                imageTintList = ColorStateList.valueOf(badgeTint)
+                val pad = (6 * d).toInt()
+                setPadding(pad, pad, pad, pad)
+                background = GradientDrawable().apply {
+                    cornerRadius = 8f * d
+                    setColor(badgeBg)
+                }
+                layoutParams = android.widget.LinearLayout.LayoutParams((28 * d).toInt(), (28 * d).toInt()).also {
+                    it.marginEnd = (12 * d).toInt()
+                }
+            })
             val text = android.widget.LinearLayout(this).apply {
                 orientation = android.widget.LinearLayout.VERTICAL
                 layoutParams = android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -744,7 +765,8 @@ class SettingsActivity : AppCompatActivity() {
                 })
                 addView(TextView(this@SettingsActivity).apply {
                     val kind = when {
-                        TvStore.isBtPc(tv) -> "Bluetooth PC"
+                        isWifiPc -> "Wi-Fi PC"
+                        isBtPc -> "Bluetooth PC"
                         TvStore.isShield(tv) -> "NVIDIA Shield"
                         else -> "LG TV"
                     }
