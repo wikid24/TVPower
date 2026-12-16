@@ -1328,11 +1328,11 @@
                             android:layout_height="32dp"
                             android:layout_marginEnd="6dp"
                             android:gravity="center"
-                            android:paddingHorizontal="9dp"
-                            android:text="Fn"
+                            android:paddingHorizontal="10dp"
+                            android:text="Fn ▴"
                             android:textSize="12sp"
                             android:textStyle="bold"
-                            android:contentDescription="Function and special keys"
+                            android:contentDescription="Show F1 to F12 and special keys"
                             android:clickable="true"
                             android:focusable="true" />
 

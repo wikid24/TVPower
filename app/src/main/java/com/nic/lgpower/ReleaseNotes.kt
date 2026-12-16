@@ -13,6 +13,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(77, "1.48.1", "2026-12-16", listOf(
+            "Fixed the TV keyboard overlay so pressing Android Back (or dismissing the soft keyboard) immediately returns to the remote in one step across LG TV, Samsung TV, Android TV, and NVIDIA Shield",
+            "Styled the PC keyboard Fn drawer button as an accent-tinted pill with a disclosure chevron (Fn ▴ / Fn ▾) and long-press tooltip so the expandable F1–F12 and special keys drawer is easier to spot",
+        )),
         Release(76, "1.48.0", "2026-12-16", listOf(
             "Added generic Android TV / Google TV support (Google TV Streamer, Sony Bravia, Walmart Onn, Chromecast with Google TV, etc.) with Input, Channel +/-, live keyboard, playback controls, and native app shortcuts — while preserving all NVIDIA Shield–specific mouse/touchpad and installed-app features for Shield devices",
             "Added drag-to-reorder (≡) for saved devices in Settings so you can arrange their exact left-to-right order on the remote",

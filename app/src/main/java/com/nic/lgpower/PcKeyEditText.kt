@@ -20,6 +20,17 @@ class PcKeyEditText @JvmOverloads constructor(
 ) : AppCompatEditText(context, attrs, defStyleAttr) {
 
     var onEmptyBackspace: (() -> Unit)? = null
+    var onImeBack: (() -> Unit)? = null
+
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && event?.action == KeyEvent.ACTION_UP) {
+            onImeBack?.let { callback ->
+                callback.invoke()
+                return true
+            }
+        }
+        return super.onKeyPreIme(keyCode, event)
+    }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         val base = super.onCreateInputConnection(outAttrs) ?: return null

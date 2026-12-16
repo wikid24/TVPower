@@ -3231,7 +3231,20 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.pc_fn_drawer)?.visibility = if (pcFnDrawerOpen) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.btn_pc_fn_toggle)?.apply {
-            text = if (!pcFnDrawerOpen && anyLockOn) "Fn ●" else "Fn"
+            text = when {
+                pcFnDrawerOpen -> "Fn ▾"
+                anyLockOn -> "Fn ▴ ●"
+                else -> "Fn ▴"
+            }
+            contentDescription = if (pcFnDrawerOpen) {
+                "Hide F1 to F12 and special keys"
+            } else {
+                "Show F1 to F12 and special keys"
+            }
+            androidx.appcompat.widget.TooltipCompat.setTooltipText(
+                this,
+                "F1–F12, Caps Lock, Home, End, PgUp/Dn & more",
+            )
             setTextColor(
                 when {
                     pcFnDrawerOpen -> theme.btnAccentText
@@ -3240,12 +3253,14 @@ class MainActivity : AppCompatActivity() {
                 }
             )
             background = GradientDrawable().apply {
-                cornerRadius = 8f * d
-                setColor(if (pcFnDrawerOpen) theme.btnAccentBg else theme.circleBtnBg)
-                if (!pcFnDrawerOpen) {
+                cornerRadius = 99f * d
+                if (pcFnDrawerOpen) {
+                    setColor(theme.btnAccentBg)
+                } else {
+                    setColor(ColorUtil.withAlpha(theme.btnAccentBg, if (anyLockOn) 0x38 else 0x26))
                     setStroke(
                         (1f * d).toInt(),
-                        if (anyLockOn) theme.btnAccentBg else theme.btnGhostBorder,
+                        ColorUtil.withAlpha(theme.btnAccentBg, if (anyLockOn) 0xFF else 0x88),
                     )
                 }
             }
@@ -3825,9 +3840,14 @@ class MainActivity : AppCompatActivity() {
             cornerRadius = 23 * d
         }
 
-        val editText = dialog.findViewById<EditText>(R.id.keyboard_input)
+        val editText = dialog.findViewById<PcKeyEditText>(R.id.keyboard_input)
         editText.setTextColor(theme.primaryText)
         editText.setHintTextColor(theme.secondaryText)
+        editText.onImeBack = {
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .hideSoftInputFromWindow(editText.windowToken, 0)
+            if (dialog.isShowing) dialog.dismiss()
+        }
 
         val sendBtn = dialog.findViewById<ImageButton>(R.id.keyboard_send)
         sendBtn.background = GradientDrawable().apply {
@@ -3997,7 +4017,7 @@ class MainActivity : AppCompatActivity() {
         editText.setOnKeyListener { _, keyCode, event ->
             if ((shieldMode || pcMode) && event.action == KeyEvent.ACTION_DOWN) {
                 when (keyCode) {
-                    KeyEvent.KEYCODE_DEL -> if (editText.text.isEmpty()) {
+                    KeyEvent.KEYCODE_DEL -> if (editText.text.isNullOrEmpty()) {
                         if (pcMode) pcSink().sendKeyTap(HidProtocol.KEY_BACKSPACE)
                         else keyExecutor.execute { shieldClient.sendBackspace(1) }
                         return@setOnKeyListener true
@@ -4077,6 +4097,21 @@ class MainActivity : AppCompatActivity() {
             stopFocusWatch()
             stopKeyboardFocus = null
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED)
+        }
+
+        // Also dismiss the dialog whenever the soft keyboard is hidden (e.g., Android gesture Back
+        // or the keyboard's down-arrow dismiss button) so the dimmed textbox never lingers alone.
+        var imeWasVisible = false
+        dialog.window?.decorView?.let { decor ->
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(decor) { v, insets ->
+                val imeVisible = insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
+                if (imeVisible) {
+                    imeWasVisible = true
+                } else if (imeWasVisible && dialog.isShowing) {
+                    dialog.dismiss()
+                }
+                androidx.core.view.ViewCompat.onApplyWindowInsets(v, insets)
+            }
         }
 
         dialog.show()
