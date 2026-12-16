@@ -17,5 +17,6 @@ interface PcInputSink {
     fun sendShortcut(parsed: HidProtocol.ParsedShortcut)
     fun sendText(text: String)
     fun sendSystemAction(actionId: Int): Boolean = false
+    fun currentLedMask(): Int = 0
     fun releaseAll()
 }

@@ -58,6 +58,7 @@ object WifiPcProto {
     const val OP_PAIR_OK = 0x82
     const val OP_AUTH_ERR = 0x83
     const val OP_AUTH_OK = 0x84
+    const val OP_LED_STATE = 0x90
     const val OP_PONG = 0xB0
 
     const val MAX_FRAME_LEN = 4096

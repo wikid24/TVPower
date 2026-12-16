@@ -14,9 +14,10 @@ use crate::hid_map::{
     MOUSE_RIGHT,
 };
 use crate::protocol::{
-    decode_input_event, encode_input_event, read_frame, write_frame, InputEvent,
-    SYS_DISPLAY_CLONE, SYS_DISPLAY_EXTEND, SYS_DISPLAY_EXTERNAL, SYS_DISPLAY_INTERNAL, SYS_LOCK,
-    SYS_MONITOR_OFF, SYS_REBOOT, SYS_SHUTDOWN, SYS_SLEEP,
+    decode_input_event, encode_input_event, read_frame, write_frame, InputEvent, LED_CAPS_LOCK,
+    LED_NUM_LOCK, LED_SCROLL_LOCK, OP_LED_STATE, SYS_DISPLAY_CLONE, SYS_DISPLAY_EXTEND,
+    SYS_DISPLAY_EXTERNAL, SYS_DISPLAY_INTERNAL, SYS_LOCK, SYS_MONITOR_OFF, SYS_REBOOT,
+    SYS_SHUTDOWN, SYS_SLEEP,
 };
 use crate::server::{
     local_lan_ip, start_server, InputBackend, LogBuffer, ServerHandle, ServerNotice,
@@ -29,7 +30,7 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -392,6 +393,7 @@ struct PAINTSTRUCT {
 #[link(name = "user32")]
 extern "system" {
     fn SendInput(cInputs: u32, pInputs: *const INPUT, cbSize: i32) -> u32;
+    fn GetKeyState(nVirtKey: i32) -> i16;
     fn MapVirtualKeyW(uCode: u32, uMapType: u32) -> u32;
     fn OpenInputDesktop(dwFlags: u32, fInherit: BOOL, dwDesiredAccess: u32) -> HDESK;
     fn SetThreadDesktop(hDesktop: HDESK) -> BOOL;
@@ -807,6 +809,32 @@ impl InputBackend for WinDirectInjector {
             }
         }
     }
+
+    fn lock_led_mask(&self) -> Option<u8> {
+        self.ensure_input_desktop();
+        Some(read_windows_lock_leds())
+    }
+}
+
+/// Reads the live OS toggle state for Num Lock, Caps Lock, and Scroll Lock (reflects physical
+/// keyboards as well as remote keystrokes).
+fn read_windows_lock_leds() -> u8 {
+    const VK_CAPITAL: i32 = 0x14;
+    const VK_NUMLOCK: i32 = 0x90;
+    const VK_SCROLL: i32 = 0x91;
+    let mut mask = 0u8;
+    unsafe {
+        if (GetKeyState(VK_NUMLOCK) & 1) != 0 {
+            mask |= LED_NUM_LOCK;
+        }
+        if (GetKeyState(VK_CAPITAL) & 1) != 0 {
+            mask |= LED_CAPS_LOCK;
+        }
+        if (GetKeyState(VK_SCROLL) & 1) != 0 {
+            mask |= LED_SCROLL_LOCK;
+        }
+    }
+    mask
 }
 
 fn execute_windows_system_action(action: u8) {
@@ -971,12 +999,14 @@ fn push_mod_inputs(out: &mut Vec<INPUT>, mods: u8, down: bool) {
 
 struct SessionAgentBackend {
     conn: Mutex<Option<TcpStream>>,
+    led_mask: Arc<AtomicU8>,
 }
 
 impl SessionAgentBackend {
     fn new(running: Arc<AtomicBool>) -> Arc<Self> {
         let backend = Arc::new(Self {
             conn: Mutex::new(None),
+            led_mask: Arc::new(AtomicU8::new(0)),
         });
         let listener = match TcpListener::bind("127.0.0.1:0") {
             Ok(l) => l,
@@ -1002,6 +1032,28 @@ impl SessionAgentBackend {
                         if let Ok((0xFE, payload)) = read_frame(&mut s) {
                             if payload == secret_accept.as_bytes() {
                                 let _ = s.set_write_timeout(Some(Duration::from_millis(500)));
+                                if let Ok(mut reader) = s.try_clone() {
+                                    let _ = reader.set_read_timeout(Some(Duration::from_millis(500)));
+                                    let led_ref = b_accept.led_mask.clone();
+                                    let r_led = r_accept.clone();
+                                    let _ = thread::Builder::new().name("tvp-agent-leds".into()).spawn(move || {
+                                        while r_led.load(Ordering::Relaxed) {
+                                            match read_frame(&mut reader) {
+                                                Ok((OP_LED_STATE, p)) if !p.is_empty() => {
+                                                    led_ref.store(p[0], Ordering::Relaxed);
+                                                }
+                                                Ok(_) => {}
+                                                Err(e)
+                                                    if e.kind() == std::io::ErrorKind::WouldBlock
+                                                        || e.kind() == std::io::ErrorKind::TimedOut =>
+                                                {
+                                                    continue;
+                                                }
+                                                Err(_) => break,
+                                            }
+                                        }
+                                    });
+                                }
                                 *b_accept.conn.lock().unwrap() = Some(s);
                             }
                         }
@@ -1064,6 +1116,10 @@ impl InputBackend for SessionAgentBackend {
                 *guard = None;
             }
         }
+    }
+
+    fn lock_led_mask(&self) -> Option<u8> {
+        Some(self.led_mask.load(Ordering::Relaxed))
     }
 }
 
@@ -1139,14 +1195,46 @@ pub fn run_input_agent(port: u16, secret: &str) {
         Err(_) => return,
     };
     let _ = stream.set_nodelay(true);
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
     if write_frame(&mut stream, 0xFE, secret.as_bytes()).is_err() {
         return;
     }
+    let mut last_led: Option<u8> = None;
+    let push_agent_leds = |stream: &mut TcpStream, injector: &WinDirectInjector, last: &mut Option<u8>| -> bool {
+        if let Some(m) = injector.lock_led_mask() {
+            if *last != Some(m) {
+                *last = Some(m);
+                if write_frame(stream, OP_LED_STATE, &[m]).is_err() {
+                    return false;
+                }
+            }
+        }
+        true
+    };
+    let _ = push_agent_leds(&mut stream, &injector, &mut last_led);
     loop {
         match read_frame(&mut stream) {
             Ok((op, payload)) => {
                 if let Some(ev) = decode_input_event(op, &payload) {
+                    let is_lock_key = matches!(
+                        ev,
+                        InputEvent::KeyTap { hid_code: 0x39 | 0x47 | 0x53, .. }
+                    );
                     injector.inject(&ev);
+                    if is_lock_key {
+                        thread::sleep(Duration::from_millis(20));
+                        if !push_agent_leds(&mut stream, &injector, &mut last_led) {
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                if !push_agent_leds(&mut stream, &injector, &mut last_led) {
+                    break;
                 }
             }
             Err(_) => break,
@@ -1233,7 +1321,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                         match line.trim() {
                             "CLEAR" => {
                                 auth_ipc.clear_tokens();
-                                log_ipc.push("Cleared all paired phone tokens.");
+                log_ipc.push("Cleared all paired devices.");
                                 let _ = writeln!(s, "OK");
                             }
                             "CLEAR_LOGS" => {
@@ -2143,7 +2231,7 @@ unsafe extern "system" fn tray_wnd_proc(
                             let _ = query_service_ipc("CLEAR");
                         } else {
                             st.auth.clear_tokens();
-                            st.log.push("Cleared all paired phone tokens.");
+                            st.log.push("Cleared all paired devices.");
                         }
                     }
                 }
@@ -2390,44 +2478,48 @@ unsafe fn show_tray_menu(hwnd: HWND) {
 
     let fw_blocked = is_firewall_blocking_exe();
     let fw_has_rules = has_tvpower_firewall_rules();
-    let fw_label = if fw_blocked {
-        "Fix Windows Firewall (Blocked!)"
-    } else {
-        "Allow Through Windows Firewall"
-    };
-    AppendMenuW(menu, MF_STRING, IDM_FIX_FIREWALL, to_wide(fw_label).as_ptr());
-    if fw_has_rules || fw_blocked {
+    if fw_has_rules && !fw_blocked {
         AppendMenuW(
             menu,
             MF_STRING,
             IDM_REMOVE_FIREWALL,
             to_wide("Remove Windows Firewall Rules").as_ptr(),
         );
+    } else {
+        let fw_label = if fw_blocked {
+            "Fix Windows Firewall (Blocked!)"
+        } else {
+            "Allow Through Windows Firewall"
+        };
+        AppendMenuW(menu, MF_STRING, IDM_FIX_FIREWALL, to_wide(fw_label).as_ptr());
     }
 
-    if is_service_installed() {
+    let svc_installed = is_service_installed();
+    if svc_installed {
         AppendMenuW(
             menu,
             MF_STRING,
             IDM_UNINSTALL_SERVICE,
-            to_wide("Uninstall Login Screen & UAC Service").as_ptr(),
+            to_wide("Uninstall Windows Service").as_ptr(),
         );
     } else {
         AppendMenuW(
             menu,
             MF_STRING,
             IDM_INSTALL_SERVICE,
-            to_wide("Enable Login Screen & UAC Support (Install Service)").as_ptr(),
+            to_wide("Install Windows Service").as_ptr(),
         );
     }
 
-    let auto_flags = if is_autostart_enabled() {
-        MF_STRING | MF_CHECKED
-    } else {
-        MF_STRING
-    };
-    AppendMenuW(menu, auto_flags, IDM_AUTOSTART, to_wide("Start Tray with Windows").as_ptr());
-    AppendMenuW(menu, MF_STRING, IDM_CLEAR_TOKENS, to_wide("Clear Paired Phones").as_ptr());
+    if !svc_installed && !svc_mode {
+        let auto_flags = if is_autostart_enabled() {
+            MF_STRING | MF_CHECKED
+        } else {
+            MF_STRING
+        };
+        AppendMenuW(menu, auto_flags, IDM_AUTOSTART, to_wide("Start on Windows Boot").as_ptr());
+    }
+    AppendMenuW(menu, MF_STRING, IDM_CLEAR_TOKENS, to_wide("Clear All Paired Devices").as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
     AppendMenuW(
         menu,

@@ -117,6 +117,10 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     private val udpPacket = DatagramPacket(udpBuf, WifiPcProto.UDP_PACKET_LEN)
 
     @Volatile var onStateChanged: ((State) -> Unit)? = null
+    @Volatile var onLedStateChanged: ((Int) -> Unit)? = null
+    @Volatile private var ledMask: Int = 0
+
+    override fun currentLedMask(): Int = ledMask
 
     private val senderThread: Thread = Thread({ runSenderLoop() }, "wifi-pc-sender").apply {
         isDaemon = true
@@ -337,6 +341,9 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                     }
                     if (frame == null) break
                     missedPings = 0
+                    if (frame.op == WifiPcProto.OP_LED_STATE && frame.payload.isNotEmpty()) {
+                        publishLedMask(frame.payload[0].toInt() and 0xFF)
+                    }
                 }
             } catch (_: Exception) {
                 // Retry with backoff
@@ -479,6 +486,17 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
 
     private fun publishState(state: State) {
         currentState = state
+        if (state !is State.Connected) {
+            publishLedMask(0)
+        }
         onStateChanged?.invoke(state)
+    }
+
+    private fun publishLedMask(mask: Int) {
+        val masked = mask and 0x1F
+        if (ledMask != masked) {
+            ledMask = masked
+            onLedStateChanged?.invoke(masked)
+        }
     }
 }

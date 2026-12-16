@@ -133,6 +133,10 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
 
     @Volatile var onStateChanged: ((State) -> Unit)? = null
     @Volatile var onAnyHostConnected: ((address: String, name: String) -> Unit)? = null
+    @Volatile var onLedStateChanged: ((Int) -> Unit)? = null
+    @Volatile private var ledMask: Int = 0
+
+    override fun currentLedMask(): Int = ledMask
     @Volatile var onRegistrationChanged: ((Boolean) -> Unit)? = null
     private val pendingRegisteredCallbacks = ConcurrentLinkedQueue<() -> Unit>()
 
@@ -596,7 +600,18 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
 
     private fun publishState(state: State) {
         currentState = state
+        if (state !is State.Connected) {
+            publishLedMask(0)
+        }
         onStateChanged?.invoke(state)
+    }
+
+    private fun publishLedMask(mask: Int) {
+        val masked = mask and 0x1F
+        if (ledMask != masked) {
+            ledMask = masked
+            onLedStateChanged?.invoke(masked)
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -755,9 +770,26 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
             val proxy = hidProxy ?: return
             val host = device ?: return
             if (!hasConnectPermission(appContext)) return
-            // Windows 10 immediately sends SET_REPORT for keyboard LEDs on connect; acknowledge
-            // with ERROR_RSP_SUCCESS so hidbth.sys completes HID device initialization cleanly.
+            // Windows / macOS / Linux send OUTPUT reports with 1-byte LED bitmask
+            // (bit 0 = NumLock, bit 1 = CapsLock, bit 2 = ScrollLock) on connect & every lock toggle.
+            if (type == BluetoothHidDevice.REPORT_TYPE_OUTPUT && data != null && data.isNotEmpty()) {
+                val mask = if (data.size >= 2 && data[0] == HidProtocol.REPORT_ID_KEYBOARD.toByte()) {
+                    data[1].toInt() and 0xFF
+                } else {
+                    data[0].toInt() and 0xFF
+                }
+                publishLedMask(mask)
+            }
+            // Acknowledge with ERROR_RSP_SUCCESS so hidbth.sys completes HID initialization cleanly.
             runCatching { proxy.reportError(host, BluetoothHidDevice.ERROR_RSP_SUCCESS) }
+        }
+
+        override fun onInterruptData(device: BluetoothDevice?, reportId: Byte, data: ByteArray?) {
+            // Some Bluetooth stacks (e.g. Linux BlueZ / macOS) deliver keyboard LED output reports
+            // over the HID Interrupt channel rather than Control SET_REPORT.
+            if (reportId == HidProtocol.REPORT_ID_KEYBOARD.toByte() && data != null && data.isNotEmpty()) {
+                publishLedMask(data[0].toInt() and 0xFF)
+            }
         }
 
         @SuppressLint("MissingPermission")

@@ -45,7 +45,12 @@ pub const OP_PAIR_CHALLENGE: u8 = 0x81;
 pub const OP_PAIR_OK: u8 = 0x82;
 pub const OP_AUTH_ERR: u8 = 0x83;
 pub const OP_AUTH_OK: u8 = 0x84;
+pub const OP_LED_STATE: u8 = 0x90; // 1-byte USB HID LED bitmask (0x01 Num, 0x02 Caps, 0x04 Scroll)
 pub const OP_PONG: u8 = 0xB0;
+
+pub const LED_NUM_LOCK: u8 = 0x01;
+pub const LED_CAPS_LOCK: u8 = 0x02;
+pub const LED_SCROLL_LOCK: u8 = 0x04;
 
 pub const MAX_FRAME_LEN: usize = 4096;
 

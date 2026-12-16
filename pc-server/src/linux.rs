@@ -19,8 +19,9 @@ use crate::hid_map::{
     MOUSE_RIGHT,
 };
 use crate::protocol::{
-    InputEvent, SYS_DISPLAY_CLONE, SYS_DISPLAY_EXTEND, SYS_DISPLAY_EXTERNAL, SYS_DISPLAY_INTERNAL,
-    SYS_LOCK, SYS_MONITOR_OFF, SYS_REBOOT, SYS_SHUTDOWN, SYS_SLEEP,
+    InputEvent, LED_CAPS_LOCK, LED_NUM_LOCK, LED_SCROLL_LOCK, SYS_DISPLAY_CLONE,
+    SYS_DISPLAY_EXTEND, SYS_DISPLAY_EXTERNAL, SYS_DISPLAY_INTERNAL, SYS_LOCK, SYS_MONITOR_OFF,
+    SYS_REBOOT, SYS_SHUTDOWN, SYS_SLEEP,
 };
 use crate::server::{local_lan_ip, start_server, InputBackend, ServerNotice};
 use crate::updater;
@@ -770,6 +771,38 @@ impl InputBackend for LinuxInputBackend {
             LinuxInjector::XTest(x) => x.inject(ev),
         }
     }
+
+    fn lock_led_mask(&self) -> Option<u8> {
+        read_linux_lock_leds()
+    }
+}
+
+/// Reads live NumLock / CapsLock / ScrollLock state from kernel `/sys/class/leds/*::*lock/brightness`
+/// (works with zero admin privileges on both Wayland and X11, reflecting physical keyboard toggles).
+fn read_linux_lock_leds() -> Option<u8> {
+    let entries = fs::read_dir("/sys/class/leds").ok()?;
+    let mut found_any = false;
+    let mut mask = 0u8;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else { continue };
+        let bit = if name_str.ends_with("::numlock") {
+            LED_NUM_LOCK
+        } else if name_str.ends_with("::capslock") {
+            LED_CAPS_LOCK
+        } else if name_str.ends_with("::scrolllock") {
+            LED_SCROLL_LOCK
+        } else {
+            continue;
+        };
+        found_any = true;
+        if let Ok(val) = fs::read_to_string(entry.path().join("brightness")) {
+            if val.trim().parse::<u32>().unwrap_or(0) > 0 {
+                mask |= bit;
+            }
+        }
+    }
+    if found_any { Some(mask) } else { None }
 }
 
 fn ascii_to_hid(c: char) -> Option<(u8, bool)> {

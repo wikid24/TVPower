@@ -6,8 +6,9 @@
 use crate::auth::{generate_udp_key, AuthStore};
 use crate::protocol::{
     decode_input_event, format_discovery_reply, parse_udp_motion, read_frame, write_frame,
-    InputEvent, DISCOVERY_MAGIC, DISCOVERY_PORT, OP_AUTH, OP_AUTH_ERR, OP_AUTH_OK, OP_PAIR_CHALLENGE,
-    OP_PAIR_OK, OP_PAIR_REQ, OP_PAIR_VERIFY, OP_PING, OP_PONG, TCP_PORT, UDP_PACKET_LEN, UDP_PORT,
+    InputEvent, DISCOVERY_MAGIC, DISCOVERY_PORT, OP_AUTH, OP_AUTH_ERR, OP_AUTH_OK, OP_LED_STATE,
+    OP_PAIR_CHALLENGE, OP_PAIR_OK, OP_PAIR_REQ, OP_PAIR_VERIFY, OP_PING, OP_PONG, TCP_PORT,
+    UDP_PACKET_LEN, UDP_PORT,
 };
 use std::collections::{HashMap, VecDeque};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -18,6 +19,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub trait InputBackend: Send + Sync + 'static {
     fn inject(&self, ev: &InputEvent);
+    /// Returns live host keyboard LED bitmask (0x01 NumLock, 0x02 CapsLock, 0x04 ScrollLock).
+    fn lock_led_mask(&self) -> Option<u8> {
+        None
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -301,12 +306,28 @@ fn handle_tcp_client(
     on_notice: NoticeCallback,
 ) {
     let _ = stream.set_nodelay(true);
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
 
     let mut authenticated = false;
     let mut active_udp_key: Option<[u8; 8]> = None;
     let mut client_name = addr.ip().to_string();
+    let mut last_led_mask: Option<u8> = None;
+
+    let push_leds_if_changed = |stream: &mut TcpStream,
+                                backend: &Arc<dyn InputBackend>,
+                                last: &mut Option<u8>|
+     -> bool {
+        if let Some(mask) = backend.lock_led_mask() {
+            if *last != Some(mask) {
+                *last = Some(mask);
+                if write_frame(stream, OP_LED_STATE, &[mask]).is_err() {
+                    return false;
+                }
+            }
+        }
+        true
+    };
 
     while running.load(Ordering::Relaxed) {
         let (op, payload) = match read_frame(&mut stream) {
@@ -315,6 +336,10 @@ fn handle_tcp_client(
                 if e.kind() == std::io::ErrorKind::WouldBlock
                     || e.kind() == std::io::ErrorKind::TimedOut =>
             {
+                if authenticated && !push_leds_if_changed(&mut stream, &backend, &mut last_led_mask)
+                {
+                    break;
+                }
                 continue;
             }
             Err(_) => break,
@@ -375,6 +400,9 @@ fn handle_tcp_client(
                         if write_frame(&mut stream, OP_PAIR_OK, &resp).is_err() {
                             break;
                         }
+                        if !push_leds_if_changed(&mut stream, &backend, &mut last_led_mask) {
+                            break;
+                        }
                     } else {
                         log.push(format!("Pairing failed from {}: wrong or expired PIN", addr.ip()));
                         let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Incorrect or expired PIN");
@@ -401,6 +429,9 @@ fn handle_tcp_client(
                         if write_frame(&mut stream, OP_AUTH_OK, &udp_key).is_err() {
                             break;
                         }
+                        if !push_leds_if_changed(&mut stream, &backend, &mut last_led_mask) {
+                            break;
+                        }
                     } else {
                         log.push(format!("Token rejected from {} (needs re-pairing)", addr.ip()));
                         let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Re-pairing required");
@@ -423,10 +454,20 @@ fn handle_tcp_client(
         }
 
         if let Some(ev) = decode_input_event(op, &payload) {
+            let is_lock_key = matches!(
+                ev,
+                InputEvent::KeyTap { hid_code: 0x39 | 0x47 | 0x53, .. }
+            );
             if let InputEvent::SystemAction { action } = ev {
                 log.push(format!("System action 0x{:02X} requested by '{}'", action, client_name));
             }
             backend.inject(&ev);
+            if is_lock_key {
+                thread::sleep(Duration::from_millis(20));
+                if !push_leds_if_changed(&mut stream, &backend, &mut last_led_mask) {
+                    break;
+                }
+            }
         }
     }
 

@@ -17,6 +17,11 @@ object HidProtocol {
     const val MOUSE_RIGHT = 0x02
     const val MOUSE_MIDDLE = 0x04
 
+    // Keyboard LED Output Report bitmask (USB HID Usage Page 0x08)
+    const val LED_NUM_LOCK = 0x01
+    const val LED_CAPS_LOCK = 0x02
+    const val LED_SCROLL_LOCK = 0x04
+
     // Keyboard modifier bitmask (Report ID 1, byte 0)
     const val MOD_NONE = 0x00
     const val MOD_LEFT_CTRL = 0x01

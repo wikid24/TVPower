@@ -49,6 +49,7 @@ class MainActivity : AppCompatActivity() {
     private var pcInputFocused = false
     private var pcOneShotMods = 0
     private var pcLockedMods = 0
+    private var pcLedMask = 0
     private var pcResettingInput = false
     private var pcLastSentText = ""
     private var pcFnDrawerOpen = false
@@ -1348,12 +1349,19 @@ class MainActivity : AppCompatActivity() {
                         if (stopWatching != null) applyWifiPcState(st)
                     }
                 }
+                wifiPc.onLedStateChanged = { mask ->
+                    runOnUiThread {
+                        if (stopWatching != null) applyPcLedMask(mask)
+                    }
+                }
                 stopWatching = {
                     wifiPc.onStateChanged = null
+                    wifiPc.onLedStateChanged = null
                     wifiPc.releaseAll()
                 }
                 wifiPc.connect(ip, token, name)
                 applyWifiPcState(wifiPc.state())
+                applyPcLedMask(wifiPc.currentLedMask())
                 return
             }
             val addr = TvStore.active(appPrefs)?.ip.orEmpty()
@@ -1363,13 +1371,20 @@ class MainActivity : AppCompatActivity() {
                     if (stopWatching != null) applyBluetoothPcState(st)
                 }
             }
+            btHid.onLedStateChanged = { mask ->
+                runOnUiThread {
+                    if (stopWatching != null) applyPcLedMask(mask)
+                }
+            }
             stopWatching = {
                 btHid.setKeepActive(false)
                 btHid.onStateChanged = null
+                btHid.onLedStateChanged = null
                 btHid.releaseAll()
             }
             btHid.start(addr)
             applyBluetoothPcState(btHid.state())
+            applyPcLedMask(btHid.currentLedMask())
             return
         }
         if (shieldMode) {
@@ -2551,6 +2566,7 @@ class MainActivity : AppCompatActivity() {
             row.removeAllViews()
             keys.forEachIndexed { idx, key ->
                 val chip = TextView(this).apply {
+                    tag = key
                     text = key.label
                     textSize = 11.5f
                     typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -2822,31 +2838,69 @@ class MainActivity : AppCompatActivity() {
                 if (!active) setStroke((1f * d).toInt(), theme.btnGhostBorder)
             }
         }
-        findViewById<TextView>(R.id.pc_keyboard_placeholder)?.text =
-            if (activeLabels.isEmpty()) "Type to PC…" else "${activeLabels.joinToString("+")} + …"
+        val lockBadges = buildList {
+            if ((pcLedMask and HidProtocol.LED_CAPS_LOCK) != 0) add("CAPS")
+            if ((pcLedMask and HidProtocol.LED_SCROLL_LOCK) != 0) add("SCRLK")
+        }
+        findViewById<TextView>(R.id.pc_keyboard_placeholder)?.text = when {
+            activeLabels.isNotEmpty() -> "${activeLabels.joinToString("+")} + …"
+            lockBadges.isNotEmpty() -> "${lockBadges.joinToString(" · ")} ON · Type to PC…"
+            else -> "Type to PC…"
+        }
+    }
+
+    private fun applyPcLedMask(mask: Int) {
+        pcLedMask = mask
+        refreshPcModifierUi()
+        refreshPcFnDrawerUi()
     }
 
     private fun refreshPcFnDrawerUi() {
         val theme = ThemeManager.getActiveTheme(this)
         val d = resources.displayMetrics.density
+        val capsOn = (pcLedMask and HidProtocol.LED_CAPS_LOCK) != 0
+        val scrollOn = (pcLedMask and HidProtocol.LED_SCROLL_LOCK) != 0
+        val anyLockOn = capsOn || scrollOn
+
         findViewById<View>(R.id.pc_fn_drawer)?.visibility = if (pcFnDrawerOpen) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.btn_pc_fn_toggle)?.apply {
-            setTextColor(if (pcFnDrawerOpen) theme.btnAccentText else theme.primaryText)
+            text = if (!pcFnDrawerOpen && anyLockOn) "Fn ●" else "Fn"
+            setTextColor(
+                when {
+                    pcFnDrawerOpen -> theme.btnAccentText
+                    anyLockOn -> theme.btnAccentBg
+                    else -> theme.primaryText
+                }
+            )
             background = GradientDrawable().apply {
                 cornerRadius = 8f * d
                 setColor(if (pcFnDrawerOpen) theme.btnAccentBg else theme.circleBtnBg)
-                if (!pcFnDrawerOpen) setStroke((1f * d).toInt(), theme.btnGhostBorder)
+                if (!pcFnDrawerOpen) {
+                    setStroke(
+                        (1f * d).toInt(),
+                        if (anyLockOn) theme.btnAccentBg else theme.btnGhostBorder,
+                    )
+                }
             }
         }
         listOf(R.id.pc_fn_nav_row, R.id.pc_fn_fkeys_row).forEach { id ->
             val row = findViewById<LinearLayout>(id) ?: return@forEach
             for (i in 0 until row.childCount) {
                 val tv = row.getChildAt(i) as? TextView ?: continue
-                tv.setTextColor(theme.primaryText)
+                val key = tv.tag as? HidProtocol.SpecialKey
+                val lockActive = when (key?.keyCode) {
+                    HidProtocol.KEY_CAPS_LOCK -> capsOn
+                    HidProtocol.KEY_SCROLL_LOCK -> scrollOn
+                    else -> false
+                }
+                if (key != null) {
+                    tv.text = if (lockActive) "${key.label} ●" else key.label
+                }
+                tv.setTextColor(if (lockActive) theme.btnAccentText else theme.primaryText)
                 tv.background = GradientDrawable().apply {
                     cornerRadius = 7f * d
-                    setColor(theme.surfaceBg)
-                    setStroke((1f * d).toInt(), theme.btnGhostBorder)
+                    setColor(if (lockActive) theme.btnAccentBg else theme.surfaceBg)
+                    if (!lockActive) setStroke((1f * d).toInt(), theme.btnGhostBorder)
                 }
             }
         }
