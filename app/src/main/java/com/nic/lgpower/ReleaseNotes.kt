@@ -13,6 +13,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(67, "1.46.5", "2026-12-15", listOf(
+            "Organized PC shortcuts in Settings into collapsible category cards (Shortcuts, Media, Display, Power) with 1-tap Shown/Hidden toggles and per-category + buttons",
+            "Added drag-to-reorder handles (≡) in Settings for both categories and individual shortcuts, reflected immediately on the PC remote screen",
+        )),
         Release(66, "1.46.4", "2026-12-15", listOf(
             "Unified GitHub Releases bundle both Android and PC Server (now on its own v2.0.0+ version schema) while each auto-updater checks only its own component version",
             "Fixed Windows PC Server self-update file lock error (os error 32) when updating in Windows Service mode",

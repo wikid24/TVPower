@@ -461,13 +461,15 @@
                 android:nestedScrollingEnabled="false"
                 android:visibility="gone" />
 
-            <!-- PC custom shortcuts wrap (shown when active device is a Bluetooth PC) -->
-            <com.nic.lgpower.WrapLayout
-                android:id="@+id/settings_pc_shortcuts_wrap"
+            <!-- Categorized drag-to-reorder PC shortcuts (shown when active device is a PC) -->
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/settings_pc_shortcuts_list"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingHorizontal="16dp"
-                android:paddingBottom="12dp"
+                android:paddingHorizontal="12dp"
+                android:paddingBottom="6dp"
+                android:nestedScrollingEnabled="false"
+                android:overScrollMode="never"
                 android:visibility="gone" />
 
             <View android:id="@+id/divider_load_apps" android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />

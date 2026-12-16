@@ -19,7 +19,7 @@ fun Activity.showPcCategoryVisibilityDialog(
     prefs: SharedPreferences,
     onChanged: () -> Unit,
 ) {
-    val cats = PcShortcutStore.Category.entries.toTypedArray()
+    val cats = PcShortcutStore.getCategoryOrder(prefs).toTypedArray()
     val labels = cats.map { it.label }.toTypedArray()
     val checked = BooleanArray(cats.size) { i -> PcShortcutStore.isCategoryVisible(prefs, cats[i]) }
 
@@ -109,7 +109,7 @@ fun Activity.showPcShortcutDialog(
             tv.setTextColor(if (active) theme.btnAccentText else theme.primaryText)
         }
     }
-    PcShortcutStore.Category.entries.forEach { cat ->
+    PcShortcutStore.getCategoryOrder(prefs).forEach { cat ->
         val tv = TextView(this).apply {
             text = cat.label
             textSize = 12f

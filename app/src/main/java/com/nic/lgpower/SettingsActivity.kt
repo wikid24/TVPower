@@ -17,6 +17,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
 class SettingsActivity : AppCompatActivity() {
@@ -31,6 +32,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var tvShortcutsSummary: TextView
     private lateinit var appsGrid:           RecyclerView
     private lateinit var adapter:            AppGridAdapter
+    private lateinit var pcShortcutsList:    RecyclerView
+    private lateinit var pcShortcutsAdapter: PcShortcutSettingsAdapter
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -107,6 +110,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         tvShortcutsSummary  = findViewById(R.id.tv_shortcuts_summary)
         appsGrid            = findViewById(R.id.apps_grid)
+        pcShortcutsList     = findViewById(R.id.settings_pc_shortcuts_list)
 
         // Auto-save on every selection/reorder change
         adapter = AppGridAdapter(this, client) { chosen ->
@@ -166,6 +170,100 @@ class SettingsActivity : AppCompatActivity() {
         })
         touchHelper.attachToRecyclerView(appsGrid)
         adapter.onStartDrag = { vh -> touchHelper.startDrag(vh) }
+
+        lateinit var pcCategoryTouchHelper: ItemTouchHelper
+        pcShortcutsAdapter = PcShortcutSettingsAdapter(
+            onStartCategoryDrag = { vh -> pcCategoryTouchHelper.startDrag(vh) },
+            onCategoryOrderCommitted = { ordered ->
+                PcShortcutStore.setCategoryOrder(prefs, ordered)
+            },
+            onToggleCategoryVisible = { cat, visible ->
+                PcShortcutStore.setCategoryVisible(prefs, cat, visible)
+                refreshSettingsPcShortcuts()
+            },
+            onAddShortcutToCategory = { cat ->
+                showPcShortcutDialog(prefs, initialCategory = cat) { refreshSettingsPcShortcuts() }
+            },
+            onEditShortcut = { item ->
+                showPcShortcutDialog(prefs, editing = item) { refreshSettingsPcShortcuts() }
+            },
+            onShortcutsReordered = { cat, reordered ->
+                PcShortcutStore.reorderCategoryShortcuts(prefs, cat, reordered)
+            },
+        )
+        pcShortcutsList.adapter = pcShortcutsAdapter
+        pcShortcutsList.layoutManager = LinearLayoutManager(this)
+        (pcShortcutsList.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)
+            ?.supportsChangeAnimations = false
+
+        pcCategoryTouchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN,
+            0,
+        ) {
+            override fun onMove(
+                rv: RecyclerView,
+                from: RecyclerView.ViewHolder,
+                to: RecyclerView.ViewHolder,
+            ): Boolean {
+                val f = from.bindingAdapterPosition
+                val t = to.bindingAdapterPosition
+                if (f < 0 || t < 0) return false
+                pcShortcutsAdapter.moveCategory(f, t)
+                return true
+            }
+
+            override fun onSelectedChanged(vh: RecyclerView.ViewHolder?, actionState: Int) {
+                super.onSelectedChanged(vh, actionState)
+                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && vh != null) {
+                    vh.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    vh.itemView.animate().scaleX(1.02f).scaleY(1.02f).alpha(0.92f).setDuration(110).start()
+                    pcShortcutsList.parent?.requestDisallowInterceptTouchEvent(true)
+                }
+            }
+
+            override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
+                super.clearView(rv, vh)
+                vh.itemView.animate().cancel()
+                vh.itemView.scaleX = 1f
+                vh.itemView.scaleY = 1f
+                vh.itemView.alpha = 1f
+                pcShortcutsList.parent?.requestDisallowInterceptTouchEvent(false)
+                pcShortcutsAdapter.commitCategoryOrder()
+            }
+
+            override fun onChildDraw(
+                c: android.graphics.Canvas,
+                rv: RecyclerView,
+                vh: RecyclerView.ViewHolder,
+                dX: Float,
+                dY: Float,
+                actionState: Int,
+                isCurrentlyActive: Boolean,
+            ) {
+                super.onChildDraw(c, rv, vh, dX, dY, actionState, isCurrentlyActive)
+                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && isCurrentlyActive) {
+                    val sv = findViewById<androidx.core.widget.NestedScrollView>(R.id.settings_root)
+                    val itemLoc = IntArray(2)
+                    val svLoc = IntArray(2)
+                    vh.itemView.getLocationOnScreen(itemLoc)
+                    sv.getLocationOnScreen(svLoc)
+                    val relTop = itemLoc[1] - svLoc[1]
+                    val relBottom = relTop + vh.itemView.height
+                    val d = resources.displayMetrics.density
+                    val edge = (56 * d).toInt()
+                    val step = (9 * d).toInt()
+                    if (relTop < edge && dY < 0f) {
+                        sv.scrollBy(0, -step)
+                    } else if (relBottom > sv.height - edge && dY > 0f) {
+                        sv.scrollBy(0, step)
+                    }
+                }
+            }
+
+            override fun isLongPressDragEnabled() = false
+            override fun onSwiped(vh: RecyclerView.ViewHolder, dir: Int) {}
+        })
+        pcCategoryTouchHelper.attachToRecyclerView(pcShortcutsList)
 
         // Pre-populate grid with current shortcuts so user can reorder without loading all apps
         refreshDeviceSpecificUi()
@@ -414,7 +512,7 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.divider_load_apps).visibility = if (isPc) View.GONE else View.VISIBLE
         findViewById<View>(R.id.row_shortcut_style).visibility = if (isPc) View.GONE else View.VISIBLE
         findViewById<View>(R.id.divider_shortcut_style).visibility = if (isPc) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.settings_pc_shortcuts_wrap).visibility = if (isPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.settings_pc_shortcuts_list).visibility = if (isPc) View.VISIBLE else View.GONE
         findViewById<View>(R.id.divider_add_pc_shortcut).visibility = if (isPc) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_add_pc_shortcut).visibility = if (isPc) View.VISIBLE else View.GONE
         findViewById<View>(R.id.divider_pc_shortcut_size).visibility = if (isPc) View.VISIBLE else View.GONE
@@ -500,55 +598,21 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun refreshSettingsPcShortcuts() {
-        val wrap = findViewById<WrapLayout>(R.id.settings_pc_shortcuts_wrap)
-        wrap.removeAllViews()
         val theme = ThemeManager.getActiveTheme(this)
-        val d = resources.displayMetrics.density
-        fun dp(v: Int) = (v * d).toInt()
-        val size = PcShortcutStore.getButtonSize(prefs)
-        wrap.hGapPx = dp(size.gapDp)
-        wrap.vGapPx = dp(size.gapDp)
-
+        val orderedCats = PcShortcutStore.getCategoryOrder(prefs)
+        val hiddenCats = PcShortcutStore.getHiddenCategories(prefs)
         val items = PcShortcutStore.list(prefs)
-        tvShortcutsSummary.text = if (items.isEmpty()) {
-            "No custom shortcuts yet — tap Add Custom Shortcut below"
-        } else {
-            "${items.size} shortcut${if (items.size == 1) "" else "s"} — tap a chip to edit or delete"
-        }
-            items.forEach { item ->
-            val chip = TextView(this).apply {
-                text = item.label
-                textSize = size.textSp
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                setTextColor(theme.primaryText)
-                setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
-                background = GradientDrawable().apply {
-                    cornerRadius = 10f * d
-                    setColor(theme.circleBtnBg)
-                    setStroke(dp(1), theme.btnGhostBorder)
-                }
-                setOnClickListener {
-                    showPcShortcutDialog(prefs, editing = item) { refreshSettingsPcShortcuts() }
-                }
-            }
-            wrap.addView(chip)
-        }
-        val catsChip = TextView(this).apply {
-            text = "Categories…"
-            textSize = size.textSp
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(theme.btnAccentBg)
-            setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
-            background = GradientDrawable().apply {
-                cornerRadius = 10f * d
-                setColor(0)
-                setStroke(dp(1), theme.btnGhostBorder)
-            }
-            setOnClickListener {
-                showPcCategoryVisibilityDialog(prefs) { refreshSettingsPcShortcuts() }
-            }
-        }
-        wrap.addView(catsChip)
+        val visibleCount = orderedCats.count { it !in hiddenCats }
+
+        tvShortcutsSummary.text =
+            "$visibleCount/${orderedCats.size} categories shown · ${items.size} shortcut${if (items.size == 1) "" else "s"} — drag ≡ to reorder, tap to edit"
+
+        pcShortcutsAdapter.setData(
+            orderedCategories = orderedCats,
+            hiddenCategories = hiddenCats,
+            allShortcuts = items,
+            activeTheme = theme,
+        )
     }
 
     private var pendingThemeRefresh = false

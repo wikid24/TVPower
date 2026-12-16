@@ -133,4 +133,44 @@ class WifiPcProtoTest {
             PcShortcutStore.defaultCategoryFor(PcShortcutStore.SystemAction.WAKE_ON_LAN.spec),
         )
     }
+
+    @Test
+    fun categoryOrderParsingNormalizesDuplicatesAndMissingCategories() {
+        assertEquals(
+            listOf(
+                PcShortcutStore.Category.CUSTOM,
+                PcShortcutStore.Category.MEDIA,
+                PcShortcutStore.Category.DISPLAY,
+                PcShortcutStore.Category.POWER,
+            ),
+            PcShortcutStore.parseCategoryOrder(""),
+        )
+        assertEquals(
+            listOf(
+                PcShortcutStore.Category.POWER,
+                PcShortcutStore.Category.MEDIA,
+                PcShortcutStore.Category.CUSTOM,
+                PcShortcutStore.Category.DISPLAY,
+            ),
+            PcShortcutStore.parseCategoryOrder("power, media, unknown, power"),
+        )
+    }
+
+    @Test
+    fun applyCategoryShortcutOrderPreservesOtherCategoriesAndUpdatesTargetOrder() {
+        val c1 = PcShortcutStore.Shortcut("1", "Copy", "Ctrl+C", PcShortcutStore.Category.CUSTOM)
+        val c2 = PcShortcutStore.Shortcut("2", "Paste", "Ctrl+V", PcShortcutStore.Category.CUSTOM)
+        val m1 = PcShortcutStore.Shortcut("3", "Prev", "Prev", PcShortcutStore.Category.MEDIA)
+        val m2 = PcShortcutStore.Shortcut("4", "Next", "Next", PcShortcutStore.Category.MEDIA)
+
+        val reordered = PcShortcutStore.applyCategoryShortcutOrder(
+            all = listOf(c1, c2, m1, m2),
+            category = PcShortcutStore.Category.MEDIA,
+            orderedCategoryItems = listOf(m2, m1),
+        )
+        assertEquals(listOf("1", "2"), reordered.filter { it.category == PcShortcutStore.Category.CUSTOM }.map { it.id })
+        assertEquals(listOf("4", "3"), reordered.filter { it.category == PcShortcutStore.Category.MEDIA }.map { it.id })
+        assertEquals("Ctrl+C", PcShortcutStore.displaySubtitleFor("Ctrl+C"))
+        assertEquals("Display · Extend", PcShortcutStore.displaySubtitleFor(PcShortcutStore.SystemAction.DISPLAY_EXTEND.spec))
+    }
 }

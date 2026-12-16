@@ -169,14 +169,51 @@ object PcShortcutStore {
         return Category.CUSTOM
     }
 
+    fun displaySubtitleFor(spec: String): String {
+        val sys = SystemAction.fromSpec(spec) ?: return spec
+        return when (sys) {
+            SystemAction.DISPLAY_INTERNAL -> "Display · PC Screen Only"
+            SystemAction.DISPLAY_CLONE -> "Display · Duplicate"
+            SystemAction.DISPLAY_EXTEND -> "Display · Extend"
+            SystemAction.DISPLAY_EXTERNAL -> "Display · Second Screen Only"
+            SystemAction.WAKE_ON_LAN -> "Wake-on-LAN (Magic Packet)"
+            SystemAction.LOCK -> "System · Lock Screen"
+            SystemAction.SLEEP -> "System · Sleep"
+            SystemAction.MONITOR_OFF -> "System · Turn Off Display"
+            SystemAction.REBOOT -> "System · Reboot PC"
+            SystemAction.SHUTDOWN -> "System · Shut Down PC"
+        }
+    }
+
     private fun devSuffix(prefs: SharedPreferences): String =
         TvStore.activeId(prefs)?.let { "_$it" } ?: ""
 
     private fun key(prefs: SharedPreferences): String = "pc_shortcuts${devSuffix(prefs)}"
     private fun seededBuiltinsKey(prefs: SharedPreferences): String = "pc_cats_seeded_v1${devSuffix(prefs)}"
     private fun hiddenCatsKey(prefs: SharedPreferences): String = "pc_hidden_cats${devSuffix(prefs)}"
+    private fun catOrderKey(prefs: SharedPreferences): String = "pc_cat_order${devSuffix(prefs)}"
     private fun activeCatKey(prefs: SharedPreferences): String = "pc_active_cat${devSuffix(prefs)}"
     private fun collapsedKey(prefs: SharedPreferences): String = "pc_shortcuts_collapsed${devSuffix(prefs)}"
+
+    /** Parses a comma-separated category order string and appends any missing categories in default order. */
+    fun parseCategoryOrder(raw: String?): List<Category> {
+        val parsed = if (raw.isNullOrBlank()) {
+            emptyList()
+        } else {
+            raw.split(',').mapNotNull { token ->
+                Category.entries.firstOrNull { it.key == token.trim() }
+            }.distinct()
+        }
+        return parsed + Category.entries.filter { it !in parsed }
+    }
+
+    fun getCategoryOrder(prefs: SharedPreferences): List<Category> =
+        parseCategoryOrder(prefs.getString(catOrderKey(prefs), ""))
+
+    fun setCategoryOrder(prefs: SharedPreferences, order: List<Category>) {
+        val normalized = (order.distinct() + Category.entries.filter { it !in order })
+        prefs.edit().putString(catOrderKey(prefs), normalized.joinToString(",") { it.key }).apply()
+    }
 
     fun getHiddenCategories(prefs: SharedPreferences): Set<Category> {
         val raw = prefs.getString(hiddenCatsKey(prefs), "") ?: ""
@@ -197,7 +234,7 @@ object PcShortcutStore {
 
     fun visibleCategories(prefs: SharedPreferences): List<Category> {
         val hidden = getHiddenCategories(prefs)
-        return Category.entries.filter { it !in hidden }
+        return getCategoryOrder(prefs).filter { it !in hidden }
     }
 
     fun getActiveCategory(prefs: SharedPreferences): Category {
@@ -263,6 +300,28 @@ object PcShortcutStore {
     fun listForCategory(prefs: SharedPreferences, category: Category): List<Shortcut> =
         list(prefs).filter { it.category == category }
 
+    /**
+     * Pure helper returning a new full shortcut list with items in [category] arranged in
+     * [orderedCategoryItems] order while preserving all other categories unchanged.
+     */
+    fun applyCategoryShortcutOrder(
+        all: List<Shortcut>,
+        category: Category,
+        orderedCategoryItems: List<Shortcut>,
+    ): List<Shortcut> {
+        val others = all.filter { it.category != category }
+        val normalized = orderedCategoryItems.map { it.copy(category = category) }
+        return others + normalized
+    }
+
+    fun reorderCategoryShortcuts(
+        prefs: SharedPreferences,
+        category: Category,
+        orderedCategoryItems: List<Shortcut>,
+    ) {
+        save(prefs, applyCategoryShortcutOrder(list(prefs), category, orderedCategoryItems))
+    }
+
     fun save(prefs: SharedPreferences, items: List<Shortcut>) {
         val arr = JSONArray()
         items.forEach {
@@ -304,6 +363,7 @@ object PcShortcutStore {
             .remove("pc_shortcuts_$deviceId")
             .remove("pc_cats_seeded_v1_$deviceId")
             .remove("pc_hidden_cats_$deviceId")
+            .remove("pc_cat_order_$deviceId")
             .remove("pc_active_cat_$deviceId")
             .remove("pc_shortcuts_collapsed_$deviceId")
             .apply()
