@@ -46,10 +46,11 @@ class MainActivity : AppCompatActivity() {
     private var wifiPcMode = false
     private fun pcSink(): PcInputSink = if (wifiPcMode) wifiPc else btHid
     private var pcTouchpadGesture: PcTouchpadGesture? = null
-    private var pcKeyboardOpen = false
+    private var pcInputFocused = false
     private var pcOneShotMods = 0
     private var pcLockedMods = 0
     private var pcResettingInput = false
+    private var pcLastSentText = ""
     private var pcFnDrawerOpen = false
     private var pcKeyRepeatRunnable: Runnable? = null
 
@@ -67,7 +68,6 @@ class MainActivity : AppCompatActivity() {
             prefs.getString(PREF_SHORTCUT_STYLE, STYLE_ICONS) ?: STYLE_ICONS
         private const val MAX_KEY_BACKLOG = 2
         private const val REQ_BT_PERMS = 501
-        private const val PC_SENTINEL = "\u200B"
     }
     private var shortcutPromptDialog: android.app.Dialog? = null
     private var shieldCompanionPromptDialog: androidx.appcompat.app.AlertDialog? = null
@@ -158,7 +158,14 @@ class MainActivity : AppCompatActivity() {
         )
         if (pcMode) {
             @Suppress("DEPRECATION")
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            window.setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+            )
+            // Keep bottom padding compact since the keyboard/modifier dock stays pinned at the bottom
+            val inner = findViewById<View>(R.id.main_scroll_inner)
+            val d = resources.displayMetrics.density
+            inner.setPadding(inner.paddingLeft, inner.paddingTop, inner.paddingRight, (10 * d).toInt())
         }
         lastAppliedThemeId = ThemeManager.getActiveThemeId(this)
         applyTheme()
@@ -1248,14 +1255,6 @@ class MainActivity : AppCompatActivity() {
             }
             setTextColor(theme.primaryText)
         }
-        findViewById<View>(R.id.btn_pc_keyboard)?.background = GradientDrawable().apply {
-            cornerRadius = 22f * pcD
-            setColor(theme.circleBtnBg)
-            setStroke((1f * pcD).toInt(), theme.btnGhostBorder)
-        }
-        findViewById<android.widget.ImageView>(R.id.iv_pc_keyboard_icon)?.imageTintList =
-            ColorStateList.valueOf(theme.circleBtnIconTint)
-        findViewById<TextView>(R.id.tv_pc_keyboard_label)?.setTextColor(theme.primaryText)
         findViewById<View>(R.id.pc_keyboard_input_row)?.background = GradientDrawable().apply {
             cornerRadius = 14f * pcD
             setColor(theme.surfaceBg)
@@ -2416,10 +2415,6 @@ class MainActivity : AppCompatActivity() {
         surface.setOnTouchListener { v, ev ->
             pcTouchpadGesture?.onTouch(v, ev) ?: false
         }
-        findViewById<View>(R.id.btn_pc_keyboard).setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            setPcKeyboardOpen(true)
-        }
         findViewById<View>(R.id.pc_status_banner).setOnClickListener {
             reconnectActivePc()
         }
@@ -2536,7 +2531,11 @@ class MainActivity : AppCompatActivity() {
         bindSpecialKey(R.id.btn_pc_key_esc, HidProtocol.KEY_ESC)
         bindRepeatableView(findViewById(R.id.btn_pc_key_bksp), HidProtocol.KEY_BACKSPACE)
         bindRepeatableView(findViewById(R.id.btn_pc_key_del), HidProtocol.KEY_DELETE)
-        bindSpecialKey(R.id.btn_pc_key_enter, HidProtocol.KEY_ENTER)
+        findViewById<View>(R.id.btn_pc_key_enter).setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            sendPcKeyWithActiveMods(HidProtocol.KEY_ENTER)
+            clearPcKeyboardBuffer()
+        }
 
         findViewById<View>(R.id.btn_pc_fn_toggle).setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -2578,17 +2577,30 @@ class MainActivity : AppCompatActivity() {
         populateFnRow(R.id.pc_fn_fkeys_row, HidProtocol.FUNCTION_KEYS)
         refreshPcFnDrawerUi()
 
-        findViewById<View>(R.id.btn_pc_keyboard_close).setOnClickListener {
+        val closeBtn = findViewById<View>(R.id.btn_pc_keyboard_close)
+        closeBtn.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            setPcKeyboardOpen(false)
+            dismissPcSoftKeyboard()
         }
 
-        val input = findViewById<EditText>(R.id.pc_keyboard_input)
-        resetPcKeyboardSentinel(input)
+        val input = findViewById<PcKeyEditText>(R.id.pc_keyboard_input)
+        clearPcKeyboardBuffer(input)
+
+        input.setOnFocusChangeListener { _, hasFocus ->
+            pcInputFocused = hasFocus
+            closeBtn.visibility = if (hasFocus) View.VISIBLE else View.GONE
+        }
+
+        input.onEmptyBackspace = {
+            if (pcMode) {
+                sendPcKeyWithActiveMods(HidProtocol.KEY_BACKSPACE)
+            }
+        }
 
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
                 sendPcKeyWithActiveMods(HidProtocol.KEY_ENTER)
+                clearPcKeyboardBuffer(input)
                 true
             } else false
         }
@@ -2597,36 +2609,45 @@ class MainActivity : AppCompatActivity() {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 when (keyCode) {
                     KeyEvent.KEYCODE_DEL -> {
-                        sendPcKeyWithActiveMods(HidProtocol.KEY_BACKSPACE)
-                        resetPcKeyboardSentinel(input)
-                        return@setOnKeyListener true
+                        if (input.text.isNullOrEmpty()) {
+                            sendPcKeyWithActiveMods(HidProtocol.KEY_BACKSPACE)
+                            return@setOnKeyListener true
+                        }
+                        return@setOnKeyListener false
                     }
                     KeyEvent.KEYCODE_ENTER -> {
                         sendPcKeyWithActiveMods(HidProtocol.KEY_ENTER)
+                        clearPcKeyboardBuffer(input)
                         return@setOnKeyListener true
                     }
                     KeyEvent.KEYCODE_TAB -> {
                         sendPcKeyWithActiveMods(HidProtocol.KEY_TAB)
+                        clearPcKeyboardBuffer(input)
                         return@setOnKeyListener true
                     }
                     KeyEvent.KEYCODE_ESCAPE -> {
                         sendPcKeyWithActiveMods(HidProtocol.KEY_ESC)
+                        clearPcKeyboardBuffer(input)
                         return@setOnKeyListener true
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
                         sendPcKeyWithActiveMods(HidProtocol.KEY_UP)
+                        clearPcKeyboardBuffer(input)
                         return@setOnKeyListener true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
                         sendPcKeyWithActiveMods(HidProtocol.KEY_DOWN)
+                        clearPcKeyboardBuffer(input)
                         return@setOnKeyListener true
                     }
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
                         sendPcKeyWithActiveMods(HidProtocol.KEY_LEFT)
+                        clearPcKeyboardBuffer(input)
                         return@setOnKeyListener true
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         sendPcKeyWithActiveMods(HidProtocol.KEY_RIGHT)
+                        clearPcKeyboardBuffer(input)
                         return@setOnKeyListener true
                     }
                 }
@@ -2635,56 +2656,59 @@ class MainActivity : AppCompatActivity() {
         }
 
         input.doAfterTextChanged { editable ->
-            if (pcResettingInput || !pcKeyboardOpen) return@doAfterTextChanged
-            val text = editable?.toString() ?: ""
-            if (text == PC_SENTINEL) return@doAfterTextChanged
+            if (pcResettingInput || !pcMode) return@doAfterTextChanged
+            val current = editable?.toString() ?: ""
+            updatePcKeyboardPlaceholderVisibility(current.isEmpty())
 
-            if (text.isEmpty()) {
-                // Sentinel was deleted -> user pressed Backspace on the Android soft keyboard
-                sendPcKeyWithActiveMods(HidProtocol.KEY_BACKSPACE)
-            } else {
-                val typed = text.replace(PC_SENTINEL, "")
-                if (typed.isNotEmpty()) {
-                    sendPcTypedWithActiveMods(typed)
-                }
+            val activeMods = pcOneShotMods or pcLockedMods
+            val diff = PcKeyboardLogic.computeTextDiff(pcLastSentText, current)
+
+            // When Ctrl/Shift/Alt/Win is active and the user taps a key on the soft keyboard,
+            // send that modified combo directly without polluting the visible text line.
+            if (activeMods != 0 && diff.textToType.isNotEmpty() && diff.backspaces == 0) {
+                sendPcTypedWithActiveMods(diff.textToType)
+                pcResettingInput = true
+                input.setText(pcLastSentText)
+                input.setSelection(pcLastSentText.length)
+                pcResettingInput = false
+                updatePcKeyboardPlaceholderVisibility(pcLastSentText.isEmpty())
+                return@doAfterTextChanged
             }
-            resetPcKeyboardSentinel(input)
+
+            if (diff.backspaces > 0) {
+                repeat(diff.backspaces) { sendPcKeyWithActiveMods(HidProtocol.KEY_BACKSPACE, fromTextDiff = true) }
+            }
+            if (diff.textToType.isNotEmpty()) {
+                sendPcTypedWithActiveMods(diff.textToType)
+            }
+            pcLastSentText = current
         }
     }
 
-    private fun resetPcKeyboardSentinel(input: EditText) {
-        pcResettingInput = true
-        input.setText(PC_SENTINEL)
-        input.setSelection(PC_SENTINEL.length)
-        pcResettingInput = false
+    private fun updatePcKeyboardPlaceholderVisibility(empty: Boolean) {
+        findViewById<View>(R.id.pc_keyboard_placeholder)?.visibility =
+            if (empty) View.VISIBLE else View.GONE
+    }
+
+    private fun clearPcKeyboardBuffer(input: EditText? = findViewById(R.id.pc_keyboard_input)) {
+        pcLastSentText = ""
+        if (input != null) {
+            pcResettingInput = true
+            input.setText("")
+            pcResettingInput = false
+        }
+        updatePcKeyboardPlaceholderVisibility(true)
     }
 
     private fun togglePcModifier(modBit: Int, lockDirect: Boolean) {
-        val isOneShot = (pcOneShotMods and modBit) != 0
-        val isLocked = (pcLockedMods and modBit) != 0
-        when {
-            lockDirect -> {
-                if (isLocked) {
-                    pcLockedMods = pcLockedMods and modBit.inv()
-                } else {
-                    pcOneShotMods = pcOneShotMods and modBit.inv()
-                    pcLockedMods = pcLockedMods or modBit
-                }
-            }
-            isLocked -> {
-                pcLockedMods = pcLockedMods and modBit.inv()
-            }
-            isOneShot -> {
-                // Second tap promotes one-shot -> locked
-                pcOneShotMods = pcOneShotMods and modBit.inv()
-                pcLockedMods = pcLockedMods or modBit
-            }
-            else -> {
-                pcOneShotMods = pcOneShotMods or modBit
-            }
-        }
-        val active = ((pcOneShotMods or pcLockedMods) and modBit) != 0
-        pcSink().setModifier(modBit, active)
+        val next = PcKeyboardLogic.nextModifierState(
+            PcKeyboardLogic.ModState(pcOneShotMods, pcLockedMods),
+            modBit,
+            longPress = lockDirect,
+        )
+        pcOneShotMods = next.oneShot
+        pcLockedMods = next.locked
+        pcSink().setModifier(modBit, next.isActive(modBit))
         refreshPcModifierUi()
     }
 
@@ -2722,7 +2746,7 @@ class MainActivity : AppCompatActivity() {
         refreshPcModifierUi()
     }
 
-    private fun sendPcKeyWithActiveMods(hidKeyCode: Int) {
+    private fun sendPcKeyWithActiveMods(hidKeyCode: Int, fromTextDiff: Boolean = false) {
         if (!pcSink().isConnected()) {
             reconnectActivePc()
             return
@@ -2730,6 +2754,28 @@ class MainActivity : AppCompatActivity() {
         val mods = pcOneShotMods or pcLockedMods
         pcSink().sendKeyTap(hidKeyCode, mods)
         consumePcOneShotModifiers()
+        if (!fromTextDiff && pcLastSentText.isNotEmpty()) {
+            when (hidKeyCode) {
+                HidProtocol.KEY_BACKSPACE -> {
+                    val trimmed = pcLastSentText.dropLast(1)
+                    pcLastSentText = trimmed
+                    findViewById<EditText>(R.id.pc_keyboard_input)?.let { input ->
+                        pcResettingInput = true
+                        input.setText(trimmed)
+                        input.setSelection(trimmed.length)
+                        pcResettingInput = false
+                    }
+                    updatePcKeyboardPlaceholderVisibility(trimmed.isEmpty())
+                }
+                HidProtocol.KEY_ENTER,
+                HidProtocol.KEY_TAB,
+                HidProtocol.KEY_ESC,
+                HidProtocol.KEY_LEFT,
+                HidProtocol.KEY_RIGHT,
+                HidProtocol.KEY_UP,
+                HidProtocol.KEY_DOWN -> clearPcKeyboardBuffer()
+            }
+        }
     }
 
     private fun sendPcTypedWithActiveMods(typed: String) {
@@ -2806,37 +2852,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setPcKeyboardOpen(open: Boolean) {
-        pcKeyboardOpen = open
-        val triggerRow = findViewById<View>(R.id.pc_keyboard_trigger_row)
-        val panel = findViewById<View>(R.id.pc_keyboard_panel)
+    private fun dismissPcSoftKeyboard() {
         val input = findViewById<EditText>(R.id.pc_keyboard_input)
-        val inner = findViewById<View>(R.id.main_scroll_inner)
-        val d = resources.displayMetrics.density
         val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-
-        if (open) {
-            triggerRow.visibility = View.GONE
-            panel.visibility = View.VISIBLE
-            inner.setPadding(inner.paddingLeft, inner.paddingTop, inner.paddingRight, (8 * d).toInt())
-            resetPcKeyboardSentinel(input)
-            refreshPcModifierUi()
-            refreshPcFnDrawerUi()
-            input.requestFocus()
-            input.post {
-                imm.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-            }
-        } else {
-            pcFnDrawerOpen = false
-            pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
-            pcKeyRepeatRunnable = null
-            clearPcKeyboardModifiers()
-            imm.hideSoftInputFromWindow(input.windowToken, 0)
-            input.clearFocus()
-            panel.visibility = View.GONE
-            triggerRow.visibility = View.VISIBLE
-            inner.setPadding(inner.paddingLeft, inner.paddingTop, inner.paddingRight, (48 * d).toInt())
-        }
+        pcFnDrawerOpen = false
+        pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
+        pcKeyRepeatRunnable = null
+        clearPcKeyboardModifiers()
+        clearPcKeyboardBuffer(input)
+        imm.hideSoftInputFromWindow(input.windowToken, 0)
+        input.clearFocus()
+        pcInputFocused = false
+        findViewById<View>(R.id.btn_pc_keyboard_close)?.visibility = View.GONE
+        refreshPcFnDrawerUi()
     }
 
     private fun applyBluetoothPcState(state: BluetoothHidClient.State) {
@@ -3255,7 +3283,7 @@ class MainActivity : AppCompatActivity() {
     override fun onBackPressed() {
         when {
             isLocked       -> exitTouchpadFn?.invoke()
-            pcKeyboardOpen -> setPcKeyboardOpen(false)
+            pcInputFocused -> dismissPcSoftKeyboard()
             numpadOpen     -> setNumpadMode(false)
             else           -> super.onBackPressed()
         }

@@ -30,10 +30,13 @@ internal class PcTouchpadGesture(
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var downX = 0f
     private var downY = 0f
+    private var downTime = 0L
     private var lastX = 0f
     private var lastY = 0f
     private var lastEventTime = 0L
     private var moved = false
+    private var maxDistFromDown = 0f
+    private var driftedPastLongPress = false
     private var dxCarry = 0f
     private var dyCarry = 0f
     private var smoothedSpeed = 0f
@@ -59,6 +62,10 @@ internal class PcTouchpadGesture(
     private var pinchCtrlHeld = false
 
     private val tapThresholdPx = 2.2f * density
+    // Allow natural finger-pad flattening / slight drift while holding for long-press
+    private val longPressDriftPx = 10f * density
+    private val tapReleaseSlopPx = 8f * density
+    private val tapReleaseMaxMs = 260L
     private val scrollStartPx = 9f * density
     private val pinchStartPx = 15f * density
     private val scrollStepPx = 16f * density
@@ -67,7 +74,7 @@ internal class PcTouchpadGesture(
     private val longPressTimeoutMs = 350L
 
     private val longPressRunnable = Runnable {
-        if (!moved && !hadMultiTouch && !dragLocked) {
+        if (!driftedPastLongPress && !hadMultiTouch && !dragLocked) {
             dragLocked = true
             longPressedThisTouch = true
             moved = true
@@ -109,10 +116,13 @@ internal class PcTouchpadGesture(
                 val y = event.getY(0)
                 downX = x
                 downY = y
+                downTime = event.eventTime
                 lastX = x
                 lastY = y
                 lastEventTime = event.eventTime
                 moved = false
+                maxDistFromDown = 0f
+                driftedPastLongPress = false
                 dxCarry = 0f
                 dyCarry = 0f
                 smoothedSpeed = 0f
@@ -184,13 +194,15 @@ internal class PcTouchpadGesture(
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(longPressRunnable)
                 endPinchIfActive()
-                if (!moved && !hadMultiTouch && !longPressedThisTouch) {
-                    if (dragLocked) {
+                if (!hadMultiTouch && !longPressedThisTouch) {
+                    val isQuickReleaseTap =
+                        (event.eventTime - downTime) <= tapReleaseMaxMs && maxDistFromDown < tapReleaseSlopPx
+                    if (dragLocked && (!moved || isQuickReleaseTap)) {
                         dragLocked = false
                         hid.setMouseButton(HidProtocol.MOUSE_LEFT, false)
                         v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         onDragLockChanged(false)
-                    } else {
+                    } else if (!dragLocked && !moved) {
                         v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         hid.click(HidProtocol.MOUSE_LEFT)
                     }
@@ -226,16 +238,22 @@ internal class PcTouchpadGesture(
         val x = event.getX(idx)
         val y = event.getY(idx)
 
+        val totalDx = x - downX
+        val totalDy = y - downY
+        val fromDown = hypot(totalDx.toDouble(), totalDy.toDouble()).toFloat()
+        if (fromDown > maxDistFromDown) maxDistFromDown = fromDown
+        if (!driftedPastLongPress && maxDistFromDown >= longPressDriftPx) {
+            driftedPastLongPress = true
+            handler.removeCallbacks(longPressRunnable)
+        }
+
         var rawDx: Float
         var rawDy: Float
         if (!moved) {
-            val totalDx = x - downX
-            val totalDy = y - downY
-            val fromDown = hypot(totalDx.toDouble(), totalDy.toDouble()).toFloat()
             if (fromDown < tapThresholdPx) return
             // Engage drag immediately on this exact frame using only the excess beyond tap slop
-            // (zero dropped frame AND zero initial jump).
-            handler.removeCallbacks(longPressRunnable)
+            // (zero dropped frame AND zero initial jump), while still allowing slight finger
+            // settling (< longPressDriftPx) to complete a long-press.
             moved = true
             val excess = (fromDown - tapThresholdPx) / fromDown
             rawDx = totalDx * excess

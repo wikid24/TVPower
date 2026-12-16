@@ -236,4 +236,53 @@ class WifiPcProtoTest {
         assertTrue(builtIns.any { it.categoryKey == "display" })
         assertTrue(builtIns.any { it.categoryKey == "power" })
     }
+
+    @Test
+    fun pcModifierTwoTapTriggersDownThenUpAndLongPressLocks() {
+        val win = HidProtocol.MOD_LEFT_GUI
+        val off = PcKeyboardLogic.ModState(0, 0)
+
+        // Tap 1: Off -> One-Shot (active = true -> sends Win DOWN)
+        val afterTap1 = PcKeyboardLogic.nextModifierState(off, win, longPress = false)
+        assertTrue(afterTap1.isActive(win))
+        assertEquals(win, afterTap1.oneShot)
+        assertEquals(0, afterTap1.locked)
+
+        // Tap 2: One-Shot -> Off (active = false -> sends Win UP, triggering Start Menu in 2 taps!)
+        val afterTap2 = PcKeyboardLogic.nextModifierState(afterTap1, win, longPress = false)
+        assertEquals(0, afterTap2.oneShot)
+        assertEquals(0, afterTap2.locked)
+        assertTrue(!afterTap2.isActive(win))
+
+        // Long-press: locks modifier until tapped or long-pressed again
+        val locked = PcKeyboardLogic.nextModifierState(off, win, longPress = true)
+        assertTrue(locked.isActive(win))
+        assertEquals(win, locked.locked)
+        val unlocked = PcKeyboardLogic.nextModifierState(locked, win, longPress = false)
+        assertTrue(!unlocked.isActive(win))
+    }
+
+    @Test
+    fun pcKeyboardTextDiffHandlesSwipeTypingAndAutocorrect() {
+        // Swiping a whole word at once
+        assertEquals(
+            PcKeyboardLogic.TextDiff(backspaces = 0, textToType = "hello"),
+            PcKeyboardLogic.computeTextDiff("", "hello"),
+        )
+        // Swiping a second word (IME adds space + word)
+        assertEquals(
+            PcKeyboardLogic.TextDiff(backspaces = 0, textToType = " world"),
+            PcKeyboardLogic.computeTextDiff("hello", "hello world"),
+        )
+        // Autocorrect replacing suffix ("helo" -> "hello ")
+        assertEquals(
+            PcKeyboardLogic.TextDiff(backspaces = 1, textToType = "lo "),
+            PcKeyboardLogic.computeTextDiff("helo", "hello "),
+        )
+        // Backspace deletion
+        assertEquals(
+            PcKeyboardLogic.TextDiff(backspaces = 1, textToType = ""),
+            PcKeyboardLogic.computeTextDiff("hello", "hell"),
+        )
+    }
 }

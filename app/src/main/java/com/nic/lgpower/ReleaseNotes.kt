@@ -13,6 +13,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(71, "1.46.9", "2026-12-16", listOf(
+            "Kept the PC keyboard text box and modifier/special-key bar always visible below the touchpad (removed the extra Keyboard button step)",
+            "Enabled swipe/glide typing, autocorrect, and live visible text in the PC keyboard text box",
+            "Fixed PC modifier keys (Win, Ctrl, Alt, Shift) so 2 taps cleanly trigger a standalone press (Down + Up); long-press locks",
+            "Added drift tolerance (10dp) to PC touchpad long-press drag-lock so slight finger settling no longer cancels long-press",
+        )),
         Release(70, "1.46.8", "2026-12-15", listOf(
             "Updated Show the Tour to support NVIDIA Shield, Wi-Fi PC, and Bluetooth PC in addition to LG TV, with tailored remote and Settings walkthroughs",
             "Added a Show brightness slider toggle in Settings for LG TVs (matching Show volume buttons)",

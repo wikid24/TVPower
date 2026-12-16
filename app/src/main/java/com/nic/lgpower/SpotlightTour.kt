@@ -107,8 +107,8 @@ object Tour {
                     "Tap any chip to run a keyboard combo, media control, display switch, or power action. Long-press to edit, tap + to add, or Aa to resize."),
                 Step(R.id.pc_touchpad_surface, "Multi-touch trackpad",
                     "1-finger drag moves the cursor, 1-finger tap left-clicks, 2-finger tap right-clicks, 2-finger drag scrolls, pinch zooms, and long-press & drag moves windows."),
-                Step(R.id.btn_pc_keyboard, "Keyboard & special keys",
-                    "Opens the inline keyboard while keeping the trackpad active above it — with Ctrl/Shift/Alt/Win modifiers, arrow keys, and the Fn drawer (F1–F12, Home, End, PgUp/PgDn). Next opens Settings."),
+                Step(R.id.pc_keyboard_panel, "Keyboard & special keys",
+                    "Tap the text box to type or swipe with your Android keyboard while keeping the trackpad active above it — or tap Ctrl/Shift/Alt/Win, arrows, and the Fn drawer anytime. Next opens Settings."),
             )
         }
     }
