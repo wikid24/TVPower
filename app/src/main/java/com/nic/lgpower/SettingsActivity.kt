@@ -515,7 +515,7 @@ class SettingsActivity : AppCompatActivity() {
         } else {
             "${items.size} shortcut${if (items.size == 1) "" else "s"} — tap a chip to edit or delete"
         }
-        items.forEach { item ->
+            items.forEach { item ->
             val chip = TextView(this).apply {
                 text = item.label
                 textSize = size.textSp
@@ -533,6 +533,22 @@ class SettingsActivity : AppCompatActivity() {
             }
             wrap.addView(chip)
         }
+        val catsChip = TextView(this).apply {
+            text = "Categories…"
+            textSize = size.textSp
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(theme.btnAccentBg)
+            setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
+            background = GradientDrawable().apply {
+                cornerRadius = 10f * d
+                setColor(0)
+                setStroke(dp(1), theme.btnGhostBorder)
+            }
+            setOnClickListener {
+                showPcCategoryVisibilityDialog(prefs) { refreshSettingsPcShortcuts() }
+            }
+        }
+        wrap.addView(catsChip)
     }
 
     private var pendingThemeRefresh = false

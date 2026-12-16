@@ -34,6 +34,7 @@ class SetupActivity : AppCompatActivity() {
     private var addCancelled = false
     // Fingerprints from discovery, and the one for the TV being paired (fetched for manual entries)
     private val udns = HashMap<String, String>()
+    private val pcMacs = HashMap<String, String>()
     @Volatile private var pairedUdn: String? = null
     private var stopPairing: (() -> Unit)? = null
     private val timeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -139,6 +140,7 @@ class SetupActivity : AppCompatActivity() {
             }
             pcList.get().forEach { p ->
                 val label = p.hostname.ifBlank { "PC" }
+                if (p.mac.isNotBlank()) pcMacs[p.ip] = p.mac
                 devices.add(DiscoveredDevice(p.ip, label, null, TvStore.TYPE_WIFI_PC))
             }
             runOnUiThread {
@@ -545,7 +547,7 @@ class SetupActivity : AppCompatActivity() {
                             pinGroup.visibility = View.GONE
                             prefs.edit()
                                 .putString("tv_ip", ip)
-                                .putString("tv_mac", "")
+                                .putString("tv_mac", pcMacs[ip].orEmpty())
                                 .putString("client_key", token)
                                 .putString("device_type", TvStore.TYPE_WIFI_PC)
                                 .apply()

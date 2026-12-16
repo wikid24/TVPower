@@ -13,6 +13,13 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(63, "1.46.1", "2026-12-15", listOf(
+            "Organized PC shortcuts into clean categories (Shortcuts, Media, Display, Power) with a compact top tab strip, 1-tap Hide/Show category picker, and collapsible bar",
+            "Added Media presets (Previous Track, Play/Pause, Next Track, Stop, Mute, Vol+/Vol-)",
+            "Added Windows & Linux Display presets (PC Screen Only, Duplicate, Extend, 2nd Screen Only) via PC Server",
+            "Added PC Power & System actions (Wake-on-LAN with automatic MAC discovery, Lock Screen, Sleep, Screen Off, Reboot, Power Off with safety confirmations)",
+            "First persistently signed Release APK for seamless in-app updates, plus a clear pre-install signature check in AppUpdater",
+        )),
         Release(62, "1.46.0", "2026-12-15", listOf(
             "Added in-app version update checking & APK installation on Android (Settings › Check for updates, plus a quiet daily check)",
             "Added built-in version update checking & self-update to TV Power PC Server on Windows (tray menu, User & Service mode) and Linux (tray menu + --check-update / --update)",

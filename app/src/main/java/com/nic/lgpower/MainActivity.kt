@@ -2892,6 +2892,7 @@ class MainActivity : AppCompatActivity() {
             is WifiPcClient.State.Connected -> {
                 setStatus(TvStatus.CONNECTED)
                 banner.visibility = View.GONE
+                maybeBackfillWifiPcMac(state.ip)
             }
             WifiPcClient.State.Connecting -> {
                 setStatus(TvStatus.CHECKING)
@@ -2989,25 +2990,190 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun maybeBackfillWifiPcMac(ip: String) {
+        val active = TvStore.active(appPrefs) ?: return
+        if (!TvStore.isWifiPc(active) || active.mac.isNotBlank() || ip.isBlank()) return
+        Thread {
+            val found = WifiPcDiscovery.discover(this, timeoutMs = 900)
+                .firstOrNull { it.ip == ip && it.mac.isNotBlank() }
+                ?: return@Thread
+            runOnUiThread {
+                val cur = TvStore.active(appPrefs) ?: return@runOnUiThread
+                if (cur.id == active.id && cur.mac.isBlank()) {
+                    TvStore.update(appPrefs, cur.id, cur.name, cur.ip, found.mac)
+                }
+            }
+        }.start()
+    }
+
+    private fun executePcShortcut(item: PcShortcutStore.Shortcut) {
+        val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
+        if (sys != null) {
+            if (sys == PcShortcutStore.SystemAction.WAKE_ON_LAN) {
+                val active = TvStore.active(appPrefs)
+                val mac = active?.mac.orEmpty()
+                if (mac.isBlank()) {
+                    Toast.makeText(
+                        this,
+                        "No MAC address saved yet — connect once over Wi-Fi or set it in Settings › Saved Devices",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return
+                }
+                Thread {
+                    client.sendWakeOnLan()
+                    runOnUiThread {
+                        Toast.makeText(this, "Sent Wake-on-LAN to ${active?.name ?: "PC"}", Toast.LENGTH_SHORT).show()
+                    }
+                }.start()
+                return
+            }
+
+            val runAction = {
+                if (!pcSink().isConnected()) {
+                    reconnectActivePc()
+                    Toast.makeText(this, "Connecting to PC…", Toast.LENGTH_SHORT).show()
+                } else {
+                    val wireId = sys.wireId
+                    val handled = wireId != null && pcSink().sendSystemAction(wireId)
+                    if (!handled) {
+                        val fb = sys.btFallbackSpec?.let { HidProtocol.parseShortcut(it) }
+                        if (fb != null) {
+                            pcSink().sendShortcut(fb)
+                        } else {
+                            Toast.makeText(
+                                this,
+                                "${sys.label} requires Wi-Fi PC Server connection",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                }
+            }
+
+            val confirm = sys.confirmMessage
+            if (confirm != null) {
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle(item.label)
+                    .setMessage(confirm)
+                    .setPositiveButton(item.label) { _, _ -> runAction() }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            } else {
+                runAction()
+            }
+            return
+        }
+
+        if (!pcSink().isConnected()) {
+            reconnectActivePc()
+            Toast.makeText(this, "Connecting to PC…", Toast.LENGTH_SHORT).show()
+            return
+        }
+        HidProtocol.parseShortcut(item.spec)?.let { parsed -> pcSink().sendShortcut(parsed) }
+    }
+
     private fun refreshPcShortcuts() {
-        val wrap = findViewById<WrapLayout>(R.id.pc_shortcuts_wrap)
-        wrap.removeAllViews()
         val theme = ThemeManager.getActiveTheme(this)
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
+
+        val catTabs = findViewById<LinearLayout>(R.id.pc_category_tabs)
+        val manageBtn = findViewById<TextView>(R.id.btn_pc_categories_manage)
+        val collapseBtn = findViewById<TextView>(R.id.btn_pc_shortcuts_collapse)
+        val wrap = findViewById<WrapLayout>(R.id.pc_shortcuts_wrap)
+
+        val visibleCats = PcShortcutStore.visibleCategories(appPrefs)
+        val activeCat = PcShortcutStore.getActiveCategory(appPrefs)
+        val collapsed = PcShortcutStore.isCollapsed(appPrefs)
+
+        // Category pills strip
+        catTabs.removeAllViews()
+        visibleCats.forEachIndexed { idx, cat ->
+            val selected = cat == activeCat && !collapsed
+            val pill = TextView(this).apply {
+                text = cat.label
+                textSize = 11.5f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(if (selected) theme.btnAccentText else theme.secondaryText)
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                background = GradientDrawable().apply {
+                    cornerRadius = 12f * d
+                    setColor(if (selected) theme.btnAccentBg else theme.surfaceBg)
+                }
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    if (cat == activeCat && !collapsed) {
+                        PcShortcutStore.setCollapsed(appPrefs, true)
+                    } else {
+                        PcShortcutStore.setActiveCategory(appPrefs, cat)
+                        PcShortcutStore.setCollapsed(appPrefs, false)
+                    }
+                    refreshPcShortcuts()
+                }
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            if (idx > 0) lp.marginStart = dp(6)
+            catTabs.addView(pill, lp)
+        }
+
+        // Hide/Show categories button + Collapse toggle
+        manageBtn.setTextColor(theme.secondaryText)
+        manageBtn.background = GradientDrawable().apply {
+            cornerRadius = 10f * d
+            setColor(0)
+            setStroke(dp(1), theme.btnGhostBorder)
+        }
+        manageBtn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            showPcCategoryVisibilityDialog(appPrefs) { refreshPcShortcuts() }
+        }
+
+        collapseBtn.text = if (collapsed || visibleCats.isEmpty()) "▾" else "▴"
+        collapseBtn.setTextColor(theme.secondaryText)
+        collapseBtn.background = GradientDrawable().apply {
+            cornerRadius = 10f * d
+            setColor(0)
+            setStroke(dp(1), theme.btnGhostBorder)
+        }
+        collapseBtn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            PcShortcutStore.setCollapsed(appPrefs, !collapsed)
+            refreshPcShortcuts()
+        }
+
+        wrap.removeAllViews()
+        if (collapsed || visibleCats.isEmpty()) {
+            wrap.visibility = View.GONE
+            return
+        }
+        wrap.visibility = View.VISIBLE
+
         val size = PcShortcutStore.getButtonSize(appPrefs)
         wrap.hGapPx = dp(size.gapDp)
         wrap.vGapPx = dp(size.gapDp)
 
-        val shortcuts = PcShortcutStore.list(appPrefs)
+        val shortcuts = PcShortcutStore.listForCategory(appPrefs, activeCat)
         shortcuts.forEach { item ->
+            val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
+            val isDanger = sys == PcShortcutStore.SystemAction.SHUTDOWN || sys == PcShortcutStore.SystemAction.REBOOT
+            val isWol = sys == PcShortcutStore.SystemAction.WAKE_ON_LAN
             val chip = TextView(this).apply {
                 text = item.label
                 textSize = size.textSp
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(theme.primaryText)
+                setTextColor(
+                    when {
+                        isDanger -> 0xFFFF6B6B.toInt()
+                        isWol -> 0xFF34C759.toInt()
+                        else -> theme.primaryText
+                    }
+                )
                 setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
                 background = GradientDrawable().apply {
                     cornerRadius = 10f * d
@@ -3016,12 +3182,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    if (!pcSink().isConnected()) {
-                        reconnectActivePc()
-                        Toast.makeText(this@MainActivity, "Connecting to PC…", Toast.LENGTH_SHORT).show()
-                        return@setOnClickListener
-                    }
-                    HidProtocol.parseShortcut(item.spec)?.let { parsed -> pcSink().sendShortcut(parsed) }
+                    executePcShortcut(item)
                 }
                 setOnLongClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -3038,7 +3199,7 @@ class MainActivity : AppCompatActivity() {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(theme.btnAccentBg)
             setPadding(dp(size.padHDp), dp(size.padVDp - 1), dp(size.padHDp), dp(size.padVDp - 1))
-            contentDescription = "Add shortcut"
+            contentDescription = "Add shortcut to ${activeCat.label}"
             background = GradientDrawable().apply {
                 cornerRadius = 10f * d
                 setColor(0)
@@ -3046,7 +3207,7 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                showPcShortcutDialog(appPrefs) { refreshPcShortcuts() }
+                showPcShortcutDialog(appPrefs, initialCategory = activeCat) { refreshPcShortcuts() }
             }
         }
         wrap.addView(addChip)

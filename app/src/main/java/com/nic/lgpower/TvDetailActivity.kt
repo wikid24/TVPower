@@ -47,10 +47,8 @@ class TvDetailActivity : AppCompatActivity() {
             }
             isWifiPc -> {
                 findViewById<TextView>(R.id.label_tv_ip).text = "PC IP Address"
-                findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
-                findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
                 findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "Connects over Wi-Fi to TV Power PC Server (TCP 47891 / UDP 47892). Works on Windows and Linux — install the Windows Service from the PC tray icon for Login Screen and UAC support."
+                    "Connects over Wi-Fi to TV Power PC Server (TCP 47891 / UDP 47892). The MAC address is used by the Wake-on-LAN shortcut to wake your PC from sleep or power-off."
                 findViewById<Button>(R.id.btn_use_tv).text = "Use this PC"
                 findViewById<Button>(R.id.btn_remove_tv).text = "Remove this PC"
             }

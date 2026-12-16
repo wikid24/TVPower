@@ -26,7 +26,19 @@ pub const OP_KEY_COMBO: u8 = 0x22;
 pub const OP_TEXT_UTF8: u8 = 0x23;
 pub const OP_CONSUMER_TAP: u8 = 0x24;
 pub const OP_RELEASE_ALL: u8 = 0x25;
+pub const OP_SYS_ACTION: u8 = 0x26;
 pub const OP_PING: u8 = 0x30;
+
+// System action IDs for OP_SYS_ACTION
+pub const SYS_DISPLAY_INTERNAL: u8 = 0x01; // PC Screen Only
+pub const SYS_DISPLAY_CLONE: u8 = 0x02;    // Duplicate
+pub const SYS_DISPLAY_EXTEND: u8 = 0x03;   // Extend
+pub const SYS_DISPLAY_EXTERNAL: u8 = 0x04; // Second Screen Only
+pub const SYS_LOCK: u8 = 0x10;             // Lock Screen
+pub const SYS_SLEEP: u8 = 0x11;            // Sleep
+pub const SYS_SHUTDOWN: u8 = 0x12;         // Power Off
+pub const SYS_REBOOT: u8 = 0x13;           // Reboot
+pub const SYS_MONITOR_OFF: u8 = 0x14;      // Turn Display Off
 
 // Server -> Client TCP opcodes
 pub const OP_PAIR_CHALLENGE: u8 = 0x81;
@@ -48,6 +60,7 @@ pub enum InputEvent {
     TextUtf8(String),
     ConsumerTap { usage: u16 },
     ReleaseAll,
+    SystemAction { action: u8 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,6 +170,9 @@ pub fn decode_input_event(op: u8, payload: &[u8]) -> Option<InputEvent> {
             usage: u16::from_be_bytes([payload[0], payload[1]]),
         }),
         OP_RELEASE_ALL => Some(InputEvent::ReleaseAll),
+        OP_SYS_ACTION if !payload.is_empty() => Some(InputEvent::SystemAction {
+            action: payload[0],
+        }),
         _ => None,
     }
 }
@@ -190,16 +206,25 @@ pub fn encode_input_event(ev: &InputEvent) -> (u8, Vec<u8>) {
         InputEvent::TextUtf8(s) => (OP_TEXT_UTF8, s.as_bytes().to_vec()),
         InputEvent::ConsumerTap { usage } => (OP_CONSUMER_TAP, usage.to_be_bytes().to_vec()),
         InputEvent::ReleaseAll => (OP_RELEASE_ALL, Vec::new()),
+        InputEvent::SystemAction { action } => (OP_SYS_ACTION, vec![*action]),
     }
 }
 
-pub fn format_discovery_reply(hostname: &str, os_name: &str) -> String {
+pub fn format_discovery_reply(hostname: &str, os_name: &str, mac: Option<&str>) -> String {
     let clean_host = hostname.replace('|', "-").trim().to_string();
     let host = if clean_host.is_empty() { "PC" } else { &clean_host };
-    format!(
-        "{}|{}|{}|{}|{}|{}",
-        DISCOVERY_REPLY_PREFIX, host, os_name, TCP_PORT, UDP_PORT, PROTOCOL_VERSION
-    )
+    let clean_mac = mac.unwrap_or("").trim();
+    if clean_mac.is_empty() {
+        format!(
+            "{}|{}|{}|{}|{}|{}",
+            DISCOVERY_REPLY_PREFIX, host, os_name, TCP_PORT, UDP_PORT, PROTOCOL_VERSION
+        )
+    } else {
+        format!(
+            "{}|{}|{}|{}|{}|{}|{}",
+            DISCOVERY_REPLY_PREFIX, host, os_name, TCP_PORT, UDP_PORT, PROTOCOL_VERSION, clean_mac
+        )
+    }
 }
 
 #[cfg(test)]
@@ -233,6 +258,8 @@ mod tests {
             InputEvent::TextUtf8("Hello PC!".into()),
             InputEvent::ConsumerTap { usage: 0x00CD },
             InputEvent::ReleaseAll,
+            InputEvent::SystemAction { action: SYS_DISPLAY_EXTEND },
+            InputEvent::SystemAction { action: SYS_LOCK },
         ];
         for ev in events {
             let (op, payload) = encode_input_event(&ev);

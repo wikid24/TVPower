@@ -18,7 +18,10 @@ use crate::hid_map::{
     MOD_RIGHT_ALT, MOD_RIGHT_CTRL, MOD_RIGHT_GUI, MOD_RIGHT_SHIFT, MOUSE_LEFT, MOUSE_MIDDLE,
     MOUSE_RIGHT,
 };
-use crate::protocol::InputEvent;
+use crate::protocol::{
+    InputEvent, SYS_DISPLAY_CLONE, SYS_DISPLAY_EXTEND, SYS_DISPLAY_EXTERNAL, SYS_DISPLAY_INTERNAL,
+    SYS_LOCK, SYS_MONITOR_OFF, SYS_REBOOT, SYS_SHUTDOWN, SYS_SLEEP,
+};
 use crate::server::{local_lan_ip, start_server, InputBackend, ServerNotice};
 use crate::updater;
 use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void, CString};
@@ -396,6 +399,9 @@ impl UinputState {
                 }
                 self.sync();
             }
+            InputEvent::SystemAction { action } => {
+                execute_linux_system_action(*action);
+            }
         }
     }
 }
@@ -656,8 +662,62 @@ impl XTestState {
                     }
                     (self.flush)(self.display);
                 }
+                InputEvent::SystemAction { action } => {
+                    execute_linux_system_action(*action);
+                }
             }
         }
+    }
+}
+
+fn execute_linux_system_action(action: u8) {
+    match action {
+        SYS_LOCK => {
+            let _ = Command::new("loginctl").arg("lock-session").spawn();
+        }
+        SYS_SLEEP => {
+            let _ = Command::new("systemctl").arg("suspend").spawn();
+        }
+        SYS_SHUTDOWN => {
+            let _ = Command::new("systemctl").arg("poweroff").spawn();
+        }
+        SYS_REBOOT => {
+            let _ = Command::new("systemctl").arg("reboot").spawn();
+        }
+        SYS_MONITOR_OFF => {
+            let _ = Command::new("xset").args(["dpms", "force", "off"]).spawn();
+        }
+        SYS_DISPLAY_INTERNAL | SYS_DISPLAY_CLONE | SYS_DISPLAY_EXTEND | SYS_DISPLAY_EXTERNAL => {
+            // Best-effort X11 xrandr multi-display preset switcher
+            let _ = thread::spawn(move || {
+                let Ok(out) = Command::new("xrandr").arg("--query").output() else { return };
+                let connected: Vec<String> = String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .filter(|l| l.contains(" connected"))
+                    .filter_map(|l| l.split_whitespace().next().map(|s| s.to_string()))
+                    .collect();
+                if connected.len() < 2 {
+                    return;
+                }
+                let (a, b) = (&connected[0], &connected[1]);
+                let _ = match action {
+                    SYS_DISPLAY_INTERNAL => Command::new("xrandr")
+                        .args(["--output", a, "--auto", "--output", b, "--off"])
+                        .status(),
+                    SYS_DISPLAY_EXTERNAL => Command::new("xrandr")
+                        .args(["--output", b, "--auto", "--output", a, "--off"])
+                        .status(),
+                    SYS_DISPLAY_CLONE => Command::new("xrandr")
+                        .args(["--output", a, "--auto", "--output", b, "--auto", "--same-as", a])
+                        .status(),
+                    SYS_DISPLAY_EXTEND => Command::new("xrandr")
+                        .args(["--output", a, "--auto", "--output", b, "--auto", "--right-of", a])
+                        .status(),
+                    _ => return,
+                };
+            });
+        }
+        _ => {}
     }
 }
 

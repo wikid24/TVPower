@@ -15,6 +15,8 @@ use crate::hid_map::{
 };
 use crate::protocol::{
     decode_input_event, encode_input_event, read_frame, write_frame, InputEvent,
+    SYS_DISPLAY_CLONE, SYS_DISPLAY_EXTEND, SYS_DISPLAY_EXTERNAL, SYS_DISPLAY_INTERNAL, SYS_LOCK,
+    SYS_MONITOR_OFF, SYS_REBOOT, SYS_SHUTDOWN, SYS_SLEEP,
 };
 use crate::server::{
     local_lan_ip, start_server, InputBackend, LogBuffer, ServerHandle, ServerNotice,
@@ -454,6 +456,12 @@ extern "system" {
     fn CreateIconIndirect(piconinfo: *const ICONINFO) -> HICON;
     fn DestroyIcon(hIcon: HICON) -> BOOL;
     fn MessageBoxW(hWnd: HWND, lpText: *const u16, lpCaption: *const u16, uType: u32) -> i32;
+    fn LockWorkStation() -> BOOL;
+}
+
+#[link(name = "powrprof")]
+extern "system" {
+    fn SetSuspendState(bHibernate: u8, bForce: u8, bWakeupEventsDisabled: u8) -> u8;
 }
 
 #[link(name = "gdi32")]
@@ -793,7 +801,67 @@ impl InputBackend for WinDirectInjector {
                 push_mod_inputs(&mut inputs, mods, false);
                 send_inputs(&inputs);
             }
+            InputEvent::SystemAction { action } => {
+                execute_windows_system_action(*action);
+            }
         }
+    }
+}
+
+fn execute_windows_system_action(action: u8) {
+    match action {
+        SYS_DISPLAY_INTERNAL => {
+            let _ = Command::new("DisplaySwitch.exe")
+                .creation_flags(CREATE_NO_WINDOW)
+                .arg("/internal")
+                .spawn();
+        }
+        SYS_DISPLAY_CLONE => {
+            let _ = Command::new("DisplaySwitch.exe")
+                .creation_flags(CREATE_NO_WINDOW)
+                .arg("/clone")
+                .spawn();
+        }
+        SYS_DISPLAY_EXTEND => {
+            let _ = Command::new("DisplaySwitch.exe")
+                .creation_flags(CREATE_NO_WINDOW)
+                .arg("/extend")
+                .spawn();
+        }
+        SYS_DISPLAY_EXTERNAL => {
+            let _ = Command::new("DisplaySwitch.exe")
+                .creation_flags(CREATE_NO_WINDOW)
+                .arg("/external")
+                .spawn();
+        }
+        SYS_LOCK => unsafe {
+            LockWorkStation();
+        },
+        SYS_SLEEP => {
+            let _ = thread::spawn(|| unsafe {
+                SetSuspendState(0, 0, 0);
+            });
+        }
+        SYS_SHUTDOWN => {
+            let _ = Command::new("shutdown.exe")
+                .creation_flags(CREATE_NO_WINDOW)
+                .args(["/s", "/t", "0"])
+                .spawn();
+        }
+        SYS_REBOOT => {
+            let _ = Command::new("shutdown.exe")
+                .creation_flags(CREATE_NO_WINDOW)
+                .args(["/r", "/t", "0"])
+                .spawn();
+        }
+        SYS_MONITOR_OFF => {
+            // WM_SYSCOMMAND = 0x0112, SC_MONITORPOWER = 0xF170, power off = 2, HWND_BROADCAST = 0xFFFF
+            let _ = thread::spawn(|| unsafe {
+                thread::sleep(Duration::from_millis(120));
+                PostMessageW(0xFFFF as HWND, 0x0112, 0xF170, 2);
+            });
+        }
+        _ => {}
     }
 }
 

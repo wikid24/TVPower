@@ -39,7 +39,19 @@ object WifiPcProto {
     const val OP_TEXT_UTF8 = 0x23
     const val OP_CONSUMER_TAP = 0x24
     const val OP_RELEASE_ALL = 0x25
+    const val OP_SYS_ACTION = 0x26
     const val OP_PING = 0x30
+
+    // System action IDs for OP_SYS_ACTION (matching pc-server/src/protocol.rs)
+    const val SYS_DISPLAY_INTERNAL = 0x01 // PC Screen Only
+    const val SYS_DISPLAY_CLONE = 0x02    // Duplicate
+    const val SYS_DISPLAY_EXTEND = 0x03   // Extend
+    const val SYS_DISPLAY_EXTERNAL = 0x04 // Second Screen Only
+    const val SYS_LOCK = 0x10             // Lock Screen
+    const val SYS_SLEEP = 0x11            // Sleep
+    const val SYS_SHUTDOWN = 0x12         // Power Off
+    const val SYS_REBOOT = 0x13           // Reboot
+    const val SYS_MONITOR_OFF = 0x14      // Turn Display Off
 
     // Server -> Client opcodes
     const val OP_PAIR_CHALLENGE = 0x81
@@ -57,6 +69,7 @@ object WifiPcProto {
         val tcpPort: Int = TCP_PORT,
         val udpPort: Int = UDP_PORT,
         val version: Int = PROTOCOL_VERSION,
+        val mac: String = "",
     )
 
     data class UdpMotion(
@@ -80,7 +93,8 @@ object WifiPcProto {
         val tcpPort = parts.getOrNull(3)?.toIntOrNull() ?: TCP_PORT
         val udpPort = parts.getOrNull(4)?.toIntOrNull() ?: UDP_PORT
         val ver = parts.getOrNull(5)?.toIntOrNull() ?: PROTOCOL_VERSION
-        return DiscoveredPc(senderIp, host, os, tcpPort, udpPort, ver)
+        val mac = parts.getOrNull(6)?.trim().orEmpty()
+        return DiscoveredPc(senderIp, host, os, tcpPort, udpPort, ver, mac)
     }
 
     /** Encodes a 20-byte UDP motion datagram directly into [dst] (zero allocations on hot path). */
@@ -226,4 +240,7 @@ object WifiPcProto {
 
     fun consumerTapPayload(usage: Int): ByteArray =
         byteArrayOf(((usage ushr 8) and 0xFF).toByte(), (usage and 0xFF).toByte())
+
+    fun sysActionPayload(actionId: Int): ByteArray =
+        byteArrayOf((actionId and 0xFF).toByte())
 }

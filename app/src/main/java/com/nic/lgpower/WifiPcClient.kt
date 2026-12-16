@@ -84,6 +84,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         data class KeyCombo(val modifiers: Int, val keyCodes: IntArray) : Action()
         data class Text(val text: String) : Action()
         data class ConsumerTap(val usage: Int) : Action()
+        data class SystemAction(val actionId: Int) : Action()
         data object ReleaseAll : Action()
     }
 
@@ -254,6 +255,12 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         if (text.isEmpty()) return
         actions.add(Action.Text(text))
         LockSupport.unpark(senderThread)
+    }
+
+    override fun sendSystemAction(actionId: Int): Boolean {
+        actions.add(Action.SystemAction(actionId))
+        LockSupport.unpark(senderThread)
+        return true
     }
 
     override fun releaseAll() {
@@ -448,6 +455,8 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 sendTcpSafe(WifiPcProto.OP_TEXT_UTF8, WifiPcProto.textPayload(action.text))
             is Action.ConsumerTap ->
                 sendTcpSafe(WifiPcProto.OP_CONSUMER_TAP, WifiPcProto.consumerTapPayload(action.usage))
+            is Action.SystemAction ->
+                sendTcpSafe(WifiPcProto.OP_SYS_ACTION, WifiPcProto.sysActionPayload(action.actionId))
             Action.ReleaseAll ->
                 sendTcpSafe(WifiPcProto.OP_RELEASE_ALL, WifiPcProto.EMPTY)
         }

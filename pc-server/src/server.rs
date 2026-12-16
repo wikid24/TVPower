@@ -149,10 +149,13 @@ pub fn start_server(
         let _ = s.set_broadcast(true);
     }
 
+    let lan_ip = local_lan_ip();
+    let lan_mac = local_lan_mac(&lan_ip);
     log.push(format!(
-        "Server started on {} (host='{}', TCP {}, UDP {}, Discovery UDP {})",
-        local_lan_ip(),
+        "Server started on {} (host='{}', MAC={}, TCP {}, UDP {}, Discovery UDP {})",
+        lan_ip,
         hostname,
+        lan_mac.as_deref().unwrap_or("unknown"),
         TCP_PORT,
         UDP_PORT,
         if udp_disc.is_some() { "47890" } else { "unavailable" }
@@ -162,7 +165,7 @@ pub fn start_server(
     if let Some(disc_sock) = udp_disc {
         let running_d = running.clone();
         let log_d = log.clone();
-        let reply_str = format_discovery_reply(&hostname, os_name);
+        let reply_str = format_discovery_reply(&hostname, os_name, lan_mac.as_deref());
         let h = thread::Builder::new()
             .name("tvp-discover".into())
             .spawn(move || {
@@ -420,6 +423,9 @@ fn handle_tcp_client(
         }
 
         if let Some(ev) = decode_input_event(op, &payload) {
+            if let InputEvent::SystemAction { action } = ev {
+                log.push(format!("System action 0x{:02X} requested by '{}'", action, client_name));
+            }
             backend.inject(&ev);
         }
     }
@@ -463,4 +469,66 @@ pub fn local_lan_ip() -> String {
         }
     }
     "127.0.0.1".into()
+}
+
+/// Best-effort lookup of the LAN adapter's MAC address matching `lan_ip` (for Wake-on-LAN).
+pub fn local_lan_mac(lan_ip: &str) -> Option<String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let out = std::process::Command::new("ipconfig")
+            .creation_flags(CREATE_NO_WINDOW)
+            .arg("/all")
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut current_mac: Option<String> = None;
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if !line.starts_with(' ') && trimmed.ends_with(':') {
+                current_mac = None;
+                continue;
+            }
+            if trimmed.contains("Physical Address") {
+                if let Some((_, rhs)) = trimmed.split_once(':') {
+                    let raw = rhs.trim().replace('-', ":").to_uppercase();
+                    if raw.len() == 17 && raw.split(':').count() == 6 {
+                        current_mac = Some(raw);
+                    }
+                }
+            } else if trimmed.contains(lan_ip) {
+                if let Some(ref m) = current_mac {
+                    return Some(m.clone());
+                }
+            }
+        }
+        None
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = lan_ip;
+        let entries = std::fs::read_dir("/sys/class/net").ok()?;
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name == "lo" || name.starts_with("docker") || name.starts_with("veth") {
+                continue;
+            }
+            let oper = std::fs::read_to_string(entry.path().join("operstate")).unwrap_or_default();
+            if oper.trim() != "up" {
+                continue;
+            }
+            let addr = std::fs::read_to_string(entry.path().join("address")).unwrap_or_default();
+            let mac = addr.trim().to_uppercase();
+            if mac.len() == 17 && mac != "00:00:00:00:00:00" {
+                return Some(mac);
+            }
+        }
+        None
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = lan_ip;
+        None
+    }
 }

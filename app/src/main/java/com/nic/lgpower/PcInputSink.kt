@@ -16,5 +16,6 @@ interface PcInputSink {
     fun sendKeyTap(keyCode: Int, modifiers: Int = 0)
     fun sendShortcut(parsed: HidProtocol.ParsedShortcut)
     fun sendText(text: String)
+    fun sendSystemAction(actionId: Int): Boolean = false
     fun releaseAll()
 }

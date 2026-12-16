@@ -1095,7 +1095,60 @@
             android:paddingTop="10dp"
             android:visibility="gone">
 
-            <!-- Compact custom shortcut chips (e.g. Alt+F4, Win+Shift+Left, +) -->
+            <!-- Compact category tabs + hide/show & collapse controls -->
+            <LinearLayout
+                android:id="@+id/pc_category_bar_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="4dp">
+
+                <HorizontalScrollView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/pc_category_tabs"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical" />
+
+                </HorizontalScrollView>
+
+                <TextView
+                    android:id="@+id/btn_pc_categories_manage"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="4dp"
+                    android:text="Hide/Show"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btn_pc_shortcuts_collapse"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="4dp"
+                    android:text="▴"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:contentDescription="Collapse or expand shortcuts"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+            </LinearLayout>
+
+            <!-- Compact custom shortcut chips (filtered by active category) -->
             <com.nic.lgpower.WrapLayout
                 android:id="@+id/pc_shortcuts_wrap"
                 android:layout_width="match_parent"

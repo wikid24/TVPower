@@ -6,9 +6,49 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * Per-PC custom keyboard shortcuts (e.g. "Alt+F4", "Win+Shift+Left") stored in SharedPreferences.
+ * Per-PC categorized shortcuts & system actions (Keyboard shortcuts, Media controls,
+ * Windows/Linux Display presets, and Power / Wake-on-LAN actions) with per-category
+ * show/hide visibility and collapsible bar state.
  */
 object PcShortcutStore {
+
+    enum class Category(val key: String, val label: String) {
+        CUSTOM("custom", "Shortcuts"),
+        MEDIA("media", "Media"),
+        DISPLAY("display", "Display"),
+        POWER("power", "Power");
+
+        companion object {
+            fun fromKey(key: String?): Category =
+                entries.firstOrNull { it.key == key } ?: CUSTOM
+        }
+    }
+
+    /** Non-keystroke PC actions (display switching, lock, sleep, reboot, shutdown, Wake-on-LAN). */
+    enum class SystemAction(
+        val spec: String,
+        val label: String,
+        val category: Category,
+        val wireId: Int?,
+        val confirmMessage: String?,
+        val btFallbackSpec: String?,
+    ) {
+        DISPLAY_INTERNAL("action:display_internal", "PC Only", Category.DISPLAY, WifiPcProto.SYS_DISPLAY_INTERNAL, null, "Win+P"),
+        DISPLAY_CLONE("action:display_clone", "Duplicate", Category.DISPLAY, WifiPcProto.SYS_DISPLAY_CLONE, null, "Win+P"),
+        DISPLAY_EXTEND("action:display_extend", "Extend", Category.DISPLAY, WifiPcProto.SYS_DISPLAY_EXTEND, null, "Win+P"),
+        DISPLAY_EXTERNAL("action:display_external", "2nd Screen", Category.DISPLAY, WifiPcProto.SYS_DISPLAY_EXTERNAL, null, "Win+P"),
+        WAKE_ON_LAN("action:wol", "Wake on LAN", Category.POWER, null, null, null),
+        LOCK("action:lock", "Lock", Category.POWER, WifiPcProto.SYS_LOCK, null, "Win+L"),
+        SLEEP("action:sleep", "Sleep", Category.POWER, WifiPcProto.SYS_SLEEP, "Put this PC to sleep?", null),
+        MONITOR_OFF("action:monitor_off", "Screen Off", Category.POWER, WifiPcProto.SYS_MONITOR_OFF, null, null),
+        REBOOT("action:reboot", "Reboot", Category.POWER, WifiPcProto.SYS_REBOOT, "Reboot this PC now?", null),
+        SHUTDOWN("action:shutdown", "Power Off", Category.POWER, WifiPcProto.SYS_SHUTDOWN, "Shut down this PC now?", null);
+
+        companion object {
+            fun fromSpec(spec: String): SystemAction? =
+                entries.firstOrNull { it.spec.equals(spec.trim(), ignoreCase = true) }
+        }
+    }
 
     enum class ButtonSize(
         val key: String,
@@ -48,61 +88,180 @@ object PcShortcutStore {
         val id: String,
         val label: String,
         val spec: String,
+        val category: Category = defaultCategoryFor(spec),
     )
 
-    val PRESETS: List<Pair<String, String>> = listOf(
-        "Alt+F4" to "Alt+F4",
-        "Win+Shift+←" to "Win+Shift+Left",
-        "Win+Shift+→" to "Win+Shift+Right",
-        "Alt+Tab" to "Alt+Tab",
-        "Win+D" to "Win+D",
-        "Win+L" to "Win+L",
-        "Ctrl+C" to "Ctrl+C",
-        "Ctrl+V" to "Ctrl+V",
-        "Ctrl+Z" to "Ctrl+Z",
-        "Ctrl+W" to "Ctrl+W",
-        "Ctrl+Shift+Esc" to "Ctrl+Shift+Esc",
-        "Esc" to "Esc",
-        "Play" to "Play/Pause",
-        "Mute" to "Mute",
-        "Vol+" to "Vol+",
-        "Vol-" to "Vol-",
+    data class PresetItem(
+        val label: String,
+        val spec: String,
+        val category: Category,
     )
 
-    private val DEFAULTS = listOf(
-        "Alt+Tab" to "Alt+Tab",
-        "Alt+F4" to "Alt+F4",
-        "Win+D" to "Win+D",
-        "Ctrl+C" to "Ctrl+C",
-        "Ctrl+V" to "Ctrl+V",
+    val PRESETS: List<PresetItem> = listOf(
+        // Media controls
+        PresetItem("⏮ Prev", "Prev", Category.MEDIA),
+        PresetItem("⏯ Play/Pause", "Play/Pause", Category.MEDIA),
+        PresetItem("⏭ Next", "Next", Category.MEDIA),
+        PresetItem("⏹ Stop", "Stop", Category.MEDIA),
+        PresetItem("🔇 Mute", "Mute", Category.MEDIA),
+        PresetItem("Vol+", "Vol+", Category.MEDIA),
+        PresetItem("Vol-", "Vol-", Category.MEDIA),
+        // Windows / Linux display presets
+        PresetItem("PC Only", SystemAction.DISPLAY_INTERNAL.spec, Category.DISPLAY),
+        PresetItem("Duplicate", SystemAction.DISPLAY_CLONE.spec, Category.DISPLAY),
+        PresetItem("Extend", SystemAction.DISPLAY_EXTEND.spec, Category.DISPLAY),
+        PresetItem("2nd Screen", SystemAction.DISPLAY_EXTERNAL.spec, Category.DISPLAY),
+        // Power & System actions
+        PresetItem("Wake on LAN", SystemAction.WAKE_ON_LAN.spec, Category.POWER),
+        PresetItem("Lock", SystemAction.LOCK.spec, Category.POWER),
+        PresetItem("Sleep", SystemAction.SLEEP.spec, Category.POWER),
+        PresetItem("Screen Off", SystemAction.MONITOR_OFF.spec, Category.POWER),
+        PresetItem("Reboot", SystemAction.REBOOT.spec, Category.POWER),
+        PresetItem("Power Off", SystemAction.SHUTDOWN.spec, Category.POWER),
+        // Common keyboard shortcuts
+        PresetItem("Alt+Tab", "Alt+Tab", Category.CUSTOM),
+        PresetItem("Alt+F4", "Alt+F4", Category.CUSTOM),
+        PresetItem("Win+D", "Win+D", Category.CUSTOM),
+        PresetItem("Win+Shift+←", "Win+Shift+Left", Category.CUSTOM),
+        PresetItem("Win+Shift+→", "Win+Shift+Right", Category.CUSTOM),
+        PresetItem("Ctrl+C", "Ctrl+C", Category.CUSTOM),
+        PresetItem("Ctrl+V", "Ctrl+V", Category.CUSTOM),
+        PresetItem("Ctrl+Z", "Ctrl+Z", Category.CUSTOM),
+        PresetItem("Ctrl+W", "Ctrl+W", Category.CUSTOM),
+        PresetItem("Task Mgr", "Ctrl+Shift+Esc", Category.CUSTOM),
     )
 
-    private fun key(prefs: SharedPreferences): String =
-        TvStore.activeId(prefs)?.let { "pc_shortcuts_$it" } ?: "pc_shortcuts"
+    private val DEFAULT_CUSTOM = listOf(
+        PresetItem("Alt+Tab", "Alt+Tab", Category.CUSTOM),
+        PresetItem("Alt+F4", "Alt+F4", Category.CUSTOM),
+        PresetItem("Win+D", "Win+D", Category.CUSTOM),
+        PresetItem("Ctrl+C", "Ctrl+C", Category.CUSTOM),
+        PresetItem("Ctrl+V", "Ctrl+V", Category.CUSTOM),
+    )
+
+    private val DEFAULT_BUILTINS = listOf(
+        PresetItem("⏮ Prev", "Prev", Category.MEDIA),
+        PresetItem("⏯ Play", "Play/Pause", Category.MEDIA),
+        PresetItem("⏭ Next", "Next", Category.MEDIA),
+        PresetItem("🔇 Mute", "Mute", Category.MEDIA),
+        PresetItem("PC Only", SystemAction.DISPLAY_INTERNAL.spec, Category.DISPLAY),
+        PresetItem("Duplicate", SystemAction.DISPLAY_CLONE.spec, Category.DISPLAY),
+        PresetItem("Extend", SystemAction.DISPLAY_EXTEND.spec, Category.DISPLAY),
+        PresetItem("2nd Screen", SystemAction.DISPLAY_EXTERNAL.spec, Category.DISPLAY),
+        PresetItem("Wake on LAN", SystemAction.WAKE_ON_LAN.spec, Category.POWER),
+        PresetItem("Lock", SystemAction.LOCK.spec, Category.POWER),
+        PresetItem("Sleep", SystemAction.SLEEP.spec, Category.POWER),
+        PresetItem("Screen Off", SystemAction.MONITOR_OFF.spec, Category.POWER),
+        PresetItem("Reboot", SystemAction.REBOOT.spec, Category.POWER),
+        PresetItem("Power Off", SystemAction.SHUTDOWN.spec, Category.POWER),
+    )
+
+    fun isValidSpec(spec: String): Boolean =
+        SystemAction.fromSpec(spec) != null || HidProtocol.parseShortcut(spec) != null
+
+    fun defaultLabelFor(spec: String): String =
+        SystemAction.fromSpec(spec)?.label ?: HidProtocol.compactLabel(spec)
+
+    fun defaultCategoryFor(spec: String): Category {
+        SystemAction.fromSpec(spec)?.let { return it.category }
+        val parsed = HidProtocol.parseShortcut(spec)
+        if (parsed is HidProtocol.ParsedShortcut.ConsumerKey) return Category.MEDIA
+        return Category.CUSTOM
+    }
+
+    private fun devSuffix(prefs: SharedPreferences): String =
+        TvStore.activeId(prefs)?.let { "_$it" } ?: ""
+
+    private fun key(prefs: SharedPreferences): String = "pc_shortcuts${devSuffix(prefs)}"
+    private fun seededBuiltinsKey(prefs: SharedPreferences): String = "pc_cats_seeded_v1${devSuffix(prefs)}"
+    private fun hiddenCatsKey(prefs: SharedPreferences): String = "pc_hidden_cats${devSuffix(prefs)}"
+    private fun activeCatKey(prefs: SharedPreferences): String = "pc_active_cat${devSuffix(prefs)}"
+    private fun collapsedKey(prefs: SharedPreferences): String = "pc_shortcuts_collapsed${devSuffix(prefs)}"
+
+    fun getHiddenCategories(prefs: SharedPreferences): Set<Category> {
+        val raw = prefs.getString(hiddenCatsKey(prefs), "") ?: ""
+        if (raw.isBlank()) return emptySet()
+        return raw.split(',').mapNotNull { token ->
+            Category.entries.firstOrNull { it.key == token.trim() }
+        }.toSet()
+    }
+
+    fun isCategoryVisible(prefs: SharedPreferences, category: Category): Boolean =
+        category !in getHiddenCategories(prefs)
+
+    fun setCategoryVisible(prefs: SharedPreferences, category: Category, visible: Boolean) {
+        val next = getHiddenCategories(prefs).toMutableSet()
+        if (visible) next.remove(category) else next.add(category)
+        prefs.edit().putString(hiddenCatsKey(prefs), next.joinToString(",") { it.key }).apply()
+    }
+
+    fun visibleCategories(prefs: SharedPreferences): List<Category> {
+        val hidden = getHiddenCategories(prefs)
+        return Category.entries.filter { it !in hidden }
+    }
+
+    fun getActiveCategory(prefs: SharedPreferences): Category {
+        val visible = visibleCategories(prefs)
+        val saved = Category.fromKey(prefs.getString(activeCatKey(prefs), Category.CUSTOM.key))
+        return if (saved in visible) saved else (visible.firstOrNull() ?: Category.CUSTOM)
+    }
+
+    fun setActiveCategory(prefs: SharedPreferences, category: Category) {
+        prefs.edit().putString(activeCatKey(prefs), category.key).apply()
+    }
+
+    fun isCollapsed(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(collapsedKey(prefs), false)
+
+    fun setCollapsed(prefs: SharedPreferences, collapsed: Boolean) {
+        prefs.edit().putBoolean(collapsedKey(prefs), collapsed).apply()
+    }
 
     fun list(prefs: SharedPreferences): List<Shortcut> {
         val k = key(prefs)
         if (!prefs.contains(k)) {
-            val seeded = DEFAULTS.map { (label, spec) ->
-                Shortcut(UUID.randomUUID().toString(), label, spec)
+            val seeded = (DEFAULT_CUSTOM + DEFAULT_BUILTINS).map { p ->
+                Shortcut(UUID.randomUUID().toString(), p.label, p.spec, p.category)
             }
             save(prefs, seeded)
+            prefs.edit().putBoolean(seededBuiltinsKey(prefs), true).apply()
             return seeded
         }
-        return runCatching {
+        val items = runCatching {
             val arr = JSONArray(prefs.getString(k, "[]"))
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.getJSONObject(i)
                 val spec = o.optString("spec").trim()
                 if (spec.isEmpty()) null
-                else Shortcut(
-                    id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
-                    label = o.optString("label").ifBlank { HidProtocol.compactLabel(spec) },
-                    spec = spec,
-                )
+                else {
+                    val catStr = o.optString("cat", "")
+                    val cat = if (catStr.isNotBlank()) Category.fromKey(catStr) else defaultCategoryFor(spec)
+                    Shortcut(
+                        id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
+                        label = o.optString("label").ifBlank { defaultLabelFor(spec) },
+                        spec = spec,
+                        category = cat,
+                    )
+                }
             }
         }.getOrDefault(emptyList())
+
+        // One-time non-destructive upgrade for existing PCs: append Media/Display/Power defaults
+        if (!prefs.getBoolean(seededBuiltinsKey(prefs), false)) {
+            val existingSpecs = items.map { it.spec.lowercase() }.toSet()
+            val additions = DEFAULT_BUILTINS
+                .filter { it.spec.lowercase() !in existingSpecs }
+                .map { Shortcut(UUID.randomUUID().toString(), it.label, it.spec, it.category) }
+            val merged = items + additions
+            save(prefs, merged)
+            prefs.edit().putBoolean(seededBuiltinsKey(prefs), true).apply()
+            return merged
+        }
+        return items
     }
+
+    fun listForCategory(prefs: SharedPreferences, category: Category): List<Shortcut> =
+        list(prefs).filter { it.category == category }
 
     fun save(prefs: SharedPreferences, items: List<Shortcut>) {
         val arr = JSONArray()
@@ -112,18 +271,25 @@ object PcShortcutStore {
                     .put("id", it.id)
                     .put("label", it.label)
                     .put("spec", it.spec)
+                    .put("cat", it.category.key)
             )
         }
         prefs.edit().putString(key(prefs), arr.toString()).apply()
     }
 
-    fun add(prefs: SharedPreferences, label: String, spec: String): Shortcut? {
+    fun add(
+        prefs: SharedPreferences,
+        label: String,
+        spec: String,
+        category: Category = defaultCategoryFor(spec),
+    ): Shortcut? {
         val cleanSpec = spec.trim()
-        if (HidProtocol.parseShortcut(cleanSpec) == null) return null
+        if (!isValidSpec(cleanSpec)) return null
         val item = Shortcut(
             id = UUID.randomUUID().toString(),
-            label = label.trim().ifBlank { HidProtocol.compactLabel(cleanSpec) },
+            label = label.trim().ifBlank { defaultLabelFor(cleanSpec) },
             spec = cleanSpec,
+            category = category,
         )
         save(prefs, list(prefs) + item)
         return item
@@ -134,6 +300,12 @@ object PcShortcutStore {
     }
 
     fun removeForDevice(prefs: SharedPreferences, deviceId: String) {
-        prefs.edit().remove("pc_shortcuts_$deviceId").apply()
+        prefs.edit()
+            .remove("pc_shortcuts_$deviceId")
+            .remove("pc_cats_seeded_v1_$deviceId")
+            .remove("pc_hidden_cats_$deviceId")
+            .remove("pc_active_cat_$deviceId")
+            .remove("pc_shortcuts_collapsed_$deviceId")
+            .apply()
     }
 }

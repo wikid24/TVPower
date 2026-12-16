@@ -102,4 +102,35 @@ class WifiPcProtoTest {
             ctrlTab,
         )
     }
+
+    @Test
+    fun discoveryReplyParsesOptionalMacAndSysActionPayloadMatchesProtocol() {
+        val withMac = WifiPcProto.parseDiscoveryReply(
+            "TVPOWER_PC_HERE|DEREK-PC3|windows|47891|47892|1|AA:BB:CC:DD:EE:FF",
+            "192.168.1.128",
+        )
+        assertNotNull(withMac)
+        assertEquals("AA:BB:CC:DD:EE:FF", withMac!!.mac)
+
+        assertArrayEquals(
+            byteArrayOf(WifiPcProto.SYS_DISPLAY_EXTEND.toByte()),
+            WifiPcProto.sysActionPayload(WifiPcProto.SYS_DISPLAY_EXTEND),
+        )
+        assertEquals(
+            PcShortcutStore.Category.MEDIA,
+            PcShortcutStore.defaultCategoryFor("Next"),
+        )
+        assertEquals(
+            PcShortcutStore.Category.MEDIA,
+            PcShortcutStore.defaultCategoryFor("Prev"),
+        )
+        assertEquals(
+            PcShortcutStore.Category.DISPLAY,
+            PcShortcutStore.defaultCategoryFor(PcShortcutStore.SystemAction.DISPLAY_CLONE.spec),
+        )
+        assertEquals(
+            PcShortcutStore.Category.POWER,
+            PcShortcutStore.defaultCategoryFor(PcShortcutStore.SystemAction.WAKE_ON_LAN.spec),
+        )
+    }
 }

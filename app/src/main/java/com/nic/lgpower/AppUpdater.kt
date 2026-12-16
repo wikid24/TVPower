@@ -342,6 +342,21 @@ object AppUpdater {
     }
 
     private fun launchApkInstaller(activity: AppCompatActivity, apkFile: File) {
+        if (!hasMatchingSignature(activity, apkFile)) {
+            AlertDialog.Builder(activity)
+                .setTitle("Reinstall required once")
+                .setMessage(
+                    "This release was signed with a different key than your currently installed build " +
+                        "(e.g. switching from an unsigned/debug build to a signed release).\n\n" +
+                        "Uninstall TV Power once and install the release APK from GitHub — " +
+                        "every update after that will install seamlessly in-place."
+                )
+                .setPositiveButton("Open GitHub Release") { _, _ -> openUrl(activity, RELEASES_URL) }
+                .setNegativeButton("Close", null)
+                .show()
+            return
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !activity.packageManager.canRequestPackageInstalls()
         ) {
@@ -379,6 +394,30 @@ object AppUpdater {
             Toast.makeText(activity, "Could not open package installer", Toast.LENGTH_LONG).show()
         }
     }
+
+    /** Returns false only when both signatures can be read and definitively do not match. */
+    @Suppress("DEPRECATION")
+    private fun hasMatchingSignature(context: Context, apkFile: File): Boolean = runCatching {
+        val pm = context.packageManager
+        val installedSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pm.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+                .signingInfo?.apkContentsSigners
+        } else {
+            pm.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNATURES).signatures
+        } ?: return true
+
+        val archiveSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pm.getPackageArchiveInfo(apkFile.absolutePath, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+                ?.signingInfo?.apkContentsSigners
+        } else {
+            pm.getPackageArchiveInfo(apkFile.absolutePath, android.content.pm.PackageManager.GET_SIGNATURES)
+                ?.signatures
+        } ?: return true
+
+        if (installedSigs.isEmpty() || archiveSigs.isEmpty()) return true
+        val installedSet = installedSigs.map { it.toByteArray().contentHashCode() to it.toCharsString() }.toSet()
+        archiveSigs.any { (it.toByteArray().contentHashCode() to it.toCharsString()) in installedSet }
+    }.getOrDefault(true)
 
     private fun openUrl(activity: AppCompatActivity, url: String) {
         runCatching {
