@@ -9,9 +9,9 @@
 
 use crate::auth::{generate_udp_key, AuthStore};
 use crate::hid_map::{
-    consumer_to_vk, hid_to_vk, MOD_LEFT_ALT, MOD_LEFT_CTRL, MOD_LEFT_GUI, MOD_LEFT_SHIFT,
-    MOD_RIGHT_ALT, MOD_RIGHT_CTRL, MOD_RIGHT_GUI, MOD_RIGHT_SHIFT, MOUSE_LEFT, MOUSE_MIDDLE,
-    MOUSE_RIGHT,
+    ascii_to_hid, consumer_to_vk, hid_to_scancode, hid_to_vk, MOD_LEFT_ALT, MOD_LEFT_CTRL,
+    MOD_LEFT_GUI, MOD_LEFT_SHIFT, MOD_RIGHT_ALT, MOD_RIGHT_CTRL, MOD_RIGHT_GUI, MOD_RIGHT_SHIFT,
+    MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT,
 };
 use crate::protocol::{
     decode_input_event, encode_input_event, read_frame, write_frame, InputEvent, LED_CAPS_LOCK,
@@ -75,16 +75,16 @@ const WHEEL_DELTA: i32 = 120;
 const KEYEVENTF_EXTENDEDKEY: u32 = 0x0001;
 const KEYEVENTF_KEYUP: u32 = 0x0002;
 const KEYEVENTF_UNICODE: u32 = 0x0004;
-const MAPVK_VK_TO_VSC: u32 = 0;
+const KEYEVENTF_SCANCODE: u32 = 0x0008;
 
-const VK_LSHIFT: u16 = 0xA0;
-const VK_RSHIFT: u16 = 0xA1;
-const VK_LCONTROL: u16 = 0xA2;
-const VK_RCONTROL: u16 = 0xA3;
-const VK_LMENU: u16 = 0xA4;
-const VK_RMENU: u16 = 0xA5;
-const VK_LWIN: u16 = 0x5B;
-const VK_RWIN: u16 = 0x5C;
+/// Hold duration for discrete key taps/combos so polling apps & games reliably see every press.
+const KEY_HOLD_MS: u64 = 40;
+/// Brief settle pause around extra modifiers so combos register cleanly everywhere.
+const MOD_SETTLE_MS: u64 = 12;
+/// Hold duration for discrete mouse clicks.
+const MOUSE_CLICK_HOLD_MS: u64 = 25;
+
+const VK_CAPITAL: u16 = 0x14;
 
 const WM_DESTROY: u32 = 0x0002;
 const WM_SIZE: u32 = 0x0005;
@@ -394,7 +394,6 @@ struct PAINTSTRUCT {
 extern "system" {
     fn SendInput(cInputs: u32, pInputs: *const INPUT, cbSize: i32) -> u32;
     fn GetKeyState(nVirtKey: i32) -> i16;
-    fn MapVirtualKeyW(uCode: u32, uMapType: u32) -> u32;
     fn OpenInputDesktop(dwFlags: u32, fInherit: BOOL, dwDesiredAccess: u32) -> HDESK;
     fn SetThreadDesktop(hDesktop: HDESK) -> BOOL;
     fn CloseDesktop(hDesktop: HDESK) -> BOOL;
@@ -707,7 +706,9 @@ impl InputBackend for WinDirectInjector {
                     mouse_btn_flag(*button_bit, true),
                     mouse_btn_flag(*button_bit, false),
                 ) {
-                    send_inputs(&[mouse_input(0, 0, 0, d), mouse_input(0, 0, 0, u)]);
+                    send_inputs(&[mouse_input(0, 0, 0, d)]);
+                    thread::sleep(Duration::from_millis(MOUSE_CLICK_HOLD_MS));
+                    send_inputs(&[mouse_input(0, 0, 0, u)]);
                 }
             }
             InputEvent::KeyModifier { mod_bit, down } => {
@@ -724,65 +725,106 @@ impl InputBackend for WinDirectInjector {
                 send_inputs(&inputs);
             }
             InputEvent::KeyTap { mods, hid_code } => {
+                let (Some(down), Some(up)) = (
+                    hid_key_input(*hid_code, false),
+                    hid_key_input(*hid_code, true),
+                ) else {
+                    return;
+                };
                 let held = self.state.lock().unwrap().key_mods;
                 let extra = *mods & !held;
-                let mut inputs = Vec::new();
-                push_mod_inputs(&mut inputs, extra, true);
-                if let Some((vk, ext)) = hid_to_vk(*hid_code) {
-                    inputs.push(vk_input(vk, ext, false));
-                    inputs.push(vk_input(vk, ext, true));
+                if extra != 0 {
+                    let mut mod_down = Vec::new();
+                    push_mod_inputs(&mut mod_down, extra, true);
+                    send_inputs(&mod_down);
+                    thread::sleep(Duration::from_millis(MOD_SETTLE_MS));
                 }
-                push_mod_inputs(&mut inputs, extra, false);
-                send_inputs(&inputs);
+                send_inputs(&[down]);
+                thread::sleep(Duration::from_millis(KEY_HOLD_MS));
+                send_inputs(&[up]);
+                if extra != 0 {
+                    thread::sleep(Duration::from_millis(MOD_SETTLE_MS));
+                    let mut mod_up = Vec::new();
+                    push_mod_inputs(&mut mod_up, extra, false);
+                    send_inputs(&mod_up);
+                }
             }
             InputEvent::KeyCombo { mods, hid_codes } => {
                 let held = self.state.lock().unwrap().key_mods;
                 let extra = *mods & !held;
-                let mut inputs = Vec::new();
-                push_mod_inputs(&mut inputs, extra, true);
+                if extra != 0 {
+                    let mut mod_down = Vec::new();
+                    push_mod_inputs(&mut mod_down, extra, true);
+                    send_inputs(&mod_down);
+                    thread::sleep(Duration::from_millis(MOD_SETTLE_MS));
+                }
+                let mut downs = Vec::with_capacity(hid_codes.len());
+                let mut ups = Vec::with_capacity(hid_codes.len());
                 for &code in hid_codes {
-                    if let Some((vk, ext)) = hid_to_vk(code) {
-                        inputs.push(vk_input(vk, ext, false));
+                    if let Some(ev) = hid_key_input(code, false) {
+                        downs.push(ev);
                     }
                 }
                 for &code in hid_codes.iter().rev() {
-                    if let Some((vk, ext)) = hid_to_vk(code) {
-                        inputs.push(vk_input(vk, ext, true));
+                    if let Some(ev) = hid_key_input(code, true) {
+                        ups.push(ev);
                     }
                 }
-                push_mod_inputs(&mut inputs, extra, false);
-                send_inputs(&inputs);
+                if !downs.is_empty() {
+                    send_inputs(&downs);
+                    thread::sleep(Duration::from_millis(KEY_HOLD_MS));
+                    send_inputs(&ups);
+                }
+                if extra != 0 {
+                    thread::sleep(Duration::from_millis(MOD_SETTLE_MS));
+                    let mut mod_up = Vec::new();
+                    push_mod_inputs(&mut mod_up, extra, false);
+                    send_inputs(&mod_up);
+                }
             }
             InputEvent::TextUtf8(text) => {
-                let mut inputs = Vec::with_capacity(text.len() * 2);
+                let held = self.state.lock().unwrap().key_mods;
+                let hold_ms = if text.chars().count() == 1 { KEY_HOLD_MS } else { 10 };
+                let caps_on = unsafe { (GetKeyState(VK_CAPITAL as i32) & 1) != 0 };
+                let shift_held = (held & (MOD_LEFT_SHIFT | MOD_RIGHT_SHIFT)) != 0;
+
                 for ch in text.chars() {
-                    match ch {
-                        '\n' | '\r' => {
-                            inputs.push(vk_input(0x0D, false, false));
-                            inputs.push(vk_input(0x0D, false, true));
-                        }
-                        '\t' => {
-                            inputs.push(vk_input(0x09, false, false));
-                            inputs.push(vk_input(0x09, false, true));
-                        }
-                        '\u{0008}' => {
-                            inputs.push(vk_input(0x08, false, false));
-                            inputs.push(vk_input(0x08, false, true));
-                        }
-                        other => {
-                            let mut buf = [0u16; 2];
-                            for &u in other.encode_utf16(&mut buf).iter() {
-                                inputs.push(unicode_input(u, false));
-                                inputs.push(unicode_input(u, true));
+                    if let Some((hid, want_shift)) = ascii_to_hid(ch) {
+                        if let (Some(down), Some(up)) =
+                            (hid_key_input(hid, false), hid_key_input(hid, true))
+                        {
+                            let effective_shift = if ch.is_ascii_alphabetic() {
+                                want_shift ^ caps_on
+                            } else {
+                                want_shift
+                            };
+                            let need_shift = effective_shift && !shift_held;
+                            if need_shift {
+                                send_inputs(&[scancode_input(0x2A, false, false)]);
                             }
+                            send_inputs(&[down]);
+                            thread::sleep(Duration::from_millis(hold_ms));
+                            send_inputs(&[up]);
+                            if need_shift {
+                                send_inputs(&[scancode_input(0x2A, false, true)]);
+                            }
+                            continue;
                         }
                     }
+                    let mut buf = [0u16; 2];
+                    let mut inputs = Vec::with_capacity(4);
+                    for &u in ch.encode_utf16(&mut buf).iter() {
+                        inputs.push(unicode_input(u, false));
+                        inputs.push(unicode_input(u, true));
+                    }
+                    send_inputs(&inputs);
                 }
-                send_inputs(&inputs);
             }
             InputEvent::ConsumerTap { usage } => {
                 if let Some(vk) = consumer_to_vk(*usage) {
-                    send_inputs(&[vk_input(vk, true, false), vk_input(vk, true, true)]);
+                    send_inputs(&[vk_only_input(vk, true, false)]);
+                    thread::sleep(Duration::from_millis(MOUSE_CLICK_HOLD_MS));
+                    send_inputs(&[vk_only_input(vk, true, true)]);
                 }
             }
             InputEvent::ReleaseAll => {
@@ -923,8 +965,32 @@ fn mouse_input(dx: i32, dy: i32, data: u32, flags: u32) -> INPUT {
     }
 }
 
-fn vk_input(vk: u16, extended: bool, key_up: bool) -> INPUT {
-    let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) as u16 };
+/// Synthesizes a uniform PS/2 Set-1 hardware scan code event (`KEYEVENTF_SCANCODE`),
+/// identical to a physical USB/Bluetooth keyboard regardless of the foreground app.
+fn scancode_input(scan: u16, extended: bool, key_up: bool) -> INPUT {
+    let mut flags = KEYEVENTF_SCANCODE;
+    if extended {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    if key_up {
+        flags |= KEYEVENTF_KEYUP;
+    }
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        u: INPUT_UNION {
+            ki: KEYBDINPUT {
+                wVk: 0,
+                wScan: scan,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
+}
+
+/// Virtual-key fallback for keys without a single Set-1 scan code (Pause, PrintScreen, Media).
+fn vk_only_input(vk: u16, extended: bool, key_up: bool) -> INPUT {
     let mut flags = 0u32;
     if extended {
         flags |= KEYEVENTF_EXTENDEDKEY;
@@ -937,13 +1003,20 @@ fn vk_input(vk: u16, extended: bool, key_up: bool) -> INPUT {
         u: INPUT_UNION {
             ki: KEYBDINPUT {
                 wVk: vk,
-                wScan: scan,
+                wScan: 0,
                 dwFlags: flags,
                 time: 0,
                 dwExtraInfo: 0,
             },
         },
     }
+}
+
+fn hid_key_input(hid: u8, key_up: bool) -> Option<INPUT> {
+    if let Some((scan, ext)) = hid_to_scancode(hid) {
+        return Some(scancode_input(scan, ext, key_up));
+    }
+    hid_to_vk(hid).map(|(vk, ext)| vk_only_input(vk, ext, key_up))
 }
 
 fn unicode_input(unit: u16, key_up: bool) -> INPUT {
@@ -978,19 +1051,20 @@ fn mouse_btn_flag(bit: u8, down: bool) -> Option<u32> {
 }
 
 fn push_mod_inputs(out: &mut Vec<INPUT>, mods: u8, down: bool) {
+    // Direct IBM PC AT Set-1 hardware scan codes for all 8 modifier keys
     let table: [(u8, u16, bool); 8] = [
-        (MOD_LEFT_CTRL, VK_LCONTROL, false),
-        (MOD_LEFT_SHIFT, VK_LSHIFT, false),
-        (MOD_LEFT_ALT, VK_LMENU, false),
-        (MOD_LEFT_GUI, VK_LWIN, true),
-        (MOD_RIGHT_CTRL, VK_RCONTROL, true),
-        (MOD_RIGHT_SHIFT, VK_RSHIFT, true),
-        (MOD_RIGHT_ALT, VK_RMENU, true),
-        (MOD_RIGHT_GUI, VK_RWIN, true),
+        (MOD_LEFT_CTRL, 0x1D, false),
+        (MOD_LEFT_SHIFT, 0x2A, false),
+        (MOD_LEFT_ALT, 0x38, false),
+        (MOD_LEFT_GUI, 0x5B, true),
+        (MOD_RIGHT_CTRL, 0x1D, true),
+        (MOD_RIGHT_SHIFT, 0x36, false),
+        (MOD_RIGHT_ALT, 0x38, true),
+        (MOD_RIGHT_GUI, 0x5C, true),
     ];
-    for (bit, vk, ext) in table {
+    for (bit, scan, ext) in table {
         if (mods & bit) != 0 {
-            out.push(vk_input(vk, ext, !down));
+            out.push(scancode_input(scan, ext, !down));
         }
     }
 }
@@ -1969,7 +2043,7 @@ fn refresh_tray_visuals(modify: bool) {
             } else if !st.connected_name.is_empty() {
                 format!("TV Power Server · Connected: {}", st.connected_name)
             } else if st.service_mode {
-                format!("TV Power Server (Service: Login & UAC Ready) · {}", st.lan_ip)
+                format!("TV Power Server (Service: Full System Access) · {}", st.lan_ip)
             } else {
                 format!("TV Power Server · {}", st.lan_ip)
             };
@@ -2095,6 +2169,7 @@ pub fn run_tray_app() {
     });
 
     refresh_tray_visuals(false);
+    maybe_prompt_first_run_service(hwnd as usize, service_active);
 
     // Lightweight background poller keeps PIN dialog, status & tray badge synced in Service Mode
     // (including seamless runtime switches between User Mode and Service Mode).
@@ -2393,16 +2468,26 @@ fn resume_user_mode_after_service_removal(hwnd_raw: usize) {
     unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
 }
 
-/// Uninstalls the Windows Service while keeping the tray icon alive, automatically resuming
-/// User Mode once the service has been stopped/removed so paired devices stay connected.
+/// Prompts the user with a warning explaining what changes when removing the Windows Service,
+/// then uninstalls it while keeping the tray icon alive and resuming User Mode seamlessly.
 fn uninstall_service_keeping_tray(hwnd_raw: usize) {
-    let was_running = is_service_running() || query_service_ipc("STATUS").is_some();
-    if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
-        st.log.push("Uninstalling Windows Service...");
-    }
-    run_elevated_self("--uninstall-service --quiet");
-
     let _ = thread::spawn(move || {
+        let warning = "Are you sure you want to uninstall the TV Power Windows Service?\n\n\
+                       If you continue:\n\
+                       • TV Power will switch back to standard User Mode (paired devices stay connected)\n\
+                       • Your phone will no longer be able to control apps that require administrator rights, UAC prompts, or the Windows login screen\n\
+                       • Automatic startup on boot will stop unless you enable \"Start on Windows Boot\" in the tray menu\n\n\
+                       You can reinstall the Windows Service anytime from the tray icon.";
+        if !ask_warning_yes_no_box("TV Power PC Server — Uninstall Windows Service?", warning) {
+            return;
+        }
+
+        let was_running = is_service_running() || query_service_ipc("STATUS").is_some();
+        if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+            st.log.push("Uninstalling Windows Service...");
+        }
+        run_elevated_self("--uninstall-service --quiet");
+
         let mut removed = false;
         for _ in 0..50 {
             thread::sleep(Duration::from_millis(500));
@@ -2507,7 +2592,7 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     } else if !conn.is_empty() {
         format!("TV Power v{} · Connected: {}", updater::CURRENT_VERSION, conn)
     } else if svc_mode {
-        format!("TV Power v{} · Service (Login & UAC Ready)", updater::CURRENT_VERSION)
+        format!("TV Power v{} · Service (Full System Access)", updater::CURRENT_VERSION)
     } else {
         format!("TV Power v{} · Running (User Mode)", updater::CURRENT_VERSION)
     };
@@ -2566,7 +2651,7 @@ unsafe fn show_tray_menu(hwnd: HWND) {
             menu,
             MF_STRING,
             IDM_INSTALL_SERVICE,
-            to_wide("Install Windows Service").as_ptr(),
+            to_wide("Install Windows Service (One-Time Setup)").as_ptr(),
         );
     }
 
@@ -3305,8 +3390,44 @@ fn create_tray_icon(badge: IconBadge) -> HICON {
 
 static UPDATE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
+fn first_run_marker_path() -> PathBuf {
+    user_tokens_path()
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("first_run_prompted")
+}
+
+/// On the very first launch in User Mode, briefly offers the optional one-time Windows Service
+/// setup so the user knows how to control apps requiring admin rights, UAC prompts, and the login screen.
+fn maybe_prompt_first_run_service(hwnd_raw: usize, service_active: bool) {
+    let marker = first_run_marker_path();
+    if marker.exists() {
+        return;
+    }
+    if let Some(parent) = marker.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&marker, b"1");
+    if service_active {
+        return;
+    }
+    let _ = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(350));
+        let msg = "TV Power PC Server is now running in your taskbar tray.\n\n\
+                   Would you like to install the optional Windows Service?\n\
+                   • One-time setup — never asks for admin rights again, even after reboots\n\
+                   • Lets your phone control apps that require administrator rights, UAC prompts, and the Windows login screen\n\
+                   • Can be uninstalled anytime in 1 click from the tray icon\n\n\
+                   Click \"No\" to stay in standard User Mode without admin rights.";
+        if ask_yes_no_box("TV Power PC Server — One-Time Setup", msg) {
+            install_service_keeping_tray(hwnd_raw);
+        }
+    });
+}
+
 fn ask_yes_no_box(title: &str, text: &str) -> bool {
-    const MB_YESNO_INFO: u32 = 0x0000_0004 | 0x0000_0040;
+    const MB_YESNO_INFO: u32 = 0x0000_0004 | 0x0000_0040 | 0x0001_0000;
     const IDYES: i32 = 6;
     unsafe {
         MessageBoxW(
@@ -3314,6 +3435,20 @@ fn ask_yes_no_box(title: &str, text: &str) -> bool {
             to_wide(text).as_ptr(),
             to_wide(title).as_ptr(),
             MB_YESNO_INFO,
+        ) == IDYES
+    }
+}
+
+fn ask_warning_yes_no_box(title: &str, text: &str) -> bool {
+    // MB_YESNO (0x04) | MB_ICONWARNING (0x30) | MB_DEFBUTTON2 (0x100) | MB_SETFOREGROUND (0x10000)
+    const MB_YESNO_WARN_DEFAULT_NO: u32 = 0x0000_0004 | 0x0000_0030 | 0x0000_0100 | 0x0001_0000;
+    const IDYES: i32 = 6;
+    unsafe {
+        MessageBoxW(
+            null_mut(),
+            to_wide(text).as_ptr(),
+            to_wide(title).as_ptr(),
+            MB_YESNO_WARN_DEFAULT_NO,
         ) == IDYES
     }
 }
@@ -3508,3 +3643,79 @@ pub fn show_message_box(title: &str, body: &str) {
         MessageBoxW(null_mut(), to_wide(body).as_ptr(), to_wide(title).as_ptr(), 0);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn function_keys_use_hardware_scancodes() {
+        let expected_scans: &[(u8, u16)] = &[
+            (0x3A, 0x3B), // F1
+            (0x3B, 0x3C), // F2
+            (0x3C, 0x3D), // F3
+            (0x3D, 0x3E), // F4
+            (0x3E, 0x3F), // F5
+            (0x3F, 0x40), // F6
+            (0x40, 0x41), // F7
+            (0x41, 0x42), // F8
+            (0x42, 0x43), // F9
+            (0x43, 0x44), // F10
+            (0x44, 0x57), // F11
+            (0x45, 0x58), // F12
+        ];
+        for &(hid, expected_scan) in expected_scans {
+            let down = hid_key_input(hid, false).expect("F-key must map");
+            let up = hid_key_input(hid, true).expect("F-key must map");
+            unsafe {
+                assert_eq!(down.u.ki.wVk, 0, "F-key down should synthesize via scancode");
+                assert_eq!(down.u.ki.wScan, expected_scan);
+                assert_eq!(down.u.ki.dwFlags, KEYEVENTF_SCANCODE);
+                assert_eq!(up.u.ki.wVk, 0);
+                assert_eq!(up.u.ki.wScan, expected_scan);
+                assert_eq!(up.u.ki.dwFlags, KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP);
+            }
+        }
+    }
+
+    #[test]
+    fn extended_keys_and_modifiers_emit_correct_flags() {
+        // Up Arrow (HID 0x52 -> scan 0x48, extended)
+        let ev_up = hid_key_input(0x52, false).unwrap();
+        unsafe {
+            assert_eq!(ev_up.u.ki.wVk, 0);
+            assert_eq!(ev_up.u.ki.wScan, 0x48);
+            assert_eq!(ev_up.u.ki.dwFlags, KEYEVENTF_SCANCODE | KEYEVENTF_EXTENDEDKEY);
+        }
+
+        // Right Shift must NOT carry KEYEVENTF_EXTENDEDKEY (PS/2 Set-1 make code is 0x36)
+        let mut rshift = Vec::new();
+        push_mod_inputs(&mut rshift, MOD_RIGHT_SHIFT, true);
+        assert_eq!(rshift.len(), 1);
+        unsafe {
+            assert_eq!(rshift[0].u.ki.wVk, 0);
+            assert_eq!(rshift[0].u.ki.wScan, 0x36);
+            assert_eq!(rshift[0].u.ki.dwFlags, KEYEVENTF_SCANCODE);
+        }
+
+        // Left Control -> scan 0x1D without extended flag
+        let mut lctrl = Vec::new();
+        push_mod_inputs(&mut lctrl, MOD_LEFT_CTRL, true);
+        unsafe {
+            assert_eq!(lctrl[0].u.ki.wVk, 0);
+            assert_eq!(lctrl[0].u.ki.wScan, 0x1D);
+            assert_eq!(lctrl[0].u.ki.dwFlags, KEYEVENTF_SCANCODE);
+        }
+
+        // Pause (HID 0x48) and PrintScreen (HID 0x46) fall back to virtual-key mode
+        let pause = hid_key_input(0x48, false).unwrap();
+        let prtsc = hid_key_input(0x46, false).unwrap();
+        unsafe {
+            assert_eq!(pause.u.ki.wVk, 0x13);
+            assert_eq!(pause.u.ki.dwFlags & KEYEVENTF_SCANCODE, 0);
+            assert_eq!(prtsc.u.ki.wVk, 0x2C);
+            assert_eq!(prtsc.u.ki.dwFlags & KEYEVENTF_SCANCODE, 0);
+        }
+    }
+}
+

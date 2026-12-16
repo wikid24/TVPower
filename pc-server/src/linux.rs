@@ -317,6 +317,7 @@ impl UinputState {
                 if let Some(code) = Self::mouse_btn_code(*button_bit) {
                     self.emit(EV_KEY, code, 1);
                     self.sync();
+                    thread::sleep(Duration::from_millis(25));
                     self.emit(EV_KEY, code, 0);
                     self.sync();
                 }
@@ -333,12 +334,15 @@ impl UinputState {
                 if extra != 0 {
                     self.apply_mod_mask(extra, true);
                     self.sync();
+                    thread::sleep(Duration::from_millis(12));
                 }
                 self.emit(EV_KEY, code, 1);
                 self.sync();
+                thread::sleep(Duration::from_millis(40));
                 self.emit(EV_KEY, code, 0);
                 self.sync();
                 if extra != 0 {
+                    thread::sleep(Duration::from_millis(12));
                     self.apply_mod_mask(extra, false);
                     self.sync();
                 }
@@ -347,6 +351,8 @@ impl UinputState {
                 let extra = *mods & !self.held_mods;
                 if extra != 0 {
                     self.apply_mod_mask(extra, true);
+                    self.sync();
+                    thread::sleep(Duration::from_millis(12));
                 }
                 for &k in hid_codes {
                     if let Some(code) = hid_to_evdev(k) {
@@ -354,24 +360,40 @@ impl UinputState {
                     }
                 }
                 self.sync();
+                thread::sleep(Duration::from_millis(40));
                 for &k in hid_codes.iter().rev() {
                     if let Some(code) = hid_to_evdev(k) {
                         self.emit(EV_KEY, code, 0);
                     }
                 }
-                if extra != 0 {
-                    self.apply_mod_mask(extra, false);
-                }
                 self.sync();
+                if extra != 0 {
+                    thread::sleep(Duration::from_millis(12));
+                    self.apply_mod_mask(extra, false);
+                    self.sync();
+                }
             }
             InputEvent::TextUtf8(text) => {
+                let hold_ms = if text.chars().count() == 1 { 40 } else { 10 };
                 for ch in text.chars() {
                     if let Some((hid, shift)) = ascii_to_hid(ch) {
-                        let mods = if shift { MOD_LEFT_SHIFT } else { 0 };
-                        self.inject(&InputEvent::KeyTap {
-                            hid_code: hid,
-                            mods,
-                        });
+                        let Some(code) = hid_to_evdev(hid) else {
+                            continue;
+                        };
+                        let extra = if shift { MOD_LEFT_SHIFT & !self.held_mods } else { 0 };
+                        if extra != 0 {
+                            self.apply_mod_mask(extra, true);
+                            self.sync();
+                        }
+                        self.emit(EV_KEY, code, 1);
+                        self.sync();
+                        thread::sleep(Duration::from_millis(hold_ms));
+                        self.emit(EV_KEY, code, 0);
+                        self.sync();
+                        if extra != 0 {
+                            self.apply_mod_mask(extra, false);
+                            self.sync();
+                        }
                     }
                 }
             }
@@ -379,6 +401,7 @@ impl UinputState {
                 if let Some(code) = consumer_to_evdev(*usage) {
                     self.emit(EV_KEY, code, 1);
                     self.sync();
+                    thread::sleep(Duration::from_millis(25));
                     self.emit(EV_KEY, code, 0);
                     self.sync();
                 }
@@ -583,6 +606,8 @@ impl XTestState {
                 InputEvent::MouseClick { button_bit } => {
                     if let Some(b) = Self::x_btn(*button_bit) {
                         (self.fake_button)(self.display, b, 1, 0);
+                        (self.flush)(self.display);
+                        thread::sleep(Duration::from_millis(25));
                         (self.fake_button)(self.display, b, 0, 0);
                         (self.flush)(self.display);
                     }
@@ -598,43 +623,69 @@ impl XTestState {
                     let extra = *mods & !self.held_mods;
                     if extra != 0 {
                         self.apply_mods(extra, true);
+                        (self.flush)(self.display);
+                        thread::sleep(Duration::from_millis(12));
                     }
                     let kc = Self::evdev_to_x11(evdev);
                     (self.fake_key)(self.display, kc, 1, 0);
-                    (self.fake_key)(self.display, kc, 0, 0);
-                    if extra != 0 {
-                        self.apply_mods(extra, false);
-                    }
                     (self.flush)(self.display);
+                    thread::sleep(Duration::from_millis(40));
+                    (self.fake_key)(self.display, kc, 0, 0);
+                    (self.flush)(self.display);
+                    if extra != 0 {
+                        thread::sleep(Duration::from_millis(12));
+                        self.apply_mods(extra, false);
+                        (self.flush)(self.display);
+                    }
                 }
                 InputEvent::KeyCombo { mods, hid_codes } => {
                     let extra = *mods & !self.held_mods;
                     if extra != 0 {
                         self.apply_mods(extra, true);
+                        (self.flush)(self.display);
+                        thread::sleep(Duration::from_millis(12));
                     }
                     for &k in hid_codes {
                         if let Some(evdev) = hid_to_evdev(k) {
                             (self.fake_key)(self.display, Self::evdev_to_x11(evdev), 1, 0);
                         }
                     }
+                    (self.flush)(self.display);
+                    thread::sleep(Duration::from_millis(40));
                     for &k in hid_codes.iter().rev() {
                         if let Some(evdev) = hid_to_evdev(k) {
                             (self.fake_key)(self.display, Self::evdev_to_x11(evdev), 0, 0);
                         }
                     }
-                    if extra != 0 {
-                        self.apply_mods(extra, false);
-                    }
                     (self.flush)(self.display);
+                    if extra != 0 {
+                        thread::sleep(Duration::from_millis(12));
+                        self.apply_mods(extra, false);
+                        (self.flush)(self.display);
+                    }
                 }
                 InputEvent::TextUtf8(text) => {
+                    let hold_ms = if text.chars().count() == 1 { 40 } else { 10 };
                     for ch in text.chars() {
                         if let Some((hid, shift)) = ascii_to_hid(ch) {
-                            let mods = if shift { MOD_LEFT_SHIFT } else { 0 };
-                            self.inject(&InputEvent::KeyTap {
-                                hid_code: hid,
-                                mods,
-                            });
+                            let Some(evdev) = hid_to_evdev(hid) else {
+                                continue;
+                            };
+                            let extra = if shift { MOD_LEFT_SHIFT & !self.held_mods } else { 0 };
+                            if extra != 0 {
+                                self.apply_mods(extra, true);
+                                (self.flush)(self.display);
+                            }
+                            let kc = Self::evdev_to_x11(evdev);
+                            (self.fake_key)(self.display, kc, 1, 0);
+                            (self.flush)(self.display);
+                            thread::sleep(Duration::from_millis(hold_ms));
+                            (self.fake_key)(self.display, kc, 0, 0);
+                            (self.flush)(self.display);
+                            if extra != 0 {
+                                self.apply_mods(extra, false);
+                                (self.flush)(self.display);
+                            }
                         }
                     }
                 }
@@ -642,6 +693,8 @@ impl XTestState {
                     if let Some(evdev) = consumer_to_evdev(*usage) {
                         let kc = Self::evdev_to_x11(evdev);
                         (self.fake_key)(self.display, kc, 1, 0);
+                        (self.flush)(self.display);
+                        thread::sleep(Duration::from_millis(25));
                         (self.fake_key)(self.display, kc, 0, 0);
                         (self.flush)(self.display);
                     }

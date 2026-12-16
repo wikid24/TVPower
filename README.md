@@ -46,8 +46,9 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 
 ### PC over Wi-Fi
 1. Download and run **TV Power PC Server** on your Windows or Linux PC (it sits quietly in your taskbar/system tray).
-2. In TV Power on your phone, tap the device name at the top → **Add TV, Shield, or PC** and select your PC.
-3. Enter the 6-digit PIN shown on your PC and give it a name.
+2. *(Recommended on Windows)* Accept the one-time **Install Windows Service** prompt (or choose it anytime from the tray icon) so your phone can control apps that require administrator rights, UAC prompts, and the Windows login screen without ever asking for admin rights again.
+3. In TV Power on your phone, tap the device name at the top → **Add TV, Shield, or PC** and select your PC.
+4. Enter the 6-digit PIN shown on your PC and give it a name.
 
 ### PC over Bluetooth
 1. Tap the device name at the top → **Add TV, Shield, or PC** → **Connect PC via Bluetooth**.

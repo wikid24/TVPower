@@ -67,6 +67,128 @@ pub fn hid_to_vk(hid: u8) -> Option<(u16, bool)> {
     Some((vk, ext))
 }
 
+/// Maps USB HID Usage Page 0x07 keycode directly to its IBM PC AT Set-1 hardware scan code
+/// `(make_code, extended_e0)` — identical to Windows' `kbdhid.sys` driver for USB/Bluetooth keyboards.
+/// Returns `None` for Pause/PrintScreen (handled via VK fallback).
+#[allow(dead_code)]
+pub fn hid_to_scancode(hid: u8) -> Option<(u16, bool)> {
+    let pair: (u16, bool) = match hid {
+        0x04 => (0x1E, false), // A
+        0x05 => (0x30, false), // B
+        0x06 => (0x2E, false), // C
+        0x07 => (0x20, false), // D
+        0x08 => (0x12, false), // E
+        0x09 => (0x21, false), // F
+        0x0A => (0x22, false), // G
+        0x0B => (0x23, false), // H
+        0x0C => (0x17, false), // I
+        0x0D => (0x24, false), // J
+        0x0E => (0x25, false), // K
+        0x0F => (0x26, false), // L
+        0x10 => (0x32, false), // M
+        0x11 => (0x31, false), // N
+        0x12 => (0x18, false), // O
+        0x13 => (0x19, false), // P
+        0x14 => (0x10, false), // Q
+        0x15 => (0x13, false), // R
+        0x16 => (0x1F, false), // S
+        0x17 => (0x14, false), // T
+        0x18 => (0x16, false), // U
+        0x19 => (0x2F, false), // V
+        0x1A => (0x11, false), // W
+        0x1B => (0x2D, false), // X
+        0x1C => (0x15, false), // Y
+        0x1D => (0x2C, false), // Z
+        0x1E..=0x26 => (0x02 + (hid - 0x1E) as u16, false), // 1..9
+        0x27 => (0x0B, false), // 0
+        0x28 => (0x1C, false), // Enter
+        0x29 => (0x01, false), // Escape
+        0x2A => (0x0E, false), // Backspace
+        0x2B => (0x0F, false), // Tab
+        0x2C => (0x39, false), // Space
+        0x2D => (0x0C, false), // -
+        0x2E => (0x0D, false), // =
+        0x2F => (0x1A, false), // [
+        0x30 => (0x1B, false), // ]
+        0x31 => (0x2B, false), // \
+        0x33 => (0x27, false), // ;
+        0x34 => (0x28, false), // '
+        0x35 => (0x29, false), // `
+        0x36 => (0x33, false), // ,
+        0x37 => (0x34, false), // .
+        0x38 => (0x35, false), // /
+        0x39 => (0x3A, false), // CapsLock
+        0x3A..=0x43 => (0x3B + (hid - 0x3A) as u16, false), // F1..F10
+        0x44 => (0x57, false), // F11
+        0x45 => (0x58, false), // F12
+        0x47 => (0x46, false), // ScrollLock
+        0x49 => (0x52, true),  // Insert
+        0x4A => (0x47, true),  // Home
+        0x4B => (0x49, true),  // PageUp
+        0x4C => (0x53, true),  // Delete
+        0x4D => (0x4F, true),  // End
+        0x4E => (0x51, true),  // PageDown
+        0x4F => (0x4D, true),  // Right
+        0x50 => (0x4B, true),  // Left
+        0x51 => (0x50, true),  // Down
+        0x52 => (0x48, true),  // Up
+        0x65 => (0x5D, true),  // Apps / Menu
+        0x68..=0x72 => (0x64 + (hid - 0x68) as u16, false), // F13..F23
+        0x73 => (0x76, false), // F24
+        _ => return None,
+    };
+    Some(pair)
+}
+
+/// Maps printable ASCII / control characters to `(USB HID code, requires_shift)`.
+#[allow(dead_code)]
+pub fn ascii_to_hid(ch: char) -> Option<(u8, bool)> {
+    let pair: (u8, bool) = match ch {
+        'a'..='z' => (0x04 + (ch as u8 - b'a'), false),
+        'A'..='Z' => (0x04 + (ch as u8 - b'A'), true),
+        '1'..='9' => (0x1E + (ch as u8 - b'1'), false),
+        '0' => (0x27, false),
+        '\n' | '\r' => (0x28, false),
+        '\u{0008}' => (0x2A, false),
+        '\t' => (0x2B, false),
+        ' ' => (0x2C, false),
+        '-' => (0x2D, false),
+        '_' => (0x2D, true),
+        '=' => (0x2E, false),
+        '+' => (0x2E, true),
+        '[' => (0x2F, false),
+        '{' => (0x2F, true),
+        ']' => (0x30, false),
+        '}' => (0x30, true),
+        '\\' => (0x31, false),
+        '|' => (0x31, true),
+        ';' => (0x33, false),
+        ':' => (0x33, true),
+        '\'' => (0x34, false),
+        '"' => (0x34, true),
+        '`' => (0x35, false),
+        '~' => (0x35, true),
+        ',' => (0x36, false),
+        '<' => (0x36, true),
+        '.' => (0x37, false),
+        '>' => (0x37, true),
+        '/' => (0x38, false),
+        '?' => (0x38, true),
+        '!' => (0x1E, true),
+        '@' => (0x1F, true),
+        '#' => (0x20, true),
+        '$' => (0x21, true),
+        '%' => (0x22, true),
+        '^' => (0x23, true),
+        '&' => (0x24, true),
+        '*' => (0x25, true),
+        '(' => (0x26, true),
+        ')' => (0x27, true),
+        _ => return None,
+    };
+    Some(pair)
+}
+
 pub fn consumer_to_vk(usage: u16) -> Option<u16> {
     match usage {
         CONSUMER_PLAY_PAUSE => Some(0xB3), // VK_MEDIA_PLAY_PAUSE
