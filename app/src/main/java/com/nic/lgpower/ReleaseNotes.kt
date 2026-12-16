@@ -13,6 +13,9 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(61, "1.45.2", "2026-12-15", listOf(
+            "Standardized GitHub Release Android package naming to tvpower-android-<version>.apk to align with the Windows and Linux companion server packages",
+        )),
         Release(60, "1.45.1", "2026-12-15", listOf(
             "Added native installable Linux packages for TV Power PC Server: Ubuntu/Debian (.deb), Arch Linux (.pkg.tar.zst + PKGBUILD), Fedora/openSUSE (.rpm), and universal portable .AppImage",
             "Included TV Power remote SVG icon, desktop launcher entry, /dev/uinput udev rule, and systemd login-screen service unit in all Linux packages",

@@ -98,6 +98,17 @@ jobs:
         if: steps.sign.outputs.signed != 'true'
         run: ./gradlew assembleDebug
 
+      - name: Stage named Android release artifacts
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          mkdir -p android-artifacts
+          if [ "${{ steps.sign.outputs.signed }}" = "true" ]; then
+            cp app/build/outputs/apk/release/app-release.apk "android-artifacts/tvpower-android-${VER}.apk"
+            cp app/build/outputs/bundle/release/app-release.aab "android-artifacts/tvpower-android-${VER}.aab"
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk "android-artifacts/tvpower-android-${VER}.apk"
+          fi
+
       - name: Download PC Server artifacts
         uses: actions/download-artifact@v4
         with:
@@ -107,44 +118,34 @@ jobs:
       - name: Extract release notes
         run: |
           python3 - <<'PY'
-          import re
+          import os, re
+          tag_ver = os.environ.get("GITHUB_REF_NAME", "").lstrip("v")
           src = open("app/src/main/java/com/nic/lgpower/ReleaseNotes.kt", encoding="utf-8").read()
           m = re.search(r'Release\(\s*\d+,\s*"([^"]+)",\s*"([^"]+)",\s*listOf\((.*?)\)\)', src, re.S)
           if m:
               ver, date, body = m.groups()
+              pkg_ver = tag_ver or ver
               lines = [s.replace('\\"', '"') for s in re.findall(r'"((?:[^"\\]|\\.)*)"', body)]
               with open("release_notes.md", "w", encoding="utf-8") as f:
                   f.write(f"## TV Power {ver} ({date})\n\n")
                   for line in lines:
                       f.write(f"- {line}\n")
                   f.write("\n### Downloads\n")
-                  f.write("- **Android App:** `app-release.apk` (or `app-debug.apk`)\n")
+                  f.write(f"- **Android App:** `tvpower-android-{pkg_ver}.apk`\n")
                   f.write("- **Windows PC Server:** `tvpower-server-windows-x86_64.exe`\n")
-                  f.write(f"- **Ubuntu / Debian / Mint:** `tvpower-server_{ver}_amd64.deb`\n")
-                  f.write(f"- **Arch / Manjaro / EndeavourOS:** `tvpower-server-{ver}-1-x86_64.pkg.tar.zst`\n")
-                  f.write(f"- **Fedora / openSUSE / RHEL:** `tvpower-server-{ver}-1.x86_64.rpm`\n")
-                  f.write(f"- **Universal Linux (portable, no install):** `TVPower-Server-{ver}-x86_64.AppImage`\n")
+                  f.write(f"- **Ubuntu / Debian / Mint:** `tvpower-server_{pkg_ver}_amd64.deb`\n")
+                  f.write(f"- **Arch / Manjaro / EndeavourOS:** `tvpower-server-{pkg_ver}-1-x86_64.pkg.tar.zst`\n")
+                  f.write(f"- **Fedora / openSUSE / RHEL:** `tvpower-server-{pkg_ver}-1.x86_64.rpm`\n")
+                  f.write(f"- **Universal Linux (portable, no install):** `TVPower-Server-{pkg_ver}-x86_64.AppImage`\n")
           else:
               open("release_notes.md", "w", encoding="utf-8").write("")
           PY
 
-      - name: Create GitHub Release (signed)
-        if: steps.sign.outputs.signed == 'true'
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: |
-            app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/bundle/release/app-release.aab
-            pc-artifacts/*
-          body_path: release_notes.md
-          generate_release_notes: true
-
-      - name: Create GitHub Release (debug-signed fallback)
-        if: steps.sign.outputs.signed != 'true'
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          files: |
-            app/build/outputs/apk/debug/app-debug.apk
+            android-artifacts/*
             pc-artifacts/*
           body_path: release_notes.md
           generate_release_notes: true
