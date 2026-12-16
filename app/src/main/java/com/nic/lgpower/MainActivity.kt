@@ -3083,14 +3083,15 @@ class MainActivity : AppCompatActivity() {
         val collapseBtn = findViewById<TextView>(R.id.btn_pc_shortcuts_collapse)
         val wrap = findViewById<WrapLayout>(R.id.pc_shortcuts_wrap)
 
-        val visibleCats = PcShortcutStore.visibleCategories(appPrefs)
-        val activeCat = PcShortcutStore.getActiveCategory(appPrefs)
+        val visibleCats = PcShortcutStore.visibleCategoryInfos(appPrefs)
+        val activeCatKey = PcShortcutStore.getActiveCategoryKey(appPrefs)
+        val activeCatLabel = visibleCats.firstOrNull { it.key == activeCatKey }?.label ?: "Shortcuts"
         val collapsed = PcShortcutStore.isCollapsed(appPrefs)
 
-        // Category pills strip
+        // Category pills strip (built-in + custom, in user's order)
         catTabs.removeAllViews()
         visibleCats.forEachIndexed { idx, cat ->
-            val selected = cat == activeCat && !collapsed
+            val selected = cat.key == activeCatKey && !collapsed
             val pill = TextView(this).apply {
                 text = cat.label
                 textSize = 11.5f
@@ -3103,10 +3104,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    if (cat == activeCat && !collapsed) {
+                    if (cat.key == activeCatKey && !collapsed) {
                         PcShortcutStore.setCollapsed(appPrefs, true)
                     } else {
-                        PcShortcutStore.setActiveCategory(appPrefs, cat)
+                        PcShortcutStore.setActiveCategoryKey(appPrefs, cat.key)
                         PcShortcutStore.setCollapsed(appPrefs, false)
                     }
                     refreshPcShortcuts()
@@ -3156,29 +3157,39 @@ class MainActivity : AppCompatActivity() {
         wrap.hGapPx = dp(size.gapDp)
         wrap.vGapPx = dp(size.gapDp)
 
-        val shortcuts = PcShortcutStore.listForCategory(appPrefs, activeCat)
+        val shortcuts = PcShortcutStore.listForCategoryKey(appPrefs, activeCatKey)
         shortcuts.forEach { item ->
             val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
             val isDanger = sys == PcShortcutStore.SystemAction.SHUTDOWN || sys == PcShortcutStore.SystemAction.REBOOT
             val isWol = sys == PcShortcutStore.SystemAction.WAKE_ON_LAN
+            val customColor = item.color
+            val chipTextColor = customColor ?: when {
+                isDanger -> 0xFFFF6B6B.toInt()
+                isWol -> 0xFF34C759.toInt()
+                else -> theme.primaryText
+            }
+            val chipBorderColor = if (customColor != null) {
+                ColorUtil.withAlpha(customColor, 0xAA)
+            } else {
+                theme.btnGhostBorder
+            }
+            val chipBgColor = if (customColor != null) {
+                androidx.core.graphics.ColorUtils.blendARGB(theme.circleBtnBg, customColor, 0.14f)
+            } else {
+                theme.circleBtnBg
+            }
             val chip = TextView(this).apply {
                 text = item.label
                 textSize = size.textSp
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(
-                    when {
-                        isDanger -> 0xFFFF6B6B.toInt()
-                        isWol -> 0xFF34C759.toInt()
-                        else -> theme.primaryText
-                    }
-                )
+                setTextColor(chipTextColor)
                 setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
                 background = GradientDrawable().apply {
                     cornerRadius = 10f * d
-                    setColor(theme.circleBtnBg)
-                    setStroke(dp(1), theme.btnGhostBorder)
+                    setColor(chipBgColor)
+                    setStroke(dp(1), chipBorderColor)
                 }
                 setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -3199,7 +3210,7 @@ class MainActivity : AppCompatActivity() {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(theme.btnAccentBg)
             setPadding(dp(size.padHDp), dp(size.padVDp - 1), dp(size.padHDp), dp(size.padVDp - 1))
-            contentDescription = "Add shortcut to ${activeCat.label}"
+            contentDescription = "Add shortcut to $activeCatLabel"
             background = GradientDrawable().apply {
                 cornerRadius = 10f * d
                 setColor(0)
@@ -3207,7 +3218,7 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                showPcShortcutDialog(appPrefs, initialCategory = activeCat) { refreshPcShortcuts() }
+                showPcShortcutDialog(appPrefs, initialCategoryKey = activeCatKey) { refreshPcShortcuts() }
             }
         }
         wrap.addView(addChip)

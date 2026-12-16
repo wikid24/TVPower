@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -13,15 +14,15 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.widget.doAfterTextChanged
 
 /**
- * Multi-choice dialog to show/hide PC shortcut categories (Shortcuts, Media, Display, Power).
+ * Multi-choice dialog to show/hide PC shortcut categories (built-in and user-created).
  */
 fun Activity.showPcCategoryVisibilityDialog(
     prefs: SharedPreferences,
     onChanged: () -> Unit,
 ) {
-    val cats = PcShortcutStore.getCategoryOrder(prefs).toTypedArray()
+    val cats = PcShortcutStore.allCategories(prefs).toTypedArray()
     val labels = cats.map { it.label }.toTypedArray()
-    val checked = BooleanArray(cats.size) { i -> PcShortcutStore.isCategoryVisible(prefs, cats[i]) }
+    val checked = BooleanArray(cats.size) { i -> PcShortcutStore.isCategoryVisible(prefs, cats[i].key) }
 
     AlertDialog.Builder(this)
         .setTitle("Visible Shortcut Categories")
@@ -30,7 +31,7 @@ fun Activity.showPcCategoryVisibilityDialog(
         }
         .setPositiveButton("Done") { _, _ ->
             cats.forEachIndexed { i, cat ->
-                PcShortcutStore.setCategoryVisible(prefs, cat, checked[i])
+                PcShortcutStore.setCategoryVisible(prefs, cat.key, checked[i])
             }
             onChanged()
         }
@@ -39,13 +40,109 @@ fun Activity.showPcCategoryVisibilityDialog(
 }
 
 /**
+ * Dialog to create, rename, or delete a user-defined PC shortcut category.
+ */
+fun Activity.showCustomCategoryDialog(
+    prefs: SharedPreferences,
+    editing: PcShortcutStore.CategoryInfo? = null,
+    onChanged: () -> Unit,
+) {
+    val theme = ThemeManager.getActiveTheme(this)
+    val d = resources.displayMetrics.density
+    fun dp(v: Int) = (v * d).toInt()
+
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(12), dp(20), dp(4))
+    }
+
+    val nameField = EditText(this).apply {
+        hint = "e.g. Gaming, Work, Browser"
+        setText(editing?.label ?: "")
+        setSingleLine()
+        textSize = 15f
+        setTextColor(theme.primaryText)
+        setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x80))
+        background = GradientDrawable().apply {
+            setColor(theme.windowBg)
+            cornerRadius = 10f * d
+            setStroke(dp(1), theme.btnGhostBorder)
+        }
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+    }
+    val errView = TextView(this).apply {
+        textSize = 12f
+        setTextColor(0xFFE05555.toInt())
+        visibility = View.GONE
+        setPadding(dp(2), dp(4), 0, 0)
+    }
+    nameField.doAfterTextChanged { errView.visibility = View.GONE }
+    root.addView(nameField)
+    root.addView(errView)
+
+    val builder = AlertDialog.Builder(this)
+        .setTitle(if (editing == null) "Add Custom Category" else "Edit Category")
+        .setView(root)
+        .setPositiveButton(if (editing == null) "Add" else "Save", null)
+        .setNegativeButton("Cancel", null)
+
+    if (editing != null && !editing.isBuiltIn) {
+        builder.setNeutralButton("Delete") { _, _ ->
+            val count = PcShortcutStore.listForCategoryKey(prefs, editing.key).size
+            val msg = if (count > 0) {
+                "Delete \"${editing.label}\" and its $count shortcut${if (count == 1) "" else "s"}?"
+            } else {
+                "Delete category \"${editing.label}\"?"
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Delete Category")
+                .setMessage(msg)
+                .setPositiveButton("Delete") { _, _ ->
+                    PcShortcutStore.removeCustomCategory(prefs, editing.key)
+                    onChanged()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
+    val dialog = builder.create()
+    dialog.setOnShowListener {
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val clean = nameField.text.toString().trim()
+            if (clean.isEmpty()) {
+                errView.text = "Please enter a category name."
+                errView.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            val duplicate = PcShortcutStore.allCategories(prefs).any {
+                it.label.equals(clean, ignoreCase = true) && it.key != editing?.key
+            }
+            if (duplicate) {
+                errView.text = "A category named \"$clean\" already exists."
+                errView.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            if (editing == null) {
+                PcShortcutStore.addCustomCategory(prefs, clean)
+            } else {
+                PcShortcutStore.renameCustomCategory(prefs, editing.key, clean)
+            }
+            dialog.dismiss()
+            onChanged()
+        }
+    }
+    dialog.show()
+}
+
+/**
  * Shared Add / Edit / Remove dialog for categorized PC keyboard shortcuts & system actions
- * (Keyboard combos, Media controls, Display presets, and Power / Wake-on-LAN actions).
+ * (Keyboard combos, Media controls, Display presets, Power / Wake-on-LAN actions, and colors).
  */
 fun Activity.showPcShortcutDialog(
     prefs: SharedPreferences,
     editing: PcShortcutStore.Shortcut? = null,
-    initialCategory: PcShortcutStore.Category = editing?.category ?: PcShortcutStore.Category.CUSTOM,
+    initialCategoryKey: String = editing?.categoryKey ?: PcShortcutStore.Category.CUSTOM.key,
     onChanged: () -> Unit,
 ) {
     val theme = ThemeManager.getActiveTheme(this)
@@ -80,7 +177,8 @@ fun Activity.showPcShortcutDialog(
         setPadding(dp(12), dp(10), dp(12), dp(10))
     }
 
-    var selectedCategory = initialCategory
+    var selectedCategoryKey = initialCategoryKey
+    var selectedColor: Int? = editing?.color
 
     val specField = styledInput("e.g. Alt+F4, Next, Prev, or pick a preset below", editing?.spec ?: "")
     val labelField = styledInput("Optional short label (auto from action)", editing?.label ?: "")
@@ -91,16 +189,17 @@ fun Activity.showPcShortcutDialog(
         setPadding(dp(2), dp(4), 0, 0)
     }
 
-    // Category selector pills
+    // Category selector pills (built-in + custom)
     root.addView(sectionLabel("CATEGORY"))
     val catRow = WrapLayout(this).apply {
         hGapPx = dp(6)
         vGapPx = dp(6)
     }
-    val catViews = LinkedHashMap<PcShortcutStore.Category, TextView>()
+    val allCats = PcShortcutStore.allCategories(prefs)
+    val catViews = LinkedHashMap<String, TextView>()
     fun refreshCatChips() {
-        catViews.forEach { (cat, tv) ->
-            val active = cat == selectedCategory
+        catViews.forEach { (catKey, tv) ->
+            val active = catKey == selectedCategoryKey
             tv.background = GradientDrawable().apply {
                 cornerRadius = 8f * d
                 setColor(if (active) theme.btnAccentBg else theme.circleBtnBg)
@@ -109,22 +208,84 @@ fun Activity.showPcShortcutDialog(
             tv.setTextColor(if (active) theme.btnAccentText else theme.primaryText)
         }
     }
-    PcShortcutStore.getCategoryOrder(prefs).forEach { cat ->
+    allCats.forEach { cat ->
         val tv = TextView(this).apply {
             text = cat.label
             textSize = 12f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setPadding(dp(11), dp(6), dp(11), dp(6))
             setOnClickListener {
-                selectedCategory = cat
+                selectedCategoryKey = cat.key
                 refreshCatChips()
             }
         }
-        catViews[cat] = tv
+        catViews[cat.key] = tv
         catRow.addView(tv)
     }
     refreshCatChips()
     root.addView(catRow)
+
+    // Shortcut color swatches
+    root.addView(sectionLabel("COLOR"))
+    val colorRow = WrapLayout(this).apply {
+        hGapPx = dp(8)
+        vGapPx = dp(8)
+    }
+    val swatchViews = LinkedHashMap<Int?, View>()
+    fun refreshColorSwatches() {
+        swatchViews.forEach { (col, view) ->
+            val active = col == selectedColor
+            if (col == null) {
+                val tv = view as TextView
+                tv.setTextColor(if (active) theme.btnAccentText else theme.secondaryText)
+                tv.background = GradientDrawable().apply {
+                    cornerRadius = 14f * d
+                    setColor(if (active) theme.btnAccentBg else theme.circleBtnBg)
+                    if (!active) setStroke(dp(1), theme.btnGhostBorder)
+                }
+            } else {
+                view.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(col)
+                    if (active) {
+                        setStroke(dp(3), theme.primaryText)
+                    } else {
+                        setStroke(dp(1), ColorUtil.withAlpha(theme.primaryText, 0x33))
+                    }
+                }
+                view.scaleX = if (active) 1.12f else 1f
+                view.scaleY = if (active) 1.12f else 1f
+            }
+        }
+    }
+    val defaultSwatch = TextView(this).apply {
+        text = "Default"
+        textSize = 11.5f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        setPadding(dp(10), dp(5), dp(10), dp(5))
+        setOnClickListener {
+            selectedColor = null
+            refreshColorSwatches()
+        }
+    }
+    swatchViews[null] = defaultSwatch
+    colorRow.addView(defaultSwatch)
+
+    PcShortcutStore.COLOR_PALETTE.forEach { (name, argb) ->
+        val dot = View(this).apply {
+            contentDescription = name
+            layoutParams = ViewGroup.LayoutParams(dp(26), dp(26))
+            setOnClickListener {
+                selectedColor = argb
+                refreshColorSwatches()
+            }
+        }
+        swatchViews[argb] = dot
+        colorRow.addView(dot)
+    }
+    refreshColorSwatches()
+    root.addView(colorRow)
 
     // Quick modifier toggles (Ctrl, Shift, Alt, Win)
     root.addView(sectionLabel("MODIFIERS"))
@@ -304,8 +465,11 @@ fun Activity.showPcShortcutDialog(
                     specField.setText(preset.spec)
                     specField.setSelection(preset.spec.length)
                     labelField.setText(preset.label)
-                    selectedCategory = preset.category
-                    refreshCatChips()
+                    // Keep user's custom category if they opened Add from a custom category
+                    if (PcShortcutStore.Category.entries.any { it.key == selectedCategoryKey }) {
+                        selectedCategoryKey = preset.category.key
+                        refreshCatChips()
+                    }
                     refreshModChips()
                 }
             }
@@ -347,11 +511,19 @@ fun Activity.showPcShortcutDialog(
             val cleanLabel = labelField.text.toString().trim()
                 .ifBlank { PcShortcutStore.defaultLabelFor(rawSpec) }
             if (editing == null) {
-                PcShortcutStore.add(prefs, cleanLabel, rawSpec, selectedCategory)
+                PcShortcutStore.add(prefs, cleanLabel, rawSpec, selectedCategoryKey, selectedColor)
             } else {
                 val updated = PcShortcutStore.list(prefs).map {
-                    if (it.id == editing.id) it.copy(label = cleanLabel, spec = rawSpec, category = selectedCategory)
-                    else it
+                    if (it.id == editing.id) {
+                        it.copy(
+                            label = cleanLabel,
+                            spec = rawSpec,
+                            categoryKey = selectedCategoryKey,
+                            color = selectedColor,
+                        )
+                    } else {
+                        it
+                    }
                 }
                 PcShortcutStore.save(prefs, updated)
             }

@@ -551,6 +551,46 @@
             </LinearLayout>
 
             <View
+                android:id="@+id/divider_add_pc_category"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#242424"
+                android:tag="divider"
+                android:layout_marginStart="16dp"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/row_add_pc_category"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackground"
+                android:visibility="gone">
+
+                <TextView
+                    android:tag="row_label"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Add Custom Category"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_chevron_right"
+                    android:scaleType="fitCenter"
+                    android:tint="#555555" />
+
+            </LinearLayout>
+
+            <View
                 android:id="@+id/divider_pc_shortcut_size"
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
@@ -590,6 +630,46 @@
                     android:textColor="#8E8E93"
                     android:textSize="15sp"
                     android:layout_marginEnd="4dp" />
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_chevron_right"
+                    android:scaleType="fitCenter"
+                    android:tint="#555555" />
+
+            </LinearLayout>
+
+            <View
+                android:id="@+id/divider_reset_pc_defaults"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#242424"
+                android:tag="divider"
+                android:layout_marginStart="16dp"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/row_reset_pc_defaults"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackground"
+                android:visibility="gone">
+
+                <TextView
+                    android:tag="row_label"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Reset Default Categories"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
 
                 <ImageView
                     android:layout_width="16dp"

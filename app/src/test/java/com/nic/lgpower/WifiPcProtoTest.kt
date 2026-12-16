@@ -4,6 +4,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -172,5 +173,71 @@ class WifiPcProtoTest {
         assertEquals(listOf("4", "3"), reordered.filter { it.category == PcShortcutStore.Category.MEDIA }.map { it.id })
         assertEquals("Ctrl+C", PcShortcutStore.displaySubtitleFor("Ctrl+C"))
         assertEquals("Display · Extend", PcShortcutStore.displaySubtitleFor(PcShortcutStore.SystemAction.DISPLAY_EXTEND.spec))
+    }
+
+    @Test
+    fun customCategoryOrderingAndCrossCategoryDragPreserveColorsAndCollapsedItems() {
+        val gaming = PcShortcutStore.CategoryInfo("user_gaming", "Gaming", isBuiltIn = false)
+        val all = PcShortcutStore.builtInCategories() + gaming
+        val ordered = PcShortcutStore.parseCategoryOrderKeys("user_gaming,media,custom", all)
+        assertEquals(
+            listOf("user_gaming", "media", "custom", "display", "power"),
+            ordered.map { it.key },
+        )
+
+        val copy = PcShortcutStore.Shortcut("1", "Copy", "Ctrl+C", "custom", color = 0xFF34C759.toInt())
+        val prev = PcShortcutStore.Shortcut("2", "Prev", "Prev", "media", color = null)
+        val lock = PcShortcutStore.Shortcut("3", "Lock", PcShortcutStore.SystemAction.LOCK.spec, "power", color = 0xFFFF9F0A.toInt())
+
+        // Simulate user dragging "Copy" from "custom" into "user_gaming" while "power" is collapsed
+        val rowsAfterDrag = listOf(
+            PcShortcutSettingsAdapter.Row.CategoryHeader(gaming, count = 0, visible = true, expanded = true),
+            PcShortcutSettingsAdapter.Row.ShortcutItem(copy, isLastInCategory = true),
+            PcShortcutSettingsAdapter.Row.CategoryHeader(PcShortcutStore.CategoryInfo("media", "Media", true), 1, true, true),
+            PcShortcutSettingsAdapter.Row.ShortcutItem(prev, isLastInCategory = true),
+            PcShortcutSettingsAdapter.Row.CategoryHeader(PcShortcutStore.CategoryInfo("custom", "Shortcuts", true), 1, true, true),
+            PcShortcutSettingsAdapter.Row.EmptyDropZone("custom"),
+            PcShortcutSettingsAdapter.Row.CategoryHeader(PcShortcutStore.CategoryInfo("power", "Power", true), 1, true, false),
+        )
+
+        assertEquals(
+            listOf("user_gaming", "media", "custom", "power"),
+            PcShortcutSettingsAdapter.extractCategoryOrder(rowsAfterDrag),
+        )
+
+        val extracted = PcShortcutSettingsAdapter.extractShortcutsWithCrossCategoryMoves(
+            rows = rowsAfterDrag,
+            collapsedShortcutsByCat = mapOf("power" to listOf(lock)),
+        )
+        val movedCopy = extracted.first { it.id == "1" }
+        assertEquals("user_gaming", movedCopy.categoryKey)
+        assertEquals(0xFF34C759.toInt(), movedCopy.color)
+        assertEquals("media", extracted.first { it.id == "2" }.categoryKey)
+        assertEquals("power", extracted.first { it.id == "3" }.categoryKey)
+    }
+
+    @Test
+    fun resetDefaultCategoriesRestoresBuiltInsWhileKeepingCustomCategories() {
+        val customShortcut = PcShortcutStore.Shortcut("g1", "Steam", "Alt+Tab", "user_gaming", color = 0xFF4D96FF.toInt())
+        val modifiedBuiltin = PcShortcutStore.Shortcut("c1", "Customised", "Ctrl+Z", "custom", color = 0xFFFF6B6B.toInt())
+
+        val reset = PcShortcutStore.buildResetDefaultShortcuts(
+            existing = listOf(modifiedBuiltin, customShortcut),
+            customCategoryKeys = setOf("user_gaming"),
+        )
+        // Custom category shortcut is preserved with its color
+        val kept = reset.firstOrNull { it.id == "g1" }
+        assertNotNull(kept)
+        assertEquals("user_gaming", kept!!.categoryKey)
+        assertEquals(0xFF4D96FF.toInt(), kept.color)
+
+        // Modified built-in is replaced by fresh default built-ins with null (default) colors
+        assertTrue(reset.none { it.id == "c1" })
+        val builtIns = reset.filter { it.categoryKey != "user_gaming" }
+        assertTrue(builtIns.any { it.categoryKey == "custom" })
+        assertTrue(builtIns.any { it.categoryKey == "media" })
+        assertTrue(builtIns.any { it.categoryKey == "display" })
+        assertTrue(builtIns.any { it.categoryKey == "power" })
+        assertTrue(builtIns.all { it.color == null })
     }
 }

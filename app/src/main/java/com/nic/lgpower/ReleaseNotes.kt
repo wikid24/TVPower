@@ -13,6 +13,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(68, "1.46.6", "2026-12-15", listOf(
+            "Added custom user-created PC shortcut categories (add, rename, delete, show/hide, and reorder alongside built-in categories)",
+            "Added per-shortcut custom color picker (10 accent colors + default) rendered in Settings and on PC remote chips",
+            "Supported dragging PC shortcuts directly across categories in Settings (including into empty or custom categories)",
+            "Added Reset Default Categories in Settings to restore built-in Shortcuts, Media, Display, and Power categories while keeping custom categories",
+        )),
         Release(67, "1.46.5", "2026-12-15", listOf(
             "Organized PC shortcuts in Settings into collapsible category cards (Shortcuts, Media, Display, Power) with 1-tap Shown/Hidden toggles and per-category + buttons",
             "Added drag-to-reorder handles (≡) in Settings for both categories and individual shortcuts, reflected immediately on the PC remote screen",

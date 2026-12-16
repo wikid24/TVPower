@@ -171,24 +171,29 @@ class SettingsActivity : AppCompatActivity() {
         touchHelper.attachToRecyclerView(appsGrid)
         adapter.onStartDrag = { vh -> touchHelper.startDrag(vh) }
 
-        lateinit var pcCategoryTouchHelper: ItemTouchHelper
+        lateinit var pcDragTouchHelper: ItemTouchHelper
         pcShortcutsAdapter = PcShortcutSettingsAdapter(
-            onStartCategoryDrag = { vh -> pcCategoryTouchHelper.startDrag(vh) },
-            onCategoryOrderCommitted = { ordered ->
-                PcShortcutStore.setCategoryOrder(prefs, ordered)
-            },
-            onToggleCategoryVisible = { cat, visible ->
-                PcShortcutStore.setCategoryVisible(prefs, cat, visible)
+            onStartDrag = { vh -> pcDragTouchHelper.startDrag(vh) },
+            onCategoryOrderCommitted = { orderedKeys ->
+                PcShortcutStore.setCategoryOrderKeys(prefs, orderedKeys)
                 refreshSettingsPcShortcuts()
             },
-            onAddShortcutToCategory = { cat ->
-                showPcShortcutDialog(prefs, initialCategory = cat) { refreshSettingsPcShortcuts() }
+            onShortcutsCommitted = { updatedShortcuts ->
+                PcShortcutStore.save(prefs, updatedShortcuts)
+                refreshSettingsPcShortcuts()
+            },
+            onToggleCategoryVisible = { catKey, visible ->
+                PcShortcutStore.setCategoryVisible(prefs, catKey, visible)
+                refreshSettingsPcShortcuts()
+            },
+            onAddShortcutToCategory = { catKey ->
+                showPcShortcutDialog(prefs, initialCategoryKey = catKey) { refreshSettingsPcShortcuts() }
+            },
+            onEditCustomCategory = { catInfo ->
+                showCustomCategoryDialog(prefs, editing = catInfo) { refreshSettingsPcShortcuts() }
             },
             onEditShortcut = { item ->
                 showPcShortcutDialog(prefs, editing = item) { refreshSettingsPcShortcuts() }
-            },
-            onShortcutsReordered = { cat, reordered ->
-                PcShortcutStore.reorderCategoryShortcuts(prefs, cat, reordered)
             },
         )
         pcShortcutsList.adapter = pcShortcutsAdapter
@@ -196,10 +201,18 @@ class SettingsActivity : AppCompatActivity() {
         (pcShortcutsList.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)
             ?.supportsChangeAnimations = false
 
-        pcCategoryTouchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+        pcDragTouchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
             ItemTouchHelper.UP or ItemTouchHelper.DOWN,
             0,
         ) {
+            override fun getMovementFlags(rv: RecyclerView, vh: RecyclerView.ViewHolder): Int {
+                val pos = vh.bindingAdapterPosition
+                val drag = if (pos >= 0 && pcShortcutsAdapter.isDraggable(pos)) {
+                    ItemTouchHelper.UP or ItemTouchHelper.DOWN
+                } else 0
+                return makeMovementFlags(drag, 0)
+            }
+
             override fun onMove(
                 rv: RecyclerView,
                 from: RecyclerView.ViewHolder,
@@ -207,8 +220,8 @@ class SettingsActivity : AppCompatActivity() {
             ): Boolean {
                 val f = from.bindingAdapterPosition
                 val t = to.bindingAdapterPosition
-                if (f < 0 || t < 0) return false
-                pcShortcutsAdapter.moveCategory(f, t)
+                if (!pcShortcutsAdapter.canMove(f, t)) return false
+                pcShortcutsAdapter.moveRow(f, t)
                 return true
             }
 
@@ -216,7 +229,8 @@ class SettingsActivity : AppCompatActivity() {
                 super.onSelectedChanged(vh, actionState)
                 if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && vh != null) {
                     vh.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                    vh.itemView.animate().scaleX(1.02f).scaleY(1.02f).alpha(0.92f).setDuration(110).start()
+                    val scale = if (pcShortcutsAdapter.draggingCategory) 1.03f else 1.02f
+                    vh.itemView.animate().scaleX(scale).scaleY(scale).alpha(0.92f).setDuration(100).start()
                     pcShortcutsList.parent?.requestDisallowInterceptTouchEvent(true)
                 }
             }
@@ -228,7 +242,7 @@ class SettingsActivity : AppCompatActivity() {
                 vh.itemView.scaleY = 1f
                 vh.itemView.alpha = 1f
                 pcShortcutsList.parent?.requestDisallowInterceptTouchEvent(false)
-                pcShortcutsAdapter.commitCategoryOrder()
+                pcShortcutsAdapter.commitDrag()
             }
 
             override fun onChildDraw(
@@ -263,7 +277,7 @@ class SettingsActivity : AppCompatActivity() {
             override fun isLongPressDragEnabled() = false
             override fun onSwiped(vh: RecyclerView.ViewHolder, dir: Int) {}
         })
-        pcCategoryTouchHelper.attachToRecyclerView(pcShortcutsList)
+        pcDragTouchHelper.attachToRecyclerView(pcShortcutsList)
 
         // Pre-populate grid with current shortcuts so user can reorder without loading all apps
         refreshDeviceSpecificUi()
@@ -515,8 +529,12 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.settings_pc_shortcuts_list).visibility = if (isPc) View.VISIBLE else View.GONE
         findViewById<View>(R.id.divider_add_pc_shortcut).visibility = if (isPc) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_add_pc_shortcut).visibility = if (isPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.divider_add_pc_category).visibility = if (isPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_add_pc_category).visibility = if (isPc) View.VISIBLE else View.GONE
         findViewById<View>(R.id.divider_pc_shortcut_size).visibility = if (isPc) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_pc_shortcut_size).visibility = if (isPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.divider_reset_pc_defaults).visibility = if (isPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_reset_pc_defaults).visibility = if (isPc) View.VISIBLE else View.GONE
 
         if (isPc) {
             findViewById<View>(R.id.divider_add_shield_app).visibility = View.GONE
@@ -524,6 +542,9 @@ class SettingsActivity : AppCompatActivity() {
             appsGrid.visibility = View.GONE
             findViewById<View>(R.id.row_add_pc_shortcut).setOnClickListener {
                 showPcShortcutDialog(prefs) { refreshSettingsPcShortcuts() }
+            }
+            findViewById<View>(R.id.row_add_pc_category).setOnClickListener {
+                showCustomCategoryDialog(prefs) { refreshSettingsPcShortcuts() }
             }
             findViewById<TextView>(R.id.tv_pc_shortcut_size).text = PcShortcutStore.getButtonSize(prefs).label
             findViewById<View>(R.id.row_pc_shortcut_size).setOnClickListener {
@@ -537,6 +558,22 @@ class SettingsActivity : AppCompatActivity() {
                     findViewById<TextView>(R.id.tv_pc_shortcut_size).text = chosen.label
                     refreshSettingsPcShortcuts()
                 }
+            }
+            findViewById<View>(R.id.row_reset_pc_defaults).setOnClickListener {
+                AlertDialog.Builder(this)
+                    .setTitle("Reset Default Categories?")
+                    .setMessage(
+                        "Restore the default Shortcuts, Media, Display, and Power categories " +
+                            "(their original shortcuts, order, colors, and visibility)?\n\n" +
+                            "Your custom categories will be kept."
+                    )
+                    .setPositiveButton("Reset") { _, _ ->
+                        PcShortcutStore.resetDefaultCategories(prefs)
+                        refreshSettingsPcShortcuts()
+                        Toast.makeText(this, "Default categories reset", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
             }
             refreshSettingsPcShortcuts()
             lastLoadedDeviceId = activeId
@@ -599,18 +636,18 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun refreshSettingsPcShortcuts() {
         val theme = ThemeManager.getActiveTheme(this)
-        val orderedCats = PcShortcutStore.getCategoryOrder(prefs)
-        val hiddenCats = PcShortcutStore.getHiddenCategories(prefs)
+        val orderedCats = PcShortcutStore.allCategories(prefs)
+        val hiddenKeys = PcShortcutStore.getHiddenCategoryKeys(prefs)
         val items = PcShortcutStore.list(prefs)
-        val visibleCount = orderedCats.count { it !in hiddenCats }
+        val visibleCount = orderedCats.count { it.key !in hiddenKeys }
 
         tvShortcutsSummary.text =
-            "$visibleCount/${orderedCats.size} categories shown · ${items.size} shortcut${if (items.size == 1) "" else "s"} — drag ≡ to reorder, tap to edit"
+            "$visibleCount/${orderedCats.size} categories shown · ${items.size} shortcut${if (items.size == 1) "" else "s"} — drag ≡ to reorder or move between categories"
 
         pcShortcutsAdapter.setData(
             orderedCategories = orderedCats,
-            hiddenCategories = hiddenCats,
-            allShortcuts = items,
+            hiddenCategoryKeys = hiddenKeys,
+            shortcuts = items,
             activeTheme = theme,
         )
     }
