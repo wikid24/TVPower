@@ -2265,12 +2265,12 @@ unsafe extern "system" fn tray_wnd_proc(
                     }
                 }
                 IDM_FIX_FIREWALL => {
-                    run_elevated_self("--fix-firewall");
+                    run_elevated_self("--fix-firewall --quiet");
                     let hwnd_raw = hwnd as usize;
                     let _ = thread::spawn(move || {
                         for _ in 0..20 {
                             thread::sleep(Duration::from_millis(500));
-                            if !is_firewall_blocking_exe() {
+                            if !is_firewall_blocking_exe() && has_tvpower_firewall_rules() {
                                 unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
                                 break;
                             }
@@ -2278,7 +2278,7 @@ unsafe extern "system" fn tray_wnd_proc(
                     });
                 }
                 IDM_REMOVE_FIREWALL => {
-                    run_elevated_self("--remove-firewall");
+                    run_elevated_self("--remove-firewall --quiet");
                     let hwnd_raw = hwnd as usize;
                     let _ = thread::spawn(move || {
                         for _ in 0..20 {
@@ -2318,7 +2318,7 @@ fn install_service_keeping_tray(hwnd_raw: usize) {
         srv.stop();
     }
     refresh_tray_visuals(true);
-    run_elevated_self("--install-service");
+    run_elevated_self("--install-service --quiet");
 
     let _ = thread::spawn(move || {
         // Wait up to 25s for user to accept UAC and service to bind IPC
@@ -2400,7 +2400,7 @@ fn uninstall_service_keeping_tray(hwnd_raw: usize) {
     if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
         st.log.push("Uninstalling Windows Service...");
     }
-    run_elevated_self("--uninstall-service");
+    run_elevated_self("--uninstall-service --quiet");
 
     let _ = thread::spawn(move || {
         let mut removed = false;
@@ -3442,7 +3442,7 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
         // C:\ProgramData\TVPowerServer\tvpower-server.exe and restarts TVPowerPcService.
         let verb = to_wide("runas");
         let file = to_wide(&tmp_exe.display().to_string());
-        let params = to_wide("--install-service");
+        let params = to_wide("--install-service --quiet");
         unsafe {
             ShellExecuteW(
                 null_mut(),

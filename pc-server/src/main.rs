@@ -40,14 +40,18 @@ fn main() {
             }
             return;
         }
+        let quiet = args.iter().any(|a| a == "--quiet");
         if args.iter().any(|a| a == "--install-service") {
             match win::install_windows_service() {
-                Ok(()) => win::show_info_box(
-                    "TV Power PC Server",
-                    "Windows Service installed and started!\n\n\
-                     Your phone can now control this PC on the Windows Login Screen and UAC prompts.\n\
-                     The tray icon will remain in your taskbar for status & pairing PINs.",
-                ),
+                Ok(()) => {
+                    if !quiet {
+                        win::show_info_box(
+                            "TV Power PC Server",
+                            "Windows Service installed and started!\n\n\
+                             The tray icon will remain in your taskbar for status & pairing PINs.",
+                        );
+                    }
+                }
                 Err(e) => win::show_info_box(
                     "TV Power PC Server — Install Failed",
                     &format!("Could not install Windows Service:\n{}", e),
@@ -57,11 +61,15 @@ fn main() {
         }
         if args.iter().any(|a| a == "--uninstall-service") {
             match win::uninstall_windows_service() {
-                Ok(()) => win::show_info_box(
-                    "TV Power PC Server",
-                    "Windows Service uninstalled.\n\n\
-                     You can still run TV Power PC Server anytime without admin rights.",
-                ),
+                Ok(()) => {
+                    if !quiet {
+                        win::show_info_box(
+                            "TV Power PC Server",
+                            "Windows Service uninstalled.\n\n\
+                             You can still run TV Power PC Server anytime without admin rights.",
+                        );
+                    }
+                }
                 Err(e) => win::show_info_box(
                     "TV Power PC Server — Uninstall Failed",
                     &format!("Could not uninstall Windows Service:\n{}", e),
@@ -71,12 +79,16 @@ fn main() {
         }
         if args.iter().any(|a| a == "--fix-firewall") {
             match win::fix_windows_firewall() {
-                Ok(()) => win::show_info_box(
-                    "TV Power PC Server",
-                    "Windows Firewall rules updated!\n\n\
-                     Removed any stale block rules and allowed TV Power on ports 47890–47892.\n\
-                     Your phone should now discover and connect to this PC immediately.",
-                ),
+                Ok(()) => {
+                    if !quiet {
+                        win::show_info_box(
+                            "TV Power PC Server",
+                            "Windows Firewall rules updated!\n\n\
+                             Removed any stale block rules and allowed TV Power on ports 47890–47892.\n\
+                             Your phone should now discover and connect to this PC immediately.",
+                        );
+                    }
+                }
                 Err(e) => win::show_info_box(
                     "TV Power PC Server — Firewall Update Failed",
                     &format!("Could not update Windows Firewall:\n{}", e),
@@ -86,10 +98,14 @@ fn main() {
         }
         if args.iter().any(|a| a == "--remove-firewall") {
             match win::remove_windows_firewall() {
-                Ok(()) => win::show_info_box(
-                    "TV Power PC Server",
-                    "All TV Power Windows Firewall rules have been removed.",
-                ),
+                Ok(()) => {
+                    if !quiet {
+                        win::show_info_box(
+                            "TV Power PC Server",
+                            "All TV Power Windows Firewall rules have been removed.",
+                        );
+                    }
+                }
                 Err(e) => win::show_info_box(
                     "TV Power PC Server — Firewall Removal Failed",
                     &format!("Could not remove Windows Firewall rules:\n{}", e),
