@@ -10,6 +10,7 @@ mod auth;
 mod hid_map;
 mod protocol;
 mod server;
+mod updater;
 
 #[cfg(windows)]
 mod win;
@@ -19,6 +20,11 @@ mod linux;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("tvpower-server {}", updater::CURRENT_VERSION);
+        return;
+    }
 
     #[cfg(windows)]
     {
@@ -103,11 +109,29 @@ fn main() {
             }
             return;
         }
+        if args.iter().any(|a| a == "--check-update" || a == "--update") {
+            win::run_standalone_update_check();
+            return;
+        }
         win::run_tray_app();
     }
 
     #[cfg(target_os = "linux")]
     {
+        if args.iter().any(|a| a == "--check-update") {
+            if let Err(e) = linux::check_for_updates(false) {
+                eprintln!("{}", e);
+                std::process::exit(1);
+            }
+            return;
+        }
+        if args.iter().any(|a| a == "--update") {
+            if let Err(e) = linux::check_for_updates(true) {
+                eprintln!("{}", e);
+                std::process::exit(1);
+            }
+            return;
+        }
         if args.iter().any(|a| a == "--install-service") {
             if let Err(e) = linux::install_systemd_service() {
                 eprintln!("{}", e);

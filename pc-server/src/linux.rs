@@ -20,6 +20,7 @@ use crate::hid_map::{
 };
 use crate::protocol::InputEvent;
 use crate::server::{local_lan_ip, start_server, InputBackend, ServerNotice};
+use crate::updater;
 use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void, CString};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -894,8 +895,13 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     ind_status(ind, 1);
 
     let menu = gtk_menu_new();
-    let lbl_title = CString::new(format!("TV Power PC Server ({})", ip)).unwrap();
+    let lbl_title = CString::new(format!(
+        "TV Power PC Server v{} ({})",
+        updater::CURRENT_VERSION, ip
+    ))
+    .unwrap();
     let lbl_backend = CString::new(format!("Backend: {}", backend_label)).unwrap();
+    let lbl_update = CString::new("Check for Updates").unwrap();
     let lbl_quit = CString::new("Quit TV Power Server").unwrap();
 
     let item_title = gtk_item(lbl_title.as_ptr());
@@ -905,6 +911,24 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     let item_backend = gtk_item(lbl_backend.as_ptr());
     gtk_sens(item_backend, 0);
     gtk_append(menu, item_backend);
+
+    extern "C" fn on_tray_check_update(_widget: *mut c_void, _data: *mut c_void) {
+        let _ = thread::spawn(|| {
+            if let Err(e) = check_for_updates(false) {
+                send_desktop_notification("TV Power Update Check Failed", &e);
+            }
+        });
+    }
+    let item_update = gtk_item(lbl_update.as_ptr());
+    g_sig(
+        item_update,
+        b"activate\0".as_ptr() as *const c_char,
+        on_tray_check_update as *const c_void,
+        std::ptr::null_mut(),
+        std::ptr::null(),
+        0,
+    );
+    gtk_append(menu, item_update);
 
     let item_quit = gtk_item(lbl_quit.as_ptr());
     g_sig(
@@ -1053,5 +1077,101 @@ pub fn uninstall_systemd_service() -> Result<(), String> {
     let _ = fs::remove_file("/etc/udev/rules.d/99-tvpower-uinput.rules");
     let _ = Command::new("systemctl").args(["daemon-reload"]).status();
     println!("Removed tvpower-server.service.");
+    Ok(())
+}
+
+/// Checks GitHub Releases for a newer Linux package; when `apply` is true, updates the
+/// running AppImage in-place or installs the matching `.deb`, Arch `.pkg.tar.zst`, or `.rpm`.
+pub fn check_for_updates(apply: bool) -> Result<(), String> {
+    let info = updater::fetch_latest_release()?;
+    if !updater::is_newer(&info.version, updater::CURRENT_VERSION) {
+        let msg = format!(
+            "TV Power PC Server v{} is up to date.",
+            updater::CURRENT_VERSION
+        );
+        println!("{}", msg);
+        send_desktop_notification("TV Power PC Server", &msg);
+        return Ok(());
+    }
+
+    let avail_msg = format!(
+        "TV Power PC Server v{} is available (installed: v{}). Run `tvpower-server --update` to install.",
+        info.version, updater::CURRENT_VERSION
+    );
+    println!("{}", avail_msg);
+    if !apply {
+        send_desktop_notification("TV Power Update Available", &avail_msg);
+        return Ok(());
+    }
+
+    // 1. Portable AppImage (zero-admin in-place replacement)
+    if let Ok(appimage_path) = std::env::var("APPIMAGE") {
+        if let Some((_, url)) = info.find_asset(|n| n.ends_with(".AppImage")) {
+            let tmp = PathBuf::from(format!("{}.new", appimage_path));
+            println!("Downloading {}...", url);
+            updater::download_to_file(url, &tmp)?;
+            let _ = Command::new("chmod").args(["+x", &tmp.to_string_lossy()]).status();
+            fs::rename(&tmp, &appimage_path)
+                .map_err(|e| format!("Failed replacing AppImage: {}", e))?;
+            println!("Updated {} to v{}. Restart TV Power Server to use the new version.", appimage_path, info.version);
+            return Ok(());
+        }
+    }
+
+    // 2. Debian / Ubuntu (.deb)
+    if Command::new("dpkg").args(["-s", "tvpower-server"]).status().map(|s| s.success()).unwrap_or(false) {
+        if let Some((name, url)) = info.find_asset(|n| n.ends_with(".deb")) {
+            let dest = PathBuf::from("/tmp").join(name);
+            println!("Downloading {}...", name);
+            updater::download_to_file(url, &dest)?;
+            let st = Command::new("sudo")
+                .args(["apt", "install", "-y", &dest.to_string_lossy()])
+                .status()
+                .map_err(|e| e.to_string())?;
+            if st.success() {
+                println!("Updated tvpower-server to v{} via apt.", info.version);
+                return Ok(());
+            }
+            return Err(format!("Downloaded {} — install manually with: sudo apt install ./{}", dest.display(), name));
+        }
+    }
+
+    // 3. Arch Linux (.pkg.tar.zst)
+    if Command::new("pacman").args(["-Q", "tvpower-server"]).status().map(|s| s.success()).unwrap_or(false) {
+        if let Some((name, url)) = info.find_asset(|n| n.ends_with(".pkg.tar.zst")) {
+            let dest = PathBuf::from("/tmp").join(name);
+            println!("Downloading {}...", name);
+            updater::download_to_file(url, &dest)?;
+            let st = Command::new("sudo")
+                .args(["pacman", "-U", "--noconfirm", &dest.to_string_lossy()])
+                .status()
+                .map_err(|e| e.to_string())?;
+            if st.success() {
+                println!("Updated tvpower-server to v{} via pacman.", info.version);
+                return Ok(());
+            }
+            return Err(format!("Downloaded {} — install manually with: sudo pacman -U {}", dest.display(), dest.display()));
+        }
+    }
+
+    // 4. Fedora / openSUSE / RHEL (.rpm)
+    if Command::new("rpm").args(["-q", "tvpower-server"]).status().map(|s| s.success()).unwrap_or(false) {
+        if let Some((name, url)) = info.find_asset(|n| n.ends_with(".rpm")) {
+            let dest = PathBuf::from("/tmp").join(name);
+            println!("Downloading {}...", name);
+            updater::download_to_file(url, &dest)?;
+            let st = Command::new("sudo")
+                .args(["rpm", "-Uvh", &dest.to_string_lossy()])
+                .status()
+                .map_err(|e| e.to_string())?;
+            if st.success() {
+                println!("Updated tvpower-server to v{} via rpm.", info.version);
+                return Ok(());
+            }
+            return Err(format!("Downloaded {} — install manually with: sudo rpm -Uvh {}", dest.display(), dest.display()));
+        }
+    }
+
+    println!("Download the latest package from: {}", info.html_url);
     Ok(())
 }

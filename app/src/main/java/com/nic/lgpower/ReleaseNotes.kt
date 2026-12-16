@@ -13,6 +13,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(62, "1.46.0", "2026-12-15", listOf(
+            "Added in-app version update checking & APK installation on Android (Settings › Check for updates, plus a quiet daily check)",
+            "Added built-in version update checking & self-update to TV Power PC Server on Windows (tray menu, User & Service mode) and Linux (tray menu + --check-update / --update)",
+            "Updated Contact in Settings to open a prefilled GitHub Issue on wikid24/TVPower",
+            "Removed the Google Play Tip Jar and Play Billing library dependency",
+        )),
         Release(61, "1.45.2", "2026-12-15", listOf(
             "Standardized GitHub Release Android package naming to tvpower-android-<version>.apk to align with the Windows and Linux companion server packages",
         )),

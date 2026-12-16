@@ -27,7 +27,7 @@ TV Power is a free, open source Android remote for **LG webOS TVs**, **NVIDIA Sh
   - **Sub-millisecond UDP pointer & scroll**: Uses UDP `47890` for LAN auto-discovery, TCP `47891` (`TCP_NODELAY`) for pairing/clicks/shortcuts/Unicode text, and 20-byte authenticated UDP `47892` datagrams for silky-smooth cursor motion.
   - **Always-on-top 6-digit PIN pairing**: First connection pops a clear dark-themed PIN window that stays visible until pairing completes or you dismiss it, then saves a 256-bit token for silent reconnects.
   - **Optional Login Screen & UAC Prompt Support**: Right-click the Windows tray icon → **Enable Login Screen & UAC Support (Install Service)** (one-time UAC elevation) to install `TVPowerPcService`, letting your phone control the **Windows Login Screen** and **UAC Secure Desktop prompts** while keeping the tray icon visible — with 1-click **Uninstall Login Screen & UAC Service** anytime. On Linux, `sudo ./tvpower-server --install-service` installs a `systemd` unit + `/dev/uinput` rule supporting Wayland, X11, and GDM/SDDM/LightDM login screens.
-  - **Tray Controls & Diagnostics**: Start/Stop server directly from the tray menu, 1-click **Allow / Remove Windows Firewall Rules** (with automatic block detection), and a live auto-refreshing **Connection Logs** viewer.
+  - **Tray Controls & Diagnostics**: Start/Stop server directly from the tray menu, 1-click **Allow / Remove Windows Firewall Rules** (with automatic block detection), **Check for Updates…** (1-click self-update on Windows & Linux), and a live auto-refreshing **Connection Logs** viewer.
 - **PC Mouse & Keyboard over Bluetooth** (native Android Bluetooth HID Device Profile, API 28+ — zero PC software required):
   - Connects directly to Windows, macOS, or Linux as a standard wireless Mouse & Keyboard.
 - **Shared PC Remote Controls (both Wi-Fi & Bluetooth)**:
@@ -42,6 +42,7 @@ TV Power is a free, open source Android remote for **LG webOS TVs**, **NVIDIA Sh
 - **Media keys, Numpad & TV Controls**: LG TV color keys, full numpad, Picture/Sound/Input pickers, Screen Off, and Home screen widgets for Power, Screen Off, OK, and app shortcuts.
 - **Themes**: Dark, Light, Nord, Dracula, Catppuccin, Monokai, One Light and Solarized Light, plus a custom theme editor with live preview.
 - **Service remote** (LG TVs, Settings › Advanced): EZ-Adjust and IN-Start over IR or Wi-Fi.
+- **Built-in update checker**: Check for new GitHub Releases and download/install updates directly inside the Android app (**Settings › Check for updates**) and from the Windows/Linux PC Server tray menu or `--update` CLI flag.
 - **Keep screen on** for a spare phone used as a dedicated remote, with an OLED burn-in warning.
 
 ## Download

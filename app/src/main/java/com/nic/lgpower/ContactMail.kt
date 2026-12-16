@@ -9,35 +9,31 @@ import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 
+/** Opens a prefilled GitHub issue on wikid24/TVPower for feedback and bug reports. */
 object ContactMail {
-    const val ADDRESS = "nic.silver@hotmail.dk"
-
-    fun subject(context: Context): String =
-        "${context.getString(R.string.app_name)} feedback (${BuildConfig.VERSION_NAME})"
+    const val ISSUES_URL = "https://github.com/wikid24/TVPower/issues"
+    const val NEW_ISSUE_URL = "https://github.com/wikid24/TVPower/issues/new"
 
     fun body(): String = buildString {
-        append("\n\n\n")
-        append("App: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n")
-        append("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
-        append("Phone: ${Build.MANUFACTURER} ${Build.MODEL}\n")
+        append("### Description\n\n")
+        append("\n\n")
+        append("### Environment\n")
+        append("- App: TV Power ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n")
+        append("- Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
+        append("- Device: ${Build.MANUFACTURER} ${Build.MODEL}\n")
     }
 
-    // Some mail apps drop EXTRA_SUBJECT/EXTRA_TEXT on a SENDTO intent and only read the URI,
-    // others do the opposite, so both carry the content. Uri.encode gives %20, which every
-    // mail app decodes; "+" would show up literally.
-    fun uri(context: Context): Uri =
-        Uri.parse("mailto:$ADDRESS?subject=${Uri.encode(subject(context))}&body=${Uri.encode(body())}")
+    fun uri(): Uri =
+        Uri.parse("$NEW_ISSUE_URL?body=${Uri.encode(body())}")
 
     fun open(context: Context) {
-        val intent = Intent(Intent.ACTION_SENDTO, uri(context))
-            .putExtra(Intent.EXTRA_SUBJECT, subject(context))
-            .putExtra(Intent.EXTRA_TEXT, body())
+        val intent = Intent(Intent.ACTION_VIEW, uri())
         try {
             context.startActivity(intent)
-        } catch (e: ActivityNotFoundException) {
+        } catch (_: ActivityNotFoundException) {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("Email address", ADDRESS))
-            Toast.makeText(context, "No mail app found. Address copied: $ADDRESS", Toast.LENGTH_LONG).show()
+            clipboard.setPrimaryClip(ClipData.newPlainText("GitHub Issues URL", ISSUES_URL))
+            Toast.makeText(context, "No browser found. URL copied: $ISSUES_URL", Toast.LENGTH_LONG).show()
         }
     }
 }

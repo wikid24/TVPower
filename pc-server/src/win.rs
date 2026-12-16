@@ -19,6 +19,7 @@ use crate::protocol::{
 use crate::server::{
     local_lan_ip, start_server, InputBackend, LogBuffer, ServerHandle, ServerNotice,
 };
+use crate::updater;
 use core::ffi::c_void;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -96,6 +97,7 @@ const WM_TRAYICON: u32 = WM_USER + 1;
 const WM_NOTIFY_PIN: u32 = WM_USER + 2;
 const WM_CLIENT_CONNECTED: u32 = WM_USER + 3;
 const WM_REFRESH_TRAY: u32 = WM_USER + 4;
+const WM_QUIT_FOR_UPDATE: u32 = WM_USER + 5;
 const WM_LBUTTONUP: u32 = 0x0202;
 const WM_RBUTTONUP: u32 = 0x0205;
 const WM_LBUTTONDBLCLK: u32 = 0x0203;
@@ -127,6 +129,7 @@ const IDM_TOGGLE_SERVER: usize = 1007;
 const IDM_VIEW_LOGS: usize = 1008;
 const IDM_SHOW_PIN: usize = 1009;
 const IDM_REMOVE_FIREWALL: usize = 1010;
+const IDM_CHECK_UPDATES: usize = 1011;
 
 const IDC_PIN_DISMISS: usize = 2001;
 const IDC_LOG_EDIT: usize = 3001;
@@ -1982,6 +1985,10 @@ unsafe extern "system" fn tray_wnd_proc(
             refresh_tray_visuals(true);
             0
         }
+        WM_QUIT_FOR_UPDATE => {
+            PostQuitMessage(0);
+            0
+        }
         WM_COMMAND => {
             let cmd = wParam & 0xFFFF;
             match cmd {
@@ -1993,6 +2000,9 @@ unsafe extern "system" fn tray_wnd_proc(
                 }
                 IDM_VIEW_LOGS => {
                     open_or_focus_log_window();
+                }
+                IDM_CHECK_UPDATES => {
+                    check_for_updates_async(Some(hwnd as usize));
                 }
                 IDM_INSTALL_SERVICE => {
                     install_service_keeping_tray(hwnd as usize);
@@ -2223,13 +2233,13 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     let is_running = if svc_mode { svc_running } else { local_running };
 
     let status_line = if !is_running {
-        "TV Power · Stopped".into()
+        format!("TV Power v{} · Stopped", updater::CURRENT_VERSION)
     } else if !conn.is_empty() {
-        format!("Connected: {}", conn)
+        format!("TV Power v{} · Connected: {}", updater::CURRENT_VERSION, conn)
     } else if svc_mode {
-        "TV Power · Service (Login & UAC Ready)".into()
+        format!("TV Power v{} · Service (Login & UAC Ready)", updater::CURRENT_VERSION)
     } else {
-        "TV Power · Running (User Mode)".into()
+        format!("TV Power v{} · Running (User Mode)", updater::CURRENT_VERSION)
     };
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&status_line).as_ptr());
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&format!("Wi-Fi IP: {} (Port 47891)", ip)).as_ptr());
@@ -2252,6 +2262,7 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     };
     AppendMenuW(menu, MF_STRING, IDM_TOGGLE_SERVER, to_wide(toggle_label).as_ptr());
     AppendMenuW(menu, MF_STRING, IDM_VIEW_LOGS, to_wide("View Connection Logs…").as_ptr());
+    AppendMenuW(menu, MF_STRING, IDM_CHECK_UPDATES, to_wide("Check for Updates…").as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
 
     let fw_blocked = is_firewall_blocking_exe();
@@ -3013,6 +3024,207 @@ fn create_tray_icon(badge: IconBadge) -> HICON {
         DeleteObject(hbm_color);
         DeleteObject(hbm_mask);
         hicon
+    }
+}
+
+// ── Windows Self-Updater (GitHub Releases via WinHTTP) ──────────────────────
+
+static UPDATE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+
+fn ask_yes_no_box(title: &str, text: &str) -> bool {
+    const MB_YESNO_INFO: u32 = 0x0000_0004 | 0x0000_0040;
+    const IDYES: i32 = 6;
+    unsafe {
+        MessageBoxW(
+            null_mut(),
+            to_wide(text).as_ptr(),
+            to_wide(title).as_ptr(),
+            MB_YESNO_INFO,
+        ) == IDYES
+    }
+}
+
+pub fn run_standalone_update_check() {
+    perform_windows_update_check(None);
+}
+
+fn check_for_updates_async(tray_hwnd: Option<usize>) {
+    if UPDATE_IN_FLIGHT.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let _ = thread::spawn(move || {
+        perform_windows_update_check(tray_hwnd);
+        UPDATE_IN_FLIGHT.store(false, Ordering::SeqCst);
+    });
+}
+
+fn log_tray_msg(msg: &str) {
+    if let Ok(guard) = TRAY_STATE.lock() {
+        if let Some(ref st) = *guard {
+            st.log.push(msg);
+        }
+    }
+}
+
+fn perform_windows_update_check(tray_hwnd: Option<usize>) {
+    log_tray_msg("Checking GitHub for TV Power PC Server updates...");
+    let info = match updater::fetch_latest_release() {
+        Ok(i) => i,
+        Err(e) => {
+            log_tray_msg(&format!("Update check failed: {}", e));
+            show_info_box(
+                "TV Power PC Server — Update Check",
+                &format!("Could not check for updates:\n{}", e),
+            );
+            return;
+        }
+    };
+
+    if !updater::is_newer(&info.version, updater::CURRENT_VERSION) {
+        log_tray_msg(&format!(
+            "Up to date (installed v{}, latest v{}).",
+            updater::CURRENT_VERSION, info.version
+        ));
+        show_info_box(
+            "TV Power PC Server — Up to Date",
+            &format!(
+                "You are already running the latest version (v{}).",
+                updater::CURRENT_VERSION
+            ),
+        );
+        return;
+    }
+
+    let Some((_, exe_url)) = info.find_asset(|name| {
+        let lower = name.to_ascii_lowercase();
+        lower.ends_with(".exe") && lower.contains("tvpower-server")
+    }) else {
+        show_info_box(
+            "TV Power PC Server — Update Available",
+            &format!(
+                "TV Power v{} is available (installed: v{}).\n\n\
+                 Download it from:\n{}",
+                info.version, updater::CURRENT_VERSION, info.html_url
+            ),
+        );
+        return;
+    };
+
+    let prompt = format!(
+        "A new version of TV Power PC Server is available!\n\n\
+         Installed: v{}\n\
+         Available: v{}\n\n\
+         Download and install the update now?",
+        updater::CURRENT_VERSION, info.version
+    );
+    if !ask_yes_no_box("TV Power PC Server — Update Available", &prompt) {
+        return;
+    }
+
+    let tmp_exe = std::env::temp_dir().join("tvpower-server-update.exe");
+    log_tray_msg(&format!("Downloading v{} from GitHub...", info.version));
+    if let Err(e) = updater::download_to_file(exe_url, &tmp_exe) {
+        log_tray_msg(&format!("Update download failed: {}", e));
+        show_info_box(
+            "TV Power PC Server — Update Failed",
+            &format!("Download failed:\n{}", e),
+        );
+        return;
+    }
+
+    // Validate Windows PE magic header ('MZ') before executing
+    let valid_pe = std::fs::read(&tmp_exe)
+        .ok()
+        .map(|b| b.len() > 50_000 && b[0] == b'M' && b[1] == b'Z')
+        .unwrap_or(false);
+    if !valid_pe {
+        let _ = std::fs::remove_file(&tmp_exe);
+        show_info_box(
+            "TV Power PC Server — Update Failed",
+            "Downloaded file did not verify as a valid Windows executable.",
+        );
+        return;
+    }
+
+    let cur_exe = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => {
+            show_info_box("TV Power PC Server — Update Failed", &e.to_string());
+            return;
+        }
+    };
+
+    // Stop user-mode local server first so ports are released immediately
+    if let Ok(mut guard) = TRAY_STATE.lock() {
+        if let Some(ref mut st) = *guard {
+            if let Some(srv) = st.local_server.take() {
+                srv.stop();
+            }
+        }
+    }
+
+    if is_service_installed() {
+        // Run the NEW downloaded binary elevated with --install-service so it replaces
+        // C:\ProgramData\TVPowerServer\tvpower-server.exe and restarts TVPowerPcService.
+        let verb = to_wide("runas");
+        let file = to_wide(&tmp_exe.display().to_string());
+        let params = to_wide("--install-service");
+        unsafe {
+            ShellExecuteW(
+                null_mut(),
+                verb.as_ptr(),
+                file.as_ptr(),
+                params.as_ptr(),
+                null(),
+                SW_HIDE,
+            );
+        }
+        // Also replace current tray exe if running from a user folder, and relaunch updated tray
+        let svc_exe = service_tokens_path()
+            .parent()
+            .unwrap()
+            .join("tvpower-server.exe");
+        let launch_target = if cur_exe == svc_exe {
+            svc_exe.display().to_string()
+        } else {
+            let script = format!(
+                "ping 127.0.0.1 -n 4 >nul & copy /Y \"{}\" \"{}\" >nul & start \"\" \"{}\"",
+                tmp_exe.display(),
+                cur_exe.display(),
+                cur_exe.display()
+            );
+            let _ = Command::new("cmd")
+                .creation_flags(CREATE_NO_WINDOW)
+                .args(["/C", &script])
+                .spawn();
+            String::new()
+        };
+        if !launch_target.is_empty() {
+            let script = format!("ping 127.0.0.1 -n 5 >nul & start \"\" \"{}\"", launch_target);
+            let _ = Command::new("cmd")
+                .creation_flags(CREATE_NO_WINDOW)
+                .args(["/C", &script])
+                .spawn();
+        }
+    } else {
+        // User Mode: wait briefly for this PID to exit, overwrite exe in place, and relaunch
+        let script = format!(
+            "ping 127.0.0.1 -n 2 >nul & copy /Y \"{}\" \"{}\" >nul & start \"\" \"{}\" & del /Q \"{}\" >nul 2>&1",
+            tmp_exe.display(),
+            cur_exe.display(),
+            cur_exe.display(),
+            tmp_exe.display()
+        );
+        let _ = Command::new("cmd")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args(["/C", &script])
+            .spawn();
+    }
+
+    if let Some(h) = tray_hwnd {
+        unsafe {
+            PostMessageW(h as HWND, WM_QUIT_FOR_UPDATE, 0, 0);
+        }
     }
 }
 

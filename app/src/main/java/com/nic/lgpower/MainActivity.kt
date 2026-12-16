@@ -162,7 +162,10 @@ class MainActivity : AppCompatActivity() {
         lastAppliedThemeId = ThemeManager.getActiveThemeId(this)
         applyTheme()
         applyPressAnimations(findViewById(android.R.id.content))
-        if (!appPrefs.getBoolean("tour_pending", false)) maybeShowWhatsNew()
+        if (!appPrefs.getBoolean("tour_pending", false)) {
+            maybeShowWhatsNew()
+            AppUpdater.checkSilentlyIfDue(this, appPrefs)
+        }
         setupTitlePicker()
         setupPcModeControls()
         applyDeviceMode()

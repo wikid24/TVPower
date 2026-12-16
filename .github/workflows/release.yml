@@ -17,6 +17,8 @@ jobs:
       - name: Test & build Windows PC Server
         working-directory: pc-server
         run: |
+          $ver = "${{ github.ref_name }}" -replace '^v',''
+          (Get-Content Cargo.toml) -replace '^version = ".*"', "version = `"$ver`"" | Set-Content Cargo.toml
           cargo test
           cargo build --release
           Copy-Item target\release\tvpower-server.exe target\release\tvpower-server-windows-x86_64.exe
@@ -40,10 +42,12 @@ jobs:
       - name: Test, build & package Linux PC Server (.deb, Arch .pkg.tar.zst, .rpm, .AppImage)
         working-directory: pc-server
         run: |
+          VER="${GITHUB_REF_NAME#v}"
+          sed -i "s/^version = \".*\"/version = \"${VER}\"/" Cargo.toml
           cargo test
           cargo build --release
           chmod +x packaging/build-linux-packages.sh
-          ./packaging/build-linux-packages.sh "${GITHUB_REF_NAME#v}" target/release/tvpower-server dist
+          ./packaging/build-linux-packages.sh "${VER}" target/release/tvpower-server dist
 
       - name: Upload Linux PC Server packages
         uses: actions/upload-artifact@v4
@@ -54,9 +58,6 @@ jobs:
   build:
     needs: [build-pc-windows, build-pc-linux]
     runs-on: ubuntu-latest
-    env:
-      # Empty until the Play service-account secret is added; the publish step is skipped while empty.
-      PLAY_SA_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -149,15 +150,3 @@ jobs:
             pc-artifacts/*
           body_path: release_notes.md
           generate_release_notes: true
-
-      # Skipped until PLAY_SERVICE_ACCOUNT_JSON exists, so tags keep working before Play is wired up.
-      - name: Publish AAB to Google Play (production)
-        if: steps.sign.outputs.signed == 'true' && env.PLAY_SA_JSON != ''
-        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1
-        with:
-          serviceAccountJsonPlainText: ${{ env.PLAY_SA_JSON }}
-          packageName: com.nic.lgpower
-          releaseFiles: app/build/outputs/bundle/release/app-release.aab
-          mappingFile: app/build/outputs/mapping/release/mapping.txt
-          tracks: production
-          status: completed
