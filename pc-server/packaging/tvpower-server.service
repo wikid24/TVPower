@@ -1,0 +1,13 @@
+[Unit]
+Description=TV Power Wi-Fi PC Mouse & Keyboard Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/tvpower-server --headless
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

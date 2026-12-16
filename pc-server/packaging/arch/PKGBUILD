@@ -1,0 +1,35 @@
+# Maintainer: TV Power Contributors
+pkgname=tvpower-server
+pkgver=1.45.1
+pkgrel=1
+pkgdesc="Lightweight native Wi-Fi PC Mouse & Keyboard companion server for the TV Power Android app"
+arch=('x86_64' 'aarch64')
+url="https://github.com/wikid24/TVPower"
+license=('MIT')
+optdepends=(
+  'libayatana-appindicator: system tray icon support'
+  'libxtst: zero-admin X11 input fallback when /dev/uinput is unavailable'
+  'libnotify: desktop notification for 6-digit pairing PINs'
+)
+makedepends=('cargo')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/wikid24/TVPower/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/TVPower-$pkgver/pc-server"
+  cargo build --release --locked
+}
+
+check() {
+  cd "$srcdir/TVPower-$pkgver/pc-server"
+  cargo test --locked
+}
+
+package() {
+  cd "$srcdir/TVPower-$pkgver/pc-server"
+  install -Dm755 "target/release/tvpower-server" "$pkgdir/usr/bin/tvpower-server"
+  install -Dm644 "packaging/tvpower-server.desktop" "$pkgdir/usr/share/applications/tvpower-server.desktop"
+  install -Dm644 "packaging/tvpower-server.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/tvpower-server.svg"
+  install -Dm644 "packaging/99-tvpower-uinput.rules" "$pkgdir/usr/lib/udev/rules.d/99-tvpower-uinput.rules"
+  install -Dm644 "packaging/tvpower-server.service" "$pkgdir/usr/lib/systemd/system/tvpower-server.service"
+}

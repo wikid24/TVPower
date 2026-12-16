@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=TV Power PC Server
+Comment=Control your PC mouse and keyboard over Wi-Fi from the TV Power Android app
+Exec=/usr/bin/tvpower-server
+Icon=tvpower-server
+Terminal=false
+Categories=Utility;Network;RemoteAccess;
+Keywords=remote;mouse;keyboard;wifi;tvpower;android;
+StartupNotify=false

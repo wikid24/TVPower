@@ -49,17 +49,23 @@ TV Power is a free, open source Android remote for **LG webOS TVs**, **NVIDIA Sh
 Grab the latest builds from the [Releases](../../releases/latest) page:
 
 - **Android App:** `app-release.apk` (or `app-debug.apk`) — you may need to allow installing from unknown sources.
-- **Windows PC Server (for Wi-Fi PC mode):** `tvpower-server-windows-x86_64.exe`
-- **Linux PC Server (for Wi-Fi PC mode):** `tvpower-server-linux-x86_64`
+- **Windows PC Server:** `tvpower-server-windows-x86_64.exe` (single standalone executable, no installer or admin rights needed).
+- **Linux PC Server:**
+  - **Ubuntu / Debian / Mint / Pop!_OS:** `tvpower-server_<version>_amd64.deb` (`sudo apt install ./tvpower-server_*_amd64.deb`)
+  - **Arch / Manjaro / EndeavourOS:** `tvpower-server-<version>-1-x86_64.pkg.tar.zst` (`sudo pacman -U ./tvpower-server-*-x86_64.pkg.tar.zst`) — or build with [PKGBUILD](pc-server/packaging/arch/PKGBUILD)
+  - **Fedora / openSUSE / RHEL:** `tvpower-server-<version>-1.x86_64.rpm` (`sudo dnf install ./tvpower-server-*.rpm`)
+  - **Any Linux Distro (portable, zero-admin):** `TVPower-Server-<version>-x86_64.AppImage` (`chmod +x` and run)
 
 ## Setup
 
 ### PC over Wi-Fi (Windows & Linux)
-1. Download and run `tvpower-server-windows-x86_64.exe` (Windows) or `./tvpower-server-linux-x86_64` (Linux) on your PC. A TV Power remote icon appears in your taskbar/system tray (no admin rights needed).
-   - *Windows Firewall:* If prompted, allow access on your Private network — or click the tray icon → **Allow Through Windows Firewall**.
-   - *Optional Login Screen & UAC support:* Click the tray icon → **Enable Login Screen & UAC Support (Install Service)** on Windows, or run `sudo ./tvpower-server-linux-x86_64 --install-service` on Linux.
-2. In TV Power on your phone, tap the device name at the top (or **Settings › Add TV, Shield, or PC**). Your PC appears automatically in the network scan (or enter its IP manually with **PC (Wi-Fi)** selected).
-3. Enter the **6-digit PIN** shown in the popup window on your PC and give the PC a name.
+1. **Windows:** Download and run `tvpower-server-windows-x86_64.exe`. A TV Power remote icon appears in your taskbar tray (no admin rights needed).
+   - *Windows Firewall:* Allow access if prompted, or click the tray icon → **Allow Through Windows Firewall** (and **Remove Windows Firewall Rules** anytime).
+   - *Optional Login Screen & UAC support:* Click the tray icon → **Enable Login Screen & UAC Support (Install Service)** (uninstallable anytime from the tray menu).
+2. **Linux:** Install the package for your distro (`.deb`, `.pkg.tar.zst`, `.rpm`) and launch **TV Power PC Server** from your application menu, or run the portable `.AppImage` with no root required.
+   - *Optional Login Screen & Wayland `/dev/uinput` service:* Run `sudo systemctl enable --now tvpower-server.service` (installed automatically by the `.deb`, `.pkg.tar.zst`, and `.rpm` packages).
+3. In TV Power on your phone, tap the device name at the top (or **Settings › Add TV, Shield, or PC**). Your PC appears automatically in the network scan (or enter its IP manually with **PC (Wi-Fi)** selected).
+4. Enter the **6-digit PIN** shown in the popup window on your PC and give the PC a name.
 
 ### PC over Bluetooth (Mouse & Keyboard)
 1. Tap the device name at the top (or **Settings › Add TV, Shield, or PC**) and tap **Connect PC via Bluetooth**.

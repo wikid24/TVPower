@@ -13,6 +13,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(60, "1.45.1", "2026-12-15", listOf(
+            "Added native installable Linux packages for TV Power PC Server: Ubuntu/Debian (.deb), Arch Linux (.pkg.tar.zst + PKGBUILD), Fedora/openSUSE (.rpm), and universal portable .AppImage",
+            "Included TV Power remote SVG icon, desktop launcher entry, /dev/uinput udev rule, and systemd login-screen service unit in all Linux packages",
+        )),
         Release(59, "1.45.0", "2026-12-15", listOf(
             "Added Wi-Fi PC Mouse & Keyboard mode with ultra-low-latency UDP pointer/scroll transport, LAN auto-discovery, and 6-digit PIN pairing",
             "Added lightweight native Rust TV Power PC Server for Windows (~340 KB) and Linux — runs zero-admin in the taskbar tray by default",

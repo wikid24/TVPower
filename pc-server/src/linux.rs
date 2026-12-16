@@ -880,7 +880,12 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     }
 
     let id = CString::new("tvpower-pc-server").unwrap();
-    let icon = CString::new("input-mouse").unwrap();
+    let icon_name = if std::path::Path::new("/usr/share/icons/hicolor/scalable/apps/tvpower-server.svg").exists() {
+        "tvpower-server"
+    } else {
+        "input-mouse"
+    };
+    let icon = CString::new(icon_name).unwrap();
     // Category 0 = APPLICATION_STATUS, Status 1 = ACTIVE
     let ind = ind_new(id.as_ptr(), icon.as_ptr(), 0);
     if ind.is_null() {
