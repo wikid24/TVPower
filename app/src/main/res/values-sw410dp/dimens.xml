@@ -8,4 +8,5 @@
     <dimen name="pill_mirror">64dp</dimen>
     <dimen name="dpad_top_gap">37dp</dimen>
     <dimen name="dpad_bottom_gap">126dp</dimen>
+    <dimen name="bottom_btn_size">54dp</dimen>
 </resources>

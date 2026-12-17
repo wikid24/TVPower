@@ -55,6 +55,7 @@ class MainActivity : AppCompatActivity() {
         }
     private var pcTouchpadGesture: PcTouchpadGesture? = null
     private var pcInputFocused = false
+        set(value) { field = value; updateBackCallback() }
     private var pcOneShotMods = 0
     private var pcLockedMods = 0
     private var pcLedMask = 0
@@ -116,13 +117,36 @@ class MainActivity : AppCompatActivity() {
     private var lastTouchY = 0f
     private var hasMoved = false
     private var isLocked = false
+        set(value) { field = value; updateBackCallback() }
     private var colorRowOpen = false
+        set(value) { field = value; updateBackCallback() }
     private var colorRowJustDismissed = false
     // Which row is sliding in over the bottom row right now: colours or media keys
     private var slideRowId = R.id.color_buttons_row
     private fun slideRow(): View = findViewById(slideRowId)
     private var numpadOpen = false
+        set(value) { field = value; updateBackCallback() }
+    @set:JvmName("assignDpadSwapped")
     private var dpadSwapped = false
+        set(value) { field = value; updateBackCallback() }
+    private val backCallback = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            when {
+                isLocked -> exitTouchpadFn?.invoke()
+                pcInputFocused -> dismissPcSoftKeyboard()
+                numpadOpen -> setNumpadMode(false)
+                colorRowOpen -> {
+                    colorRowOpen = false
+                    slideRow().visibility = View.GONE
+                    findViewById<View>(R.id.normal_bottom_row).visibility = View.VISIBLE
+                }
+                dpadSwapped -> setDpadSwapped(false)
+            }
+        }
+    }
+    private fun updateBackCallback() {
+        backCallback.isEnabled = isLocked || pcInputFocused || numpadOpen || colorRowOpen || dpadSwapped
+    }
     private var dpadJustDismissed = false
     private val lockHandler = Handler(Looper.getMainLooper())
     private val moveThresholdPx = 12f
@@ -158,6 +182,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         setContentView(R.layout.activity_main)
+        onBackPressedDispatcher.addCallback(this, backCallback)
         samsungMode = TvStore.activeIsSamsung(appPrefs)
         shieldMode = TvStore.activeIsAndroidTvFamily(appPrefs)
         androidTvMode = TvStore.activeIsAndroidTv(appPrefs)
@@ -491,6 +516,13 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             showSoundPicker()
+        }
+
+        // More Actions ("..." button on LG Magic Remote -> SCREEN_REMOTE pointer key)
+        findViewById<View>(R.id.btn_more_actions).setOnClickListener {
+            if (shieldMode || samsungMode) return@setOnClickListener
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            sendKeyCommand { client.openMoreActions() }
         }
 
         // Color buttons — tap Colors to show; row stays up so colors can be spammed,
@@ -1312,7 +1344,7 @@ class MainActivity : AppCompatActivity() {
         val color = rippleColor(theme)
         listOf(R.id.btn_power, R.id.btn_dpad, R.id.btn_keyboard, R.id.btn_home, R.id.btn_mute, R.id.btn_input,
                R.id.btn_back, R.id.btn_media, R.id.btn_settings, R.id.btn_screen_off, R.id.btn_picture,
-               R.id.btn_numpad, R.id.btn_colors, R.id.btn_sound,
+               R.id.btn_numpad, R.id.btn_colors, R.id.btn_sound, R.id.btn_more_actions,
                R.id.btn_media_rew, R.id.btn_media_play, R.id.btn_media_pause, R.id.btn_media_play_pause, R.id.btn_media_ff,
                R.id.btn_color_red, R.id.btn_color_green, R.id.btn_color_yellow, R.id.btn_color_blue,
                R.id.btn_numpad_close, R.id.btn_app_settings, R.id.btn_ok)
@@ -1331,7 +1363,7 @@ class MainActivity : AppCompatActivity() {
         val iconTint = ColorStateList.valueOf(theme.circleBtnIconTint)
         listOf(R.id.btn_keyboard, R.id.btn_home, R.id.btn_input,
                R.id.btn_back, R.id.btn_settings, R.id.btn_picture,
-               R.id.btn_sound,
+               R.id.btn_sound, R.id.btn_more_actions,
                R.id.btn_up, R.id.btn_down, R.id.btn_left, R.id.btn_right,
                R.id.btn_mute, R.id.btn_screen_off,
                R.id.btn_volume_up, R.id.btn_volume_down,
@@ -1886,8 +1918,9 @@ class MainActivity : AppCompatActivity() {
             findViewById<Button>(R.id.btn_touchpad_click).text = "Click"
             findViewById<View>(R.id.btn_touchpad_right_click).visibility = View.GONE
 
-            // Hide LG-only Screen Off; repurpose Picture -> Ambient/Art Mode, Sound -> TV Guide
+            // Hide LG-only Screen Off & More Actions; repurpose Picture -> Ambient/Art Mode, Sound -> TV Guide
             findViewById<View>(R.id.col_screen_off).visibility = View.GONE
+            findViewById<View>(R.id.col_more_actions).visibility = View.GONE
             findViewById<View>(R.id.col_picture).visibility = View.VISIBLE
             findViewById<View>(R.id.col_sound).visibility = View.VISIBLE
             btnPicture.setImageResource(R.drawable.ic_picture)
@@ -1919,6 +1952,7 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.col_screen_off).visibility = View.VISIBLE
             findViewById<View>(R.id.col_picture).visibility = View.VISIBLE
             findViewById<View>(R.id.col_sound).visibility = View.VISIBLE
+            findViewById<View>(R.id.col_more_actions).visibility = View.VISIBLE
             btnPicture.setImageResource(R.drawable.ic_picture)
             btnPicture.contentDescription = "Picture Mode"
             tvPictureLabel.text = "Picture"
@@ -1926,7 +1960,7 @@ class MainActivity : AppCompatActivity() {
             btnSound.contentDescription = "Sound Mode"
             tvSoundLabel.text = "Sound"
 
-            normalRow.weightSum = 5f
+            normalRow.weightSum = 6f
             normalRow.visibility = View.VISIBLE
             findViewById<View>(R.id.col_media_play).visibility = View.VISIBLE
             findViewById<View>(R.id.col_media_pause).visibility = View.VISIBLE
@@ -2472,7 +2506,8 @@ class MainActivity : AppCompatActivity() {
 
         if (useIcons) {
             val iconSize = (44 * density).toInt()
-            val gap = (14 * density).toInt()
+            val itemWidth = (68 * density).toInt()
+            val gap = (8 * density).toInt()
             val rowGap = (8 * density).toInt()
             val perRow = if (shortcuts.size <= 4) shortcuts.size else (shortcuts.size + 1) / 2
             val chunks = shortcuts.chunked(perRow.coerceAtLeast(1))
@@ -2491,21 +2526,7 @@ class MainActivity : AppCompatActivity() {
                     val pillColor = client.loadCachedColor(app.id) ?: theme.circleBtnBg
                     val iv = android.widget.ImageView(this).apply {
                         scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                        contentDescription = app.title
-                        isClickable = true
-                        isFocusable = true
-                        setRipple(this, rippleColor(theme), 22f)
-                        setOnTouchListener { v, event ->
-                            when (event.action) {
-                                MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.90f).scaleY(0.90f).setDuration(70).start()
-                                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
-                            }
-                            false
-                        }
-                        setOnClickListener {
-                            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                            launchShortcut(app)
-                        }
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     }
 
                     val cached = client.loadCachedIcon(app.id)
@@ -2516,9 +2537,46 @@ class MainActivity : AppCompatActivity() {
                         missing.add(app to iv)
                     }
 
-                    val params = LinearLayout.LayoutParams(iconSize, iconSize)
+                    val label = TextView(this).apply {
+                        text = app.title
+                        textSize = 10.5f
+                        setTextColor(theme.secondaryText)
+                        gravity = android.view.Gravity.CENTER
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        ).also { it.topMargin = (4 * density).toInt() }
+                    }
+
+                    val itemCol = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = android.view.Gravity.CENTER_HORIZONTAL
+                        contentDescription = app.title
+                        isClickable = true
+                        isFocusable = true
+                        setPadding(0, (2 * density).toInt(), 0, (2 * density).toInt())
+                        setRipple(this, rippleColor(theme), 12f)
+                        setOnTouchListener { v, event ->
+                            when (event.action) {
+                                MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(70).start()
+                                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                            }
+                            false
+                        }
+                        setOnClickListener {
+                            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            launchShortcut(app)
+                        }
+                        addView(iv, LinearLayout.LayoutParams(iconSize, iconSize))
+                        addView(label)
+                    }
+
+                    val params = LinearLayout.LayoutParams(itemWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
                     if (colIndex > 0) params.marginStart = gap
-                    row.addView(iv, params)
+                    row.addView(itemCol, params)
                 }
 
                 container.addView(row)
@@ -3714,16 +3772,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return super.dispatchTouchEvent(ev)
-    }
-
-    @Suppress("OVERRIDE_DEPRECATION")
-    override fun onBackPressed() {
-        when {
-            isLocked       -> exitTouchpadFn?.invoke()
-            pcInputFocused -> dismissPcSoftKeyboard()
-            numpadOpen     -> setNumpadMode(false)
-            else           -> super.onBackPressed()
-        }
     }
 
     private fun setDpadSwapped(on: Boolean) {

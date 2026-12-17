@@ -13,6 +13,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(78, "1.49.0", "2026-12-17", listOf(
+            "Added a More Actions (...) button to the LG TV remote to open the TV's More Actions overlay (Quit App, Sound Bar Power, TV Functions)",
+            "Added app name labels below every app shortcut icon across LG TV, Samsung TV, Android TV / Google TV, and NVIDIA Shield remotes",
+            "Fixed Android Back while the Numpad or remote overlays are open so pressing Back returns to the remote instead of minimizing the app",
+        )),
         Release(77, "1.48.1", "2026-12-16", listOf(
             "Fixed the TV keyboard overlay so pressing Android Back (or dismissing the soft keyboard) immediately returns to the remote in one step across LG TV, Samsung TV, Android TV, and NVIDIA Shield",
             "Styled the PC keyboard Fn drawer button as an accent-tinted pill with a disclosure chevron (Fn ▴ / Fn ▾) and long-press tooltip so the expandable F1–F12 and special keys drawer is easier to spot",

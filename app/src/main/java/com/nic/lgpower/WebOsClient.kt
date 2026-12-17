@@ -1370,6 +1370,13 @@ class WebOsClient(appContext: Context) {
         "ssap://system.launcher/launch",
         JSONObject().put("id", appId)
     )
+
+    /**
+     * Opens LG's More Actions (`...`) overlay on the TV via the `SCREEN_REMOTE` (`0x03E2`)
+     * pointer-input-socket button command (the exact keycode mapped to the Magic Remote `...`
+     * button in webOS `network-input-service`).
+     */
+    fun openMoreActions(): Result = pressKey("SCREEN_REMOTE")
     /**
      * The factory menus are the launcher's `com.webos.app.factorywin` app with an `irKey`, the same
      * call ColorControl and bscpylgtv make. inStop (factory reset) and tilt (locks the remote until a

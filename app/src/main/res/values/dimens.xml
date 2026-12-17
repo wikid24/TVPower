@@ -15,4 +15,6 @@
     <dimen name="dpad_top_gap">22dp</dimen>
     <!-- dpad_size - 2×52 -->
     <dimen name="dpad_bottom_gap">96dp</dimen>
+    <!-- Bottom row circles (6 buttons on LG TV fit comfortably on 360dp phones) -->
+    <dimen name="bottom_btn_size">48dp</dimen>
 </resources>

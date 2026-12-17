@@ -711,13 +711,13 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
 
-            <!-- Screen Off + Picture + Sound + Colors + Numpad -->
+            <!-- Screen Off + Picture + Numpad + Colors + Sound + More Actions -->
             <LinearLayout
                 android:id="@+id/normal_bottom_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:weightSum="5">
+                android:weightSum="6">
 
                 <LinearLayout
                     android:id="@+id/col_screen_off"
@@ -728,8 +728,8 @@
                     android:gravity="center">
                     <ImageButton
                         android:id="@+id/btn_screen_off"
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_width="@dimen/bottom_btn_size"
+                        android:layout_height="@dimen/bottom_btn_size"
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_screen_off"
                         android:scaleType="center"
@@ -739,7 +739,8 @@
                         android:layout_height="wrap_content"
                         android:text="Screen Off"
                         android:textColor="#888888" android:tag="btn_label"
-                        android:textSize="11sp"
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
                         android:layout_marginTop="5dp" />
                 </LinearLayout>
 
@@ -752,8 +753,8 @@
                     android:gravity="center">
                     <ImageButton
                         android:id="@+id/btn_picture"
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_width="@dimen/bottom_btn_size"
+                        android:layout_height="@dimen/bottom_btn_size"
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_picture"
                         android:scaleType="center"
@@ -764,7 +765,8 @@
                         android:layout_height="wrap_content"
                         android:text="Picture"
                         android:textColor="#888888" android:tag="btn_label"
-                        android:textSize="11sp"
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
                         android:layout_marginTop="5dp" />
                 </LinearLayout>
 
@@ -776,13 +778,13 @@
                     android:gravity="center">
                     <Button
                         android:id="@+id/btn_numpad"
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_width="@dimen/bottom_btn_size"
+                        android:layout_height="@dimen/bottom_btn_size"
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:text="123"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFF"
-                        android:textSize="15sp"
+                        android:textSize="14sp"
                         android:textStyle="bold"
                         android:padding="0dp"
                         android:contentDescription="Numpad" />
@@ -791,7 +793,8 @@
                         android:layout_height="wrap_content"
                         android:text="Numpad"
                         android:textColor="#888888" android:tag="btn_label"
-                        android:textSize="11sp"
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
                         android:layout_marginTop="5dp" />
                 </LinearLayout>
 
@@ -803,8 +806,8 @@
                     android:gravity="center">
                     <ImageButton
                         android:id="@+id/btn_colors"
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_width="@dimen/bottom_btn_size"
+                        android:layout_height="@dimen/bottom_btn_size"
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_colors"
                         android:scaleType="center"
@@ -814,7 +817,8 @@
                         android:layout_height="wrap_content"
                         android:text="Colors"
                         android:textColor="#888888" android:tag="btn_label"
-                        android:textSize="11sp"
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
                         android:layout_marginTop="5dp" />
                 </LinearLayout>
 
@@ -827,8 +831,8 @@
                     android:gravity="center">
                     <ImageButton
                         android:id="@+id/btn_sound"
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
+                        android:layout_width="@dimen/bottom_btn_size"
+                        android:layout_height="@dimen/bottom_btn_size"
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_sound"
                         android:scaleType="center"
@@ -839,7 +843,33 @@
                         android:layout_height="wrap_content"
                         android:text="Sound"
                         android:textColor="#888888" android:tag="btn_label"
-                        android:textSize="11sp"
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
+                        android:layout_marginTop="5dp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/col_more_actions"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:gravity="center">
+                    <ImageButton
+                        android:id="@+id/btn_more_actions"
+                        android:layout_width="@dimen/bottom_btn_size"
+                        android:layout_height="@dimen/bottom_btn_size"
+                        android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
+                        android:src="@drawable/ic_more_actions"
+                        android:scaleType="center"
+                        android:contentDescription="More Actions" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="More"
+                        android:textColor="#888888" android:tag="btn_label"
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
                         android:layout_marginTop="5dp" />
                 </LinearLayout>
 
