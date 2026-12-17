@@ -1,20 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Compact defaults so the pills + d-pad row fits 360dp screens
-     (common Samsungs); values-sw410dp restores the full sizes. The full
-     row needs 2×54 + 2×10 + 230 + 2×24 padding = 406dp, so 400dp phones
-     (1200px at 3x) clipped the right pill under an sw400dp qualifier. -->
+     (common Samsungs); values-sw410dp restores the full sizes.
+     Compact row: 2×16 + 2×48 + 2×6 + 216 = 356dp.
+     sw410dp row: 2×16 + 2×56 + 2×9 + 246 = 408dp. -->
 <resources>
-    <dimen name="main_pad_h">20dp</dimen>
+    <dimen name="main_pad_h">16dp</dimen>
+    <dimen name="top_btn_size">50dp</dimen>
+    <dimen name="top_btn_gap">24dp</dimen>
+    <dimen name="nav_btn_size">56dp</dimen>
     <dimen name="pill_width">48dp</dimen>
-    <dimen name="dpad_size">200dp</dimen>
-    <dimen name="ok_size">84dp</dimen>
-    <dimen name="pill_gap">8dp</dimen>
+    <dimen name="dpad_size">216dp</dimen>
+    <dimen name="ok_size">90dp</dimen>
+    <dimen name="dpad_arrow_size">72dp</dimen>
+    <dimen name="pill_gap">6dp</dimen>
     <!-- pill_gap + pill_width -->
-    <dimen name="pill_mirror">56dp</dimen>
-    <!-- (dpad_size - 3×52) / 2 -->
-    <dimen name="dpad_top_gap">22dp</dimen>
-    <!-- dpad_size - 2×52 -->
-    <dimen name="dpad_bottom_gap">96dp</dimen>
+    <dimen name="pill_mirror">54dp</dimen>
+    <!-- (dpad_size - 3×nav_btn_size) / 2 -->
+    <dimen name="dpad_top_gap">24dp</dimen>
+    <!-- dpad_size - 2×nav_btn_size -->
+    <dimen name="dpad_bottom_gap">104dp</dimen>
     <!-- Bottom row circles (6 buttons on LG TV fit comfortably on 360dp phones) -->
     <dimen name="bottom_btn_size">48dp</dimen>
 </resources>

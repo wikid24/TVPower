@@ -30,7 +30,7 @@
 - **Samsung Smart TV Remote** — Works across Samsung Tizen TVs (2016–2026) with automatic discovery, one-tap pairing, Wake-on-LAN, Frame TV long-press full power-off, Source, Ambient/Art Mode, TV Guide, Channel +/-, Media, Colors, Numpad, Keyboard typing, and labeled app shortcuts.
 - **Android TV / Google TV Remote** — Works out of the box with Google TV Streamer, Sony Bravia, Walmart Onn, Chromecast with Google TV, and other Android TV devices (D-pad, Power, Input, Volume, Channel +/-, live keyboard, playback controls, Settings, and labeled native app shortcuts — no companion app required).
 - **NVIDIA Shield Remote** — Everything in Android TV plus Shield-exclusive native on-screen mouse cursor touchpad, full installed-app discovery, and direct package launching.
-- **Themes & Built-in Updates** — 8 built-in themes plus a custom theme editor, interactive guided tour for every device type, and built-in update checks.
+- **Themes & Per-Device Identity** — 8 built-in themes plus a streamlined custom theme creator with 1-tap presets and live preview, optional per-device remote themes and accent colors (with optional OK button accent ring), organized Device vs. App Settings with an in-Settings profile switcher, interactive guided tour for every device type, and built-in update checks.
 
 ## Download
 

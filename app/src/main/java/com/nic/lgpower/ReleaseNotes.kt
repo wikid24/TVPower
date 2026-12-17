@@ -13,6 +13,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(79, "1.50.0", "2026-12-17", listOf(
+            "Resized the TV remote layout for better ergonomics: made Power, Touchpad, and Keyboard more compact while enlarging the D-pad, OK button, directional arrows, Volume/Brightness pills, and surrounding navigation buttons",
+            "Added per-device appearance customization: pick an optional accent color (off by default, with a per-device Accent Color on OK Button toggle), a per-device Remote Theme override, and a per-device TV Shortcut Style",
+            "Reorganized Settings into clear Saved Devices, Device Settings (with an instant in-Settings device switcher showing Wi-Fi/Bluetooth icons), and App Settings sections, and added Device Type to Edit info",
+            "Overhauled Create Custom Theme with 1-tap mood presets, Dark/Light background tones, an accent swatch grid, a live mini-remote preview, and optional collapsible fine-tuning",
+        )),
         Release(78, "1.49.0", "2026-12-17", listOf(
             "Added a More Actions (...) button to the LG TV remote to open the TV's More Actions overlay (Quit App, Sound Bar Power, TV Functions)",
             "Added app name labels below every app shortcut icon across LG TV, Samsung TV, Android TV / Google TV, and NVIDIA Shield remotes",

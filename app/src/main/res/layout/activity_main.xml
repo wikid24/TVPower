@@ -6,12 +6,21 @@
     android:layout_height="match_parent"
     android:background="#000000">
 
+<!-- Subtle top ambient wash tinted with the active device's accent color -->
+<View
+    android:id="@+id/device_accent_glow"
+    android:layout_width="match_parent"
+    android:layout_height="220dp"
+    android:layout_gravity="top"
+    android:clickable="false"
+    android:focusable="false"
+    android:importantForAccessibility="no" />
+
 <ScrollView
     android:id="@+id/main_scroll"
-    android:tag="window_bg"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000"
+    android:background="@android:color/transparent"
     android:fillViewport="true">
 
     <LinearLayout
@@ -96,8 +105,8 @@
 
                 <ImageButton
                     android:id="@+id/btn_power"
-                    android:layout_width="72dp"
-                    android:layout_height="72dp"
+                    android:layout_width="@dimen/top_btn_size"
+                    android:layout_height="@dimen/top_btn_size"
                     android:background="@drawable/bg_circle_red"
                     android:src="@drawable/ic_power"
                     android:scaleType="center"
@@ -109,12 +118,12 @@
                     android:text="Power"
                     android:textColor="#888888" android:tag="btn_label"
                     android:textSize="11sp"
-                    android:layout_marginTop="5dp" />
+                    android:layout_marginTop="4dp" />
             </LinearLayout>
 
             <Space
                 android:id="@+id/space_top_left"
-                android:layout_width="28dp"
+                android:layout_width="@dimen/top_btn_gap"
                 android:layout_height="1dp" />
 
             <LinearLayout
@@ -126,8 +135,8 @@
 
                 <FrameLayout
                     android:id="@+id/btn_touchpad"
-                    android:layout_width="72dp"
-                    android:layout_height="72dp"
+                    android:layout_width="@dimen/top_btn_size"
+                    android:layout_height="@dimen/top_btn_size"
                     android:clickable="true"
                     android:focusable="true">
 
@@ -152,7 +161,7 @@
                     android:text="Touchpad"
                     android:textColor="#888888" android:tag="btn_label"
                     android:textSize="11sp"
-                    android:layout_marginTop="5dp" />
+                    android:layout_marginTop="4dp" />
             </LinearLayout>
 
             <!-- Replaces the Touchpad button while the touchpad stands in for the d-pad -->
@@ -166,8 +175,8 @@
 
                 <FrameLayout
                     android:id="@+id/btn_dpad"
-                    android:layout_width="72dp"
-                    android:layout_height="72dp"
+                    android:layout_width="@dimen/top_btn_size"
+                    android:layout_height="@dimen/top_btn_size"
                     android:clickable="true"
                     android:focusable="true">
 
@@ -192,10 +201,10 @@
                     android:text="D-pad"
                     android:textColor="#888888" android:tag="btn_label"
                     android:textSize="11sp"
-                    android:layout_marginTop="5dp" />
+                    android:layout_marginTop="4dp" />
             </LinearLayout>
 
-            <Space android:layout_width="28dp" android:layout_height="1dp" />
+            <Space android:layout_width="@dimen/top_btn_gap" android:layout_height="1dp" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -205,8 +214,8 @@
 
                 <ImageButton
                     android:id="@+id/btn_keyboard"
-                    android:layout_width="72dp"
-                    android:layout_height="72dp"
+                    android:layout_width="@dimen/top_btn_size"
+                    android:layout_height="@dimen/top_btn_size"
                     android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                     android:src="@drawable/ic_android_keyboard"
                     android:scaleType="center"
@@ -218,7 +227,7 @@
                     android:text="Keyboard"
                     android:textColor="#888888" android:tag="btn_label"
                     android:textSize="11sp"
-                    android:layout_marginTop="5dp" />
+                    android:layout_marginTop="4dp" />
             </LinearLayout>
 
         </LinearLayout>
@@ -237,9 +246,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:layout_marginBottom="-8dp">
+                android:layout_marginBottom="-2dp">
 
-                <!-- Offset to align with left edge of d-pad: vol pill (54) + space (10) -->
+                <!-- Offset to align with left edge of d-pad: pill_width + pill_gap -->
                 <View android:layout_width="@dimen/pill_mirror" android:layout_height="1dp" />
 
                 <LinearLayout
@@ -249,8 +258,8 @@
                     android:gravity="center_horizontal">
                     <ImageButton
                         android:id="@+id/btn_home"
-                        android:layout_width="52dp"
-                        android:layout_height="52dp"
+                        android:layout_width="@dimen/nav_btn_size"
+                        android:layout_height="@dimen/nav_btn_size"
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_home"
                         android:scaleType="center"
@@ -264,7 +273,7 @@
                         android:layout_marginTop="4dp" />
                 </LinearLayout>
 
-                <!-- Two equal gaps: (dpad_size - 3×52) / 2 -->
+                <!-- Two equal gaps: (dpad_size - 3×nav_btn_size) / 2 -->
                 <View android:layout_width="@dimen/dpad_top_gap" android:layout_height="1dp" />
 
                 <LinearLayout
@@ -274,8 +283,8 @@
                     android:gravity="center_horizontal">
                     <ImageButton
                         android:id="@+id/btn_mute"
-                        android:layout_width="52dp"
-                        android:layout_height="52dp"
+                        android:layout_width="@dimen/nav_btn_size"
+                        android:layout_height="@dimen/nav_btn_size"
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_android_mute"
                         android:scaleType="center"
@@ -298,8 +307,8 @@
                     android:gravity="center_horizontal">
                     <ImageButton
                         android:id="@+id/btn_input"
-                        android:layout_width="52dp"
-                        android:layout_height="52dp"
+                        android:layout_width="@dimen/nav_btn_size"
+                        android:layout_height="@dimen/nav_btn_size"
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_input"
                         android:scaleType="center"
@@ -479,8 +488,8 @@
 
                     <ImageButton
                         android:id="@+id/btn_up"
-                        android:layout_width="68dp"
-                        android:layout_height="68dp"
+                        android:layout_width="@dimen/dpad_arrow_size"
+                        android:layout_height="@dimen/dpad_arrow_size"
                         android:layout_gravity="top|center_horizontal"
                         android:layout_marginTop="4dp"
                         android:background="@android:color/transparent"
@@ -490,8 +499,8 @@
 
                     <ImageButton
                         android:id="@+id/btn_down"
-                        android:layout_width="68dp"
-                        android:layout_height="68dp"
+                        android:layout_width="@dimen/dpad_arrow_size"
+                        android:layout_height="@dimen/dpad_arrow_size"
                         android:layout_gravity="bottom|center_horizontal"
                         android:layout_marginBottom="4dp"
                         android:background="@android:color/transparent"
@@ -501,8 +510,8 @@
 
                     <ImageButton
                         android:id="@+id/btn_left"
-                        android:layout_width="68dp"
-                        android:layout_height="68dp"
+                        android:layout_width="@dimen/dpad_arrow_size"
+                        android:layout_height="@dimen/dpad_arrow_size"
                         android:layout_gravity="start|center_vertical"
                         android:layout_marginStart="4dp"
                         android:background="@android:color/transparent"
@@ -512,8 +521,8 @@
 
                     <ImageButton
                         android:id="@+id/btn_right"
-                        android:layout_width="68dp"
-                        android:layout_height="68dp"
+                        android:layout_width="@dimen/dpad_arrow_size"
+                        android:layout_height="@dimen/dpad_arrow_size"
                         android:layout_gravity="end|center_vertical"
                         android:layout_marginEnd="4dp"
                         android:background="@android:color/transparent"
@@ -529,7 +538,7 @@
                         android:background="@drawable/bg_circle_ok"
                         android:text="OK"
                         android:textColor="#FFFFFF"
-                        android:textSize="17sp"
+                        android:textSize="18sp"
                         android:textStyle="bold" />
 
                 </FrameLayout>
@@ -624,9 +633,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:layout_marginTop="-8dp">
+                android:layout_marginTop="2dp">
 
-                <!-- Offset to align with left edge of d-pad: vol pill (54) + space (10) -->
+                <!-- Offset to align with left edge of d-pad: pill_width + pill_gap -->
                 <View android:layout_width="@dimen/pill_mirror" android:layout_height="1dp" />
 
                 <LinearLayout
@@ -636,8 +645,8 @@
                     android:gravity="center_horizontal">
                     <ImageButton
                         android:id="@+id/btn_back"
-                        android:layout_width="52dp"
-                        android:layout_height="52dp"
+                        android:layout_width="@dimen/nav_btn_size"
+                        android:layout_height="@dimen/nav_btn_size"
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_android_back"
                         android:scaleType="center"
@@ -651,7 +660,7 @@
                         android:layout_marginTop="4dp" />
                 </LinearLayout>
 
-                <!-- Center gap: dpad_size minus two buttons (52+52); the Media button sits in it -->
+                <!-- Center gap: dpad_size minus two buttons (2×nav_btn_size); the Media button sits in it -->
                 <LinearLayout
                     android:id="@+id/col_media"
                     android:layout_width="@dimen/dpad_bottom_gap"
@@ -660,8 +669,8 @@
                     android:gravity="center_horizontal">
                     <ImageButton
                         android:id="@+id/btn_media"
-                        android:layout_width="52dp"
-                        android:layout_height="52dp"
+                        android:layout_width="@dimen/nav_btn_size"
+                        android:layout_height="@dimen/nav_btn_size"
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_media"
                         android:scaleType="center"
@@ -682,8 +691,8 @@
                     android:gravity="center_horizontal">
                     <ImageButton
                         android:id="@+id/btn_settings"
-                        android:layout_width="52dp"
-                        android:layout_height="52dp"
+                        android:layout_width="@dimen/nav_btn_size"
+                        android:layout_height="@dimen/nav_btn_size"
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_settings"
                         android:scaleType="center"

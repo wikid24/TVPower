@@ -10,7 +10,7 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 
-/** One saved TV: name, address, MAC, and the switch / remove actions. */
+/** One saved device: device type, name, address, MAC, and the switch / remove actions. */
 class TvDetailActivity : AppCompatActivity() {
 
     private val prefs by lazy { getSharedPreferences("webos", MODE_PRIVATE) }
@@ -32,7 +32,10 @@ class TvDetailActivity : AppCompatActivity() {
         val isBtPc = TvStore.isBtPc(tv)
         val isWifiPc = TvStore.isWifiPc(tv)
         val isPc = isBtPc || isWifiPc
+        val typeLabel = TvStore.deviceTypeLabel(tv.type)
         findViewById<TextView>(R.id.tv_detail_title).text = tv.name
+        findViewById<TextView>(R.id.tv_detail_type_subtitle).text = typeLabel
+        findViewById<TextView>(R.id.tv_detail_type_value).text = typeLabel
         findViewById<EditText>(R.id.edit_name).setText(tv.name)
         findViewById<EditText>(R.id.edit_tv_ip).setText(tv.ip)
         findViewById<EditText>(R.id.edit_tv_mac).setText(tv.mac)

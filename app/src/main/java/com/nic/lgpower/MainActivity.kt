@@ -77,7 +77,9 @@ class MainActivity : AppCompatActivity() {
         const val STYLE_ICONS = "icons"
         const val STYLE_BUTTONS = "buttons"
         fun getShortcutStyle(prefs: android.content.SharedPreferences): String =
-            prefs.getString(PREF_SHORTCUT_STYLE, STYLE_ICONS) ?: STYLE_ICONS
+            TvStore.active(prefs)?.shortcutStyle
+                ?: prefs.getString(PREF_SHORTCUT_STYLE, STYLE_ICONS)
+                ?: STYLE_ICONS
         private const val MAX_KEY_BACKLOG = 2
         private const val REQ_BT_PERMS = 501
     }
@@ -99,7 +101,7 @@ class MainActivity : AppCompatActivity() {
     private var dragCarryX = 0f
     private var dragCarryY = 0f
     private var discovering = false
-    private var lastAppliedThemeId = ""
+    private var lastAppliedVisualSig = ""
     private val statusHandler = Handler(Looper.getMainLooper())
     private var stopWatching: (() -> Unit)? = null
     // A recreated activity never dismisses the old keyboard sheet, so its watcher is stopped here too
@@ -205,7 +207,7 @@ class MainActivity : AppCompatActivity() {
             val d = resources.displayMetrics.density
             inner.setPadding(inner.paddingLeft, inner.paddingTop, inner.paddingRight, (10 * d).toInt())
         }
-        lastAppliedThemeId = ThemeManager.getActiveThemeId(this)
+        lastAppliedVisualSig = ThemeManager.getActiveVisualSignature(this)
         applyTheme()
         applyPressAnimations(findViewById(android.R.id.content))
         if (!appPrefs.getBoolean("tour_pending", false)) {
@@ -998,8 +1000,8 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(demoReceiver, filter, android.content.Context.RECEIVER_EXPORTED)
             else registerReceiver(demoReceiver, filter)
         }
-        val currentThemeId = ThemeManager.getActiveThemeId(this)
-        if (lastAppliedThemeId.isNotEmpty() && lastAppliedThemeId != currentThemeId) {
+        val currentVisualSig = ThemeManager.getActiveVisualSignature(this)
+        if (lastAppliedVisualSig.isNotEmpty() && lastAppliedVisualSig != currentVisualSig) {
             // The old instance stays on screen until the new one draws, which flashed the
             // previous theme for a moment. Hide it and show the new background meanwhile.
             findViewById<View>(android.R.id.content).visibility = View.INVISIBLE
@@ -1189,8 +1191,14 @@ class MainActivity : AppCompatActivity() {
     private fun animRelease(v: View) =
         v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
 
-    private fun highlightColor() =
-        if (ThemeManager.getActiveThemeId(this) != "light") 0x33FFFFFF.toInt() else 0x20000000.toInt()
+    private fun highlightColor(): Int {
+        val theme = ThemeManager.getActiveTheme(this)
+        val accent = ThemeManager.getActiveAccentColor(this)
+        if (accent != null) {
+            return ColorUtil.withAlpha(accent, if (theme.statusBarLightIcons) 0x38 else 0x48)
+        }
+        return if (!theme.statusBarLightIcons) 0x33FFFFFF.toInt() else 0x20000000.toInt()
+    }
 
     private inner class DpadHighlightView(ctx: Context) : View(ctx) {
         private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
@@ -1376,17 +1384,45 @@ class MainActivity : AppCompatActivity() {
         // App settings gear: tint with primaryText so it's visible in both modes
         findViewById<android.widget.ImageButton>(R.id.btn_app_settings)?.imageTintList =
             ColorStateList.valueOf(theme.primaryText)
-        // OK button: slightly lighter than the d-pad ring, same text color as theme
+        val deviceAccent = ThemeManager.getActiveAccentColor(this)
+        val pcD = resources.displayMetrics.density
+        findViewById<View>(R.id.device_accent_glow)?.apply {
+            if (deviceAccent != null) {
+                val topAlpha = if (theme.statusBarLightIcons) 0x26 else 0x38
+                val midAlpha = if (theme.statusBarLightIcons) 0x0C else 0x14
+                visibility = View.VISIBLE
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(
+                        ColorUtil.withAlpha(deviceAccent, topAlpha),
+                        ColorUtil.withAlpha(deviceAccent, midAlpha),
+                        Color.TRANSPARENT,
+                    )
+                )
+            } else {
+                visibility = View.GONE
+            }
+        }
+        // OK button: plain by default; accented ring & tint only when enabled in Appearance settings
         val okBtn = findViewById<Button>(R.id.btn_ok)
+        val accentOk = deviceAccent != null && ThemeManager.isAccentOkButtonEnabled(this)
         okBtn?.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(theme.dpadOkBg)
+            if (accentOk && deviceAccent != null) {
+                setColor(ColorUtil.mix(theme.dpadOkBg, deviceAccent, if (theme.statusBarLightIcons) 0.10f else 0.14f))
+                setStroke((2.5f * pcD).toInt().coerceAtLeast(2), ColorUtil.withAlpha(deviceAccent, 0xCC))
+            } else {
+                setColor(theme.dpadOkBg)
+            }
         }
         okBtn?.setTextColor(theme.primaryText)
         findViewById<View>(R.id.pad_surface)?.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 28f * resources.displayMetrics.density
+            cornerRadius = 28f * pcD
             setColor(theme.dpadRingBg)
+            if (deviceAccent != null) {
+                setStroke((1.5f * pcD).toInt().coerceAtLeast(1), ColorUtil.withAlpha(deviceAccent, 0x70))
+            }
         }
         findViewById<android.widget.ImageView>(R.id.iv_pad_icon)?.imageTintList =
             ColorStateList.valueOf(theme.secondaryText)
@@ -1397,12 +1433,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
         // PC touchpad & bottom keyboard pill
-        val pcD = resources.displayMetrics.density
         findViewById<View>(R.id.pc_touchpad_surface)?.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 22f * pcD
             setColor(theme.surfaceBg)
-            setStroke((1f * pcD).toInt(), theme.btnGhostBorder)
+            setStroke(
+                ((if (deviceAccent != null) 1.5f else 1f) * pcD).toInt().coerceAtLeast(1),
+                if (deviceAccent != null) ColorUtil.withAlpha(deviceAccent, 0x70) else theme.btnGhostBorder,
+            )
         }
         findViewById<TextView>(R.id.pc_touchpad_hint)?.setTextColor(
             ColorUtil.withAlpha(theme.secondaryText, 0x8C)
@@ -1804,33 +1842,49 @@ class MainActivity : AppCompatActivity() {
             val selected = dev.id == activeId
             val isWifiPc = TvStore.isWifiPc(dev)
             val isBtPc = TvStore.isBtPc(dev)
+            val devAccent = TvStore.effectiveAccent(dev)
+            val selectedBg = devAccent ?: theme.btnAccentBg
+            val selectedFg = if (devAccent != null) ColorUtil.contrastText(devAccent) else theme.btnAccentText
             val pill = TextView(this).apply {
                 text = dev.name
                 textSize = 12f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                maxWidth = (165 * d).toInt()
+                maxWidth = (172 * d).toInt()
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                val fgColor = if (selected) theme.btnAccentText else theme.secondaryText
+                val fgColor = if (selected) selectedFg else theme.secondaryText
                 setTextColor(fgColor)
                 setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
                 setPadding((11 * d).toInt(), (5 * d).toInt(), (12 * d).toInt(), (5 * d).toInt())
-                if (isWifiPc || isBtPc) {
-                    val iconRes = if (isWifiPc) R.drawable.ic_transport_wifi else R.drawable.ic_transport_bluetooth
-                    val iconTint = when {
-                        selected -> theme.btnAccentText
-                        isWifiPc -> 0xFF34C759.toInt()
-                        else -> 0xFF5AC8FA.toInt()
+                when {
+                    isWifiPc || isBtPc -> {
+                        val iconRes = if (isWifiPc) R.drawable.ic_transport_wifi else R.drawable.ic_transport_bluetooth
+                        val iconTint = when {
+                            selected -> selectedFg
+                            devAccent != null -> devAccent
+                            isWifiPc -> 0xFF34C759.toInt()
+                            else -> 0xFF5AC8FA.toInt()
+                        }
+                        val dr = AppCompatResources.getDrawable(this@MainActivity, iconRes)?.mutate()
+                        dr?.setBounds(0, 0, (13 * d).toInt(), (13 * d).toInt())
+                        dr?.setTint(iconTint)
+                        setCompoundDrawablesRelative(dr, null, null, null)
+                        compoundDrawablePadding = (5 * d).toInt()
                     }
-                    val dr = AppCompatResources.getDrawable(this@MainActivity, iconRes)?.mutate()
-                    dr?.setBounds(0, 0, (13 * d).toInt(), (13 * d).toInt())
-                    dr?.setTint(iconTint)
-                    setCompoundDrawablesRelative(dr, null, null, null)
-                    compoundDrawablePadding = (5 * d).toInt()
+                    !selected && devAccent != null -> {
+                        val dotSize = (7 * d).toInt().coerceAtLeast(6)
+                        val dot = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(devAccent)
+                            setBounds(0, 0, dotSize, dotSize)
+                        }
+                        setCompoundDrawablesRelative(dot, null, null, null)
+                        compoundDrawablePadding = (6 * d).toInt()
+                    }
                 }
                 background = GradientDrawable().apply {
                     cornerRadius = 14 * d
-                    setColor(if (selected) theme.btnAccentBg else theme.surfaceBg)
+                    setColor(if (selected) selectedBg else theme.surfaceBg)
                 }
                 isClickable = !selected
                 isFocusable = !selected

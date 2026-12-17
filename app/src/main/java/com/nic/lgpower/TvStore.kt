@@ -20,6 +20,52 @@ object TvStore {
     const val TYPE_BT_PC = "bt_pc"
     const val TYPE_WIFI_PC = "wifi_pc"
 
+    /** Sentinel value stored in [Tv.accentColor] when the user explicitly turns off the device accent. */
+    const val ACCENT_OFF = 0
+
+    /** Curated high-contrast accent swatches shared by per-device appearance and the theme creator. */
+    val ACCENT_SWATCHES: List<Pair<String, Int>> = listOf(
+        "Crimson"     to 0xFFE63946.toInt(),
+        "Shield Green" to 0xFF76B900.toInt(),
+        "Cobalt"      to 0xFF2979FF.toInt(),
+        "Teal"        to 0xFF00BFA5.toInt(),
+        "Violet"      to 0xFF7C4DFF.toInt(),
+        "Sky"         to 0xFF38BDF8.toInt(),
+        "Amber"       to 0xFFF59E0B.toInt(),
+        "Coral"       to 0xFFFF6B35.toInt(),
+        "Rose"        to 0xFFEC4899.toInt(),
+        "Gold"        to 0xFFEAB308.toInt(),
+    )
+
+    /** Suggested brand accent color per device type (opt-in; accents are off by default). */
+    fun defaultAccentForType(type: String): Int = when (type) {
+        TYPE_SHIELD     -> 0xFF76B900.toInt()
+        TYPE_SAMSUNG    -> 0xFF2979FF.toInt()
+        TYPE_ANDROID_TV -> 0xFF00BFA5.toInt()
+        TYPE_WIFI_PC    -> 0xFF7C4DFF.toInt()
+        TYPE_BT_PC      -> 0xFF38BDF8.toInt()
+        else            -> 0xFFE63946.toInt() // LG webOS
+    }
+
+    /**
+     * Effective accent color for [tv], or null when disabled.
+     * Accents are off by default (`accentColor == null` or [ACCENT_OFF]) until the user picks one.
+     */
+    fun effectiveAccent(tv: Tv?): Int? {
+        val c = tv?.accentColor ?: return null
+        return if (c == ACCENT_OFF) null else c
+    }
+
+    /** Clear human-readable device type & connection label for device info screens. */
+    fun deviceTypeLabel(type: String): String = when (type) {
+        TYPE_SHIELD     -> "NVIDIA Shield (Wi-Fi)"
+        TYPE_ANDROID_TV -> "Android TV / Google TV (Wi-Fi)"
+        TYPE_SAMSUNG    -> "Samsung Smart TV (Wi-Fi)"
+        TYPE_WIFI_PC    -> "PC (Wi-Fi)"
+        TYPE_BT_PC      -> "PC (Bluetooth)"
+        else            -> "LG TV (webOS · Wi-Fi)"
+    }
+
     data class Tv(
         val id: String,
         val name: String,
@@ -28,6 +74,10 @@ object TvStore {
         val clientKey: String,
         val udn: String = "",
         val type: String = TYPE_WEBOS,
+        val accentColor: Int? = null,
+        val themeId: String? = null,
+        val accentOkButton: Boolean = false,
+        val shortcutStyle: String? = null,
     )
 
     private const val LIST = "tvs"
@@ -248,6 +298,37 @@ object TvStore {
         write(prefs, read(prefs).map { if (it.id == id) it.copy(name = name.trim()) else it })
     }
 
+    /** Updates per-device visual identity: accent color (null = off, else ARGB) and theme override (null = follow global). */
+    @Synchronized fun updateAppearance(prefs: SharedPreferences, id: String, accentColor: Int?, themeId: String?) {
+        val cleanTheme = themeId?.trim()?.takeIf { it.isNotEmpty() }
+        write(prefs, read(prefs).map {
+            if (it.id == id) it.copy(accentColor = accentColor, themeId = cleanTheme) else it
+        })
+    }
+
+    /** Enables or disables the device accent ring on the D-pad OK button for a single device profile. */
+    @Synchronized fun updateAccentOkButton(prefs: SharedPreferences, id: String, enabled: Boolean) {
+        write(prefs, read(prefs).map {
+            if (it.id == id) it.copy(accentOkButton = enabled) else it
+        })
+    }
+
+    /** Updates the TV shortcut display style ("icons" vs "buttons") for a single device profile. */
+    @Synchronized fun updateShortcutStyle(prefs: SharedPreferences, id: String, style: String) {
+        write(prefs, read(prefs).map {
+            if (it.id == id) it.copy(shortcutStyle = style) else it
+        })
+    }
+
+    /** Clears per-device theme overrides referencing a deleted custom theme. */
+    @Synchronized fun clearThemeReference(prefs: SharedPreferences, deletedThemeId: String) {
+        val current = read(prefs)
+        if (current.none { it.themeId == deletedThemeId }) return
+        write(prefs, current.map {
+            if (it.themeId == deletedThemeId) it.copy(themeId = null) else it
+        })
+    }
+
     /** Removes a TV; if it was active, the first remaining one takes over, or the live prefs are cleared. */
     @Synchronized fun remove(prefs: SharedPreferences, id: String) {
         syncFromLive(prefs)
@@ -278,6 +359,11 @@ object TvStore {
         val arr = JSONArray(prefs.getString(LIST, "[]"))
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
+            val accent = if (o.has("accent") && !o.isNull("accent")) o.getInt("accent") else null
+            val themeId = if (o.has("theme") && !o.isNull("theme")) o.optString("theme").ifBlank { null } else null
+            val accentOk = o.optBoolean("accent_ok", false)
+            val shortcutStyle = if (o.has("shortcut_style") && !o.isNull("shortcut_style"))
+                o.optString("shortcut_style").ifBlank { null } else null
             Tv(
                 o.getString("id"),
                 o.getString("name"),
@@ -286,6 +372,10 @@ object TvStore {
                 o.optString("key"),
                 o.optString("udn"),
                 o.optString("type").ifBlank { TYPE_WEBOS },
+                accent,
+                themeId,
+                accentOk,
+                shortcutStyle,
             )
         }
     }.getOrDefault(emptyList())
@@ -293,16 +383,19 @@ object TvStore {
     private fun write(prefs: SharedPreferences, tvs: List<Tv>) {
         val arr = JSONArray()
         tvs.forEach {
-            arr.put(
-                JSONObject()
-                    .put("id", it.id)
-                    .put("name", it.name)
-                    .put("ip", it.ip)
-                    .put("mac", it.mac)
-                    .put("key", it.clientKey)
-                    .put("udn", it.udn)
-                    .put("type", it.type)
-            )
+            val obj = JSONObject()
+                .put("id", it.id)
+                .put("name", it.name)
+                .put("ip", it.ip)
+                .put("mac", it.mac)
+                .put("key", it.clientKey)
+                .put("udn", it.udn)
+                .put("type", it.type)
+            if (it.accentColor != null) obj.put("accent", it.accentColor)
+            if (!it.themeId.isNullOrBlank()) obj.put("theme", it.themeId)
+            if (it.accentOkButton) obj.put("accent_ok", true)
+            if (!it.shortcutStyle.isNullOrBlank()) obj.put("shortcut_style", it.shortcutStyle)
+            arr.put(obj)
         }
         prefs.edit().putString(LIST, arr.toString()).apply()
     }

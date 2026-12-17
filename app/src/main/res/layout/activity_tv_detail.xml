@@ -21,18 +21,29 @@
             android:tag="title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="TV"
+            android:text="Device"
             android:textColor="#FFFFFF"
             android:textSize="30sp"
             android:textStyle="bold"
+            android:paddingHorizontal="4dp" />
+
+        <TextView
+            android:id="@+id/tv_detail_type_subtitle"
+            android:tag="row_value"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="LG TV (webOS · Wi-Fi)"
+            android:textColor="#8E8E93"
+            android:textSize="14sp"
             android:paddingHorizontal="4dp"
-            android:layout_marginBottom="32dp" />
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="26dp" />
 
         <TextView
             android:tag="section_label"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="TV"
+            android:text="DEVICE INFO"
             android:textColor="#8E8E93"
             android:textSize="12sp"
             android:letterSpacing="0.06"
@@ -45,6 +56,37 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:background="@drawable/bg_section_group">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="16dp">
+
+                <TextView
+                    android:tag="row_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Device Type"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/tv_detail_type_value"
+                    android:tag="row_value"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="end|center_vertical"
+                    android:text="LG TV (webOS · Wi-Fi)"
+                    android:textColor="#8E8E93"
+                    android:textSize="14sp"
+                    android:layout_marginStart="12dp" />
+
+            </LinearLayout>
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -156,7 +198,6 @@
                     android:importantForAutofill="no" />
 
             </LinearLayout>
-
 
         </LinearLayout>
 

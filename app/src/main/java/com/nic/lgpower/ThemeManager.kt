@@ -17,8 +17,17 @@ object ThemeManager {
     // (built-in then custom) follow alphabetically by name.
     private val pinnedOrder = listOf("dark", "light")
 
-    fun getActiveThemeId(context: Context): String =
+    /** Global fallback theme chosen in Settings (used by devices without a per-device theme override). */
+    fun getGlobalThemeId(context: Context): String =
         prefs(context).getString(PREF_KEY, "dark") ?: "dark"
+
+    /** Effective theme ID for the currently active device (falls back to [getGlobalThemeId]). */
+    fun getActiveThemeId(context: Context): String {
+        val p = prefs(context)
+        val devTheme = TvStore.active(p)?.themeId
+        if (!devTheme.isNullOrBlank() && themeExists(context, devTheme)) return devTheme
+        return getGlobalThemeId(context)
+    }
 
     fun setActiveThemeId(context: Context, id: String) =
         prefs(context).edit().putString(PREF_KEY, id).apply()
@@ -26,6 +35,36 @@ object ThemeManager {
     fun getActiveTheme(context: Context): ThemeConfig =
         runCatching { loadTheme(context, getActiveThemeId(context)) }
             .getOrElse { loadTheme(context, "dark") }
+
+    fun getThemeById(context: Context, id: String): ThemeConfig? =
+        runCatching { loadTheme(context, id) }.getOrNull()
+
+    /** Effective accent color for the currently active device (null by default / when disabled). */
+    fun getActiveAccentColor(context: Context): Int? =
+        TvStore.effectiveAccent(TvStore.active(prefs(context)))
+
+    /** Whether to show the active device's accent color on the D-pad OK button (per-device, disabled by default). */
+    fun isAccentOkButtonEnabled(context: Context): Boolean =
+        TvStore.active(prefs(context))?.accentOkButton == true
+
+    /**
+     * Compact visual-state token covering the effective theme, custom theme edits, active
+     * device accent color, and OK-button accent setting so MainActivity reliably recreates
+     * whenever appearance changes.
+     */
+    fun getActiveVisualSignature(context: Context): String {
+        val id = getActiveThemeId(context)
+        val stamp = if (isCustom(context, id)) customFile(context, id).lastModified() else 0L
+        val accent = getActiveAccentColor(context)?.toString() ?: "off"
+        val okAccent = if (isAccentOkButtonEnabled(context)) "1" else "0"
+        return "$id:$stamp:$accent:$okAccent"
+    }
+
+    private fun themeExists(context: Context, id: String): Boolean {
+        if (cache.containsKey(id)) return true
+        if (customFile(context, id).exists()) return true
+        return (context.assets.list("themes") ?: emptyArray()).contains("$id.json")
+    }
 
     fun listThemes(context: Context): List<ThemeConfig> {
         val builtIn = (context.assets.list("themes") ?: emptyArray())
@@ -59,7 +98,9 @@ object ThemeManager {
     fun deleteCustom(context: Context, id: String) {
         customFile(context, id).delete()
         cache.remove(id)
-        if (getActiveThemeId(context) == id) setActiveThemeId(context, "dark")
+        val p = prefs(context)
+        TvStore.clearThemeReference(p, id)
+        if (getGlobalThemeId(context) == id) setActiveThemeId(context, "dark")
     }
 
     /** A fresh, unused id for a new custom theme. */

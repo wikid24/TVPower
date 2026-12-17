@@ -70,9 +70,8 @@ class SettingsActivity : AppCompatActivity() {
             prefs.edit().putBoolean(MainActivity.PREF_VOLUME_SWIPE, v).apply()
         }
         fun showVolumeSwipeRow(show: Boolean) {
-            val vis = if (show) View.VISIBLE else View.GONE
-            findViewById<View>(R.id.row_volume_swipe).visibility = vis
-            findViewById<View>(R.id.divider_volume_swipe).visibility = vis
+            findViewById<View>(R.id.row_volume_swipe).visibility = if (show) View.VISIBLE else View.GONE
+            syncCardDividers(findViewById(R.id.group_controls))
         }
         showVolumeSwipeRow(switchShowVolumeButtons.isChecked)
         switchShowVolumeButtons.setOnCheckedChangeListener { _, v ->
@@ -90,12 +89,10 @@ class SettingsActivity : AppCompatActivity() {
         fun refreshBrightnessRows() {
             val isLgTv = TvStore.activeIsLgTv(prefs)
             val showSliderRow = isLgTv && !switchChannelPill.isChecked
-            val sliderVis = if (showSliderRow) View.VISIBLE else View.GONE
-            findViewById<View>(R.id.row_show_brightness_slider).visibility = sliderVis
-            findViewById<View>(R.id.divider_show_brightness_slider).visibility = sliderVis
-            val swipeVis = if (showSliderRow && switchShowBrightnessSlider.isChecked) View.VISIBLE else View.GONE
-            findViewById<View>(R.id.row_brightness_swipe).visibility = swipeVis
-            findViewById<View>(R.id.divider_brightness_swipe).visibility = swipeVis
+            findViewById<View>(R.id.row_show_brightness_slider).visibility = if (showSliderRow) View.VISIBLE else View.GONE
+            findViewById<View>(R.id.row_brightness_swipe).visibility =
+                if (showSliderRow && switchShowBrightnessSlider.isChecked) View.VISIBLE else View.GONE
+            syncCardDividers(findViewById(R.id.group_controls))
         }
         refreshBrightnessRows()
         switchShowBrightnessSlider.setOnCheckedChangeListener { _, v ->
@@ -344,11 +341,33 @@ class SettingsActivity : AppCompatActivity() {
             true
         }
 
-        // Theme picker
+        // Theme picker & per-device appearance settings
         refreshThemeLabel()
+        refreshDeviceProfileSwitcher()
+        refreshDeviceAppearanceRows()
         findViewById<View>(R.id.row_theme).setOnClickListener { openThemePicker() }
         findViewById<View>(R.id.row_create_theme).setOnClickListener {
             openThemeEditor(baseId = ThemeManager.getActiveThemeId(this), editId = null)
+        }
+        findViewById<View>(R.id.row_device_theme_settings).setOnClickListener {
+            openActiveDeviceThemePicker()
+        }
+        findViewById<View>(R.id.row_device_accent).setOnClickListener {
+            openDeviceAccentDialog()
+        }
+        findViewById<View>(R.id.btn_edit_active_device).setOnClickListener {
+            val activeId = TvStore.activeId(prefs) ?: return@setOnClickListener
+            startActivity(
+                android.content.Intent(this@SettingsActivity, TvDetailActivity::class.java)
+                    .putExtra(TvDetailActivity.EXTRA_TV_ID, activeId)
+            )
+        }
+        findViewById<Switch>(R.id.switch_accent_ok_button).apply {
+            isChecked = ThemeManager.isAccentOkButtonEnabled(this@SettingsActivity)
+            setOnCheckedChangeListener { _, checked ->
+                val activeId = TvStore.activeId(prefs) ?: return@setOnCheckedChangeListener
+                TvStore.updateAccentOkButton(prefs, activeId, checked)
+            }
         }
 
         // Load full app list from TV or NVIDIA Shield (without requiring Network Debugging)
@@ -359,14 +378,16 @@ class SettingsActivity : AppCompatActivity() {
         }
         refreshShortcutStyleLabel()
         findViewById<View>(R.id.row_shortcut_style).setOnClickListener {
+            val active = TvStore.active(prefs) ?: return@setOnClickListener
+            val currentStyle = MainActivity.getShortcutStyle(prefs)
             showPickerSheet(
-                title = "Remote shortcut style",
+                title = "${active.name} Shortcut Style",
                 items = listOf(
-                    Triple(MainActivity.STYLE_ICONS, "Compact icons (saves space)", MainActivity.getShortcutStyle(prefs) == MainActivity.STYLE_ICONS),
-                    Triple(MainActivity.STYLE_BUTTONS, "Large buttons", MainActivity.getShortcutStyle(prefs) == MainActivity.STYLE_BUTTONS),
+                    Triple(MainActivity.STYLE_ICONS, "Compact icons (saves space)", currentStyle == MainActivity.STYLE_ICONS),
+                    Triple(MainActivity.STYLE_BUTTONS, "Large buttons", currentStyle == MainActivity.STYLE_BUTTONS),
                 )
             ) { choice ->
-                prefs.edit().putString(MainActivity.PREF_SHORTCUT_STYLE, choice).apply()
+                TvStore.updateShortcutStyle(prefs, active.id, choice)
                 refreshShortcutStyleLabel()
             }
         }
@@ -476,10 +497,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun refreshShortcutStyleLabel() {
-        findViewById<TextView>(R.id.tv_shortcut_style).text = when (prefs.getString(MainActivity.PREF_SHORTCUT_STYLE, null)) {
-            MainActivity.STYLE_ICONS -> "Compact icons"
+        findViewById<TextView>(R.id.tv_shortcut_style).text = when (MainActivity.getShortcutStyle(prefs)) {
             MainActivity.STYLE_BUTTONS -> "Large buttons"
-            else -> "Not set"
+            else -> "Compact icons"
         }
     }
 
@@ -552,6 +572,11 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun refreshDeviceSpecificUi() {
         val activeId = TvStore.activeId(prefs)
+        val activeDev = TvStore.active(prefs)
+        val hasDevice = activeDev != null
+        findViewById<View>(R.id.zone_device_settings).visibility = if (hasDevice) View.VISIBLE else View.GONE
+        if (!hasDevice) return
+
         val isShield = TvStore.activeIsShield(prefs)
         val isAndroidTv = TvStore.activeIsAndroidTv(prefs)
         val isAndroidTvFamily = TvStore.activeIsAndroidTvFamily(prefs)
@@ -559,35 +584,40 @@ class SettingsActivity : AppCompatActivity() {
         val isPc = TvStore.activeIsPc(prefs)
         val isLgTv = TvStore.activeIsLgTv(prefs)
 
+        val devPrefix = activeDev.name.uppercase()
+        findViewById<TextView>(R.id.tv_section_device_appearance).text = "$devPrefix · APPEARANCE"
+        findViewById<TextView>(R.id.tv_section_controls).text = "$devPrefix · CONTROLS"
+        findViewById<TextView>(R.id.tv_section_shortcuts).text =
+            if (isPc) "$devPrefix · PC KEYBOARD SHORTCUTS" else "$devPrefix · APP SHORTCUTS"
+        findViewById<TextView>(R.id.tv_section_advanced).text = "$devPrefix · ADVANCED"
+
         // Hide device-irrelevant Controls & Advanced rows so Settings stays clean for the active device
         val lgOnlyVis = if (isLgTv) View.VISIBLE else View.GONE
         val tvOrShieldVis = if (isPc) View.GONE else View.VISIBLE
         val hasTouchpadVis = if (isPc || isSamsung || isAndroidTv) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.tv_section_controls).visibility = tvOrShieldVis
+        findViewById<View>(R.id.group_controls).visibility = tvOrShieldVis
         findViewById<View>(R.id.row_channel_pill).visibility = lgOnlyVis
-        findViewById<View>(R.id.divider_channel_pill).visibility = lgOnlyVis
         findViewById<View>(R.id.row_wake_action).visibility = lgOnlyVis
-        findViewById<View>(R.id.divider_wake_action).visibility = lgOnlyVis
         findViewById<View>(R.id.tv_section_advanced).visibility = lgOnlyVis
         findViewById<View>(R.id.group_advanced).visibility = lgOnlyVis
 
         val isBrightnessMode = isLgTv && RightPill.get(prefs) != RightPill.CHANNEL
         val showBrightnessVis = if (isBrightnessMode) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_show_brightness_slider).visibility = showBrightnessVis
-        findViewById<View>(R.id.divider_show_brightness_slider).visibility = showBrightnessVis
         val brightnessSwipeVis = if (isBrightnessMode && prefs.getBoolean(MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, true)) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_brightness_swipe).visibility = brightnessSwipeVis
-        findViewById<View>(R.id.divider_brightness_swipe).visibility = brightnessSwipeVis
 
         findViewById<View>(R.id.row_pad_instead_of_dpad).visibility = hasTouchpadVis
-        findViewById<View>(R.id.divider_pad_instead_of_dpad).visibility = hasTouchpadVis
         findViewById<View>(R.id.row_show_volume_buttons).visibility = tvOrShieldVis
-        findViewById<View>(R.id.divider_show_volume_buttons).visibility = tvOrShieldVis
         val volSwipeVis = if (!isPc && prefs.getBoolean(MainActivity.PREF_SHOW_VOLUME_BUTTONS, true)) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_volume_swipe).visibility = volSwipeVis
-        findViewById<View>(R.id.divider_volume_swipe).visibility = volSwipeVis
+        syncCardDividers(findViewById(R.id.group_controls))
 
-        findViewById<TextView>(R.id.tv_section_shortcuts).text =
-            if (isPc) "PC KEYBOARD SHORTCUTS" else "APP SHORTCUTS"
+        findViewById<View>(R.id.row_accent_ok_button).visibility = tvOrShieldVis
+        findViewById<View>(R.id.divider_accent_ok_button).visibility = tvOrShieldVis
+        findViewById<Switch>(R.id.switch_accent_ok_button).isChecked = activeDev.accentOkButton
+
         findViewById<View>(R.id.row_load_apps).visibility = if (isPc) View.GONE else View.VISIBLE
         findViewById<View>(R.id.divider_load_apps).visibility = if (isPc) View.GONE else View.VISIBLE
         findViewById<View>(R.id.row_shortcut_style).visibility = if (isPc) View.GONE else View.VISIBLE
@@ -723,12 +753,499 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private var pendingThemeRefresh = false
+    private var appliedVisualSig = ""
+
+    private fun syncCardDividers(card: android.view.ViewGroup) {
+        val children = (0 until card.childCount).map { card.getChildAt(it) }
+        var seenVisibleRow = false
+        for (i in children.indices) {
+            val v = children[i]
+            if (v.tag == "divider") {
+                val hasRowAfter = children.subList(i + 1, children.size)
+                    .any { it.tag != "divider" && it.visibility == View.VISIBLE }
+                v.visibility = if (seenVisibleRow && hasRowAfter) View.VISIBLE else View.GONE
+            } else if (v.visibility == View.VISIBLE) {
+                seenVisibleRow = true
+            }
+        }
+    }
 
     private fun refreshThemeLabel() {
         val themes = ThemeManager.listThemes(this)
-        val activeId = ThemeManager.getActiveThemeId(this)
+        val globalId = ThemeManager.getGlobalThemeId(this)
         findViewById<TextView>(R.id.tv_current_theme).text =
-            themes.firstOrNull { it.id == activeId }?.name ?: "Dark"
+            themes.firstOrNull { it.id == globalId }?.name ?: "Dark"
+    }
+
+    private fun refreshDeviceProfileSwitcher() {
+        val devices = TvStore.list(prefs)
+        val scroll = findViewById<View>(R.id.settings_device_switcher_scroll) ?: return
+        val strip = findViewById<android.widget.LinearLayout>(R.id.settings_device_switcher) ?: return
+        val subtitle = findViewById<TextView>(R.id.tv_device_scope_subtitle)
+        val active = TvStore.active(prefs)
+        if (active == null) {
+            scroll.visibility = View.GONE
+            return
+        }
+        val kind = when {
+            TvStore.isWifiPc(active) -> "Wi-Fi PC"
+            TvStore.isBtPc(active) -> "Bluetooth PC"
+            TvStore.isShield(active) -> "NVIDIA Shield"
+            TvStore.isAndroidTv(active) -> "Android TV"
+            TvStore.isSamsung(active) -> "Samsung TV"
+            else -> "LG TV"
+        }
+        subtitle?.text = if (devices.size > 1) {
+            "Editing ${active.name} ($kind) — tap another device to switch"
+        } else {
+            "Applies only to ${active.name} ($kind)"
+        }
+        if (devices.size <= 1) {
+            scroll.visibility = View.GONE
+            return
+        }
+        scroll.visibility = View.VISIBLE
+        strip.removeAllViews()
+        val theme = ThemeManager.getActiveTheme(this)
+        val d = resources.displayMetrics.density
+        fun dp(v: Float) = (v * d).toInt()
+        devices.forEachIndexed { idx, dev ->
+            val selected = dev.id == active.id
+            val isWifiPc = TvStore.isWifiPc(dev)
+            val isBtPc = TvStore.isBtPc(dev)
+            val devAccent = TvStore.effectiveAccent(dev)
+            val selectedFg = if (devAccent != null) ColorUtil.contrastText(devAccent) else theme.btnAccentText
+            val pill = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(11f), dp(7f), dp(12f), dp(7f))
+                isClickable = !selected
+                isFocusable = !selected
+                background = GradientDrawable().apply {
+                    cornerRadius = 15f * d
+                    setColor(
+                        when {
+                            selected && devAccent != null -> devAccent
+                            selected -> theme.btnAccentBg
+                            else -> theme.surfaceBg
+                        }
+                    )
+                    if (!selected) setStroke(dp(1f), theme.btnGhostBorder)
+                }
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).also { if (idx > 0) it.marginStart = dp(8f) }
+            }
+            when {
+                isWifiPc || isBtPc -> {
+                    val iconRes = if (isWifiPc) R.drawable.ic_transport_wifi else R.drawable.ic_transport_bluetooth
+                    val iconTint = when {
+                        selected -> selectedFg
+                        devAccent != null -> devAccent
+                        isWifiPc -> 0xFF34C759.toInt()
+                        else -> 0xFF5AC8FA.toInt()
+                    }
+                    pill.addView(android.widget.ImageView(this).apply {
+                        setImageResource(iconRes)
+                        imageTintList = ColorStateList.valueOf(iconTint)
+                        layoutParams = android.widget.LinearLayout.LayoutParams(dp(13f), dp(13f)).also {
+                            it.marginEnd = dp(5f)
+                        }
+                    })
+                }
+                !selected && devAccent != null -> {
+                    pill.addView(View(this).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(devAccent)
+                        }
+                        layoutParams = android.widget.LinearLayout.LayoutParams(dp(8f), dp(8f)).also {
+                            it.marginEnd = dp(6f)
+                        }
+                    })
+                }
+            }
+            pill.addView(TextView(this).apply {
+                text = dev.name
+                textSize = 13f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                setTextColor(if (selected) selectedFg else theme.secondaryText)
+            })
+            if (!selected) {
+                pill.setOnClickListener {
+                    TvStore.switchTo(prefs, dev.id)
+                    recreate()
+                }
+            }
+            strip.addView(pill)
+        }
+    }
+
+    private fun refreshDeviceAppearanceRows() {
+        val active = TvStore.active(prefs) ?: return
+        val themes = ThemeManager.listThemes(this)
+        val globalId = ThemeManager.getGlobalThemeId(this)
+        val globalName = themes.firstOrNull { it.id == globalId }?.name ?: "Dark"
+        val overrideName = active.themeId?.let { id -> themes.firstOrNull { it.id == id }?.name }
+        findViewById<TextView>(R.id.tv_device_theme_settings_value)?.text =
+            overrideName ?: "Follow app ($globalName)"
+
+        val dot = findViewById<View>(R.id.view_device_accent_dot) ?: return
+        val label = findViewById<TextView>(R.id.tv_device_accent_summary) ?: return
+        val activeAccent = TvStore.effectiveAccent(active)
+        if (activeAccent != null) {
+            dot.visibility = View.VISIBLE
+            dot.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(activeAccent)
+            }
+            label.text = TvStore.ACCENT_SWATCHES.firstOrNull { it.second == activeAccent }?.first
+                ?: ColorUtil.toHex(activeAccent)
+        } else {
+            dot.visibility = View.GONE
+            label.text = "Off"
+        }
+    }
+
+    private fun openActiveDeviceThemePicker() {
+        val active = TvStore.active(prefs) ?: return
+        val themes = ThemeManager.listThemes(this)
+        val globalId = ThemeManager.getGlobalThemeId(this)
+        val globalName = themes.firstOrNull { it.id == globalId }?.name ?: "Dark"
+        val items = buildList {
+            add(Triple("__follow", "Follow app theme ($globalName)", active.themeId.isNullOrBlank()))
+            themes.forEach { t -> add(Triple(t.id, t.name, t.id == active.themeId)) }
+            add(Triple("__create", "Create custom theme…", false))
+        }
+        showPickerSheet("${active.name} Theme", items) { picked ->
+            if (picked == "__create") {
+                pendingThemeRefresh = true
+                startActivity(android.content.Intent(this, ThemeEditorActivity::class.java).apply {
+                    putExtra(ThemeEditorActivity.EXTRA_BASE_ID, active.themeId ?: globalId)
+                    putExtra(ThemeEditorActivity.EXTRA_ASSIGN_DEVICE_ID, active.id)
+                })
+                return@showPickerSheet
+            }
+            val newThemeId = if (picked == "__follow") null else picked
+            TvStore.updateAppearance(prefs, active.id, active.accentColor, newThemeId)
+            recreate()
+        }
+    }
+
+    private fun refreshDeviceAccentSummary() {
+        refreshDeviceAppearanceRows()
+        refreshDeviceProfileSwitcher()
+    }
+
+    private fun openDeviceAccentDialog() {
+        val devices = TvStore.list(prefs)
+        if (devices.isEmpty()) {
+            Toast.makeText(this, "Add a device first to customize its accent color", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val theme = ThemeManager.getActiveTheme(this)
+        val d = resources.displayMetrics.density
+        fun dp(v: Float) = (v * d).toInt()
+
+        var selectedDeviceId = TvStore.activeId(prefs)?.takeIf { id -> devices.any { it.id == id } }
+            ?: devices.first().id
+
+        val dialog = android.app.Dialog(this)
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setLayout(
+                android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+            )
+            setGravity(android.view.Gravity.CENTER)
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.55f)
+        }
+
+        val root = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(20f), dp(20f), dp(16f))
+            background = GradientDrawable().apply {
+                setColor(theme.surfaceBg)
+                cornerRadius = 22f * d
+            }
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).also { it.setMargins(dp(20f), 0, dp(20f), 0) }
+        }
+
+        root.addView(TextView(this).apply {
+            text = "Device Accent Colors"
+            textSize = 18f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(theme.primaryText)
+        })
+        root.addView(TextView(this).apply {
+            text = "Off by default. Choose a color per device so each remote stands out."
+            textSize = 12.5f
+            setTextColor(theme.secondaryText)
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).also { it.topMargin = dp(4f) }
+        })
+
+        val deviceTabsScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).also { it.topMargin = dp(14f) }
+        }
+        val deviceTabs = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+        }
+        deviceTabsScroll.addView(deviceTabs)
+        root.addView(deviceTabsScroll)
+
+        val modesRow = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).also { it.topMargin = dp(14f) }
+        }
+        root.addView(modesRow)
+
+        val swatchGrid = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).also { it.topMargin = dp(12f) }
+        }
+        root.addView(swatchGrid)
+
+        lateinit var renderContent: () -> Unit
+        renderContent = {
+            val latestDevices = TvStore.list(prefs)
+            val currentDev = latestDevices.firstOrNull { it.id == selectedDeviceId } ?: latestDevices.first()
+            selectedDeviceId = currentDev.id
+            val effective = TvStore.effectiveAccent(currentDev)
+            val suggested = TvStore.defaultAccentForType(currentDev.type)
+
+            deviceTabs.removeAllViews()
+            latestDevices.forEachIndexed { idx, dev ->
+                val activeTab = dev.id == selectedDeviceId
+                val devColor = TvStore.effectiveAccent(dev)
+                val tab = android.widget.LinearLayout(this).apply {
+                    orientation = android.widget.LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(dp(11f), dp(6f), dp(12f), dp(6f))
+                    isClickable = true
+                    isFocusable = true
+                    background = GradientDrawable().apply {
+                        cornerRadius = 14f * d
+                        setColor(
+                            when {
+                                activeTab && devColor != null -> devColor
+                                activeTab -> theme.btnAccentBg
+                                else -> ColorUtil.mix(theme.surfaceBg, theme.primaryText, 0.08f)
+                            }
+                        )
+                    }
+                    layoutParams = android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).also { if (idx > 0) it.marginStart = dp(8f) }
+                }
+                if (!activeTab && devColor != null) {
+                    tab.addView(View(this).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(devColor)
+                        }
+                        layoutParams = android.widget.LinearLayout.LayoutParams(dp(8f), dp(8f)).also {
+                            it.marginEnd = dp(6f)
+                        }
+                    })
+                }
+                tab.addView(TextView(this).apply {
+                    text = dev.name
+                    textSize = 12.5f
+                    maxLines = 1
+                    setTypeface(null, if (activeTab) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                    setTextColor(
+                        when {
+                            activeTab && devColor != null -> ColorUtil.contrastText(devColor)
+                            activeTab -> theme.btnAccentText
+                            else -> theme.secondaryText
+                        }
+                    )
+                })
+                tab.setOnClickListener {
+                    selectedDeviceId = dev.id
+                    renderContent()
+                }
+                deviceTabs.addView(tab)
+            }
+
+            fun applyColor(color: Int?) {
+                TvStore.updateAppearance(prefs, currentDev.id, color, currentDev.themeId)
+                refreshTvRows()
+                refreshDeviceAccentSummary()
+                renderContent()
+            }
+
+            modesRow.removeAllViews()
+            fun modeBtn(label: String, dotColor: Int?, selected: Boolean, onClick: () -> Unit): View {
+                val chip = android.widget.LinearLayout(this).apply {
+                    orientation = android.widget.LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+                    isClickable = true
+                    isFocusable = true
+                    background = GradientDrawable().apply {
+                        cornerRadius = 10f * d
+                        setColor(
+                            if (selected) ColorUtil.mix(theme.surfaceBg, dotColor ?: theme.btnAccentBg, 0.22f)
+                            else ColorUtil.mix(theme.surfaceBg, theme.primaryText, 0.06f)
+                        )
+                        setStroke(
+                            dp(if (selected) 1.5f else 1f),
+                            if (selected) (dotColor ?: theme.btnAccentBg) else theme.btnGhostBorder,
+                        )
+                    }
+                    layoutParams = android.widget.LinearLayout.LayoutParams(
+                        0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    )
+                }
+                if (dotColor != null) {
+                    chip.addView(View(this).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(dotColor)
+                        }
+                        layoutParams = android.widget.LinearLayout.LayoutParams(dp(12f), dp(12f)).also {
+                            it.marginEnd = dp(6f)
+                        }
+                    })
+                }
+                chip.addView(TextView(this).apply {
+                    text = label
+                    textSize = 13f
+                    setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                    setTextColor(if (selected) theme.primaryText else theme.secondaryText)
+                })
+                chip.setOnClickListener { onClick() }
+                return chip
+            }
+            modesRow.addView(modeBtn("Off (default)", null, effective == null) { applyColor(null) })
+            modesRow.addView(View(this).apply { layoutParams = android.widget.LinearLayout.LayoutParams(dp(10f), 1) })
+            modesRow.addView(modeBtn("Suggested", suggested, effective == suggested) { applyColor(suggested) })
+
+            swatchGrid.removeAllViews()
+            TvStore.ACCENT_SWATCHES.chunked(5).forEachIndexed { rowIdx, chunk ->
+                val row = android.widget.LinearLayout(this).apply {
+                    orientation = android.widget.LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    layoutParams = android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).also { if (rowIdx > 0) it.topMargin = dp(10f) }
+                }
+                chunk.forEach { (name, color) ->
+                    val chosen = effective == color
+                    val cell = android.widget.FrameLayout(this).apply {
+                        layoutParams = android.widget.LinearLayout.LayoutParams(0, dp(40f), 1f)
+                        isClickable = true
+                        isFocusable = true
+                        contentDescription = name
+                    }
+                    val circle = TextView(this).apply {
+                        text = if (chosen) "✓" else ""
+                        textSize = 15f
+                        gravity = android.view.Gravity.CENTER
+                        setTextColor(ColorUtil.contrastText(color))
+                        setTypeface(null, android.graphics.Typeface.BOLD)
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(color)
+                            if (chosen) setStroke(dp(2.5f), theme.primaryText)
+                        }
+                        layoutParams = android.widget.FrameLayout.LayoutParams(
+                            dp(34f), dp(34f), android.view.Gravity.CENTER
+                        )
+                    }
+                    cell.addView(circle)
+                    cell.setOnClickListener { applyColor(color) }
+                    row.addView(cell)
+                }
+                swatchGrid.addView(row)
+            }
+
+            val isCustom = effective != null && TvStore.ACCENT_SWATCHES.none { it.second == effective }
+            val customRow = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+                isClickable = true
+                isFocusable = true
+                background = GradientDrawable().apply {
+                    cornerRadius = 10f * d
+                    setColor(ColorUtil.mix(theme.surfaceBg, theme.primaryText, 0.06f))
+                    if (isCustom) setStroke(dp(1.5f), effective!!)
+                }
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).also { it.topMargin = dp(12f) }
+            }
+            customRow.addView(View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(effective ?: suggested)
+                    setStroke(dp(1f), ColorUtil.withAlpha(theme.primaryText, 0x33))
+                }
+                layoutParams = android.widget.LinearLayout.LayoutParams(dp(18f), dp(18f))
+            })
+            customRow.addView(TextView(this).apply {
+                text = if (isCustom) "Custom (${ColorUtil.toHex(effective!!)})" else "Pick a custom color…"
+                textSize = 13f
+                setTextColor(if (isCustom) theme.primaryText else theme.secondaryText)
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                ).also { it.marginStart = dp(10f) }
+            })
+            customRow.setOnClickListener {
+                showColorPicker("${currentDev.name} Accent", effective ?: suggested) { picked ->
+                    applyColor(picked or 0xFF000000.toInt())
+                }
+            }
+            swatchGrid.addView(customRow)
+        }
+
+        renderContent()
+
+        val btnDone = Button(this).apply {
+            text = "Done"
+            isAllCaps = false
+            textSize = 15f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(theme.btnAccentText)
+            background = GradientDrawable().apply {
+                cornerRadius = 12f * d
+                setColor(theme.btnAccentBg)
+            }
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(44f),
+            ).also { it.topMargin = dp(16f) }
+            setOnClickListener { dialog.dismiss() }
+        }
+        root.addView(btnDone)
+
+        dialog.setContentView(root)
+        dialog.show()
     }
 
     // The whole row is the touch target; the Switch only draws state, so a tap on it reaches the row
@@ -792,10 +1309,10 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun openThemePicker() {
         val themes = ThemeManager.listThemes(this)
-        val activeId = ThemeManager.getActiveThemeId(this)
+        val globalId = ThemeManager.getGlobalThemeId(this)
         showPickerSheet(
-            "Theme",
-            themes.map { Triple(it.id, it.name, it.id == activeId) },
+            "App Theme",
+            themes.map { Triple(it.id, it.name, it.id == globalId) },
             onLongPress = { id -> showThemeActions(id) }
         ) { id ->
             ThemeManager.setActiveThemeId(this, id)
@@ -835,14 +1352,16 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Coming back from the editor: a theme may have been created, edited,
-        // or made active — rebuild this screen so it reflects the change.
-        if (pendingThemeRefresh) {
+        val sig = ThemeManager.getActiveVisualSignature(this)
+        // Coming back from the theme editor or device appearance screen: rebuild if visual state changed.
+        if (pendingThemeRefresh || (appliedVisualSig.isNotEmpty() && appliedVisualSig != sig)) {
             pendingThemeRefresh = false
             recreate()
             return
         }
         refreshTvRows()
+        refreshThemeLabel()
+        refreshDeviceAccentSummary()
         refreshDeviceSpecificUi()
         if (prefs.getBoolean(Tour.PREF_SETTINGS, false)) {
             prefs.edit().putBoolean(Tour.PREF_SETTINGS, false).apply()
@@ -862,6 +1381,7 @@ class SettingsActivity : AppCompatActivity() {
 
     @Suppress("DEPRECATION")
     private fun applyTheme() {
+        appliedVisualSig = ThemeManager.getActiveVisualSignature(this)
         val theme = ThemeManager.getActiveTheme(this)
         ThemeManager.applyToRoot(findViewById(R.id.settings_root), theme)
         window.statusBarColor = theme.windowBg
@@ -889,6 +1409,7 @@ class SettingsActivity : AppCompatActivity() {
             R.id.switch_show_brightness_slider,
             R.id.switch_brightness_swipe,
             R.id.switch_keep_screen_on,
+            R.id.switch_accent_ok_button,
         ).forEach { id ->
                 val sw = findViewById<Switch>(id) ?: return@forEach
                 sw.trackTintList = trackCsl
@@ -909,6 +1430,9 @@ class SettingsActivity : AppCompatActivity() {
         val chevronTint = if (theme.statusBarLightIcons) 0xFFAAAAAA.toInt() else 0xFF555555.toInt()
         findViewById<Button>(R.id.btn_load_apps)
             ?.compoundDrawableTintList = ColorStateList.valueOf(chevronTint)
+        findViewById<TextView>(R.id.btn_edit_active_device)?.setTextColor(
+            ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg
+        )
     }
 
     private fun setupDeviceOrderList() {
@@ -1135,7 +1659,8 @@ class SettingsActivity : AppCompatActivity() {
                 0,
             )
 
-            val badgeTint = when {
+            val devAccent = TvStore.effectiveAccent(tv)
+            val badgeTint = devAccent ?: when {
                 isWifiPc -> 0xFF34C759.toInt()
                 isBtPc -> 0xFF5AC8FA.toInt()
                 else -> theme.secondaryText
@@ -1146,7 +1671,7 @@ class SettingsActivity : AppCompatActivity() {
             holder.badge.imageTintList = ColorStateList.valueOf(badgeTint)
             holder.badge.background = GradientDrawable().apply {
                 cornerRadius = 8f * d
-                setColor(ColorUtil.withAlpha(badgeTint, 0x22))
+                setColor(ColorUtil.withAlpha(badgeTint, 0x26))
             }
 
             holder.title.text = tv.name
@@ -1159,11 +1684,13 @@ class SettingsActivity : AppCompatActivity() {
                 TvStore.isSamsung(tv) -> "Samsung TV"
                 else -> "LG TV"
             }
-            holder.subtitle.text = if (tv.ip.isBlank()) "$kind · No address" else "$kind · ${tv.ip}"
+            val themeSuffix = tv.themeId?.let { ThemeManager.getThemeById(this@SettingsActivity, it)?.name }
+                ?.let { " · $it" } ?: ""
+            holder.subtitle.text = if (tv.ip.isBlank()) "$kind$themeSuffix" else "$kind · ${tv.ip}$themeSuffix"
             holder.subtitle.setTextColor(theme.secondaryText)
 
             holder.inUse.visibility = if (tv.id == activeId) View.VISIBLE else View.GONE
-            holder.inUse.setTextColor(theme.btnAccentBg)
+            holder.inUse.setTextColor(devAccent ?: theme.btnAccentBg)
             holder.chevron.imageTintList = ColorStateList.valueOf(
                 if (theme.statusBarLightIcons) 0xFFAAAAAA.toInt() else 0xFF555555.toInt()
             )

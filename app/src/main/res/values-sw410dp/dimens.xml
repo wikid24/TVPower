@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="main_pad_h">24dp</dimen>
-    <dimen name="pill_width">54dp</dimen>
-    <dimen name="dpad_size">230dp</dimen>
-    <dimen name="ok_size">96dp</dimen>
-    <dimen name="pill_gap">10dp</dimen>
-    <dimen name="pill_mirror">64dp</dimen>
-    <dimen name="dpad_top_gap">37dp</dimen>
+    <dimen name="main_pad_h">16dp</dimen>
+    <dimen name="top_btn_size">52dp</dimen>
+    <dimen name="top_btn_gap">26dp</dimen>
+    <dimen name="nav_btn_size">60dp</dimen>
+    <dimen name="pill_width">56dp</dimen>
+    <dimen name="dpad_size">246dp</dimen>
+    <dimen name="ok_size">104dp</dimen>
+    <dimen name="dpad_arrow_size">76dp</dimen>
+    <dimen name="pill_gap">9dp</dimen>
+    <dimen name="pill_mirror">65dp</dimen>
+    <dimen name="dpad_top_gap">33dp</dimen>
     <dimen name="dpad_bottom_gap">126dp</dimen>
     <dimen name="bottom_btn_size">54dp</dimen>
 </resources>
