@@ -1112,72 +1112,19 @@
 
         </LinearLayout>
 
-        <!-- Bluetooth PC Mouse & Keyboard mode (replaces TV/Shield controls cleanly) -->
+        <!-- Bluetooth / Wi-Fi PC Mouse & Keyboard mode (replaces TV/Shield controls cleanly) -->
         <LinearLayout
             android:id="@+id/pc_remote_body"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
             android:orientation="vertical"
-            android:paddingTop="10dp"
+            android:paddingTop="8dp"
             android:focusable="true"
             android:focusableInTouchMode="true"
             android:visibility="gone">
 
-            <!-- Compact category tabs + hide/show & collapse controls -->
-            <LinearLayout
-                android:id="@+id/pc_category_bar_row"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:layout_marginBottom="4dp">
-
-                <HorizontalScrollView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:scrollbars="none">
-
-                    <LinearLayout
-                        android:id="@+id/pc_category_tabs"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical" />
-
-                </HorizontalScrollView>
-
-                <TextView
-                    android:id="@+id/btn_pc_categories_manage"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="4dp"
-                    android:text="Hide/Show"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:clickable="true"
-                    android:focusable="true" />
-
-                <TextView
-                    android:id="@+id/btn_pc_shortcuts_collapse"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="4dp"
-                    android:text="▴"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
-                    android:contentDescription="Collapse or expand shortcuts"
-                    android:clickable="true"
-                    android:focusable="true" />
-
-            </LinearLayout>
-
-            <!-- Compact custom shortcut chips (filtered by active category) -->
+            <!-- Primary Shortcuts chips + inline More ▾ button for Media, Display, Power & custom categories -->
             <com.nic.lgpower.WrapLayout
                 android:id="@+id/pc_shortcuts_wrap"
                 android:layout_width="match_parent"
@@ -1190,7 +1137,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
                 android:clickable="true"
                 android:focusable="true">
 
@@ -1201,7 +1148,7 @@
                     android:layout_gravity="center"
                     android:gravity="center"
                     android:paddingHorizontal="20dp"
-                    android:text="1-finger drag — Move cursor\n1-finger tap — Left mouse click\n2-finger tap — Right mouse click\n2-finger drag — Scroll\nPinch — Zoom in / out\nLong-press &amp; drag — Click &amp; drag (tap to release)"
+                    android:text="1-finger drag — Move cursor\n1-finger tap — Left mouse click\n2-finger tap — Right mouse click\n2-finger drag — Scroll\nPinch — Zoom in / out\nLong-press &amp; drag — Click &amp; drag (tap to release)\nPhone volume buttons — PC volume"
                     android:textColor="#88FFFFFF"
                     android:textSize="12.5sp"
                     android:lineSpacingExtra="5dp" />
@@ -1502,6 +1449,7 @@
                             android:gravity="center_vertical"
                             android:inputType="text|textCapSentences|textAutoCorrect"
                             android:imeOptions="actionSend|flagNoExtractUi"
+                            android:saveEnabled="false"
                             android:singleLine="true"
                             android:textSize="14sp"
                             android:cursorVisible="true"

@@ -127,10 +127,10 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
     // Pre-allocated report buffers used exclusively on senderThread
     private val mouseBuf = ByteArray(5)
     private val keyBuf = ByteArray(8)
-    private val consumerBuf = ByteArray(2)
+    private val consumerBuf = ByteArray(1)
     private val zeroKeyBuf = ByteArray(8)
     private val zeroMouseBuf = ByteArray(5)
-    private val zeroConsumerBuf = ByteArray(2)
+    private val zeroConsumerBuf = ByteArray(1)
 
     @Volatile var onStateChanged: ((State) -> Unit)? = null
     @Volatile var onAnyHostConnected: ((address: String, name: String) -> Unit)? = null
@@ -571,7 +571,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
             is Action.ConsumerTap -> {
                 HidProtocol.fillConsumerReport(consumerBuf, action.usage)
                 sendReport(HidProtocol.REPORT_ID_CONSUMER, consumerBuf)
-                sleepQuiet(12L)
+                sleepQuiet(25L)
                 sendReport(HidProtocol.REPORT_ID_CONSUMER, zeroConsumerBuf)
             }
             Action.ReleaseAll -> {

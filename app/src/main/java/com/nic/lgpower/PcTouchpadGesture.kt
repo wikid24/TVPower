@@ -21,6 +21,7 @@ internal class PcTouchpadGesture(
     private val hid: PcInputSink,
     private val density: Float,
     private val onDragLockChanged: (Boolean) -> Unit,
+    private val onMouseClick: () -> Unit = {},
 ) {
     private enum class TwoFingerMode { NONE, SCROLL, PINCH }
 
@@ -82,6 +83,7 @@ internal class PcTouchpadGesture(
             dyCarry = 0f
             smoothedSpeed = 0f
             hid.setMouseButton(HidProtocol.MOUSE_LEFT, true)
+            onMouseClick()
             activeView?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             onDragLockChanged(true)
         }
@@ -171,6 +173,7 @@ internal class PcTouchpadGesture(
                     if (twoFingerMode == TwoFingerMode.NONE) {
                         v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         hid.click(HidProtocol.MOUSE_RIGHT)
+                        onMouseClick()
                         twoFingerMode = TwoFingerMode.SCROLL // prevent double trigger
                     }
                     endPinchIfActive()
@@ -205,6 +208,7 @@ internal class PcTouchpadGesture(
                     } else if (!dragLocked && !moved) {
                         v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         hid.click(HidProtocol.MOUSE_LEFT)
+                        onMouseClick()
                     }
                 }
                 activePointerId = MotionEvent.INVALID_POINTER_ID

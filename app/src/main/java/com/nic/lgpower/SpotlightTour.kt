@@ -51,10 +51,10 @@ object Tour {
                 "Turns the TV on from standby over the network, or with the phone's IR blaster if it has one. The dot shows whether the TV is on."),
             if (padInsteadOfDpad)
                 Step(R.id.btn_dpad, "D-pad",
-                    "The touchpad stands in for the d-pad here. Tap this to swap the arrows and OK in; tap anywhere else to swap back.")
+                    "The touchpad stands in for the d-pad here. Tap this button anytime to toggle between the arrows and the touchpad.")
             else
                 Step(R.id.btn_touchpad, "Touchpad",
-                    "Tap once to open the full-screen touchpad, or press and drag straight from this button to move the pointer. Back or Exit closes it."),
+                    "Tap to toggle the in-place touchpad right inside the d-pad slot for the TV's cursor. Tap D-pad anytime to switch back."),
             Step(R.id.btn_keyboard, "Keyboard",
                 "Type on the phone, send to the TV. Works in the TV's search and browser; YouTube and Netflix only accept their own on-screen keyboard."),
             Step(R.id.volume_pill, "Volume",
@@ -118,10 +118,10 @@ object Tour {
                 "Wakes or puts your NVIDIA Shield to sleep over Wi-Fi. The dot shows the connection status."),
             if (padInsteadOfDpad)
                 Step(R.id.btn_dpad, "D-pad",
-                    "The touchpad stands in for the d-pad here. Tap this to swap the arrows and OK in; tap anywhere else to swap back.")
+                    "The touchpad stands in for the d-pad here. Tap this button anytime to toggle between the arrows and the touchpad.")
             else
                 Step(R.id.btn_touchpad, "Touchpad & mouse cursor",
-                    "Tap once to drive the Shield's native on-screen mouse cursor with multi-touch scroll and Left/Right mouse buttons."),
+                    "Tap to swap the d-pad for an in-place touchpad with Left/Right mouse buttons to drive the Shield's on-screen cursor. Tap D-pad to switch back."),
             Step(R.id.btn_keyboard, "Keyboard",
                 "Type on your phone and send text straight to search bars and text fields on your NVIDIA Shield."),
             Step(R.id.volume_pill, "Volume",
@@ -140,13 +140,11 @@ object Tour {
                 Step(R.id.tv_main_title, if (kind == DeviceKind.WIFI_PC) "Wi-Fi PC remote" else "Bluetooth PC remote",
                     "Tap the title to switch between your PC, LG TV, or NVIDIA Shield, or to add another device. $transportNote"),
                 Step(R.id.btn_app_settings, "Settings",
-                    "Organize shortcut categories, reorder or move shortcuts between categories, add custom categories, and pick themes."),
-                Step(R.id.pc_category_bar_row, "Shortcut categories",
-                    "Switch between Shortcuts, Media, Display, Power, and your custom categories. Tap Hide/Show to choose visible tabs, or ▴ to collapse for a full-screen trackpad."),
-                Step(R.id.pc_shortcuts_wrap, "Shortcuts & PC actions",
-                    "Tap any chip to run a keyboard combo, media control, display switch, or power action. Long-press to edit, tap + to add, or Aa to resize."),
+                    "Organize PC shortcuts, adjust button size, toggle per-device controls, and pick themes."),
+                Step(R.id.pc_shortcuts_wrap, "Top Bar & More",
+                    "Your Top Bar shortcuts stay one tap away. Tap More ▾ for Media, Miscellaneous, Display, Power, and custom categories — or tap ≡ Organize inside More to drag shortcuts between categories. Long-press any shortcut for quick actions."),
                 Step(R.id.pc_touchpad_surface, "Multi-touch trackpad",
-                    "1-finger drag moves the cursor, 1-finger tap left-clicks, 2-finger tap right-clicks, 2-finger drag scrolls, pinch zooms, and long-press & drag moves windows."),
+                    "1-finger drag moves the cursor, 1-finger tap left-clicks, 2-finger tap right-clicks, 2-finger drag scrolls, pinch zooms, long-press & drag moves windows, and your phone's volume buttons control PC volume."),
                 Step(R.id.pc_keyboard_panel, "Keyboard & special keys",
                     "Tap the text box to type or swipe with your Android keyboard while keeping the trackpad active above it — or tap Ctrl/Shift/Alt/Win, arrows, and the Fn drawer anytime. Next opens Settings."),
             )
@@ -158,8 +156,8 @@ object Tour {
             "Every TV, NVIDIA Shield, and PC you have paired. Tap one to switch, rename, or remove it, or add another."),
         when (kind) {
             DeviceKind.WIFI_PC, DeviceKind.BLUETOOTH_PC ->
-                Step(R.id.group_shortcuts, "PC shortcut categories",
-                    "Tap any category to expand its shortcuts. Drag ≡ to reorder categories or move shortcuts between categories, add custom categories, or reset defaults.")
+                Step(R.id.group_shortcuts, "PC shortcuts",
+                    "Tap Organize Shortcuts to drag shortcuts between the Top Bar and More menu, add shortcuts or custom categories, or change button size.")
             DeviceKind.SHIELD ->
                 Step(R.id.group_shortcuts, "Shield app shortcuts",
                     "Load installed apps from your NVIDIA Shield and tap up to eight to pin them. Long-press and drag to reorder.")
@@ -174,7 +172,7 @@ object Tour {
                     "Load the app list from the TV, then tap apps to add them, up to eight. Tap a numbered one to remove it, long-press and drag to reorder.")
         },
         Step(R.id.group_appearance, "Themes",
-            "Pick a theme, or create your own with a few colours."),
+            "Pick a global or per-device theme and accent color, or create your own custom theme."),
     )
 }
 

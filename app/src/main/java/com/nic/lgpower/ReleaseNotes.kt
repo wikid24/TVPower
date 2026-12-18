@@ -13,6 +13,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(80, "1.51.0", "2026-12-17", listOf(
+            "Redesigned PC shortcuts into a compact, hideable Top Bar paired with a free-dragging More ▾ bottom sheet (inline ≡ Organize, Size S/M/L, Show/Hide) and a new default Miscellaneous category (Alt+Tab, Alt+F4, Task Mgr, Win+D) below Media; hiding the Top Bar moves its shortcuts into More while keeping More ▾ available",
+            "Consolidated PC shortcut management in Settings and the remote into one unified drag-to-move Organize Shortcuts sheet, applied Small/Medium/Large sizing to both Top Bar and More buttons, unified monochrome media icons (including Mute and Stop), added Ctrl+Y / Ctrl+Shift+Z presets, and improved Add Shortcut scrolling",
+            "Scoped all Device Controls per device profile (Touchpad instead of D-pad, Fullscreen Touchpad, Touchpad Vibration off by default, Volume/Brightness visibility & swipe, and PC Shortcut Button Size) and made the in-place D-pad touchpad toggle the default on TV remotes",
+            "Fixed PC textbox double-typing after minimizing or switching remotes, auto-cleared the PC textbox on mouse clicks, and upgraded Bluetooth HID Consumer Control to a standard Variable bitmask for reliable Windows Mute & media keys",
+        )),
         Release(79, "1.50.0", "2026-12-17", listOf(
             "Resized the TV remote layout for better ergonomics: made Power, Touchpad, and Keyboard more compact while enlarging the D-pad, OK button, directional arrows, Volume/Brightness pills, and surrounding navigation buttons",
             "Added per-device appearance customization: pick an optional accent color (off by default, with a per-device Accent Color on OK Button toggle), a per-device Remote Theme override, and a per-device TV Shortcut Style",

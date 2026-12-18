@@ -141,6 +141,7 @@ class WifiPcProtoTest {
             listOf(
                 PcShortcutStore.Category.CUSTOM,
                 PcShortcutStore.Category.MEDIA,
+                PcShortcutStore.Category.MISC,
                 PcShortcutStore.Category.DISPLAY,
                 PcShortcutStore.Category.POWER,
             ),
@@ -151,6 +152,7 @@ class WifiPcProtoTest {
                 PcShortcutStore.Category.POWER,
                 PcShortcutStore.Category.MEDIA,
                 PcShortcutStore.Category.CUSTOM,
+                PcShortcutStore.Category.MISC,
                 PcShortcutStore.Category.DISPLAY,
             ),
             PcShortcutStore.parseCategoryOrder("power, media, unknown, power"),
@@ -181,7 +183,7 @@ class WifiPcProtoTest {
         val all = PcShortcutStore.builtInCategories() + gaming
         val ordered = PcShortcutStore.parseCategoryOrderKeys("user_gaming,media,custom", all)
         assertEquals(
-            listOf("user_gaming", "media", "custom", "display", "power"),
+            listOf("user_gaming", "media", "custom", "misc", "display", "power"),
             ordered.map { it.key },
         )
 
@@ -217,6 +219,35 @@ class WifiPcProtoTest {
     }
 
     @Test
+    fun sectionBannersAllowCrossZoneDragBetweenTopBarAndMoreCategories() {
+        val topBar = PcShortcutStore.CategoryInfo("custom", "Top Bar", isBuiltIn = true)
+        val display = PcShortcutStore.CategoryInfo("display", "Display", isBuiltIn = true)
+        val power = PcShortcutStore.CategoryInfo("power", "Power", isBuiltIn = true)
+        val extend = PcShortcutStore.Shortcut("e1", "Extend", PcShortcutStore.SystemAction.DISPLAY_EXTEND.spec, "display")
+        val copy = PcShortcutStore.Shortcut("c1", "Copy", "Ctrl+C", "custom")
+
+        // Simulate dragging "Extend" up into Top Bar and "Copy" down into Power across banners
+        val rows = listOf(
+            PcShortcutSettingsAdapter.Row.SectionBanner("TOP BAR", "Always shown on remote", isMoreZone = false),
+            PcShortcutSettingsAdapter.Row.CategoryHeader(topBar, count = 0, visible = true, expanded = true),
+            PcShortcutSettingsAdapter.Row.ShortcutItem(extend, isLastInCategory = true),
+            PcShortcutSettingsAdapter.Row.AddFooter("custom", "Top Bar", isEmpty = false),
+            PcShortcutSettingsAdapter.Row.SectionBanner("MORE ACTIONS", "Shown in More ▾ menu", isMoreZone = true),
+            PcShortcutSettingsAdapter.Row.CategoryHeader(display, count = 0, visible = true, expanded = true),
+            PcShortcutSettingsAdapter.Row.AddFooter("display", "Display", isEmpty = true),
+            PcShortcutSettingsAdapter.Row.CategoryHeader(power, count = 0, visible = true, expanded = true),
+            PcShortcutSettingsAdapter.Row.ShortcutItem(copy, isLastInCategory = true),
+            PcShortcutSettingsAdapter.Row.AddFooter("power", "Power", isEmpty = false),
+        )
+
+        assertEquals(listOf("custom", "display", "power"), PcShortcutSettingsAdapter.extractCategoryOrder(rows))
+        val extracted = PcShortcutSettingsAdapter.extractShortcutsWithCrossCategoryMoves(rows, emptyMap())
+        assertEquals(2, extracted.size)
+        assertEquals("custom", extracted.first { it.id == "e1" }.categoryKey)
+        assertEquals("power", extracted.first { it.id == "c1" }.categoryKey)
+    }
+
+    @Test
     fun resetDefaultCategoriesRestoresBuiltInsWhileKeepingCustomCategories() {
         val customShortcut = PcShortcutStore.Shortcut("g1", "Steam", "Alt+Tab", "user_gaming")
         val modifiedBuiltin = PcShortcutStore.Shortcut("c1", "Customised", "Ctrl+Z", "custom")
@@ -233,6 +264,7 @@ class WifiPcProtoTest {
         val builtIns = reset.filter { it.categoryKey != "user_gaming" }
         assertTrue(builtIns.any { it.categoryKey == "custom" })
         assertTrue(builtIns.any { it.categoryKey == "media" })
+        assertTrue(builtIns.any { it.categoryKey == "misc" })
         assertTrue(builtIns.any { it.categoryKey == "display" })
         assertTrue(builtIns.any { it.categoryKey == "power" })
     }

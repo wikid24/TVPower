@@ -12,6 +12,7 @@ internal class TouchpadGesture(
     private val client: WebOsClient,
     density: Float,
     private val hapticMovePx: Float,
+    private val hapticEnabled: () -> Boolean = { false },
 ) {
     private var lastTouchX = 0f
     private var lastTouchY = 0f
@@ -84,7 +85,7 @@ internal class TouchpadGesture(
                         dyCarry = totalDy - sendDy
                         moveAccumulator += dist
                         if (moveAccumulator >= hapticMovePx) {
-                            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            if (hapticEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             moveAccumulator = 0f
                         }
                         if (sendDx != 0 || sendDy != 0) client.pointerMove(sendDx, sendDy)
@@ -104,7 +105,7 @@ internal class TouchpadGesture(
             }
             MotionEvent.ACTION_UP -> {
                 if (!dragging && !hadSecondFinger) {
-                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    if (hapticEnabled()) v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     client.pointerClick()
                 }
                 scrolling = false
@@ -125,6 +126,7 @@ internal class ShieldTouchpadGesture(
     private val mouse: ShieldMouseClient,
     private val density: Float,
     private val hapticMovePx: Float,
+    private val hapticEnabled: () -> Boolean = { false },
 ) {
     private var lastTouchX = 0f
     private var lastTouchY = 0f
@@ -179,7 +181,7 @@ internal class ShieldTouchpadGesture(
                         val units = (total / scrollSensitivity).toInt()
                         scrollCarry = total - units * scrollSensitivity
                         if (units != 0) {
-                            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            if (hapticEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             mouse.scroll(-units)
                         }
                     }
@@ -205,7 +207,7 @@ internal class ShieldTouchpadGesture(
                         dyCarry = totalDy - sendDy
                         moveAccumulator += dist
                         if (moveAccumulator >= hapticMovePx) {
-                            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            if (hapticEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             moveAccumulator = 0f
                         }
                         if (sendDx != 0 || sendDy != 0) mouse.move(sendDx, sendDy)
@@ -214,7 +216,7 @@ internal class ShieldTouchpadGesture(
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 if (multiTouch && !twoFingerScrolled && event.pointerCount == 2) {
-                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    if (hapticEnabled()) v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     mouse.click(ShieldMouseProto.BTN_RIGHT)
                     twoFingerScrolled = true
                 }
@@ -228,7 +230,7 @@ internal class ShieldTouchpadGesture(
             }
             MotionEvent.ACTION_UP -> {
                 if (!dragging && !multiTouch) {
-                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    if (hapticEnabled()) v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     mouse.click(ShieldMouseProto.BTN_LEFT)
                 }
                 multiTouch = false

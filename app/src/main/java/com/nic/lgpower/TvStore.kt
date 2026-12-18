@@ -88,6 +88,19 @@ object TvStore {
     fun shortcutsKey(prefs: SharedPreferences): String =
         prefs.getString(ACTIVE, null)?.let { "${SHORTCUTS}_$it" } ?: SHORTCUTS
 
+    /** Returns a SharedPreferences key scoped to the currently active device ID. */
+    fun devKey(prefs: SharedPreferences, baseKey: String): String =
+        activeId(prefs)?.let { "${baseKey}_$it" } ?: baseKey
+
+    /** Reads a per-device boolean preference for the active device (does not bleed across devices). */
+    fun devBool(prefs: SharedPreferences, baseKey: String, default: Boolean): Boolean =
+        prefs.getBoolean(devKey(prefs, baseKey), default)
+
+    /** Writes a per-device boolean preference for the active device. */
+    fun setDevBool(prefs: SharedPreferences, baseKey: String, value: Boolean) {
+        prefs.edit().putBoolean(devKey(prefs, baseKey), value).apply()
+    }
+
     fun list(prefs: SharedPreferences): List<Tv> {
         migrate(prefs)
         return read(prefs)
@@ -334,7 +347,18 @@ object TvStore {
         syncFromLive(prefs)
         val rest = read(prefs).filter { it.id != id }
         write(prefs, rest)
-        prefs.edit().remove("${SHORTCUTS}_$id").apply()
+        prefs.edit()
+            .remove("${SHORTCUTS}_$id")
+            .remove("wake_action_$id")
+            .remove("right_pill_$id")
+            .remove("${MainActivity.PREF_PAD_INSTEAD_OF_DPAD}_$id")
+            .remove("${MainActivity.PREF_FULLSCREEN_TOUCHPAD}_$id")
+            .remove("${MainActivity.PREF_TOUCHPAD_HAPTIC}_$id")
+            .remove("${MainActivity.PREF_SHOW_VOLUME_BUTTONS}_$id")
+            .remove("${MainActivity.PREF_VOLUME_SWIPE}_$id")
+            .remove("${MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER}_$id")
+            .remove("${MainActivity.PREF_BRIGHTNESS_SWIPE}_$id")
+            .apply()
         PcShortcutStore.removeForDevice(prefs, id)
         if (prefs.getString(ACTIVE, null) == id) {
             val next = rest.firstOrNull()

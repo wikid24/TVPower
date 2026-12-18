@@ -17,20 +17,20 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import java.util.Collections
 
 /**
- * Clean, calm, categorized PC shortcuts editor for [SettingsActivity].
+ * Two-zone drag-and-drop PC shortcuts organizer shared by [SettingsActivity] and the PC remote's
+ * "Organize Shortcuts" modal sheet:
  *
- * Visual hierarchy:
- * - **Category headers** start collapsed by default (tap to expand) and use an elevated rounded
- *   card (`circleBtnBg`) with a left accent stripe and bold `15sp` title.
- * - **Shortcuts** inside an expanded category are indented `24dp` with a vertical guide rail and
- *   rendered as compact single-line rows (`13.5sp` regular weight, label left + key combo right).
- * - Dragging a **shortcut's `≡` handle** (or long-pressing) reorders within its category or moves
- *   it directly across any category header (expanded or collapsed) into another category.
- * - Dragging a **category header's `≡` handle** (or long-pressing) reorders categories cleanly.
+ * - **Zone 1 · Top Bar** ([PcShortcutStore.Category.CUSTOM]): anchored at the top, always shown
+ *   on the PC remote.
+ * - **Zone 2 · More Actions** (`Media`, `Display`, `Power`, and custom categories): collapsible
+ *   categories that can be reordered among themselves and toggled `Shown` / `Hidden`.
+ * - Dragging any shortcut's `≡` handle (or long-pressing any shortcut row) reorders it within its
+ *   category or moves it seamlessly between **Top Bar** and **every category** in **More Actions**.
  */
 class PcShortcutSettingsAdapter(
     private val onStartDrag: (RecyclerView.ViewHolder) -> Unit,
@@ -40,14 +40,22 @@ class PcShortcutSettingsAdapter(
     private val onAddShortcutToCategory: (String) -> Unit,
     private val onEditCustomCategory: (PcShortcutStore.CategoryInfo) -> Unit,
     private val onEditShortcut: (PcShortcutStore.Shortcut) -> Unit,
+    private val expandAllInitially: Boolean = false,
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     sealed class Row {
+        data class SectionBanner(
+            val title: String,
+            val subtitle: String,
+            val isMoreZone: Boolean,
+        ) : Row()
+
         data class CategoryHeader(
             val info: PcShortcutStore.CategoryInfo,
             val count: Int,
             val visible: Boolean,
             val expanded: Boolean,
+            val isTopBar: Boolean = info.key == PcShortcutStore.Category.CUSTOM.key,
         ) : Row()
 
         data class ShortcutItem(
@@ -66,6 +74,7 @@ class PcShortcutSettingsAdapter(
         const val TYPE_CATEGORY = 0
         const val TYPE_SHORTCUT = 1
         const val TYPE_ADD_FOOTER = 2
+        const val TYPE_SECTION_BANNER = 3
 
         /**
          * Pure helper: derives updated category key order from top-to-bottom [Row.CategoryHeader]
@@ -88,6 +97,7 @@ class PcShortcutSettingsAdapter(
             val seenHeaderCats = LinkedHashSet<String>()
             for (row in rows) {
                 when (row) {
+                    is Row.SectionBanner -> Unit
                     is Row.CategoryHeader -> {
                         currentCatKey?.let { prev ->
                             collapsedShortcutsByCat[prev]?.let { out.addAll(it) }
@@ -122,6 +132,94 @@ class PcShortcutSettingsAdapter(
     var draggingCategory: Boolean = false
         private set
 
+    /**
+     * Attaches a vertical drag-and-drop [ItemTouchHelper] configured for this adapter to
+     * [recyclerView], complete with pickup haptics, lift animation, drop commit, and optional
+     * edge auto-scrolling when nested inside [scrollParent].
+     */
+    fun attachDragHelper(
+        recyclerView: RecyclerView,
+        scrollParent: androidx.core.widget.NestedScrollView? = null,
+    ): ItemTouchHelper {
+        val helper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN,
+            0,
+        ) {
+            override fun getMovementFlags(rv: RecyclerView, vh: RecyclerView.ViewHolder): Int {
+                val pos = vh.bindingAdapterPosition
+                val drag = if (pos >= 0 && isDraggable(pos)) {
+                    ItemTouchHelper.UP or ItemTouchHelper.DOWN
+                } else 0
+                return makeMovementFlags(drag, 0)
+            }
+
+            override fun onMove(
+                rv: RecyclerView,
+                from: RecyclerView.ViewHolder,
+                to: RecyclerView.ViewHolder,
+            ): Boolean {
+                val f = from.bindingAdapterPosition
+                val t = to.bindingAdapterPosition
+                if (!canMove(f, t)) return false
+                moveRow(f, t)
+                return true
+            }
+
+            override fun onSelectedChanged(vh: RecyclerView.ViewHolder?, actionState: Int) {
+                super.onSelectedChanged(vh, actionState)
+                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && vh != null) {
+                    vh.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    val scale = if (draggingCategory) 1.03f else 1.02f
+                    vh.itemView.animate().scaleX(scale).scaleY(scale).alpha(0.92f).setDuration(100).start()
+                    recyclerView.parent?.requestDisallowInterceptTouchEvent(true)
+                }
+            }
+
+            override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
+                super.clearView(rv, vh)
+                vh.itemView.animate().cancel()
+                vh.itemView.scaleX = 1f
+                vh.itemView.scaleY = 1f
+                vh.itemView.alpha = 1f
+                recyclerView.parent?.requestDisallowInterceptTouchEvent(false)
+                commitDrag()
+            }
+
+            override fun onChildDraw(
+                c: Canvas,
+                rv: RecyclerView,
+                vh: RecyclerView.ViewHolder,
+                dX: Float,
+                dY: Float,
+                actionState: Int,
+                isCurrentlyActive: Boolean,
+            ) {
+                super.onChildDraw(c, rv, vh, dX, dY, actionState, isCurrentlyActive)
+                if (scrollParent != null && actionState == ItemTouchHelper.ACTION_STATE_DRAG && isCurrentlyActive) {
+                    val itemLoc = IntArray(2)
+                    val svLoc = IntArray(2)
+                    vh.itemView.getLocationOnScreen(itemLoc)
+                    scrollParent.getLocationOnScreen(svLoc)
+                    val relTop = itemLoc[1] - svLoc[1]
+                    val relBottom = relTop + vh.itemView.height
+                    val d = recyclerView.resources.displayMetrics.density
+                    val edge = (56 * d).toInt()
+                    val step = (9 * d).toInt()
+                    if (relTop < edge && dY < 0f) {
+                        scrollParent.scrollBy(0, -step)
+                    } else if (relBottom > scrollParent.height - edge && dY > 0f) {
+                        scrollParent.scrollBy(0, step)
+                    }
+                }
+            }
+
+            override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {}
+            override fun isLongPressDragEnabled(): Boolean = false
+        })
+        helper.attachToRecyclerView(recyclerView)
+        return helper
+    }
+
     fun setData(
         orderedCategories: List<PcShortcutStore.CategoryInfo>,
         hiddenCategoryKeys: Set<String>,
@@ -132,10 +230,9 @@ class PcShortcutSettingsAdapter(
         hiddenKeys = hiddenCategoryKeys
         allShortcuts = shortcuts
         theme = activeTheme
-        // Start categories collapsed by default so Settings stays compact and clean
         orderedCategories.forEach { cat ->
             if (!expandedMap.containsKey(cat.key)) {
-                expandedMap[cat.key] = false
+                expandedMap[cat.key] = expandAllInitially || (cat.key == PcShortcutStore.Category.CUSTOM.key)
             }
         }
         rebuildRows()
@@ -148,11 +245,62 @@ class PcShortcutSettingsAdapter(
     private fun rebuildRows() {
         rows.clear()
         val byCat = allShortcuts.groupBy { it.categoryKey }
-        categories.forEach { cat ->
+        val topBarCat = categories.firstOrNull { it.key == PcShortcutStore.Category.CUSTOM.key }
+            ?: PcShortcutStore.CategoryInfo(
+                PcShortcutStore.Category.CUSTOM.key,
+                PcShortcutStore.Category.CUSTOM.label,
+                isBuiltIn = true,
+            )
+        val moreCats = categories.filter { it.key != PcShortcutStore.Category.CUSTOM.key }
+
+        // Zone 1: Top Bar (toggle off to move shortcuts into More ▾; More ▾ button stays visible)
+        rows.add(
+            Row.SectionBanner(
+                title = "TOP BAR",
+                subtitle = "Toggle off to move into More ▾",
+                isMoreZone = false,
+            )
+        )
+        val topItems = byCat[topBarCat.key].orEmpty()
+        val topVisible = topBarCat.key !in hiddenKeys
+        val topExpanded = expandedMap[topBarCat.key] ?: true
+        rows.add(
+            Row.CategoryHeader(
+                info = topBarCat,
+                count = topItems.size,
+                visible = topVisible,
+                expanded = topExpanded,
+                isTopBar = true,
+            )
+        )
+        if (topExpanded) {
+            topItems.forEachIndexed { idx, s ->
+                rows.add(Row.ShortcutItem(s, isLastInCategory = idx == topItems.lastIndex))
+            }
+            rows.add(Row.AddFooter(topBarCat.key, topBarCat.label, isEmpty = topItems.isEmpty()))
+        }
+
+        // Zone 2: More Actions categories
+        rows.add(
+            Row.SectionBanner(
+                title = "MORE ACTIONS",
+                subtitle = "Shown in More ▾ menu",
+                isMoreZone = true,
+            )
+        )
+        moreCats.forEach { cat ->
             val visible = cat.key !in hiddenKeys
-            val expanded = expandedMap[cat.key] ?: false
+            val expanded = expandedMap[cat.key] ?: expandAllInitially
             val items = byCat[cat.key].orEmpty()
-            rows.add(Row.CategoryHeader(cat, items.size, visible, expanded))
+            rows.add(
+                Row.CategoryHeader(
+                    info = cat,
+                    count = items.size,
+                    visible = visible,
+                    expanded = expanded,
+                    isTopBar = false,
+                )
+            )
             if (expanded) {
                 items.forEachIndexed { idx, s ->
                     rows.add(Row.ShortcutItem(s, isLastInCategory = idx == items.lastIndex))
@@ -163,20 +311,30 @@ class PcShortcutSettingsAdapter(
         notifyDataSetChanged()
     }
 
-    fun isDraggable(position: Int): Boolean =
-        position in rows.indices && rows[position] !is Row.AddFooter
+    fun isDraggable(position: Int): Boolean {
+        val row = rows.getOrNull(position) ?: return false
+        return when (row) {
+            is Row.CategoryHeader -> !row.isTopBar
+            is Row.ShortcutItem -> true
+            is Row.SectionBanner, is Row.AddFooter -> false
+        }
+    }
 
     fun beginDrag(position: Int) {
-        draggingCategory = position in rows.indices && rows[position] is Row.CategoryHeader
+        val row = rows.getOrNull(position)
+        draggingCategory = row is Row.CategoryHeader && !row.isTopBar
     }
 
     fun canMove(from: Int, to: Int): Boolean {
         if (from !in rows.indices || to !in rows.indices || from == to) return false
         return if (draggingCategory) {
-            true
+            // More Actions categories reorder strictly inside the More Actions zone
+            val moreBannerIdx = rows.indexOfFirst { it is Row.SectionBanner && it.isMoreZone }
+            to > moreBannerIdx
         } else {
-            // A shortcut can never move above the very first category header (index 0)
-            to >= 1
+            // Shortcuts can move anywhere below the Top Bar header (across all categories)
+            val firstCatIdx = rows.indexOfFirst { it is Row.CategoryHeader }
+            to > firstCatIdx
         }
     }
 
@@ -200,7 +358,8 @@ class PcShortcutSettingsAdapter(
             val byCat = allShortcuts.groupBy { it.categoryKey }
             val collapsedByCat = HashMap<String, List<PcShortcutStore.Shortcut>>()
             categories.forEach { cat ->
-                val expanded = expandedMap[cat.key] ?: false
+                val expanded = expandedMap[cat.key]
+                    ?: (expandAllInitially || cat.key == PcShortcutStore.Category.CUSTOM.key)
                 if (!expanded) {
                     collapsedByCat[cat.key] = byCat[cat.key].orEmpty()
                 }
@@ -217,6 +376,7 @@ class PcShortcutSettingsAdapter(
         is Row.CategoryHeader -> TYPE_CATEGORY
         is Row.ShortcutItem -> TYPE_SHORTCUT
         is Row.AddFooter -> TYPE_ADD_FOOTER
+        is Row.SectionBanner -> TYPE_SECTION_BANNER
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -225,6 +385,51 @@ class PcShortcutSettingsAdapter(
         fun dp(v: Int) = (v * d).toInt()
 
         return when (viewType) {
+            TYPE_SECTION_BANNER -> {
+                val root = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = RecyclerView.LayoutParams(
+                        RecyclerView.LayoutParams.MATCH_PARENT,
+                        RecyclerView.LayoutParams.WRAP_CONTENT,
+                    )
+                }
+                val divider = View(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        dp(1),
+                    ).apply {
+                        topMargin = dp(10)
+                        bottomMargin = dp(10)
+                    }
+                }
+                val labelRow = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(2), dp(2), dp(2), dp(6))
+                }
+                val title = TextView(ctx).apply {
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    letterSpacing = 0.08f
+                }
+                val subtitle = TextView(ctx).apply {
+                    textSize = 11f
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f,
+                    ).apply { marginStart = dp(8) }
+                    gravity = Gravity.END
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+                labelRow.addView(title)
+                labelRow.addView(subtitle)
+                root.addView(divider)
+                root.addView(labelRow)
+                SectionBannerVH(root, divider, title, subtitle)
+            }
+
             TYPE_CATEGORY -> {
                 val root = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -302,7 +507,6 @@ class PcShortcutSettingsAdapter(
             }
 
             TYPE_SHORTCUT -> {
-                // Indented wrapper with left hierarchy guide bar so shortcuts clearly nest under categories
                 val outer = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -310,7 +514,7 @@ class PcShortcutSettingsAdapter(
                         RecyclerView.LayoutParams.MATCH_PARENT,
                         RecyclerView.LayoutParams.WRAP_CONTENT,
                     ).apply {
-                        marginStart = dp(20)
+                        marginStart = dp(18)
                         marginEnd = dp(4)
                     }
                 }
@@ -330,15 +534,15 @@ class PcShortcutSettingsAdapter(
                 val row = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(4), dp(9), dp(6), dp(9))
+                    setPadding(dp(2), dp(9), dp(6), dp(9))
                 }
                 val handle = ImageView(ctx).apply {
-                    contentDescription = "Drag to reorder or move shortcut"
+                    contentDescription = "Drag to move or reorder shortcut"
                     scaleType = ImageView.ScaleType.CENTER
-                    layoutParams = LinearLayout.LayoutParams(dp(28), dp(26))
+                    layoutParams = LinearLayout.LayoutParams(dp(32), dp(30))
                 }
                 val labelView = TextView(ctx).apply {
-                    textSize = 13.5f
+                    textSize = 14f
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     layoutParams = LinearLayout.LayoutParams(
@@ -376,7 +580,7 @@ class PcShortcutSettingsAdapter(
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         dp(1),
-                    ).apply { marginStart = dp(34) }
+                    ).apply { marginStart = dp(38) }
                 }
                 innerCol.addView(row)
                 innerCol.addView(divider)
@@ -393,7 +597,7 @@ class PcShortcutSettingsAdapter(
                         RecyclerView.LayoutParams.MATCH_PARENT,
                         RecyclerView.LayoutParams.WRAP_CONTENT,
                     ).apply {
-                        marginStart = dp(20)
+                        marginStart = dp(18)
                         marginEnd = dp(4)
                         bottomMargin = dp(4)
                     }
@@ -424,11 +628,12 @@ class PcShortcutSettingsAdapter(
     private fun bindDragTriggers(handle: View, longPressTarget: View, vh: RecyclerView.ViewHolder) {
         fun trigger(): Boolean {
             val pos = vh.bindingAdapterPosition
-            if (pos >= 0) {
+            if (pos >= 0 && isDraggable(pos)) {
                 beginDrag(pos)
                 onStartDrag(vh)
+                return true
             }
-            return true
+            return false
         }
         handle.setOnTouchListener { _, event ->
             event.actionMasked == MotionEvent.ACTION_DOWN && trigger()
@@ -436,7 +641,7 @@ class PcShortcutSettingsAdapter(
         longPressTarget.setOnLongClickListener { trigger() }
     }
 
-    @SuppressLint("ClickableViewAccessibility")
+    @SuppressLint("ClickableViewAccessibility", "SetTextI18n")
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         val activeTheme = theme ?: ThemeManager.getActiveTheme(holder.itemView.context)
         val d = holder.itemView.resources.displayMetrics.density
@@ -448,21 +653,51 @@ class PcShortcutSettingsAdapter(
         }
 
         when (val row = rows[position]) {
+            is Row.SectionBanner -> {
+                val vh = holder as SectionBannerVH
+                vh.divider.visibility = if (row.isMoreZone) View.VISIBLE else View.GONE
+                vh.divider.setBackgroundColor(activeTheme.btnGhostBorder)
+                vh.divider.alpha = 0.55f
+
+                vh.title.text = row.title
+                vh.title.setTextColor(
+                    if (row.isMoreZone) activeTheme.secondaryText else activeTheme.btnAccentBg
+                )
+                vh.subtitle.text = row.subtitle
+                vh.subtitle.setTextColor(activeTheme.secondaryText)
+            }
+
             is Row.CategoryHeader -> {
                 val vh = holder as CategoryHeaderVH
                 val cat = row.info
-                vh.root.background = roundedBox(11f, activeTheme.circleBtnBg, activeTheme.btnGhostBorder)
+                val isFirstAfterBanner = position > 0 && rows[position - 1] is Row.SectionBanner
+                vh.root.background = if (row.isTopBar) {
+                    roundedBox(
+                        11f,
+                        activeTheme.circleBtnBg,
+                        ColorUtil.withAlpha(activeTheme.btnAccentBg, 0x77),
+                    )
+                } else {
+                    roundedBox(11f, activeTheme.circleBtnBg, activeTheme.btnGhostBorder)
+                }
                 vh.root.alpha = if (row.visible) 1f else 0.6f
                 (vh.root.layoutParams as? RecyclerView.LayoutParams)?.topMargin =
-                    if (position == 0) 0 else dp(8)
+                    if (position == 0 || isFirstAfterBanner) 0 else dp(8)
 
                 vh.accentBar.background = roundedBox(
                     2f,
                     if (row.visible) activeTheme.btnAccentBg else activeTheme.secondaryText,
                 )
 
-                vh.handle.setImageDrawable(DragHandleDrawable(activeTheme.secondaryText, d))
-                bindDragTriggers(vh.handle, vh.root, vh)
+                if (row.isTopBar) {
+                    vh.handle.visibility = View.GONE
+                    vh.handle.setOnTouchListener(null)
+                    vh.root.setOnLongClickListener(null)
+                } else {
+                    vh.handle.visibility = View.VISIBLE
+                    vh.handle.setImageDrawable(DragHandleDrawable(activeTheme.secondaryText, d))
+                    bindDragTriggers(vh.handle, vh.root, vh)
+                }
 
                 vh.title.text = cat.label
                 vh.title.setTextColor(activeTheme.primaryText)
@@ -470,7 +705,7 @@ class PcShortcutSettingsAdapter(
                 vh.countView.text = "· ${row.count}"
                 vh.countView.setTextColor(activeTheme.secondaryText)
 
-                if (cat.isBuiltIn) {
+                if (cat.isBuiltIn || row.isTopBar) {
                     vh.editCatBtn.visibility = View.GONE
                 } else {
                     vh.editCatBtn.visibility = View.VISIBLE
@@ -482,7 +717,11 @@ class PcShortcutSettingsAdapter(
                     }
                 }
 
-                vh.visPill.text = if (row.visible) "Shown" else "Hidden"
+                vh.visPill.text = when {
+                    row.visible -> "Shown"
+                    row.isTopBar -> "In More ▾"
+                    else -> "Hidden"
+                }
                 vh.visPill.setTextColor(
                     if (row.visible) activeTheme.btnAccentText else activeTheme.secondaryText
                 )
@@ -491,6 +730,7 @@ class PcShortcutSettingsAdapter(
                 } else {
                     roundedBox(10f, 0, activeTheme.btnGhostBorder)
                 }
+                vh.visPill.isClickable = true
                 vh.visPill.setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     onToggleCategoryVisible(cat.key, !row.visible)
@@ -513,7 +753,7 @@ class PcShortcutSettingsAdapter(
                 vh.outer.setBackgroundColor(0)
 
                 vh.handle.setImageDrawable(DragHandleDrawable(activeTheme.secondaryText, d))
-                vh.handle.alpha = 0.7f
+                vh.handle.alpha = 0.8f
                 bindDragTriggers(vh.handle, vh.row, vh)
 
                 val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
@@ -553,10 +793,12 @@ class PcShortcutSettingsAdapter(
             is Row.AddFooter -> {
                 val vh = holder as AddFooterVH
                 vh.guideRail.setBackgroundColor(ColorUtil.withAlpha(activeTheme.btnAccentBg, 0x44))
-                vh.addLabel.text = if (row.isEmpty) {
-                    "+ Add shortcut to ${row.categoryLabel} (or drag one here)"
-                } else {
-                    "+ Add shortcut to ${row.categoryLabel}"
+                val isTop = row.categoryKey == PcShortcutStore.Category.CUSTOM.key
+                vh.addLabel.text = when {
+                    isTop && row.isEmpty -> "+ Add to Top Bar (or drag any shortcut here)"
+                    isTop -> "+ Add shortcut to Top Bar"
+                    row.isEmpty -> "+ Add shortcut to ${row.categoryLabel} (or drag one here)"
+                    else -> "+ Add shortcut to ${row.categoryLabel}"
                 }
                 vh.addLabel.setTextColor(activeTheme.btnAccentBg)
                 vh.addLabel.setOnClickListener {
@@ -571,6 +813,13 @@ class PcShortcutSettingsAdapter(
         val sys = PcShortcutStore.SystemAction.fromSpec(spec) ?: return spec
         return if (sys == PcShortcutStore.SystemAction.WAKE_ON_LAN) "WoL" else sys.label
     }
+
+    private class SectionBannerVH(
+        root: LinearLayout,
+        val divider: View,
+        val title: TextView,
+        val subtitle: TextView,
+    ) : RecyclerView.ViewHolder(root)
 
     private class CategoryHeaderVH(
         val root: LinearLayout,

@@ -13,8 +13,9 @@ import java.util.UUID
 object PcShortcutStore {
 
     enum class Category(val key: String, val label: String) {
-        CUSTOM("custom", "Shortcuts"),
+        CUSTOM("custom", "Top Bar"),
         MEDIA("media", "Media"),
+        MISC("misc", "Miscellaneous"),
         DISPLAY("display", "Display"),
         POWER("power", "Power");
 
@@ -71,10 +72,10 @@ object PcShortcutStore {
     private const val PREF_BUTTON_SIZE = "pc_shortcut_button_size"
 
     fun getButtonSize(prefs: SharedPreferences): ButtonSize =
-        ButtonSize.fromKey(prefs.getString(PREF_BUTTON_SIZE, ButtonSize.MEDIUM.key))
+        ButtonSize.fromKey(prefs.getString(TvStore.devKey(prefs, PREF_BUTTON_SIZE), ButtonSize.MEDIUM.key))
 
     fun setButtonSize(prefs: SharedPreferences, size: ButtonSize) {
-        prefs.edit().putString(PREF_BUTTON_SIZE, size.key).apply()
+        prefs.edit().putString(TvStore.devKey(prefs, PREF_BUTTON_SIZE), size.key).apply()
     }
 
     fun cycleButtonSize(prefs: SharedPreferences): ButtonSize {
@@ -114,14 +115,19 @@ object PcShortcutStore {
     )
 
     val PRESETS: List<PresetItem> = listOf(
-        // Media controls
-        PresetItem("⏮ Prev", "Prev", Category.MEDIA),
-        PresetItem("⏯ Play/Pause", "Play/Pause", Category.MEDIA),
-        PresetItem("⏭ Next", "Next", Category.MEDIA),
-        PresetItem("⏹ Stop", "Stop", Category.MEDIA),
-        PresetItem("🔇 Mute", "Mute", Category.MEDIA),
+        // Media controls (monochrome vector icons applied automatically)
+        PresetItem("Prev", "Prev", Category.MEDIA),
+        PresetItem("Play/Pause", "Play/Pause", Category.MEDIA),
+        PresetItem("Next", "Next", Category.MEDIA),
+        PresetItem("Stop", "Stop", Category.MEDIA),
+        PresetItem("Mute", "Mute", Category.MEDIA),
         PresetItem("Vol+", "Vol+", Category.MEDIA),
         PresetItem("Vol-", "Vol-", Category.MEDIA),
+        // Miscellaneous window / system shortcuts
+        PresetItem("Alt+Tab", "Alt+Tab", Category.MISC),
+        PresetItem("Alt+F4", "Alt+F4", Category.MISC),
+        PresetItem("Task Mgr", "Ctrl+Shift+Esc", Category.MISC),
+        PresetItem("Win+D", "Win+D", Category.MISC),
         // Windows / Linux display presets
         PresetItem("PC Only", SystemAction.DISPLAY_INTERNAL.spec, Category.DISPLAY),
         PresetItem("Duplicate", SystemAction.DISPLAY_CLONE.spec, Category.DISPLAY),
@@ -135,31 +141,33 @@ object PcShortcutStore {
         PresetItem("Reboot", SystemAction.REBOOT.spec, Category.POWER),
         PresetItem("Power Off", SystemAction.SHUTDOWN.spec, Category.POWER),
         // Common keyboard shortcuts
-        PresetItem("Alt+Tab", "Alt+Tab", Category.CUSTOM),
-        PresetItem("Alt+F4", "Alt+F4", Category.CUSTOM),
-        PresetItem("Win+D", "Win+D", Category.CUSTOM),
         PresetItem("Win+Shift+←", "Win+Shift+Left", Category.CUSTOM),
         PresetItem("Win+Shift+→", "Win+Shift+Right", Category.CUSTOM),
         PresetItem("Ctrl+C", "Ctrl+C", Category.CUSTOM),
         PresetItem("Ctrl+V", "Ctrl+V", Category.CUSTOM),
         PresetItem("Ctrl+Z", "Ctrl+Z", Category.CUSTOM),
-        PresetItem("Ctrl+W", "Ctrl+W", Category.CUSTOM),
-        PresetItem("Task Mgr", "Ctrl+Shift+Esc", Category.CUSTOM),
+        PresetItem("Ctrl+Y", "Ctrl+Y", Category.CUSTOM),
+        PresetItem("Ctrl+Shift+Z", "Ctrl+Shift+Z", Category.CUSTOM),
     )
 
     private val DEFAULT_CUSTOM = listOf(
-        PresetItem("Alt+Tab", "Alt+Tab", Category.CUSTOM),
-        PresetItem("Alt+F4", "Alt+F4", Category.CUSTOM),
-        PresetItem("Win+D", "Win+D", Category.CUSTOM),
         PresetItem("Ctrl+C", "Ctrl+C", Category.CUSTOM),
         PresetItem("Ctrl+V", "Ctrl+V", Category.CUSTOM),
     )
 
+    private val DEFAULT_MISC = listOf(
+        PresetItem("Alt+Tab", "Alt+Tab", Category.MISC),
+        PresetItem("Alt+F4", "Alt+F4", Category.MISC),
+        PresetItem("Task Mgr", "Ctrl+Shift+Esc", Category.MISC),
+        PresetItem("Win+D", "Win+D", Category.MISC),
+    )
+
     private val DEFAULT_BUILTINS = listOf(
-        PresetItem("⏮ Prev", "Prev", Category.MEDIA),
-        PresetItem("⏯ Play", "Play/Pause", Category.MEDIA),
-        PresetItem("⏭ Next", "Next", Category.MEDIA),
-        PresetItem("🔇 Mute", "Mute", Category.MEDIA),
+        PresetItem("Prev", "Prev", Category.MEDIA),
+        PresetItem("Play", "Play/Pause", Category.MEDIA),
+        PresetItem("Next", "Next", Category.MEDIA),
+        PresetItem("Mute", "Mute", Category.MEDIA),
+    ) + DEFAULT_MISC + listOf(
         PresetItem("PC Only", SystemAction.DISPLAY_INTERNAL.spec, Category.DISPLAY),
         PresetItem("Duplicate", SystemAction.DISPLAY_CLONE.spec, Category.DISPLAY),
         PresetItem("Extend", SystemAction.DISPLAY_EXTEND.spec, Category.DISPLAY),
@@ -206,6 +214,7 @@ object PcShortcutStore {
 
     private fun key(prefs: SharedPreferences): String = "pc_shortcuts${devSuffix(prefs)}"
     private fun seededBuiltinsKey(prefs: SharedPreferences): String = "pc_cats_seeded_v1${devSuffix(prefs)}"
+    private fun seededMiscKey(prefs: SharedPreferences): String = "pc_misc_seeded_v2${devSuffix(prefs)}"
     private fun hiddenCatsKey(prefs: SharedPreferences): String = "pc_hidden_cats${devSuffix(prefs)}"
     private fun catOrderKey(prefs: SharedPreferences): String = "pc_cat_order${devSuffix(prefs)}"
     private fun customCatsKey(prefs: SharedPreferences): String = "pc_custom_cats${devSuffix(prefs)}"
@@ -337,6 +346,16 @@ object PcShortcutStore {
         prefs.edit().putString(hiddenCatsKey(prefs), next.joinToString(",")).apply()
     }
 
+    /** All secondary categories shown inside the More ▾ menu, in the user's preferred order. */
+    fun moreCategories(prefs: SharedPreferences): List<CategoryInfo> =
+        allCategories(prefs).filter { it.key != Category.CUSTOM.key }
+
+    /** Visible secondary categories shown inside the More ▾ menu, in the user's preferred order. */
+    fun visibleMoreCategories(prefs: SharedPreferences): List<CategoryInfo> {
+        val hidden = getHiddenCategoryKeys(prefs)
+        return moreCategories(prefs).filter { it.key !in hidden }
+    }
+
     fun setCategoryVisible(prefs: SharedPreferences, category: Category, visible: Boolean) {
         setCategoryVisible(prefs, category.key, visible)
     }
@@ -375,12 +394,15 @@ object PcShortcutStore {
                 Shortcut(UUID.randomUUID().toString(), p.label, p.spec, p.category.key)
             }
             save(prefs, seeded)
-            prefs.edit().putBoolean(seededBuiltinsKey(prefs), true).apply()
+            prefs.edit()
+                .putBoolean(seededBuiltinsKey(prefs), true)
+                .putBoolean(seededMiscKey(prefs), true)
+                .apply()
             return seeded
         }
         val knownCustomKeys = getCustomCategories(prefs).map { it.key }.toSet()
         val builtInKeys = Category.entries.map { it.key }.toSet()
-        val items = runCatching {
+        var items = runCatching {
             val arr = JSONArray(prefs.getString(k, "[]"))
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.getJSONObject(i)
@@ -392,9 +414,11 @@ object PcShortcutStore {
                         rawCat in builtInKeys || rawCat in knownCustomKeys -> rawCat
                         else -> defaultCategoryFor(spec).key
                     }
+                    val rawLabel = o.optString("label").ifBlank { defaultLabelFor(spec) }
+                    val cleanLabel = stripLegacyMediaEmoji(spec, rawLabel)
                     Shortcut(
                         id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
-                        label = o.optString("label").ifBlank { defaultLabelFor(spec) },
+                        label = cleanLabel,
                         spec = spec,
                         categoryKey = resolvedKey,
                     )
@@ -402,18 +426,63 @@ object PcShortcutStore {
             }
         }.getOrDefault(emptyList())
 
-        // One-time non-destructive upgrade for existing PCs: append Media/Display/Power defaults
+        var dirty = false
+        // One-time non-destructive upgrade for existing PCs: append Media/Misc/Display/Power defaults
         if (!prefs.getBoolean(seededBuiltinsKey(prefs), false)) {
             val existingSpecs = items.map { it.spec.lowercase() }.toSet()
             val additions = DEFAULT_BUILTINS
                 .filter { it.spec.lowercase() !in existingSpecs }
                 .map { Shortcut(UUID.randomUUID().toString(), it.label, it.spec, it.category.key) }
-            val merged = items + additions
-            save(prefs, merged)
+            items = items + additions
             prefs.edit().putBoolean(seededBuiltinsKey(prefs), true).apply()
-            return merged
+            dirty = true
         }
+        // One-time upgrade for existing PCs: seed Miscellaneous category below Media and move
+        // default window/system shortcuts (Alt+Tab, Alt+F4, Task Mgr, Win+D) out of Top Bar into Misc.
+        if (!prefs.getBoolean(seededMiscKey(prefs), false)) {
+            val miscSpecs = DEFAULT_MISC.map { it.spec.lowercase() }.toSet()
+            items = items.map { s ->
+                if (s.categoryKey == Category.CUSTOM.key && s.spec.lowercase() in miscSpecs) {
+                    s.copy(categoryKey = Category.MISC.key)
+                } else {
+                    s
+                }
+            }
+            val presentSpecs = items.map { it.spec.lowercase() }.toSet()
+            val missingMisc = DEFAULT_MISC
+                .filter { it.spec.lowercase() !in presentSpecs }
+                .map { Shortcut(UUID.randomUUID().toString(), it.label, it.spec, Category.MISC.key) }
+            items = items + missingMisc
+            // Place "misc" right below "media" if the user already has a saved category order without it
+            val savedOrder = prefs.getString(catOrderKey(prefs), "") ?: ""
+            if (savedOrder.isNotBlank()) {
+                val keys = savedOrder.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+                if (Category.MISC.key !in keys) {
+                    val mediaIdx = keys.indexOf(Category.MEDIA.key)
+                    if (mediaIdx >= 0) keys.add(mediaIdx + 1, Category.MISC.key)
+                    else keys.add(Category.MISC.key)
+                    prefs.edit().putString(catOrderKey(prefs), keys.joinToString(",")).apply()
+                }
+            }
+            prefs.edit().putBoolean(seededMiscKey(prefs), true).apply()
+            dirty = true
+        }
+        if (dirty) save(prefs, items)
         return items
+    }
+
+    /** Strips legacy emoji glyphs from media shortcut labels now that monochrome vector icons are used. */
+    fun stripLegacyMediaEmoji(spec: String, label: String): String {
+        if (HidProtocol.parseShortcut(spec) !is HidProtocol.ParsedShortcut.ConsumerKey) return label
+        val cleaned = label
+            .replace("⏮", "")
+            .replace("⏯", "")
+            .replace("⏭", "")
+            .replace("⏹", "")
+            .replace("🔇", "")
+            .replace("\uFE0F", "")
+            .trim()
+        return cleaned.ifBlank { defaultLabelFor(spec) }
     }
 
     fun listForCategoryKey(prefs: SharedPreferences, categoryKey: String): List<Shortcut> =
@@ -467,6 +536,7 @@ object PcShortcutStore {
         prefs.edit()
             .putString(hiddenCatsKey(prefs), remainingHidden.joinToString(","))
             .putBoolean(seededBuiltinsKey(prefs), true)
+            .putBoolean(seededMiscKey(prefs), true)
             .apply()
         // Put built-ins back in default order, followed by any custom categories
         val defaultOrder = Category.entries.map { it.key } + customCats.map { it.key }
@@ -513,11 +583,13 @@ object PcShortcutStore {
         prefs.edit()
             .remove("pc_shortcuts_$deviceId")
             .remove("pc_cats_seeded_v1_$deviceId")
+            .remove("pc_misc_seeded_v2_$deviceId")
             .remove("pc_hidden_cats_$deviceId")
             .remove("pc_cat_order_$deviceId")
             .remove("pc_custom_cats_$deviceId")
             .remove("pc_active_cat_$deviceId")
             .remove("pc_shortcuts_collapsed_$deviceId")
+            .remove("${PREF_BUTTON_SIZE}_$deviceId")
             .apply()
     }
 }

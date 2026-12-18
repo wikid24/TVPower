@@ -35,8 +35,6 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var tvShortcutsSummary: TextView
     private lateinit var appsGrid:           RecyclerView
     private lateinit var adapter:            AppGridAdapter
-    private lateinit var pcShortcutsList:    RecyclerView
-    private lateinit var pcShortcutsAdapter: PcShortcutSettingsAdapter
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,7 +48,7 @@ class SettingsActivity : AppCompatActivity() {
                 .putExtra(SetupActivity.EXTRA_ADD_TV, true))
         }
 
-        // Controls toggles
+        // Controls toggles (all device controls are scoped per active device profile)
         val switchKeepScreenOn     = findViewById<Switch>(R.id.switch_keep_screen_on)
         switchKeepScreenOn.isChecked     = prefs.getBoolean("keep_screen_on", false)
         refreshWakeActionLabel()
@@ -58,16 +56,33 @@ class SettingsActivity : AppCompatActivity() {
         val switchChannelPill = findViewById<Switch>(R.id.switch_channel_pill)
         switchChannelPill.isChecked = RightPill.get(prefs) == RightPill.CHANNEL
         val switchPad = findViewById<Switch>(R.id.switch_pad_instead_of_dpad)
-        switchPad.isChecked = prefs.getBoolean(MainActivity.PREF_PAD_INSTEAD_OF_DPAD, false)
+        switchPad.isChecked = TvStore.devBool(prefs, MainActivity.PREF_PAD_INSTEAD_OF_DPAD, false)
+        val switchFullscreenPad = findViewById<Switch>(R.id.switch_fullscreen_touchpad)
+        switchFullscreenPad.isChecked = TvStore.devBool(prefs, MainActivity.PREF_FULLSCREEN_TOUCHPAD, false)
+        fun refreshFullscreenPadRow() {
+            val hasTouchpad = !TvStore.activeIsPc(prefs) && !TvStore.activeIsSamsung(prefs) && !TvStore.activeIsAndroidTv(prefs)
+            findViewById<View>(R.id.row_fullscreen_touchpad).visibility =
+                if (hasTouchpad && !switchPad.isChecked) View.VISIBLE else View.GONE
+            syncCardDividers(findViewById(R.id.group_controls))
+        }
         switchPad.setOnCheckedChangeListener { _, v ->
-            prefs.edit().putBoolean(MainActivity.PREF_PAD_INSTEAD_OF_DPAD, v).apply()
+            TvStore.setDevBool(prefs, MainActivity.PREF_PAD_INSTEAD_OF_DPAD, v)
+            refreshFullscreenPadRow()
+        }
+        switchFullscreenPad.setOnCheckedChangeListener { _, v ->
+            TvStore.setDevBool(prefs, MainActivity.PREF_FULLSCREEN_TOUCHPAD, v)
+        }
+        val switchTouchpadHaptic = findViewById<Switch>(R.id.switch_touchpad_haptic)
+        switchTouchpadHaptic.isChecked = TvStore.devBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, false)
+        switchTouchpadHaptic.setOnCheckedChangeListener { _, v ->
+            TvStore.setDevBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, v)
         }
         val switchShowVolumeButtons = findViewById<Switch>(R.id.switch_show_volume_buttons)
-        switchShowVolumeButtons.isChecked = prefs.getBoolean(MainActivity.PREF_SHOW_VOLUME_BUTTONS, true)
+        switchShowVolumeButtons.isChecked = TvStore.devBool(prefs, MainActivity.PREF_SHOW_VOLUME_BUTTONS, true)
         val switchVolumeSwipe = findViewById<Switch>(R.id.switch_volume_swipe)
-        switchVolumeSwipe.isChecked = prefs.getBoolean(MainActivity.PREF_VOLUME_SWIPE, true)
+        switchVolumeSwipe.isChecked = TvStore.devBool(prefs, MainActivity.PREF_VOLUME_SWIPE, true)
         switchVolumeSwipe.setOnCheckedChangeListener { _, v ->
-            prefs.edit().putBoolean(MainActivity.PREF_VOLUME_SWIPE, v).apply()
+            TvStore.setDevBool(prefs, MainActivity.PREF_VOLUME_SWIPE, v)
         }
         fun showVolumeSwipeRow(show: Boolean) {
             findViewById<View>(R.id.row_volume_swipe).visibility = if (show) View.VISIBLE else View.GONE
@@ -75,15 +90,15 @@ class SettingsActivity : AppCompatActivity() {
         }
         showVolumeSwipeRow(switchShowVolumeButtons.isChecked)
         switchShowVolumeButtons.setOnCheckedChangeListener { _, v ->
-            prefs.edit().putBoolean(MainActivity.PREF_SHOW_VOLUME_BUTTONS, v).apply()
+            TvStore.setDevBool(prefs, MainActivity.PREF_SHOW_VOLUME_BUTTONS, v)
             showVolumeSwipeRow(v)
         }
         val switchShowBrightnessSlider = findViewById<Switch>(R.id.switch_show_brightness_slider)
-        switchShowBrightnessSlider.isChecked = prefs.getBoolean(MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, true)
+        switchShowBrightnessSlider.isChecked = TvStore.devBool(prefs, MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, true)
         val switchBrightnessSwipe = findViewById<Switch>(R.id.switch_brightness_swipe)
-        switchBrightnessSwipe.isChecked = prefs.getBoolean(MainActivity.PREF_BRIGHTNESS_SWIPE, true)
+        switchBrightnessSwipe.isChecked = TvStore.devBool(prefs, MainActivity.PREF_BRIGHTNESS_SWIPE, true)
         switchBrightnessSwipe.setOnCheckedChangeListener { _, v ->
-            prefs.edit().putBoolean(MainActivity.PREF_BRIGHTNESS_SWIPE, v).apply()
+            TvStore.setDevBool(prefs, MainActivity.PREF_BRIGHTNESS_SWIPE, v)
         }
         // Brightness slider and swipe only exist on LG TV when the right pill isn't Channel.
         fun refreshBrightnessRows() {
@@ -96,7 +111,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         refreshBrightnessRows()
         switchShowBrightnessSlider.setOnCheckedChangeListener { _, v ->
-            prefs.edit().putBoolean(MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, v).apply()
+            TvStore.setDevBool(prefs, MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, v)
             refreshBrightnessRows()
         }
         switchChannelPill.setOnCheckedChangeListener { _, v ->
@@ -107,6 +122,8 @@ class SettingsActivity : AppCompatActivity() {
             switchKeepScreenOn,
             switchChannelPill,
             switchPad,
+            switchFullscreenPad,
+            switchTouchpadHaptic,
             switchShowVolumeButtons,
             switchVolumeSwipe,
             switchShowBrightnessSlider,
@@ -130,7 +147,6 @@ class SettingsActivity : AppCompatActivity() {
         }
         tvShortcutsSummary  = findViewById(R.id.tv_shortcuts_summary)
         appsGrid            = findViewById(R.id.apps_grid)
-        pcShortcutsList     = findViewById(R.id.settings_pc_shortcuts_list)
 
         // Auto-save on every selection/reorder change
         adapter = AppGridAdapter(this, client) { chosen ->
@@ -190,115 +206,6 @@ class SettingsActivity : AppCompatActivity() {
         })
         touchHelper.attachToRecyclerView(appsGrid)
         adapter.onStartDrag = { vh -> touchHelper.startDrag(vh) }
-
-        lateinit var pcDragTouchHelper: ItemTouchHelper
-        pcShortcutsAdapter = PcShortcutSettingsAdapter(
-            onStartDrag = { vh -> pcDragTouchHelper.startDrag(vh) },
-            onCategoryOrderCommitted = { orderedKeys ->
-                PcShortcutStore.setCategoryOrderKeys(prefs, orderedKeys)
-                refreshSettingsPcShortcuts()
-            },
-            onShortcutsCommitted = { updatedShortcuts ->
-                PcShortcutStore.save(prefs, updatedShortcuts)
-                refreshSettingsPcShortcuts()
-            },
-            onToggleCategoryVisible = { catKey, visible ->
-                PcShortcutStore.setCategoryVisible(prefs, catKey, visible)
-                refreshSettingsPcShortcuts()
-            },
-            onAddShortcutToCategory = { catKey ->
-                pcShortcutsAdapter.expandCategory(catKey)
-                showPcShortcutDialog(prefs, initialCategoryKey = catKey) { refreshSettingsPcShortcuts() }
-            },
-            onEditCustomCategory = { catInfo ->
-                showCustomCategoryDialog(prefs, editing = catInfo) { refreshSettingsPcShortcuts() }
-            },
-            onEditShortcut = { item ->
-                showPcShortcutDialog(prefs, editing = item) { refreshSettingsPcShortcuts() }
-            },
-        )
-        pcShortcutsList.adapter = pcShortcutsAdapter
-        pcShortcutsList.layoutManager = LinearLayoutManager(this)
-        (pcShortcutsList.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)
-            ?.supportsChangeAnimations = false
-
-        pcDragTouchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
-            ItemTouchHelper.UP or ItemTouchHelper.DOWN,
-            0,
-        ) {
-            override fun getMovementFlags(rv: RecyclerView, vh: RecyclerView.ViewHolder): Int {
-                val pos = vh.bindingAdapterPosition
-                val drag = if (pos >= 0 && pcShortcutsAdapter.isDraggable(pos)) {
-                    ItemTouchHelper.UP or ItemTouchHelper.DOWN
-                } else 0
-                return makeMovementFlags(drag, 0)
-            }
-
-            override fun onMove(
-                rv: RecyclerView,
-                from: RecyclerView.ViewHolder,
-                to: RecyclerView.ViewHolder,
-            ): Boolean {
-                val f = from.bindingAdapterPosition
-                val t = to.bindingAdapterPosition
-                if (!pcShortcutsAdapter.canMove(f, t)) return false
-                pcShortcutsAdapter.moveRow(f, t)
-                return true
-            }
-
-            override fun onSelectedChanged(vh: RecyclerView.ViewHolder?, actionState: Int) {
-                super.onSelectedChanged(vh, actionState)
-                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && vh != null) {
-                    vh.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                    val scale = if (pcShortcutsAdapter.draggingCategory) 1.03f else 1.02f
-                    vh.itemView.animate().scaleX(scale).scaleY(scale).alpha(0.92f).setDuration(100).start()
-                    pcShortcutsList.parent?.requestDisallowInterceptTouchEvent(true)
-                }
-            }
-
-            override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
-                super.clearView(rv, vh)
-                vh.itemView.animate().cancel()
-                vh.itemView.scaleX = 1f
-                vh.itemView.scaleY = 1f
-                vh.itemView.alpha = 1f
-                pcShortcutsList.parent?.requestDisallowInterceptTouchEvent(false)
-                pcShortcutsAdapter.commitDrag()
-            }
-
-            override fun onChildDraw(
-                c: android.graphics.Canvas,
-                rv: RecyclerView,
-                vh: RecyclerView.ViewHolder,
-                dX: Float,
-                dY: Float,
-                actionState: Int,
-                isCurrentlyActive: Boolean,
-            ) {
-                super.onChildDraw(c, rv, vh, dX, dY, actionState, isCurrentlyActive)
-                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && isCurrentlyActive) {
-                    val sv = findViewById<androidx.core.widget.NestedScrollView>(R.id.settings_root)
-                    val itemLoc = IntArray(2)
-                    val svLoc = IntArray(2)
-                    vh.itemView.getLocationOnScreen(itemLoc)
-                    sv.getLocationOnScreen(svLoc)
-                    val relTop = itemLoc[1] - svLoc[1]
-                    val relBottom = relTop + vh.itemView.height
-                    val d = resources.displayMetrics.density
-                    val edge = (56 * d).toInt()
-                    val step = (9 * d).toInt()
-                    if (relTop < edge && dY < 0f) {
-                        sv.scrollBy(0, -step)
-                    } else if (relBottom > sv.height - edge && dY > 0f) {
-                        sv.scrollBy(0, step)
-                    }
-                }
-            }
-
-            override fun isLongPressDragEnabled() = false
-            override fun onSwiped(vh: RecyclerView.ViewHolder, dir: Int) {}
-        })
-        pcDragTouchHelper.attachToRecyclerView(pcShortcutsList)
 
         // Pre-populate grid with current shortcuts so user can reorder without loading all apps
         refreshDeviceSpecificUi()
@@ -603,14 +510,35 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.group_advanced).visibility = lgOnlyVis
 
         val isBrightnessMode = isLgTv && RightPill.get(prefs) != RightPill.CHANNEL
+        val showBrightness = TvStore.devBool(prefs, MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, true)
+        val showVolume = TvStore.devBool(prefs, MainActivity.PREF_SHOW_VOLUME_BUTTONS, true)
+        val padInstead = TvStore.devBool(prefs, MainActivity.PREF_PAD_INSTEAD_OF_DPAD, false)
+
+        findViewById<Switch>(R.id.switch_channel_pill).isChecked = RightPill.get(prefs) == RightPill.CHANNEL
+        findViewById<Switch>(R.id.switch_pad_instead_of_dpad).isChecked = padInstead
+        findViewById<Switch>(R.id.switch_fullscreen_touchpad).isChecked =
+            TvStore.devBool(prefs, MainActivity.PREF_FULLSCREEN_TOUCHPAD, false)
+        findViewById<Switch>(R.id.switch_touchpad_haptic).isChecked =
+            TvStore.devBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, false)
+        findViewById<Switch>(R.id.switch_show_volume_buttons).isChecked = showVolume
+        findViewById<Switch>(R.id.switch_volume_swipe).isChecked =
+            TvStore.devBool(prefs, MainActivity.PREF_VOLUME_SWIPE, true)
+        findViewById<Switch>(R.id.switch_show_brightness_slider).isChecked = showBrightness
+        findViewById<Switch>(R.id.switch_brightness_swipe).isChecked =
+            TvStore.devBool(prefs, MainActivity.PREF_BRIGHTNESS_SWIPE, true)
+        refreshWakeActionLabel()
+
         val showBrightnessVis = if (isBrightnessMode) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_show_brightness_slider).visibility = showBrightnessVis
-        val brightnessSwipeVis = if (isBrightnessMode && prefs.getBoolean(MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, true)) View.VISIBLE else View.GONE
+        val brightnessSwipeVis = if (isBrightnessMode && showBrightness) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_brightness_swipe).visibility = brightnessSwipeVis
 
         findViewById<View>(R.id.row_pad_instead_of_dpad).visibility = hasTouchpadVis
+        findViewById<View>(R.id.row_fullscreen_touchpad).visibility =
+            if (hasTouchpadVis == View.VISIBLE && !padInstead) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_touchpad_haptic).visibility = hasTouchpadVis
         findViewById<View>(R.id.row_show_volume_buttons).visibility = tvOrShieldVis
-        val volSwipeVis = if (!isPc && prefs.getBoolean(MainActivity.PREF_SHOW_VOLUME_BUTTONS, true)) View.VISIBLE else View.GONE
+        val volSwipeVis = if (!isPc && showVolume) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_volume_swipe).visibility = volSwipeVis
         syncCardDividers(findViewById(R.id.group_controls))
 
@@ -622,11 +550,8 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.divider_load_apps).visibility = if (isPc) View.GONE else View.VISIBLE
         findViewById<View>(R.id.row_shortcut_style).visibility = if (isPc) View.GONE else View.VISIBLE
         findViewById<View>(R.id.divider_shortcut_style).visibility = if (isPc) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.settings_pc_shortcuts_list).visibility = if (isPc) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.divider_add_pc_shortcut).visibility = if (isPc) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.row_add_pc_shortcut).visibility = if (isPc) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.divider_add_pc_category).visibility = if (isPc) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.row_add_pc_category).visibility = if (isPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.divider_organize_pc_shortcuts).visibility = if (isPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_organize_pc_shortcuts).visibility = if (isPc) View.VISIBLE else View.GONE
         findViewById<View>(R.id.divider_pc_shortcut_size).visibility = if (isPc) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_pc_shortcut_size).visibility = if (isPc) View.VISIBLE else View.GONE
         findViewById<View>(R.id.divider_reset_pc_defaults).visibility = if (isPc) View.VISIBLE else View.GONE
@@ -636,11 +561,9 @@ class SettingsActivity : AppCompatActivity() {
             findViewById<View>(R.id.divider_add_shield_app).visibility = View.GONE
             findViewById<View>(R.id.row_add_shield_app).visibility = View.GONE
             appsGrid.visibility = View.GONE
-            findViewById<View>(R.id.row_add_pc_shortcut).setOnClickListener {
-                showPcShortcutDialog(prefs) { refreshSettingsPcShortcuts() }
-            }
-            findViewById<View>(R.id.row_add_pc_category).setOnClickListener {
-                showCustomCategoryDialog(prefs) { refreshSettingsPcShortcuts() }
+            syncCardDividers(findViewById(R.id.group_shortcuts))
+            findViewById<View>(R.id.row_organize_pc_shortcuts).setOnClickListener {
+                showPcOrganizeShortcutsSheet(prefs) { refreshSettingsPcShortcuts() }
             }
             findViewById<TextView>(R.id.tv_pc_shortcut_size).text = PcShortcutStore.getButtonSize(prefs).label
             findViewById<View>(R.id.row_pc_shortcut_size).setOnClickListener {
@@ -659,7 +582,7 @@ class SettingsActivity : AppCompatActivity() {
                 AlertDialog.Builder(this)
                     .setTitle("Reset Default Categories?")
                     .setMessage(
-                        "Restore the default Shortcuts, Media, Display, and Power categories " +
+                        "Restore the default Top Bar, Media, Miscellaneous, Display, and Power categories " +
                             "(their original shortcuts, order, and visibility)?\n\n" +
                             "Your custom categories will be kept."
                     )
@@ -736,20 +659,20 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun refreshSettingsPcShortcuts() {
-        val theme = ThemeManager.getActiveTheme(this)
-        val orderedCats = PcShortcutStore.allCategories(prefs)
-        val hiddenKeys = PcShortcutStore.getHiddenCategoryKeys(prefs)
+        val topBarKey = PcShortcutStore.Category.CUSTOM.key
+        val topBarShown = PcShortcutStore.isCategoryVisible(prefs, topBarKey)
         val items = PcShortcutStore.list(prefs)
+        val topCount = items.count { it.categoryKey == topBarKey }
+        val moreCount = items.size - topCount
+        val visibleMoreCats = PcShortcutStore.visibleMoreCategories(prefs).size
+        val catWord = if (visibleMoreCats == 1) "category" else "categories"
 
-        tvShortcutsSummary.text =
-            "Tap a category to expand · drag ≡ to reorder or move between categories"
-
-        pcShortcutsAdapter.setData(
-            orderedCategories = orderedCats,
-            hiddenCategoryKeys = hiddenKeys,
-            shortcuts = items,
-            activeTheme = theme,
-        )
+        tvShortcutsSummary.text = if (topBarShown) {
+            "$topCount on Top Bar · $moreCount in More ($visibleMoreCats $catWord)"
+        } else {
+            "Top Bar in More · ${items.size} shortcuts ($visibleMoreCats $catWord)"
+        }
+        findViewById<TextView>(R.id.tv_pc_shortcut_size).text = PcShortcutStore.getButtonSize(prefs).label
     }
 
     private var pendingThemeRefresh = false
@@ -954,16 +877,7 @@ class SettingsActivity : AppCompatActivity() {
             ?: devices.first().id
 
         val dialog = android.app.Dialog(this)
-        dialog.window?.apply {
-            setBackgroundDrawableResource(android.R.color.transparent)
-            setLayout(
-                android.view.WindowManager.LayoutParams.MATCH_PARENT,
-                android.view.WindowManager.LayoutParams.WRAP_CONTENT,
-            )
-            setGravity(android.view.Gravity.CENTER)
-            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setDimAmount(0.55f)
-        }
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
 
         val root = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
@@ -1245,6 +1159,16 @@ class SettingsActivity : AppCompatActivity() {
         root.addView(btnDone)
 
         dialog.setContentView(root)
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setLayout(
+                android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+            )
+            setGravity(android.view.Gravity.CENTER)
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.55f)
+        }
         dialog.show()
     }
 
@@ -1404,6 +1328,8 @@ class SettingsActivity : AppCompatActivity() {
         listOf(
             R.id.switch_channel_pill,
             R.id.switch_pad_instead_of_dpad,
+            R.id.switch_fullscreen_touchpad,
+            R.id.switch_touchpad_haptic,
             R.id.switch_show_volume_buttons,
             R.id.switch_volume_swipe,
             R.id.switch_show_brightness_slider,

@@ -86,11 +86,102 @@ class TvStoreTest {
         assertEquals("nord", cleared[shield.id]?.themeId)
     }
 
+    @Test
+    fun deviceControls_areIsolatedPerDeviceProfile() {
+        val prefs = testPrefs()
+        prefs.edit().putString("tv_ip", "192.168.1.10").apply()
+        val lg = TvStore.addFromLive(prefs, "LG TV", type = TvStore.TYPE_WEBOS)
+        prefs.edit().putString("tv_ip", "192.168.1.20").apply()
+        val shield = TvStore.addFromLive(prefs, "Shield", type = TvStore.TYPE_SHIELD)
+        prefs.edit().putString("tv_ip", "192.168.1.30").apply()
+        val pc = TvStore.addFromLive(prefs, "PC", type = TvStore.TYPE_WIFI_PC)
+
+        // Configure Shield with touchpad default, haptic enabled, volume hidden
+        TvStore.switchTo(prefs, shield.id)
+        TvStore.setDevBool(prefs, MainActivity.PREF_PAD_INSTEAD_OF_DPAD, true)
+        TvStore.setDevBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, true)
+        TvStore.setDevBool(prefs, MainActivity.PREF_SHOW_VOLUME_BUTTONS, false)
+
+        // Configure LG with channel pill and brightness slider hidden
+        TvStore.switchTo(prefs, lg.id)
+        RightPill.set(prefs, RightPill.CHANNEL)
+        TvStore.setDevBool(prefs, MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, false)
+
+        // Configure PC with Large shortcut buttons
+        TvStore.switchTo(prefs, pc.id)
+        PcShortcutStore.setButtonSize(prefs, PcShortcutStore.ButtonSize.LARGE)
+
+        // Verify LG settings did not bleed from Shield
+        TvStore.switchTo(prefs, lg.id)
+        assertEquals(false, TvStore.devBool(prefs, MainActivity.PREF_PAD_INSTEAD_OF_DPAD, false))
+        assertEquals(false, TvStore.devBool(prefs, MainActivity.PREF_FULLSCREEN_TOUCHPAD, false))
+        assertEquals(false, TvStore.devBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, false))
+        assertEquals(true, TvStore.devBool(prefs, MainActivity.PREF_SHOW_VOLUME_BUTTONS, true))
+        assertEquals(RightPill.CHANNEL, RightPill.get(prefs))
+        assertEquals(false, TvStore.devBool(prefs, MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, true))
+
+        // Verify Shield kept its own settings independently
+        TvStore.switchTo(prefs, shield.id)
+        assertEquals(true, TvStore.devBool(prefs, MainActivity.PREF_PAD_INSTEAD_OF_DPAD, false))
+        assertEquals(true, TvStore.devBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, false))
+        assertEquals(false, TvStore.devBool(prefs, MainActivity.PREF_SHOW_VOLUME_BUTTONS, true))
+        assertEquals(RightPill.BRIGHTNESS, RightPill.get(prefs))
+        assertEquals(true, TvStore.devBool(prefs, MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, true))
+
+        // Verify PC button size is per-device
+        TvStore.switchTo(prefs, pc.id)
+        assertEquals(PcShortcutStore.ButtonSize.LARGE, PcShortcutStore.getButtonSize(prefs))
+    }
+
+    @Test
+    fun pcShortcutTopBarIsHideableWhileExcludedFromMoreCategories() {
+        val prefs = testPrefs()
+        prefs.edit().putString("tv_ip", "192.168.1.50").apply()
+        val pc = TvStore.addFromLive(prefs, "My PC", type = TvStore.TYPE_WIFI_PC)
+        TvStore.switchTo(prefs, pc.id)
+
+        // Top Bar defaults to visible, can be toggled hidden, and is excluded from More Actions categories
+        assertEquals(true, PcShortcutStore.isCategoryVisible(prefs, PcShortcutStore.Category.CUSTOM.key))
+        PcShortcutStore.setCategoryVisible(prefs, PcShortcutStore.Category.CUSTOM.key, false)
+        assertEquals(false, PcShortcutStore.isCategoryVisible(prefs, PcShortcutStore.Category.CUSTOM.key))
+        PcShortcutStore.setCategoryVisible(prefs, PcShortcutStore.Category.CUSTOM.key, true)
+        assertEquals(true, PcShortcutStore.isCategoryVisible(prefs, PcShortcutStore.Category.CUSTOM.key))
+        assertEquals(
+            false,
+            PcShortcutStore.moreCategories(prefs).any { it.key == PcShortcutStore.Category.CUSTOM.key },
+        )
+
+        // Hiding a More Actions category removes it from visibleMoreCategories
+        PcShortcutStore.setCategoryVisible(prefs, "display", false)
+        assertEquals(false, PcShortcutStore.visibleMoreCategories(prefs).any { it.key == "display" })
+        assertEquals(true, PcShortcutStore.moreCategories(prefs).any { it.key == "display" })
+
+        // Default Mute shortcut uses clean "Mute" label (no mismatched emoji)
+        val mute = PcShortcutStore.list(prefs).first { it.spec.equals("Mute", ignoreCase = true) }
+        assertEquals("Mute", mute.label)
+
+        // Miscellaneous sits right below Media and owns Alt+Tab, Alt+F4, Task Mgr, and Win+D
+        assertEquals(
+            listOf("media", "misc", "display", "power"),
+            PcShortcutStore.moreCategories(prefs).map { it.key },
+        )
+        assertEquals(
+            listOf("Alt+Tab", "Alt+F4", "Task Mgr", "Win+D"),
+            PcShortcutStore.listForCategory(prefs, PcShortcutStore.Category.MISC).map { it.label },
+        )
+        assertEquals(
+            listOf("Ctrl+C", "Ctrl+V"),
+            PcShortcutStore.listForCategory(prefs, PcShortcutStore.Category.CUSTOM).map { it.label },
+        )
+    }
+
     private fun testPrefs(): SharedPreferences = object : SharedPreferences {
         val map = HashMap<String, Any?>()
         override fun getAll(): MutableMap<String, *> = map
         override fun getString(key: String, defValue: String?) = map[key] as? String ?: defValue
-        override fun getStringSet(key: String, defValues: MutableSet<String>?) = defValues
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String, defValues: MutableSet<String>?) =
+            (map[key] as? MutableSet<String>) ?: defValues
         override fun getInt(key: String, defValue: Int) = map[key] as? Int ?: defValue
         override fun getLong(key: String, defValue: Long) = map[key] as? Long ?: defValue
         override fun getFloat(key: String, defValue: Float) = map[key] as? Float ?: defValue

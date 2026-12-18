@@ -455,7 +455,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Replaces the arrows with a pointer pad"
+                        android:text="Start in touchpad mode; tap the D-pad button to toggle back"
                         android:textColor="#8E8E93"
                         android:textSize="12sp" />
 
@@ -463,6 +463,106 @@
 
                 <Switch
                     android:id="@+id/switch_pad_instead_of_dpad"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:scaleX="1.2"
+                    android:scaleY="1.2"
+                    android:thumbTint="@color/switch_thumb"
+                    android:trackTint="@color/switch_track" />
+
+            </LinearLayout>
+
+            <View android:id="@+id/divider_fullscreen_touchpad" android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
+
+            <LinearLayout
+                android:id="@+id/row_fullscreen_touchpad"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="12dp"
+                android:paddingVertical="8dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:tag="row_label"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Fullscreen touchpad"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:tag="row_value"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Open a fullscreen overlay instead of toggling the D-pad"
+                        android:textColor="#8E8E93"
+                        android:textSize="12sp" />
+
+                </LinearLayout>
+
+                <Switch
+                    android:id="@+id/switch_fullscreen_touchpad"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:scaleX="1.2"
+                    android:scaleY="1.2"
+                    android:thumbTint="@color/switch_thumb"
+                    android:trackTint="@color/switch_track" />
+
+            </LinearLayout>
+
+            <View android:id="@+id/divider_touchpad_haptic" android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
+
+            <LinearLayout
+                android:id="@+id/row_touchpad_haptic"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="12dp"
+                android:paddingVertical="8dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:tag="row_label"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Touchpad vibration"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:tag="row_value"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Vibrate while dragging or tapping the touchpad"
+                        android:textColor="#8E8E93"
+                        android:textSize="12sp" />
+
+                </LinearLayout>
+
+                <Switch
+                    android:id="@+id/switch_touchpad_haptic"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
@@ -752,17 +852,6 @@
                 android:nestedScrollingEnabled="false"
                 android:visibility="gone" />
 
-            <!-- Categorized drag-to-reorder PC shortcuts (shown when active device is a PC) -->
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/settings_pc_shortcuts_list"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingHorizontal="12dp"
-                android:paddingBottom="6dp"
-                android:nestedScrollingEnabled="false"
-                android:overScrollMode="never"
-                android:visibility="gone" />
-
             <View android:id="@+id/divider_load_apps" android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
 
             <!-- Load Apps — plain row action at the bottom -->
@@ -802,7 +891,7 @@
             </LinearLayout>
 
             <View
-                android:id="@+id/divider_add_pc_shortcut"
+                android:id="@+id/divider_organize_pc_shortcuts"
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:background="#242424"
@@ -811,7 +900,7 @@
                 android:visibility="gone" />
 
             <LinearLayout
-                android:id="@+id/row_add_pc_shortcut"
+                android:id="@+id/row_organize_pc_shortcuts"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
                 android:orientation="horizontal"
@@ -828,47 +917,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Add Shortcut"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp" />
-
-                <ImageView
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
-                    android:src="@drawable/ic_chevron_right"
-                    android:scaleType="fitCenter"
-                    android:tint="#555555" />
-
-            </LinearLayout>
-
-            <View
-                android:id="@+id/divider_add_pc_category"
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="#242424"
-                android:tag="divider"
-                android:layout_marginStart="16dp"
-                android:visibility="gone" />
-
-            <LinearLayout
-                android:id="@+id/row_add_pc_category"
-                android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingStart="16dp"
-                android:paddingEnd="12dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:background="?attr/selectableItemBackground"
-                android:visibility="gone">
-
-                <TextView
-                    android:tag="row_label"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Add Custom Category"
+                    android:text="Organize Shortcuts"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp" />
 

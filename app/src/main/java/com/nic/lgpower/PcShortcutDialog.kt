@@ -1,16 +1,31 @@
 package com.nic.lgpower
 
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.Dialog
 import android.content.SharedPreferences
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.widget.doAfterTextChanged
+import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 
 /**
  * Multi-choice dialog to show/hide PC shortcut categories (built-in and user-created).
@@ -20,11 +35,13 @@ fun Activity.showPcCategoryVisibilityDialog(
     onChanged: () -> Unit,
 ) {
     val cats = PcShortcutStore.allCategories(prefs).toTypedArray()
-    val labels = cats.map { it.label }.toTypedArray()
+    val labels = cats.map {
+        if (it.key == PcShortcutStore.Category.CUSTOM.key) "${it.label} (uncheck → More ▾)" else it.label
+    }.toTypedArray()
     val checked = BooleanArray(cats.size) { i -> PcShortcutStore.isCategoryVisible(prefs, cats[i].key) }
 
     AlertDialog.Builder(this)
-        .setTitle("Visible Shortcut Categories")
+        .setTitle("Show / Hide Categories")
         .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
             checked[which] = isChecked
         }
@@ -36,6 +53,221 @@ fun Activity.showPcCategoryVisibilityDialog(
         }
         .setNegativeButton("Cancel", null)
         .show()
+}
+
+/**
+ * Applies a clean monochrome Material vector icon matching the app's theme to media shortcut
+ * chips (Prev, Play/Pause, Next, Stop, Mute, Vol+, Vol-) and strips any legacy emoji glyphs.
+ */
+fun TextView.applyPcShortcutMediaIcon(
+    spec: String,
+    rawLabel: String,
+    iconSizePx: Int,
+    tintColor: Int,
+) {
+    val cleanLabel = PcShortcutStore.stripLegacyMediaEmoji(spec, rawLabel)
+    text = cleanLabel
+    val iconRes = when (HidProtocol.parseShortcut(spec)) {
+        HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_PREV_TRACK) -> R.drawable.ic_skip_previous
+        HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_PLAY_PAUSE) -> R.drawable.ic_play_pause
+        HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_NEXT_TRACK) -> R.drawable.ic_skip_next
+        HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_STOP) -> R.drawable.ic_media_stop
+        HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_MUTE) -> R.drawable.ic_android_mute
+        HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_UP) -> R.drawable.ic_volume_up
+        HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_DOWN) -> R.drawable.ic_volume_down
+        else -> null
+    }
+    if (iconRes != null) {
+        val icon = ContextCompat.getDrawable(context, iconRes)?.mutate()
+        if (icon != null) {
+            icon.setBounds(0, 0, iconSizePx, iconSizePx)
+            DrawableCompat.setTint(icon, tintColor)
+            setCompoundDrawablesRelative(icon, null, null, null)
+            compoundDrawablePadding = (5 * resources.displayMetrics.density).toInt()
+            gravity = Gravity.CENTER_VERTICAL
+            return
+        }
+    }
+    setCompoundDrawablesRelative(null, null, null, null)
+}
+
+/**
+ * Lightweight, zero-dependency bottom sheet container with a free-dragging top grab handle:
+ * drag up or down to resize smoothly to any height (stays where released without snapping to
+ * half-screen or full-screen), or pull down past minimum height to swipe-dismiss.
+ */
+class DraggableBottomSheet(
+    val dialog: Dialog,
+    val sheetRoot: LinearLayout,
+    val handleZone: FrameLayout,
+    private val compactHeightPx: Int,
+    val defaultHeightPx: Int,
+    private val expandedHeightPx: Int,
+) {
+    private var boundContent: View? = null
+    private var naturalDefaultHeightPx: Int? = null
+
+    fun bindScrollableContent(content: View, vararg extraDragViews: View) {
+        boundContent = content
+        content.post {
+            if (naturalDefaultHeightPx == null && content.height > 0) {
+                naturalDefaultHeightPx = content.height.coerceIn(compactHeightPx, defaultHeightPx)
+            }
+        }
+        attachDragTouch(handleZone)
+        extraDragViews.forEach { attachDragTouch(it) }
+    }
+
+    private fun restingDefaultHeight(): Int = naturalDefaultHeightPx ?: defaultHeightPx
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachDragTouch(target: View) {
+        val d = sheetRoot.resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+
+        var downRawY = 0f
+        var prevRawY = 0f
+        var lastDy = 0f
+        var startH = defaultHeightPx
+
+        target.setOnTouchListener { _, event ->
+            val content = boundContent ?: return@setOnTouchListener false
+            val baseDefaultH = restingDefaultHeight()
+            val minDragH = minOf(compactHeightPx, baseDefaultH)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sheetRoot.animate().cancel()
+                    downRawY = event.rawY
+                    prevRawY = downRawY
+                    lastDy = 0f
+                    startH = content.height.takeIf { it > 0 } ?: baseDefaultH
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val totalDy = event.rawY - downRawY
+                    lastDy = event.rawY - prevRawY
+                    prevRawY = event.rawY
+
+                    val desiredH = startH - totalDy.toInt()
+                    if (desiredH >= minDragH) {
+                        if (sheetRoot.translationY != 0f) sheetRoot.translationY = 0f
+                        setContentHeight(content, desiredH.coerceAtMost(expandedHeightPx))
+                    } else {
+                        setContentHeight(content, minDragH)
+                        sheetRoot.translationY = (minDragH - desiredH).toFloat()
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (sheetRoot.translationY > dp(72) || (sheetRoot.translationY > dp(18) && lastDy > dp(5))) {
+                        sheetRoot.animate()
+                            .translationY(sheetRoot.height.toFloat().coerceAtLeast(dp(300).toFloat()))
+                            .setDuration(150)
+                            .withEndAction { dialog.dismiss() }
+                            .start()
+                    } else if (sheetRoot.translationY != 0f) {
+                        sheetRoot.animate().translationY(0f).setDuration(160).start()
+                    }
+                    true
+                }
+
+                else -> false
+            }
+        }
+    }
+
+    private fun setContentHeight(content: View, heightPx: Int) {
+        val lp = content.layoutParams ?: return
+        if (lp.height != heightPx) {
+            lp.height = heightPx
+            content.layoutParams = lp
+        }
+    }
+
+    fun show() {
+        dialog.show()
+    }
+}
+
+fun Activity.createDraggableBottomSheet(
+    theme: ThemeConfig,
+    horizontalPaddingDp: Int = 18,
+    bottomPaddingDp: Int = 22,
+    defaultHeightFraction: Float = 0.48f,
+): DraggableBottomSheet {
+    val d = resources.displayMetrics.density
+    fun dp(v: Int) = (v * d).toInt()
+    val screenH = resources.displayMetrics.heightPixels
+
+    val dialog = Dialog(this)
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+    val scrim = FrameLayout(this).apply {
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        setOnClickListener { dialog.dismiss() }
+    }
+
+    val sheetRoot = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        isClickable = true
+        setPadding(dp(horizontalPaddingDp), dp(4), dp(horizontalPaddingDp), dp(bottomPaddingDp))
+        background = GradientDrawable().apply {
+            setColor(theme.windowBg)
+            val r = 22f * d
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
+        layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM,
+        )
+    }
+
+    // Generous touch target around the visible grab pill so dragging/tapping feels effortless
+    val handleZone = FrameLayout(this).apply {
+        contentDescription = "Drag to expand, contract, or close"
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(28),
+        )
+        addView(View(this@createDraggableBottomSheet).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = 3f * d
+                setColor(ColorUtil.withAlpha(theme.secondaryText, 0x66))
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(44), dp(4), Gravity.CENTER)
+        })
+    }
+    sheetRoot.addView(handleZone)
+    scrim.addView(sheetRoot)
+
+    dialog.setContentView(scrim)
+    // Configure window layout AFTER setContentView so MATCH_PARENT width/height is honored
+    dialog.window?.apply {
+        setBackgroundDrawableResource(android.R.color.transparent)
+        setLayout(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+        )
+        setGravity(Gravity.BOTTOM)
+        addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        setDimAmount(0.55f)
+        attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
+    }
+
+    return DraggableBottomSheet(
+        dialog = dialog,
+        sheetRoot = sheetRoot,
+        handleZone = handleZone,
+        compactHeightPx = (screenH * 0.28f).toInt(),
+        defaultHeightPx = (screenH * defaultHeightFraction).toInt(),
+        expandedHeightPx = (screenH * 0.84f).toInt(),
+    )
 }
 
 private val PC_MOD_ALIASES: Map<String, Set<String>> = linkedMapOf(
@@ -179,7 +411,7 @@ fun Activity.showPcShortcutDialog(
 
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(20), dp(10), dp(20), dp(4))
+        setPadding(dp(20), dp(10), dp(20), dp(14))
     }
 
     fun sectionLabel(text: String) = TextView(this).apply {
@@ -201,8 +433,8 @@ fun Activity.showPcShortcutDialog(
         setPadding(dp(2), dp(4), 0, 0)
     }
 
-    // Category selector pills (built-in + custom)
-    root.addView(sectionLabel("CATEGORY"))
+    // Location selector pills (Top Bar + More ▾ categories)
+    root.addView(sectionLabel("LOCATION (TOP BAR OR MORE ▾)"))
     val catRow = WrapLayout(this).apply {
         hGapPx = dp(6)
         vGapPx = dp(6)
@@ -340,10 +572,11 @@ fun Activity.showPcShortcutDialog(
     root.addView(sectionLabel("BUTTON LABEL"))
     root.addView(labelField)
 
-    // Categorized 1-tap Presets (Media, Display, Power, Keyboard)
+    // Categorized 1-tap Presets (Media, Miscellaneous, Display, Power, Keyboard)
     root.addView(sectionLabel("QUICK PRESETS"))
     val presetGroups = listOf(
         PcShortcutStore.Category.MEDIA to "Media",
+        PcShortcutStore.Category.MISC to "Miscellaneous",
         PcShortcutStore.Category.DISPLAY to "Display (Wi-Fi PC)",
         PcShortcutStore.Category.POWER to "Power & System",
         PcShortcutStore.Category.CUSTOM to "Keyboard",
@@ -363,9 +596,14 @@ fun Activity.showPcShortcutDialog(
         }
         groupItems.forEach { preset ->
             val chip = TextView(this).apply {
-                text = preset.label
                 textSize = 12f
                 setTextColor(theme.primaryText)
+                applyPcShortcutMediaIcon(
+                    spec = preset.spec,
+                    rawLabel = preset.label,
+                    iconSizePx = dp(15),
+                    tintColor = theme.primaryText,
+                )
                 setPadding(dp(10), dp(6), dp(10), dp(6))
                 background = GradientDrawable().apply {
                     cornerRadius = 8f * d
@@ -376,11 +614,6 @@ fun Activity.showPcShortcutDialog(
                     specField.setText(preset.spec)
                     specField.setSelection(preset.spec.length)
                     labelField.setText(preset.label)
-                    // Keep user's custom category if they opened Add from a custom category
-                    if (PcShortcutStore.Category.entries.any { it.key == selectedCategoryKey }) {
-                        selectedCategoryKey = preset.category.key
-                        refreshCatChips()
-                    }
                     refreshModChips()
                 }
             }
@@ -395,7 +628,13 @@ fun Activity.showPcShortcutDialog(
     }
     refreshModChips()
 
-    val scroll = ScrollView(this).apply { addView(root) }
+    val scroll = ScrollView(this).apply {
+        isVerticalScrollBarEnabled = true
+        isScrollbarFadingEnabled = false
+        isVerticalFadingEdgeEnabled = true
+        setFadingEdgeLength(dp(20))
+        addView(root)
+    }
 
     val builder = AlertDialog.Builder(this)
         .setTitle(if (editing == null) "Add PC Shortcut" else "Edit PC Shortcut")
@@ -411,6 +650,8 @@ fun Activity.showPcShortcutDialog(
     }
 
     val dialog = builder.create()
+    @Suppress("DEPRECATION")
+    dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     dialog.setOnShowListener {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val rawSpec = specField.text.toString().trim()
@@ -442,4 +683,166 @@ fun Activity.showPcShortcutDialog(
         }
     }
     dialog.show()
+}
+
+/**
+ * Full-width "Drag to Move" organizer sheet allowing the user to drag shortcuts directly between
+ * the Top Bar and every More Actions category (Media, Display, Power, and custom categories),
+ * reorder within categories, reorder More Actions categories, toggle visibility, or add/edit items.
+ */
+fun Activity.showPcOrganizeShortcutsSheet(
+    prefs: SharedPreferences,
+    onChanged: () -> Unit,
+) {
+    val theme = ThemeManager.getActiveTheme(this)
+    val accentColor = ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg
+    val d = resources.displayMetrics.density
+    fun dp(v: Int) = (v * d).toInt()
+
+    val sheet = createDraggableBottomSheet(
+        theme = theme,
+        horizontalPaddingDp = 16,
+        bottomPaddingDp = 18,
+        defaultHeightFraction = 0.68f,
+    )
+    val dialog = sheet.dialog
+    val root = sheet.sheetRoot
+
+    // Header: title + "+ Category" + "Done"
+    val header = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).also { it.bottomMargin = dp(4) }
+    }
+    val titleView = TextView(this).apply {
+        text = "Organize Shortcuts"
+        textSize = 18f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(theme.primaryText)
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    }
+    header.addView(titleView)
+
+    val addCatBtn = TextView(this).apply {
+        text = "+ Category"
+        textSize = 12f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(theme.secondaryText)
+        setPadding(dp(10), dp(6), dp(10), dp(6))
+        background = GradientDrawable().apply {
+            cornerRadius = 10f * d
+            setColor(theme.surfaceBg)
+            setStroke(dp(1), theme.btnGhostBorder)
+        }
+    }
+    val doneBtn = TextView(this).apply {
+        text = "Done"
+        textSize = 12.5f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(ColorUtil.contrastText(accentColor))
+        setPadding(dp(14), dp(6), dp(14), dp(6))
+        background = GradientDrawable().apply {
+            cornerRadius = 10f * d
+            setColor(accentColor)
+        }
+        setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            dialog.dismiss()
+        }
+    }
+    header.addView(addCatBtn)
+    header.addView(doneBtn, LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.WRAP_CONTENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT,
+    ).also { it.marginStart = dp(8) })
+    root.addView(header)
+
+    val subtitleView = TextView(this).apply {
+        text = "Drag ≡ to move shortcuts between Top Bar and all More Actions categories"
+        textSize = 12f
+        setTextColor(theme.secondaryText)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).also { it.bottomMargin = dp(10) }
+    }
+    root.addView(subtitleView)
+
+    val recycler = RecyclerView(this).apply {
+        layoutManager = LinearLayoutManager(this@showPcOrganizeShortcutsSheet)
+        isVerticalScrollBarEnabled = true
+        (itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            sheet.defaultHeightPx,
+        )
+    }
+
+    lateinit var dragHelper: ItemTouchHelper
+    lateinit var adapter: PcShortcutSettingsAdapter
+    fun reload() {
+        adapter.setData(
+            orderedCategories = PcShortcutStore.allCategories(prefs),
+            hiddenCategoryKeys = PcShortcutStore.getHiddenCategoryKeys(prefs),
+            shortcuts = PcShortcutStore.list(prefs),
+            activeTheme = theme,
+        )
+    }
+
+    adapter = PcShortcutSettingsAdapter(
+        onStartDrag = { vh -> dragHelper.startDrag(vh) },
+        onCategoryOrderCommitted = { orderedKeys ->
+            PcShortcutStore.setCategoryOrderKeys(prefs, orderedKeys)
+            reload()
+            onChanged()
+        },
+        onShortcutsCommitted = { updated ->
+            PcShortcutStore.save(prefs, updated)
+            reload()
+            onChanged()
+        },
+        onToggleCategoryVisible = { catKey, visible ->
+            PcShortcutStore.setCategoryVisible(prefs, catKey, visible)
+            reload()
+            onChanged()
+        },
+        onAddShortcutToCategory = { catKey ->
+            adapter.expandCategory(catKey)
+            showPcShortcutDialog(prefs, initialCategoryKey = catKey) {
+                reload()
+                onChanged()
+            }
+        },
+        onEditCustomCategory = { catInfo ->
+            showCustomCategoryDialog(prefs, editing = catInfo) {
+                reload()
+                onChanged()
+            }
+        },
+        onEditShortcut = { item ->
+            showPcShortcutDialog(prefs, editing = item) {
+                reload()
+                onChanged()
+            }
+        },
+        expandAllInitially = true,
+    )
+    recycler.adapter = adapter
+    dragHelper = adapter.attachDragHelper(recycler)
+
+    addCatBtn.setOnClickListener {
+        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        showCustomCategoryDialog(prefs) {
+            reload()
+            onChanged()
+        }
+    }
+
+    reload()
+    root.addView(recycler)
+    sheet.bindScrollableContent(recycler, titleView, subtitleView)
+    sheet.show()
 }

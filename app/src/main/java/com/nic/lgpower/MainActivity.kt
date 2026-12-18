@@ -69,6 +69,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val PREF_TOUR_PENDING = Tour.PREF_MAIN
         const val PREF_PAD_INSTEAD_OF_DPAD = "touchpad_instead_of_dpad"
+        const val PREF_FULLSCREEN_TOUCHPAD = "fullscreen_touchpad"
+        const val PREF_TOUCHPAD_HAPTIC = "touchpad_haptic"
         const val PREF_SHOW_VOLUME_BUTTONS = "show_volume_buttons"
         const val PREF_VOLUME_SWIPE = "volume_swipe"
         const val PREF_SHOW_BRIGHTNESS_SLIDER = "show_brightness_slider"
@@ -149,7 +151,6 @@ class MainActivity : AppCompatActivity() {
     private fun updateBackCallback() {
         backCallback.isEnabled = isLocked || pcInputFocused || numpadOpen || colorRowOpen || dpadSwapped
     }
-    private var dpadJustDismissed = false
     private val lockHandler = Handler(Looper.getMainLooper())
     private val moveThresholdPx = 12f
     private var lockAnimator: ValueAnimator? = null
@@ -286,10 +287,10 @@ class MainActivity : AppCompatActivity() {
             sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_ENTER) else client.pressEnter() }
         }
 
-        // Like Colors/Media: the ring stays until a tap lands outside it (dispatchTouchEvent)
+        // Toggles back from in-place touchpad to D-pad (or vice versa when Touchpad instead of D-pad is enabled)
         findViewById<View>(R.id.btn_dpad).setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            if (!dpadJustDismissed) setDpadSwapped(true)
+            setDpadSwapped(!dpadSwapped)
         }
 
         // Home / Back / Settings
@@ -451,7 +452,7 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             sliderEnabled = { true },
-            swipeEnabled = { appPrefs.getBoolean(PREF_VOLUME_SWIPE, true) }
+            swipeEnabled = { TvStore.devBool(appPrefs, PREF_VOLUME_SWIPE, true) }
         )
         findViewById<View>(R.id.btn_mute).setOnClickListener {
             val nextMuted = !currentMuted
@@ -697,10 +698,11 @@ class MainActivity : AppCompatActivity() {
         }
         exitTouchpadFn = ::exitTouchpad
 
-        // Overlay & pad-surface multi-touch gestures
-        val overlayGesture = TouchpadGesture(client, resources.displayMetrics.density, hapticMovePx)
-        val shieldOverlayMouseGesture = ShieldTouchpadGesture(shieldMouseClient, resources.displayMetrics.density, hapticMovePx)
-        val shieldPadMouseGesture = ShieldTouchpadGesture(shieldMouseClient, resources.displayMetrics.density, hapticMovePx)
+        // Overlay & pad-surface multi-touch gestures (haptics per-device, off by default)
+        val touchpadHaptic = { TvStore.devBool(appPrefs, PREF_TOUCHPAD_HAPTIC, false) }
+        val overlayGesture = TouchpadGesture(client, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
+        val shieldOverlayMouseGesture = ShieldTouchpadGesture(shieldMouseClient, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
+        val shieldPadMouseGesture = ShieldTouchpadGesture(shieldMouseClient, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
         val shieldStepPx = 28f * resources.displayMetrics.density
         var shieldPadMoved = false
         var shieldPadAccX = 0f
@@ -731,13 +733,13 @@ class MainActivity : AppCompatActivity() {
                     shieldPadAccX += dx; shieldPadAccY += dy
                     if (abs(shieldPadAccX) >= shieldStepPx && abs(shieldPadAccX) >= abs(shieldPadAccY)) {
                         shieldPadMoved = true
-                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        if (touchpadHaptic()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         val right = shieldPadAccX > 0
                         shieldPadAccX = 0f; shieldPadAccY = 0f
                         sendKeyCommand { if (right) shieldClient.pressRight() else shieldClient.pressLeft() }
                     } else if (abs(shieldPadAccY) >= shieldStepPx && abs(shieldPadAccY) > abs(shieldPadAccX)) {
                         shieldPadMoved = true
-                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        if (touchpadHaptic()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         val down = shieldPadAccY > 0
                         shieldPadAccX = 0f; shieldPadAccY = 0f
                         sendKeyCommand { if (down) shieldClient.pressDown() else shieldClient.pressUp() }
@@ -745,7 +747,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!shieldPadMoved) {
-                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        if (touchpadHaptic()) v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         sendKeyCommand { shieldClient.pressOk() }
                     }
                 }
@@ -757,7 +759,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Pad that stands in for the d-pad when the setting is on
-        val padGesture = TouchpadGesture(client, resources.displayMetrics.density, hapticMovePx)
+        val padGesture = TouchpadGesture(client, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
         findViewById<View>(R.id.pad_surface).setOnTouchListener { v, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 // The remote sits in a ScrollView that would otherwise take over a vertical drag
@@ -827,9 +829,32 @@ class MainActivity : AppCompatActivity() {
 
         btnExit.setOnClickListener { exitTouchpad() }
 
-        // Touchpad button — single tap opens & locks touchpad immediately; holding still or dragging works too
+        // Touchpad button — by default toggles the clean in-place touchpad in the D-pad slot;
+        // opens the fullscreen overlay only if the per-device "Fullscreen touchpad" option is turned on.
         findViewById<View>(R.id.btn_touchpad).setOnTouchListener { v, event ->
-            when (event.actionMasked) {
+            val useFullscreen = TvStore.devBool(appPrefs, PREF_FULLSCREEN_TOUCHPAD, false) &&
+                !TvStore.devBool(appPrefs, PREF_PAD_INSTEAD_OF_DPAD, false)
+            if (!useFullscreen) {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (shieldMode && !shieldMouseClient.isPaired(shieldClient.deviceIp)) {
+                            promptShieldMousePairing()
+                            return@setOnTouchListener true
+                        }
+                        if (shieldMode) shieldMouseClient.connectIfPaired(shieldClient.deviceIp)
+                        else client.warmPointerSession()
+                        setDpadSwapped(!dpadSwapped)
+                        v.performClick()
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> true
+                    else -> false
+                }
+            } else when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     if (shieldMode && !shieldMouseClient.isPaired(shieldClient.deviceIp)) {
@@ -887,7 +912,7 @@ class MainActivity : AppCompatActivity() {
                         if (shieldMouseClient.isReady()) {
                             moveAccumulator += kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
                             if (moveAccumulator >= hapticMovePx) {
-                                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                if (touchpadHaptic()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 moveAccumulator = 0f
                             }
                             val totalDx = dx * 1.45f + dragCarryX
@@ -900,12 +925,12 @@ class MainActivity : AppCompatActivity() {
                         } else {
                             shieldPadAccX += dx; shieldPadAccY += dy
                             if (abs(shieldPadAccX) >= shieldStepPx && abs(shieldPadAccX) >= abs(shieldPadAccY)) {
-                                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                if (touchpadHaptic()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 val right = shieldPadAccX > 0
                                 shieldPadAccX = 0f; shieldPadAccY = 0f
                                 sendKeyCommand { if (right) shieldClient.pressRight() else shieldClient.pressLeft() }
                             } else if (abs(shieldPadAccY) >= shieldStepPx && abs(shieldPadAccY) > abs(shieldPadAccX)) {
-                                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                if (touchpadHaptic()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 val down = shieldPadAccY > 0
                                 shieldPadAccX = 0f; shieldPadAccY = 0f
                                 sendKeyCommand { if (down) shieldClient.pressDown() else shieldClient.pressUp() }
@@ -915,7 +940,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     moveAccumulator += Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
                     if (moveAccumulator >= hapticMovePx) {
-                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        if (touchpadHaptic()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         moveAccumulator = 0f
                     }
                     val totalDx = dx + dragCarryX
@@ -981,7 +1006,7 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.main_root).postDelayed({
                 if (isFinishing) return@postDelayed
                 showSpotlightTour(
-                    Tour.mainSteps(appPrefs.getBoolean(PREF_PAD_INSTEAD_OF_DPAD, false), tourKind),
+                    Tour.mainSteps(TvStore.devBool(appPrefs, PREF_PAD_INSTEAD_OF_DPAD, false), tourKind),
                     lastLabel = "Open Settings",
                 ) {
                     appPrefs.edit().putBoolean(Tour.PREF_SETTINGS, true).apply()
@@ -1166,9 +1191,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        // Ensure stale PC textbox text is never replayed onto the PC during state restoration.
+        pcResettingInput = true
+        super.onRestoreInstanceState(savedInstanceState)
+        pcResettingInput = false
+        clearPcKeyboardBuffer()
+    }
+
     override fun onPause() {
         TestLog.paused(this)
         flushPendingPcTextEdit()
+        // Text has already been typed to the PC; clear the local buffer so minimizing or
+        // switching remotes never re-types or doubles text when returning.
+        clearPcKeyboardBuffer()
         pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
         pcKeyRepeatRunnable = null
         pcTouchpadGesture?.cancelActiveState()
@@ -2091,16 +2127,18 @@ class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.dpad_btn_col).visibility = View.GONE
             return
         }
-        val pad = appPrefs.getBoolean(PREF_PAD_INSTEAD_OF_DPAD, false)
-        if (!pad) dpadSwapped = false
-        findViewById<View>(R.id.dpad_group).visibility = if (pad && !dpadSwapped) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.pad_surface).visibility = if (pad && !dpadSwapped) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.touchpad_col).visibility = if (pad) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.dpad_btn_col).visibility = if (pad) View.VISIBLE else View.GONE
+        val padDefault = TvStore.devBool(appPrefs, PREF_PAD_INSTEAD_OF_DPAD, false)
+        val useFullscreen = TvStore.devBool(appPrefs, PREF_FULLSCREEN_TOUCHPAD, false) && !padDefault
+        if (useFullscreen) dpadSwapped = false
+        val showingPad = padDefault xor dpadSwapped
+        findViewById<View>(R.id.dpad_group).visibility = if (showingPad) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.pad_surface).visibility = if (showingPad) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.touchpad_col).visibility = if (showingPad) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.dpad_btn_col).visibility = if (showingPad) View.VISIBLE else View.GONE
     }
 
     private fun applyVolumeVisibility() {
-        val vis = if (appPrefs.getBoolean(PREF_SHOW_VOLUME_BUTTONS, true)) View.VISIBLE else View.INVISIBLE
+        val vis = if (TvStore.devBool(appPrefs, PREF_SHOW_VOLUME_BUTTONS, true)) View.VISIBLE else View.INVISIBLE
         findViewById<View>(R.id.volume_col).visibility = vis
         findViewById<View>(R.id.volume_pill).visibility = vis
         applyBrightnessVisibility()
@@ -2111,7 +2149,7 @@ class MainActivity : AppCompatActivity() {
             androidTvMode || samsungMode -> true
             shieldMode || pcMode -> false
             RightPill.get(appPrefs) == RightPill.CHANNEL -> true
-            else -> appPrefs.getBoolean(PREF_SHOW_BRIGHTNESS_SLIDER, true)
+            else -> TvStore.devBool(appPrefs, PREF_SHOW_BRIGHTNESS_SLIDER, true)
         }
         val vis = if (show) View.VISIBLE else View.INVISIBLE
         findViewById<View>(R.id.brightness_col).visibility = vis
@@ -2151,7 +2189,7 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             sliderEnabled = { true },
-            swipeEnabled = { appPrefs.getBoolean(PREF_BRIGHTNESS_SWIPE, true) },
+            swipeEnabled = { TvStore.devBool(appPrefs, PREF_BRIGHTNESS_SWIPE, true) },
             onActionUp = { scheduleBrightnessRefresh() }
         )
     }
@@ -2821,6 +2859,10 @@ class MainActivity : AppCompatActivity() {
             onDragLockChanged = { dragging ->
                 dragBadge.visibility = if (dragging) View.VISIBLE else View.GONE
             },
+            onMouseClick = {
+                flushPendingPcTextEdit()
+                clearPcKeyboardBuffer()
+            },
         )
         surface.setOnTouchListener { v, ev ->
             pcTouchpadGesture?.onTouch(v, ev) ?: false
@@ -2989,6 +3031,7 @@ class MainActivity : AppCompatActivity() {
         refreshPcFnDrawerUi()
 
         val input = findViewById<PcKeyEditText>(R.id.pc_keyboard_input)
+        input.isSaveEnabled = false
         val closeBtn = findViewById<View>(R.id.btn_pc_keyboard_close)
         closeBtn.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -3638,181 +3681,455 @@ class MainActivity : AppCompatActivity() {
         HidProtocol.parseShortcut(item.spec)?.let { parsed -> pcSink().sendShortcut(parsed) }
     }
 
+    private fun buildPcShortcutChip(
+        item: PcShortcutStore.Shortcut,
+        size: PcShortcutStore.ButtonSize,
+        theme: ThemeConfig,
+        onTap: () -> Unit,
+        onLongPress: () -> Unit,
+    ): TextView {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
+        val isDanger = sys == PcShortcutStore.SystemAction.SHUTDOWN || sys == PcShortcutStore.SystemAction.REBOOT
+        val isWol = sys == PcShortcutStore.SystemAction.WAKE_ON_LAN
+        val textColor = when {
+            isDanger -> 0xFFFF6B6B.toInt()
+            isWol -> 0xFF34C759.toInt()
+            else -> theme.primaryText
+        }
+        return TextView(this).apply {
+            textSize = size.textSp
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(textColor)
+            applyPcShortcutMediaIcon(
+                spec = item.spec,
+                rawLabel = item.label,
+                iconSizePx = dp((size.textSp + 3f).toInt()),
+                tintColor = textColor,
+            )
+            setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
+            background = GradientDrawable().apply {
+                cornerRadius = 10f * d
+                setColor(theme.circleBtnBg)
+                setStroke(dp(1), theme.btnGhostBorder)
+            }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onTap()
+            }
+            setOnLongClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                onLongPress()
+                true
+            }
+        }
+    }
+
+    /** Quick long-press menu to open the Drag-to-Move organizer, edit, or delete a shortcut. */
+    private fun showPcShortcutQuickActions(
+        item: PcShortcutStore.Shortcut,
+        onChanged: () -> Unit,
+    ) {
+        val actions = listOf(
+            Triple("organize", "Move / Organize shortcuts…", false),
+            Triple("edit", "Edit shortcut", false),
+            Triple("delete", "Delete", false),
+        )
+        showPickerSheet(item.label, actions) { action ->
+            when (action) {
+                "organize" -> showPcOrganizeShortcutsSheet(appPrefs) { onChanged() }
+                "edit" -> showPcShortcutDialog(appPrefs, editing = item) { onChanged() }
+                "delete" -> {
+                    PcShortcutStore.remove(appPrefs, item.id)
+                    onChanged()
+                }
+            }
+        }
+    }
+
     private fun refreshPcShortcuts() {
         val theme = ThemeManager.getActiveTheme(this)
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
 
-        val catTabs = findViewById<LinearLayout>(R.id.pc_category_tabs)
-        val manageBtn = findViewById<TextView>(R.id.btn_pc_categories_manage)
-        val collapseBtn = findViewById<TextView>(R.id.btn_pc_shortcuts_collapse)
         val wrap = findViewById<WrapLayout>(R.id.pc_shortcuts_wrap)
-
-        val visibleCats = PcShortcutStore.visibleCategoryInfos(appPrefs)
-        val activeCatKey = PcShortcutStore.getActiveCategoryKey(appPrefs)
-        val activeCatLabel = visibleCats.firstOrNull { it.key == activeCatKey }?.label ?: "Shortcuts"
-        val collapsed = PcShortcutStore.isCollapsed(appPrefs)
-
-        // Category pills strip (built-in + custom, in user's order)
-        catTabs.removeAllViews()
-        visibleCats.forEachIndexed { idx, cat ->
-            val selected = cat.key == activeCatKey && !collapsed
-            val pill = TextView(this).apply {
-                text = cat.label
-                textSize = 11.5f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                setTextColor(if (selected) theme.btnAccentText else theme.secondaryText)
-                setPadding(dp(10), dp(4), dp(10), dp(4))
-                background = GradientDrawable().apply {
-                    cornerRadius = 12f * d
-                    setColor(if (selected) theme.btnAccentBg else theme.surfaceBg)
-                }
-                setOnClickListener {
-                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    if (cat.key == activeCatKey && !collapsed) {
-                        PcShortcutStore.setCollapsed(appPrefs, true)
-                    } else {
-                        PcShortcutStore.setActiveCategoryKey(appPrefs, cat.key)
-                        PcShortcutStore.setCollapsed(appPrefs, false)
-                    }
-                    refreshPcShortcuts()
-                }
-            }
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            )
-            if (idx > 0) lp.marginStart = dp(6)
-            catTabs.addView(pill, lp)
-        }
-
-        // Hide/Show categories button + Collapse toggle
-        manageBtn.setTextColor(theme.secondaryText)
-        manageBtn.background = GradientDrawable().apply {
-            cornerRadius = 10f * d
-            setColor(0)
-            setStroke(dp(1), theme.btnGhostBorder)
-        }
-        manageBtn.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            showPcCategoryVisibilityDialog(appPrefs) { refreshPcShortcuts() }
-        }
-
-        collapseBtn.text = if (collapsed || visibleCats.isEmpty()) "▾" else "▴"
-        collapseBtn.setTextColor(theme.secondaryText)
-        collapseBtn.background = GradientDrawable().apply {
-            cornerRadius = 10f * d
-            setColor(0)
-            setStroke(dp(1), theme.btnGhostBorder)
-        }
-        collapseBtn.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            PcShortcutStore.setCollapsed(appPrefs, !collapsed)
-            refreshPcShortcuts()
-        }
+        val topBarKey = PcShortcutStore.Category.CUSTOM.key
+        val showTopBar = PcShortcutStore.isCategoryVisible(appPrefs, topBarKey)
 
         wrap.removeAllViews()
-        if (collapsed || visibleCats.isEmpty()) {
-            wrap.visibility = View.GONE
-            return
-        }
         wrap.visibility = View.VISIBLE
 
         val size = PcShortcutStore.getButtonSize(appPrefs)
         wrap.hGapPx = dp(size.gapDp)
         wrap.vGapPx = dp(size.gapDp)
 
-        val shortcuts = PcShortcutStore.listForCategoryKey(appPrefs, activeCatKey)
-        shortcuts.forEach { item ->
-            val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
-            val isDanger = sys == PcShortcutStore.SystemAction.SHUTDOWN || sys == PcShortcutStore.SystemAction.REBOOT
-            val isWol = sys == PcShortcutStore.SystemAction.WAKE_ON_LAN
-            val chip = TextView(this).apply {
-                text = item.label
-                textSize = size.textSp
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(
-                    when {
-                        isDanger -> 0xFFFF6B6B.toInt()
-                        isWol -> 0xFF34C759.toInt()
-                        else -> theme.primaryText
-                    }
+        if (showTopBar) {
+            PcShortcutStore.listForCategoryKey(appPrefs, topBarKey).forEach { item ->
+                wrap.addView(
+                    buildPcShortcutChip(
+                        item = item,
+                        size = size,
+                        theme = theme,
+                        onTap = { executePcShortcut(item) },
+                        onLongPress = { showPcShortcutQuickActions(item) { refreshPcShortcuts() } },
+                    )
                 )
-                setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
+            }
+
+            val addChip = TextView(this).apply {
+                text = "+"
+                textSize = size.textSp + 1f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(theme.btnAccentBg)
+                setPadding(dp(size.padHDp), dp(size.padVDp - 1), dp(size.padHDp), dp(size.padVDp - 1))
+                contentDescription = "Add shortcut to Top Bar"
                 background = GradientDrawable().apply {
                     cornerRadius = 10f * d
-                    setColor(theme.circleBtnBg)
+                    setColor(0)
                     setStroke(dp(1), theme.btnGhostBorder)
                 }
                 setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    executePcShortcut(item)
-                }
-                setOnLongClickListener {
-                    it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    showPcShortcutDialog(appPrefs, editing = item) { refreshPcShortcuts() }
-                    true
+                    showPcShortcutDialog(appPrefs, initialCategoryKey = topBarKey) { refreshPcShortcuts() }
                 }
             }
-            wrap.addView(chip)
+            wrap.addView(addChip)
         }
 
-        val addChip = TextView(this).apply {
-            text = "+"
-            textSize = size.textSp + 1f
+        // Single consistent "More ▾" pill stays available even when Top Bar shortcuts are hidden
+        val accentColor = ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg
+        val moreChip = TextView(this).apply {
+            text = "More ▾"
+            textSize = size.textSp
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(theme.btnAccentBg)
-            setPadding(dp(size.padHDp), dp(size.padVDp - 1), dp(size.padHDp), dp(size.padVDp - 1))
-            contentDescription = "Add shortcut to $activeCatLabel"
+            setTextColor(if (theme.statusBarLightIcons) theme.primaryText else accentColor)
+            setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
+            contentDescription = "More PC categories (Media, Miscellaneous, Display, Power)"
             background = GradientDrawable().apply {
                 cornerRadius = 10f * d
-                setColor(0)
-                setStroke(dp(1), theme.btnGhostBorder)
+                setColor(ColorUtil.withAlpha(accentColor, if (theme.statusBarLightIcons) 0x22 else 0x2C))
+                setStroke(dp(1), ColorUtil.withAlpha(accentColor, 0x88))
             }
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                showPcShortcutDialog(appPrefs, initialCategoryKey = activeCatKey) { refreshPcShortcuts() }
+                showPcMoreCategoriesSheet()
             }
         }
-        wrap.addView(addChip)
+        wrap.addView(moreChip)
+    }
 
-        val sizeChip = TextView(this).apply {
-            text = "Aa"
-            textSize = size.textSp - 0.5f
+    /**
+     * Spacious full-width bottom sheet for secondary PC categories (Media, Display, Power & custom).
+     * One-shot categories (Display, Power, custom) execute and auto-dismiss straight back to
+     * Top Bar + trackpad; Media stays open so you can tap Next/Prev/Play multiple times.
+     * Tap "≡ Organize" in the header to drag-and-move shortcuts across Top Bar and all categories.
+     */
+    private fun showPcMoreCategoriesSheet() {
+        val theme = ThemeManager.getActiveTheme(this)
+        val accentColor = ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+
+        val sheet = createDraggableBottomSheet(
+            theme = theme,
+            horizontalPaddingDp = 18,
+            bottomPaddingDp = 24,
+            defaultHeightFraction = 0.48f,
+        )
+        val dialog = sheet.dialog
+        val root = sheet.sheetRoot
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).also { it.bottomMargin = dp(10) }
+        }
+        val titleView = TextView(this).apply {
+            text = "More"
+            textSize = 17f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
+            maxLines = 1
+            setTextColor(theme.primaryText)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        header.addView(titleView)
+
+        fun shortSizeLabel(s: PcShortcutStore.ButtonSize): String = when (s) {
+            PcShortcutStore.ButtonSize.SMALL -> "Size: S"
+            PcShortcutStore.ButtonSize.MEDIUM -> "Size: M"
+            PcShortcutStore.ButtonSize.LARGE -> "Size: L"
+        }
+
+        fun utilPill(label: String): TextView = TextView(this).apply {
+            text = label
+            textSize = 11.5f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            maxLines = 1
             setTextColor(theme.secondaryText)
-            setPadding(dp(size.padHDp - 1), dp(size.padVDp), dp(size.padHDp - 1), dp(size.padVDp))
-            contentDescription = "Resize shortcut buttons (${size.label})"
+            setPadding(dp(9), dp(5), dp(9), dp(5))
             background = GradientDrawable().apply {
-                cornerRadius = 10f * d
-                setColor(0)
+                cornerRadius = 9f * d
+                setColor(theme.surfaceBg)
                 setStroke(dp(1), theme.btnGhostBorder)
             }
-            setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                val next = PcShortcutStore.cycleButtonSize(appPrefs)
-                refreshPcShortcuts()
-                Toast.makeText(this@MainActivity, "Shortcut size: ${next.label}", Toast.LENGTH_SHORT).show()
+        }
+
+        val organizeBtn = utilPill("≡ Organize")
+        val sizeBtn = utilPill(shortSizeLabel(PcShortcutStore.getButtonSize(appPrefs)))
+        val manageBtn = utilPill("Show/Hide")
+        header.addView(organizeBtn)
+        header.addView(sizeBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).also { it.marginStart = dp(6) })
+        header.addView(manageBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).also { it.marginStart = dp(6) })
+        root.addView(header)
+
+        val scroll = object : android.widget.ScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val mode = View.MeasureSpec.getMode(heightMeasureSpec)
+                val size = View.MeasureSpec.getSize(heightMeasureSpec)
+                val constrained = if (mode == View.MeasureSpec.EXACTLY) {
+                    heightMeasureSpec
+                } else {
+                    val limit = if (mode == View.MeasureSpec.AT_MOST) {
+                        minOf(size, sheet.defaultHeightPx)
+                    } else {
+                        sheet.defaultHeightPx
+                    }
+                    View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST)
+                }
+                super.onMeasure(widthMeasureSpec, constrained)
+            }
+        }.apply {
+            isVerticalScrollBarEnabled = false
+            isFillViewport = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        scroll.addView(body)
+        root.addView(scroll)
+
+        lateinit var renderSheet: () -> Unit
+        renderSheet = {
+            body.removeAllViews()
+            val chipSize = PcShortcutStore.getButtonSize(appPrefs)
+            sizeBtn.text = shortSizeLabel(chipSize)
+
+            val topBarKey = PcShortcutStore.Category.CUSTOM.key
+            val topBarHidden = !PcShortcutStore.isCategoryVisible(appPrefs, topBarKey)
+            val topBarCat = PcShortcutStore.allCategories(appPrefs).firstOrNull { it.key == topBarKey }
+            val topBarItems = if (topBarHidden) PcShortcutStore.listForCategoryKey(appPrefs, topBarKey) else emptyList()
+
+            val secondaryCats = buildList {
+                if (topBarHidden && topBarCat != null && topBarItems.isNotEmpty()) {
+                    add(topBarCat)
+                }
+                addAll(PcShortcutStore.visibleMoreCategories(appPrefs))
+            }
+
+            if (secondaryCats.isEmpty()) {
+                val emptyCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(16), dp(16), dp(16), dp(16))
+                    background = GradientDrawable().apply {
+                        cornerRadius = 14f * d
+                        setColor(theme.surfaceBg)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    )
+                }
+                emptyCard.addView(TextView(this).apply {
+                    text = "All categories are currently hidden for this PC."
+                    textSize = 14f
+                    setTextColor(theme.secondaryText)
+                })
+                emptyCard.addView(Button(this).apply {
+                    text = "Show Categories"
+                    isAllCaps = false
+                    textSize = 14f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setTextColor(theme.btnAccentText)
+                    background = GradientDrawable().apply {
+                        cornerRadius = 10f * d
+                        setColor(theme.btnAccentBg)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        dp(42),
+                    ).also { it.topMargin = dp(12) }
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        showPcCategoryVisibilityDialog(appPrefs) {
+                            refreshPcShortcuts()
+                            renderSheet()
+                        }
+                    }
+                })
+                body.addView(emptyCard)
+            } else {
+                secondaryCats.forEachIndexed { idx, cat ->
+                    val isMovedTopBar = cat.key == topBarKey
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(14), dp(12), dp(14), dp(14))
+                        background = GradientDrawable().apply {
+                            cornerRadius = 14f * d
+                            setColor(theme.surfaceBg)
+                        }
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        ).also { if (idx > 0) it.topMargin = dp(12) }
+                    }
+
+                    val catHeader = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = android.view.Gravity.CENTER_VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        ).also { it.bottomMargin = dp(10) }
+                    }
+                    val keepOpenHint = if (cat.key == PcShortcutStore.Category.MEDIA.key) " · stays open" else ""
+                    catHeader.addView(TextView(this).apply {
+                        text = cat.label.uppercase() + keepOpenHint
+                        textSize = 12f
+                        letterSpacing = 0.06f
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        setTextColor(theme.sectionLabel)
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    if (isMovedTopBar) {
+                        catHeader.addView(TextView(this).apply {
+                            text = "Show on Top"
+                            textSize = 11.5f
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                            setTextColor(accentColor)
+                            setPadding(dp(8), dp(2), dp(8), dp(2))
+                            background = GradientDrawable().apply {
+                                cornerRadius = 8f * d
+                                setColor(ColorUtil.withAlpha(accentColor, 0x1A))
+                                setStroke(dp(1), ColorUtil.withAlpha(accentColor, 0x66))
+                            }
+                            setOnClickListener {
+                                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                PcShortcutStore.setCategoryVisible(appPrefs, topBarKey, true)
+                                refreshPcShortcuts()
+                                renderSheet()
+                            }
+                        })
+                    }
+                    catHeader.addView(TextView(this).apply {
+                        text = "+ Add shortcut"
+                        textSize = 12.5f
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        setTextColor(theme.btnAccentBg)
+                        setPadding(dp(10), dp(2), dp(2), dp(2))
+                        setOnClickListener {
+                            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            showPcShortcutDialog(appPrefs, initialCategoryKey = cat.key) {
+                                refreshPcShortcuts()
+                                renderSheet()
+                            }
+                        }
+                    })
+                    card.addView(catHeader)
+
+                    val catWrap = WrapLayout(this).apply {
+                        hGapPx = dp(chipSize.gapDp)
+                        vGapPx = dp(chipSize.gapDp)
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        )
+                    }
+                    val items = PcShortcutStore.listForCategoryKey(appPrefs, cat.key)
+                    if (items.isEmpty()) {
+                        catWrap.addView(TextView(this).apply {
+                            text = "No shortcuts yet"
+                            textSize = 13f
+                            setTextColor(theme.secondaryText)
+                        })
+                    } else {
+                        val stayOpen = cat.key == PcShortcutStore.Category.MEDIA.key
+                        items.forEach { item ->
+                            catWrap.addView(
+                                buildPcShortcutChip(
+                                    item = item,
+                                    size = chipSize,
+                                    theme = theme,
+                                    onTap = {
+                                        executePcShortcut(item)
+                                        if (!stayOpen) dialog.dismiss()
+                                    },
+                                    onLongPress = {
+                                        showPcShortcutQuickActions(item) {
+                                            refreshPcShortcuts()
+                                            renderSheet()
+                                        }
+                                    },
+                                )
+                            )
+                        }
+                    }
+                    card.addView(catWrap)
+                    body.addView(card)
+                }
             }
         }
-        wrap.addView(sizeChip)
+
+        organizeBtn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            showPcOrganizeShortcutsSheet(appPrefs) {
+                refreshPcShortcuts()
+                renderSheet()
+            }
+        }
+        sizeBtn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            PcShortcutStore.cycleButtonSize(appPrefs)
+            refreshPcShortcuts()
+            renderSheet()
+        }
+        manageBtn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            showPcCategoryVisibilityDialog(appPrefs) {
+                refreshPcShortcuts()
+                renderSheet()
+            }
+        }
+
+        renderSheet()
+        sheet.bindScrollableContent(scroll, titleView)
+        sheet.show()
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         TestLog.touch(ev)
         if (ev.action == MotionEvent.ACTION_DOWN) {
             colorRowJustDismissed = false
-            dpadJustDismissed = false
-            if (dpadSwapped) {
-                val rect = android.graphics.Rect()
-                findViewById<View>(R.id.dpad_group).getGlobalVisibleRect(rect)
-                if (!rect.contains(ev.rawX.toInt(), ev.rawY.toInt())) {
-                    dpadJustDismissed = true
-                    setDpadSwapped(false)
-                }
-            }
             if (colorRowOpen) {
                 val colorRow = slideRow()
                 val rect = android.graphics.Rect()

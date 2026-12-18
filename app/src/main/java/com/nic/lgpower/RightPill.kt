@@ -11,14 +11,13 @@ enum class RightPill(val key: String, val label: String) {
         private const val PREF = "right_pill"
 
         fun get(prefs: SharedPreferences): RightPill =
-            when (prefs.getString(PREF, null)) {
+            when (prefs.getString(TvStore.devKey(prefs, PREF), null)) {
                 CHANNEL.key -> CHANNEL
                 BRIGHTNESS.key, "brightness_slider", "brightness_buttons" -> BRIGHTNESS
-                // Pre-1.35 installs stored a channel switch
-                else -> if (prefs.getBoolean("right_pill_channel", false)) CHANNEL else BRIGHTNESS
+                else -> BRIGHTNESS
             }
 
         fun set(prefs: SharedPreferences, mode: RightPill) =
-            prefs.edit().putString(PREF, mode.key).apply()
+            prefs.edit().putString(TvStore.devKey(prefs, PREF), mode.key).apply()
     }
 }

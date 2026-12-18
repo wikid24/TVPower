@@ -61,13 +61,23 @@ class HidProtocolTest {
     }
 
     @Test
-    fun consumerReportEncodesLittleEndian16BitUsage() {
-        val buf = ByteArray(2)
+    fun consumerReportEncodesVariableBitmaskForMediaAndMute() {
+        val buf = ByteArray(1)
         HidProtocol.fillConsumerReport(buf, HidProtocol.CONSUMER_PLAY_PAUSE)
-        assertArrayEquals(byteArrayOf(0xCD.toByte(), 0x00), buf)
+        assertArrayEquals(byteArrayOf(0x01), buf)
+
+        HidProtocol.fillConsumerReport(buf, HidProtocol.CONSUMER_MUTE)
+        assertArrayEquals(byteArrayOf(0x10), buf)
 
         HidProtocol.fillConsumerReport(buf, HidProtocol.CONSUMER_VOL_UP)
-        assertArrayEquals(byteArrayOf(0xE9.toByte(), 0x00), buf)
+        assertArrayEquals(byteArrayOf(0x20), buf)
+
+        HidProtocol.fillConsumerReport(buf, HidProtocol.CONSUMER_VOL_DOWN)
+        assertArrayEquals(byteArrayOf(0x40), buf)
+
+        // Verify descriptor declares Mute (0x09, 0xE2) inside the Variable Consumer Control report
+        val desc = HidProtocol.DESCRIPTOR
+        assertTrue(desc.indices.any { i -> i + 1 < desc.size && desc[i] == 0x09.toByte() && desc[i + 1] == 0xE2.toByte() })
     }
 
     @Test
