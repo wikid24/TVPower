@@ -74,7 +74,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Add TV, Shield, or PC"
+                    android:text="Add TV, Shield, PC, or Lights"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp" />
 
@@ -93,7 +93,7 @@
                 android:tag="row_value"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Tap a device to edit its name, IP/MAC address, or remove it. Drag ≡ to reorder how devices appear left-to-right on the remote."
+                android:text="Tap a device to edit or remove it. Drag ≡ to reorder, or tap the eye icon to show/hide a device on the remote's top pill bar."
                 android:textColor="#8E8E93"
                 android:textSize="12sp"
                 android:lineSpacingExtra="2dp"
@@ -805,6 +805,170 @@
 
             </LinearLayout>
 
+
+        </LinearLayout>
+
+        <!-- ─── SMART HOME / LIGHTS ─── -->
+        <TextView
+            android:id="@+id/tv_section_smart_home"
+            android:tag="section_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="SMART LIGHTS"
+            android:textColor="#8E8E93"
+            android:textSize="12sp"
+            android:letterSpacing="0.06"
+            android:paddingHorizontal="4dp"
+            android:layout_marginTop="28dp"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/group_smart_home"
+            android:tag="surface_bg"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/bg_section_group"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/row_smart_scan"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackground">
+
+                <TextView
+                    android:tag="row_label"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Scan &amp; Add Lights"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/tv_smart_lights_count"
+                    android:tag="row_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0 lights"
+                    android:textColor="#8E8E93"
+                    android:textSize="14sp"
+                    android:layout_marginEnd="6dp" />
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_chevron_right"
+                    android:scaleType="fitCenter"
+                    android:tint="#555555" />
+
+            </LinearLayout>
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
+
+            <LinearLayout
+                android:id="@+id/row_smart_new_group"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackground">
+
+                <TextView
+                    android:tag="row_label"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Create Light Group"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/tv_smart_groups_count"
+                    android:tag="row_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0 groups"
+                    android:textColor="#8E8E93"
+                    android:textSize="14sp"
+                    android:layout_marginEnd="6dp" />
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_chevron_right"
+                    android:scaleType="fitCenter"
+                    android:tint="#555555" />
+
+            </LinearLayout>
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
+
+            <LinearLayout
+                android:id="@+id/row_smart_presets"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackground">
+
+                <TextView
+                    android:tag="row_label"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Manage Light Presets"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/tv_smart_presets_count"
+                    android:tag="row_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="4 presets"
+                    android:textColor="#8E8E93"
+                    android:textSize="14sp"
+                    android:layout_marginEnd="6dp" />
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_chevron_right"
+                    android:scaleType="fitCenter"
+                    android:tint="#555555" />
+
+            </LinearLayout>
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
+
+            <TextView
+                android:id="@+id/tv_smart_drivers_summary"
+                android:tag="row_value"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Supported protocols: Yeelight (LAN Control). Built on an extensible local driver architecture for future smart-home devices."
+                android:textColor="#8E8E93"
+                android:textSize="12sp"
+                android:lineSpacingExtra="2dp"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="12dp" />
 
         </LinearLayout>
 

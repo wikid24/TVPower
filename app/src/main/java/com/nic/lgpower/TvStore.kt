@@ -19,6 +19,7 @@ object TvStore {
     const val TYPE_ANDROID_TV = "android_tv"
     const val TYPE_BT_PC = "bt_pc"
     const val TYPE_WIFI_PC = "wifi_pc"
+    const val TYPE_SMART_HOME = "smart_home"
 
     /** Sentinel value stored in [Tv.accentColor] when the user explicitly turns off the device accent. */
     const val ACCENT_OFF = 0
@@ -44,6 +45,7 @@ object TvStore {
         TYPE_ANDROID_TV -> 0xFF00BFA5.toInt()
         TYPE_WIFI_PC    -> 0xFF7C4DFF.toInt()
         TYPE_BT_PC      -> 0xFF38BDF8.toInt()
+        TYPE_SMART_HOME -> 0xFFF59E0B.toInt()
         else            -> 0xFFE63946.toInt() // LG webOS
     }
 
@@ -63,6 +65,7 @@ object TvStore {
         TYPE_SAMSUNG    -> "Samsung Smart TV (Wi-Fi)"
         TYPE_WIFI_PC    -> "PC (Wi-Fi)"
         TYPE_BT_PC      -> "PC (Bluetooth)"
+        TYPE_SMART_HOME -> "Smart Lights (Wi-Fi)"
         else            -> "LG TV (webOS · Wi-Fi)"
     }
 
@@ -78,6 +81,7 @@ object TvStore {
         val themeId: String? = null,
         val accentOkButton: Boolean = false,
         val shortcutStyle: String? = null,
+        val hiddenFromPills: Boolean = false,
     )
 
     private const val LIST = "tvs"
@@ -143,6 +147,13 @@ object TvStore {
 
     fun activeIsPc(prefs: SharedPreferences): Boolean = isPc(active(prefs))
 
+    fun isSmartHome(tv: Tv?): Boolean = tv?.type == TYPE_SMART_HOME
+
+    fun activeIsSmartHome(prefs: SharedPreferences): Boolean = isSmartHome(active(prefs))
+
+    /** Devices currently visible on the quick-switch pill bar at the top of the remote. */
+    fun visibleInPills(devices: List<Tv>): List<Tv> = devices.filter { !it.hiddenFromPills }
+
     /** Display name for the remote's title. */
     fun activeName(prefs: SharedPreferences): String = active(prefs)?.name ?: "TV Power"
 
@@ -164,6 +175,10 @@ object TvStore {
             TYPE_BT_PC, TYPE_WIFI_PC -> {
                 val n = all.count { it.type == TYPE_BT_PC || it.type == TYPE_WIFI_PC }
                 if (n == 0) "PC" else "PC ${n + 1}"
+            }
+            TYPE_SMART_HOME -> {
+                val n = all.count { it.type == TYPE_SMART_HOME }
+                if (n == 0) "Lights" else "Lights ${n + 1}"
             }
             else -> {
                 val n = all.count { it.type == TYPE_WEBOS }
@@ -333,6 +348,13 @@ object TvStore {
         })
     }
 
+    /** Shows or hides a saved device on the top quick-switch pill bar without removing it. */
+    @Synchronized fun setHiddenFromPills(prefs: SharedPreferences, id: String, hidden: Boolean) {
+        write(prefs, read(prefs).map {
+            if (it.id == id) it.copy(hiddenFromPills = hidden) else it
+        })
+    }
+
     /** Clears per-device theme overrides referencing a deleted custom theme. */
     @Synchronized fun clearThemeReference(prefs: SharedPreferences, deletedThemeId: String) {
         val current = read(prefs)
@@ -360,6 +382,7 @@ object TvStore {
             .remove("${MainActivity.PREF_BRIGHTNESS_SWIPE}_$id")
             .apply()
         PcShortcutStore.removeForDevice(prefs, id)
+        SmartHomeStore.removeForProfile(prefs, id)
         if (prefs.getString(ACTIVE, null) == id) {
             val next = rest.firstOrNull()
             if (next != null) switchTo(prefs, next.id)
@@ -388,6 +411,7 @@ object TvStore {
             val accentOk = o.optBoolean("accent_ok", false)
             val shortcutStyle = if (o.has("shortcut_style") && !o.isNull("shortcut_style"))
                 o.optString("shortcut_style").ifBlank { null } else null
+            val hiddenPills = o.optBoolean("hidden_pills", false)
             Tv(
                 o.getString("id"),
                 o.getString("name"),
@@ -400,6 +424,7 @@ object TvStore {
                 themeId,
                 accentOk,
                 shortcutStyle,
+                hiddenPills,
             )
         }
     }.getOrDefault(emptyList())
@@ -419,6 +444,7 @@ object TvStore {
             if (!it.themeId.isNullOrBlank()) obj.put("theme", it.themeId)
             if (it.accentOkButton) obj.put("accent_ok", true)
             if (!it.shortcutStyle.isNullOrBlank()) obj.put("shortcut_style", it.shortcutStyle)
+            if (it.hiddenFromPills) obj.put("hidden_pills", true)
             arr.put(obj)
         }
         prefs.edit().putString(LIST, arr.toString()).apply()

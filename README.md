@@ -1,27 +1,30 @@
-<img src="screenshots/v6/banner.png" width="100%" alt="TV Power — A remote for LG webOS TVs, Samsung Smart TVs, Android TV / Google TV, NVIDIA Shield, and PCs over Wi-Fi & Bluetooth.">
+<img src="screenshots/v6/banner.png" width="100%" alt="TV Power — A remote for LG webOS TVs, Samsung Smart TVs, Android TV / Google TV, NVIDIA Shield, PCs, and Smart Lights over Wi-Fi & Bluetooth.">
 
 <p align="center">
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/wikid24/TVPower?label=release&color=e63946" alt="Latest release"></a>
 </p>
 
-**TV Power** is a free, open-source Android remote for **LG webOS TVs**, **Samsung Smart TVs**, **Android TV / Google TV**, **NVIDIA Shield**, and **PCs (mouse & keyboard over Wi-Fi or Bluetooth)**. Control all of your devices from one clean app — no ads, no accounts, nothing tracked.
+**TV Power** is a free, open-source Android remote for **LG webOS TVs**, **Samsung Smart TVs**, **Android TV / Google TV**, **NVIDIA Shield**, **PCs (mouse & keyboard over Wi-Fi or Bluetooth)**, and **Smart Lights (Yeelight LAN, built on an extensible local smart-home architecture)**. Control all of your devices from one clean app — no ads, no accounts, nothing tracked.
 
 <p align="center">
   <img src="screenshots/v6/01_main_dark.png" width="24%" alt="LG TV remote">
   <img src="screenshots/v6/12_samsung.png" width="24%" alt="Samsung Smart TV remote">
   <img src="screenshots/v6/09_shield.png" width="24%" alt="NVIDIA Shield remote">
-  <img src="screenshots/v6/11_pc_wifi.png" width="24%" alt="PC over Wi-Fi">
+  <img src="screenshots/v6/13_lights.png" width="24%" alt="Smart Lights & Groups">
 </p>
 <p align="center">
+  <img src="screenshots/v6/11_pc_wifi.png" width="24%" alt="PC over Wi-Fi">
   <img src="screenshots/v6/10_pc_bluetooth.png" width="24%" alt="PC over Bluetooth">
-  <img src="screenshots/v6/02_tvs.png" width="24%" alt="Multiple devices in one place">
   <img src="screenshots/v6/03_touchpad.png" width="24%" alt="Touchpad">
   <img src="screenshots/v6/07_main_light.png" width="24%" alt="Light and custom themes">
 </p>
 
 ## Features
 
-- **All your devices in one app** — Pair multiple LG TVs, Samsung TVs, Android TVs / Google TVs, NVIDIA Shields, and PCs, drag to reorder them left-to-right in Settings, and switch between them in one tap.
+- **All your devices in one app** — Pair multiple LG TVs, Samsung TVs, Android TVs / Google TVs, NVIDIA Shields, PCs, and Smart Lights, drag to reorder them left-to-right in Settings, hide or show individual devices on the top quick-switch pill bar, and switch between them in one tap.
+- **Smart Lights & Groups (Extensible Local Smart Home)** — Fast, 1-tap control for **Yeelight Wi-Fi bulbs** (UDP multicast auto-discovery + pooled local TCP control, no cloud or account required) built on a driver-based architecture ready for future local smart-home protocols.
+  - Create groups instantly with default names, **drag & drop lights** into groups, between groups, or out of groups, and collapse the individual lights list once grouped.
+  - Exposed **Brightness** and **Color Temperature (`1700K–6500K`)** sliders right on every group card, plus **per-group editable presets** (tap to apply, long-press to customize brightness/warmth/RGB color with live preview, or `+` to save your current look) and 1-tap inline renaming.
 - **PC Mouse & Keyboard (Wi-Fi or Bluetooth)** — Use your phone as a responsive multi-touch trackpad (left/right click, two-finger scroll, pinch to zoom, long-press to drag, phone volume buttons for PC volume) with a keyboard that includes `Ctrl`, `Shift`, `Alt`, `Win`, arrow keys, `F1`–`F12`, live Caps Lock / Scroll Lock indicators, and fast cursor-aware mid-sentence editing.
   - **Over Wi-Fi (Windows & Linux):** Pairs with the lightweight [TV Power PC Server](pc-server/README.md) tray app for fast wireless control, display switching, and power actions.
   - **Over Bluetooth (Windows, macOS & Linux):** Connects directly as a wireless mouse and keyboard with no PC software needed.
@@ -46,14 +49,19 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 
 ## Quick Setup
 
+### Smart Lights (Yeelight LAN)
+1. In the **Yeelight** app, open each bulb › **Settings › LAN Control** and turn it on.
+2. In TV Power, tap the device name at the top → **Add TV, Shield, PC, or Lights** and tap the discovered **Smart Lights** entry (or tap **Add Smart Lights (Wi-Fi)** to scan or enter a bulb's IP on port `55443`).
+3. Tap **`+ Group`** to create a room group, drag **`≡`** from any light onto the group card, and tap **`LIGHTS ▾`** to collapse the individual list when done.
+
 ### PC over Wi-Fi
 1. Download and run **TV Power PC Server** on your Windows or Linux PC (it sits quietly in your taskbar/system tray).
 2. *(Recommended on Windows)* Accept the one-time **Install Windows Service** prompt (or choose it anytime from the tray icon) so your phone can control apps that require administrator rights, UAC prompts, and the Windows login screen without ever asking for admin rights again.
-3. In TV Power on your phone, tap the device name at the top → **Add TV, Shield, or PC** and select your PC.
+3. In TV Power on your phone, tap the device name at the top → **Add TV, Shield, PC, or Lights** and select your PC.
 4. Enter the 6-digit PIN shown on your PC and give it a name.
 
 ### PC over Bluetooth
-1. Tap the device name at the top → **Add TV, Shield, or PC** → **Connect PC via Bluetooth**.
+1. Tap the device name at the top → **Add TV, Shield, PC, or Lights** → **Connect PC via Bluetooth**.
 2. Tap **Scan for PCs** (or make your phone discoverable from your PC's Bluetooth settings) and accept the pairing prompt on both devices.
 
 *(If your phone was previously paired to the PC in Android's Bluetooth settings, unpair it on both devices first and pair from inside TV Power.)*
@@ -70,7 +78,7 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 
 ### Android TV / Google TV & NVIDIA Shield
 1. Connect your phone and TV or streaming box to the same Wi-Fi network.
-2. Tap **Add TV, Shield, or PC**, select your device (NVIDIA Shield devices are automatically detected with mouse & app features enabled; Google TV Streamer, Sony Bravia, Onn, and others pair as Android TV), and enter the 6-character pairing code shown on your TV.
+2. Tap **Add TV, Shield, PC, or Lights**, select your device (NVIDIA Shield devices are automatically detected with mouse & app features enabled; Google TV Streamer, Sony Bravia, Onn, and others pair as Android TV), and enter the 6-character pairing code shown on your TV.
 
 ## Build from Source
 
@@ -79,4 +87,4 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 
 ## Disclaimer
 
-TV Power is an independent hobby project and is not affiliated with, endorsed by, or connected to LG Electronics, Samsung Electronics, Google, Sony, or NVIDIA. LG, webOS, Samsung, Tizen, Android TV, Google TV, and NVIDIA Shield are trademarks of their respective owners.
+TV Power is an independent hobby project and is not affiliated with, endorsed by, or connected to LG Electronics, Samsung Electronics, Google, Sony, NVIDIA, or Yeelight. LG, webOS, Samsung, Tizen, Android TV, Google TV, NVIDIA Shield, and Yeelight are trademarks of their respective owners.

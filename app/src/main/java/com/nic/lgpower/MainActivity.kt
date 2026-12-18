@@ -47,6 +47,9 @@ class MainActivity : AppCompatActivity() {
     private var androidTvMode = false
     private var pcMode = false
     private var wifiPcMode = false
+    private var smartHomeMode = false
+    private var smartHomeController: SmartHomeController? = null
+    private var smartHomePanel: SmartHomeUi.Panel? = null
     private fun pcSink(): PcInputSink = if (wifiPcMode) wifiPc else btHid
     private fun sendSamsungKeyResult(key: String): WebOsClient.Result =
         when (val r = samsungClient.sendKey(key)) {
@@ -176,8 +179,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // First launch: no TV configured — go through setup before showing the remote
-        if (client.tvIp.isBlank()) {
+        // First launch: no device configured — go through setup before showing the remote
+        if (TvStore.list(appPrefs).isEmpty() && client.tvIp.isBlank()) {
             // Fresh install: nothing is "new" to this user, so no what's-new on first open
             appPrefs.edit().putInt("last_seen_version", BuildConfig.VERSION_CODE).apply()
             startActivity(android.content.Intent(this, SetupActivity::class.java))
@@ -191,6 +194,7 @@ class MainActivity : AppCompatActivity() {
         androidTvMode = TvStore.activeIsAndroidTv(appPrefs)
         pcMode = TvStore.activeIsPc(appPrefs)
         wifiPcMode = TvStore.activeIsWifiPc(appPrefs)
+        smartHomeMode = TvStore.activeIsSmartHome(appPrefs)
         SystemBars.applyTo(
             this,
             findViewById(R.id.main_root),
@@ -217,6 +221,7 @@ class MainActivity : AppCompatActivity() {
         }
         setupTitlePicker()
         setupPcModeControls()
+        setupSmartHomeMode()
         applyDeviceMode()
         applyVolumeVisibility()
 
@@ -985,7 +990,8 @@ class MainActivity : AppCompatActivity() {
             shieldMode != TvStore.activeIsAndroidTvFamily(appPrefs) ||
             androidTvMode != TvStore.activeIsAndroidTv(appPrefs) ||
             pcMode != TvStore.activeIsPc(appPrefs) ||
-            wifiPcMode != TvStore.activeIsWifiPc(appPrefs)
+            wifiPcMode != TvStore.activeIsWifiPc(appPrefs) ||
+            smartHomeMode != TvStore.activeIsSmartHome(appPrefs)
         ) {
             recreate()
             return
@@ -995,6 +1001,7 @@ class MainActivity : AppCompatActivity() {
         if (appPrefs.getBoolean(PREF_TOUR_PENDING, false)) {
             appPrefs.edit().putBoolean(PREF_TOUR_PENDING, false).apply()
             val tourKind = when {
+                smartHomeMode -> Tour.DeviceKind.SMART_HOME
                 wifiPcMode -> Tour.DeviceKind.WIFI_PC
                 pcMode -> Tour.DeviceKind.BLUETOOTH_PC
                 androidTvMode -> Tour.DeviceKind.ANDROID_TV
@@ -1040,6 +1047,12 @@ class MainActivity : AppCompatActivity() {
         else
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
+        if (smartHomeMode) {
+            applyDeviceMode()
+            smartHomePanel?.render(forceRebuild = true)
+            startWatching()
+            return
+        }
         if (pcMode) {
             applyDeviceMode()
             refreshPcShortcuts()
@@ -1173,6 +1186,9 @@ class MainActivity : AppCompatActivity() {
         shieldMousePairDialog = null
         stopKeyboardFocus?.invoke()
         stopKeyboardFocus = null
+        smartHomeController?.close()
+        smartHomeController = null
+        smartHomePanel = null
         LowLatencyWifi.release()
         super.onDestroy()
     }
@@ -1578,6 +1594,18 @@ class MainActivity : AppCompatActivity() {
     private fun startWatching() {
         stopWatching?.invoke()
         stopWatching = null
+        if (smartHomeMode) {
+            setStatus(TvStatus.CHECKING)
+            smartHomeController?.refreshAll { online, total ->
+                if (!isFinishing && smartHomeMode) {
+                    updateSmartHomeStatusDot(online, total)
+                }
+            }
+            stopWatching = {
+                SmartDriverRegistry.closeAll()
+            }
+            return
+        }
         if (pcMode) {
             if (wifiPcMode) {
                 val active = TvStore.active(appPrefs)
@@ -1841,7 +1869,8 @@ class MainActivity : AppCompatActivity() {
             val tvs = TvStore.list(appPrefs)
             val activeId = TvStore.activeId(appPrefs)
             val items = tvs.map {
-                val label = when {
+                val baseLabel = when {
+                    TvStore.isSmartHome(it) -> "${it.name} (Lights)"
                     TvStore.isWifiPc(it) -> "${it.name} (Wi-Fi PC)"
                     TvStore.isBtPc(it) -> "${it.name} (Bluetooth PC)"
                     TvStore.isShield(it) -> "${it.name} (Shield)"
@@ -1849,8 +1878,9 @@ class MainActivity : AppCompatActivity() {
                     TvStore.isSamsung(it) -> "${it.name} (Samsung)"
                     else -> it.name
                 }
+                val label = if (it.hiddenFromPills) "$baseLabel · hidden" else baseLabel
                 Triple(it.id, label, it.id == activeId)
-            } + Triple("__add", "Add TV, Shield, or PC…", false)
+            } + Triple("__add", "Add TV, Shield, PC, or Lights…", false)
             showPickerSheet("Devices", items, onLongPress = { id -> if (id != "__add") showTvActions(id) }) { id ->
                 when {
                     id == "__add" -> startActivity(android.content.Intent(this, SetupActivity::class.java)
@@ -1864,8 +1894,9 @@ class MainActivity : AppCompatActivity() {
     private fun refreshQuickSwitch() {
         val scroll = findViewById<View>(R.id.device_quick_switch_scroll)
         val container = findViewById<LinearLayout>(R.id.device_quick_switch)
-        val devices = TvStore.list(appPrefs)
-        if (devices.size <= 1) {
+        val allDevices = TvStore.list(appPrefs)
+        val devices = TvStore.visibleInPills(allDevices)
+        if (allDevices.size <= 1 || devices.isEmpty()) {
             scroll.visibility = View.GONE
             return
         }
@@ -1878,6 +1909,7 @@ class MainActivity : AppCompatActivity() {
             val selected = dev.id == activeId
             val isWifiPc = TvStore.isWifiPc(dev)
             val isBtPc = TvStore.isBtPc(dev)
+            val isSmartHome = TvStore.isSmartHome(dev)
             val devAccent = TvStore.effectiveAccent(dev)
             val selectedBg = devAccent ?: theme.btnAccentBg
             val selectedFg = if (devAccent != null) ColorUtil.contrastText(devAccent) else theme.btnAccentText
@@ -1893,6 +1925,18 @@ class MainActivity : AppCompatActivity() {
                 setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
                 setPadding((11 * d).toInt(), (5 * d).toInt(), (12 * d).toInt(), (5 * d).toInt())
                 when {
+                    isSmartHome -> {
+                        val iconTint = when {
+                            selected -> selectedFg
+                            devAccent != null -> devAccent
+                            else -> 0xFFF59E0B.toInt()
+                        }
+                        val dr = AppCompatResources.getDrawable(this@MainActivity, R.drawable.ic_lightbulb)?.mutate()
+                        dr?.setBounds(0, 0, (13 * d).toInt(), (13 * d).toInt())
+                        dr?.setTint(iconTint)
+                        setCompoundDrawablesRelative(dr, null, null, null)
+                        compoundDrawablePadding = (5 * d).toInt()
+                    }
                     isWifiPc || isBtPc -> {
                         val iconRes = if (isWifiPc) R.drawable.ic_transport_wifi else R.drawable.ic_transport_bluetooth
                         val iconTint = when {
@@ -1922,14 +1966,19 @@ class MainActivity : AppCompatActivity() {
                     cornerRadius = 14 * d
                     setColor(if (selected) selectedBg else theme.surfaceBg)
                 }
-                isClickable = !selected
-                isFocusable = !selected
+                isClickable = true
+                isFocusable = true
                 if (!selected) {
                     setOnClickListener {
                         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         TvStore.switchTo(appPrefs, dev.id)
                         recreate()
                     }
+                }
+                setOnLongClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    showTvActions(dev.id)
+                    true
                 }
             }
             val lp = LinearLayout.LayoutParams(
@@ -1941,10 +1990,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupSmartHomeMode() {
+        if (!smartHomeMode) return
+        val profileId = TvStore.activeId(appPrefs) ?: return
+        val container = findViewById<LinearLayout>(R.id.lights_remote_body)
+        val ctrl = SmartHomeController(
+            context = this,
+            prefs = appPrefs,
+            profileId = profileId,
+            onStateChanged = {
+                if (!isFinishing && smartHomeMode) {
+                    smartHomePanel?.render()
+                    val devs = smartHomeController?.devices().orEmpty()
+                    val online = devs.count { smartHomeController?.stateOf(it.id)?.online == true }
+                    updateSmartHomeStatusDot(online, devs.size)
+                }
+            },
+        )
+        smartHomeController = ctrl
+        smartHomePanel = SmartHomeUi.Panel(
+            activity = this,
+            root = container,
+            prefs = appPrefs,
+            profileId = profileId,
+            controller = ctrl,
+            onStatusChange = { online, total -> updateSmartHomeStatusDot(online, total) },
+        )
+        smartHomePanel?.render(forceRebuild = true)
+    }
+
+    private fun updateSmartHomeStatusDot(onlineCount: Int, totalCount: Int) {
+        when {
+            totalCount == 0 -> setStatus(TvStatus.DISCONNECTED)
+            onlineCount > 0 -> setStatus(TvStatus.CONNECTED)
+            else -> setStatus(TvStatus.DISCONNECTED)
+        }
+    }
+
     private fun applyDeviceMode() {
-        findViewById<View>(R.id.tv_remote_body).visibility = if (pcMode) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.tv_remote_body).visibility = if (pcMode || smartHomeMode) View.GONE else View.VISIBLE
         findViewById<View>(R.id.pc_remote_body).visibility = if (pcMode) View.VISIBLE else View.GONE
-        if (pcMode) return
+        findViewById<View>(R.id.lights_remote_body).visibility = if (smartHomeMode) View.VISIBLE else View.GONE
+        if (pcMode || smartHomeMode) return
         val normalRow = findViewById<LinearLayout>(R.id.normal_bottom_row)
         val mediaRow = findViewById<View>(R.id.media_buttons_row)
         val btnInput = findViewById<android.widget.ImageButton>(R.id.btn_input)
@@ -2063,18 +2150,32 @@ class MainActivity : AppCompatActivity() {
 
     private fun showTvActions(id: String) {
         val tv = TvStore.list(appPrefs).firstOrNull { it.id == id } ?: return
-        showPickerSheet(tv.name, listOf(Triple("rename", "Rename", false), Triple("remove", "Remove", false))) { action ->
+        val pillToggleLabel = if (tv.hiddenFromPills) "Show on pill bar" else "Hide from pill bar"
+        val actions = listOf(
+            Triple("toggle_pill", pillToggleLabel, false),
+            Triple("rename", "Rename", false),
+            Triple("remove", "Remove", false),
+        )
+        showPickerSheet(tv.name, actions) { action ->
             when (action) {
+                "toggle_pill" -> {
+                    TvStore.setHiddenFromPills(appPrefs, id, !tv.hiddenFromPills)
+                    refreshQuickSwitch()
+                }
                 "rename" -> showRenameDialog(tv)
                 "remove" -> showWarningSheet(
-                    chipText = "REMOVE TV",
+                    chipText = if (TvStore.isSmartHome(tv)) "REMOVE LIGHTS" else "REMOVE DEVICE",
                     title = "Remove ${tv.name}?",
-                    body = "The pairing with this TV is forgotten. You can add it again from the TV picker, which asks the TV to pair once more.",
+                    body = if (TvStore.isSmartHome(tv)) {
+                        "This Lights profile and its saved smart lights and groups are removed from TV Power."
+                    } else {
+                        "The pairing with this device is forgotten. You can add it again from the device picker."
+                    },
                     buttonText = "Remove",
                     cancelClosesScreen = false,
                     onAccept = {
                         TvStore.remove(appPrefs, id)
-                        if (client.tvIp.isBlank()) {
+                        if (TvStore.list(appPrefs).isEmpty() && client.tvIp.isBlank()) {
                             startActivity(android.content.Intent(this, SetupActivity::class.java)); finish()
                         } else recreate()
                     }
@@ -2798,6 +2899,7 @@ class MainActivity : AppCompatActivity() {
 
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (smartHomeMode) return super.onKeyDown(keyCode, event)
         if (pcMode) {
             return when (keyCode) {
                 KeyEvent.KEYCODE_VOLUME_UP -> {

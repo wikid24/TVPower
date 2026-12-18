@@ -175,6 +175,30 @@ class TvStoreTest {
         )
     }
 
+    @Test
+    fun devicePillVisibility_andSmartHomeTypePersistCleanly() {
+        val prefs = testPrefs()
+        prefs.edit().putString("tv_ip", "192.168.1.10").apply()
+        val lg = TvStore.addFromLive(prefs, "LG TV", type = TvStore.TYPE_WEBOS)
+        prefs.edit().putString("tv_ip", "192.168.1.20").apply()
+        val shield = TvStore.addFromLive(prefs, "Shield", type = TvStore.TYPE_SHIELD)
+        val lights = SmartHomeStore.ensureLightsProfile(prefs, "Lights")
+
+        assertEquals(TvStore.TYPE_SMART_HOME, lights.type)
+        assertEquals("Smart Lights (Wi-Fi)", TvStore.deviceTypeLabel(TvStore.TYPE_SMART_HOME))
+        assertEquals(3, TvStore.visibleInPills(TvStore.list(prefs)).size)
+
+        // Hide Shield from the quick-switch pill bar; it remains saved in TvStore.list
+        TvStore.setHiddenFromPills(prefs, shield.id, true)
+        val all = TvStore.list(prefs)
+        assertEquals(3, all.size)
+        assertEquals(listOf(lg.id, lights.id), TvStore.visibleInPills(all).map { it.id })
+
+        // Re-show Shield
+        TvStore.setHiddenFromPills(prefs, shield.id, false)
+        assertEquals(3, TvStore.visibleInPills(TvStore.list(prefs)).size)
+    }
+
     private fun testPrefs(): SharedPreferences = object : SharedPreferences {
         val map = HashMap<String, Any?>()
         override fun getAll(): MutableMap<String, *> = map

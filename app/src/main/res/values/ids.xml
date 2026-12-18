@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="lights_quick_bar" type="id" />
+    <item name="lights_groups_section" type="id" />
+    <item name="lights_devices_section" type="id" />
+</resources>

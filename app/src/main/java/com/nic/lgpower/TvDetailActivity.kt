@@ -31,6 +31,7 @@ class TvDetailActivity : AppCompatActivity() {
         val isAndroidTv = TvStore.isAndroidTv(tv)
         val isBtPc = TvStore.isBtPc(tv)
         val isWifiPc = TvStore.isWifiPc(tv)
+        val isSmartHome = TvStore.isSmartHome(tv)
         val isPc = isBtPc || isWifiPc
         val typeLabel = TvStore.deviceTypeLabel(tv.type)
         findViewById<TextView>(R.id.tv_detail_title).text = tv.name
@@ -39,7 +40,21 @@ class TvDetailActivity : AppCompatActivity() {
         findViewById<EditText>(R.id.edit_name).setText(tv.name)
         findViewById<EditText>(R.id.edit_tv_ip).setText(tv.ip)
         findViewById<EditText>(R.id.edit_tv_mac).setText(tv.mac)
+        val pillSwitch = findViewById<android.widget.Switch>(R.id.switch_show_in_pills)
+        pillSwitch.isChecked = !tv.hiddenFromPills
+        pillSwitch.setOnCheckedChangeListener { _, isChecked ->
+            TvStore.setHiddenFromPills(prefs, tvId, !isChecked)
+        }
         when {
+            isSmartHome -> {
+                findViewById<View>(R.id.row_tv_ip).visibility = View.GONE
+                findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
+                findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
+                findViewById<TextView>(R.id.tv_mac_hint).text =
+                    "Controls Wi-Fi smart lights (Yeelight LAN Control and future smart home drivers) directly over your local network. Individual bulbs and groups are managed on the Lights screen."
+                findViewById<Button>(R.id.btn_use_tv).text = "Open Lights"
+                findViewById<Button>(R.id.btn_remove_tv).text = "Remove Lights profile"
+            }
             isBtPc -> {
                 findViewById<TextView>(R.id.label_tv_ip).text = "Bluetooth Address"
                 findViewById<EditText>(R.id.edit_tv_ip).isEnabled = false
@@ -75,19 +90,21 @@ class TvDetailActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_use_tv).visibility = if (isActive) View.GONE else View.VISIBLE
 
         findViewById<Button>(R.id.btn_use_tv).setOnClickListener {
-            save(isBtPc)
+            save(isBtPc, isSmartHome)
             TvStore.switchTo(prefs, tvId)
             finish()
         }
         findViewById<Button>(R.id.btn_remove_tv).setOnClickListener {
             showWarningSheet(
                 chipText = when {
+                    isSmartHome -> "REMOVE LIGHTS"
                     isPc -> "REMOVE PC"
                     isShield -> "REMOVE SHIELD"
                     else -> "REMOVE TV"
                 },
                 title = "Remove ${tv.name}?",
                 body = when {
+                    isSmartHome -> "This Lights profile and its saved smart lights and groups are removed from TV Power. Your bulbs themselves are unaffected."
                     isBtPc -> "This PC and its custom shortcuts are removed from TV Power. Your phone's system Bluetooth pairing is unchanged."
                     isWifiPc -> "This Wi-Fi PC and its custom shortcuts are removed from TV Power. Pairing again will ask for a 6-digit PIN from the PC taskbar."
                     isShield -> "The pairing with this NVIDIA Shield is forgotten. Adding it again asks for a new pairing code on the screen."
@@ -103,18 +120,22 @@ class TvDetailActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         if (!removed) {
-            val isBtPc = TvStore.isBtPc(TvStore.list(prefs).firstOrNull { it.id == tvId })
-            save(isBtPc)
+            val current = TvStore.list(prefs).firstOrNull { it.id == tvId }
+            save(TvStore.isBtPc(current), TvStore.isSmartHome(current))
         }
     }
 
-    private fun save(isBtPc: Boolean = false) {
-        val rawIp = findViewById<EditText>(R.id.edit_tv_ip).text.toString().trim()
+    private fun save(isBtPc: Boolean = false, isSmartHome: Boolean = false) {
+        val rawIp = if (isSmartHome) "lan" else findViewById<EditText>(R.id.edit_tv_ip).text.toString().trim()
         TvStore.update(
             prefs, tvId,
             name = findViewById<EditText>(R.id.edit_name).text.toString(),
             ip = rawIp,
-            mac = if (isBtPc) rawIp else macList(findViewById<EditText>(R.id.edit_tv_mac).text.toString()).joinToString(", ")
+            mac = when {
+                isSmartHome -> ""
+                isBtPc -> rawIp
+                else -> macList(findViewById<EditText>(R.id.edit_tv_mac).text.toString()).joinToString(", ")
+            }
         )
     }
 

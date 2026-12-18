@@ -37,6 +37,7 @@ class SetupActivity : AppCompatActivity() {
     private val udns = HashMap<String, String>()
     private val pcMacs = HashMap<String, String>()
     private val samsungInfos = HashMap<String, SamsungProto.DeviceInfo>()
+    @Volatile private var discoveredSmartLights: List<SmartDiscoveredDevice> = emptyList()
     @Volatile private var pairedUdn: String? = null
     private var stopPairing: (() -> Unit)? = null
     private val timeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -70,9 +71,10 @@ class SetupActivity : AppCompatActivity() {
             // A recreated activity (rotation) must not run this again: by then the live prefs may
             // already hold the new TV, and beginAdd would copy them into the active entry
             if (savedInstanceState == null) TvStore.beginAdd(prefs)
-            findViewById<TextView>(R.id.setup_subtitle).text = "Add a TV, Shield, or PC"
+            findViewById<TextView>(R.id.setup_subtitle).text = "Add a TV, Shield, PC, or Lights"
         }
         findViewById<View>(R.id.btn_bt_pc_mode).setOnClickListener { openBluetoothPcSetup() }
+        findViewById<View>(R.id.btn_smart_lights_mode).setOnClickListener { openSmartLightsSetup(discoveredSmartLights) }
         findViewById<View>(R.id.btn_bt_scan).setOnClickListener { startNearbyPcScan() }
         findViewById<View>(R.id.btn_bt_discoverable).setOnClickListener { requestDiscoverableForPc() }
         findViewById<View>(R.id.btn_bt_refresh).setOnClickListener { refreshBluetoothDevices() }
@@ -127,11 +129,13 @@ class SetupActivity : AppCompatActivity() {
             val samsungList = java.util.concurrent.atomic.AtomicReference<List<SamsungDiscovery.FoundSamsung>>(emptyList())
             val shieldList = java.util.concurrent.atomic.AtomicReference<List<ShieldDiscovery.FoundShield>>(emptyList())
             val pcList = java.util.concurrent.atomic.AtomicReference<List<WifiPcProto.DiscoveredPc>>(emptyList())
-            val latch = java.util.concurrent.CountDownLatch(4)
+            val lightsList = java.util.concurrent.atomic.AtomicReference<List<SmartDiscoveredDevice>>(emptyList())
+            val latch = java.util.concurrent.CountDownLatch(5)
             Thread { tvList.set(TvDiscovery.discoverDetailed(this)); latch.countDown() }.start()
             Thread { samsungList.set(SamsungDiscovery.discover(this)); latch.countDown() }.start()
             Thread { shieldList.set(ShieldDiscovery.discover(this)); latch.countDown() }.start()
             Thread { pcList.set(WifiPcDiscovery.discover(this)); latch.countDown() }.start()
+            Thread { lightsList.set(SmartDriverRegistry.discoverAll(this, timeoutMs = 2200L)); latch.countDown() }.start()
             latch.await()
 
             val devices = ArrayList<DiscoveredDevice>()
@@ -154,6 +158,12 @@ class SetupActivity : AppCompatActivity() {
                 val label = p.hostname.ifBlank { "PC" }
                 if (p.mac.isNotBlank()) pcMacs[p.ip] = p.mac
                 devices.add(DiscoveredDevice(p.ip, label, null, TvStore.TYPE_WIFI_PC))
+            }
+            val foundLights = lightsList.get()
+            discoveredSmartLights = foundLights
+            if (foundLights.isNotEmpty()) {
+                val countLabel = if (foundLights.size == 1) "1 light found" else "${foundLights.size} lights found"
+                devices.add(DiscoveredDevice("lan", "Smart Lights ($countLabel)", null, TvStore.TYPE_SMART_HOME))
             }
             runOnUiThread {
                 if (currentScreen == Screen.SEARCHING) showTvList(devices)
@@ -211,7 +221,7 @@ class SetupActivity : AppCompatActivity() {
                     ).also { it.marginStart = (16 * d).toInt() }
                 })
             }
-            val already = TvStore.match(prefs, dev.ip, dev.udn, dev.type)
+            val already = if (dev.type == TvStore.TYPE_SMART_HOME) null else TvStore.match(prefs, dev.ip, dev.udn, dev.type)
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -224,6 +234,7 @@ class SetupActivity : AppCompatActivity() {
                 if (already == null) {
                     setOnClickListener {
                         when (dev.type) {
+                            TvStore.TYPE_SMART_HOME -> openSmartLightsSetup(discoveredSmartLights)
                             TvStore.TYPE_SAMSUNG -> selectSamsung(dev.ip, dev.name)
                             TvStore.TYPE_SHIELD -> selectShield(dev.ip, dev.name, TvStore.TYPE_SHIELD)
                             TvStore.TYPE_ANDROID_TV -> selectShield(dev.ip, dev.name, TvStore.TYPE_ANDROID_TV)
@@ -234,6 +245,7 @@ class SetupActivity : AppCompatActivity() {
                 }
             }
             val typeTag = when (dev.type) {
+                TvStore.TYPE_SMART_HOME -> "Yeelight LAN"
                 TvStore.TYPE_SAMSUNG -> "Samsung TV"
                 TvStore.TYPE_SHIELD -> "NVIDIA Shield"
                 TvStore.TYPE_ANDROID_TV -> "Android TV / Google TV"
@@ -249,7 +261,11 @@ class SetupActivity : AppCompatActivity() {
                     setTextColor(theme.primaryText)
                 })
                 addView(TextView(this@SetupActivity).apply {
-                    text = if (already == null) "$typeTag · ${dev.ip}" else "$typeTag · ${dev.ip} · already added"
+                    text = when {
+                        dev.type == TvStore.TYPE_SMART_HOME -> "$typeTag · Tap to add & control"
+                        already == null -> "$typeTag · ${dev.ip}"
+                        else -> "$typeTag · ${dev.ip} · already added"
+                    }
                     textSize = 13f
                     setTextColor(theme.secondaryText)
                 })
@@ -271,6 +287,7 @@ class SetupActivity : AppCompatActivity() {
         val btnAndroidTv = findViewById<android.widget.Button>(R.id.btn_manual_type_android_tv)
         val btnShield = findViewById<android.widget.Button>(R.id.btn_manual_type_shield)
         val btnWifiPc = findViewById<android.widget.Button>(R.id.btn_manual_type_wifi_pc)
+        val btnLights = findViewById<android.widget.Button>(R.id.btn_manual_type_lights)
         val hint = findViewById<TextView>(R.id.manual_ip_hint)
 
         fun refreshManualType() {
@@ -279,7 +296,10 @@ class SetupActivity : AppCompatActivity() {
             applyButton(btnAndroidTv, theme, accent = manualType == TvStore.TYPE_ANDROID_TV)
             applyButton(btnShield, theme, accent = manualType == TvStore.TYPE_SHIELD)
             applyButton(btnWifiPc, theme, accent = manualType == TvStore.TYPE_WIFI_PC)
+            applyButton(btnLights, theme, accent = manualType == TvStore.TYPE_SMART_HOME)
             hint.text = when (manualType) {
+                TvStore.TYPE_SMART_HOME ->
+                    "Enter a Yeelight bulb's IPv4 address (port 55443). Make sure LAN Control is enabled for that bulb in the Yeelight app."
                 TvStore.TYPE_SAMSUNG ->
                     "Find it under Settings › General › Network › Network Status on your Samsung TV (ports 8001 / 8002)."
                 TvStore.TYPE_ANDROID_TV ->
@@ -298,6 +318,7 @@ class SetupActivity : AppCompatActivity() {
         btnAndroidTv.setOnClickListener { manualType = TvStore.TYPE_ANDROID_TV; refreshManualType() }
         btnShield.setOnClickListener { manualType = TvStore.TYPE_SHIELD; refreshManualType() }
         btnWifiPc.setOnClickListener { manualType = TvStore.TYPE_WIFI_PC; refreshManualType() }
+        btnLights.setOnClickListener { manualType = TvStore.TYPE_SMART_HOME; refreshManualType() }
 
         applyButton(toggle, theme, accent = false)
         applyButton(connect, theme, accent = true)
@@ -326,6 +347,7 @@ class SetupActivity : AppCompatActivity() {
                 (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                     .hideSoftInputFromWindow(field.windowToken, 0)
                 when (manualType) {
+                    TvStore.TYPE_SMART_HOME -> addManualSmartLight(ip, field)
                     TvStore.TYPE_SAMSUNG -> selectSamsung(ip, null)
                     TvStore.TYPE_ANDROID_TV -> selectShield(ip, null, TvStore.TYPE_ANDROID_TV)
                     TvStore.TYPE_SHIELD -> selectShield(ip, null, TvStore.TYPE_SHIELD)
@@ -338,6 +360,44 @@ class SetupActivity : AppCompatActivity() {
         }
         connect.setOnClickListener { go() }
         field.setOnEditorActionListener { _, _, _ -> go(); true }
+    }
+
+    private fun openSmartLightsSetup(found: List<SmartDiscoveredDevice>) {
+        if (addCancelled) return
+        val profile = SmartHomeStore.ensureLightsProfile(prefs, "Lights")
+        if (found.isNotEmpty()) {
+            SmartHomeStore.upsertDevices(prefs, profile.id, found.map { it.device })
+            Toast.makeText(
+                this,
+                "Added ${found.size} ${if (found.size == 1) "light" else "lights"}",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+        added = true
+        val intent = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(intent)
+        finish()
+    }
+
+    private fun addManualSmartLight(ip: String, field: android.widget.EditText) {
+        if (!YeelightProto.isPrivateIpv4(ip)) {
+            field.error = "Enter a local network IPv4 address"
+            return
+        }
+        Toast.makeText(this, "Connecting to Yeelight at $ip…", Toast.LENGTH_SHORT).show()
+        Thread {
+            YeelightDriver.bindContext(this)
+            val probed = YeelightDriver.probeManual(ip)
+            runOnUiThread {
+                if (addCancelled || isFinishing) return@runOnUiThread
+                if (probed != null) {
+                    openSmartLightsSetup(listOf(probed))
+                } else {
+                    field.error = "No Yeelight LAN response on $ip:55443"
+                }
+            }
+        }.start()
     }
 
     // ── Pairing ───────────────────────────────────────────────────────────────
@@ -1351,6 +1411,8 @@ class SetupActivity : AppCompatActivity() {
         findViewById<View>(R.id.screen_bt_pc).visibility     = if (s == Screen.BT_PC)     View.VISIBLE else View.GONE
         findViewById<View>(R.id.btn_bt_pc_mode).visibility   =
             if (s == Screen.SEARCHING || s == Screen.TV_LIST) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.btn_smart_lights_mode).visibility =
+            if (s == Screen.SEARCHING || s == Screen.TV_LIST) View.VISIBLE else View.GONE
         findViewById<View>(R.id.btn_ir_only).visibility =
             if (s != Screen.PAIRING && s != Screen.BT_PC && !addMode && hasIr) View.VISIBLE else View.GONE
     }
@@ -1408,6 +1470,7 @@ class SetupActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.bt_devices_label).setTextColor(theme.sectionLabel)
         findViewById<TextView>(R.id.btn_bt_refresh).setTextColor(theme.btnAccentBg)
         applyButton(findViewById(R.id.btn_bt_pc_mode), theme, accent = false)
+        applyButton(findViewById(R.id.btn_smart_lights_mode), theme, accent = false)
         applyButton(findViewById(R.id.btn_bt_scan), theme, accent = true)
         applyButton(findViewById(R.id.btn_bt_discoverable), theme, accent = false)
         findViewById<TextView>(R.id.btn_bt_back_network).apply {

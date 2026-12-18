@@ -13,6 +13,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(82, "1.52.0", "2026-12-18", listOf(
+            "Added Smart Lights support (Yeelight LAN Control via UDP auto-discovery and pooled local TCP) built on a driver-based local smart-home architecture ready for future protocols",
+            "Built a fast, OLED-friendly Lights & Groups screen: 1-tap All On/Off, instant default-named groups, drag-and-drop lights into/out of groups (and between groups), collapsible individual Lights list, exposed Brightness & Color Temperature sliders on every group card, and 1-tap inline renaming with instant keyboard",
+            "Added customizable per-group Light Presets (tap to apply to a group, long-press to edit brightness, color temperature, or RGB color with live bulb preview, or tap + to save your current settings; also manageable in Settings)",
+            "Added Hide/Show on Device Pill Bar: toggle which saved devices appear on the top quick-switch bar via the eye icon in Settings › Devices, the Edit Info toggle, or long-pressing any device pill (hidden devices remain accessible from the top title menu)",
+        )),
         Release(81, "1.51.1", "2026-12-17", listOf(
             "Security hardening: made in-app APK signature verification fail-closed (validating exact package name and SHA-256 certificate digest, deleting unverified APKs, and purging stale cached updates)",
             "Security hardening: restricted self-signed icon TLS strictly to private LAN TV hosts while enforcing standard HTTPS verification and a 2 MiB size cap on external icon downloads",

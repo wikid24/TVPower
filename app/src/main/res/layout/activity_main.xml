@@ -1489,6 +1489,16 @@
 
         </LinearLayout>
 
+        <!-- Smart Home / Lights control mode (fast 1-tap lights, groups, scenes & brightness) -->
+        <LinearLayout
+            android:id="@+id/lights_remote_body"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="14dp"
+            android:paddingBottom="12dp"
+            android:visibility="gone" />
+
     </LinearLayout>
 </ScrollView>
 

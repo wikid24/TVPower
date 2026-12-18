@@ -488,21 +488,29 @@ class SettingsActivity : AppCompatActivity() {
         val isAndroidTvFamily = TvStore.activeIsAndroidTvFamily(prefs)
         val isSamsung = TvStore.activeIsSamsung(prefs)
         val isPc = TvStore.activeIsPc(prefs)
+        val isSmartHome = TvStore.activeIsSmartHome(prefs)
         val isLgTv = TvStore.activeIsLgTv(prefs)
 
         val devPrefix = activeDev.name.uppercase()
         findViewById<TextView>(R.id.tv_section_device_appearance).text = "$devPrefix · APPEARANCE"
         findViewById<TextView>(R.id.tv_section_controls).text = "$devPrefix · CONTROLS"
+        findViewById<TextView>(R.id.tv_section_smart_home).text = "$devPrefix · SMART LIGHTS"
         findViewById<TextView>(R.id.tv_section_shortcuts).text =
             if (isPc) "$devPrefix · PC KEYBOARD SHORTCUTS" else "$devPrefix · APP SHORTCUTS"
         findViewById<TextView>(R.id.tv_section_advanced).text = "$devPrefix · ADVANCED"
 
-        // Hide device-irrelevant Controls & Advanced rows so Settings stays clean for the active device
+        // Hide device-irrelevant Controls, Shortcuts & Advanced rows so Settings stays clean for the active device
         val lgOnlyVis = if (isLgTv) View.VISIBLE else View.GONE
-        val tvOrShieldVis = if (isPc) View.GONE else View.VISIBLE
-        val hasTouchpadVis = if (isPc || isSamsung || isAndroidTv) View.GONE else View.VISIBLE
+        val tvOrShieldVis = if (isPc || isSmartHome) View.GONE else View.VISIBLE
+        val hasTouchpadVis = if (isPc || isSmartHome || isSamsung || isAndroidTv) View.GONE else View.VISIBLE
+        val smartHomeVis = if (isSmartHome) View.VISIBLE else View.GONE
+        val shortcutsSectionVis = if (isSmartHome) View.GONE else View.VISIBLE
         findViewById<View>(R.id.tv_section_controls).visibility = tvOrShieldVis
         findViewById<View>(R.id.group_controls).visibility = tvOrShieldVis
+        findViewById<View>(R.id.tv_section_smart_home).visibility = smartHomeVis
+        findViewById<View>(R.id.group_smart_home).visibility = smartHomeVis
+        findViewById<View>(R.id.tv_section_shortcuts).visibility = shortcutsSectionVis
+        findViewById<View>(R.id.group_shortcuts).visibility = shortcutsSectionVis
         findViewById<View>(R.id.row_channel_pill).visibility = lgOnlyVis
         findViewById<View>(R.id.row_wake_action).visibility = lgOnlyVis
         findViewById<View>(R.id.tv_section_advanced).visibility = lgOnlyVis
@@ -537,13 +545,43 @@ class SettingsActivity : AppCompatActivity() {
             if (hasTouchpadVis == View.VISIBLE && !padInstead) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_touchpad_haptic).visibility = hasTouchpadVis
         findViewById<View>(R.id.row_show_volume_buttons).visibility = tvOrShieldVis
-        val volSwipeVis = if (!isPc && showVolume) View.VISIBLE else View.GONE
+        val volSwipeVis = if (!isPc && !isSmartHome && showVolume) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_volume_swipe).visibility = volSwipeVis
         syncCardDividers(findViewById(R.id.group_controls))
 
         findViewById<View>(R.id.row_accent_ok_button).visibility = tvOrShieldVis
         findViewById<View>(R.id.divider_accent_ok_button).visibility = tvOrShieldVis
         findViewById<Switch>(R.id.switch_accent_ok_button).isChecked = activeDev.accentOkButton
+
+        if (isSmartHome) {
+            val profileId = activeDev.id
+            fun refreshSmartCounts() {
+                val nLights = SmartHomeStore.loadDevices(prefs, profileId).size
+                val nGroups = SmartHomeStore.loadGroups(prefs, profileId).size
+                val nPresets = SmartHomeStore.loadScenes(prefs, profileId).size
+                findViewById<TextView>(R.id.tv_smart_lights_count).text =
+                    "$nLights ${if (nLights == 1) "light" else "lights"}"
+                findViewById<TextView>(R.id.tv_smart_groups_count).text =
+                    "$nGroups ${if (nGroups == 1) "group" else "groups"}"
+                findViewById<TextView>(R.id.tv_smart_presets_count).text =
+                    "$nPresets ${if (nPresets == 1) "preset" else "presets"}"
+                val drivers = SmartDriverRegistry.all().joinToString(", ") { it.displayName }
+                findViewById<TextView>(R.id.tv_smart_drivers_summary).text =
+                    "Supported protocols: $drivers. Built on an extensible local driver architecture for future smart-home devices."
+            }
+            refreshSmartCounts()
+            findViewById<View>(R.id.row_smart_scan).setOnClickListener {
+                SmartHomeUi.showScanAndAddDialog(this, prefs, profileId) { refreshSmartCounts() }
+            }
+            findViewById<View>(R.id.row_smart_new_group).setOnClickListener {
+                SmartHomeUi.showGroupEditorDialog(this, prefs, profileId, existing = null) { refreshSmartCounts() }
+            }
+            findViewById<View>(R.id.row_smart_presets).setOnClickListener {
+                SmartHomeUi.showManagePresetsDialog(this, prefs, profileId) { refreshSmartCounts() }
+            }
+            lastLoadedDeviceId = activeId
+            return
+        }
 
         findViewById<View>(R.id.row_load_apps).visibility = if (isPc) View.GONE else View.VISIBLE
         findViewById<View>(R.id.divider_load_apps).visibility = if (isPc) View.GONE else View.VISIBLE
@@ -710,6 +748,7 @@ class SettingsActivity : AppCompatActivity() {
             return
         }
         val kind = when {
+            TvStore.isSmartHome(active) -> "Smart Lights"
             TvStore.isWifiPc(active) -> "Wi-Fi PC"
             TvStore.isBtPc(active) -> "Bluetooth PC"
             TvStore.isShield(active) -> "NVIDIA Shield"
@@ -735,6 +774,7 @@ class SettingsActivity : AppCompatActivity() {
             val selected = dev.id == active.id
             val isWifiPc = TvStore.isWifiPc(dev)
             val isBtPc = TvStore.isBtPc(dev)
+            val isSmartHome = TvStore.isSmartHome(dev)
             val devAccent = TvStore.effectiveAccent(dev)
             val selectedFg = if (devAccent != null) ColorUtil.contrastText(devAccent) else theme.btnAccentText
             val pill = android.widget.LinearLayout(this).apply {
@@ -760,6 +800,20 @@ class SettingsActivity : AppCompatActivity() {
                 ).also { if (idx > 0) it.marginStart = dp(8f) }
             }
             when {
+                isSmartHome -> {
+                    val iconTint = when {
+                        selected -> selectedFg
+                        devAccent != null -> devAccent
+                        else -> 0xFFF59E0B.toInt()
+                    }
+                    pill.addView(android.widget.ImageView(this).apply {
+                        setImageResource(R.drawable.ic_lightbulb)
+                        imageTintList = ColorStateList.valueOf(iconTint)
+                        layoutParams = android.widget.LinearLayout.LayoutParams(dp(13f), dp(13f)).also {
+                            it.marginEnd = dp(5f)
+                        }
+                    })
+                }
                 isWifiPc || isBtPc -> {
                     val iconRes = if (isWifiPc) R.drawable.ic_transport_wifi else R.drawable.ic_transport_bluetooth
                     val iconTint = when {
@@ -1289,6 +1343,7 @@ class SettingsActivity : AppCompatActivity() {
         if (prefs.getBoolean(Tour.PREF_SETTINGS, false)) {
             prefs.edit().putBoolean(Tour.PREF_SETTINGS, false).apply()
             val tourKind = when {
+                TvStore.activeIsSmartHome(prefs) -> Tour.DeviceKind.SMART_HOME
                 TvStore.activeIsWifiPc(prefs) -> Tour.DeviceKind.WIFI_PC
                 TvStore.activeIsPc(prefs) -> Tour.DeviceKind.BLUETOOTH_PC
                 TvStore.activeIsAndroidTv(prefs) -> Tour.DeviceKind.ANDROID_TV
@@ -1357,6 +1412,10 @@ class SettingsActivity : AppCompatActivity() {
                         .putExtra(TvDetailActivity.EXTRA_TV_ID, tv.id)
                 )
             },
+            onTogglePillVisibility = { tv ->
+                TvStore.setHiddenFromPills(prefs, tv.id, !tv.hiddenFromPills)
+                refreshTvRows()
+            },
             onOrderChanged = { orderedIds ->
                 TvStore.reorder(prefs, orderedIds)
             },
@@ -1421,6 +1480,7 @@ class SettingsActivity : AppCompatActivity() {
     private inner class DeviceOrderAdapter(
         private val onStartDrag: (RecyclerView.ViewHolder) -> Unit,
         private val onClick: (TvStore.Tv) -> Unit,
+        private val onTogglePillVisibility: (TvStore.Tv) -> Unit,
         private val onOrderChanged: (List<String>) -> Unit,
     ) : RecyclerView.Adapter<DeviceOrderAdapter.Holder>() {
 
@@ -1437,6 +1497,7 @@ class SettingsActivity : AppCompatActivity() {
             val title: TextView,
             val subtitle: TextView,
             val inUse: TextView,
+            val pillEye: android.widget.ImageButton,
             val chevron: android.widget.ImageView,
             val divider: View,
         ) : RecyclerView.ViewHolder(container)
@@ -1524,7 +1585,17 @@ class SettingsActivity : AppCompatActivity() {
             val inUse = TextView(this@SettingsActivity).apply {
                 text = "In use"
                 textSize = 12f
-                setPadding(0, 0, (8 * d).toInt(), 0)
+                setPadding(0, 0, (4 * d).toInt(), 0)
+            }
+            val pillEye = android.widget.ImageButton(this@SettingsActivity).apply {
+                val pad = (7 * d).toInt()
+                setPadding(pad, pad, pad, pad)
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                background = null
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    (34 * d).toInt(),
+                    (34 * d).toInt(),
+                ).also { it.marginEnd = (4 * d).toInt() }
             }
             val chevron = android.widget.ImageView(this@SettingsActivity).apply {
                 setImageResource(R.drawable.ic_chevron_right)
@@ -1534,6 +1605,7 @@ class SettingsActivity : AppCompatActivity() {
             row.addView(badge)
             row.addView(textCol)
             row.addView(inUse)
+            row.addView(pillEye)
             row.addView(chevron)
             val divider = View(this@SettingsActivity).apply {
                 layoutParams = android.widget.LinearLayout.LayoutParams(
@@ -1543,7 +1615,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             container.addView(row)
             container.addView(divider)
-            val vh = Holder(container, row, handle, badge, title, subtitle, inUse, chevron, divider)
+            val vh = Holder(container, row, handle, badge, title, subtitle, inUse, pillEye, chevron, divider)
             handle.setOnTouchListener { _, event ->
                 if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN && items.size > 1) {
                     onStartDrag(vh)
@@ -1560,6 +1632,7 @@ class SettingsActivity : AppCompatActivity() {
             val d = resources.displayMetrics.density
             val isBtPc = TvStore.isBtPc(tv)
             val isWifiPc = TvStore.isWifiPc(tv)
+            val isSmartHome = TvStore.isSmartHome(tv)
             val showHandle = items.size > 1
             holder.handle.visibility = if (showHandle) View.VISIBLE else View.GONE
             holder.handle.setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xAA))
@@ -1572,12 +1645,17 @@ class SettingsActivity : AppCompatActivity() {
 
             val devAccent = TvStore.effectiveAccent(tv)
             val badgeTint = devAccent ?: when {
+                isSmartHome -> 0xFFF59E0B.toInt()
                 isWifiPc -> 0xFF34C759.toInt()
                 isBtPc -> 0xFF5AC8FA.toInt()
                 else -> theme.secondaryText
             }
             holder.badge.setImageResource(
-                if (isBtPc) R.drawable.ic_transport_bluetooth else R.drawable.ic_transport_wifi
+                when {
+                    isSmartHome -> R.drawable.ic_lightbulb
+                    isBtPc -> R.drawable.ic_transport_bluetooth
+                    else -> R.drawable.ic_transport_wifi
+                }
             )
             holder.badge.imageTintList = ColorStateList.valueOf(badgeTint)
             holder.badge.background = GradientDrawable().apply {
@@ -1588,6 +1666,7 @@ class SettingsActivity : AppCompatActivity() {
             holder.title.text = tv.name
             holder.title.setTextColor(theme.primaryText)
             val kind = when {
+                isSmartHome -> "Smart Lights"
                 isWifiPc -> "Wi-Fi PC"
                 isBtPc -> "Bluetooth PC"
                 TvStore.isShield(tv) -> "NVIDIA Shield"
@@ -1597,11 +1676,35 @@ class SettingsActivity : AppCompatActivity() {
             }
             val themeSuffix = tv.themeId?.let { ThemeManager.getThemeById(this@SettingsActivity, it)?.name }
                 ?.let { " · $it" } ?: ""
-            holder.subtitle.text = if (tv.ip.isBlank()) "$kind$themeSuffix" else "$kind · ${tv.ip}$themeSuffix"
+            val hiddenSuffix = if (tv.hiddenFromPills) " · hidden from bar" else ""
+            val ipPart = if (tv.ip.isBlank() || isSmartHome) "" else " · ${tv.ip}"
+            holder.subtitle.text = "$kind$ipPart$themeSuffix$hiddenSuffix"
             holder.subtitle.setTextColor(theme.secondaryText)
 
             holder.inUse.visibility = if (tv.id == activeId) View.VISIBLE else View.GONE
             holder.inUse.setTextColor(devAccent ?: theme.btnAccentBg)
+
+            // 1-tap eye toggle to show or hide this device on the top remote pill bar (when 2+ devices exist)
+            holder.pillEye.visibility = if (items.size > 1) View.VISIBLE else View.GONE
+            holder.pillEye.setImageResource(
+                if (tv.hiddenFromPills) R.drawable.ic_visibility_off else R.drawable.ic_visibility
+            )
+            val eyeTint = if (tv.hiddenFromPills) {
+                ColorUtil.withAlpha(theme.secondaryText, 0x77)
+            } else {
+                devAccent ?: theme.secondaryText
+            }
+            holder.pillEye.imageTintList = ColorStateList.valueOf(eyeTint)
+            holder.pillEye.contentDescription = if (tv.hiddenFromPills) {
+                "Hidden from device pill bar. Tap to show."
+            } else {
+                "Shown on device pill bar. Tap to hide."
+            }
+            holder.pillEye.setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                onTogglePillVisibility(tv)
+            }
+
             holder.chevron.imageTintList = ColorStateList.valueOf(
                 if (theme.statusBarLightIcons) 0xFFAAAAAA.toInt() else 0xFF555555.toInt()
             )

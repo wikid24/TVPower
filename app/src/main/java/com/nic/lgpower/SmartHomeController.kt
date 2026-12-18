@@ -1,0 +1,306 @@
+package com.nic.lgpower
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Fast, protocol-agnostic runtime controller for the active Smart Home / Lights profile.
+ *
+ * - Dispatches commands to individual lights or whole groups in parallel.
+ * - Applies instant optimistic state updates so 1-tap power toggles & sliders feel zero-latency.
+ * - Throttles continuous slider drags (brightness / color temp) so bulbs with strict rate limits
+ *   (like Yeelight's ~60 commands/min) stay smooth and responsive without dropping commands.
+ */
+class SmartHomeController(
+    context: Context,
+    private val prefs: SharedPreferences,
+    private val profileId: String,
+    private val onStateChanged: () -> Unit,
+) {
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val executor = Executors.newFixedThreadPool(6)
+
+    private val states = ConcurrentHashMap<String, SmartDeviceState>()
+    private val pendingSliderJobs = ConcurrentHashMap<String, Runnable>()
+    private val lastSliderSentAt = ConcurrentHashMap<String, Long>()
+    private val refreshGeneration = AtomicInteger(0)
+
+    @Volatile private var closed = false
+
+    init {
+        YeelightDriver.bindContext(appContext)
+    }
+
+    fun devices(): List<SmartDevice> = SmartHomeStore.loadDevices(prefs, profileId)
+
+    fun groups(): List<SmartGroup> = SmartHomeStore.loadGroups(prefs, profileId)
+
+    fun stateOf(deviceId: String): SmartDeviceState? = states[deviceId]
+
+    fun statesSnapshot(): Map<String, SmartDeviceState> = HashMap(states)
+
+    fun anyOnline(): Boolean = states.values.any { it.online }
+
+    fun seedState(deviceId: String, state: SmartDeviceState) {
+        states[deviceId] = state
+    }
+
+    /** Queries every saved device in parallel to sync real power/brightness/color state. */
+    fun refreshAll(onDone: ((onlineCount: Int, totalCount: Int) -> Unit)? = null) {
+        if (closed) return
+        val gen = refreshGeneration.incrementAndGet()
+        val list = devices()
+        if (list.isEmpty()) {
+            mainHandler.post {
+                if (!closed) {
+                    onStateChanged()
+                    onDone?.invoke(0, 0)
+                }
+            }
+            return
+        }
+        val remaining = AtomicInteger(list.size)
+        val onlineCount = AtomicInteger(0)
+        for (dev in list) {
+            executor.execute {
+                val driver = SmartDriverRegistry.byId(dev.driverId)
+                val fetched = runCatching { driver?.fetchState(dev) }.getOrNull()
+                if (fetched != null) {
+                    states[dev.id] = fetched
+                    onlineCount.incrementAndGet()
+                } else {
+                    val prev = states[dev.id]
+                    states[dev.id] = prev?.copy(online = false) ?: SmartDeviceState(online = false)
+                }
+                if (remaining.decrementAndGet() == 0 && !closed && gen == refreshGeneration.get()) {
+                    mainHandler.post {
+                        if (!closed) {
+                            onStateChanged()
+                            onDone?.invoke(onlineCount.get(), list.size)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Instant 1-tap toggle for a single device with optimistic UI feedback. */
+    fun toggleDevice(device: SmartDevice) {
+        val current = states[device.id]
+        val nextOn = !(current?.isOn ?: false)
+        setDevicePower(device, nextOn)
+    }
+
+    fun setDevicePower(device: SmartDevice, on: Boolean) {
+        val prev = states[device.id] ?: SmartDeviceState(online = true)
+        states[device.id] = prev.copy(online = true, isOn = on, updatedAtMs = System.currentTimeMillis())
+        notifyUi()
+        dispatchToDevices(listOf(device), SmartCommand.SetPower(on))
+    }
+
+    /**
+     * 1-tap toggle for a group: if any light in the group is ON, turns the whole group OFF;
+     * otherwise turns the whole group ON in parallel.
+     */
+    fun toggleGroup(group: SmartGroup) {
+        val byId = devices().associateBy { it.id }
+        val members = group.deviceIds.mapNotNull { byId[it] }
+        if (members.isEmpty()) return
+        val anyOn = members.any { states[it.id]?.isOn == true }
+        setDevicesPower(members, !anyOn)
+    }
+
+    fun setAllPower(on: Boolean) {
+        setDevicesPower(devices(), on)
+    }
+
+    fun setDevicesPower(targets: List<SmartDevice>, on: Boolean) {
+        if (targets.isEmpty()) return
+        val now = System.currentTimeMillis()
+        for (dev in targets) {
+            val prev = states[dev.id] ?: SmartDeviceState(online = true)
+            states[dev.id] = prev.copy(online = true, isOn = on, updatedAtMs = now)
+        }
+        notifyUi()
+        dispatchToDevices(targets, SmartCommand.SetPower(on))
+    }
+
+    /** Throttled brightness update for smooth dragging (set [immediate] = true on touch release). */
+    fun setDevicesBrightness(targets: List<SmartDevice>, percent: Int, key: String, immediate: Boolean) {
+        val clamped = percent.coerceIn(1, 100)
+        val now = System.currentTimeMillis()
+        val turnedOnTargets = ArrayList<SmartDevice>()
+        for (dev in targets) {
+            val prev = states[dev.id]
+            val wasOff = prev == null || !prev.isOn
+            if (wasOff) turnedOnTargets.add(dev)
+            states[dev.id] = (prev ?: SmartDeviceState(online = true))
+                .copy(online = true, isOn = true, brightness = clamped, updatedAtMs = now)
+        }
+        notifyUi()
+
+        val sendNow = {
+            if (turnedOnTargets.isNotEmpty()) {
+                // Ensure off bulbs turn on first so Yeelight accepts set_bright
+                for (dev in turnedOnTargets) {
+                    executor.execute {
+                        val driver = SmartDriverRegistry.byId(dev.driverId) ?: return@execute
+                        driver.sendCommand(dev, SmartCommand.SetPower(true, 150))
+                        driver.sendCommand(dev, SmartCommand.SetBrightness(clamped, 150))
+                    }
+                }
+                val alreadyOn = targets.filter { it !in turnedOnTargets }
+                if (alreadyOn.isNotEmpty()) {
+                    dispatchToDevices(alreadyOn, SmartCommand.SetBrightness(clamped, 150))
+                }
+            } else {
+                dispatchToDevices(targets, SmartCommand.SetBrightness(clamped, 150))
+            }
+        }
+        throttleSlider("bright:$key", immediate, sendNow)
+    }
+
+    /** Throttled color temperature update in Kelvin (set [immediate] = true on touch release). */
+    fun setDevicesColorTemp(targets: List<SmartDevice>, kelvin: Int, key: String, immediate: Boolean) {
+        val now = System.currentTimeMillis()
+        val capable = targets.filter { it.supports(SmartCapability.COLOR_TEMP) }
+        if (capable.isEmpty()) return
+        for (dev in capable) {
+            val ct = kelvin.coerceIn(dev.minColorTemp, dev.maxColorTemp)
+            val prev = states[dev.id] ?: SmartDeviceState(online = true)
+            states[dev.id] = prev.copy(
+                online = true,
+                isOn = true,
+                colorTemp = ct,
+                colorMode = SmartDeviceState.COLOR_MODE_CT,
+                updatedAtMs = now,
+            )
+        }
+        notifyUi()
+        throttleSlider("ct:$key", immediate) {
+            for (dev in capable) {
+                executor.execute {
+                    val driver = SmartDriverRegistry.byId(dev.driverId) ?: return@execute
+                    val ct = kelvin.coerceIn(dev.minColorTemp, dev.maxColorTemp)
+                    val bright = states[dev.id]?.brightness?.coerceIn(1, 100) ?: 100
+                    // Atomic set_scene turns bulb on and sets CT in 1 command
+                    val scene = SmartScene("ct_live", "CT", powerOn = true, brightness = bright, colorTemp = ct)
+                    driver.sendCommand(dev, SmartCommand.ApplyScene(scene, 180))
+                }
+            }
+        }
+    }
+
+    /** Instant RGB color update for color-capable devices. */
+    fun setDevicesRgb(targets: List<SmartDevice>, rgb24: Int) {
+        val rgb = rgb24 and 0xFFFFFF
+        val now = System.currentTimeMillis()
+        val capable = targets.filter { it.supports(SmartCapability.COLOR_RGB) }
+        if (capable.isEmpty()) return
+        for (dev in capable) {
+            val prev = states[dev.id] ?: SmartDeviceState(online = true)
+            states[dev.id] = prev.copy(
+                online = true,
+                isOn = true,
+                rgb = rgb,
+                colorMode = SmartDeviceState.COLOR_MODE_RGB,
+                updatedAtMs = now,
+            )
+        }
+        notifyUi()
+        for (dev in capable) {
+            executor.execute {
+                val driver = SmartDriverRegistry.byId(dev.driverId) ?: return@execute
+                val bright = states[dev.id]?.brightness?.coerceIn(1, 100) ?: 100
+                val scene = SmartScene("rgb_live", "RGB", powerOn = true, brightness = bright, rgb = rgb)
+                driver.sendCommand(dev, SmartCommand.ApplyScene(scene, 200))
+            }
+        }
+    }
+
+    /** Applies a 1-tap scene across [targets] (defaults to all lights in the profile). */
+    fun applyScene(scene: SmartScene, targets: List<SmartDevice> = devices()) {
+        if (targets.isEmpty()) return
+        val now = System.currentTimeMillis()
+        for (dev in targets) {
+            val prev = states[dev.id] ?: SmartDeviceState(online = true)
+            states[dev.id] = prev.copy(
+                online = true,
+                isOn = scene.powerOn,
+                brightness = scene.brightness?.coerceIn(1, 100) ?: prev.brightness,
+                colorTemp = scene.colorTemp?.coerceIn(dev.minColorTemp, dev.maxColorTemp) ?: prev.colorTemp,
+                rgb = scene.rgb?.and(0xFFFFFF) ?: prev.rgb,
+                colorMode = when {
+                    scene.rgb != null -> SmartDeviceState.COLOR_MODE_RGB
+                    scene.colorTemp != null -> SmartDeviceState.COLOR_MODE_CT
+                    else -> prev.colorMode
+                },
+                updatedAtMs = now,
+            )
+        }
+        notifyUi()
+        dispatchToDevices(targets, SmartCommand.ApplyScene(scene, 280))
+    }
+
+    private fun dispatchToDevices(targets: List<SmartDevice>, command: SmartCommand) {
+        if (closed) return
+        for (dev in targets) {
+            executor.execute {
+                if (closed) return@execute
+                val driver = SmartDriverRegistry.byId(dev.driverId) ?: return@execute
+                val ok = runCatching { driver.sendCommand(dev, command) }.getOrDefault(false)
+                if (!ok && !closed) {
+                    val prev = states[dev.id]
+                    if (prev != null) {
+                        states[dev.id] = prev.copy(online = false)
+                        notifyUi()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun throttleSlider(slot: String, immediate: Boolean, action: () -> Unit) {
+        pendingSliderJobs.remove(slot)?.let { mainHandler.removeCallbacks(it) }
+        val now = System.currentTimeMillis()
+        val last = lastSliderSentAt[slot] ?: 0L
+        val elapsed = now - last
+        if (immediate || elapsed >= SLIDER_THROTTLE_MS) {
+            lastSliderSentAt[slot] = now
+            action()
+        } else {
+            val delay = (SLIDER_THROTTLE_MS - elapsed).coerceAtLeast(30L)
+            val job = Runnable {
+                pendingSliderJobs.remove(slot)
+                lastSliderSentAt[slot] = System.currentTimeMillis()
+                if (!closed) action()
+            }
+            pendingSliderJobs[slot] = job
+            mainHandler.postDelayed(job, delay)
+        }
+    }
+
+    private fun notifyUi() {
+        mainHandler.post {
+            if (!closed) onStateChanged()
+        }
+    }
+
+    fun close() {
+        closed = true
+        pendingSliderJobs.values.forEach { mainHandler.removeCallbacks(it) }
+        pendingSliderJobs.clear()
+        executor.shutdownNow()
+        SmartDriverRegistry.closeAll()
+    }
+
+    companion object {
+        private const val SLIDER_THROTTLE_MS = 160L
+    }
+}

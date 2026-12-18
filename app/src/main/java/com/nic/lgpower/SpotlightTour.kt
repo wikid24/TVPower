@@ -30,7 +30,7 @@ object Tour {
     const val PREF_MAIN = "tour_pending"
     const val PREF_SETTINGS = "tour_settings_pending"
 
-    enum class DeviceKind { LG_TV, SAMSUNG_TV, ANDROID_TV, SHIELD, WIFI_PC, BLUETOOTH_PC }
+    enum class DeviceKind { LG_TV, SAMSUNG_TV, ANDROID_TV, SHIELD, WIFI_PC, BLUETOOTH_PC, SMART_HOME }
 
     /** [parentOf] highlights the target's parent row instead of the view itself. */
     data class Step(val targetIds: List<Int>, val title: String, val body: String, val parentOf: Boolean = false) {
@@ -149,12 +149,26 @@ object Tour {
                     "Tap the text box to type or swipe with your Android keyboard while keeping the trackpad active above it — or tap Ctrl/Shift/Alt/Win, arrows, and the Fn drawer anytime. Next opens Settings."),
             )
         }
+
+        DeviceKind.SMART_HOME -> listOf(
+            Step(R.id.tv_main_title, "Smart Lights",
+                "Tap the title to switch between your Lights, TVs, Shield, or PCs, or long-press any device pill to hide it from the top bar."),
+            Step(R.id.lights_quick_bar, "Instant All On / Off",
+                "Turn every light on or off together in one tap, or refresh live bulb states."),
+            Step(R.id.lights_groups_section, "Drag-and-drop light groups",
+                "Tap + Group to create a group instantly, then drag ≡ from any light into it (or drag a chip out to remove it). Each group exposes brightness, color temperature, and editable presets — long-press any preset to customize it or tap + to save your own."),
+            Step(R.id.lights_devices_section, "Collapsible individual lights",
+                "Tap LIGHTS ▾ to collapse or expand individual bulbs once they are in groups. Tap a light to toggle it, drag ≡ to add to a group, or tap the sliders icon to rename inline and adjust color/warmth. Next opens Settings."),
+        )
     }
 
     fun settingsSteps(kind: DeviceKind = DeviceKind.LG_TV): List<Step> = listOf(
         Step(R.id.group_connection, "Saved devices",
-            "Every TV, NVIDIA Shield, and PC you have paired. Tap one to switch, rename, or remove it, or add another."),
+            "Every TV, Shield, PC, and Lights profile you have saved. Drag ≡ to reorder, or tap the eye icon to show/hide a device on the top pill bar."),
         when (kind) {
+            DeviceKind.SMART_HOME ->
+                Step(R.id.group_smart_home, "Smart Lights & Groups",
+                    "Scan for Yeelight Wi-Fi bulbs on your network, add a light by IP, or create room groups for 1-tap switching.")
             DeviceKind.WIFI_PC, DeviceKind.BLUETOOTH_PC ->
                 Step(R.id.group_shortcuts, "PC shortcuts",
                     "Tap Organize Shortcuts to drag shortcuts between the Top Bar and More menu, add shortcuts or custom categories, or change button size.")
