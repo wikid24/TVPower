@@ -455,7 +455,10 @@ extern "system" {
     fn GetCursorPos(lpPoint: *mut POINT) -> BOOL;
     fn SetForegroundWindow(hWnd: HWND) -> BOOL;
     fn CreateIconIndirect(piconinfo: *const ICONINFO) -> HICON;
+    fn GetIconInfo(hIcon: HICON, piconinfo: *mut ICONINFO) -> BOOL;
     fn DestroyIcon(hIcon: HICON) -> BOOL;
+    fn GetDC(hWnd: HWND) -> HDC;
+    fn ReleaseDC(hWnd: HWND, hDC: HDC) -> i32;
     fn MessageBoxW(hWnd: HWND, lpText: *const u16, lpCaption: *const u16, uType: u32) -> i32;
     fn LockWorkStation() -> BOOL;
 }
@@ -499,11 +502,56 @@ extern "system" {
     fn SetBkMode(hdc: HDC, mode: i32) -> i32;
     fn RoundRect(hdc: HDC, left: i32, top: i32, right: i32, bottom: i32, width: i32, height: i32) -> BOOL;
     fn DeleteObject(ho: *mut c_void) -> BOOL;
+    fn CreateCompatibleDC(hdc: HDC) -> HDC;
+    fn DeleteDC(hdc: HDC) -> BOOL;
+    fn GetObjectW(h: *mut c_void, c: i32, pv: *mut c_void) -> i32;
+    fn GetDIBits(
+        hdc: HDC,
+        hbm: HBITMAP,
+        start: u32,
+        cLines: u32,
+        lpvBits: *mut c_void,
+        lpbmi: *mut BITMAPINFOHEADER,
+        usage: u32,
+    ) -> i32;
+}
+
+#[repr(C)]
+struct BITMAP {
+    bmType: i32,
+    bmWidth: i32,
+    bmHeight: i32,
+    bmWidthBytes: i32,
+    bmPlanes: u16,
+    bmBitsPixel: u16,
+    bmBits: *mut c_void,
+}
+
+#[repr(C)]
+struct SHFILEINFOW {
+    hIcon: HICON,
+    iIcon: i32,
+    dwAttributes: u32,
+    szDisplayName: [u16; 260],
+    szTypeName: [u16; 80],
+}
+
+#[link(name = "ole32")]
+extern "system" {
+    fn CoInitializeEx(pvReserved: *mut c_void, dwCoInit: u32) -> i32;
+    fn CoUninitialize();
 }
 
 #[link(name = "shell32")]
 extern "system" {
     fn Shell_NotifyIconW(dwMessage: u32, lpData: *const NOTIFYICONDATAW) -> BOOL;
+    fn SHGetFileInfoW(
+        pszPath: *const u16,
+        dwFileAttributes: u32,
+        psfi: *mut SHFILEINFOW,
+        cbFileInfo: u32,
+        uFlags: u32,
+    ) -> usize;
     fn ShellExecuteW(
         hwnd: HWND,
         lpOperation: *const u16,
@@ -512,6 +560,11 @@ extern "system" {
         lpDirectory: *const u16,
         nShowCmd: i32,
     ) -> isize;
+}
+
+#[link(name = "wtsapi32")]
+extern "system" {
+    fn WTSQueryUserToken(SessionId: u32, phToken: *mut HANDLE) -> BOOL;
 }
 
 #[link(name = "kernel32")]
@@ -1268,6 +1321,212 @@ fn spawn_input_agent_in_session(session_id: u32, port: u16, secret: &str) -> Opt
     }
 }
 
+/// Launches a validated local `.lnk` shortcut or `steam://` URI strictly in the active
+/// interactive user's standard desktop session (never elevated as LocalSystem in Service mode).
+pub fn launch_target_as_user(target: &str) -> Result<(), String> {
+    if target.is_empty() || target.contains('\0') || target.contains('"') {
+        return Err("Unsafe launch target".into());
+    }
+    let running_as_service = SERVICE_RUNNING_FLAG.load(Ordering::Relaxed);
+    if running_as_service {
+        let session_id = unsafe { WTSGetActiveConsoleSessionId() };
+        if session_id == 0xFFFF_FFFF {
+            return Err("No active desktop session".into());
+        }
+        unsafe {
+            let mut user_token: HANDLE = null_mut();
+            if WTSQueryUserToken(session_id, &mut user_token) == 0 || user_token.is_null() {
+                return Err("Could not query active desktop user token".into());
+            }
+            let mut primary_token: HANDLE = null_mut();
+            let ok_dup = DuplicateTokenEx(
+                user_token,
+                TOKEN_ALL_ACCESS,
+                null(),
+                SECURITY_IMPERSONATION,
+                TOKEN_PRIMARY,
+                &mut primary_token,
+            );
+            CloseHandle(user_token);
+            if ok_dup == 0 || primary_token.is_null() {
+                return Err("Could not duplicate user token".into());
+            }
+            let mut desktop_w = to_wide("winsta0\\default");
+            let explorer_app = to_wide(r"C:\Windows\explorer.exe");
+            let mut cmd_w = to_wide(&format!(r#""C:\Windows\explorer.exe" "{}""#, target));
+            let mut si: STARTUPINFOW = core::mem::zeroed();
+            si.cb = core::mem::size_of::<STARTUPINFOW>() as u32;
+            si.lpDesktop = desktop_w.as_mut_ptr();
+            let mut pi: PROCESS_INFORMATION = core::mem::zeroed();
+            let ok = CreateProcessAsUserW(
+                primary_token,
+                explorer_app.as_ptr(),
+                cmd_w.as_mut_ptr(),
+                null(),
+                null(),
+                0,
+                0,
+                null(),
+                null(),
+                &si,
+                &mut pi,
+            );
+            CloseHandle(primary_token);
+            if ok == 0 {
+                return Err("CreateProcessAsUserW failed".into());
+            }
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            return Ok(());
+        }
+    }
+
+    // Standard desktop tray mode: open via ShellExecuteW directly under current user
+    let verb = to_wide("open");
+    let file = to_wide(target);
+    let rc = unsafe { ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), null(), null(), 5 /* SW_SHOW */) };
+    if rc > 32 {
+        Ok(())
+    } else {
+        Err(format!("ShellExecuteW failed ({})", rc))
+    }
+}
+
+/// Extracts the native Windows Shell icon for a `.lnk` shortcut or `.exe` file as a 32-bit RGBA PNG.
+pub fn extract_file_icon_png(path: &str) -> Option<Vec<u8>> {
+    const SHGFI_ICON: u32 = 0x0000_0100;
+    const SHGFI_LARGEICON: u32 = 0x0000_0000;
+    const COINIT_APARTMENTTHREADED: u32 = 0x2;
+
+    let path_w = to_wide(path);
+    unsafe {
+        let hr = CoInitializeEx(null_mut(), COINIT_APARTMENTTHREADED);
+        let did_init = hr == 0 || hr == 1;
+
+        let mut shfi: SHFILEINFOW = core::mem::zeroed();
+        let res = SHGetFileInfoW(
+            path_w.as_ptr(),
+            0,
+            &mut shfi,
+            core::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_LARGEICON,
+        );
+        if res == 0 || shfi.hIcon.is_null() {
+            if did_init {
+                CoUninitialize();
+            }
+            return None;
+        }
+
+        let mut ii: ICONINFO = core::mem::zeroed();
+        let got_info = GetIconInfo(shfi.hIcon, &mut ii) != 0;
+        DestroyIcon(shfi.hIcon);
+        if !got_info || ii.hbmColor.is_null() {
+            if !ii.hbmColor.is_null() {
+                DeleteObject(ii.hbmColor);
+            }
+            if !ii.hbmMask.is_null() {
+                DeleteObject(ii.hbmMask);
+            }
+            if did_init {
+                CoUninitialize();
+            }
+            return None;
+        }
+
+        let mut bmp: BITMAP = core::mem::zeroed();
+        let got_obj = GetObjectW(
+            ii.hbmColor,
+            core::mem::size_of::<BITMAP>() as i32,
+            &mut bmp as *mut _ as *mut c_void,
+        );
+        let w = bmp.bmWidth;
+        let h = bmp.bmHeight;
+        let png = if got_obj != 0 && w > 0 && h > 0 && w <= 128 && h <= 128 {
+            let screen_dc = GetDC(null_mut());
+            let mem_dc = CreateCompatibleDC(screen_dc);
+            let mut bmi = BITMAPINFOHEADER {
+                biSize: core::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h, // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: 0, // BI_RGB
+                biSizeImage: 0,
+                biXPelsPerMeter: 0,
+                biYPelsPerMeter: 0,
+                biClrUsed: 0,
+                biClrImportant: 0,
+            };
+            let pixel_count = (w as usize) * (h as usize);
+            let mut bgra = vec![0u8; pixel_count * 4];
+            let rows = GetDIBits(
+                mem_dc,
+                ii.hbmColor,
+                0,
+                h as u32,
+                bgra.as_mut_ptr() as *mut c_void,
+                &mut bmi,
+                0, // DIB_RGB_COLORS
+            );
+
+            let out = if rows > 0 {
+                let any_alpha = bgra.chunks_exact(4).any(|px| px[3] != 0);
+                let mut mask_bgra = if !any_alpha && !ii.hbmMask.is_null() {
+                    let mut m = vec![0u8; pixel_count * 4];
+                    let mut mbmi = bmi;
+                    let mrows = GetDIBits(
+                        mem_dc,
+                        ii.hbmMask,
+                        0,
+                        h as u32,
+                        m.as_mut_ptr() as *mut c_void,
+                        &mut mbmi,
+                        0,
+                    );
+                    if mrows > 0 { Some(m) } else { None }
+                } else {
+                    None
+                };
+                let mut rgba = Vec::with_capacity(pixel_count * 4);
+                for i in 0..pixel_count {
+                    let b = bgra[i * 4];
+                    let g = bgra[i * 4 + 1];
+                    let r = bgra[i * 4 + 2];
+                    let a = if any_alpha {
+                        bgra[i * 4 + 3]
+                    } else if let Some(ref mut m) = mask_bgra {
+                        if m[i * 4] == 0 && m[i * 4 + 1] == 0 && m[i * 4 + 2] == 0 { 255 } else { 0 }
+                    } else {
+                        255
+                    };
+                    rgba.push(r);
+                    rgba.push(g);
+                    rgba.push(b);
+                    rgba.push(a);
+                }
+                crate::apps::encode_rgba_png(w as u32, h as u32, &rgba)
+            } else {
+                None
+            };
+            DeleteDC(mem_dc);
+            ReleaseDC(null_mut(), screen_dc);
+            out
+        } else {
+            None
+        };
+
+        DeleteObject(ii.hbmColor);
+        if !ii.hbmMask.is_null() {
+            DeleteObject(ii.hbmMask);
+        }
+        if did_init {
+            CoUninitialize();
+        }
+        png
+    }
+}
+
 /// Worker spawned by `TVPowerPcService` inside the active console session as LocalSystem.
 /// Attaches to `OpenInputDesktop` (Default OR Winlogon for Login Screen & UAC prompts).
 pub fn run_input_agent(port: u16, secret: &str) {
@@ -1419,6 +1678,9 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                                 log_ipc.clear();
                                 let _ = writeln!(s, "OK");
                             }
+                            "VERSION" => {
+                                let _ = writeln!(s, "VERSION|{}", updater::CURRENT_VERSION);
+                            }
                             "LOGS" => {
                                 for entry in log_ipc.lines() {
                                     let _ = writeln!(s, "{}", entry);
@@ -1494,14 +1756,14 @@ unsafe fn report_service_status(state: u32) {
     SetServiceStatus(SERVICE_STATUS_HANDLE_GLOBAL, &st);
 }
 
-pub fn install_windows_service() -> Result<(), String> {
+pub fn install_windows_service(user_tokens: Option<PathBuf>) -> Result<(), String> {
     let cur_exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let target_dir = service_tokens_path().parent().unwrap().to_path_buf();
     std::fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
     let target_exe = target_dir.join("tvpower-server.exe");
 
     // Merge any paired user tokens into service token store so phones don't need to re-pair
-    let user_tok = user_tokens_path();
+    let user_tok = user_tokens.unwrap_or_else(user_tokens_path);
     let svc_tok = service_tokens_path();
     if user_tok.exists() {
         let svc_auth = AuthStore::new(svc_tok.clone());
@@ -1651,7 +1913,15 @@ fn uninstall_windows_service_quiet() -> Result<(), String> {
     Ok(())
 }
 
-pub fn uninstall_windows_service() -> Result<(), String> {
+pub fn uninstall_windows_service(user_tokens: Option<PathBuf>) -> Result<(), String> {
+    // Copy paired tokens from the ACL-hardened service store back into the user's token file
+    // while we still hold Administrator privileges, so User Mode works immediately without re-pairing.
+    let svc_tok = service_tokens_path();
+    let user_tok = user_tokens.unwrap_or_else(user_tokens_path);
+    if svc_tok.exists() {
+        let user_auth = AuthStore::new(user_tok);
+        user_auth.merge_from_file(&svc_tok);
+    }
     uninstall_windows_service_quiet()?;
     set_run_reg_value(HKEY_LOCAL_MACHINE, "TVPowerServerTray", None);
     // Clean up ProgramData copy if we aren't currently executing from it
@@ -1686,6 +1956,16 @@ fn run_netsh(args: &[&str]) -> std::io::Result<std::process::Output> {
 pub fn fix_windows_firewall() -> Result<(), String> {
     for name in ["tvpower-server.exe", "TV Power PC Discovery", "TV Power PC Control", "TV Power PC Motion"] {
         let _ = run_netsh(&["advfirewall", "firewall", "delete", "rule", &format!("name={}", name)]);
+    }
+    if let Ok(cur_exe) = std::env::current_exe() {
+        let _ = run_netsh(&[
+            "advfirewall",
+            "firewall",
+            "delete",
+            "rule",
+            "name=all",
+            &format!("program={}", cur_exe.display()),
+        ]);
     }
     let mut failed = false;
     for (name, proto, port) in FIREWALL_RULES {
@@ -1742,13 +2022,32 @@ fn has_tvpower_firewall_rules() -> bool {
 
 /// Non-admin check: detects whether Windows Defender Firewall has a Block rule for tvpower-server.exe.
 fn is_firewall_blocking_exe() -> bool {
-    let Ok(out) = run_netsh(&["advfirewall", "firewall", "show", "rule", "name=tvpower-server.exe"]) else {
-        return false;
+    let has_block = |out: &std::process::Output| {
+        String::from_utf8_lossy(&out.stdout).lines().any(|l| {
+            let trimmed = l.trim();
+            trimmed.starts_with("Action:") && trimmed.contains("Block")
+        })
     };
-    String::from_utf8_lossy(&out.stdout).lines().any(|l| {
-        let trimmed = l.trim();
-        trimmed.starts_with("Action:") && trimmed.contains("Block")
-    })
+    if let Ok(out) = run_netsh(&["advfirewall", "firewall", "show", "rule", "name=tvpower-server.exe"]) {
+        if has_block(&out) {
+            return true;
+        }
+    }
+    if let Ok(cur_exe) = std::env::current_exe() {
+        if let Ok(out) = run_netsh(&[
+            "advfirewall",
+            "firewall",
+            "show",
+            "rule",
+            "name=all",
+            &format!("program={}", cur_exe.display()),
+        ]) {
+            if has_block(&out) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn is_service_installed() -> bool {
@@ -1779,6 +2078,11 @@ fn query_service_ipc(cmd: &str) -> Option<String> {
     let mut line = String::new();
     BufReader::new(s).read_line(&mut line).ok()?;
     Some(line.trim().to_string())
+}
+
+fn query_service_version() -> Option<String> {
+    let reply = query_service_ipc("VERSION")?;
+    reply.strip_prefix("VERSION|").map(|v| v.trim().to_string())
 }
 
 fn query_service_logs() -> Option<String> {
@@ -1870,6 +2174,66 @@ fn is_autostart_enabled() -> bool {
 fn set_autostart(enable: bool) {
     let exe = if enable { std::env::current_exe().ok() } else { None };
     set_run_reg_value(HKEY_CURRENT_USER, RUN_VALUE, exe.as_ref());
+}
+
+fn read_reg_string(root: HKEY, subkey: &str, val_name: &str) -> Option<String> {
+    let sub_w = to_wide(subkey);
+    let val_w = to_wide(val_name);
+    unsafe {
+        let mut hkey: HKEY = null_mut();
+        if RegOpenKeyExW(root, sub_w.as_ptr(), 0, KEY_QUERY_VALUE, &mut hkey) != 0 {
+            return None;
+        }
+        let mut sz: u32 = 0;
+        let mut ty: u32 = 0;
+        let rc = RegQueryValueExW(hkey, val_w.as_ptr(), null_mut(), &mut ty, null_mut(), &mut sz);
+        if rc != 0 || sz == 0 || sz > 4096 {
+            RegCloseKey(hkey);
+            return None;
+        }
+        let mut buf = vec![0u16; ((sz as usize) + 1) / 2];
+        let rc2 = RegQueryValueExW(
+            hkey,
+            val_w.as_ptr(),
+            null_mut(),
+            &mut ty,
+            buf.as_mut_ptr() as *mut u8,
+            &mut sz,
+        );
+        RegCloseKey(hkey);
+        if rc2 != 0 {
+            return None;
+        }
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let s = String::from_utf16_lossy(&buf[..end]).trim().to_string();
+        if s.is_empty() { None } else { Some(s) }
+    }
+}
+
+/// Queries Windows Registry for Steam installation paths (works in both User Mode and LocalSystem Service).
+pub fn steam_registry_paths() -> Vec<PathBuf> {
+    let queries = [
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath"),
+        (HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+        (HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamExe"),
+    ];
+    let mut out = Vec::new();
+    for (root, subkey, val) in queries {
+        if let Some(raw) = read_reg_string(root, subkey, val) {
+            let normalized = raw.replace('/', "\\");
+            let pb = PathBuf::from(&normalized);
+            let dir = if pb.is_file() {
+                pb.parent().map(PathBuf::from).unwrap_or(pb)
+            } else {
+                pb
+            };
+            if dir.exists() && !out.contains(&dir) {
+                out.push(dir);
+            }
+        }
+    }
+    out
 }
 
 fn run_elevated_self(arg: &str) {
@@ -2009,9 +2373,35 @@ fn refresh_tray_visuals(modify: bool) {
 
 pub fn run_tray_app() {
     let class_name = to_wide("TVPowerTrayWindow");
-    // Avoid spawning a duplicate tray icon if one is already running
+    // Avoid spawning a duplicate tray icon if one is already running — but if an older
+    // Windows Service is installed, offer to upgrade it in-place to this binary's version.
     unsafe {
         if !FindWindowW(class_name.as_ptr(), null()).is_null() {
+            if is_service_installed() {
+                let svc_ver = query_service_version();
+                if svc_ver.as_deref() != Some(updater::CURRENT_VERSION) {
+                    let current_desc = svc_ver.as_deref().unwrap_or("an older version (<= 2.1.7)");
+                    let msg = format!(
+                        "The installed TV Power Windows Service is running {}.\n\n\
+                         Update the Windows Service to v{} now?\n\n\
+                         This replaces C:\\ProgramData\\TVPowerServer\\tvpower-server.exe and restarts the service (paired devices stay connected).",
+                        current_desc,
+                        updater::CURRENT_VERSION
+                    );
+                    if ask_yes_no_box("TV Power PC Server — Update Windows Service", &msg) {
+                        run_elevated_self("--install-service --quiet");
+                    }
+                }
+            } else {
+                show_info_box(
+                    "TV Power PC Server Already Running",
+                    &format!(
+                        "Another TV Power PC Server instance is already running in the system tray.\n\n\
+                         Right-click the existing tray icon and click Exit, then launch v{} again.",
+                        updater::CURRENT_VERSION
+                    ),
+                );
+            }
             return;
         }
     }
@@ -2062,8 +2452,21 @@ pub fn run_tray_app() {
         None
     } else {
         match spawn_local_server(hwnd as usize, auth.clone(), log.clone()) {
-            Ok(handle) => Some(handle),
-            Err(_) => {
+            Ok(handle) => {
+                if !has_tvpower_firewall_rules() {
+                    log.push("Note: No TV Power firewall allow rule found yet — if your phone cannot connect, right-click the tray icon and choose 'Allow Through Windows Firewall'.");
+                }
+                Some(handle)
+            }
+            Err(e) => {
+                show_info_box(
+                    "TV Power PC Server — Could Not Start",
+                    &format!(
+                        "TV Power PC Server could not bind TCP port 47891 / UDP port 47892:\n{}\n\n\
+                         Another instance or service may still be using those ports.",
+                        e
+                    ),
+                );
                 unsafe {
                     DestroyIcon(icon_running);
                     DestroyIcon(icon_stopped);
@@ -2096,7 +2499,27 @@ pub fn run_tray_app() {
     });
 
     refresh_tray_visuals(false);
-    maybe_prompt_first_run_service(hwnd as usize, service_active);
+    if service_active {
+        let hwnd_raw = hwnd as usize;
+        let _ = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(900));
+            let svc_ver = query_service_version();
+            if is_service_installed() && svc_ver.as_deref() != Some(updater::CURRENT_VERSION) {
+                let current_desc = svc_ver.as_deref().unwrap_or("an older version (<= 2.1.7)");
+                let msg = format!(
+                    "The installed TV Power Windows Service is running {}.\n\n\
+                     Update the Windows Service to v{} now so your phone can use the latest PC features?",
+                    current_desc,
+                    updater::CURRENT_VERSION
+                );
+                if ask_yes_no_box("TV Power PC Server — Update Windows Service", &msg) {
+                    install_service_keeping_tray(hwnd_raw);
+                }
+            }
+        });
+    } else {
+        maybe_prompt_first_run_service(hwnd as usize, service_active);
+    }
 
     // Lightweight background poller keeps PIN dialog, status & tray badge synced in Service Mode
     // (including seamless runtime switches between User Mode and Service Mode).
@@ -2320,7 +2743,8 @@ fn install_service_keeping_tray(hwnd_raw: usize) {
         srv.stop();
     }
     refresh_tray_visuals(true);
-    run_elevated_self("--install-service --quiet");
+    let user_tok_arg = format!("--install-service --quiet --user-tokens \"{}\"", user_tokens_path().display());
+    run_elevated_self(&user_tok_arg);
 
     let _ = thread::spawn(move || {
         // Wait up to 25s for user to accept UAC and service to bind IPC
@@ -2352,8 +2776,8 @@ fn install_service_keeping_tray(hwnd_raw: usize) {
 }
 
 /// Switches a running tray process from Service Companion Mode back to live User Mode:
-/// merges any tokens paired while the service was running and retries port binding briefly
-/// while SCM releases TCP/UDP sockets.
+/// reloads any tokens copied back by the elevated uninstaller (and merges if readable)
+/// and retries port binding briefly while SCM releases TCP/UDP sockets.
 fn resume_user_mode_after_service_removal(hwnd_raw: usize) {
     let (auth, log) = {
         let mut guard = TRAY_STATE.lock().unwrap();
@@ -2361,6 +2785,7 @@ fn resume_user_mode_after_service_removal(hwnd_raw: usize) {
         if !st.service_mode && st.local_server.is_some() {
             return;
         }
+        st.auth.reload_from_disk();
         st.auth.merge_from_file(&service_tokens_path());
         st.service_mode = false;
         st.user_stopped = false;
@@ -2413,7 +2838,8 @@ fn uninstall_service_keeping_tray(hwnd_raw: usize) {
         if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
             st.log.push("Uninstalling Windows Service...");
         }
-        run_elevated_self("--uninstall-service --quiet");
+        let user_tok_arg = format!("--uninstall-service --quiet --user-tokens \"{}\"", user_tokens_path().display());
+        run_elevated_self(&user_tok_arg);
 
         let mut removed = false;
         for _ in 0..50 {
@@ -2514,8 +2940,21 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     };
     let is_running = if svc_mode { svc_running } else { local_running };
 
+    let svc_ver = if svc_mode && svc_running {
+        query_service_version()
+    } else {
+        None
+    };
+    let svc_outdated = svc_mode && svc_running && svc_ver.as_deref() != Some(updater::CURRENT_VERSION);
+
     let status_line = if !is_running {
         format!("TV Power v{} · Stopped", updater::CURRENT_VERSION)
+    } else if svc_outdated {
+        format!(
+            "TV Power Service ({}) · Update to v{}",
+            svc_ver.as_deref().unwrap_or("old"),
+            updater::CURRENT_VERSION
+        )
     } else if !conn.is_empty() {
         format!("TV Power v{} · Connected: {}", updater::CURRENT_VERSION, conn)
     } else if svc_mode {
@@ -2567,6 +3006,14 @@ unsafe fn show_tray_menu(hwnd: HWND) {
 
     let svc_installed = is_service_installed();
     if svc_installed {
+        if svc_outdated {
+            AppendMenuW(
+                menu,
+                MF_STRING,
+                IDM_INSTALL_SERVICE,
+                to_wide(&format!("Update Windows Service to v{}", updater::CURRENT_VERSION)).as_ptr(),
+            );
+        }
         AppendMenuW(
             menu,
             MF_STRING,

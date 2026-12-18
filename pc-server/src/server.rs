@@ -3,12 +3,14 @@
 //! - TCP 47891: PIN pairing, token auth, and reliable click/key/shortcut/text frames (TCP_NODELAY)
 //! - UDP 47892: Sub-millisecond authenticated mouse motion & scroll datagrams
 
+use crate::apps::{encode_apps_json, AppCatalog};
 use crate::auth::{generate_udp_key, AuthStore};
 use crate::protocol::{
     decode_input_event, format_discovery_reply, parse_udp_motion, read_frame, write_frame,
-    InputEvent, CAP_KEY_REPEAT, DISCOVERY_MAGIC, DISCOVERY_PORT, OP_AUTH, OP_AUTH_ERR, OP_AUTH_OK,
-    OP_LED_STATE, OP_PAIR_CHALLENGE, OP_PAIR_OK, OP_PAIR_REQ, OP_PAIR_VERIFY, OP_PING, OP_PONG,
-    TCP_PORT, UDP_PACKET_LEN, UDP_PORT,
+    InputEvent, CAP_APP_LAUNCHER, CAP_KEY_REPEAT, DISCOVERY_MAGIC, DISCOVERY_PORT,
+    OP_APP_ICON_CHUNK, OP_APP_LIST_CHUNK, OP_AUTH, OP_AUTH_ERR, OP_AUTH_OK, OP_GET_APP_ICON,
+    OP_LAUNCH_APP, OP_LAUNCH_RESULT, OP_LED_STATE, OP_LIST_APPS, OP_PAIR_CHALLENGE, OP_PAIR_OK,
+    OP_PAIR_REQ, OP_PAIR_VERIFY, OP_PING, OP_PONG, TCP_PORT, UDP_PACKET_LEN, UDP_PORT,
 };
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -261,6 +263,7 @@ pub fn start_server(
     }
 
     // 3. TCP accept loop
+    let app_catalog = Arc::new(AppCatalog::new());
     {
         let running_t = running.clone();
         let active_t = active_clients.clone();
@@ -270,6 +273,7 @@ pub fn start_server(
         let connected_t = connected_client.clone();
         let log_t = log.clone();
         let notice_t = on_notice.clone();
+        let catalog_t = app_catalog.clone();
         let h = thread::Builder::new()
             .name("tvp-tcp-accept".into())
             .spawn(move || {
@@ -295,11 +299,12 @@ pub fn start_server(
                             let c = connected_t.clone();
                             let l = log_t.clone();
                             let n = notice_t.clone();
+                            let cat = catalog_t.clone();
                             let spawn_res = thread::Builder::new()
                                 .name(format!("tvp-client-{}", addr.port()))
                                 .spawn(move || {
                                     let _client_guard = guard;
-                                    handle_tcp_client(stream, addr, r, a, b, s, c, l, n);
+                                    handle_tcp_client(stream, addr, r, a, b, s, c, l, n, cat);
                                 });
                             if spawn_res.is_err() {
                                 // guard dropped automatically on spawn error
@@ -337,6 +342,7 @@ fn handle_tcp_client(
     connected_client: Arc<Mutex<Option<String>>>,
     log: Arc<LogBuffer>,
     on_notice: NoticeCallback,
+    app_catalog: Arc<AppCatalog>,
 ) {
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
@@ -501,7 +507,7 @@ fn handle_tcp_client(
                         });
                         let mut auth_ok = Vec::with_capacity(9);
                         auth_ok.extend_from_slice(&udp_key);
-                        auth_ok.push(CAP_KEY_REPEAT);
+                        auth_ok.push(CAP_KEY_REPEAT | CAP_APP_LAUNCHER);
                         if write_frame(&mut stream, OP_AUTH_OK, &auth_ok).is_err() {
                             break;
                         }
@@ -527,6 +533,89 @@ fn handle_tcp_client(
 
         if op == OP_PING {
             let _ = write_frame(&mut stream, OP_PONG, &payload);
+            continue;
+        }
+
+        if op == OP_LIST_APPS {
+            let apps = app_catalog.refresh();
+            let steam_n = apps.iter().filter(|a| a.kind == "steam").count();
+            let desktop_n = apps.len().saturating_sub(steam_n);
+            log.push(format!(
+                "Discovered {} Steam & {} desktop apps for '{}'",
+                steam_n, desktop_n, client_name
+            ));
+            let json = encode_apps_json(&apps);
+            const CHUNK_SIZE: usize = 3500;
+            if json.is_empty() {
+                if write_frame(&mut stream, OP_APP_LIST_CHUNK, &[0x01, b'[', b']']).is_err() {
+                    break;
+                }
+            } else {
+                let total_chunks = (json.len() + CHUNK_SIZE - 1) / CHUNK_SIZE;
+                let mut ok = true;
+                for (idx, chunk) in json.chunks(CHUNK_SIZE).enumerate() {
+                    let flags = if idx + 1 == total_chunks { 0x01 } else { 0x00 };
+                    let mut frame_payload = Vec::with_capacity(1 + chunk.len());
+                    frame_payload.push(flags);
+                    frame_payload.extend_from_slice(chunk);
+                    if write_frame(&mut stream, OP_APP_LIST_CHUNK, &frame_payload).is_err() {
+                        ok = false;
+                        break;
+                    }
+                }
+                if !ok {
+                    break;
+                }
+            }
+            continue;
+        }
+
+        if op == OP_LAUNCH_APP {
+            let id = std::str::from_utf8(&payload).unwrap_or("").trim();
+            match app_catalog.launch(id) {
+                Ok(label) => {
+                    log.push(format!("Launched '{}' ({}) for '{}'", label, id, client_name));
+                    let mut resp = Vec::with_capacity(1 + label.len());
+                    resp.push(0x00);
+                    resp.extend_from_slice(label.as_bytes());
+                    let _ = write_frame(&mut stream, OP_LAUNCH_RESULT, &resp);
+                }
+                Err(err) => {
+                    log.push(format!("Launch rejected for '{}': {}", id, err));
+                    let mut resp = Vec::with_capacity(1 + err.len());
+                    resp.push(0x01);
+                    resp.extend_from_slice(err.as_bytes());
+                    let _ = write_frame(&mut stream, OP_LAUNCH_RESULT, &resp);
+                }
+            }
+            continue;
+        }
+
+        if op == OP_GET_APP_ICON {
+            let id = std::str::from_utf8(&payload).unwrap_or("").trim();
+            let bytes = app_catalog.icon_bytes(id).unwrap_or_default();
+            const CHUNK_SIZE: usize = 3500;
+            if bytes.is_empty() {
+                if write_frame(&mut stream, OP_APP_ICON_CHUNK, &[0x01]).is_err() {
+                    break;
+                }
+            } else {
+                let total_chunks = (bytes.len() + CHUNK_SIZE - 1) / CHUNK_SIZE;
+                let mut ok = true;
+                for (idx, chunk) in bytes.chunks(CHUNK_SIZE).enumerate() {
+                    let flags = if idx + 1 == total_chunks { 0x01 } else { 0x00 };
+                    let mut frame_payload = Vec::with_capacity(1 + chunk.len());
+                    frame_payload.push(flags);
+                    frame_payload.extend_from_slice(chunk);
+                    if write_frame(&mut stream, OP_APP_ICON_CHUNK, &frame_payload).is_err() {
+                        ok = false;
+                        break;
+                    }
+                }
+                if !ok {
+                    break;
+                }
+            }
             continue;
         }
 

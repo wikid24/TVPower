@@ -148,6 +148,22 @@ impl AuthStore {
         let _ = fs::remove_file(&self.tokens_path);
     }
 
+    /// Reloads any newly added tokens from `self.tokens_path` on disk (e.g. after an elevated
+    /// Windows Service uninstaller copies paired tokens back into the user's token file).
+    #[allow(dead_code)]
+    pub fn reload_from_disk(&self) {
+        let Ok(contents) = fs::read_to_string(&self.tokens_path) else {
+            return;
+        };
+        let mut tokens = self.tokens.lock().unwrap();
+        for line in contents.lines() {
+            let t = line.trim();
+            if t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()) {
+                tokens.insert(t.to_string());
+            }
+        }
+    }
+
     /// Merges any valid paired tokens from another token file (e.g. Service <-> User mode
     /// handoff) so already-paired devices stay connected without re-pairing.
     #[allow(dead_code)]

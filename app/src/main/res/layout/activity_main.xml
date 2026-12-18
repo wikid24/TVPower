@@ -265,6 +265,7 @@
                         android:scaleType="center"
                         android:contentDescription="Home" />
                     <TextView
+                        android:id="@+id/tv_home_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Home"
@@ -652,6 +653,7 @@
                         android:scaleType="center"
                         android:contentDescription="Back" />
                     <TextView
+                        android:id="@+id/tv_back_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Back"
@@ -698,6 +700,7 @@
                         android:scaleType="center"
                         android:contentDescription="Settings" />
                     <TextView
+                        android:id="@+id/tv_settings_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Menu"

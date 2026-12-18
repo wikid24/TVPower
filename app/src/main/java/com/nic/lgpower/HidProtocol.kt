@@ -92,7 +92,7 @@ object HidProtocol {
      * Standard USB HID 1.11 combo descriptor:
      * - Report 1: 8-byte Keyboard (1 modifier + 1 reserved + 6 keycodes, plus 5-bit LED output)
      * - Report 2: 5-byte Mouse (3 buttons + X + Y + Wheel + AC Pan)
-     * - Report 3: 1-byte Variable Consumer Control bitmask (7 media keys + 1 padding bit)
+     * - Report 3: 2-byte Consumer Control (media & volume keys)
      */
     val DESCRIPTOR: ByteArray = byteArrayOf(
         // ── Keyboard (Report ID 1) ──
@@ -168,27 +168,17 @@ object HidProtocol {
         0xC0.toByte(),    // End Collection (Application)
 
         // ── Consumer Control (Report ID 3) ──
-        // 1-bit Variable flags (0x81, 0x02) with explicit usages so Windows HID maps Mute (0xE2 OOC)
-        // and all media/volume keys reliably (Array consumer reports drop Mute on Windows).
         0x05, 0x0C,       // Usage Page (Consumer)
         0x09, 0x01,       // Usage (Consumer Control)
         0xA1.toByte(), 0x01, // Collection (Application)
         0x85.toByte(), REPORT_ID_CONSUMER.toByte(),
         0x15, 0x00,       //   Logical Minimum (0)
-        0x25, 0x01,       //   Logical Maximum (1)
-        0x75, 0x01,       //   Report Size (1)
-        0x95.toByte(), 0x07, // Report Count (7)
-        0x09, 0xCD.toByte(), //   Usage (Play/Pause)        - bit 0 (0x01)
-        0x09, 0xB5.toByte(), //   Usage (Scan Next Track)   - bit 1 (0x02)
-        0x09, 0xB6.toByte(), //   Usage (Scan Prev Track)   - bit 2 (0x04)
-        0x09, 0xB7.toByte(), //   Usage (Stop)              - bit 3 (0x08)
-        0x09, 0xE2.toByte(), //   Usage (Mute)              - bit 4 (0x10)
-        0x09, 0xE9.toByte(), //   Usage (Volume Increment)  - bit 5 (0x20)
-        0x09, 0xEA.toByte(), //   Usage (Volume Decrement)  - bit 6 (0x40)
-        0x81.toByte(), 0x02, // Input (Data, Var, Abs)
+        0x26, 0xFF.toByte(), 0x03, // Logical Maximum (0x03FF)
+        0x19, 0x00,       //   Usage Minimum (0)
+        0x2A, 0xFF.toByte(), 0x03, // Usage Maximum (0x03FF)
+        0x75, 0x10,       //   Report Size (16)
         0x95.toByte(), 0x01, // Report Count (1)
-        0x75, 0x01,       //   Report Size (1)
-        0x81.toByte(), 0x01, // Input (Const) - 1-bit padding
+        0x81.toByte(), 0x00, // Input (Data, Array, Abs)
         0xC0.toByte(),    // End Collection
     )
 
@@ -221,19 +211,10 @@ object HidProtocol {
         }
     }
 
-    /** Packs a 1-byte Variable Consumer Control bitmask report into [out]. */
+    /** Packs a 2-byte little-endian Consumer Control media/volume report into [out]. */
     fun fillConsumerReport(out: ByteArray, usage: Int) {
-        val bit = when (usage) {
-            CONSUMER_PLAY_PAUSE -> 0x01
-            CONSUMER_NEXT_TRACK -> 0x02
-            CONSUMER_PREV_TRACK -> 0x04
-            CONSUMER_STOP -> 0x08
-            CONSUMER_MUTE -> 0x10
-            CONSUMER_VOL_UP -> 0x20
-            CONSUMER_VOL_DOWN -> 0x40
-            else -> 0x00
-        }
-        out[0] = bit.toByte()
+        out[0] = (usage and 0xFF).toByte()
+        out[1] = ((usage ushr 8) and 0xFF).toByte()
     }
 
     /** Maps a printable US-QWERTY character (or '\n' / '\t' / '\b') to (modifierBitmask, hidKeyCode). */

@@ -114,6 +114,30 @@ class SamsungTvClient(context: Context) {
         }
     }
 
+    /** Standalone one-shot key send to a linked Samsung TV without disturbing active device prefs. */
+    fun sendKeyToTarget(ip: String, savedToken: String, key: String): Boolean {
+        if (ip.isBlank() || !WebOsClient.isPrivateLanHost(ip)) return false
+        val latch = CountDownLatch(1)
+        val okRef = java.util.concurrent.atomic.AtomicBoolean(false)
+        val url = SamsungProto.remoteUrl(ip, token = savedToken, secure = true)
+        val req = Request.Builder().url(url).build()
+        val ws = lanClientFor(ip).newWebSocket(req, object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (SamsungProto.parseIncomingEvent(text) is SamsungProto.IncomingEvent.Connected) {
+                    webSocket.send(SamsungProto.sendKeyJson(key))
+                    okRef.set(true)
+                    latch.countDown()
+                }
+            }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                latch.countDown()
+            }
+        })
+        latch.await(3500L, TimeUnit.MILLISECONDS)
+        runCatching { ws.close(1000, "done") }
+        return okRef.get()
+    }
+
     /**
      * Pairs with a Samsung Tizen TV at [ip] (blocking; call on a background thread).
      * Waits up to [timeoutMs] for the user to tap "Allow" on the TV screen, returning the token.

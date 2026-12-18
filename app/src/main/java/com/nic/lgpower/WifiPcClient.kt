@@ -86,6 +86,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         data class Text(val text: String) : Action()
         data class ConsumerTap(val usage: Int) : Action()
         data class SystemAction(val actionId: Int) : Action()
+        data class LaunchApp(val appId: String) : Action()
         data object ReleaseAll : Action()
     }
 
@@ -120,9 +121,151 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
 
     @Volatile var onStateChanged: ((State) -> Unit)? = null
     @Volatile var onLedStateChanged: ((Int) -> Unit)? = null
+    @Volatile var onLaunchResult: ((Boolean, String) -> Unit)? = null
     @Volatile private var ledMask: Int = 0
 
+    private val appListLock = Any()
+    private var appListBuffer = java.io.ByteArrayOutputStream()
+    @Volatile private var appListLatch: java.util.concurrent.CountDownLatch? = null
+    @Volatile private var appListResult: List<WebOsClient.TvApp>? = null
+
+    private val iconRequestLock = Any()
+    private val iconLock = Any()
+    private var iconBuffer = java.io.ByteArrayOutputStream()
+    @Volatile private var iconLatch: java.util.concurrent.CountDownLatch? = null
+    @Volatile private var iconResult: ByteArray? = null
+
     override fun currentLedMask(): Int = ledMask
+
+    fun supportsAppLauncher(): Boolean = (serverCaps and WifiPcProto.CAP_APP_LAUNCHER) != 0
+
+    /** Queries installed PC apps & Steam games from `pc-server` (blocking; call on worker thread). */
+    fun fetchApps(timeoutMs: Long = 6000L): Result<List<WebOsClient.TvApp>> {
+        if (!isConnected() && targetIp.isNotBlank() && targetToken.isNotBlank()) {
+            if (currentState !is State.Connecting) {
+                reconnectNow()
+            }
+            val deadline = System.currentTimeMillis() + 3000L
+            while (!isConnected() && System.currentTimeMillis() < deadline) {
+                if (currentState is State.NeedsPairing) break
+                runCatching { Thread.sleep(80L) }
+            }
+        }
+        if (!isConnected()) {
+            return Result.failure(IllegalStateException("PC not connected over Wi-Fi"))
+        }
+        if (!supportsAppLauncher()) {
+            return Result.failure(
+                IllegalStateException(
+                    "PC Server v2.2+ required. If Windows Service is installed, click 'Update Windows Service' in the PC tray icon (or restart tvpower-server.exe), then tap Retry."
+                )
+            )
+        }
+        val latch = java.util.concurrent.CountDownLatch(1)
+        synchronized(appListLock) {
+            appListBuffer = java.io.ByteArrayOutputStream()
+            appListResult = null
+            appListLatch = latch
+        }
+        val sent = sendTcpSafe(WifiPcProto.OP_LIST_APPS, WifiPcProto.EMPTY)
+        if (!sent) {
+            synchronized(appListLock) { appListLatch = null }
+            return Result.failure(IllegalStateException("Failed to request PC app list"))
+        }
+        val done = latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        val apps = synchronized(appListLock) {
+            appListLatch = null
+            appListResult
+        }
+        return if (done && apps != null) {
+            Result.success(apps)
+        } else {
+            Result.failure(IllegalStateException("Timed out waiting for PC app list"))
+        }
+    }
+
+    /** Launches an allowlisted PC app or Steam game ID on the connected PC. */
+    fun launchApp(appId: String) {
+        if (appId.isNotBlank()) enqueue(Action.LaunchApp(appId))
+    }
+
+    private fun iconCacheFile(appId: String): java.io.File {
+        val dir = java.io.File(appContext.cacheDir, "pc_icons")
+        if (!dir.exists()) dir.mkdirs()
+        val safe = appId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return java.io.File(dir, "$safe.img")
+    }
+
+    /** Synchronously loads a previously cached native PC icon bitmap, if present. */
+    fun loadCachedAppIcon(appId: String): android.graphics.Bitmap? = runCatching {
+        val f = iconCacheFile(appId)
+        if (!f.exists() || f.length() <= 0L) return@runCatching null
+        android.graphics.BitmapFactory.decodeFile(f.absolutePath)
+    }.getOrNull()
+
+    /**
+     * Fetches the native PC/Steam icon for [appId] from `pc-server` over Wi-Fi (blocking; call
+     * on a worker thread), caches it locally on disk, and returns the decoded [Bitmap] or null.
+     */
+    fun fetchAppIcon(appId: String, timeoutMs: Long = 2500L): android.graphics.Bitmap? {
+        if (appId.isBlank()) return null
+        loadCachedAppIcon(appId)?.let { return it }
+        if (!isConnected() || !supportsAppLauncher()) return null
+
+        val bytes = synchronized(iconRequestLock) {
+            val latch = java.util.concurrent.CountDownLatch(1)
+            synchronized(iconLock) {
+                iconBuffer = java.io.ByteArrayOutputStream()
+                iconResult = null
+                iconLatch = latch
+            }
+            val sent = sendTcpSafe(WifiPcProto.OP_GET_APP_ICON, appId.toByteArray(StandardCharsets.UTF_8))
+            if (!sent) {
+                synchronized(iconLock) { iconLatch = null }
+                return@synchronized null
+            }
+            val done = latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            synchronized(iconLock) {
+                iconLatch = null
+                if (done) iconResult else null
+            }
+        } ?: return null
+
+        if (bytes.isEmpty()) return null
+        val bmp = runCatching { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+            ?: return null
+        runCatching { iconCacheFile(appId).writeBytes(bytes) }
+        return bmp
+    }
+
+    fun loadShortcuts(): List<WebOsClient.TvApp> {
+        val prefs = appContext.getSharedPreferences("webos", Context.MODE_PRIVATE)
+        val raw = prefs.getString(TvStore.shortcutsKey(prefs), null) ?: return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("id").trim()
+                val title = o.optString("title").trim()
+                if (id.isEmpty() || title.isEmpty()) return@mapNotNull null
+                val icon = o.optString("icon").ifBlank { null }
+                WebOsClient.TvApp(id, title, icon)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveShortcuts(apps: List<WebOsClient.TvApp>) {
+        val prefs = appContext.getSharedPreferences("webos", Context.MODE_PRIVATE)
+        val arr = org.json.JSONArray()
+        apps.forEach { app ->
+            val obj = org.json.JSONObject()
+                .put("id", app.id)
+                .put("title", app.title)
+            if (!app.iconUrl.isNullOrBlank()) obj.put("icon", app.iconUrl)
+            arr.put(obj)
+        }
+        prefs.edit().putString(TvStore.shortcutsKey(prefs), arr.toString()).apply()
+    }
 
     private val senderThread: Thread = Thread({ runSenderLoop() }, "wifi-pc-sender").apply {
         isDaemon = true
@@ -337,8 +480,50 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                     }
                     if (frame == null) break
                     missedPings = 0
-                    if (frame.op == WifiPcProto.OP_LED_STATE && frame.payload.isNotEmpty()) {
-                        publishLedMask(frame.payload[0].toInt() and 0xFF)
+                    when (frame.op) {
+                        WifiPcProto.OP_LED_STATE -> if (frame.payload.isNotEmpty()) {
+                            publishLedMask(frame.payload[0].toInt() and 0xFF)
+                        }
+                        WifiPcProto.OP_APP_LIST_CHUNK -> if (frame.payload.isNotEmpty()) {
+                            val flags = frame.payload[0].toInt() and 0xFF
+                            val dataLen = frame.payload.size - 1
+                            var finishedLatch: java.util.concurrent.CountDownLatch? = null
+                            synchronized(appListLock) {
+                                if (dataLen > 0 && appListBuffer.size() < 256 * 1024) {
+                                    appListBuffer.write(frame.payload, 1, dataLen)
+                                }
+                                if ((flags and 0x01) != 0) {
+                                    val rawJson = String(appListBuffer.toByteArray(), StandardCharsets.UTF_8)
+                                    appListResult = WifiPcProto.parseAppListJson(rawJson)
+                                    appListBuffer.reset()
+                                    finishedLatch = appListLatch
+                                }
+                            }
+                            finishedLatch?.countDown()
+                        }
+                        WifiPcProto.OP_LAUNCH_RESULT -> if (frame.payload.isNotEmpty()) {
+                            val ok = (frame.payload[0].toInt() and 0xFF) == 0
+                            val msg = if (frame.payload.size > 1) {
+                                String(frame.payload, 1, frame.payload.size - 1, StandardCharsets.UTF_8)
+                            } else ""
+                            onLaunchResult?.invoke(ok, msg)
+                        }
+                        WifiPcProto.OP_APP_ICON_CHUNK -> if (frame.payload.isNotEmpty()) {
+                            val flags = frame.payload[0].toInt() and 0xFF
+                            val dataLen = frame.payload.size - 1
+                            var finishedLatch: java.util.concurrent.CountDownLatch? = null
+                            synchronized(iconLock) {
+                                if (dataLen > 0 && iconBuffer.size() < 64 * 1024) {
+                                    iconBuffer.write(frame.payload, 1, dataLen)
+                                }
+                                if ((flags and 0x01) != 0) {
+                                    iconResult = iconBuffer.toByteArray()
+                                    iconBuffer.reset()
+                                    finishedLatch = iconLatch
+                                }
+                            }
+                            finishedLatch?.countDown()
+                        }
                     }
                 }
             } catch (_: Exception) {
@@ -473,6 +658,8 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 sendTcpSafe(WifiPcProto.OP_CONSUMER_TAP, WifiPcProto.consumerTapPayload(action.usage))
             is Action.SystemAction ->
                 sendTcpSafe(WifiPcProto.OP_SYS_ACTION, WifiPcProto.sysActionPayload(action.actionId))
+            is Action.LaunchApp ->
+                sendTcpSafe(WifiPcProto.OP_LAUNCH_APP, WifiPcProto.launchAppPayload(action.appId))
             Action.ReleaseAll ->
                 sendTcpSafe(WifiPcProto.OP_RELEASE_ALL, WifiPcProto.EMPTY)
         }

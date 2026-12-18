@@ -72,12 +72,13 @@ object SmartHomeUi {
         ThemeManager.getActiveAccentColor(activity)
             ?: ColorUtil.mix(theme.secondaryText, theme.primaryText, 0.45f)
 
-    private fun stylePowerPill(pill: TextView, isOn: Boolean, activity: Activity, theme: ThemeConfig, d: Float) {
+    private fun stylePowerButton(btn: ImageButton, isOn: Boolean, activity: Activity, theme: ThemeConfig, d: Float) {
         val devAccent = ThemeManager.getActiveAccentColor(activity)
-        pill.text = if (isOn) "ON" else "OFF"
+        btn.setImageResource(R.drawable.ic_power)
+        btn.contentDescription = if (isOn) "Turn off" else "Turn on"
         if (isOn) {
             val bg = if (devAccent != null) {
-                ColorUtil.mix(theme.surfaceBg, devAccent, 0.32f)
+                ColorUtil.mix(theme.surfaceBg, devAccent, 0.30f)
             } else {
                 ColorUtil.mix(theme.surfaceBg, theme.primaryText, 0.16f)
             }
@@ -86,20 +87,33 @@ object SmartHomeUi {
             } else {
                 theme.btnGhostBorderPressed
             }
-            pill.setTextColor(ColorUtil.mix(theme.secondaryText, theme.primaryText, 0.75f))
-            pill.background = GradientDrawable().apply {
-                cornerRadius = 14f * d
+            val iconTint = if (devAccent != null) {
+                ColorUtil.mix(devAccent, theme.primaryText, 0.25f)
+            } else {
+                ColorUtil.mix(theme.secondaryText, theme.primaryText, 0.78f)
+            }
+            btn.imageTintList = ColorStateList.valueOf(iconTint)
+            btn.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
                 setColor(bg)
                 setStroke((1f * d).toInt(), border)
             }
         } else {
-            pill.setTextColor(theme.secondaryText)
-            pill.background = GradientDrawable().apply {
-                cornerRadius = 14f * d
-                setColor(ColorUtil.withAlpha(theme.secondaryText, 0x14))
+            btn.imageTintList = ColorStateList.valueOf(ColorUtil.withAlpha(theme.secondaryText, 0xAA))
+            btn.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(ColorUtil.withAlpha(theme.secondaryText, 0x12))
                 setStroke((1f * d).toInt(), theme.divider)
             }
         }
+    }
+
+    private fun attachLeadingIcon(tv: TextView, @androidx.annotation.DrawableRes iconRes: Int, sizePx: Int, tint: Int, padPx: Int) {
+        val drawable = androidx.core.content.ContextCompat.getDrawable(tv.context, iconRes)?.mutate() ?: return
+        drawable.setBounds(0, 0, sizePx, sizePx)
+        androidx.core.graphics.drawable.DrawableCompat.setTint(drawable, tint)
+        tv.setCompoundDrawablesRelative(drawable, null, null, null)
+        tv.compoundDrawablePadding = padPx
     }
 
     /** Local drag state passed through Android's drag-and-drop framework. */
@@ -135,7 +149,7 @@ object SmartHomeUi {
             val card: LinearLayout,
             val dot: View,
             val status: TextView,
-            val powerPill: TextView,
+            val powerBtn: ImageButton,
             val brightBar: SeekBar?,
             val brightLabel: TextView?,
             val tempBar: SeekBar?,
@@ -150,7 +164,7 @@ object SmartHomeUi {
             val card: LinearLayout,
             val iconBg: ImageView,
             val status: TextView,
-            val powerBtn: TextView,
+            val powerBtn: ImageButton,
             val brightBar: SeekBar?,
             val brightLabel: TextView?,
         )
@@ -391,13 +405,13 @@ object SmartHomeUi {
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(theme.sectionLabel)
             })
-            if (lightsCollapsed) {
-                collapseToggle.addView(TextView(activity).apply {
-                    text = "  Tap to show"
-                    textSize = 11.5f
-                    setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xAA))
-                })
-            }
+            collapseToggle.addView(ImageView(activity).apply {
+                setImageResource(if (lightsCollapsed) R.drawable.ic_visibility_off else R.drawable.ic_visibility)
+                imageTintList = ColorStateList.valueOf(ColorUtil.withAlpha(theme.secondaryText, 0xAA))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                layoutParams = LinearLayout.LayoutParams(dp(15f), dp(15f)).also { it.marginStart = dp(6f) }
+            })
             collapseToggle.setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 SmartHomeStore.setLightsListCollapsed(prefs, profileId, !lightsCollapsed)
@@ -663,14 +677,11 @@ object SmartHomeUi {
                     openGroupSheet(group)
                 }
             }
-            val powerPill = TextView(activity).apply {
-                textSize = 12f
-                setTypeface(null, Typeface.BOLD)
-                gravity = Gravity.CENTER
-                minWidth = dp(52f)
-                setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
-                isClickable = true
-                isFocusable = true
+            val powerBtn = ImageButton(activity).apply {
+                setImageResource(R.drawable.ic_power)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+                layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f))
                 setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     if (members.isNotEmpty()) controller.toggleGroup(group)
@@ -680,7 +691,7 @@ object SmartHomeUi {
             topRow.addView(dot)
             topRow.addView(titleCol)
             topRow.addView(tuneBtn)
-            topRow.addView(powerPill)
+            topRow.addView(powerBtn)
             card.addView(topRow)
 
             // Exposed Brightness Slider directly on the Group card
@@ -1082,7 +1093,7 @@ object SmartHomeUi {
                 card = card,
                 dot = dot,
                 status = status,
-                powerPill = powerPill,
+                powerBtn = powerBtn,
                 brightBar = brightBar,
                 brightLabel = brightLabel,
                 tempBar = tempBar,
@@ -1211,14 +1222,11 @@ object SmartHomeUi {
                 }
             }
 
-            val powerBtn = TextView(activity).apply {
-                textSize = 12f
-                setTypeface(null, Typeface.BOLD)
-                gravity = Gravity.CENTER
-                minWidth = dp(52f)
-                setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
-                isClickable = true
-                isFocusable = true
+            val powerBtn = ImageButton(activity).apply {
+                setImageResource(R.drawable.ic_power)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+                layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f))
                 setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     controller.toggleDevice(device)
@@ -1307,17 +1315,21 @@ object SmartHomeUi {
             val anyOn = devices.any { states[it.id]?.isOn == true }
             val onBorder = theme.btnGhostBorderPressed
 
-            // Calm, clean All On / All Off styling (OLED-friendly, matches other app buttons)
+            // Calm, clean All On / All Off styling (OLED-friendly, matching ic_power icon)
+            val allOnTint = if (anyOn) theme.pillLabelText else theme.secondaryText
             allOnBtn?.apply {
-                setTextColor(if (anyOn) theme.pillLabelText else theme.secondaryText)
+                setTextColor(allOnTint)
+                attachLeadingIcon(this, R.drawable.ic_power, dp(16f), allOnTint, dp(6f))
                 background = GradientDrawable().apply {
                     cornerRadius = 12f * d
                     setColor(theme.surfaceBg)
                     setStroke(dp(1f), if (anyOn) onBorder else theme.btnGhostBorder)
                 }
             }
+            val allOffTint = if (!anyOn && devices.isNotEmpty()) theme.pillLabelText else theme.secondaryText
             allOffBtn?.apply {
-                setTextColor(if (!anyOn && devices.isNotEmpty()) theme.pillLabelText else theme.secondaryText)
+                setTextColor(allOffTint)
+                attachLeadingIcon(this, R.drawable.ic_power, dp(16f), ColorUtil.withAlpha(allOffTint, 0x99), dp(6f))
                 background = GradientDrawable().apply {
                     cornerRadius = 12f * d
                     setColor(theme.surfaceBg)
@@ -1344,7 +1356,7 @@ object SmartHomeUi {
                     isOn -> "${summary.onCount}/${summary.totalCount} on · ${summary.avgBrightness}%"
                     else -> "Off · ${summary.totalCount} ${if (summary.totalCount == 1) "light" else "lights"}"
                 }
-                stylePowerPill(ref.powerPill, isOn, activity, theme, d)
+                stylePowerButton(ref.powerBtn, isOn, activity, theme, d)
 
                 val brightKey = "grp_b:${ref.group.id}"
                 if (ref.brightBar != null && activeDragKey != brightKey) {
@@ -1417,7 +1429,7 @@ object SmartHomeUi {
                     isOn -> "On"
                     else -> "Off"
                 }
-                stylePowerPill(ref.powerBtn, isOn, activity, theme, d)
+                stylePowerButton(ref.powerBtn, isOn, activity, theme, d)
 
                 if (ref.brightBar != null && activeDragKey != ref.device.id) {
                     val pct = (st?.brightness ?: 100).coerceIn(1, 100)
@@ -2467,27 +2479,41 @@ object SmartHomeUi {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                 ).also { it.bottomMargin = dp(14f) }
             }
-            powerRow.addView(Button(activity).apply {
+            powerRow.addView(TextView(activity).apply {
                 text = "Turn On"
-                isAllCaps = false
+                textSize = 14f
+                gravity = Gravity.CENTER
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(accentFg)
-                background = GradientDrawable().apply { cornerRadius = 10f * d; setColor(accent) }
-                layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).also { it.marginEnd = dp(8f) }
+                setTextColor(theme.pillLabelText)
+                setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+                attachLeadingIcon(this, R.drawable.ic_power, dp(16f), theme.pillLabelText, dp(6f))
+                background = GradientDrawable().apply {
+                    cornerRadius = 10f * d
+                    setColor(ColorUtil.mix(theme.surfaceBg, accent, 0.25f))
+                    setStroke(dp(1f), ColorUtil.mix(theme.surfaceBg, accent, 0.55f))
+                }
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also { it.marginEnd = dp(8f) }
                 setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     controller.setDevicesPower(currentTargets, true)
                 }
             })
-            powerRow.addView(Button(activity).apply {
+            powerRow.addView(TextView(activity).apply {
                 text = "Turn Off"
-                isAllCaps = false
+                textSize = 14f
+                gravity = Gravity.CENTER
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(theme.primaryText)
+                setTextColor(theme.secondaryText)
+                setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+                attachLeadingIcon(this, R.drawable.ic_power, dp(16f), ColorUtil.withAlpha(theme.secondaryText, 0x99), dp(6f))
                 background = GradientDrawable().apply {
                     cornerRadius = 10f * d; setColor(theme.windowBg); setStroke(dp(1f), theme.btnGhostBorder)
                 }
-                layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f)
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     controller.setDevicesPower(currentTargets, false)

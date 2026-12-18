@@ -495,20 +495,25 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tv_section_device_appearance).text = "$devPrefix · APPEARANCE"
         findViewById<TextView>(R.id.tv_section_controls).text = "$devPrefix · CONTROLS"
         findViewById<TextView>(R.id.tv_section_smart_home).text = "$devPrefix · SMART LIGHTS"
+        findViewById<TextView>(R.id.tv_section_pc_experimental).text = "$devPrefix · EXPERIMENTAL (DEV)"
         findViewById<TextView>(R.id.tv_section_shortcuts).text =
             if (isPc) "$devPrefix · PC KEYBOARD SHORTCUTS" else "$devPrefix · APP SHORTCUTS"
         findViewById<TextView>(R.id.tv_section_advanced).text = "$devPrefix · ADVANCED"
 
+        val isPcCouch = isPc && PcExperimental.isCouchMode(prefs, activeDev.id)
         // Hide device-irrelevant Controls, Shortcuts & Advanced rows so Settings stays clean for the active device
         val lgOnlyVis = if (isLgTv) View.VISIBLE else View.GONE
-        val tvOrShieldVis = if (isPc || isSmartHome) View.GONE else View.VISIBLE
-        val hasTouchpadVis = if (isPc || isSmartHome || isSamsung || isAndroidTv) View.GONE else View.VISIBLE
+        val tvOrShieldVis = if ((isPc && !isPcCouch) || isSmartHome) View.GONE else View.VISIBLE
+        val hasTouchpadVis = if ((isPc && !isPcCouch) || isSmartHome || isSamsung || isAndroidTv) View.GONE else View.VISIBLE
         val smartHomeVis = if (isSmartHome) View.VISIBLE else View.GONE
+        val pcExpVis = if (isPc) View.VISIBLE else View.GONE
         val shortcutsSectionVis = if (isSmartHome) View.GONE else View.VISIBLE
         findViewById<View>(R.id.tv_section_controls).visibility = tvOrShieldVis
         findViewById<View>(R.id.group_controls).visibility = tvOrShieldVis
         findViewById<View>(R.id.tv_section_smart_home).visibility = smartHomeVis
         findViewById<View>(R.id.group_smart_home).visibility = smartHomeVis
+        findViewById<View>(R.id.tv_section_pc_experimental).visibility = pcExpVis
+        findViewById<View>(R.id.group_pc_experimental).visibility = pcExpVis
         findViewById<View>(R.id.tv_section_shortcuts).visibility = shortcutsSectionVis
         findViewById<View>(R.id.group_shortcuts).visibility = shortcutsSectionVis
         findViewById<View>(R.id.row_channel_pill).visibility = lgOnlyVis
@@ -595,6 +600,95 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.row_reset_pc_defaults).visibility = if (isPc) View.VISIBLE else View.GONE
 
         if (isPc) {
+            val pcId = activeDev.id
+            val isWifiPc = TvStore.isWifiPc(activeDev)
+            val wifiPc = WifiPcClient.getInstance(this)
+            if (isWifiPc && !wifiPc.isConnected()) {
+                wifiPc.connect(activeDev.ip, activeDev.clientKey, activeDev.name)
+            }
+
+            fun refreshPcExperimentalCard() {
+                val expEnabled = PcExperimental.isExperimentalEnabled(prefs, pcId)
+                val expSwitch = findViewById<Switch>(R.id.switch_pc_experimental_enable)
+                expSwitch.setOnCheckedChangeListener(null)
+                expSwitch.isChecked = expEnabled
+                expSwitch.setOnCheckedChangeListener { _, checked ->
+                    PcExperimental.setExperimentalEnabled(prefs, pcId, checked)
+                    refreshDeviceSpecificUi()
+                }
+
+                val subVis = if (expEnabled) View.VISIBLE else View.GONE
+                findViewById<View>(R.id.row_pc_couch_mode).visibility = subVis
+                findViewById<View>(R.id.row_pc_apps_picker).visibility = if (expEnabled && isWifiPc) View.VISIBLE else View.GONE
+                findViewById<View>(R.id.row_pc_linked_tv).visibility = subVis
+
+                if (expEnabled) {
+                    val couchSwitch = findViewById<Switch>(R.id.switch_pc_couch_mode)
+                    couchSwitch.setOnCheckedChangeListener(null)
+                    couchSwitch.isChecked = PcExperimental.isCouchMode(prefs, pcId)
+                    couchSwitch.setOnCheckedChangeListener { _, checked ->
+                        PcExperimental.setCouchMode(prefs, pcId, checked)
+                        refreshDeviceSpecificUi()
+                    }
+
+                    val pinnedCount = if (isWifiPc) wifiPc.loadShortcuts().size else 0
+                    findViewById<TextView>(R.id.tv_pc_apps_count).text = "$pinnedCount/8 pinned"
+                    findViewById<View>(R.id.row_pc_apps_picker).setOnClickListener {
+                        PcExperimental.showPcAppPickerDialog(this, wifiPc) { refreshPcExperimentalCard() }
+                    }
+
+                    val linkedTvId = PcExperimental.getLinkedTvId(prefs, pcId)
+                    val linkableTvs = PcExperimental.linkableTvs(prefs)
+                    val linkedTv = linkableTvs.firstOrNull { it.id == linkedTvId }
+                    findViewById<TextView>(R.id.tv_pc_linked_tv_value).text = linkedTv?.name ?: "None"
+                    findViewById<View>(R.id.row_pc_linked_tv).setOnClickListener {
+                        val items = listOf(Triple("", "None", linkedTv == null)) +
+                            linkableTvs.map { Triple(it.id, it.name, it.id == linkedTv?.id) }
+                        showPickerSheet("Linked TV for ${activeDev.name}", items) { chosenId ->
+                            PcExperimental.setLinkedTvId(prefs, pcId, chosenId.ifBlank { null })
+                            MainActivity.resetAutoHdmiTracker()
+                            refreshPcExperimentalCard()
+                        }
+                    }
+
+                    val hasLinked = linkedTv != null
+                    findViewById<View>(R.id.row_pc_linked_hdmi).visibility = if (hasLinked) View.VISIBLE else View.GONE
+                    findViewById<View>(R.id.row_pc_auto_hdmi).visibility = if (hasLinked) View.VISIBLE else View.GONE
+                    if (hasLinked) {
+                        val currentHdmi = PcExperimental.getLinkedHdmiInput(prefs, pcId)
+                        val choices = PcExperimental.inputChoicesForTv(this, linkedTv)
+                        val currentLabel = choices.firstOrNull { it.first == currentHdmi }?.second
+                            ?: PcExperimental.hdmiLabel(currentHdmi)
+                        findViewById<TextView>(R.id.tv_pc_linked_hdmi_value).text = currentLabel
+                        findViewById<View>(R.id.row_pc_linked_hdmi).setOnClickListener {
+                            val items = choices.map { Triple(it.first, it.second, it.first == currentHdmi) }
+                            showPickerSheet("HDMI Input on ${linkedTv!!.name}", items) { chosenHdmi ->
+                                PcExperimental.setLinkedHdmiInput(prefs, pcId, chosenHdmi)
+                                MainActivity.resetAutoHdmiTracker()
+                                refreshPcExperimentalCard()
+                            }
+                        }
+
+                        val autoSwitch = findViewById<Switch>(R.id.switch_pc_auto_hdmi)
+                        autoSwitch.setOnCheckedChangeListener(null)
+                        autoSwitch.isChecked = PcExperimental.isAutoSwitchHdmi(prefs, pcId)
+                        autoSwitch.setOnCheckedChangeListener { _, checked ->
+                            PcExperimental.setAutoSwitchHdmi(prefs, pcId, checked)
+                            if (checked) MainActivity.resetAutoHdmiTracker()
+                        }
+                    }
+                } else {
+                    findViewById<View>(R.id.row_pc_linked_hdmi).visibility = View.GONE
+                    findViewById<View>(R.id.row_pc_auto_hdmi).visibility = View.GONE
+                }
+                syncCardDividers(findViewById(R.id.group_pc_experimental))
+            }
+            refreshPcExperimentalCard()
+
+            findViewById<View>(R.id.row_shortcut_style).visibility = if (isPcCouch) View.VISIBLE else View.GONE
+            findViewById<View>(R.id.divider_shortcut_style).visibility = if (isPcCouch) View.VISIBLE else View.GONE
+            if (isPcCouch) refreshShortcutStyleLabel()
+
             findViewById<View>(R.id.divider_add_shield_app).visibility = View.GONE
             findViewById<View>(R.id.row_add_shield_app).visibility = View.GONE
             appsGrid.visibility = View.GONE
@@ -1388,6 +1482,9 @@ class SettingsActivity : AppCompatActivity() {
             R.id.switch_brightness_swipe,
             R.id.switch_keep_screen_on,
             R.id.switch_accent_ok_button,
+            R.id.switch_pc_experimental_enable,
+            R.id.switch_pc_couch_mode,
+            R.id.switch_pc_auto_hdmi,
         ).forEach { id ->
             val sw = findViewById<Switch>(id) ?: return@forEach
             sw.trackTintList = trackCsl

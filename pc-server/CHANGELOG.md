@@ -1,5 +1,9 @@
 # TV Power PC Server Changelog
 
+## v2.2.0 (2026-12-18)
+- Fixed User Mode connectivity after uninstalling the Windows Service by copying paired device tokens back into `%APPDATA%\TVPowerServer\tokens.txt` while elevated and reloading them automatically so phones stay connected without re-pairing.
+- Improved Windows Firewall block detection and cleanup for the running `tvpower-server.exe` path, added clear port-bind error reporting in User Mode, and added automatic Windows Service version-mismatch upgrade prompts when launching a newer server binary.
+
 ## v2.1.7 (2026-12-17)
 - Security hardening (Linux): replaced the shared `/tmp/tvpower-server-tokens.txt` fallback with `$XDG_RUNTIME_DIR` or a private per-UID `0700` directory, refused writing through symlinks on Unix token files, and replaced external `chmod` invocation in AppImage self-updates with native `fs::set_permissions`.
 

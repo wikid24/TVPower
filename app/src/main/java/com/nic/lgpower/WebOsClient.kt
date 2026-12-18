@@ -96,7 +96,7 @@ class WebOsClient(appContext: Context) {
         data class Error(val message: String) : Result()
     }
 
-    private fun buildClient(pingIntervalSecs: Long = 0): OkHttpClient {
+    private fun buildClient(pingIntervalSecs: Long = 0, targetHost: String = tvIp): OkHttpClient {
         val trustAll = object : X509TrustManager {
             override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
             override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
@@ -107,7 +107,7 @@ class WebOsClient(appContext: Context) {
         }
         return OkHttpClient.Builder()
             .socketFactory(NoDelaySocketFactory(
-                (if (LanNetwork.isTethered(context, tvIp)) null else LanNetwork.get(context))
+                (if (LanNetwork.isTethered(context, targetHost)) null else LanNetwork.get(context))
                     ?.socketFactory ?: SocketFactory.getDefault()
             ))
             .sslSocketFactory(ssl.socketFactory, trustAll)
@@ -1286,8 +1286,11 @@ class WebOsClient(appContext: Context) {
     private fun inputsCacheKey() = TvStore.activeId(prefs)?.let { "inputs_cache_$it" } ?: "inputs_cache"
 
     // Last list the TV gave us, so the wake picker still offers inputs while the TV is off
-    fun cachedInputs(): List<InputSource> {
-        val json = prefs.getString(inputsCacheKey(), null) ?: return emptyList()
+    fun cachedInputs(): List<InputSource> = cachedInputsForTv(TvStore.activeId(prefs))
+
+    fun cachedInputsForTv(tvId: String?): List<InputSource> {
+        val key = tvId?.let { "inputs_cache_$it" } ?: "inputs_cache"
+        val json = prefs.getString(key, null) ?: return emptyList()
         return runCatching {
             val arr = JSONArray(json)
             (0 until arr.length()).map { arr.getJSONObject(it).let { o -> InputSource(o.getString("id"), o.getString("label")) } }
@@ -1298,6 +1301,84 @@ class WebOsClient(appContext: Context) {
         "ssap://tv/switchInput",
         JSONObject().put("inputId", inputId)
     )
+
+    /**
+     * Standalone one-shot HDMI input switch for a linked LG webOS TV without disturbing
+     * the currently active device prefs or command session. Checks the TV's foreground app
+     * first so it skips switching (no flicker/banner) if the TV is already on [inputId].
+     * Returns `(result, alreadyOnTarget)`.
+     */
+    fun switchInputForLinkedTv(ip: String, clientKey: String, inputId: String): Pair<Result, Boolean> {
+        if (ip.isBlank() || inputId.isBlank() || !isPrivateLanHost(ip)) {
+            return Result.Error("Invalid linked TV address") to false
+        }
+        val req = runCatching { Request.Builder().url("wss://$ip:$TV_PORT").build() }.getOrNull()
+            ?: return Result.Error("Invalid TV URL") to false
+        val http = buildClient(pingIntervalSecs = 0, targetHost = ip)
+        val latch = CountDownLatch(1)
+        val resultRef = AtomicReference<Pair<Result, Boolean>>(Result.Error("Timed out reaching TV") to false)
+        val expectedAppId = "com.webos.app.${inputId.lowercase().replace("_", "")}"
+
+        val ws = http.newWebSocket(req, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                webSocket.send(buildRegistration(clientKey.ifBlank { null }))
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                val msg = runCatching { JSONObject(text) }.getOrNull() ?: return
+                val id = msg.optString("id")
+                val type = msg.optString("type")
+                when {
+                    type == "registered" -> {
+                        val fg = JSONObject()
+                            .put("id", "fg_1")
+                            .put("type", "request")
+                            .put("uri", "ssap://com.webos.applicationManager/getForegroundAppInfo")
+                        webSocket.send(fg.toString())
+                    }
+                    id == "reg_0" && (type == "response" || type == "error") -> {
+                        resultRef.set(Result.NeedsPairing to false)
+                        latch.countDown()
+                    }
+                    id == "fg_1" -> {
+                        val currentApp = msg.optJSONObject("payload")?.optString("appId").orEmpty()
+                        if (type != "error" && currentApp.equals(expectedAppId, ignoreCase = true)) {
+                            // Already on the target HDMI input — no need to switch or flash banner
+                            resultRef.set(Result.Success to true)
+                            latch.countDown()
+                        } else {
+                            val sw = JSONObject()
+                                .put("id", "sw_2")
+                                .put("type", "request")
+                                .put("uri", "ssap://tv/switchInput")
+                                .put("payload", JSONObject().put("inputId", inputId))
+                            webSocket.send(sw.toString())
+                        }
+                    }
+                    id == "sw_2" -> {
+                        val res = if (type == "error" || responseFailed(msg)) {
+                            Result.Error(frameErrorText(msg) ?: msg.optString("error", "Switch failed"))
+                        } else {
+                            Result.Success
+                        }
+                        resultRef.set(res to false)
+                        latch.countDown()
+                    }
+                }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                resultRef.set(Result.Error(t.message ?: "Connection failed") to false)
+                latch.countDown()
+            }
+        })
+
+        latch.await(6000L, TimeUnit.MILLISECONDS)
+        runCatching { ws.close(1000, "done") }
+        runCatching { http.dispatcher.executorService.shutdown() }
+        runCatching { http.connectionPool.evictAll() }
+        return resultRef.get()
+    }
 
     fun setPictureMode(mode: String) = lunaRequest(
         "com.webos.settingsservice/setSystemSettings",

@@ -317,4 +317,32 @@ class WifiPcProtoTest {
             PcKeyboardLogic.computeTextDiff("hello", "hell"),
         )
     }
+
+    @Test
+    fun parseAppListJson_parsesSteamAndDesktopAppsSafely() {
+        val raw = """
+            [
+              {"id":"steam:bigpicture","n":"Steam Big Picture","k":"steam"},
+              {"id":"steam:1091500","n":"Cyberpunk 2077","k":"steam","s":"1091500"},
+              {"id":"app:0123456789abcdef","n":"Spotify","k":"app"},
+              {"id":"","n":"Broken","k":"app"}
+            ]
+        """.trimIndent()
+        val parsed = WifiPcProto.parseAppListJson(raw)
+        assertEquals(3, parsed.size)
+        assertEquals("steam:bigpicture", parsed[0].id)
+        assertEquals("Steam Big Picture", parsed[0].title)
+        assertEquals(null, parsed[0].iconUrl)
+        assertEquals("steam:1091500", parsed[1].id)
+        assertEquals(
+            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/capsule_184x69.jpg",
+            parsed[1].iconUrl,
+        )
+        assertEquals("app:0123456789abcdef", parsed[2].id)
+        assertEquals("Spotify", parsed[2].title)
+        assertEquals(null, parsed[2].iconUrl)
+
+        val payload = WifiPcProto.launchAppPayload("  steam:1091500  ")
+        assertEquals("steam:1091500", String(payload))
+    }
 }

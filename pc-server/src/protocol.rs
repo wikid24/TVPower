@@ -28,10 +28,14 @@ pub const OP_CONSUMER_TAP: u8 = 0x24;
 pub const OP_RELEASE_ALL: u8 = 0x25;
 pub const OP_SYS_ACTION: u8 = 0x26;
 pub const OP_KEY_REPEAT: u8 = 0x27;
+pub const OP_LIST_APPS: u8 = 0x28;
+pub const OP_LAUNCH_APP: u8 = 0x29;
+pub const OP_GET_APP_ICON: u8 = 0x2A;
 pub const OP_PING: u8 = 0x30;
 
 // Optional capability bitmask appended as byte 8 of OP_AUTH_OK
 pub const CAP_KEY_REPEAT: u8 = 0x01;
+pub const CAP_APP_LAUNCHER: u8 = 0x02;
 
 // System action IDs for OP_SYS_ACTION
 pub const SYS_DISPLAY_INTERNAL: u8 = 0x01; // PC Screen Only
@@ -50,6 +54,9 @@ pub const OP_PAIR_OK: u8 = 0x82;
 pub const OP_AUTH_ERR: u8 = 0x83;
 pub const OP_AUTH_OK: u8 = 0x84;
 pub const OP_LED_STATE: u8 = 0x90; // 1-byte USB HID LED bitmask (0x01 Num, 0x02 Caps, 0x04 Scroll)
+pub const OP_APP_LIST_CHUNK: u8 = 0x91; // [flags: u8 (0x01 = final)][utf8 json chunk]
+pub const OP_LAUNCH_RESULT: u8 = 0x92;  // [status: u8 (0 = ok, 1 = err)][utf8 msg]
+pub const OP_APP_ICON_CHUNK: u8 = 0x93; // [flags: u8 (0x01 = final)][png/jpg icon bytes]
 pub const OP_PONG: u8 = 0xB0;
 
 pub const LED_NUM_LOCK: u8 = 0x01;

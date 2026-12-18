@@ -22,8 +22,8 @@ android {
         applicationId "com.nic.lgpower"
         minSdk 26
         targetSdk 36
-        versionCode 82
-        versionName "1.52.0"
+        versionCode 83
+        versionName "1.52.1"
     }
 
     signingConfigs {

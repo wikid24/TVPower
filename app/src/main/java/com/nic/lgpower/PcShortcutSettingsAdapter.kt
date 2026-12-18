@@ -449,14 +449,10 @@ class PcShortcutSettingsAdapter(
                     contentDescription = "Rename or delete custom category"
                     layoutParams = LinearLayout.LayoutParams(dp(28), dp(26)).apply { marginEnd = dp(6) }
                 }
-                val visPill = TextView(ctx).apply {
-                    textSize = 11f
-                    typeface = Typeface.DEFAULT_BOLD
-                    setPadding(dp(9), dp(4), dp(9), dp(4))
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    ).apply { marginEnd = dp(8) }
+                val visBtn = android.widget.ImageButton(ctx).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setPadding(dp(7), dp(7), dp(7), dp(7))
+                    layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(6) }
                 }
                 val chevron = TextView(ctx).apply {
                     textSize = 14f
@@ -469,9 +465,9 @@ class PcShortcutSettingsAdapter(
                 root.addView(countView)
                 root.addView(spacer)
                 root.addView(editCatBtn)
-                root.addView(visPill)
+                root.addView(visBtn)
                 root.addView(chevron)
-                CategoryHeaderVH(root, accentBar, handle, title, countView, editCatBtn, visPill, chevron)
+                CategoryHeaderVH(root, accentBar, handle, title, countView, editCatBtn, visBtn, chevron)
             }
 
             TYPE_SHORTCUT -> {
@@ -685,21 +681,28 @@ class PcShortcutSettingsAdapter(
                     }
                 }
 
-                vh.visPill.text = when {
-                    row.visible -> "Shown"
-                    row.isTopBar -> "In More ▾"
-                    else -> "Hidden"
-                }
-                vh.visPill.setTextColor(
-                    if (row.visible) activeTheme.btnAccentText else activeTheme.secondaryText
+                vh.visBtn.setImageResource(
+                    if (row.visible) R.drawable.ic_visibility else R.drawable.ic_visibility_off
                 )
-                vh.visPill.background = if (row.visible) {
-                    roundedBox(10f, activeTheme.btnAccentBg)
+                val eyeTint = if (row.visible) {
+                    activeTheme.btnAccentBg
                 } else {
-                    roundedBox(10f, 0, activeTheme.btnGhostBorder)
+                    ColorUtil.withAlpha(activeTheme.secondaryText, 0x88)
                 }
-                vh.visPill.isClickable = true
-                vh.visPill.setOnClickListener {
+                vh.visBtn.imageTintList = android.content.res.ColorStateList.valueOf(eyeTint)
+                vh.visBtn.background = if (row.visible) {
+                    roundedBox(17f, ColorUtil.withAlpha(activeTheme.btnAccentBg, 0x1E))
+                } else {
+                    roundedBox(17f, 0, activeTheme.btnGhostBorder)
+                }
+                vh.visBtn.contentDescription = when {
+                    row.visible && row.isTopBar -> "Shown on Top Bar. Tap to move to More menu."
+                    row.visible -> "Shown. Tap to hide."
+                    row.isTopBar -> "Moved to More menu. Tap to show on Top Bar."
+                    else -> "Hidden. Tap to show."
+                }
+                vh.visBtn.isClickable = true
+                vh.visBtn.setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     onToggleCategoryVisible(cat.key, !row.visible)
                 }
@@ -796,7 +799,7 @@ class PcShortcutSettingsAdapter(
         val title: TextView,
         val countView: TextView,
         val editCatBtn: TextView,
-        val visPill: TextView,
+        val visBtn: android.widget.ImageButton,
         val chevron: TextView,
     ) : RecyclerView.ViewHolder(root)
 

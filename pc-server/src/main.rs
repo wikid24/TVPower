@@ -6,6 +6,7 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod apps;
 mod auth;
 mod hid_map;
 mod protocol;
@@ -49,8 +50,13 @@ fn main() {
             return;
         }
         let quiet = args.iter().any(|a| a == "--quiet");
+        let user_tokens_arg = args
+            .iter()
+            .position(|a| a == "--user-tokens")
+            .and_then(|i| args.get(i + 1))
+            .map(std::path::PathBuf::from);
         if args.iter().any(|a| a == "--install-service") {
-            match win::install_windows_service() {
+            match win::install_windows_service(user_tokens_arg) {
                 Ok(()) => {
                     if !quiet {
                         win::show_info_box(
@@ -68,7 +74,7 @@ fn main() {
             return;
         }
         if args.iter().any(|a| a == "--uninstall-service") {
-            match win::uninstall_windows_service() {
+            match win::uninstall_windows_service(user_tokens_arg) {
                 Ok(()) => {
                     if !quiet {
                         win::show_info_box(

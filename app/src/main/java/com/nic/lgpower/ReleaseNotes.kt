@@ -13,6 +13,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(83, "1.52.1", "2026-12-18", listOf(
+            "Fixed Bluetooth PC media and volume keys (Play/Pause, Previous, Next, Mute, Volume Up/Down) by restoring standard 2-byte Consumer Control HID reports compatible with Windows' cached Bluetooth descriptors",
+            "Unified Hide/Show toggles across the app with consistent eye icons (Settings › Devices, Organize PC Shortcuts, PC More menu, and Smart Lights)",
+            "Unified Smart Lights On/Off controls with consistent circular power icon buttons across light cards, group cards, and control sheets",
+        )),
         Release(82, "1.52.0", "2026-12-18", listOf(
             "Added Smart Lights support (Yeelight LAN Control via UDP auto-discovery and pooled local TCP) built on a driver-based local smart-home architecture ready for future protocols",
             "Built a fast, OLED-friendly Lights & Groups screen: 1-tap All On/Off, instant default-named groups, drag-and-drop lights into/out of groups (and between groups), collapsible individual Lights list, exposed Brightness & Color Temperature sliders on every group card, and 1-tap inline renaming with instant keyboard",

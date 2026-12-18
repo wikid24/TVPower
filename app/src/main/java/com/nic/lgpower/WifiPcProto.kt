@@ -41,10 +41,14 @@ object WifiPcProto {
     const val OP_RELEASE_ALL = 0x25
     const val OP_SYS_ACTION = 0x26
     const val OP_KEY_REPEAT = 0x27
+    const val OP_LIST_APPS = 0x28
+    const val OP_LAUNCH_APP = 0x29
+    const val OP_GET_APP_ICON = 0x2A
     const val OP_PING = 0x30
 
     // Optional server capability bitmask in OP_AUTH_OK byte 8 (backwards-compatible)
     const val CAP_KEY_REPEAT = 0x01
+    const val CAP_APP_LAUNCHER = 0x02
 
     // System action IDs for OP_SYS_ACTION (matching pc-server/src/protocol.rs)
     const val SYS_DISPLAY_INTERNAL = 0x01 // PC Screen Only
@@ -63,6 +67,9 @@ object WifiPcProto {
     const val OP_AUTH_ERR = 0x83
     const val OP_AUTH_OK = 0x84
     const val OP_LED_STATE = 0x90
+    const val OP_APP_LIST_CHUNK = 0x91
+    const val OP_LAUNCH_RESULT = 0x92
+    const val OP_APP_ICON_CHUNK = 0x93
     const val OP_PONG = 0xB0
 
     const val MAX_FRAME_LEN = 4096
@@ -259,4 +266,29 @@ object WifiPcProto {
 
     fun sysActionPayload(actionId: Int): ByteArray =
         byteArrayOf((actionId and 0xFF).toByte())
+
+    fun launchAppPayload(appId: String): ByteArray =
+        appId.trim().take(128).toByteArray(StandardCharsets.UTF_8)
+
+    /**
+     * Parses the JSON app & Steam game list returned by `pc-server` over [OP_APP_LIST_CHUNK].
+     * Steam games get official Steam HTTPS capsule artwork URLs automatically.
+     */
+    fun parseAppListJson(raw: String): List<WebOsClient.TvApp> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("id").trim()
+                val name = o.optString("n").trim()
+                if (id.isEmpty() || name.isEmpty()) return@mapNotNull null
+                val steamAppId = o.optString("s").trim().takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+                val iconUrl = steamAppId?.let {
+                    "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/$it/capsule_184x69.jpg"
+                }
+                WebOsClient.TvApp(id = id, title = name, iconUrl = iconUrl)
+            }
+        }.getOrDefault(emptyList())
+    }
 }

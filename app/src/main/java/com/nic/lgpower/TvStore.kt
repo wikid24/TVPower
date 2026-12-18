@@ -382,6 +382,7 @@ object TvStore {
             .remove("${MainActivity.PREF_BRIGHTNESS_SWIPE}_$id")
             .apply()
         PcShortcutStore.removeForDevice(prefs, id)
+        PcExperimental.removeForDevice(prefs, id)
         SmartHomeStore.removeForProfile(prefs, id)
         if (prefs.getString(ACTIVE, null) == id) {
             val next = rest.firstOrNull()
