@@ -192,6 +192,12 @@ impl AuthStore {
         {
             use std::io::Write;
             use std::os::unix::fs::OpenOptionsExt;
+            // Refuse to follow symlinks at tokens_path to prevent local symlink clobber attacks
+            if let Ok(meta) = fs::symlink_metadata(&self.tokens_path) {
+                if meta.file_type().is_symlink() {
+                    return;
+                }
+            }
             if let Ok(mut f) = fs::OpenOptions::new()
                 .create(true)
                 .write(true)

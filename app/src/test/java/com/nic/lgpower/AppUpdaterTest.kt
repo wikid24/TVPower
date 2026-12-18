@@ -111,4 +111,22 @@ class AppUpdaterTest {
         assertFalse(AppUpdater.isNewer(parsed.version, "1.46.4"))
         assertTrue(AppUpdater.isNewer(parsed.version, "1.46.3"))
     }
+
+    @Test
+    fun webOsPrivateLanHostClassificationAndBoundedRead() {
+        assertTrue(WebOsClient.isPrivateLanHost("192.168.1.42"))
+        assertTrue(WebOsClient.isPrivateLanHost("10.0.0.5"))
+        assertTrue(WebOsClient.isPrivateLanHost("172.16.0.1"))
+        assertTrue(WebOsClient.isPrivateLanHost("172.31.255.254"))
+        assertTrue(WebOsClient.isPrivateLanHost("127.0.0.1"))
+        assertTrue(WebOsClient.isPrivateLanHost("lgwebostv.local"))
+        assertFalse(WebOsClient.isPrivateLanHost("play-lh.googleusercontent.com"))
+        assertFalse(WebOsClient.isPrivateLanHost("172.32.0.1"))
+        assertFalse(WebOsClient.isPrivateLanHost("8.8.8.8"))
+        assertFalse(WebOsClient.isPrivateLanHost("evil.com"))
+
+        val small = ByteArray(100) { it.toByte() }
+        assertEquals(100, WebOsClient.readBounded(small.inputStream(), 100)?.size)
+        assertNull(WebOsClient.readBounded(small.inputStream(), 99))
+    }
 }

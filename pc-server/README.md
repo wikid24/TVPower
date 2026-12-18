@@ -38,5 +38,5 @@ cargo build --release
 
 To build all Linux packages locally on Ubuntu/Debian:
 ```bash
-./packaging/build-linux-packages.sh 2.1.6 target/release/tvpower-server dist
+./packaging/build-linux-packages.sh 2.1.7 target/release/tvpower-server dist
 ```

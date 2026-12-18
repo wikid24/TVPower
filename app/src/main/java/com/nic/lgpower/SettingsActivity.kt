@@ -1,7 +1,6 @@
 package com.nic.lgpower
 
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
@@ -27,7 +26,7 @@ class SettingsActivity : AppCompatActivity() {
     private val samsungClient by lazy { SamsungTvClient(this) }
     private val shieldClient by lazy { ShieldClient(this) }
     private val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
-    private var shieldPairDialog: androidx.appcompat.app.AlertDialog? = null
+    private var shieldPairDialog: AlertDialog? = null
     private var lastLoadedDeviceId: String? = null
 
     private lateinit var tvsList:            RecyclerView
@@ -1107,7 +1106,7 @@ class SettingsActivity : AppCompatActivity() {
                 background = GradientDrawable().apply {
                     cornerRadius = 10f * d
                     setColor(ColorUtil.mix(theme.surfaceBg, theme.primaryText, 0.06f))
-                    if (isCustom) setStroke(dp(1.5f), effective!!)
+                    if (isCustom && effective != null) setStroke(dp(1.5f), effective)
                 }
                 layoutParams = android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1310,13 +1309,11 @@ class SettingsActivity : AppCompatActivity() {
         ThemeManager.applyToRoot(findViewById(R.id.settings_root), theme)
         window.statusBarColor = theme.windowBg
         window.navigationBarColor = theme.windowBg
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val flags = window.decorView.systemUiVisibility
-            window.decorView.systemUiVisibility = if (theme.statusBarLightIcons)
-                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-            else
-                flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-        }
+        val flags = window.decorView.systemUiVisibility
+        window.decorView.systemUiVisibility = if (theme.statusBarLightIcons)
+            flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        else
+            flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
         val trackCsl = ColorStateList(
             arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
             intArrayOf(theme.switchTrackOn, theme.switchTrackOff)
@@ -1337,21 +1334,9 @@ class SettingsActivity : AppCompatActivity() {
             R.id.switch_keep_screen_on,
             R.id.switch_accent_ok_button,
         ).forEach { id ->
-                val sw = findViewById<Switch>(id) ?: return@forEach
-                sw.trackTintList = trackCsl
-                sw.thumbTintList = thumbCsl
-            }
-        val dp = resources.displayMetrics.density
-        val ghostBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 10f * dp
-            setColor(0)
-            setStroke((1f * dp).toInt(), theme.btnGhostBorder)
-        }
-        val accentBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 10f * dp
-            setColor(theme.btnAccentBg)
+            val sw = findViewById<Switch>(id) ?: return@forEach
+            sw.trackTintList = trackCsl
+            sw.thumbTintList = thumbCsl
         }
         val chevronTint = if (theme.statusBarLightIcons) 0xFFAAAAAA.toInt() else 0xFF555555.toInt()
         findViewById<Button>(R.id.btn_load_apps)

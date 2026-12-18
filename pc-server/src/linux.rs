@@ -42,6 +42,7 @@ extern "C" {
     fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
     fn gethostname(name: *mut c_char, len: usize) -> c_int;
+    fn geteuid() -> c_uint;
 }
 
 const RTLD_LAZY: c_int = 1;
@@ -140,7 +141,15 @@ pub fn token_store_path(service_mode: bool) -> PathBuf {
                 .join("tokens.txt");
         }
     }
-    PathBuf::from("/tmp/tvpower-server-tokens.txt")
+    if let Ok(runtime) = std::env::var("XDG_RUNTIME_DIR") {
+        if !runtime.is_empty() {
+            return PathBuf::from(runtime).join("tvpower-server").join("tokens.txt");
+        }
+    }
+    // Last-resort per-UID private directory (0o700 set by AuthStore::save_locked) instead of
+    // a shared predictable file directly in world-writable /tmp.
+    let uid = unsafe { geteuid() };
+    PathBuf::from(format!("/tmp/tvpower-server-{}", uid)).join("tokens.txt")
 }
 
 // ============================================================================
@@ -1266,10 +1275,12 @@ pub fn check_for_updates(apply: bool) -> Result<(), String> {
     // 1. Portable AppImage (zero-admin in-place replacement)
     if let Ok(appimage_path) = std::env::var("APPIMAGE") {
         if let Some((_, url)) = info.find_asset(|n| n.ends_with(".AppImage")) {
+            use std::os::unix::fs::PermissionsExt;
             let tmp = PathBuf::from(format!("{}.new", appimage_path));
             println!("Downloading {}...", url);
             updater::download_to_file(url, &tmp)?;
-            let _ = Command::new("chmod").args(["+x", &tmp.to_string_lossy()]).status();
+            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))
+                .map_err(|e| format!("Failed setting permissions on AppImage: {}", e))?;
             fs::rename(&tmp, &appimage_path)
                 .map_err(|e| format!("Failed replacing AppImage: {}", e))?;
             println!("Updated {} to v{}. Restart TV Power Server to use the new version.", appimage_path, info.version);

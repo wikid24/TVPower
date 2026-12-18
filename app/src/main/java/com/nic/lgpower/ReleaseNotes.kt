@@ -13,6 +13,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(81, "1.51.1", "2026-12-17", listOf(
+            "Security hardening: made in-app APK signature verification fail-closed (validating exact package name and SHA-256 certificate digest, deleting unverified APKs, and purging stale cached updates)",
+            "Security hardening: restricted self-signed icon TLS strictly to private LAN TV hosts while enforcing standard HTTPS verification and a 2 MiB size cap on external icon downloads",
+            "Security hardening: validated widget provider ownership on exported widget config, enforced immutable PendingIntents, hardened Linux PC Server token storage against /tmp symlink attacks (PC Server v2.1.7), and removed dead legacy shortcut code",
+        )),
         Release(80, "1.51.0", "2026-12-17", listOf(
             "Redesigned PC shortcuts into a compact, hideable Top Bar paired with a free-dragging More ▾ bottom sheet (inline ≡ Organize, Size S/M/L, Show/Hide) and a new default Miscellaneous category (Alt+Tab, Alt+F4, Task Mgr, Win+D) below Media; hiding the Top Bar moves its shortcuts into More while keeping More ▾ available",
             "Consolidated PC shortcut management in Settings and the remote into one unified drag-to-move Organize Shortcuts sheet, applied Small/Medium/Large sizing to both Top Bar and More buttons, unified monochrome media icons (including Mute and Stop), added Ctrl+Y / Ctrl+Shift+Z presets, and improved Add Shortcut scrolling",

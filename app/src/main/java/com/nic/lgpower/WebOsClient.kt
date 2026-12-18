@@ -1780,14 +1780,37 @@ class WebOsClient(appContext: Context) {
     }
 
     private val iconHttp by lazy { buildClient() }
+    private val publicIconHttp by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(false)
+            .build()
+    }
 
     fun fetchIcon(url: String): android.graphics.Bitmap? = runCatching {
-        val response = iconHttp.newCall(Request.Builder().url(url).build()).execute()
-        response.body?.byteStream()?.use { android.graphics.BitmapFactory.decodeStream(it) }
+        val parsed = java.net.URI(url.trim())
+        val scheme = parsed.scheme?.lowercase() ?: return@runCatching null
+        if (scheme != "http" && scheme != "https") return@runCatching null
+        val host = parsed.host?.lowercase() ?: return@runCatching null
+        val isLan = isPrivateLanHost(host)
+        // Only use the trust-all self-signed client for private LAN TV hosts; verify TLS on public hosts
+        if (!isLan && scheme != "https") return@runCatching null
+        val httpClient = if (isLan) iconHttp else publicIconHttp
+        httpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            if (!response.isSuccessful) return@runCatching null
+            val body = response.body ?: return@runCatching null
+            if (body.contentLength() > MAX_ICON_BYTES) return@runCatching null
+            val bytes = readBounded(body.byteStream(), MAX_ICON_BYTES) ?: return@runCatching null
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }
     }.getOrNull()
 
-    private fun iconFile(appId: String) =
-        java.io.File(context.filesDir, "icon_${appId.replace(Regex("[^a-zA-Z0-9._-]"), "_")}.png")
+    private fun iconFile(appId: String): java.io.File {
+        val safe = appId.replace("..", "_").replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        return java.io.File(context.filesDir, "icon_$safe.png")
+    }
 
     fun cacheIcon(appId: String, url: String): android.graphics.Bitmap? {
         val bmp = fetchIcon(url) ?: return null
@@ -1820,9 +1843,43 @@ class WebOsClient(appContext: Context) {
     companion object {
         const val DEFAULT_TV_IP = ""
         const val TV_PORT = 3001
+        private const val MAX_ICON_BYTES = 2 * 1024 * 1024
         private const val TAG = "WebOsClient"
         private val cmdSids = AtomicInteger()
         private val ptrSids = AtomicInteger()
+
+        /** Returns true only for private RFC1918, loopback, link-local, or mDNS `.local` hosts. */
+        fun isPrivateLanHost(rawHost: String): Boolean {
+            val h = rawHost.trim().lowercase().removePrefix("[").removeSuffix("]")
+            if (h.isEmpty()) return false
+            if (h == "localhost" || h == "::1" || h.endsWith(".local")) return true
+            if (h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true
+            val parts = h.split('.')
+            if (parts.size != 4) return false
+            val octets = parts.map { it.toIntOrNull() ?: return false }
+            if (octets.any { it !in 0..255 }) return false
+            val (a, b) = octets
+            return a == 10 ||
+                a == 127 ||
+                (a == 192 && b == 168) ||
+                (a == 172 && b in 16..31) ||
+                (a == 169 && b == 254)
+        }
+
+        /** Reads at most [maxBytes] from [input]; returns null if the stream exceeds the cap. */
+        fun readBounded(input: java.io.InputStream, maxBytes: Int): ByteArray? {
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) return null
+                out.write(buf, 0, n)
+            }
+            return out.toByteArray()
+        }
         private const val CONN_TAG = "LgpConn"
         private const val PROBE_COUNT = 10
         private const val PROBE_CLOSE = "connection report"

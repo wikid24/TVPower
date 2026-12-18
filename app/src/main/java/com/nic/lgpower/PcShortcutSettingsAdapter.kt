@@ -134,13 +134,9 @@ class PcShortcutSettingsAdapter(
 
     /**
      * Attaches a vertical drag-and-drop [ItemTouchHelper] configured for this adapter to
-     * [recyclerView], complete with pickup haptics, lift animation, drop commit, and optional
-     * edge auto-scrolling when nested inside [scrollParent].
+     * [recyclerView], complete with pickup haptics, lift animation, and drop commit.
      */
-    fun attachDragHelper(
-        recyclerView: RecyclerView,
-        scrollParent: androidx.core.widget.NestedScrollView? = null,
-    ): ItemTouchHelper {
+    fun attachDragHelper(recyclerView: RecyclerView): ItemTouchHelper {
         val helper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
             ItemTouchHelper.UP or ItemTouchHelper.DOWN,
             0,
@@ -183,34 +179,6 @@ class PcShortcutSettingsAdapter(
                 vh.itemView.alpha = 1f
                 recyclerView.parent?.requestDisallowInterceptTouchEvent(false)
                 commitDrag()
-            }
-
-            override fun onChildDraw(
-                c: Canvas,
-                rv: RecyclerView,
-                vh: RecyclerView.ViewHolder,
-                dX: Float,
-                dY: Float,
-                actionState: Int,
-                isCurrentlyActive: Boolean,
-            ) {
-                super.onChildDraw(c, rv, vh, dX, dY, actionState, isCurrentlyActive)
-                if (scrollParent != null && actionState == ItemTouchHelper.ACTION_STATE_DRAG && isCurrentlyActive) {
-                    val itemLoc = IntArray(2)
-                    val svLoc = IntArray(2)
-                    vh.itemView.getLocationOnScreen(itemLoc)
-                    scrollParent.getLocationOnScreen(svLoc)
-                    val relTop = itemLoc[1] - svLoc[1]
-                    val relBottom = relTop + vh.itemView.height
-                    val d = recyclerView.resources.displayMetrics.density
-                    val edge = (56 * d).toInt()
-                    val step = (9 * d).toInt()
-                    if (relTop < edge && dY < 0f) {
-                        scrollParent.scrollBy(0, -step)
-                    } else if (relBottom > scrollParent.height - edge && dY > 0f) {
-                        scrollParent.scrollBy(0, step)
-                    }
-                }
             }
 
             override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {}

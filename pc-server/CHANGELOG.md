@@ -1,5 +1,8 @@
 # TV Power PC Server Changelog
 
+## v2.1.7 (2026-12-17)
+- Security hardening (Linux): replaced the shared `/tmp/tvpower-server-tokens.txt` fallback with `$XDG_RUNTIME_DIR` or a private per-UID `0700` directory, refused writing through symlinks on Unix token files, and replaced external `chmod` invocation in AppImage self-updates with native `fs::set_permissions`.
+
 ## v2.1.6 (2026-12-16)
 - Added fast batched key-repeat support (`OP_KEY_REPEAT` / `CAP_KEY_REPEAT`) on Windows and Linux so mid-sentence cursor navigation and multi-backspace edits from the Android PC remote complete in milliseconds while preserving standard 40 ms hold timing for manual key taps.
 

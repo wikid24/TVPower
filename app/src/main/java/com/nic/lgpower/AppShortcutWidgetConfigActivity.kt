@@ -24,12 +24,16 @@ class AppShortcutWidgetConfigActivity : Activity() {
         super.onCreate(savedInstanceState)
         setResult(RESULT_CANCELED)
 
-        widgetId = intent.extras?.getInt(
-            AppWidgetManager.EXTRA_APPWIDGET_ID,
-            AppWidgetManager.INVALID_APPWIDGET_ID
-        ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
+        widgetId = runCatching {
+            intent?.getIntExtra(
+                AppWidgetManager.EXTRA_APPWIDGET_ID,
+                AppWidgetManager.INVALID_APPWIDGET_ID,
+            ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
+        }.getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
 
         if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return }
+        val widgetInfo = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)
+        if (widgetInfo?.provider?.packageName != packageName) { finish(); return }
 
         setContentView(R.layout.activity_shortcut_widget_config)
         SystemBars.applyTo(this, findViewById(android.R.id.content), ThemeManager.getActiveTheme(this).windowBg)

@@ -1088,7 +1088,6 @@ class SetupActivity : AppCompatActivity() {
 
     private val btStateReceiver = object : BroadcastReceiver() {
         @SuppressLint("MissingPermission")
-        @Suppress("DEPRECATION")
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 BluetoothAdapter.ACTION_SCAN_MODE_CHANGED,
@@ -1096,11 +1095,11 @@ class SetupActivity : AppCompatActivity() {
                     if (currentScreen == Screen.BT_PC) updateBluetoothStatusBanner()
                 }
                 BluetoothDevice.ACTION_FOUND -> {
-                    val dev = if (Build.VERSION.SDK_INT >= 33) {
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                    } else {
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-                    } ?: return
+                    val dev = androidx.core.content.IntentCompat.getParcelableExtra(
+                        intent,
+                        BluetoothDevice.EXTRA_DEVICE,
+                        BluetoothDevice::class.java,
+                    ) ?: return
                     val name = runCatching { dev.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: return
                     if (nearbyBtDevices[dev.address] != name) {
                         nearbyBtDevices[dev.address] = name
@@ -1115,11 +1114,11 @@ class SetupActivity : AppCompatActivity() {
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
                     val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
                     if (state == BluetoothDevice.BOND_BONDED) {
-                        val dev = if (Build.VERSION.SDK_INT >= 33) {
-                            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                        } else {
-                            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-                        }
+                        val dev = androidx.core.content.IntentCompat.getParcelableExtra(
+                            intent,
+                            BluetoothDevice.EXTRA_DEVICE,
+                            BluetoothDevice::class.java,
+                        )
                         if (currentScreen == Screen.BT_PC) refreshBluetoothDevices()
                         if (dev != null && btPairingPending) {
                             // Brief settle delay after bonding so Windows 10 finishes loading hidbth.sys
@@ -1145,11 +1144,12 @@ class SetupActivity : AppCompatActivity() {
             addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         }
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(btStateReceiver, filter, RECEIVER_EXPORTED)
-        } else {
-            registerReceiver(btStateReceiver, filter)
-        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
+            btStateReceiver,
+            filter,
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+        )
         btReceiverRegistered = true
     }
 

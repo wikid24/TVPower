@@ -182,9 +182,10 @@ object AppUpdater {
     ): Result<File> = runCatching {
         if (!isTrustedGitHubUrl(url)) error("Untrusted update download URL")
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        // Remove any stale cached APK artifacts before downloading a fresh release
+        dir.listFiles()?.forEach { it.delete() }
         val tmp = File(dir, "tvpower-update.apk.part")
         val out = File(dir, "tvpower-update.apk")
-        tmp.delete()
 
         val req = Request.Builder()
             .url(url)
@@ -407,6 +408,7 @@ object AppUpdater {
 
     private fun launchApkInstaller(activity: AppCompatActivity, apkFile: File) {
         if (!hasMatchingSignature(activity, apkFile)) {
+            apkFile.delete()
             AlertDialog.Builder(activity)
                 .setTitle("Reinstall required once")
                 .setMessage(
@@ -459,7 +461,10 @@ object AppUpdater {
         }
     }
 
-    /** Returns false only when both signatures can be read and definitively do not match. */
+    /**
+     * Fails closed: requires the downloaded APK to declare our exact [Context.getPackageName]
+     * and carry a signing certificate matching our installed app's SHA-256 certificate digest.
+     */
     @Suppress("DEPRECATION")
     private fun hasMatchingSignature(context: Context, apkFile: File): Boolean = runCatching {
         val pm = context.packageManager
@@ -468,20 +473,30 @@ object AppUpdater {
                 .signingInfo?.apkContentsSigners
         } else {
             pm.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNATURES).signatures
-        } ?: return true
+        } ?: return false
 
-        val archiveSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             pm.getPackageArchiveInfo(apkFile.absolutePath, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
-                ?.signingInfo?.apkContentsSigners
         } else {
             pm.getPackageArchiveInfo(apkFile.absolutePath, android.content.pm.PackageManager.GET_SIGNATURES)
-                ?.signatures
-        } ?: return true
+        } ?: return false
 
-        if (installedSigs.isEmpty() || archiveSigs.isEmpty()) return true
-        val installedSet = installedSigs.map { it.toByteArray().contentHashCode() to it.toCharsString() }.toSet()
-        archiveSigs.any { (it.toByteArray().contentHashCode() to it.toCharsString()) in installedSet }
-    }.getOrDefault(true)
+        if (archiveInfo.packageName != context.packageName) return false
+
+        val archiveSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archiveInfo.signingInfo?.apkContentsSigners
+        } else {
+            archiveInfo.signatures
+        } ?: return false
+
+        if (installedSigs.isEmpty() || archiveSigs.isEmpty()) return false
+        fun sha256Hex(bytes: ByteArray): String =
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+        val installedDigests = installedSigs.map { sha256Hex(it.toByteArray()) }.toSet()
+        archiveSigs.any { sha256Hex(it.toByteArray()) in installedDigests }
+    }.getOrDefault(false)
 
     private fun openUrl(activity: AppCompatActivity, url: String) {
         val safeUrl = if (isTrustedGitHubUrl(url)) url else RELEASES_URL

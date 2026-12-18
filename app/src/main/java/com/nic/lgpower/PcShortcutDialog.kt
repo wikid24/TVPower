@@ -448,7 +448,7 @@ fun Activity.showPcShortcutDialog(
         val tv = TextView(this).apply {
             text = cat.label
             textSize = 12f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(11), dp(6), dp(11), dp(6))
             setOnClickListener {
                 selectedCategoryKey = cat.key

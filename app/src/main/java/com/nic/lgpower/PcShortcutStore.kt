@@ -218,8 +218,6 @@ object PcShortcutStore {
     private fun hiddenCatsKey(prefs: SharedPreferences): String = "pc_hidden_cats${devSuffix(prefs)}"
     private fun catOrderKey(prefs: SharedPreferences): String = "pc_cat_order${devSuffix(prefs)}"
     private fun customCatsKey(prefs: SharedPreferences): String = "pc_custom_cats${devSuffix(prefs)}"
-    private fun activeCatKey(prefs: SharedPreferences): String = "pc_active_cat${devSuffix(prefs)}"
-    private fun collapsedKey(prefs: SharedPreferences): String = "pc_shortcuts_collapsed${devSuffix(prefs)}"
 
     fun builtInCategories(): List<CategoryInfo> =
         Category.entries.map { CategoryInfo(it.key, it.label, isBuiltIn = true) }
@@ -312,9 +310,6 @@ object PcShortcutStore {
         return parseCategoryOrderKeys(prefs.getString(catOrderKey(prefs), ""), combined)
     }
 
-    fun getCategoryOrder(prefs: SharedPreferences): List<Category> =
-        parseCategoryOrder(prefs.getString(catOrderKey(prefs), ""))
-
     fun setCategoryOrderKeys(prefs: SharedPreferences, orderedKeys: List<String>) {
         val valid = (builtInCategories() + getCustomCategories(prefs)).map { it.key }.toSet()
         val dedup = orderedKeys.filter { it in valid }.distinct()
@@ -322,10 +317,6 @@ object PcShortcutStore {
             .map { it.key }
             .filter { it !in dedup }
         prefs.edit().putString(catOrderKey(prefs), (dedup + missing).joinToString(",")).apply()
-    }
-
-    fun setCategoryOrder(prefs: SharedPreferences, order: List<Category>) {
-        setCategoryOrderKeys(prefs, order.map { it.key })
     }
 
     fun getHiddenCategoryKeys(prefs: SharedPreferences): Set<String> {
@@ -336,9 +327,6 @@ object PcShortcutStore {
 
     fun isCategoryVisible(prefs: SharedPreferences, categoryKey: String): Boolean =
         categoryKey !in getHiddenCategoryKeys(prefs)
-
-    fun isCategoryVisible(prefs: SharedPreferences, category: Category): Boolean =
-        isCategoryVisible(prefs, category.key)
 
     fun setCategoryVisible(prefs: SharedPreferences, categoryKey: String, visible: Boolean) {
         val next = getHiddenCategoryKeys(prefs).toMutableSet()
@@ -354,37 +342,6 @@ object PcShortcutStore {
     fun visibleMoreCategories(prefs: SharedPreferences): List<CategoryInfo> {
         val hidden = getHiddenCategoryKeys(prefs)
         return moreCategories(prefs).filter { it.key !in hidden }
-    }
-
-    fun setCategoryVisible(prefs: SharedPreferences, category: Category, visible: Boolean) {
-        setCategoryVisible(prefs, category.key, visible)
-    }
-
-    fun visibleCategoryInfos(prefs: SharedPreferences): List<CategoryInfo> {
-        val hidden = getHiddenCategoryKeys(prefs)
-        return allCategories(prefs).filter { it.key !in hidden }
-    }
-
-    fun visibleCategories(prefs: SharedPreferences): List<Category> {
-        val hidden = getHiddenCategoryKeys(prefs)
-        return getCategoryOrder(prefs).filter { it.key !in hidden }
-    }
-
-    fun getActiveCategoryKey(prefs: SharedPreferences): String {
-        val visible = visibleCategoryInfos(prefs)
-        val saved = prefs.getString(activeCatKey(prefs), Category.CUSTOM.key) ?: Category.CUSTOM.key
-        return if (visible.any { it.key == saved }) saved else (visible.firstOrNull()?.key ?: Category.CUSTOM.key)
-    }
-
-    fun setActiveCategoryKey(prefs: SharedPreferences, categoryKey: String) {
-        prefs.edit().putString(activeCatKey(prefs), categoryKey).apply()
-    }
-
-    fun isCollapsed(prefs: SharedPreferences): Boolean =
-        prefs.getBoolean(collapsedKey(prefs), false)
-
-    fun setCollapsed(prefs: SharedPreferences, collapsed: Boolean) {
-        prefs.edit().putBoolean(collapsedKey(prefs), collapsed).apply()
     }
 
     fun list(prefs: SharedPreferences): List<Shortcut> {
