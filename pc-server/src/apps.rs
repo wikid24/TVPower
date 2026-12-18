@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const MAX_TOTAL_APPS: usize = 250;
+const MAX_TOTAL_APPS: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PcApp {
@@ -21,7 +21,8 @@ pub struct PcApp {
     pub name: String,
     pub kind: String, // "steam" or "app"
     pub steam_appid: Option<String>,
-    pub target: String, // local path or steam:// URI (server-side only, never trusted from client)
+    pub target: String, // local path, steam:// URI, or shell:AppsFolder\<AUMID> (server-side allowlist only)
+    pub icon_path: Option<PathBuf>, // optional local PNG/JPG icon file (e.g. Microsoft Store Assets)
 }
 
 pub struct AppCatalog {
@@ -128,19 +129,31 @@ impl AppCatalog {
             return None;
         }
 
-        let target = {
+        let (target, icon_path) = {
             let guard = self.by_id.lock().unwrap();
-            guard.get(id).map(|a| a.target.clone())
+            guard.get(id).map(|a| (a.target.clone(), a.icon_path.clone()))
         }
         .or_else(|| {
             let _ = self.refresh();
             let guard = self.by_id.lock().unwrap();
-            guard.get(id).map(|a| a.target.clone())
+            guard.get(id).map(|a| (a.target.clone(), a.icon_path.clone()))
         })?;
+
+        if let Some(ref p) = icon_path {
+            if let Ok(bytes) = fs::read(p) {
+                if !bytes.is_empty() && bytes.len() <= MAX_ICON_BYTES {
+                    return Some(bytes);
+                }
+            }
+        }
 
         #[cfg(windows)]
         {
-            crate::win::extract_file_icon_png(&target).filter(|b| b.len() <= MAX_ICON_BYTES)
+            if target.starts_with("shell:") {
+                None
+            } else {
+                crate::win::extract_file_icon_png(&target).filter(|b| b.len() <= MAX_ICON_BYTES)
+            }
         }
         #[cfg(not(windows))]
         {
@@ -157,12 +170,12 @@ fn find_steam_icon_bytes(appid: &str, max_bytes: usize) -> Option<Vec<u8>> {
             continue;
         }
         // Classic Steam cache filenames (square icon preferred, then header)
-        for name in [
-            format!("{}_icon.jpg", appid),
-            format!("{}_icon.png", appid),
-            format!("{}_header.jpg", appid),
-        ] {
-            let p = cache.join(name);
+        let mut fname = String::with_capacity(appid.len() + 12);
+        for suffix in ["_icon.jpg", "_icon.png", "_header.jpg"] {
+            fname.clear();
+            fname.push_str(appid);
+            fname.push_str(suffix);
+            let p = cache.join(&fname);
             if let Ok(bytes) = fs::read(&p) {
                 if !bytes.is_empty() && bytes.len() <= max_bytes {
                     return Some(bytes);
@@ -175,11 +188,11 @@ fn find_steam_icon_bytes(appid: &str, max_bytes: usize) -> Option<Vec<u8>> {
             let mut best: Option<(usize, PathBuf)> = None;
             for entry in entries.flatten() {
                 let p = entry.path();
-                let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+                let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
                 if ext != "jpg" && ext != "jpeg" && ext != "png" {
                     continue;
                 }
-                let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+                let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
                 if fname.contains("library_hero") || fname.contains("blur") {
                     continue;
                 }
@@ -367,7 +380,7 @@ pub fn parse_library_folders_vdf(content: &str) -> Vec<PathBuf> {
                 }
             };
             let clean = unescaped.trim();
-            if !clean.is_empty() && seen.insert(clean.to_lowercase()) {
+            if !clean.is_empty() && seen.insert(clean.to_ascii_lowercase()) {
                 paths.push(PathBuf::from(clean));
             }
         }
@@ -405,7 +418,7 @@ pub fn parse_app_manifest_acf(content: &str) -> Option<(String, String)> {
 }
 
 fn is_steam_tool_noise(name: &str) -> bool {
-    let low = name.to_lowercase();
+    let low = name.to_ascii_lowercase();
     low.contains("steamworks common redistributables")
         || low.starts_with("proton ")
         || low.starts_with("steam linux runtime")
@@ -447,7 +460,7 @@ fn fnv1a_hex(input: &str) -> String {
 }
 
 fn is_shortcut_noise(name: &str) -> bool {
-    let low = name.to_lowercase();
+    let low = name.to_ascii_lowercase();
     low.contains("uninstall")
         || low.contains("readme")
         || low.contains("help")
@@ -467,7 +480,7 @@ fn is_shortcut_noise(name: &str) -> bool {
 fn discover_all_apps() -> Vec<PcApp> {
     let mut result = Vec::new();
     let mut steam_games = discover_steam_games();
-    steam_games.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    steam_games.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
 
     if !steam_games.is_empty() || steam_install_exists() {
         result.push(PcApp {
@@ -476,12 +489,13 @@ fn discover_all_apps() -> Vec<PcApp> {
             kind: "steam".into(),
             steam_appid: None,
             target: "steam://open/bigpicture".into(),
+            icon_path: None,
         });
     }
     result.extend(steam_games);
 
     let mut desktop_apps = discover_desktop_apps();
-    desktop_apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    desktop_apps.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
     result.extend(desktop_apps);
     result.truncate(MAX_TOTAL_APPS);
     result
@@ -491,7 +505,7 @@ fn candidate_steam_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     let mut seen = HashSet::new();
     let mut push_unique = |pb: PathBuf| {
-        let key = pb.to_string_lossy().to_lowercase();
+        let key = pb.to_string_lossy().to_ascii_lowercase();
         if pb.exists() && seen.insert(key) {
             roots.push(pb);
         }
@@ -547,7 +561,7 @@ fn discover_steam_games() -> Vec<PcApp> {
     let mut lib_dirs = Vec::new();
     let mut seen_libs = HashSet::new();
     let mut push_lib = |pb: PathBuf| {
-        let key = pb.to_string_lossy().to_lowercase();
+        let key = pb.to_string_lossy().to_ascii_lowercase();
         if pb.exists() && seen_libs.insert(key) {
             lib_dirs.push(pb);
         }
@@ -612,6 +626,7 @@ fn discover_steam_games() -> Vec<PcApp> {
                         kind: "steam".into(),
                         steam_appid: Some(appid.clone()),
                         target: format!("steam://rungameid/{}", appid),
+                        icon_path: None,
                     });
                 }
             }
@@ -623,7 +638,7 @@ fn discover_steam_games() -> Vec<PcApp> {
 fn discover_desktop_apps() -> Vec<PcApp> {
     #[cfg(windows)]
     {
-        discover_windows_start_menu_apps()
+        discover_windows_desktop_and_store_apps()
     }
     #[cfg(not(windows))]
     {
@@ -632,7 +647,7 @@ fn discover_desktop_apps() -> Vec<PcApp> {
 }
 
 #[cfg(windows)]
-fn discover_windows_start_menu_apps() -> Vec<PcApp> {
+fn discover_windows_desktop_and_store_apps() -> Vec<PcApp> {
     let mut dirs = Vec::new();
     let common = PathBuf::from(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs");
     if common.exists() {
@@ -662,7 +677,334 @@ fn discover_windows_start_menu_apps() -> Vec<PcApp> {
     for dir in dirs {
         collect_lnk_files(&dir, 0, &mut apps, &mut seen_names);
     }
+    collect_windows_store_apps(&mut apps, &mut seen_names);
     apps
+}
+
+#[cfg(windows)]
+fn collect_windows_store_apps(out: &mut Vec<PcApp>, seen_names: &mut HashSet<String>) {
+    for (pkg_full_name, pkg_root) in crate::win::enumerate_store_app_packages() {
+        if out.len() >= 380 {
+            break;
+        }
+        if is_windows_store_system_noise(&pkg_full_name) {
+            continue;
+        }
+        let manifest_path = pkg_root.join("AppxManifest.xml");
+        let Ok(xml) = fs::read_to_string(&manifest_path) else {
+            continue;
+        };
+        let Some(family_name) = package_family_name(&pkg_full_name) else {
+            continue;
+        };
+        for entry in parse_appx_manifest_apps(&xml) {
+            let resolved_name = resolve_store_display_name(&pkg_full_name, &entry.app_id, &entry.display_name);
+            let clean = resolved_name.trim();
+            if clean.is_empty()
+                || clean.starts_with("ms-resource:")
+                || clean.starts_with("@{")
+                || is_shortcut_noise(clean)
+            {
+                continue;
+            }
+            if !seen_names.insert(clean.to_ascii_lowercase()) {
+                continue;
+            }
+            let aumid = format!("{}!{}", family_name, entry.app_id);
+            let target = format!(r"shell:AppsFolder\{}", aumid);
+            let id = format!("app:{}", fnv1a_hex(&aumid.to_ascii_lowercase()));
+            let icon_path = entry
+                .logo_rel
+                .as_deref()
+                .and_then(|rel| resolve_appx_logo_file(&pkg_root, rel));
+            out.push(PcApp {
+                id,
+                name: clean.to_string(),
+                kind: "app".into(),
+                steam_appid: None,
+                target,
+                icon_path,
+            });
+        }
+    }
+}
+
+#[cfg(windows)]
+fn resolve_store_display_name(pkg_full_name: &str, app_id: &str, raw: &str) -> String {
+    let trimmed = raw.trim();
+    if !trimmed.is_empty() && !trimmed.starts_with("ms-resource:") && !trimmed.starts_with("@{") {
+        return trimmed.to_string();
+    }
+    if let Some(cap_name) = crate::win::read_store_app_capability_name(pkg_full_name, app_id) {
+        return cap_name;
+    }
+    if let Some(rest) = trimmed.strip_prefix("ms-resource:") {
+        let pkg_name = pkg_full_name.split('_').next().unwrap_or("");
+        let clean_res = rest.trim_start_matches('/');
+        // Try both `ms-resource://PkgName/Resources/Key` and `ms-resource://PkgName/Key` forms
+        let candidates = if clean_res.contains('/') {
+            vec![
+                format!("@{{{}?ms-resource://{}/{}}}", pkg_full_name, pkg_name, clean_res),
+                format!("@{{{}?ms-resource://{}}}", pkg_full_name, clean_res),
+            ]
+        } else {
+            vec![
+                format!("@{{{}?ms-resource://{}/Resources/{}}}", pkg_full_name, pkg_name, clean_res),
+                format!("@{{{}?ms-resource://{}/{}}}", pkg_full_name, pkg_name, clean_res),
+            ]
+        };
+        for c in candidates {
+            if let Some(resolved) = crate::win::resolve_indirect_string(&c) {
+                return resolved;
+            }
+        }
+    } else if trimmed.starts_with("@{") {
+        if let Some(resolved) = crate::win::resolve_indirect_string(trimmed) {
+            return resolved;
+        }
+    }
+    String::new()
+}
+
+#[cfg(windows)]
+fn resolve_appx_logo_file(pkg_root: &Path, logo_rel: &str) -> Option<PathBuf> {
+    const MAX_LOGO_BYTES: u64 = 60 * 1024;
+    let rel_norm = logo_rel.replace('/', "\\");
+    let direct = pkg_root.join(&rel_norm);
+    let parent = direct.parent()?;
+    let stem = direct.file_stem()?.to_str()?;
+    let ext = direct.extension().and_then(|e| e.to_str()).unwrap_or("png");
+
+    // Priority order: crisp 48px unplated/targetsize icon -> scale-200/150/125/100 -> exact file
+    const SUFFIXES: &[&str] = &[
+        ".targetsize-48_altform-unplated.",
+        ".altform-unplated_targetsize-48.",
+        ".targetsize-48.",
+        ".targetsize-64_altform-unplated.",
+        ".scale-200.",
+        ".scale-150.",
+        ".scale-125.",
+        ".scale-100.",
+        ".",
+    ];
+    let mut cand = String::with_capacity(stem.len() + ext.len() + 36);
+    for suffix in SUFFIXES {
+        cand.clear();
+        cand.push_str(stem);
+        cand.push_str(suffix);
+        cand.push_str(ext);
+        let p = parent.join(&cand);
+        if let Ok(meta) = fs::metadata(&p) {
+            if meta.is_file() && meta.len() > 0 && meta.len() <= MAX_LOGO_BYTES {
+                return Some(p);
+            }
+        }
+    }
+    // Fallback: scan directory for any MRT variant matching `<stem>.*.<ext>`
+    let prefix = format!("{}.", stem.to_ascii_lowercase());
+    let mut best: Option<(u64, PathBuf)> = None;
+    if let Ok(entries) = fs::read_dir(parent) {
+        for e in entries.flatten() {
+            let p = e.path();
+            let Some(fname) = p.file_name().and_then(|s| s.to_str()) else { continue };
+            let low = fname.to_ascii_lowercase();
+            if !low.starts_with(&prefix) || !(low.ends_with(".png") || low.ends_with(".jpg")) {
+                continue;
+            }
+            if low.contains("contrast-white") || low.contains("contrast-black") {
+                continue;
+            }
+            let Ok(meta) = e.metadata() else { continue };
+            let sz = meta.len();
+            if sz == 0 || sz > MAX_LOGO_BYTES {
+                continue;
+            }
+            // Prefer unplated or ~2–20 KB icons
+            let score = if low.contains("unplated") { 0 } else { 100_000 } + sz;
+            if best.as_ref().map(|(s, _)| score < *s).unwrap_or(true) {
+                best = Some((score, p));
+            }
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppxManifestEntry {
+    pub app_id: String,
+    pub display_name: String,
+    pub logo_rel: Option<String>,
+}
+
+/// Derives `PackageFamilyName` (`<Name>_<PublisherId>`) from `PackageFullName`
+/// (`<Name>_<Version>_<Arch>_<ResourceId>_<PublisherId>`).
+#[allow(dead_code)]
+pub fn package_family_name(pkg_full_name: &str) -> Option<String> {
+    let first = pkg_full_name.find('_')?;
+    let last = pkg_full_name.rfind('_')?;
+    if first == last || last + 1 >= pkg_full_name.len() {
+        return None;
+    }
+    Some(format!("{}_{}", &pkg_full_name[..first], &pkg_full_name[last + 1..]))
+}
+
+#[allow(dead_code)]
+fn is_windows_store_system_noise(pkg_full_name: &str) -> bool {
+    let low = pkg_full_name.to_ascii_lowercase();
+    const NOISE_PREFIXES: &[&str] = &[
+        "microsoft.vclibs.",
+        "microsoft.ui.xaml.",
+        "microsoft.net.",
+        "microsoft.windowsappruntime.",
+        "microsoft.services.store.",
+        "microsoft.advertising.",
+        "microsoft.directx.",
+        "microsoft.heifimageextension",
+        "microsoft.webpimageextension",
+        "microsoft.vp9videoextensions",
+        "microsoft.av1videoextension",
+        "microsoft.mpeg2videoextension",
+        "microsoft.hevcvideoextension",
+        "microsoft.rawimageextension",
+        "microsoft.webmediaextensions",
+        "microsoft.languageexperiencepack",
+        "microsoft.desktopappinstaller",
+        "microsoft.storepurchaseapp",
+        "microsoft.windows.sechealthui",
+        "microsoft.windows.cloudexperiencehost",
+        "microsoft.windows.contentdeliverymanager",
+        "microsoft.windows.oobene",
+        "microsoft.windows.shellexperiencehost",
+        "microsoft.windows.startmenuexperiencehost",
+        "microsoft.windows.search",
+        "microsoft.windows.assignedaccesslockapp",
+        "microsoft.windows.peopleexperiencehost",
+        "microsoft.windows.parentalcontrols",
+        "microsoft.windows.narratorquickstart",
+        "microsoft.windows.apprep.chxapp",
+        "microsoft.windows.capturepicker",
+        "microsoft.windows.pinningconfirmationdialog",
+        "microsoft.windows.xgpuejectdialog",
+        "microsoft.lockapp",
+        "microsoft.bioenrollment",
+        "microsoft.creddialoghost",
+        "microsoft.ecapp",
+        "microsoft.win32webviewhost",
+        "microsoft.accountscontrol",
+        "microsoft.asynctextservice",
+        "microsoft.aad.brokerplugin",
+        "microsoft.xboxidentityprovider",
+        "microsoft.xboxspeechtotextoverlay",
+        "microsoft.xbox.tcui",
+        "microsoftwindows.client.",
+        "microsoftwindows.undockeddevtools",
+        "windows.cbspreview",
+        "windows.printdialog",
+        "ncsiuwpapp",
+        "inputapp",
+        "1527c705-839a-4832-9118-54d4bd6a0c89",
+        "c5e2524a-ea46-4f67-841f-6a9465d9d515",
+        "e2a4f912-2574-4a75-9bb0-0d023378592b",
+        "f46d4000-fd22-4db4-ac8e-4e1ddde828fe",
+    ];
+    NOISE_PREFIXES.iter().any(|p| low.starts_with(p))
+}
+
+/// Parses launchable `<Application>` entries from a Microsoft Store / MSIX `AppxManifest.xml`,
+/// skipping framework/resource packages and hidden `AppListEntry="none"` entries.
+#[allow(dead_code)]
+pub fn parse_appx_manifest_apps(xml: &str) -> Vec<AppxManifestEntry> {
+    let low_xml = xml.to_ascii_lowercase();
+    if low_xml.contains("<framework>true</framework>")
+        || low_xml.contains("<resourcepackage>true</resourcepackage>")
+    {
+        return Vec::new();
+    }
+    let prop_display = extract_xml_tag_text(xml, "DisplayName").unwrap_or_default();
+    let prop_logo = extract_xml_tag_text(xml, "Logo");
+
+    let mut out = Vec::new();
+    let mut search = xml;
+    while let Some(pos) = search.find("<Application ") {
+        let rest = &search[pos..];
+        let Some(tag_end) = rest.find('>') else { break };
+        let open_tag = &rest[..tag_end];
+        let end_pos = rest.find("</Application>").unwrap_or(rest.len());
+        let block = &rest[..end_pos];
+        search = &rest[end_pos.min(rest.len())..];
+
+        let Some(app_id) = extract_xml_attr(open_tag, "Id") else { continue };
+        if app_id.is_empty() {
+            continue;
+        }
+        // Locate VisualElements tag inside this <Application> block
+        let vis_tag = block
+            .find("VisualElements")
+            .and_then(|vp| {
+                let sub = &block[vp..];
+                sub.find('>').map(|ve| &sub[..ve])
+            });
+        let Some(vis) = vis_tag else { continue };
+        if let Some(entry_vis) = extract_xml_attr(vis, "AppListEntry") {
+            if entry_vis.eq_ignore_ascii_case("none") {
+                continue;
+            }
+        }
+        let display_name = extract_xml_attr(vis, "DisplayName")
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| prop_display.clone());
+        let logo_rel = extract_xml_attr(vis, "Square44x44Logo")
+            .or_else(|| extract_xml_attr(vis, "Square150x150Logo"))
+            .or_else(|| prop_logo.clone());
+        out.push(AppxManifestEntry {
+            app_id,
+            display_name,
+            logo_rel,
+        });
+    }
+    out
+}
+
+#[allow(dead_code)]
+fn extract_xml_attr(tag: &str, attr_name: &str) -> Option<String> {
+    let needle = format!("{}=", attr_name);
+    let mut rest = tag;
+    while let Some(idx) = rest.find(&needle) {
+        // Ensure attribute boundary (preceded by whitespace)
+        let boundary_ok = idx == 0
+            || rest.as_bytes()[idx - 1].is_ascii_whitespace();
+        let after = &rest[idx + needle.len()..];
+        if boundary_ok {
+            let mut chars = after.chars();
+            if let Some(quote @ ('"' | '\'')) = chars.next() {
+                let value_rest = &after[1..];
+                if let Some(end) = value_rest.find(quote) {
+                    return Some(unescape_xml(&value_rest[..end]));
+                }
+            }
+        }
+        rest = after;
+    }
+    None
+}
+
+#[allow(dead_code)]
+fn extract_xml_tag_text(xml: &str, tag_name: &str) -> Option<String> {
+    let open = format!("<{}>", tag_name);
+    let close = format!("</{}>", tag_name);
+    let start = xml.find(&open)? + open.len();
+    let end = xml[start..].find(&close)? + start;
+    let txt = unescape_xml(xml[start..end].trim());
+    if txt.is_empty() { None } else { Some(txt) }
+}
+
+#[allow(dead_code)]
+fn unescape_xml(s: &str) -> String {
+    s.replace("&amp;", "&")
+        .replace("&apos;", "'")
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
 }
 
 #[cfg(windows)]
@@ -680,7 +1022,7 @@ fn collect_lnk_files(dir: &Path, depth: usize, out: &mut Vec<PcApp>, seen_names:
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or("")
-                .to_lowercase();
+                .to_ascii_lowercase();
             if folder == "startup" || folder == "administrative tools" || folder == "windows powershell" {
                 continue;
             }
@@ -698,18 +1040,19 @@ fn collect_lnk_files(dir: &Path, depth: usize, out: &mut Vec<PcApp>, seen_names:
             if clean_name.is_empty() || is_shortcut_noise(clean_name) {
                 continue;
             }
-            let key = clean_name.to_lowercase();
+            let key = clean_name.to_ascii_lowercase();
             if !seen_names.insert(key) {
                 continue;
             }
             let target = path.to_string_lossy().to_string();
-            let id = format!("app:{}", fnv1a_hex(&target.to_lowercase()));
+            let id = format!("app:{}", fnv1a_hex(&target.to_ascii_lowercase()));
             out.push(PcApp {
                 id,
                 name: clean_name.to_string(),
                 kind: "app".into(),
                 steam_appid: None,
                 target,
+                icon_path: None,
             });
         }
     }
@@ -760,7 +1103,7 @@ fn discover_linux_desktop_apps() -> Vec<PcApp> {
             }
             if is_app && !hidden {
                 if let Some(n) = name {
-                    if !is_shortcut_noise(&n) && seen_names.insert(n.to_lowercase()) {
+                    if !is_shortcut_noise(&n) && seen_names.insert(n.to_ascii_lowercase()) {
                         let target = path.to_string_lossy().to_string();
                         let id = format!("app:{}", fnv1a_hex(&target));
                         apps.push(PcApp {
@@ -769,6 +1112,7 @@ fn discover_linux_desktop_apps() -> Vec<PcApp> {
                             kind: "app".into(),
                             steam_appid: None,
                             target,
+                            icon_path: None,
                         });
                     }
                 }
@@ -868,6 +1212,7 @@ mod tests {
                 kind: "steam".into(),
                 steam_appid: Some("1091500".into()),
                 target: "steam://rungameid/1091500".into(),
+                icon_path: None,
             },
             PcApp {
                 id: "app:0123456789abcdef".into(),
@@ -875,12 +1220,42 @@ mod tests {
                 kind: "app".into(),
                 steam_appid: None,
                 target: r"C:\Spotify.lnk".into(),
+                icon_path: None,
             },
         ];
         let json = String::from_utf8(encode_apps_json(&apps)).unwrap();
         assert_eq!(
             json,
             r#"[{"id":"steam:1091500","n":"Cyberpunk \"2077\"","k":"steam","s":"1091500"},{"id":"app:0123456789abcdef","n":"Spotify","k":"app"}]"#
+        );
+    }
+
+    #[test]
+    fn parses_windows_store_appx_manifest_and_skips_hidden_entries() {
+        let xml = r#"
+<Package>
+  <Properties>
+    <DisplayName>ms-resource:AppTitle</DisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Applications>
+    <Application Id="Spotify" Executable="SpotifyMigrator.exe">
+      <uap:VisualElements AppListEntry="default" DisplayName="Spotify" Square44x44Logo="Assets\Square44x44Logo.png" />
+    </Application>
+    <Application Id="SpotifyCli" Executable="spotify_cli.exe">
+      <uap:VisualElements DisplayName="Spotify CLI" Square44x44Logo="Assets\Square44x44Logo.png" AppListEntry="none" />
+    </Application>
+  </Applications>
+</Package>
+"#;
+        let entries = parse_appx_manifest_apps(xml);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].app_id, "Spotify");
+        assert_eq!(entries[0].display_name, "Spotify");
+        assert_eq!(entries[0].logo_rel.as_deref(), Some(r"Assets\Square44x44Logo.png"));
+        assert_eq!(
+            package_family_name("SpotifyAB.SpotifyMusic_1.313.2972.0_x64__zpdnekdrzrea0").as_deref(),
+            Some("SpotifyAB.SpotifyMusic_zpdnekdrzrea0")
         );
     }
 
@@ -900,5 +1275,29 @@ mod tests {
         assert_eq!(&png[12..16], b"IHDR");
         assert!(png.windows(4).any(|w| w == b"IDAT"));
         assert!(png.ends_with(&[0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82]));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refresh_catalog_discovers_apps_and_store_packages_cleanly() {
+        let cat = AppCatalog::new();
+        let apps = cat.refresh();
+        let store: Vec<&PcApp> = apps
+            .iter()
+            .filter(|a| a.target.starts_with("shell:AppsFolder\\"))
+            .collect();
+        let steam_n = apps.iter().filter(|a| a.kind == "steam").count();
+        println!(
+            "Total={}, Steam={}, Store={}, DesktopLnk={}",
+            apps.len(),
+            steam_n,
+            store.len(),
+            apps.len().saturating_sub(steam_n + store.len())
+        );
+        for a in store.iter().take(25) {
+            let icon_len = cat.icon_bytes(&a.id).map(|b| b.len()).unwrap_or(0);
+            println!("  STORE: '{}' -> {} (icon={}B)", a.name, a.target, icon_len);
+        }
+        assert!(apps.len() <= MAX_TOTAL_APPS);
     }
 }

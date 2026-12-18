@@ -202,8 +202,10 @@ const SERVICE_ACCEPT_SHUTDOWN: u32 = 4;
 
 const HKEY_CURRENT_USER: HKEY = 0x8000_0001usize as HKEY;
 const HKEY_LOCAL_MACHINE: HKEY = 0x8000_0002usize as HKEY;
+const HKEY_USERS: HKEY = 0x8000_0003usize as HKEY;
 const KEY_SET_VALUE: u32 = 0x0002;
 const KEY_QUERY_VALUE: u32 = 0x0001;
+const KEY_ENUMERATE_SUB_KEYS: u32 = 0x0008;
 const REG_SZ: u32 = 1;
 
 #[repr(C)]
@@ -657,7 +659,27 @@ extern "system" {
         lpData: *mut u8,
         lpcbData: *mut u32,
     ) -> i32;
+    fn RegEnumKeyExW(
+        hKey: HKEY,
+        dwIndex: u32,
+        lpName: *mut u16,
+        lpcchName: *mut u32,
+        lpReserved: *mut u32,
+        lpClass: *mut u16,
+        lpcchClass: *mut u32,
+        lpftLastWriteTime: *mut c_void,
+    ) -> i32;
     fn RegCloseKey(hKey: HKEY) -> i32;
+}
+
+#[link(name = "shlwapi")]
+extern "system" {
+    fn SHLoadIndirectString(
+        pszSource: *const u16,
+        pszOutBuf: *mut u16,
+        cchOutBuf: u32,
+        ppvReserved: *mut *mut c_void,
+    ) -> i32;
 }
 
 fn to_wide(s: &str) -> Vec<u16> {
@@ -2234,6 +2256,142 @@ pub fn steam_registry_paths() -> Vec<PathBuf> {
         }
     }
     out
+}
+
+fn enum_reg_subkeys(root: HKEY, subkey: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let sub_w = to_wide(subkey);
+    unsafe {
+        let mut hkey: HKEY = null_mut();
+        let open_rc = if subkey.is_empty() {
+            hkey = root;
+            0
+        } else {
+            RegOpenKeyExW(root, sub_w.as_ptr(), 0, KEY_ENUMERATE_SUB_KEYS, &mut hkey)
+        };
+        if open_rc != 0 {
+            return out;
+        }
+        let mut idx: u32 = 0;
+        let mut buf = [0u16; 512];
+        loop {
+            let mut len = buf.len() as u32;
+            let rc = RegEnumKeyExW(
+                hkey,
+                idx,
+                buf.as_mut_ptr(),
+                &mut len,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            );
+            if rc != 0 {
+                break;
+            }
+            let name = String::from_utf16_lossy(&buf[..len as usize]);
+            if !name.is_empty() {
+                out.push(name);
+            }
+            idx += 1;
+            if idx > 4096 {
+                break;
+            }
+        }
+        if !subkey.is_empty() {
+            RegCloseKey(hkey);
+        }
+    }
+    out
+}
+
+fn is_interactive_user_sid(sid: &str) -> bool {
+    let up = sid.to_ascii_uppercase();
+    up != ".DEFAULT"
+        && !up.ends_with("_CLASSES")
+        && up != "S-1-5-18"
+        && up != "S-1-5-19"
+        && up != "S-1-5-20"
+}
+
+/// Enumerates installed Microsoft Store / MSIX / UWP packages (`(package_full_name, package_root_folder)`)
+/// from the current user's hive AND loaded user hives under `HKEY_USERS` (so LocalSystem Service
+/// mode discovers every logged-in user's Store apps such as Spotify, WhatsApp, Netflix, Xbox, etc.).
+pub fn enumerate_store_app_packages() -> Vec<(String, PathBuf)> {
+    const REPO_SUBKEY: &str =
+        r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+    let mut results = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    let mut scan_root = |root: HKEY, prefix: &str| {
+        let repo_path = if prefix.is_empty() {
+            REPO_SUBKEY.to_string()
+        } else {
+            format!(r"{}\{}", prefix, REPO_SUBKEY)
+        };
+        for pkg_name in enum_reg_subkeys(root, &repo_path) {
+            let key_low = pkg_name.to_ascii_lowercase();
+            if seen.contains(&key_low) {
+                continue;
+            }
+            let full_sub = format!(r"{}\{}", repo_path, pkg_name);
+            if let Some(root_dir) = read_reg_string(root, &full_sub, "PackageRootFolder") {
+                let pb = PathBuf::from(&root_dir);
+                if pb.exists() && seen.insert(key_low) {
+                    results.push((pkg_name, pb));
+                }
+            }
+        }
+    };
+
+    scan_root(HKEY_CURRENT_USER, "");
+    for sid in enum_reg_subkeys(HKEY_USERS, "") {
+        if is_interactive_user_sid(&sid) {
+            scan_root(HKEY_USERS, &sid);
+        }
+    }
+
+    results
+}
+
+/// Resolves a Windows PRI / indirect resource string (e.g. `@{PkgFullName?ms-resource://...}`)
+/// into its localized display name via `shlwapi!SHLoadIndirectString`.
+pub fn resolve_indirect_string(indirect: &str) -> Option<String> {
+    let src_w = to_wide(indirect);
+    let mut out = [0u16; 256];
+    let hr = unsafe {
+        SHLoadIndirectString(src_w.as_ptr(), out.as_mut_ptr(), out.len() as u32, null_mut())
+    };
+    if hr != 0 {
+        return None;
+    }
+    let end = out.iter().position(|&c| c == 0).unwrap_or(out.len());
+    let s = String::from_utf16_lossy(&out[..end]).trim().to_string();
+    if s.is_empty() { None } else { Some(s) }
+}
+
+/// Reads `<PkgFullName>\<AppId>\Capabilities\ApplicationName` if registered in AppModel.
+pub fn read_store_app_capability_name(pkg_full_name: &str, app_id: &str) -> Option<String> {
+    const REPO_SUBKEY: &str =
+        r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+    let rel = format!(r"{}\{}\{}\Capabilities", REPO_SUBKEY, pkg_full_name, app_id);
+    if let Some(n) = read_reg_string(HKEY_CURRENT_USER, &rel, "ApplicationName") {
+        if !n.starts_with("@{") && !n.starts_with("ms-resource:") {
+            return Some(n);
+        }
+    }
+    for sid in enum_reg_subkeys(HKEY_USERS, "") {
+        if !is_interactive_user_sid(&sid) {
+            continue;
+        }
+        let full = format!(r"{}\{}", sid, rel);
+        if let Some(n) = read_reg_string(HKEY_USERS, &full, "ApplicationName") {
+            if !n.starts_with("@{") && !n.starts_with("ms-resource:") {
+                return Some(n);
+            }
+        }
+    }
+    None
 }
 
 fn run_elevated_self(arg: &str) {

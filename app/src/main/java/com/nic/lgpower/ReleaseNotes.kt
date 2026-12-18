@@ -13,6 +13,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(84, "1.53.0", "2026-12-18", listOf(
+            "Added a Swipe Pad across all TV-style remotes (LG TV, Samsung TV, Android TV / Google TV, and NVIDIA Shield): swipe in any direction for a single crisp D-pad press, tap for OK, or press and hold for OK hold",
+            "Updated the top Touchpad button to cycle smoothly between D-pad, Touchpad, and Swipe Pad (or D-pad and Swipe Pad on TVs without a pointer cursor) with live directional swipe feedback",
+            "Added a per-device Swipe Pad Vibration toggle under Device Settings › Controls (off by default)",
+            "Experimental (opt-in): PC Apps & Steam Games launcher now also discovers Microsoft Store / UWP apps (such as Spotify) with native icons alongside Steam games and Start Menu apps (requires PC Server v2.2.1)",
+        )),
         Release(83, "1.52.1", "2026-12-18", listOf(
             "Fixed Bluetooth PC media and volume keys (Play/Pause, Previous, Next, Mute, Volume Up/Down) by restoring standard 2-byte Consumer Control HID reports compatible with Windows' cached Bluetooth descriptors",
             "Unified Hide/Show toggles across the app with consistent eye icons (Settings › Devices, Organize PC Shortcuts, PC More menu, and Smart Lights)",

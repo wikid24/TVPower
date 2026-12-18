@@ -376,6 +376,7 @@ object TvStore {
             .remove("${MainActivity.PREF_PAD_INSTEAD_OF_DPAD}_$id")
             .remove("${MainActivity.PREF_FULLSCREEN_TOUCHPAD}_$id")
             .remove("${MainActivity.PREF_TOUCHPAD_HAPTIC}_$id")
+            .remove("${MainActivity.PREF_SWIPE_PAD_HAPTIC}_$id")
             .remove("${MainActivity.PREF_SHOW_VOLUME_BUTTONS}_$id")
             .remove("${MainActivity.PREF_VOLUME_SWIPE}_$id")
             .remove("${MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER}_$id")

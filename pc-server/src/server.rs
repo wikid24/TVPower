@@ -713,7 +713,7 @@ pub fn local_lan_mac(lan_ip: &str) -> Option<String> {
             }
             if trimmed.contains("Physical Address") {
                 if let Some((_, rhs)) = trimmed.split_once(':') {
-                    let raw = rhs.trim().replace('-', ":").to_uppercase();
+                    let raw = rhs.trim().replace('-', ":").to_ascii_uppercase();
                     if raw.len() == 17 && raw.split(':').count() == 6 {
                         current_mac = Some(raw);
                     }
@@ -740,7 +740,7 @@ pub fn local_lan_mac(lan_ip: &str) -> Option<String> {
                 continue;
             }
             let addr = std::fs::read_to_string(entry.path().join("address")).unwrap_or_default();
-            let mac = addr.trim().to_uppercase();
+            let mac = addr.trim().to_ascii_uppercase();
             if mac.len() == 17 && mac != "00:00:00:00:00:00" {
                 return Some(mac);
             }

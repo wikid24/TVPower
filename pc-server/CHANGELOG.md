@@ -1,5 +1,9 @@
 # TV Power PC Server Changelog
 
+## v2.2.1 (2026-12-18)
+- Reduced Windows and Linux release binary size (~16 KB smaller on Windows) by switching ASCII comparisons off Unicode case-folding tables, adding linker ICF/GC flags, and trimming redundant string formatting.
+- Experimental (opt-in): added Microsoft Store / MSIX / UWP app discovery (such as Spotify) via Windows AppModel Registry + `AppxManifest.xml` with native PNG icons and `shell:AppsFolder` launching in both User Mode and Windows Service Mode, and raised the discovered app catalog cap to 500 entries.
+
 ## v2.2.0 (2026-12-18)
 - Fixed User Mode connectivity after uninstalling the Windows Service by copying paired device tokens back into `%APPDATA%\TVPowerServer\tokens.txt` while elevated and reloading them automatically so phones stay connected without re-pairing.
 - Improved Windows Firewall block detection and cleanup for the running `tvpower-server.exe` path, added clear port-bind error reporting in User Mode, and added automatic Windows Service version-mismatch upgrade prompts when launching a newer server binary.

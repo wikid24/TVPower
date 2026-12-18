@@ -489,7 +489,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                             val dataLen = frame.payload.size - 1
                             var finishedLatch: java.util.concurrent.CountDownLatch? = null
                             synchronized(appListLock) {
-                                if (dataLen > 0 && appListBuffer.size() < 256 * 1024) {
+                                if (dataLen > 0 && appListBuffer.size() < 512 * 1024) {
                                     appListBuffer.write(frame.payload, 1, dataLen)
                                 }
                                 if ((flags and 0x01) != 0) {

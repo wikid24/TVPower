@@ -76,6 +76,11 @@ class SettingsActivity : AppCompatActivity() {
         switchTouchpadHaptic.setOnCheckedChangeListener { _, v ->
             TvStore.setDevBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, v)
         }
+        val switchSwipePadHaptic = findViewById<Switch>(R.id.switch_swipe_pad_haptic)
+        switchSwipePadHaptic.isChecked = TvStore.devBool(prefs, MainActivity.PREF_SWIPE_PAD_HAPTIC, false)
+        switchSwipePadHaptic.setOnCheckedChangeListener { _, v ->
+            TvStore.setDevBool(prefs, MainActivity.PREF_SWIPE_PAD_HAPTIC, v)
+        }
         val switchShowVolumeButtons = findViewById<Switch>(R.id.switch_show_volume_buttons)
         switchShowVolumeButtons.isChecked = TvStore.devBool(prefs, MainActivity.PREF_SHOW_VOLUME_BUTTONS, true)
         val switchVolumeSwipe = findViewById<Switch>(R.id.switch_volume_swipe)
@@ -532,6 +537,8 @@ class SettingsActivity : AppCompatActivity() {
             TvStore.devBool(prefs, MainActivity.PREF_FULLSCREEN_TOUCHPAD, false)
         findViewById<Switch>(R.id.switch_touchpad_haptic).isChecked =
             TvStore.devBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, false)
+        findViewById<Switch>(R.id.switch_swipe_pad_haptic).isChecked =
+            TvStore.devBool(prefs, MainActivity.PREF_SWIPE_PAD_HAPTIC, false)
         findViewById<Switch>(R.id.switch_show_volume_buttons).isChecked = showVolume
         findViewById<Switch>(R.id.switch_volume_swipe).isChecked =
             TvStore.devBool(prefs, MainActivity.PREF_VOLUME_SWIPE, true)
@@ -549,6 +556,7 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.row_fullscreen_touchpad).visibility =
             if (hasTouchpadVis == View.VISIBLE && !padInstead) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_touchpad_haptic).visibility = hasTouchpadVis
+        findViewById<View>(R.id.row_swipe_pad_haptic).visibility = tvOrShieldVis
         findViewById<View>(R.id.row_show_volume_buttons).visibility = tvOrShieldVis
         val volSwipeVis = if (!isPc && !isSmartHome && showVolume) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_volume_swipe).visibility = volSwipeVis
@@ -1476,6 +1484,7 @@ class SettingsActivity : AppCompatActivity() {
             R.id.switch_pad_instead_of_dpad,
             R.id.switch_fullscreen_touchpad,
             R.id.switch_touchpad_haptic,
+            R.id.switch_swipe_pad_haptic,
             R.id.switch_show_volume_buttons,
             R.id.switch_volume_swipe,
             R.id.switch_show_brightness_slider,

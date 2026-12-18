@@ -117,6 +117,7 @@ class MainActivity : AppCompatActivity() {
         const val PREF_PAD_INSTEAD_OF_DPAD = "touchpad_instead_of_dpad"
         const val PREF_FULLSCREEN_TOUCHPAD = "fullscreen_touchpad"
         const val PREF_TOUCHPAD_HAPTIC = "touchpad_haptic"
+        const val PREF_SWIPE_PAD_HAPTIC = "swipe_pad_haptic"
         const val PREF_SHOW_VOLUME_BUTTONS = "show_volume_buttons"
         const val PREF_VOLUME_SWIPE = "volume_swipe"
         const val PREF_SHOW_BRIGHTNESS_SLIDER = "show_brightness_slider"
@@ -176,9 +177,19 @@ class MainActivity : AppCompatActivity() {
     private fun slideRow(): View = findViewById(slideRowId)
     private var numpadOpen = false
         set(value) { field = value; updateBackCallback() }
-    @set:JvmName("assignDpadSwapped")
-    private var dpadSwapped = false
+    private enum class NavPadMode { DPAD, TOUCHPAD, SWIPE_PAD }
+    private var navPadMode: NavPadMode = NavPadMode.DPAD
         set(value) { field = value; updateBackCallback() }
+    private var lastPadDefaultPref: Boolean? = null
+    private fun hasPointerTouchpad(): Boolean = !samsungMode && !androidTvMode
+    private fun defaultNavPadMode(): NavPadMode =
+        if (hasPointerTouchpad() && TvStore.devBool(appPrefs, PREF_PAD_INSTEAD_OF_DPAD, false)) {
+            NavPadMode.TOUCHPAD
+        } else {
+            NavPadMode.DPAD
+        }
+    private fun isNavPadNonDefault(): Boolean =
+        !smartHomeMode && (!pcMode || pcCouchMode) && navPadMode != defaultNavPadMode()
     private val backCallback = object : androidx.activity.OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
             when {
@@ -190,12 +201,15 @@ class MainActivity : AppCompatActivity() {
                     slideRow().visibility = View.GONE
                     findViewById<View>(R.id.normal_bottom_row).visibility = View.VISIBLE
                 }
-                dpadSwapped -> setDpadSwapped(false)
+                isNavPadNonDefault() -> {
+                    navPadMode = defaultNavPadMode()
+                    applyPadMode()
+                }
             }
         }
     }
     private fun updateBackCallback() {
-        backCallback.isEnabled = isLocked || pcInputFocused || numpadOpen || colorRowOpen || dpadSwapped
+        backCallback.isEnabled = isLocked || pcInputFocused || numpadOpen || colorRowOpen || isNavPadNonDefault()
     }
     private val lockHandler = Handler(Looper.getMainLooper())
     private val moveThresholdPx = 12f
@@ -353,10 +367,10 @@ class MainActivity : AppCompatActivity() {
             sendKeyCommand { when { pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_ENTER); samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_ENTER); else -> client.pressEnter() } }
         }
 
-        // Toggles back from in-place touchpad to D-pad (or vice versa when Touchpad instead of D-pad is enabled)
+        // Cycles navigation mode (fallback if btn_dpad is ever tapped)
         findViewById<View>(R.id.btn_dpad).setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            setDpadSwapped(!dpadSwapped)
+            cycleNavPadMode()
         }
 
         // Home / Back / Settings
@@ -874,9 +888,99 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Pad that stands in for the d-pad when the setting is on
+        // Swipe Pad gesture handler (works on all TV-style remotes: LG TV, Samsung TV, Android TV, NVIDIA Shield, PC Couch)
+        fun pulseSwipeCue(viewId: Int, restAlpha: Float) {
+            val cue = findViewById<View>(viewId) ?: return
+            cue.animate().cancel()
+            cue.alpha = 1f
+            cue.scaleX = 1.18f
+            cue.scaleY = 1.18f
+            cue.animate()
+                .alpha(restAlpha)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(190L)
+                .start()
+        }
+        val swipePadHaptic = { TvStore.devBool(appPrefs, PREF_SWIPE_PAD_HAPTIC, false) }
+        val swipePadGesture = ShieldSwipePadGesture(
+            density = resources.displayMetrics.density,
+            hapticEnabled = swipePadHaptic,
+            onDirection = { dir ->
+                val cueId = when (dir) {
+                    ShieldSwipePadGesture.Direction.UP -> R.id.iv_swipe_up
+                    ShieldSwipePadGesture.Direction.DOWN -> R.id.iv_swipe_down
+                    ShieldSwipePadGesture.Direction.LEFT -> R.id.iv_swipe_left
+                    ShieldSwipePadGesture.Direction.RIGHT -> R.id.iv_swipe_right
+                }
+                pulseSwipeCue(cueId, 0.32f)
+                sendKeyCommand(haptic = false) {
+                    when (dir) {
+                        ShieldSwipePadGesture.Direction.UP -> when {
+                            pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_UP)
+                            shieldMode -> shieldClient.pressUp()
+                            samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_UP)
+                            else -> client.pressUp()
+                        }
+                        ShieldSwipePadGesture.Direction.DOWN -> when {
+                            pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_DOWN)
+                            shieldMode -> shieldClient.pressDown()
+                            samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_DOWN)
+                            else -> client.pressDown()
+                        }
+                        ShieldSwipePadGesture.Direction.LEFT -> when {
+                            pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_LEFT)
+                            shieldMode -> shieldClient.pressLeft()
+                            samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_LEFT)
+                            else -> client.pressLeft()
+                        }
+                        ShieldSwipePadGesture.Direction.RIGHT -> when {
+                            pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_RIGHT)
+                            shieldMode -> shieldClient.pressRight()
+                            samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_RIGHT)
+                            else -> client.pressRight()
+                        }
+                    }
+                }
+            },
+            onOkTap = {
+                pulseSwipeCue(R.id.iv_swipe_center, 0.45f)
+                sendKeyCommand(haptic = false) {
+                    when {
+                        pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_ENTER)
+                        shieldMode -> shieldClient.pressOk()
+                        samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_ENTER)
+                        else -> client.pressEnter()
+                    }
+                }
+            },
+            onOkHoldStart = {
+                pulseSwipeCue(R.id.iv_swipe_center, 0.45f)
+                if (shieldMode) {
+                    sendKeyCommand(haptic = false) { shieldClient.sendKey(ShieldProto.KEYCODE_DPAD_CENTER, ShieldProto.DIR_START_LONG) }
+                } else {
+                    sendKeyCommand(haptic = false) {
+                        when {
+                            pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_ENTER)
+                            samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_ENTER)
+                            else -> client.pressEnter()
+                        }
+                    }
+                }
+            },
+            onOkHoldEnd = {
+                if (shieldMode) {
+                    sendShieldKeyRelease(ShieldProto.KEYCODE_DPAD_CENTER)
+                }
+            },
+        )
+
+        // Pad that stands in for the d-pad in Touchpad or Swipe Pad mode
         val padGesture = TouchpadGesture(client, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
         findViewById<View>(R.id.pad_surface).setOnTouchListener { v, event ->
+            if (navPadMode == NavPadMode.SWIPE_PAD) {
+                return@setOnTouchListener swipePadGesture.onTouch(v, event)
+            }
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 // The remote sits in a ScrollView that would otherwise take over a vertical drag
                 v.parent.requestDisallowInterceptTouchEvent(true)
@@ -959,10 +1063,11 @@ class MainActivity : AppCompatActivity() {
 
         btnExit.setOnClickListener { exitTouchpad() }
 
-        // Touchpad button — by default toggles the clean in-place touchpad in the D-pad slot;
-        // opens the fullscreen overlay only if the per-device "Fullscreen touchpad" option is turned on.
+        // Top mode button — cycles D-pad -> Touchpad -> Swipe Pad -> D-pad (or D-pad <-> Swipe Pad on
+        // TVs without a pointer cursor); opens fullscreen overlay only when Fullscreen touchpad is enabled.
         findViewById<View>(R.id.btn_touchpad).setOnTouchListener { v, event ->
-            val useFullscreen = TvStore.devBool(appPrefs, PREF_FULLSCREEN_TOUCHPAD, false) &&
+            val useFullscreen = hasPointerTouchpad() &&
+                TvStore.devBool(appPrefs, PREF_FULLSCREEN_TOUCHPAD, false) &&
                 !TvStore.devBool(appPrefs, PREF_PAD_INSTEAD_OF_DPAD, false)
             if (!useFullscreen) {
                 when (event.actionMasked) {
@@ -971,13 +1076,7 @@ class MainActivity : AppCompatActivity() {
                         true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (shieldMode && !shieldMouseClient.isPaired(shieldClient.deviceIp)) {
-                            promptShieldMousePairing()
-                            return@setOnTouchListener true
-                        }
-                        if (shieldMode) shieldMouseClient.connectIfPaired(shieldClient.deviceIp)
-                        else client.warmPointerSession()
-                        setDpadSwapped(!dpadSwapped)
+                        cycleNavPadMode()
                         v.performClick()
                         true
                     }
@@ -1611,8 +1710,18 @@ class MainActivity : AppCompatActivity() {
                 setStroke((1.5f * pcD).toInt().coerceAtLeast(1), ColorUtil.withAlpha(deviceAccent, 0x70))
             }
         }
-        findViewById<android.widget.ImageView>(R.id.iv_pad_icon)?.imageTintList =
-            ColorStateList.valueOf(theme.secondaryText)
+        val padCueTint = ColorStateList.valueOf(theme.secondaryText)
+        listOf(
+            R.id.iv_pad_icon,
+            R.id.iv_swipe_up,
+            R.id.iv_swipe_down,
+            R.id.iv_swipe_left,
+            R.id.iv_swipe_right,
+            R.id.iv_swipe_center,
+        ).forEach { id ->
+            findViewById<android.widget.ImageView>(id)?.imageTintList = padCueTint
+        }
+        findViewById<TextView>(R.id.tv_swipe_hint)?.setTextColor(theme.secondaryText)
         listOf(R.id.btn_pad_left_click, R.id.btn_pad_right_click).forEach { id ->
             findViewById<Button>(id)?.apply {
                 setTextColor(theme.primaryText)
@@ -2265,10 +2374,9 @@ class MainActivity : AppCompatActivity() {
         } else if (shieldMode) {
             findViewById<View>(R.id.col_media).visibility = View.INVISIBLE
             if (androidTvMode) {
-                // Generic Android TV / Google TV has no Shield companion mouse cursor — hide Touchpad
-                // so Power + Keyboard stay centered, and expose standard TV Input + Channel +/- pill.
-                findViewById<View>(R.id.space_top_left).visibility = View.GONE
-                findViewById<View>(R.id.touchpad_col).visibility = View.GONE
+                // Generic Android TV / Google TV has no pointer cursor, so the top button toggles D-pad <-> Swipe Pad
+                findViewById<View>(R.id.space_top_left).visibility = View.VISIBLE
+                findViewById<View>(R.id.touchpad_col).visibility = View.VISIBLE
                 findViewById<View>(R.id.dpad_btn_col).visibility = View.GONE
                 (btnInput.parent as? View)?.visibility = View.VISIBLE
                 btnInput.setImageResource(R.drawable.ic_input)
@@ -2292,9 +2400,9 @@ class MainActivity : AppCompatActivity() {
             mediaRow.visibility = View.VISIBLE
             colorRowOpen = false
         } else if (samsungMode) {
-            // Samsung Tizen has no Magic Remote pointer — hide Touchpad cleanly so Power + Keyboard stay centered
-            findViewById<View>(R.id.space_top_left).visibility = View.GONE
-            findViewById<View>(R.id.touchpad_col).visibility = View.GONE
+            // Samsung Tizen has no pointer cursor, so the top button toggles D-pad <-> Swipe Pad
+            findViewById<View>(R.id.space_top_left).visibility = View.VISIBLE
+            findViewById<View>(R.id.touchpad_col).visibility = View.VISIBLE
             findViewById<View>(R.id.dpad_btn_col).visibility = View.GONE
             findViewById<View>(R.id.col_media).visibility = View.VISIBLE
 
@@ -2430,23 +2538,81 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
     }
 
-    private fun applyPadMode() {
-        if (samsungMode || androidTvMode) {
-            dpadSwapped = false
-            findViewById<View>(R.id.dpad_group).visibility = View.VISIBLE
-            findViewById<View>(R.id.pad_surface).visibility = View.GONE
-            findViewById<View>(R.id.touchpad_col).visibility = View.GONE
-            findViewById<View>(R.id.dpad_btn_col).visibility = View.GONE
-            return
+    private fun cycleNavPadMode() {
+        navPadMode = if (hasPointerTouchpad()) {
+            when (navPadMode) {
+                NavPadMode.DPAD -> NavPadMode.TOUCHPAD
+                NavPadMode.TOUCHPAD -> NavPadMode.SWIPE_PAD
+                NavPadMode.SWIPE_PAD -> NavPadMode.DPAD
+            }
+        } else {
+            if (navPadMode == NavPadMode.DPAD) NavPadMode.SWIPE_PAD else NavPadMode.DPAD
         }
-        val padDefault = TvStore.devBool(appPrefs, PREF_PAD_INSTEAD_OF_DPAD, false)
-        val useFullscreen = TvStore.devBool(appPrefs, PREF_FULLSCREEN_TOUCHPAD, false) && !padDefault
-        if (useFullscreen) dpadSwapped = false
-        val showingPad = padDefault xor dpadSwapped
-        findViewById<View>(R.id.dpad_group).visibility = if (showingPad) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.pad_surface).visibility = if (showingPad) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.touchpad_col).visibility = if (showingPad) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.dpad_btn_col).visibility = if (showingPad) View.VISIBLE else View.GONE
+        if (navPadMode == NavPadMode.TOUCHPAD) {
+            when {
+                pcCouchMode -> {}
+                shieldMode -> shieldMouseClient.connectIfPaired(shieldClient.deviceIp)
+                else -> client.warmPointerSession()
+            }
+        }
+        applyPadMode()
+    }
+
+    private fun applyPadMode() {
+        val padDefault = hasPointerTouchpad() && TvStore.devBool(appPrefs, PREF_PAD_INSTEAD_OF_DPAD, false)
+        if (lastPadDefaultPref == null || lastPadDefaultPref != padDefault) {
+            lastPadDefaultPref = padDefault
+            navPadMode = if (padDefault) NavPadMode.TOUCHPAD else NavPadMode.DPAD
+        }
+        val useFullscreen = hasPointerTouchpad() &&
+            TvStore.devBool(appPrefs, PREF_FULLSCREEN_TOUCHPAD, false) &&
+            !padDefault
+        if (useFullscreen || (!hasPointerTouchpad() && navPadMode == NavPadMode.TOUCHPAD)) {
+            navPadMode = NavPadMode.DPAD
+        }
+
+        val showPadSurface = navPadMode != NavPadMode.DPAD
+        val isSwipe = navPadMode == NavPadMode.SWIPE_PAD
+        val showMouseButtons = navPadMode == NavPadMode.TOUCHPAD && (pcCouchMode || (shieldMode && !androidTvMode))
+
+        findViewById<View>(R.id.dpad_group).visibility = if (showPadSurface) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.pad_surface).visibility = if (showPadSurface) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.iv_pad_icon).visibility = if (isSwipe) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.swipe_pad_cues).visibility = if (isSwipe) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.pad_mouse_buttons).visibility = if (showMouseButtons) View.VISIBLE else View.GONE
+
+        // Keep the single top cycling button visible and label/icon it for the next mode in the cycle
+        findViewById<View>(R.id.touchpad_col).visibility = View.VISIBLE
+        findViewById<View>(R.id.dpad_btn_col).visibility = View.GONE
+
+        val nextMode = when {
+            useFullscreen -> NavPadMode.TOUCHPAD
+            hasPointerTouchpad() -> when (navPadMode) {
+                NavPadMode.DPAD -> NavPadMode.TOUCHPAD
+                NavPadMode.TOUCHPAD -> NavPadMode.SWIPE_PAD
+                NavPadMode.SWIPE_PAD -> NavPadMode.DPAD
+            }
+            else -> if (navPadMode == NavPadMode.DPAD) NavPadMode.SWIPE_PAD else NavPadMode.DPAD
+        }
+        val topIcon = findViewById<android.widget.ImageView>(R.id.iv_touchpad_icon)
+        val topLabel = findViewById<TextView>(R.id.tv_touchpad_label)
+        when (nextMode) {
+            NavPadMode.TOUCHPAD -> {
+                topIcon.setImageResource(R.drawable.ic_touchpad)
+                topIcon.contentDescription = "Touchpad"
+                topLabel.text = "Touchpad"
+            }
+            NavPadMode.SWIPE_PAD -> {
+                topIcon.setImageResource(R.drawable.ic_swipe_pad)
+                topIcon.contentDescription = "Swipe Pad"
+                topLabel.text = "Swipe Pad"
+            }
+            NavPadMode.DPAD -> {
+                topIcon.setImageResource(R.drawable.ic_dpad)
+                topIcon.contentDescription = "D-pad"
+                topLabel.text = "D-pad"
+            }
+        }
     }
 
     private fun applyVolumeVisibility() {
@@ -4705,11 +4871,6 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    private fun setDpadSwapped(on: Boolean) {
-        dpadSwapped = on
-        applyPadMode()
-    }
-
     private fun setNumpadMode(open: Boolean) {
         numpadOpen = open
         findViewById<View>(R.id.numpad_scroll).visibility = if (open) View.VISIBLE else View.GONE
@@ -5219,15 +5380,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun sendCommand(block: () -> WebOsClient.Result) = runCommand(block) { Thread(it).start() }
 
-    private fun sendKeyCommand(block: () -> WebOsClient.Result) {
+    private fun sendKeyCommand(block: () -> WebOsClient.Result) = sendKeyCommand(haptic = true, block = block)
+
+    private fun sendKeyCommand(haptic: Boolean, block: () -> WebOsClient.Result) {
         keyBacklog.incrementAndGet()
         val queuedAt = keyGate.now()
-        runCommand({ try { runKey(queuedAt, block) } finally { keyBacklog.decrementAndGet() } }) { keyExecutor.execute(it) }
+        runCommand({ try { runKey(queuedAt, block) } finally { keyBacklog.decrementAndGet() } }, haptic = haptic) { keyExecutor.execute(it) }
     }
 
     // A null result is a press skipped behind a failed one, which already toasted
-    private fun runCommand(block: () -> WebOsClient.Result?, launch: (Runnable) -> Unit) {
-        window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    private fun runCommand(block: () -> WebOsClient.Result?, haptic: Boolean = true, launch: (Runnable) -> Unit) {
+        if (haptic) window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         launch(Runnable {
             val result = block()
             runOnUiThread {

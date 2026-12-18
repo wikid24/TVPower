@@ -4,7 +4,7 @@ A tiny, zero-dependency native Rust companion server that lets **TV Power** cont
 
 ## Highlights
 
-- **Tiny & lightweight:** Single standalone native binary (~340 KB on Windows, zero runtime or framework dependencies, <5 MB RAM).
+- **Tiny & lightweight:** Single standalone native binary (~445 KB on Windows, zero runtime or framework dependencies, <5 MB RAM).
 - **Zero-admin by default:** Double-click `tvpower-server-windows-x86_64-<ver>.exe` (Windows) or run the `.AppImage` / desktop app (Linux) — sits quietly in the taskbar/system tray with no admin privileges required.
 - **Optional One-Time Service Setup (Full System Control):**
   - **Windows:** Accept the brief first-run prompt or click the tray icon → **Install Windows Service (One-Time Setup)**. This asks for admin permission once and then runs automatically on every boot with no further prompts, allowing your phone to control apps that require administrator rights, UAC admin prompts, and the Windows login screen while keeping the tray icon alive (with 1-click **Uninstall Windows Service**).
@@ -38,5 +38,5 @@ cargo build --release
 
 To build all Linux packages locally on Ubuntu/Debian:
 ```bash
-./packaging/build-linux-packages.sh 2.2.0 target/release/tvpower-server dist
+./packaging/build-linux-packages.sh 2.2.1 target/release/tvpower-server dist
 ```
