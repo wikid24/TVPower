@@ -177,6 +177,8 @@ class MainActivity : AppCompatActivity() {
     private val pillViewsById = LinkedHashMap<String, TextView>()
     private val pillDevicesById = HashMap<String, TvStore.Tv>()
     private val cachedShortcutGroups = LinkedHashMap<String, Pair<String, LinearLayout>>()
+    private val pendingShortcutIcons = HashMap<String, MutableList<Pair<WebOsClient.TvApp, android.widget.ImageView>>>()
+    private val shortcutIconLoadInFlight = java.util.Collections.synchronizedSet(HashSet<String>())
     internal var lastPcShortcutsSig = ""
     private val hotViewCache = android.util.SparseArray<View>(64)
     private val lastIconResByViewId = android.util.SparseIntArray(16)
@@ -2026,6 +2028,19 @@ class MainActivity : AppCompatActivity() {
             statusHandler.post(levelsRefresh)
             // Refreshes the cached input list so the after-wake picker has it with the TV off
             AppExecutors.io { client.getExternalInputList() }
+            // Retry any LG TV shortcut icons that were waiting for the TV to come online
+            val activeId = TvStore.activeId(appPrefs) ?: "_default"
+            if (!pendingShortcutIcons[activeId].isNullOrEmpty()) {
+                val targetPx = (44 * resources.displayMetrics.density).toInt().coerceAtLeast(84)
+                loadMissingShortcutIcons(
+                    deviceId = activeId,
+                    targetPx = targetPx,
+                    isCouch = false,
+                    isShield = false,
+                    isSamsung = false,
+                    fallbackBg = ThemeManager.getActiveTheme(this).circleBtnBg,
+                )
+            }
         } else if (!tvConnected) {
             statusHandler.removeCallbacks(levelsRefresh)
         }
@@ -3469,10 +3484,22 @@ class MainActivity : AppCompatActivity() {
         cachedShortcutGroups[activeId]?.let { (sig, cachedView) ->
             if (sig == contentSig) {
                 cachedView.visibility = View.VISIBLE
+                if (!pendingShortcutIcons[activeId].isNullOrEmpty()) {
+                    val targetPx = ((if (pcCouchMode) 38 else 44) * resources.displayMetrics.density).toInt().coerceAtLeast(84)
+                    loadMissingShortcutIcons(
+                        deviceId = activeId,
+                        targetPx = targetPx,
+                        isCouch = pcCouchMode,
+                        isShield = shieldMode,
+                        isSamsung = samsungMode,
+                        fallbackBg = ThemeManager.getActiveTheme(this).circleBtnBg,
+                    )
+                }
                 return
             }
             outer.removeView(cachedView)
             cachedShortcutGroups.remove(activeId)
+            pendingShortcutIcons.remove(activeId)
         }
 
         val shortcuts = when {
@@ -3639,60 +3666,17 @@ class MainActivity : AppCompatActivity() {
             }
 
             if (missing.isNotEmpty()) {
-                val targetPx = iconSize.coerceAtLeast(84)
-                val isCouch = pcCouchMode
-                val isShield = shieldMode
-                val isSamsung = samsungMode
-                val switchGenSnapshot = switchGeneration
-                AppExecutors.io {
-                    if (isCouch) {
-                        missing.forEach { (app, iv) ->
-                            val bmp = wifiPc.loadCachedAppIcon(app.id) ?: wifiPc.fetchAppIcon(app.id) ?: return@forEach
-                            val circle = IconRenderer.toPcShortcutCircle(bmp, theme.circleBtnBg, targetPx, cacheKey = app.id)
-                            runOnUiThread {
-                                if (!isFinishing && switchGeneration == switchGenSnapshot) iv.setImageBitmap(circle)
-                            }
-                        }
-                        return@io
-                    }
-                    // Decode any disk-cached icons off the UI thread first before hitting the network
-                    val stillMissing = ArrayList<Pair<WebOsClient.TvApp, android.widget.ImageView>>()
-                    missing.forEach { pair ->
-                        val (app, iv) = pair
-                        val diskBmp = client.loadCachedIcon(app.id)
-                        if (diskBmp != null) {
-                            val circle = IconRenderer.toCircle(diskBmp, cacheKey = app.id)
-                            runOnUiThread {
-                                if (!isFinishing && switchGeneration == switchGenSnapshot) iv.setImageBitmap(circle)
-                            }
-                        } else {
-                            stillMissing.add(pair)
-                        }
-                    }
-                    if (stillMissing.isEmpty() || isSamsung) return@io
-                    val tvIconUrls: Map<String, String?> = if (!isShield && stillMissing.any { it.first.iconUrl.isNullOrEmpty() }) {
-                        val (allTvApps, _) = client.listApps()
-                        allTvApps.associate { it.id to it.iconUrl }
-                    } else {
-                        emptyMap()
-                    }
-                    stillMissing.forEach { (app, iv) ->
-                        val url = app.iconUrl
-                            ?: when {
-                                isShield -> PlayStoreMetadata.fetch(app.id)?.iconUrl
-                                else -> tvIconUrls[app.id]
-                            }
-                        if (!url.isNullOrEmpty()) {
-                            val bmp = client.cacheIcon(app.id, url)
-                            if (bmp != null) {
-                                val circle = IconRenderer.toCircle(bmp, cacheKey = app.id)
-                                runOnUiThread {
-                                    if (!isFinishing && switchGeneration == switchGenSnapshot) iv.setImageBitmap(circle)
-                                }
-                            }
-                        }
-                    }
-                }
+                pendingShortcutIcons[activeId] = missing
+                loadMissingShortcutIcons(
+                    deviceId = activeId,
+                    targetPx = iconSize.coerceAtLeast(84),
+                    isCouch = pcCouchMode,
+                    isShield = shieldMode,
+                    isSamsung = samsungMode,
+                    fallbackBg = theme.circleBtnBg,
+                )
+            } else {
+                pendingShortcutIcons.remove(activeId)
             }
             return
         }
@@ -3785,6 +3769,93 @@ class MainActivity : AppCompatActivity() {
                 container.addView(hScroll)
             } else {
                 container.addView(row)
+            }
+        }
+    }
+
+    private fun loadMissingShortcutIcons(
+        deviceId: String,
+        targetPx: Int,
+        isCouch: Boolean,
+        isShield: Boolean,
+        isSamsung: Boolean,
+        fallbackBg: Int,
+    ) {
+        val snapshot = pendingShortcutIcons[deviceId]?.toList() ?: return
+        if (snapshot.isEmpty()) return
+        if (!shortcutIconLoadInFlight.add(deviceId)) return
+
+        AppExecutors.io {
+            try {
+                if (isCouch) {
+                    snapshot.forEach { pair ->
+                        val (app, iv) = pair
+                        val bmp = wifiPc.loadCachedAppIcon(app.id) ?: wifiPc.fetchAppIcon(app.id) ?: return@forEach
+                        val circle = IconRenderer.toPcShortcutCircle(bmp, fallbackBg, targetPx, cacheKey = app.id)
+                        runOnUiThread {
+                            if (!isFinishing) {
+                                iv.setImageBitmap(circle)
+                                pendingShortcutIcons[deviceId]?.remove(pair)
+                            }
+                        }
+                    }
+                    return@io
+                }
+                // 1. Decode any disk-cached icons off the UI thread first before hitting the network
+                val stillMissing = ArrayList<Pair<WebOsClient.TvApp, android.widget.ImageView>>()
+                snapshot.forEach { pair ->
+                    val (app, iv) = pair
+                    val diskBmp = client.loadCachedIcon(app.id)
+                    if (diskBmp != null) {
+                        val circle = IconRenderer.toCircle(diskBmp, cacheKey = app.id)
+                        runOnUiThread {
+                            if (!isFinishing) {
+                                iv.setImageBitmap(circle)
+                                pendingShortcutIcons[deviceId]?.remove(pair)
+                            }
+                        }
+                    } else {
+                        stillMissing.add(pair)
+                    }
+                }
+                if (stillMissing.isEmpty() || isSamsung) return@io
+
+                // 2. Try saved iconUrl first; if missing or stale (e.g. TV IP changed or backup restored),
+                //    refresh launch points from the TV once and retry with the fresh URL.
+                var freshTvIconUrls: Map<String, String?>? = null
+                fun lookupFreshTvUrl(appId: String): String? {
+                    if (freshTvIconUrls == null) {
+                        val (allTvApps, _) = client.listApps()
+                        freshTvIconUrls = allTvApps.associate { it.id to it.iconUrl }
+                    }
+                    return freshTvIconUrls?.get(appId)
+                }
+
+                stillMissing.forEach { pair ->
+                    val (app, iv) = pair
+                    var bmp = app.iconUrl?.takeIf { it.isNotBlank() }?.let { client.cacheIcon(app.id, it) }
+                    if (bmp == null) {
+                        val freshUrl = if (isShield) {
+                            PlayStoreMetadata.fetch(app.id)?.iconUrl
+                        } else {
+                            lookupFreshTvUrl(app.id)
+                        }
+                        if (!freshUrl.isNullOrBlank() && freshUrl != app.iconUrl) {
+                            bmp = client.cacheIcon(app.id, freshUrl)
+                        }
+                    }
+                    if (bmp != null) {
+                        val circle = IconRenderer.toCircle(bmp, cacheKey = app.id)
+                        runOnUiThread {
+                            if (!isFinishing) {
+                                iv.setImageBitmap(circle)
+                                pendingShortcutIcons[deviceId]?.remove(pair)
+                            }
+                        }
+                    }
+                }
+            } finally {
+                shortcutIconLoadInFlight.remove(deviceId)
             }
         }
     }

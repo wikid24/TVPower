@@ -2307,7 +2307,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Phone, TV and Wi-Fi details plus a quick speed test, to paste into a bug report. Nothing is sent."
+                        android:text="Phone, active device, and network diagnostics to paste into a bug report. Nothing is sent."
                         android:textColor="#8E8E93"
                         android:textSize="12sp" />
 

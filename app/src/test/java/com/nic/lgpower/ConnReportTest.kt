@@ -83,4 +83,33 @@ class ConnReportTest {
         assertEquals("line 4", kept.first())
         assertEquals("line 13", kept.last())
     }
+
+    @Test fun multiDeviceDiagnosticsAndMacScrubbing() {
+        val inputs = ReportInputs(
+            appName = "TV Power",
+            versionName = "1.54.0",
+            versionCode = 85,
+            phone = "Google Pixel 8",
+            os = "Android 15 (API 35)",
+            wifi = WifiSnapshot(0, 0, 0, connectedWithoutDetails = true),
+            lockLine = "low-latency, held during the test",
+            tv = TvProbe(),
+            deaths = emptyList(),
+            nowMs = 100_000,
+            activeDeviceType = "PC (Bluetooth)",
+            savedDevicesSummary = "3 (1 LG TV, 1 Bluetooth PC, 1 Smart Lights)",
+            deviceDiagnostics = listOf(
+                "Bluetooth adapter: on",
+                "Host bonded on phone: yes (AA:BB:CC:DD:EE:FF)",
+                "Bluetooth PC state: connected",
+            ),
+        )
+        val text = ConnReport.finish(inputs)
+        assertTrue(text.contains("Wi-Fi: connected (band/RSSI restricted by Android)"))
+        assertTrue(text.contains("Saved devices: 3 (1 LG TV, 1 Bluetooth PC, 1 Smart Lights)"))
+        assertTrue(text.contains("Active device: PC (Bluetooth)"))
+        assertTrue(text.contains("Host bonded on phone: yes (<mac>)"))
+        assertFalse(text.contains("AA:BB:CC:DD:EE:FF"))
+        assertFalse(text.contains("TV model:"))
+    }
 }

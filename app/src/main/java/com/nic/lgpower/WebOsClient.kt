@@ -1875,15 +1875,28 @@ class WebOsClient(appContext: Context) {
     }
 
     fun fetchIcon(url: String): android.graphics.Bitmap? = runCatching {
-        val parsed = java.net.URI(url.trim())
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return@runCatching null
+        // Some webOS TVs return relative /path icon URLs served by the TV over LAN
+        val resolved = if (trimmed.startsWith("/") && tvIp.isNotBlank()) {
+            "http://$tvIp:3000$trimmed"
+        } else {
+            trimmed
+        }
+        val parsed = java.net.URI(resolved)
         val scheme = parsed.scheme?.lowercase() ?: return@runCatching null
         if (scheme != "http" && scheme != "https") return@runCatching null
         val host = parsed.host?.lowercase() ?: return@runCatching null
         val isLan = isPrivateLanHost(host)
-        // Only use the trust-all self-signed client for private LAN TV hosts; verify TLS on public hosts
-        if (!isLan && scheme != "https") return@runCatching null
+        // Upgrade public http:// CDN icon URLs (such as LG's ngfts.lge.com) to HTTPS while
+        // keeping verified TLS on public hosts and self-signed TLS only on private LAN TV hosts.
+        val requestUrl = if (!isLan && scheme == "http") {
+            "https://" + resolved.substring(7)
+        } else {
+            resolved
+        }
         val httpClient = if (isLan) iconHttp else publicIconHttp
-        httpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
+        httpClient.newCall(Request.Builder().url(requestUrl).build()).execute().use { response ->
             if (!response.isSuccessful) return@runCatching null
             val body = response.body ?: return@runCatching null
             if (body.contentLength() > MAX_ICON_BYTES) return@runCatching null

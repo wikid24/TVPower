@@ -14,6 +14,8 @@ private val ipv6 = Regex(
 )
 private val ipv4 = Regex("""(?<![\w.])$V4(?::\d{1,5})?(?![\w]|\.\d)""")
 
-/** Exception texts name the host they failed to reach, and the TV's address must not reach logs. */
+private val mac = Regex("""(?<![0-9A-Fa-f:\-])(?:[0-9A-Fa-f]{2}[:\-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:\-])""")
+
+/** Exception texts name the host they failed to reach, and device addresses must not reach logs. */
 internal fun scrubAddresses(text: String?): String =
-    (text ?: "none").replace(ipv6, "<ip>").replace(ipv4, "<ip>")
+    (text ?: "none").replace(mac, "<mac>").replace(ipv6, "<ip>").replace(ipv4, "<ip>")

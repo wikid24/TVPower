@@ -21,7 +21,12 @@ internal class DeathLog(private val capacity: Int = 10, private val clock: () ->
     companion object { val shared = DeathLog() }
 }
 
-class WifiSnapshot(val frequencyMhz: Int, val rssiDbm: Int, val linkMbps: Int)
+class WifiSnapshot(
+    val frequencyMhz: Int,
+    val rssiDbm: Int,
+    val linkMbps: Int,
+    val connectedWithoutDetails: Boolean = false,
+)
 
 /** What the timed TV probe found. [failure] is set when the TV part could not run to the end. */
 internal class TvProbe(
@@ -46,9 +51,12 @@ internal class ReportInputs(
     val tv: TvProbe,
     val deaths: List<DeathLog.Entry>,
     val nowMs: Long,
+    val activeDeviceType: String? = null,
+    val savedDevicesSummary: String? = null,
+    val deviceDiagnostics: List<String> = emptyList(),
 )
 
-/** Report wording is shared with the Flutter app's report so the two read the same. */
+/** Formats diagnostic connection reports with automatic IP/MAC scrubbing. */
 internal object ConnReport {
     fun bandOf(mhz: Int): String = when (mhz) {
         in 2400..2500 -> "2.4 GHz"
@@ -97,21 +105,32 @@ internal object ConnReport {
         appendLine("Phone: ${r.phone}")
         appendLine("OS: ${r.os}")
         appendLine(
-            r.wifi?.let { "Wi-Fi: ${bandOf(it.frequencyMhz)}, RSSI ${it.rssiDbm} dBm, link speed ${it.linkMbps} Mbps" }
-                ?: "Wi-Fi: not connected"
+            when {
+                r.wifi == null -> "Wi-Fi: not connected"
+                r.wifi.connectedWithoutDetails -> "Wi-Fi: connected (band/RSSI restricted by Android)"
+                else -> "Wi-Fi: ${bandOf(r.wifi.frequencyMhz)}, RSSI ${r.wifi.rssiDbm} dBm, link speed ${r.wifi.linkMbps} Mbps"
+            }
         )
         appendLine("Wi-Fi lock: ${r.lockLine}")
-        val tv = r.tv
-        appendLine("TV model: ${tv.model ?: "unavailable"}")
-        appendLine("TV software: ${tv.software ?: "unavailable"}")
-        if (tv.failure != null) appendLine("TV test failed: ${tv.failure}")
-        tv.commandOpenMs?.let { appendLine("Command connection: opened and registered in ${fmt(it)} ms") }
-        if (tv.roundTripsMs.isNotEmpty() || tv.roundTripFailures > 0) {
-            val failed = if (tv.roundTripFailures > 0) ", ${tv.roundTripFailures} failed" else ""
-            appendLine("Command round trips (${tv.roundTripsMs.size}$failed): ${spread(tv.roundTripsMs)}")
+        r.savedDevicesSummary?.let { appendLine("Saved devices: $it") }
+        r.activeDeviceType?.let { appendLine("Active device: $it") }
+
+        if (r.deviceDiagnostics.isNotEmpty()) {
+            r.deviceDiagnostics.forEach { appendLine(it) }
+        } else {
+            val tv = r.tv
+            appendLine("TV model: ${tv.model ?: "unavailable"}")
+            appendLine("TV software: ${tv.software ?: "unavailable"}")
+            if (tv.failure != null) appendLine("TV test failed: ${tv.failure}")
+            tv.commandOpenMs?.let { appendLine("Command connection: opened and registered in ${fmt(it)} ms") }
+            if (tv.roundTripsMs.isNotEmpty() || tv.roundTripFailures > 0) {
+                val failed = if (tv.roundTripFailures > 0) ", ${tv.roundTripFailures} failed" else ""
+                appendLine("Command round trips (${tv.roundTripsMs.size}$failed): ${spread(tv.roundTripsMs)}")
+            }
+            tv.pointerOpenMs?.let { appendLine("Pointer socket: opened in ${fmt(it)} ms") }
+            if (tv.pointerFailure != null) appendLine("Pointer test failed: ${tv.pointerFailure}")
         }
-        tv.pointerOpenMs?.let { appendLine("Pointer socket: opened in ${fmt(it)} ms") }
-        if (tv.pointerFailure != null) appendLine("Pointer test failed: ${tv.pointerFailure}")
+
         if (r.deaths.isEmpty()) {
             append("Session deaths this run: none")
         } else {
