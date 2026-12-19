@@ -251,6 +251,16 @@
             android:layout_marginBottom="12dp" />
 
         <Button
+            android:id="@+id/btn_repair_bt"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:text="Pair / Re-pair with this phone"
+            android:textAllCaps="false"
+            android:textStyle="bold"
+            android:layout_marginBottom="12dp"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/btn_remove_tv"
             android:layout_width="match_parent"
             android:layout_height="48dp"

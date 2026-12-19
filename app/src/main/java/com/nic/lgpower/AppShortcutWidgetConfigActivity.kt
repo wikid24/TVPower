@@ -4,9 +4,6 @@ import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -73,40 +70,13 @@ class AppShortcutWidgetConfigActivity : Activity() {
             view.findViewById<TextView>(R.id.picker_label).text = app.title
 
             val iconView = view.findViewById<ImageView>(R.id.picker_icon)
-            Thread {
-                val bmp = client.loadCachedIcon(app.id) ?: makeLetterBitmap(app.title, 96)
-                val circle = toCircle(bmp)
+            AppExecutors.io {
+                val circle = client.loadCachedIcon(app.id)?.let { IconRenderer.toCircle(it, cacheKey = app.id) }
+                    ?: IconRenderer.makeLetterCircle(app.title, bgColor = 0xFF555577.toInt(), size = 96)
                 (context as Activity).runOnUiThread { iconView.setImageBitmap(circle) }
-            }.start()
+            }
 
             return view
-        }
-
-        private fun toCircle(src: Bitmap): Bitmap {
-            val size = minOf(src.width, src.height)
-            val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(out)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-            val r = size / 2f
-            canvas.drawCircle(r, r, r, paint)
-            paint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
-            canvas.drawBitmap(src, ((size - src.width) / 2f), ((size - src.height) / 2f), paint)
-            return out
-        }
-
-        private fun makeLetterBitmap(title: String, size: Int): Bitmap {
-            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bmp)
-            val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF555577.toInt() }
-            canvas.drawCircle(size / 2f, size / 2f, size / 2f, bg)
-            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFFFFFFFF.toInt()
-                textSize = size * 0.4f
-                textAlign = Paint.Align.CENTER
-            }
-            val letter = title.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
-            canvas.drawText(letter, size / 2f, size / 2f - (text.ascent() + text.descent()) / 2f, text)
-            return bmp
         }
     }
 }

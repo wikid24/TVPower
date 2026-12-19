@@ -12,6 +12,7 @@ import android.widget.ProgressBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
@@ -28,6 +29,27 @@ class SettingsActivity : AppCompatActivity() {
     private val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
     private var shieldPairDialog: AlertDialog? = null
     private var lastLoadedDeviceId: String? = null
+    private var pendingBackupBytes: ByteArray? = null
+
+    private val saveBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val bytes = pendingBackupBytes
+        pendingBackupBytes = null
+        val uri = result.data?.data
+        if (result.resultCode == RESULT_OK && bytes != null && uri != null) {
+            SettingsBackupUi.writeBackupToUri(this, uri, bytes)
+        }
+    }
+
+    private val restoreBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data
+        if (result.resultCode == RESULT_OK && uri != null) {
+            SettingsBackupUi.handleRestoreUri(this, prefs, uri)
+        }
+    }
 
     private lateinit var tvsList:            RecyclerView
     private lateinit var tvsAdapter:         DeviceOrderAdapter
@@ -160,12 +182,12 @@ class SettingsActivity : AppCompatActivity() {
                 else -> client.saveShortcuts(chosen)
             }
             updateSummary(chosen)
-            Thread {
+            AppExecutors.io {
                 chosen.forEach { app ->
                     if (!app.iconUrl.isNullOrEmpty() && client.loadCachedIcon(app.id) == null)
                         client.cacheIcon(app.id, app.iconUrl)
                 }
-            }.start()
+            }
         }
 
         appsGrid.adapter = adapter
@@ -242,6 +264,24 @@ class SettingsActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.row_release_notes).setOnClickListener {
             showReleaseNotesDialog("Release notes", ReleaseNotes.all, "Close", markLatest = true)
+        }
+        findViewById<View>(R.id.row_backup_settings).setOnClickListener {
+            SettingsBackupUi.showBackupSheet(this, prefs) { bytes, fileName ->
+                pendingBackupBytes = bytes
+                runCatching {
+                    saveBackupLauncher.launch(SettingsBackupUi.createSaveDocumentIntent(fileName))
+                }.onFailure {
+                    pendingBackupBytes = null
+                    Toast.makeText(this, "Could not open file picker", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        findViewById<View>(R.id.row_restore_settings).setOnClickListener {
+            runCatching {
+                restoreBackupLauncher.launch(SettingsBackupUi.createOpenDocumentIntent())
+            }.onFailure {
+                Toast.makeText(this, "Could not open file picker", Toast.LENGTH_SHORT).show()
+            }
         }
         findViewById<View>(R.id.row_contact).setOnClickListener { ContactMail.open(this) }
         findViewById<View>(R.id.row_conn_report).setOnClickListener { showConnReportSheet(client) }
@@ -332,7 +372,7 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 loadAppsSpinner.visibility = View.VISIBLE
                 loadBtn.isEnabled = false
-                Thread {
+                AppExecutors.io {
                     val apps = shieldClient.listApps()
                     runOnUiThread {
                         loadAppsSpinner.visibility = View.GONE
@@ -362,13 +402,13 @@ class SettingsActivity : AppCompatActivity() {
                         updateSummary(adapter.selectedApps)
                         downloadMissingIcons(apps)
                     }
-                }.start()
+                }
                 return@setOnClickListener
             }
             if (TvStore.activeIsSamsung(prefs)) {
                 loadAppsSpinner.visibility = View.VISIBLE
                 loadBtn.isEnabled = false
-                Thread {
+                AppExecutors.io {
                     val apps = samsungClient.fetchInstalledApps()
                     runOnUiThread {
                         loadAppsSpinner.visibility = View.GONE
@@ -381,12 +421,12 @@ class SettingsActivity : AppCompatActivity() {
                         appsGrid.visibility = View.VISIBLE
                         updateSummary(adapter.selectedApps)
                     }
-                }.start()
+                }
                 return@setOnClickListener
             }
             loadAppsSpinner.visibility = View.VISIBLE
             loadBtn.isEnabled = false
-            Thread {
+            AppExecutors.io {
                 val (apps, error) = client.listApps()
                 runOnUiThread {
                     loadAppsSpinner.visibility = View.GONE
@@ -403,7 +443,7 @@ class SettingsActivity : AppCompatActivity() {
                     appsGrid.visibility = View.VISIBLE
                     downloadMissingIcons(apps)
                 }
-            }.start()
+            }
         }
     }
 
@@ -451,7 +491,7 @@ class SettingsActivity : AppCompatActivity() {
                 val rawName = nameField.text.toString().trim()
                 val pkg = pkgField.text.toString().trim()
                 if (pkg.isEmpty()) return@setPositiveButton
-                Thread {
+                AppExecutors.io {
                     val meta = PlayStoreMetadata.fetch(pkg)
                     val title = rawName.ifEmpty {
                         meta?.title ?: ShieldAdbClient.KNOWN_APPS[pkg]?.first ?: ShieldAdbClient.fallbackTitle(pkg)
@@ -468,7 +508,7 @@ class SettingsActivity : AppCompatActivity() {
                             updateSummary(current)
                         }
                     }
-                }.start()
+                }
             }
             .setNegativeButton("Cancel", null)
             .create()
@@ -764,7 +804,7 @@ class SettingsActivity : AppCompatActivity() {
             appsGrid.visibility = View.VISIBLE
             updateSummary(current)
             if (isAndroidTvFamily) {
-                Thread {
+                AppExecutors.io {
                     val enriched = shieldClient.enrichWithPlayStore(current)
                     val changed = enriched != current
                     if (changed) shieldClient.saveShortcuts(enriched)
@@ -784,7 +824,7 @@ class SettingsActivity : AppCompatActivity() {
                             }
                         }
                     }
-                }.start()
+                }
             }
         } else {
             adapter.setApps(emptyList(), emptyList())
@@ -955,7 +995,7 @@ class SettingsActivity : AppCompatActivity() {
             if (!selected) {
                 pill.setOnClickListener {
                     TvStore.switchTo(prefs, dev.id)
-                    recreate()
+                    refreshSettingsInPlace()
                 }
             }
             strip.addView(pill)
@@ -1009,7 +1049,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             val newThemeId = if (picked == "__follow") null else picked
             TvStore.updateAppearance(prefs, active.id, active.accentColor, newThemeId)
-            recreate()
+            refreshSettingsInPlace()
         }
     }
 
@@ -1357,7 +1397,7 @@ class SettingsActivity : AppCompatActivity() {
     // Inputs come from the TV when it answers, otherwise from the last list it gave us,
     // so the picker still works with the TV off. Shortcuts are local.
     private fun openWakeActionPicker() {
-        Thread {
+        AppExecutors.io {
             val live = client.getExternalInputList().first
             val inputs = live.ifEmpty { client.cachedInputs() }
             val apps = client.loadShortcuts()
@@ -1365,7 +1405,7 @@ class SettingsActivity : AppCompatActivity() {
                 if (inputs.isEmpty()) Toast.makeText(this, "Turn the TV on once to list its inputs here", Toast.LENGTH_LONG).show()
                 showWakeActionPicker(inputs, apps)
             }
-        }.start()
+        }
     }
 
     private fun showWakeActionPicker(inputs: List<WebOsClient.InputSource>, apps: List<WebOsClient.TvApp>) {
@@ -1395,7 +1435,7 @@ class SettingsActivity : AppCompatActivity() {
             onLongPress = { id -> showThemeActions(id) }
         ) { id ->
             ThemeManager.setActiveThemeId(this, id)
-            recreate()
+            refreshSettingsInPlace()
         }
     }
 
@@ -1415,7 +1455,7 @@ class SettingsActivity : AppCompatActivity() {
                 "edit"      -> openThemeEditor(baseId = id, editId = id)
                 "delete"    -> {
                     ThemeManager.deleteCustom(this, id)
-                    recreate()
+                    refreshSettingsInPlace()
                 }
             }
         }
@@ -1429,19 +1469,37 @@ class SettingsActivity : AppCompatActivity() {
         })
     }
 
-    override fun onResume() {
-        super.onResume()
-        val sig = ThemeManager.getActiveVisualSignature(this)
-        // Coming back from the theme editor or device appearance screen: rebuild if visual state changed.
-        if (pendingThemeRefresh || (appliedVisualSig.isNotEmpty() && appliedVisualSig != sig)) {
-            pendingThemeRefresh = false
-            recreate()
-            return
+    /** Refreshes device selection, controls, shortcuts, and theme in-place with zero Activity flash. */
+    @Suppress("NotifyDataSetChanged")
+    private fun refreshSettingsInPlace() {
+        val newSig = ThemeManager.getActiveVisualSignature(this)
+        val themeChanged = appliedVisualSig != newSig
+        if (themeChanged) {
+            SystemBars.applyTo(this, findViewById(R.id.settings_root), ThemeManager.getActiveTheme(this).windowBg)
+            applyTheme()
         }
         refreshTvRows()
         refreshThemeLabel()
         refreshDeviceAccentSummary()
         refreshDeviceSpecificUi()
+        if (themeChanged) {
+            tvsAdapter.notifyDataSetChanged()
+            adapter.notifyDataSetChanged()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val sig = ThemeManager.getActiveVisualSignature(this)
+        if (pendingThemeRefresh || (appliedVisualSig.isNotEmpty() && appliedVisualSig != sig)) {
+            pendingThemeRefresh = false
+            refreshSettingsInPlace()
+        } else {
+            refreshTvRows()
+            refreshThemeLabel()
+            refreshDeviceAccentSummary()
+            refreshDeviceSpecificUi()
+        }
         if (prefs.getBoolean(Tour.PREF_SETTINGS, false)) {
             prefs.edit().putBoolean(Tour.PREF_SETTINGS, false).apply()
             val tourKind = when {
@@ -1459,18 +1517,11 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun applyTheme() {
         appliedVisualSig = ThemeManager.getActiveVisualSignature(this)
         val theme = ThemeManager.getActiveTheme(this)
         ThemeManager.applyToRoot(findViewById(R.id.settings_root), theme)
-        window.statusBarColor = theme.windowBg
-        window.navigationBarColor = theme.windowBg
-        val flags = window.decorView.systemUiVisibility
-        window.decorView.systemUiVisibility = if (theme.statusBarLightIcons)
-            flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-        else
-            flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+        SystemBars.styleWindow(this, theme)
         val trackCsl = ColorStateList(
             arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
             intArrayOf(theme.switchTrackOn, theme.switchTrackOff)

@@ -12,6 +12,8 @@ object ThemeManager {
 
     private const val PREF_KEY = "theme_id"
     private val cache = mutableMapOf<String, ThemeConfig>()
+    // Cached custom-theme timestamps (-1L = built-in / not a custom file) to avoid flash stat() on UI thread
+    private val customStamps = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     // Dark and Light are pinned to the top of the picker, in that order; the rest
     // (built-in then custom) follow alphabetically by name.
@@ -47,17 +49,23 @@ object ThemeManager {
     fun isAccentOkButtonEnabled(context: Context): Boolean =
         TvStore.active(prefs(context))?.accentOkButton == true
 
+    /** Base theme + custom-file timestamp (excludes per-device accent overrides). */
+    fun getActiveBaseThemeSignature(context: Context): String {
+        val id = getActiveThemeId(context)
+        val stamp = customStamp(context, id).coerceAtLeast(0L)
+        return "$id:$stamp"
+    }
+
     /**
      * Compact visual-state token covering the effective theme, custom theme edits, active
-     * device accent color, and OK-button accent setting so MainActivity reliably recreates
+     * device accent color, and OK-button accent setting so MainActivity updates cleanly
      * whenever appearance changes.
      */
     fun getActiveVisualSignature(context: Context): String {
-        val id = getActiveThemeId(context)
-        val stamp = if (isCustom(context, id)) customFile(context, id).lastModified() else 0L
+        val base = getActiveBaseThemeSignature(context)
         val accent = getActiveAccentColor(context)?.toString() ?: "off"
         val okAccent = if (isAccentOkButtonEnabled(context)) "1" else "0"
-        return "$id:$stamp:$accent:$okAccent"
+        return "$base:$accent:$okAccent"
     }
 
     private fun themeExists(context: Context, id: String): Boolean {
@@ -87,17 +95,28 @@ object ThemeManager {
 
     private fun customFile(context: Context, id: String) = File(customDir(context), "$id.json")
 
-    fun isCustom(context: Context, id: String): Boolean = customFile(context, id).exists()
+    private fun customStamp(context: Context, id: String): Long {
+        customStamps[id]?.let { return it }
+        val f = customFile(context, id)
+        val stamp = if (f.exists()) f.lastModified() else -1L
+        customStamps[id] = stamp
+        return stamp
+    }
+
+    fun isCustom(context: Context, id: String): Boolean = customStamp(context, id) >= 0L
 
     /** Persist a user theme (by its seed colors) and refresh the cache. */
     fun saveCustom(context: Context, theme: ThemeConfig) {
-        customFile(context, theme.id).writeText(theme.toSeedJson().toString(2))
+        val f = customFile(context, theme.id)
+        f.writeText(theme.toSeedJson().toString(2))
         cache[theme.id] = theme
+        customStamps[theme.id] = f.lastModified().coerceAtLeast(1L)
     }
 
     fun deleteCustom(context: Context, id: String) {
         customFile(context, id).delete()
         cache.remove(id)
+        customStamps[id] = -1L
         val p = prefs(context)
         TvStore.clearThemeReference(p, id)
         if (getGlobalThemeId(context) == id) setActiveThemeId(context, "dark")
@@ -108,6 +127,30 @@ object ThemeManager {
         var n = 1
         while (customFile(context, "custom_$n").exists()) n++
         return "custom_$n"
+    }
+
+    /** Reads all custom theme seed JSON files for settings backup export. */
+    fun exportCustomThemes(context: Context): Map<String, JSONObject> {
+        val out = LinkedHashMap<String, JSONObject>()
+        val files = customDir(context).listFiles { f -> f.isFile && f.extension == "json" } ?: return out
+        for (file in files.sortedBy { it.name }) {
+            val id = file.nameWithoutExtension
+            runCatching { out[id] = JSONObject(file.readText()) }
+        }
+        return out
+    }
+
+    /** Replaces all custom theme JSON files on disk (used when restoring a settings backup). */
+    fun replaceCustomThemes(context: Context, themes: Map<String, JSONObject>) {
+        val dir = customDir(context)
+        dir.listFiles { f -> f.isFile && f.extension == "json" }?.forEach { it.delete() }
+        for ((id, json) in themes) {
+            // Defense-in-depth against path traversal on untrusted backup files
+            if (!id.matches(Regex("^[a-zA-Z0-9_-]{1,64}$"))) continue
+            customFile(context, id).writeText(json.toString(2))
+        }
+        cache.clear()
+        customStamps.clear()
     }
 
     private fun loadTheme(context: Context, id: String): ThemeConfig {

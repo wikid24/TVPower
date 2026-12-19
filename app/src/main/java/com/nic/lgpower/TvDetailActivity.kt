@@ -2,7 +2,6 @@ package com.nic.lgpower
 
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
@@ -88,6 +87,28 @@ class TvDetailActivity : AppCompatActivity() {
             }
         }
         findViewById<Button>(R.id.btn_use_tv).visibility = if (isActive) View.GONE else View.VISIBLE
+        findViewById<Button>(R.id.btn_repair_bt).apply {
+            val repairExtra = when {
+                isBtPc -> SetupActivity.EXTRA_REPAIR_BT_ID to "Pair / Re-pair with this phone"
+                isShield -> SetupActivity.EXTRA_REPAIR_SHIELD_ID to "Re-pair NVIDIA Shield"
+                isAndroidTv -> SetupActivity.EXTRA_REPAIR_SHIELD_ID to "Re-pair Android TV"
+                else -> null
+            }
+            if (repairExtra != null) {
+                visibility = View.VISIBLE
+                text = repairExtra.second
+                setOnClickListener {
+                    save(isBtPc = isBtPc, isSmartHome = isSmartHome)
+                    startActivity(
+                        android.content.Intent(this@TvDetailActivity, SetupActivity::class.java)
+                            .putExtra(repairExtra.first, tvId)
+                    )
+                    finish()
+                }
+            } else {
+                visibility = View.GONE
+            }
+        }
 
         findViewById<Button>(R.id.btn_use_tv).setOnClickListener {
             save(isBtPc, isSmartHome)
@@ -112,7 +133,14 @@ class TvDetailActivity : AppCompatActivity() {
                 },
                 buttonText = "Remove",
                 cancelClosesScreen = false,
-                onAccept = { removed = true; TvStore.remove(prefs, tvId); finish() }
+                onAccept = {
+                    removed = true
+                    if (isBtPc) {
+                        BluetoothHidClient.getInstance(this).stopAndUnregister(tv.ip)
+                    }
+                    TvStore.remove(prefs, tvId)
+                    finish()
+                }
             )
         }
     }
@@ -139,19 +167,10 @@ class TvDetailActivity : AppCompatActivity() {
         )
     }
 
-    @Suppress("DEPRECATION")
     private fun applyTheme() {
         val theme = ThemeManager.getActiveTheme(this)
         ThemeManager.applyToRoot(findViewById(R.id.tv_detail_root), theme)
-        window.statusBarColor = theme.windowBg
-        window.navigationBarColor = theme.windowBg
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val flags = window.decorView.systemUiVisibility
-            window.decorView.systemUiVisibility = if (theme.statusBarLightIcons)
-                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-            else
-                flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-        }
+        SystemBars.styleWindow(this, theme)
         val dp = resources.displayMetrics.density
         fun ghost() = GradientDrawable().apply {
             cornerRadius = 10f * dp; setColor(0)
@@ -160,6 +179,10 @@ class TvDetailActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_use_tv).apply {
             background = GradientDrawable().apply { cornerRadius = 10f * dp; setColor(theme.btnAccentBg) }
             setTextColor(theme.btnAccentText)
+        }
+        findViewById<Button>(R.id.btn_repair_bt).apply {
+            background = ghost()
+            setTextColor(theme.primaryText)
         }
         findViewById<Button>(R.id.btn_remove_tv).apply {
             background = ghost()

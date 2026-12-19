@@ -1,14 +1,6 @@
 package com.nic.lgpower
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
-import android.graphics.Rect
-import android.graphics.RectF
-import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.view.LayoutInflater
@@ -104,15 +96,18 @@ class AppGridAdapter(
         holder.itemView.scaleX = 1f; holder.itemView.scaleY = 1f; holder.itemView.alpha = 1f
         bindBadge(holder, position)
 
-        holder.icon.setImageBitmap(makeLetterBitmap(app.title, 160))
+        val theme = ThemeManager.getActiveTheme(context)
+        holder.icon.setImageBitmap(
+            IconRenderer.makeLetterCircle(app.title, bgColor = theme.windowBg, size = 160, textColor = theme.secondaryText)
+        )
 
-        Thread {
-            val bmp = client.loadCachedIcon(app.id) ?: return@Thread
-            val circle = toCircle(bmp)
+        AppExecutors.io {
+            val bmp = client.loadCachedIcon(app.id) ?: return@io
+            val circle = IconRenderer.toCircle(bmp, cacheKey = app.id)
             uiHandler.post {
                 if (holder.bindingAdapterPosition == position) holder.icon.setImageBitmap(circle)
             }
-        }.start()
+        }
 
         // Explicit drag start: ItemTouchHelper's own long-press detection is easily lost
         // to the scroll view this grid lives in
@@ -145,35 +140,5 @@ class AppGridAdapter(
         val icon:  ImageView = view.findViewById(R.id.app_icon)
         val badge: TextView  = view.findViewById(R.id.app_badge)
         val label: TextView  = view.findViewById(R.id.app_label)
-    }
-
-    private fun toCircle(src: Bitmap): Bitmap {
-        val size = minOf(src.width, src.height)
-        val out  = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val paint  = Paint(Paint.ANTI_ALIAS_FLAG)
-        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
-        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-        val sx = (src.width - size) / 2; val sy = (src.height - size) / 2
-        canvas.drawBitmap(src, Rect(sx, sy, sx + size, sy + size),
-            RectF(0f, 0f, size.toFloat(), size.toFloat()), paint)
-        return out
-    }
-
-    private fun makeLetterBitmap(title: String, size: Int): Bitmap {
-        val theme  = ThemeManager.getActiveTheme(context)
-        val bmp    = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val paint  = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.windowBg }
-        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
-        paint.apply {
-            color     = theme.secondaryText
-            textSize  = size * 0.42f
-            textAlign = Paint.Align.CENTER
-            typeface  = Typeface.DEFAULT_BOLD
-        }
-        val letter = title.firstOrNull { it.isLetter() }?.uppercaseChar()?.toString() ?: "?"
-        canvas.drawText(letter, size / 2f, size / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
-        return bmp
     }
 }

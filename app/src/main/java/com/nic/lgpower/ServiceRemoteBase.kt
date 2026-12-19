@@ -4,7 +4,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -173,19 +172,7 @@ abstract class ServiceRemoteBase : AppCompatActivity() {
         }
         setContentView(scroller)
         SystemBars.applyTo(this, scroller, theme.windowBg)
-
-        @Suppress("DEPRECATION")
-        run {
-            window.statusBarColor = theme.windowBg
-            window.navigationBarColor = theme.windowBg
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                val flags = window.decorView.systemUiVisibility
-                window.decorView.systemUiVisibility = if (theme.statusBarLightIcons)
-                    flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-                else
-                    flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-            }
-        }
+        SystemBars.styleWindow(this, theme)
 
         showEntryWarning()
     }

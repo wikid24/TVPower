@@ -23,7 +23,7 @@ class PowerActivity : Activity() {
         val irManager = getSystemService(CONSUMER_IR_SERVICE) as? ConsumerIrManager
         val hasIr = irManager?.hasIrEmitter() == true
         if (TvStore.activeIsSamsung(prefs)) {
-            Thread {
+            AppExecutors.io {
                 val samsung = SamsungTvClient(this)
                 val res = samsung.togglePower(fullPowerOff = false)
                 if (res is SamsungTvClient.Result.Error) {
@@ -34,19 +34,19 @@ class PowerActivity : Activity() {
                     }
                 }
                 runOnUiThread { finish() }
-            }.start()
+            }
             return
         }
         if (TvStore.activeIsAndroidTvFamily(prefs)) {
-            Thread {
+            AppExecutors.io {
                 val res = ShieldClient(this).pressPower()
                 if (res is WebOsClient.Result.Error) toast(res.message)
                 runOnUiThread { finish() }
-            }.start()
+            }
             return
         }
         val client = WebOsClient(this)
-        Thread {
+        AppExecutors.io {
             // The shared session may be a socket left half-open while the phone slept; a dead one
             // would report no power state in time and send a wake to a TV that is already on
             client.resetConnection()
@@ -75,7 +75,7 @@ class PowerActivity : Activity() {
                 else -> wakeOrIr()
             }
             runOnUiThread { finish() }
-        }.start()
+        }
     }
 
     // Same cadence as MainActivity.wakeTv: ~3 s from Quick Start standby, 15-20 s from cold

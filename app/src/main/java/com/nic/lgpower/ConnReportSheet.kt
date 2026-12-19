@@ -149,7 +149,7 @@ fun Activity.showConnReportSheet(client: WebOsClient) {
         override fun onDestroy(owner: LifecycleOwner) { if (dialog.isShowing) dialog.dismiss() }
     })
 
-    Thread {
+    AppExecutors.io {
         val text = try {
             collectReport(this, client) { line -> runOnUiThread { progressText.text = line } }
         } finally {
@@ -167,5 +167,5 @@ fun Activity.showConnReportSheet(client: WebOsClient) {
                 copy.text = "Copied"
             }
         }
-    }.start()
+    }
 }

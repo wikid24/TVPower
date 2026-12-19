@@ -39,6 +39,19 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Tap-to-open .tvpower backup files from Files, Downloads, or Quick Share -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.tvpower" />
+                <data android:pathPattern=".*\\..*\\.tvpower" />
+                <data android:pathPattern=".*\\..*\\..*\\.tvpower" />
+            </intent-filter>
         </activity>
 
         <!-- Settings -->

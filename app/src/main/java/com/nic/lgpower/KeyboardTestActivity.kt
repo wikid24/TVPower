@@ -3,7 +3,6 @@ package com.nic.lgpower
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
@@ -57,7 +56,7 @@ class KeyboardTestActivity : AppCompatActivity() {
         findViewById<View>(R.id.kbt_report_block).visibility = View.GONE
 
         val version = "TV Power ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
-        Thread {
+        AppExecutors.io {
             val result = KeyboardTest(WebOsClient(this), version, getSharedPreferences("webos", MODE_PRIVATE)).run { line ->
                 runOnUiThread { progress.text = line }
             }
@@ -72,7 +71,7 @@ class KeyboardTestActivity : AppCompatActivity() {
                 findViewById<View>(R.id.kbt_answer_block).visibility = View.VISIBLE
                 showReport()
             }
-        }.start()
+        }
     }
 
     private fun showReport() {
@@ -81,19 +80,10 @@ class KeyboardTestActivity : AppCompatActivity() {
         findViewById<View>(R.id.kbt_report_block).visibility = View.VISIBLE
     }
 
-    @Suppress("DEPRECATION")
     private fun applyTheme() {
         val theme = ThemeManager.getActiveTheme(this)
         ThemeManager.applyToRoot(findViewById(R.id.kbt_root), theme)
-        window.statusBarColor = theme.windowBg
-        window.navigationBarColor = theme.windowBg
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val flags = window.decorView.systemUiVisibility
-            window.decorView.systemUiVisibility = if (theme.statusBarLightIcons)
-                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-            else
-                flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-        }
+        SystemBars.styleWindow(this, theme)
         val dp = resources.displayMetrics.density
         listOf(R.id.kbt_start, R.id.kbt_copy).forEach { id ->
             findViewById<Button>(id).apply {

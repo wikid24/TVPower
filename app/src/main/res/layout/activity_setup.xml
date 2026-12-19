@@ -404,7 +404,7 @@
             android:orientation="vertical"
             android:visibility="gone">
 
-            <!-- Compact status + inline device name card -->
+            <!-- Compact status card -->
             <LinearLayout
                 android:id="@+id/bt_info_card"
                 android:layout_width="match_parent"
@@ -421,43 +421,6 @@
                     android:textStyle="bold"
                     android:paddingHorizontal="16dp"
                     android:paddingVertical="12dp" />
-
-                <View
-                    android:id="@+id/bt_info_divider"
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="16dp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:paddingHorizontal="16dp">
-
-                    <TextView
-                        android:id="@+id/bt_name_label"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Visible as"
-                        android:textSize="14sp" />
-
-                    <EditText
-                        android:id="@+id/edit_bt_device_name"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:gravity="end|center_vertical"
-                        android:hint="TV Power Remote"
-                        android:text="TV Power Remote"
-                        android:inputType="textCapWords"
-                        android:singleLine="true"
-                        android:background="@null"
-                        android:textSize="14sp"
-                        android:layout_marginStart="12dp"
-                        android:importantForAutofill="no" />
-
-                </LinearLayout>
 
             </LinearLayout>
 
@@ -587,6 +550,16 @@
             android:layout_marginTop="10dp"
             android:text="Add Smart Lights (Wi-Fi)"
             android:textAllCaps="false" />
+
+        <!-- Restore an existing .tvpower backup right on first launch without pairing first -->
+        <Button
+            android:id="@+id/btn_restore_backup"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:text="Restore from Backup"
+            android:textAllCaps="false"
+            android:visibility="gone" />
 
         <!-- Some IR-phone owners never want the app on their network; the service
              remote is IR-only, so it works without pairing -->

@@ -36,19 +36,22 @@ import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
-    private val client by lazy { WebOsClient(this) }
-    private val samsungClient by lazy { SamsungTvClient(this) }
-    private val shieldClient by lazy { ShieldClient(this) }
-    private val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
-    private val btHid by lazy { BluetoothHidClient.getInstance(this) }
-    private val wifiPc by lazy { WifiPcClient.getInstance(this) }
-    private var samsungMode = false
-    private var shieldMode = false
-    private var androidTvMode = false
-    private var pcMode = false
-    private var wifiPcMode = false
-    private var pcCouchMode = false
+    internal val client by lazy { WebOsClient(this) }
+    internal val samsungClient by lazy { SamsungTvClient(this) }
+    internal val shieldClient by lazy { ShieldClient(this) }
+    internal val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
+    internal val btHid by lazy { BluetoothHidClient.getInstance(this) }
+    internal val wifiPc by lazy { WifiPcClient.getInstance(this) }
+    internal var samsungMode = false
+    internal var shieldMode = false
+    internal var androidTvMode = false
+    internal var pcMode = false
+    internal var wifiPcMode = false
+    internal var pcCouchMode = false
     private var smartHomeMode = false
+    internal var btManualReconnectAttempt = false
+    internal var btReconnectFailedOnce = false
+    private var smartHomeProfileId: String? = null
     private var smartHomeController: SmartHomeController? = null
     private var smartHomePanel: SmartHomeUi.Panel? = null
     private val pcDispatchSink: PcInputSink by lazy {
@@ -69,8 +72,8 @@ class MainActivity : AppCompatActivity() {
             override fun releaseAll() = raw().releaseAll()
         }
     }
-    private fun pcSink(): PcInputSink = pcDispatchSink
-    private fun maybeAutoSwitchLinkedTvOnInput() {
+    internal fun pcSink(): PcInputSink = pcDispatchSink
+    internal fun maybeAutoSwitchLinkedTvOnInput() {
         if (!pcMode) return
         val curActiveId = TvStore.activeId(appPrefs) ?: return
         if (lastAutoHdmiPcId == curActiveId) return
@@ -84,31 +87,48 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+    private fun bluetoothNotReadyError(): WebOsClient.Result.Error? {
+        if (!pcMode || wifiPcMode || btHid.isConnected()) return null
+        return when (btHid.state()) {
+            is BluetoothHidClient.State.NotPaired ->
+                WebOsClient.Result.Error("PC not paired with this phone — tap status dot or banner to pair")
+            BluetoothHidClient.State.NeedsPermission ->
+                WebOsClient.Result.Error("Grant Bluetooth permission to control this PC")
+            BluetoothHidClient.State.BluetoothOff ->
+                WebOsClient.Result.Error("Turn on Bluetooth to control this PC")
+            else -> null
+        }
+    }
     private fun sendPcKeyResult(keyCode: Int, mods: Int = 0): WebOsClient.Result {
+        bluetoothNotReadyError()?.let { return it }
         pcSink().sendKeyTap(keyCode, mods)
         return WebOsClient.Result.Success
     }
     private fun sendPcConsumerResult(usage: Int): WebOsClient.Result {
+        bluetoothNotReadyError()?.let { return it }
         pcSink().sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(usage))
         return WebOsClient.Result.Success
     }
-    private fun sendSamsungKeyResult(key: String): WebOsClient.Result =
+    internal fun sendSamsungKeyResult(key: String): WebOsClient.Result =
         when (val r = samsungClient.sendKey(key)) {
             SamsungTvClient.Result.Success -> WebOsClient.Result.Success
             is SamsungTvClient.Result.Error -> WebOsClient.Result.Error(r.message)
         }
-    private var pcTouchpadGesture: PcTouchpadGesture? = null
-    private var pcInputFocused = false
+    internal var pcTouchpadGesture: PcTouchpadGesture? = null
+    private var pcCouchOverlayGesture: PcTouchpadGesture? = null
+    private var pcCouchPadGesture: PcTouchpadGesture? = null
+    private var pcControlsInitialized = false
+    internal var pcInputFocused = false
         set(value) { field = value; updateBackCallback() }
-    private var pcOneShotMods = 0
-    private var pcLockedMods = 0
-    private var pcLedMask = 0
-    private var pcResettingInput = false
-    private var pcLastSentText = ""
-    private var pcCursorPos = 0
-    private var pcPendingEditRunnable: Runnable? = null
-    private var pcFnDrawerOpen = false
-    private var pcKeyRepeatRunnable: Runnable? = null
+    internal var pcOneShotMods = 0
+    internal var pcLockedMods = 0
+    internal var pcLedMask = 0
+    internal var pcResettingInput = false
+    internal var pcLastSentText = ""
+    internal var pcCursorPos = 0
+    internal var pcPendingEditRunnable: Runnable? = null
+    internal var pcFnDrawerOpen = false
+    internal var pcKeyRepeatRunnable: Runnable? = null
 
     companion object {
         @Volatile private var lastAutoHdmiPcId: String? = null
@@ -130,15 +150,14 @@ class MainActivity : AppCompatActivity() {
                 ?: prefs.getString(PREF_SHORTCUT_STYLE, STYLE_ICONS)
                 ?: STYLE_ICONS
         private const val MAX_KEY_BACKLOG = 2
-        private const val REQ_BT_PERMS = 501
+        internal const val REQ_BT_PERMS = 501
     }
     private var shortcutPromptDialog: android.app.Dialog? = null
     private var shieldCompanionPromptDialog: androidx.appcompat.app.AlertDialog? = null
-    private var shieldMousePairDialog: androidx.appcompat.app.AlertDialog? = null
+    internal var shieldMousePairDialog: androidx.appcompat.app.AlertDialog? = null
     // Key presses go through one thread so they reach the TV in the order they were tapped.
-    // The idle thread times out because recreate() (theme, TV switch) builds a new executor
-    // and never shuts the old one down; shutting it down instead could reject a late repeat tick.
-    private val keyExecutor = java.util.concurrent.ThreadPoolExecutor(
+    // The idle thread times out automatically instead of shutting down mid-repeat.
+    internal val keyExecutor = java.util.concurrent.ThreadPoolExecutor(
         1, 1, 10L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue()
     ) { r -> Thread(r, "key-send").apply { isDaemon = true } }.apply { allowCoreThreadTimeOut(true) }
     private val keyBacklog = java.util.concurrent.atomic.AtomicInteger(0)
@@ -150,14 +169,51 @@ class MainActivity : AppCompatActivity() {
     private var dragCarryX = 0f
     private var dragCarryY = 0f
     private var discovering = false
+    private var lastAppliedBaseThemeSig = ""
     private var lastAppliedVisualSig = ""
-    private val statusHandler = Handler(Looper.getMainLooper())
+    private var switchGeneration = 0
+    private var renderedPillStructureSig = ""
+    private var renderedPillActiveId: String? = null
+    private val pillViewsById = LinkedHashMap<String, TextView>()
+    private val pillDevicesById = HashMap<String, TvStore.Tv>()
+    private val cachedShortcutGroups = LinkedHashMap<String, Pair<String, LinearLayout>>()
+    internal var lastPcShortcutsSig = ""
+    private val hotViewCache = android.util.SparseArray<View>(64)
+    private val lastIconResByViewId = android.util.SparseIntArray(16)
+    private var lastAppliedTvBodyModeKey = ""
+    private var lastRightPillSig = ""
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : View> v(@androidx.annotation.IdRes id: Int): T {
+        val cached = hotViewCache.get(id)
+        if (cached != null) return cached as T
+        val found = findViewById<T>(id)
+        hotViewCache.put(id, found)
+        return found
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : View> vOrNull(@androidx.annotation.IdRes id: Int): T? {
+        val cached = hotViewCache.get(id)
+        if (cached != null) return cached as T
+        val found = findViewById<T>(id) ?: return null
+        hotViewCache.put(id, found)
+        return found
+    }
+
+    private fun setImgRes(iv: android.widget.ImageView?, @androidx.annotation.DrawableRes resId: Int) {
+        iv ?: return
+        if (lastIconResByViewId.get(iv.id, 0) == resId) return
+        lastIconResByViewId.put(iv.id, resId)
+        iv.setImageResource(resId)
+    }
+    internal val statusHandler = Handler(Looper.getMainLooper())
     private var stopWatching: (() -> Unit)? = null
     // A recreated activity never dismisses the old keyboard sheet, so its watcher is stopped here too
-    private var stopKeyboardFocus: (() -> Unit)? = null
+    internal var stopKeyboardFocus: (() -> Unit)? = null
     private val levelsInterval = 5_000L
 
-    private enum class TvStatus { CHECKING, CONNECTED, SEARCHING, PAIRING, DISCONNECTED }
+    internal enum class TvStatus { CHECKING, CONNECTED, SEARCHING, PAIRING, DISCONNECTED }
     @Volatile private var tvConnected = false
     @Volatile private var wakeHomeGen = 0
     @Volatile private var currentBrightness: Int? = null
@@ -228,19 +284,36 @@ class MainActivity : AppCompatActivity() {
             if (brightnessDragLevel != brightnessSentLevel && brightnessSending.compareAndSet(false, true)) {
                 val level = brightnessDragLevel
                 brightnessSentLevel = level
-                Thread { try { client.setBrightness(level) } finally { brightnessSending.set(false) } }.start()
+                AppExecutors.io { try { client.setBrightness(level) } finally { brightnessSending.set(false) } }
             }
             statusHandler.postDelayed(this, 50)
         }
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == android.content.Intent.ACTION_VIEW && intent.data != null) {
+            val uri = intent.data!!
+            intent.data = null
+            SettingsBackupUi.handleRestoreUri(this, appPrefs, uri)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val incomingBackupUri = if (intent?.action == android.content.Intent.ACTION_VIEW) intent.data else null
         // First launch: no device configured — go through setup before showing the remote
         if (TvStore.list(appPrefs).isEmpty() && client.tvIp.isBlank()) {
             // Fresh install: nothing is "new" to this user, so no what's-new on first open
             appPrefs.edit().putInt("last_seen_version", BuildConfig.VERSION_CODE).apply()
-            startActivity(android.content.Intent(this, SetupActivity::class.java))
+            val setupIntent = android.content.Intent(this, SetupActivity::class.java)
+            if (incomingBackupUri != null) {
+                setupIntent.action = android.content.Intent.ACTION_VIEW
+                setupIntent.data = incomingBackupUri
+                setupIntent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(setupIntent)
             finish()
             return
         }
@@ -254,47 +327,37 @@ class MainActivity : AppCompatActivity() {
         pcCouchMode = pcMode && PcExperimental.isCouchMode(appPrefs)
         smartHomeMode = TvStore.activeIsSmartHome(appPrefs)
         val usePcTrackpadLayout = pcMode && !pcCouchMode
-        SystemBars.applyTo(
-            this,
-            findViewById(R.id.main_root),
-            ThemeManager.getActiveTheme(this).windowBg,
-            includeIme = usePcTrackpadLayout,
-        )
         if (usePcTrackpadLayout) {
-            @Suppress("DEPRECATION")
-            window.setSoftInputMode(
-                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-            )
-            // Keep bottom padding compact since the keyboard/modifier dock stays pinned at the bottom
-            val inner = findViewById<View>(R.id.main_scroll_inner)
-            val d = resources.displayMetrics.density
-            inner.setPadding(inner.paddingLeft, inner.paddingTop, inner.paddingRight, (10 * d).toInt())
+            findViewById<android.view.ViewStub>(R.id.stub_pc_remote_body)?.inflate()
         }
+        applyWindowModeForCurrentDevice()
+        lastAppliedBaseThemeSig = ThemeManager.getActiveBaseThemeSignature(this)
         lastAppliedVisualSig = ThemeManager.getActiveVisualSignature(this)
         applyTheme()
         applyPressAnimations(findViewById(android.R.id.content))
-        if (!appPrefs.getBoolean("tour_pending", false)) {
+        val shouldCheckUpdatesOnIdle = incomingBackupUri == null && !appPrefs.getBoolean("tour_pending", false)
+        if (incomingBackupUri != null) {
+            intent.data = null
+            SettingsBackupUi.handleRestoreUri(this, appPrefs, incomingBackupUri)
+        } else if (shouldCheckUpdatesOnIdle) {
             maybeShowWhatsNew()
-            AppUpdater.checkSilentlyIfDue(this, appPrefs)
         }
         setupTitlePicker()
-        setupPcModeControls()
+        if (usePcTrackpadLayout) {
+            setupPcModeControls()
+            pcControlsInitialized = true
+        }
+        v<View>(R.id.status_dot).setOnClickListener {
+            if (pcMode && !pcSink().isConnected()) {
+                reconnectActivePc(userTappedBanner = true)
+            }
+        }
         setupSmartHomeMode()
         applyDeviceMode()
         applyVolumeVisibility()
 
         setStatus(TvStatus.CHECKING)
-
-        // Override recents/task switcher icon with transparent-background bitmap
-        val iconDrawable = AppCompatResources.getDrawable(this, R.drawable.ic_launcher_foreground)
-        val iconBmp = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
-        iconDrawable?.setBounds(0, 0, 192, 192)
-        val iconCanvas = Canvas(iconBmp)
-        iconCanvas.scale(1.5f, 1.5f, 96f, 96f)
-        iconDrawable?.draw(iconCanvas)
-        @Suppress("DEPRECATION")
-        setTaskDescription(ActivityManager.TaskDescription(getString(R.string.app_name), iconBmp, Color.TRANSPARENT))
+        scheduleIdlePrewarm(checkUpdates = shouldCheckUpdatesOnIdle)
 
         // Power — tap = WiFi (turn off, or WoL + retry until TV answers); long-press = Frame TV full off / IR blaster
         findViewById<View>(R.id.btn_power).setOnLongClickListener {
@@ -302,20 +365,20 @@ class MainActivity : AppCompatActivity() {
             if (pcCouchMode) {
                 if (wifiPcMode) {
                     Toast.makeText(this, "Sending Wake-on-LAN to PC…", Toast.LENGTH_SHORT).show()
-                    Thread { client.sendWakeOnLan() }.start()
+                    AppExecutors.io { client.sendWakeOnLan() }
                 }
                 return@setOnLongClickListener true
             }
             if (samsungMode) {
                 if (samsungClient.isFrameTv) {
                     Toast.makeText(this, "Powering off Frame TV…", Toast.LENGTH_SHORT).show()
-                    Thread { samsungClient.togglePower(fullPowerOff = true) }.start()
+                    AppExecutors.io { samsungClient.togglePower(fullPowerOff = true) }
                 } else {
                     val irManager = getSystemService(CONSUMER_IR_SERVICE) as? ConsumerIrManager
                     if (irManager?.hasIrEmitter() == true) {
                         runCatching { irManager.transmit(38000, SamsungProto.SAMSUNG_IR_POWER_PATTERN) }
                     } else {
-                        Thread { samsungClient.togglePower(fullPowerOff = true) }.start()
+                        AppExecutors.io { samsungClient.togglePower(fullPowerOff = true) }
                     }
                 }
                 return@setOnLongClickListener true
@@ -330,7 +393,7 @@ class MainActivity : AppCompatActivity() {
             if (pcCouchMode) {
                 if (!pcSink().isConnected() && wifiPcMode) {
                     Toast.makeText(this, "Sending Wake-on-LAN to PC…", Toast.LENGTH_SHORT).show()
-                    Thread { client.sendWakeOnLan() }.start()
+                    AppExecutors.io { client.sendWakeOnLan() }
                 } else {
                     showPcCouchPowerSheet()
                 }
@@ -341,13 +404,13 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             if (samsungMode) {
-                Thread { samsungClient.togglePower(fullPowerOff = false) }.start()
+                AppExecutors.io { samsungClient.togglePower(fullPowerOff = false) }
                 return@setOnClickListener
             }
             val gen = ++wakeHomeGen
-            Thread {
+            AppExecutors.io {
                 if (tvIsOn()) client.turnOff() else wakeTv(gen) { client.afterWake() }
-            }.start()
+            }
         }
 
         // Screen Off — WiFi (LG webOS only)
@@ -432,7 +495,7 @@ class MainActivity : AppCompatActivity() {
                 val id = TvStore.activeId(appPrefs)
                 if (id != null) {
                     PcExperimental.setCouchMode(appPrefs, id, false)
-                    recreate()
+                    switchActiveDeviceInPlace(null)
                 }
                 return@setOnLongClickListener true
             }
@@ -478,7 +541,7 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         val level = volumeDragLevel
                         volumeSentLevel = level
-                        Thread { try { client.setVolume(level) } finally { volumeSending.set(false) } }.start()
+                        AppExecutors.io { try { client.setVolume(level) } finally { volumeSending.set(false) } }
                     }
                 }
                 if (volumeStepping && !volumeDragging && volumeDragLevel == volumeSentLevel) {
@@ -532,7 +595,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 statusHandler.removeCallbacks(volumeSendLoop)
                 volumeSendRunnable = null
-                Thread {
+                AppExecutors.io {
                     // A send from the drag loop may still be in flight; if it lands after
                     // this one the TV ends up at the older level, so wait it out first.
                     val until = System.currentTimeMillis() + 1_500
@@ -540,7 +603,7 @@ class MainActivity : AppCompatActivity() {
                     client.setVolume(level)
                     client.settleVolume(level)
                     scheduleVolumeRefresh()
-                }.start()
+                }
             },
             onDragMove = { level ->
                 if (!volumeDragging) {
@@ -598,7 +661,7 @@ class MainActivity : AppCompatActivity() {
                 sendKeyCommand { sendSamsungKeyResult(SamsungProto.KEY_SOURCE) }
                 return@setOnClickListener
             }
-            Thread {
+            AppExecutors.io {
                 val (inputs, error) = client.getExternalInputList()
                 runOnUiThread {
                     if (error != null || inputs.isEmpty()) {
@@ -607,7 +670,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     showInputPicker(inputs)
                 }
-            }.start()
+            }
         }
 
         // Picture mode (LG) / Ambient & Art Mode (Samsung)
@@ -687,85 +750,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Numpad mode — full-screen swap with the normal remote
+        // Numpad mode — lazily inflated via ViewStub on first tap of 123 / Numpad
         findViewById<View>(R.id.btn_numpad).setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             setNumpadMode(true)
-        }
-        findViewById<View>(R.id.btn_numpad_close).setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            setNumpadMode(false)
-        }
-        listOf(R.id.btn_num_0, R.id.btn_num_1, R.id.btn_num_2, R.id.btn_num_3,
-               R.id.btn_num_4, R.id.btn_num_5, R.id.btn_num_6, R.id.btn_num_7,
-               R.id.btn_num_8, R.id.btn_num_9)
-            .forEachIndexed { digit, id ->
-                setShieldHoldButton(
-                    findViewById(id),
-                    ShieldProto.KEYCODE_0 + digit,
-                    onBeforeDown = { echoReadout("$digit") },
-                ) {
-                    echoReadout("$digit")
-                    sendKeyCommand {
-                        if (samsungMode) sendSamsungKeyResult("KEY_$digit")
-                        else client.pressKey("$digit")
-                    }
-                }
-            }
-        findViewById<View>(R.id.btn_num_list).setOnClickListener {
-            sendKeyCommand {
-                when {
-                    shieldMode -> shieldClient.sendKey(ShieldProto.KEYCODE_MENU)
-                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_CH_LIST)
-                    else -> client.pressKey("LIST")
-                }
-            }
-        }
-        findViewById<View>(R.id.btn_num_dash).setOnClickListener {
-            echoReadout("–")
-            sendKeyCommand {
-                when {
-                    shieldMode -> shieldClient.sendKey(ShieldProto.KEYCODE_BACK)
-                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_MINUS)
-                    else -> client.pressKey("DASH")
-                }
-            }
-        }
-        setShieldHoldButton(findViewById(R.id.btn_np_ch_up), ShieldProto.KEYCODE_CHANNEL_UP) {
-            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_CHUP) else client.channelUp() }
-        }
-        setShieldHoldButton(findViewById(R.id.btn_np_ch_down), ShieldProto.KEYCODE_CHANNEL_DOWN) {
-            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_CHDOWN) else client.channelDown() }
-        }
-        setShieldHoldButton(findViewById(R.id.btn_np_guide), ShieldProto.KEYCODE_GUIDE) {
-            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_GUIDE) else client.pressKey("GUIDE") }
-        }
-        setShieldHoldButton(findViewById(R.id.btn_np_info), ShieldProto.KEYCODE_INFO) {
-            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_INFO) else client.pressKey("INFO") }
-        }
-        setShieldHoldButton(findViewById(R.id.btn_np_cc), ShieldProto.KEYCODE_CAPTIONS) {
-            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_CAPTION) else client.pressKey("CC") }
-        }
-        findViewById<View>(R.id.btn_np_exit).setOnClickListener {
-            sendKeyCommand {
-                when {
-                    shieldMode -> shieldClient.pressBack()
-                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_EXIT)
-                    else -> client.pressKey("EXIT")
-                }
-            }
-        }
-        setShieldHoldButton(findViewById(R.id.btn_np_enter), ShieldProto.KEYCODE_DPAD_CENTER) {
-            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_ENTER) else client.pressEnter() }
-        }
-        findViewById<View>(R.id.btn_np_tv).setOnClickListener {
-            sendCommand {
-                when {
-                    shieldMode -> shieldClient.sendKey(ShieldProto.KEYCODE_TV)
-                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_TV)
-                    else -> client.launchApp("com.webos.app.livetv")
-                }
-            }
         }
 
         // App settings
@@ -779,32 +767,39 @@ class MainActivity : AppCompatActivity() {
             showTextInputDialog()
         }
 
-        // Touchpad
-        val touchpadOverlay  = findViewById<View>(R.id.touchpad_overlay)
-        val touchpadHint     = findViewById<View>(R.id.touchpad_hint)
-        val btnExit          = findViewById<View>(R.id.btn_touchpad_exit)
-        val lockReveal       = findViewById<LockRevealView>(R.id.lock_reveal)
-        val btnClick         = findViewById<android.widget.Button>(R.id.btn_touchpad_click)
-        val btnRightClick    = findViewById<android.widget.Button>(R.id.btn_touchpad_right_click)
-        val btnTpBack        = findViewById<android.widget.ImageButton>(R.id.btn_touchpad_back)
+        // Fullscreen Touchpad overlay — lazily inflated via ViewStub only if fullscreen touchpad is used
+        var touchpadOverlay: View? = null
+        var touchpadHint: View? = null
+        var btnExit: View? = null
+        var lockReveal: LockRevealView? = null
+        var btnClick: android.widget.Button? = null
+        var btnRightClick: android.widget.Button? = null
+        var btnTpBack: android.widget.ImageButton? = null
 
         fun resetBorder() {
             lockAnimator?.cancel()
             lockAnimator = null
-            lockReveal.setProgress(0f)
+            lockReveal?.setProgress(0f)
         }
 
         // The overlay follows the theme: a light scrim and dark text on light themes
         fun styleTouchpadOverlay() {
             val th = ThemeManager.getActiveTheme(this)
-            lockReveal.scrimColor = ColorUtil.withAlpha(th.windowBg, 0xF2)
-            (touchpadHint as TextView).setTextColor(ColorUtil.withAlpha(th.primaryText, 0x99))
-            btnClick.setTextColor(th.primaryText)
-            btnClick.backgroundTintList = android.content.res.ColorStateList.valueOf(th.surfaceBg)
-            btnRightClick.setTextColor(th.primaryText)
-            btnRightClick.backgroundTintList = android.content.res.ColorStateList.valueOf(th.surfaceBg)
-            btnTpBack.backgroundTintList = android.content.res.ColorStateList.valueOf(th.surfaceBg)
-            btnTpBack.imageTintList = android.content.res.ColorStateList.valueOf(th.primaryText)
+            val showSplitMouse = pcCouchMode || (shieldMode && !androidTvMode)
+            lockReveal?.scrimColor = ColorUtil.withAlpha(th.windowBg, 0xF2)
+            (touchpadHint as? TextView)?.setTextColor(ColorUtil.withAlpha(th.primaryText, 0x99))
+            btnClick?.apply {
+                text = if (showSplitMouse) "Left" else "Click"
+                setTextColor(th.primaryText)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(th.surfaceBg)
+            }
+            btnRightClick?.apply {
+                visibility = if (showSplitMouse) View.VISIBLE else View.GONE
+                setTextColor(th.primaryText)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(th.surfaceBg)
+            }
+            btnTpBack?.backgroundTintList = android.content.res.ColorStateList.valueOf(th.surfaceBg)
+            btnTpBack?.imageTintList = android.content.res.ColorStateList.valueOf(th.primaryText)
         }
 
         fun exitTouchpad() {
@@ -812,9 +807,9 @@ class MainActivity : AppCompatActivity() {
             resetBorder()
             isLocked = false
             hasMoved = false
-            touchpadOverlay.visibility = View.GONE
-            btnExit.visibility = View.GONE
-            touchpadHint.visibility = View.GONE
+            touchpadOverlay?.visibility = View.GONE
+            btnExit?.visibility = View.GONE
+            touchpadHint?.visibility = View.GONE
         }
         exitTouchpadFn = ::exitTouchpad
 
@@ -874,19 +869,7 @@ class MainActivity : AppCompatActivity() {
             }
             return true
         }
-        val pcCouchOverlayGesture = if (pcCouchMode) {
-            PcTouchpadGesture(pcSink(), resources.displayMetrics.density, onDragLockChanged = {})
-        } else null
-        val pcCouchPadGesture = if (pcCouchMode) {
-            PcTouchpadGesture(pcSink(), resources.displayMetrics.density, onDragLockChanged = {})
-        } else null
-        touchpadOverlay.setOnTouchListener { v, event ->
-            isLocked && when {
-                pcCouchMode -> pcCouchOverlayGesture?.onTouch(v, event) == true
-                shieldMode -> handleShieldPadTouch(v, event)
-                else -> overlayGesture.onTouch(v, event)
-            }
-        }
+        ensurePcCouchGestures()
 
         // Swipe Pad gesture handler (works on all TV-style remotes: LG TV, Samsung TV, Android TV, NVIDIA Shield, PC Couch)
         fun pulseSwipeCue(viewId: Int, restAlpha: Float) {
@@ -1008,15 +991,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<View>(R.id.btn_touchpad_back).setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            when {
-                pcCouchMode -> pcSink().sendKeyTap(HidProtocol.KEY_ESC, 0)
-                shieldMode -> sendKeyCommand { shieldClient.pressBack() }
-                else -> client.pointerKey("BACK")
-            }
-        }
-
         fun bindMouseButton(view: View, buttonCode: Int, webOsFallback: (() -> Unit)? = null) {
             view.setOnTouchListener { v, event ->
                 when (event.actionMasked) {
@@ -1056,12 +1030,42 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        bindMouseButton(btnClick, ShieldMouseProto.BTN_LEFT) { client.pointerClick() }
-        bindMouseButton(btnRightClick, ShieldMouseProto.BTN_RIGHT)
+        fun ensureTouchpadOverlay(): View? {
+            touchpadOverlay?.let { return it }
+            val ov = findViewById<android.view.ViewStub>(R.id.stub_touchpad_overlay)?.inflate()
+                ?: findViewById(R.id.touchpad_overlay)
+                ?: return null
+            touchpadOverlay = ov
+            touchpadHint = ov.findViewById(R.id.touchpad_hint)
+            btnExit = ov.findViewById(R.id.btn_touchpad_exit)
+            lockReveal = ov.findViewById(R.id.lock_reveal)
+            btnClick = ov.findViewById(R.id.btn_touchpad_click)
+            btnRightClick = ov.findViewById(R.id.btn_touchpad_right_click)
+            btnTpBack = ov.findViewById(R.id.btn_touchpad_back)
+            ov.setOnTouchListener { v, event ->
+                isLocked && when {
+                    pcCouchMode -> pcCouchOverlayGesture?.onTouch(v, event) == true
+                    shieldMode -> handleShieldPadTouch(v, event)
+                    else -> overlayGesture.onTouch(v, event)
+                }
+            }
+            btnTpBack?.setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                when {
+                    pcCouchMode -> pcSink().sendKeyTap(HidProtocol.KEY_ESC, 0)
+                    shieldMode -> sendKeyCommand { shieldClient.pressBack() }
+                    else -> client.pointerKey("BACK")
+                }
+            }
+            btnClick?.let { bindMouseButton(it, ShieldMouseProto.BTN_LEFT) { client.pointerClick() } }
+            btnRightClick?.let { bindMouseButton(it, ShieldMouseProto.BTN_RIGHT) }
+            btnExit?.setOnClickListener { exitTouchpad() }
+            applyPressAnimations(ov)
+            return ov
+        }
+
         bindMouseButton(findViewById(R.id.btn_pad_left_click), ShieldMouseProto.BTN_LEFT)
         bindMouseButton(findViewById(R.id.btn_pad_right_click), ShieldMouseProto.BTN_RIGHT)
-
-        btnExit.setOnClickListener { exitTouchpad() }
 
         // Top mode button — cycles D-pad -> Touchpad -> Swipe Pad -> D-pad (or D-pad <-> Swipe Pad on
         // TVs without a pointer cursor); opens fullscreen overlay only when Fullscreen touchpad is enabled.
@@ -1091,6 +1095,7 @@ class MainActivity : AppCompatActivity() {
                         return@setOnTouchListener true
                     }
                     if (shieldMode) shieldMouseClient.connectIfPaired(shieldClient.deviceIp)
+                    val ovView = ensureTouchpadOverlay() ?: return@setOnTouchListener true
                     lastTouchX = event.rawX
                     lastTouchY = event.rawY
                     hasMoved = false
@@ -1100,11 +1105,11 @@ class MainActivity : AppCompatActivity() {
                     shieldPadAccY = 0f
                     styleTouchpadOverlay()
                     val loc = IntArray(2); v.getLocationInWindow(loc)
-                    val ov = IntArray(2); touchpadOverlay.getLocationInWindow(ov)
-                    lockReveal.setCenter(loc[0] - ov[0] + v.width / 2f, loc[1] - ov[1] + v.height / 2f)
-                    touchpadOverlay.visibility = View.VISIBLE
-                    btnExit.visibility = View.VISIBLE
-                    touchpadHint.visibility = View.VISIBLE
+                    val ov = IntArray(2); ovView.getLocationInWindow(ov)
+                    lockReveal?.setCenter(loc[0] - ov[0] + v.width / 2f, loc[1] - ov[1] + v.height / 2f)
+                    ovView.visibility = View.VISIBLE
+                    btnExit?.visibility = View.VISIBLE
+                    touchpadHint?.visibility = View.VISIBLE
                     if (!shieldMode) client.warmPointerSession()
                     dragCarryX = 0f
                     dragCarryY = 0f
@@ -1112,15 +1117,15 @@ class MainActivity : AppCompatActivity() {
                     lockAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                         duration = 200L
                         interpolator = LinearInterpolator()
-                        addUpdateListener { lockReveal.setProgress(it.animatedValue as Float) }
+                        addUpdateListener { lockReveal?.setProgress(it.animatedValue as Float) }
                         start()
                     }
                     lockHandler.postDelayed({
                         if (!hasMoved) {
                             isLocked = true
                             runOnUiThread {
-                                touchpadHint.visibility = View.GONE
-                                btnExit.visibility = View.VISIBLE
+                                touchpadHint?.visibility = View.GONE
+                                btnExit?.visibility = View.VISIBLE
                             }
                         }
                     }, 200L)
@@ -1133,7 +1138,7 @@ class MainActivity : AppCompatActivity() {
                         hasMoved = true
                         lockHandler.removeCallbacksAndMessages(null)
                         lockAnimator?.cancel()
-                        lockReveal.setProgress(1f)
+                        lockReveal?.setProgress(1f)
                     }
                     lastTouchX = event.rawX
                     lastTouchY = event.rawY
@@ -1187,9 +1192,9 @@ class MainActivity : AppCompatActivity() {
                         // Single tap activates locked full-screen touchpad immediately
                         isLocked = true
                         lockAnimator?.cancel()
-                        lockReveal.setProgress(1f)
-                        touchpadHint.visibility = View.GONE
-                        btnExit.visibility = View.VISIBLE
+                        lockReveal?.setProgress(1f)
+                        touchpadHint?.visibility = View.GONE
+                        btnExit?.visibility = View.VISIBLE
                     } else if (!isLocked) {
                         exitTouchpad()
                     }
@@ -1210,15 +1215,17 @@ class MainActivity : AppCompatActivity() {
         TestLog.resumed(this)
         LowLatencyWifi.acquire(this)
         TvStore.syncFromLive(appPrefs)
-        if (samsungMode != TvStore.activeIsSamsung(appPrefs) ||
-            shieldMode != TvStore.activeIsAndroidTvFamily(appPrefs) ||
-            androidTvMode != TvStore.activeIsAndroidTv(appPrefs) ||
-            pcMode != TvStore.activeIsPc(appPrefs) ||
-            wifiPcMode != TvStore.activeIsWifiPc(appPrefs) ||
-            pcCouchMode != (TvStore.activeIsPc(appPrefs) && PcExperimental.isCouchMode(appPrefs)) ||
-            smartHomeMode != TvStore.activeIsSmartHome(appPrefs)
-        ) {
-            recreate()
+        val modeChanged =
+            samsungMode != TvStore.activeIsSamsung(appPrefs) ||
+                shieldMode != TvStore.activeIsAndroidTvFamily(appPrefs) ||
+                androidTvMode != TvStore.activeIsAndroidTv(appPrefs) ||
+                pcMode != TvStore.activeIsPc(appPrefs) ||
+                wifiPcMode != TvStore.activeIsWifiPc(appPrefs) ||
+                pcCouchMode != (TvStore.activeIsPc(appPrefs) && PcExperimental.isCouchMode(appPrefs)) ||
+                smartHomeMode != TvStore.activeIsSmartHome(appPrefs)
+        if (modeChanged) {
+            // Apply device/mode changes in-place (instant, zero Activity recreation flash)
+            switchActiveDeviceInPlace(newId = null)
             return
         }
         findViewById<TextView>(R.id.tv_main_title).text = TvStore.activeName(appPrefs)
@@ -1260,14 +1267,19 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(demoReceiver, filter, android.content.Context.RECEIVER_EXPORTED)
             else registerReceiver(demoReceiver, filter)
         }
+        val currentBaseSig = ThemeManager.getActiveBaseThemeSignature(this)
         val currentVisualSig = ThemeManager.getActiveVisualSignature(this)
         if (lastAppliedVisualSig.isNotEmpty() && lastAppliedVisualSig != currentVisualSig) {
-            // The old instance stays on screen until the new one draws, which flashed the
-            // previous theme for a moment. Hide it and show the new background meanwhile.
-            findViewById<View>(android.R.id.content).visibility = View.INVISIBLE
-            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(ThemeManager.getActiveTheme(this).windowBg))
-            recreate()
-            return
+            val baseChanged = currentBaseSig != lastAppliedBaseThemeSig
+            lastAppliedBaseThemeSig = currentBaseSig
+            lastAppliedVisualSig = currentVisualSig
+            if (baseChanged) {
+                applyTheme()
+                applyWindowModeForCurrentDevice()
+            } else {
+                applyDeviceAccentViews(ThemeManager.getActiveTheme(this))
+            }
+            refreshQuickSwitch()
         }
         // A phone parked as a dedicated remote shouldn't dim to black between presses
         if (appPrefs.getBoolean("keep_screen_on", false))
@@ -1423,6 +1435,7 @@ class MainActivity : AppCompatActivity() {
         smartHomeController?.close()
         smartHomeController = null
         smartHomePanel = null
+        smartHomeProfileId = null
         LowLatencyWifi.release()
         super.onDestroy()
     }
@@ -1463,9 +1476,15 @@ class MainActivity : AppCompatActivity() {
         LowLatencyWifi.release()
         demoReceiver?.let { runCatching { unregisterReceiver(it) }; demoReceiver = null }
         super.onPause()
+        ++switchGeneration
         TvIpHeal.end()
         stopWatching?.invoke()
         stopWatching = null
+        // Close warm foreground sockets asynchronously when leaving the app so battery isn't wasted.
+        shieldClient.disconnect()
+        shieldMouseClient.disconnect()
+        SamsungTvClient.resetConnection()
+        SmartDriverRegistry.closeAll()
         statusHandler.removeCallbacks(levelsRefresh)
     }
 
@@ -1618,12 +1637,12 @@ class MainActivity : AppCompatActivity() {
         if (root is android.view.ViewGroup) repeat(root.childCount) { applyPressAnimations(root.getChildAt(it)) }
     }
 
-    private fun rippleColor(theme: ThemeConfig): Int =
+    internal fun rippleColor(theme: ThemeConfig): Int =
         if (androidx.core.graphics.ColorUtils.calculateLuminance(theme.windowBg) < 0.5) 0x33FFFFFF else 0x1F000000
 
     // A foreground ripple rather than a background one: backgrounds on these views are replaced
     // by theme tags and per-state tinting, so a ripple wrapped around them would be lost
-    private fun setRipple(view: View?, color: Int, radiusDp: Float? = null) {
+    internal fun setRipple(view: View?, color: Int, radiusDp: Float? = null) {
         view ?: return
         val mask = GradientDrawable().apply {
             if (radiusDp == null) shape = GradientDrawable.OVAL
@@ -1650,7 +1669,7 @@ class MainActivity : AppCompatActivity() {
             .forEach { setRipple(findViewById(it), color, 18f) }
     }
 
-    private fun applyTheme() {
+    internal fun applyTheme() {
         val theme = ThemeManager.getActiveTheme(this)
         applyRipples(theme)
         ThemeManager.applyToRoot(findViewById(R.id.main_root), theme)
@@ -1670,46 +1689,8 @@ class MainActivity : AppCompatActivity() {
         // App settings gear: tint with primaryText so it's visible in both modes
         findViewById<android.widget.ImageButton>(R.id.btn_app_settings)?.imageTintList =
             ColorStateList.valueOf(theme.primaryText)
-        val deviceAccent = ThemeManager.getActiveAccentColor(this)
+        applyDeviceAccentViews(theme)
         val pcD = resources.displayMetrics.density
-        findViewById<View>(R.id.device_accent_glow)?.apply {
-            if (deviceAccent != null) {
-                val topAlpha = if (theme.statusBarLightIcons) 0x26 else 0x38
-                val midAlpha = if (theme.statusBarLightIcons) 0x0C else 0x14
-                visibility = View.VISIBLE
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(
-                        ColorUtil.withAlpha(deviceAccent, topAlpha),
-                        ColorUtil.withAlpha(deviceAccent, midAlpha),
-                        Color.TRANSPARENT,
-                    )
-                )
-            } else {
-                visibility = View.GONE
-            }
-        }
-        // OK button: plain by default; accented ring & tint only when enabled in Appearance settings
-        val okBtn = findViewById<Button>(R.id.btn_ok)
-        val accentOk = deviceAccent != null && ThemeManager.isAccentOkButtonEnabled(this)
-        okBtn?.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            if (accentOk && deviceAccent != null) {
-                setColor(ColorUtil.mix(theme.dpadOkBg, deviceAccent, if (theme.statusBarLightIcons) 0.10f else 0.14f))
-                setStroke((2.5f * pcD).toInt().coerceAtLeast(2), ColorUtil.withAlpha(deviceAccent, 0xCC))
-            } else {
-                setColor(theme.dpadOkBg)
-            }
-        }
-        okBtn?.setTextColor(theme.primaryText)
-        findViewById<View>(R.id.pad_surface)?.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 28f * pcD
-            setColor(theme.dpadRingBg)
-            if (deviceAccent != null) {
-                setStroke((1.5f * pcD).toInt().coerceAtLeast(1), ColorUtil.withAlpha(deviceAccent, 0x70))
-            }
-        }
         val padCueTint = ColorStateList.valueOf(theme.secondaryText)
         listOf(
             R.id.iv_pad_icon,
@@ -1729,15 +1710,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         // PC touchpad & bottom keyboard pill
-        findViewById<View>(R.id.pc_touchpad_surface)?.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 22f * pcD
-            setColor(theme.surfaceBg)
-            setStroke(
-                ((if (deviceAccent != null) 1.5f else 1f) * pcD).toInt().coerceAtLeast(1),
-                if (deviceAccent != null) ColorUtil.withAlpha(deviceAccent, 0x70) else theme.btnGhostBorder,
-            )
-        }
         findViewById<TextView>(R.id.pc_touchpad_hint)?.setTextColor(
             ColorUtil.withAlpha(theme.secondaryText, 0x8C)
         )
@@ -1808,20 +1780,67 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tv_np_readout)?.setTextColor(
             (theme.primaryText and 0x00FFFFFF) or (0x40 shl 24))
         findViewById<android.widget.ImageButton>(R.id.btn_numpad_close)?.imageTintList = iconTint
-        window.statusBarColor = theme.windowBg
-        window.navigationBarColor = theme.windowBg
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val flags = window.decorView.systemUiVisibility
-            window.decorView.systemUiVisibility = if (theme.statusBarLightIcons)
-                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-            else
-                flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+        SystemBars.styleWindow(this, theme)
+    }
+
+    /**
+     * Lightweight accent-only refresh (4 views) used when switching between remotes that share
+     * the same base theme so we never re-walk the entire hierarchy or rebuild all ripples.
+     */
+    private fun applyDeviceAccentViews(theme: ThemeConfig) {
+        val deviceAccent = ThemeManager.getActiveAccentColor(this)
+        val pcD = resources.displayMetrics.density
+        vOrNull<View>(R.id.device_accent_glow)?.apply {
+            if (deviceAccent != null) {
+                val topAlpha = if (theme.statusBarLightIcons) 0x26 else 0x38
+                val midAlpha = if (theme.statusBarLightIcons) 0x0C else 0x14
+                visibility = View.VISIBLE
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(
+                        ColorUtil.withAlpha(deviceAccent, topAlpha),
+                        ColorUtil.withAlpha(deviceAccent, midAlpha),
+                        Color.TRANSPARENT,
+                    )
+                )
+            } else {
+                visibility = View.GONE
+            }
+        }
+        val okBtn = vOrNull<Button>(R.id.btn_ok)
+        val accentOk = deviceAccent != null && ThemeManager.isAccentOkButtonEnabled(this)
+        okBtn?.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            if (accentOk && deviceAccent != null) {
+                setColor(ColorUtil.mix(theme.dpadOkBg, deviceAccent, if (theme.statusBarLightIcons) 0.10f else 0.14f))
+                setStroke((2.5f * pcD).toInt().coerceAtLeast(2), ColorUtil.withAlpha(deviceAccent, 0xCC))
+            } else {
+                setColor(theme.dpadOkBg)
+            }
+        }
+        okBtn?.setTextColor(theme.primaryText)
+        vOrNull<View>(R.id.pad_surface)?.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 28f * pcD
+            setColor(theme.dpadRingBg)
+            if (deviceAccent != null) {
+                setStroke((1.5f * pcD).toInt().coerceAtLeast(1), ColorUtil.withAlpha(deviceAccent, 0x70))
+            }
+        }
+        vOrNull<View>(R.id.pc_touchpad_surface)?.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 22f * pcD
+            setColor(theme.surfaceBg)
+            setStroke(
+                ((if (deviceAccent != null) 1.5f else 1f) * pcD).toInt().coerceAtLeast(1),
+                if (deviceAccent != null) ColorUtil.withAlpha(deviceAccent, 0x70) else theme.btnGhostBorder,
+            )
         }
     }
 
-    private fun setStatus(status: TvStatus) {
+    internal fun setStatus(status: TvStatus) {
         tvConnected = (status == TvStatus.CONNECTED)
-        val dot = findViewById<View>(R.id.status_dot)
+        val dot = v<View>(R.id.status_dot)
         val color = when (status) {
             TvStatus.CHECKING     -> 0xFF888888.toInt()
             TvStatus.CONNECTED    -> 0xFF4CAF50.toInt()
@@ -1845,9 +1864,7 @@ class MainActivity : AppCompatActivity() {
                     updateSmartHomeStatusDot(online, total)
                 }
             }
-            stopWatching = {
-                SmartDriverRegistry.closeAll()
-            }
+            stopWatching = {}
             return
         }
         if (pcMode) {
@@ -1886,6 +1903,8 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             val addr = TvStore.active(appPrefs)?.ip.orEmpty()
+            btManualReconnectAttempt = false
+            btReconnectFailedOnce = false
             btHid.setKeepActive(true)
             btHid.onStateChanged = { st ->
                 runOnUiThread {
@@ -1903,9 +1922,14 @@ class MainActivity : AppCompatActivity() {
                 btHid.onLedStateChanged = null
                 btHid.releaseAll()
             }
-            btHid.start(addr)
             applyBluetoothPcState(btHid.state())
             applyPcLedMask(btHid.currentLedMask())
+            // Run Bluetooth adapter/bond/HID proxy checks off the UI thread so Binder IPCs never stall taps
+            AppExecutors.io {
+                if (!isFinishing && pcMode && !wifiPcMode && stopWatching != null) {
+                    btHid.start(addr)
+                }
+            }
             return
         }
         if (shieldMode) {
@@ -1920,7 +1944,7 @@ class MainActivity : AppCompatActivity() {
                     if (lvl != null) setVolumeState(lvl, info.muted) else applyMuteUi(info.muted)
                 }
             }
-            val stopShield = shieldClient.watchConnection { st ->
+            val stopShield = shieldClient.watchConnection(keepSocketOnStop = true) { st ->
                 runOnUiThread {
                     if (stopWatching == null) return@runOnUiThread
                     when (st) {
@@ -1933,7 +1957,6 @@ class MainActivity : AppCompatActivity() {
             }
             stopWatching = {
                 shieldClient.onVolumeChanged = null
-                if (!androidTvMode) shieldMouseClient.disconnect()
                 stopShield()
             }
             return
@@ -2002,7 +2025,7 @@ class MainActivity : AppCompatActivity() {
             statusHandler.removeCallbacks(levelsRefresh)
             statusHandler.post(levelsRefresh)
             // Refreshes the cached input list so the after-wake picker has it with the TV off
-            Thread { client.getExternalInputList() }.start()
+            AppExecutors.io { client.getExternalInputList() }
         } else if (!tvConnected) {
             statusHandler.removeCallbacks(levelsRefresh)
         }
@@ -2012,13 +2035,13 @@ class MainActivity : AppCompatActivity() {
     private val levelsRefresh = object : Runnable {
         override fun run() {
             if (!tvConnected || stopWatching == null) return
-            Thread {
-                val s = client.getTvState() ?: return@Thread
+            AppExecutors.io {
+                val s = client.getTvState() ?: return@io
                 runOnUiThread {
                     s.brightness?.let { setBrightnessBar(it) }
                     s.volume?.let { setVolumeState(it, s.muted) }
                 }
-            }.start()
+            }
             statusHandler.postDelayed(this, levelsInterval)
         }
     }
@@ -2039,7 +2062,7 @@ class MainActivity : AppCompatActivity() {
             if (i == hintAfter) runOnUiThread { showWakeHint() }
             // Attempts that overlap all wait on the same connecting command session and are
             // released together when it registers, so each would send the action
-            if (inFlight.compareAndSet(false, true)) Thread {
+            if (inFlight.compareAndSet(false, true)) AppExecutors.io {
                 try {
                     if (wakeHomeGen == gen && action() is WebOsClient.Result.Success) {
                         ++wakeHomeGen
@@ -2049,7 +2072,7 @@ class MainActivity : AppCompatActivity() {
                 } finally {
                     inFlight.set(false)
                 }
-            }.start()
+            }
             Thread.sleep(1_000)
         }
     }
@@ -2085,7 +2108,7 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private val appPrefs by lazy { getSharedPreferences("webos", MODE_PRIVATE) }
+    internal val appPrefs by lazy { getSharedPreferences("webos", MODE_PRIVATE) }
 
     // Debug-only: lets the store-video script animate a slider from adb
     // (am broadcast -a com.nic.lgpower.DEMO_DRAG --es pill volume --ei from 18 --ei to 90 --ei ms 700)
@@ -2138,34 +2161,441 @@ class MainActivity : AppCompatActivity() {
                 when {
                     id == "__add" -> startActivity(android.content.Intent(this, SetupActivity::class.java)
                         .putExtra(SetupActivity.EXTRA_ADD_TV, true))
-                    id != activeId -> { TvStore.switchTo(appPrefs, id); recreate() }
+                    id != activeId -> switchActiveDeviceInPlace(id)
                 }
             }
         }
     }
 
+    private fun ensurePcCouchGestures() {
+        if (pcCouchMode && pcCouchOverlayGesture == null) {
+            pcCouchOverlayGesture = PcTouchpadGesture(pcSink(), resources.displayMetrics.density, onDragLockChanged = {})
+            pcCouchPadGesture = PcTouchpadGesture(pcSink(), resources.displayMetrics.density, onDragLockChanged = {})
+        }
+    }
+
+    private var lastAppliedWindowModeKey: Pair<Boolean, Int>? = null
+
+    private fun applyWindowModeForCurrentDevice() {
+        val usePcTrackpadLayout = pcMode && !pcCouchMode
+        val windowBg = ThemeManager.getActiveTheme(this).windowBg
+        val modeKey = usePcTrackpadLayout to windowBg
+        if (lastAppliedWindowModeKey == modeKey) return
+        lastAppliedWindowModeKey = modeKey
+        SystemBars.applyTo(
+            this,
+            findViewById(R.id.main_root),
+            windowBg,
+            includeIme = usePcTrackpadLayout,
+        )
+        @Suppress("DEPRECATION")
+        window.setSoftInputMode(
+            if (usePcTrackpadLayout) {
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+            } else {
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN or
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
+            }
+        )
+        val inner = findViewById<View>(R.id.main_scroll_inner)
+        val d = resources.displayMetrics.density
+        val bottomPad = ((if (usePcTrackpadLayout) 10 else 48) * d).toInt()
+        inner.setPadding(inner.paddingLeft, inner.paddingTop, inner.paddingRight, bottomPad)
+    }
+
+    /**
+     * Switches the active remote in-place without calling [recreate] — zero Activity teardown,
+     * zero XML re-inflation, and zero window flash.
+     */
+    /**
+     * Switches the active remote in-place without calling [recreate]:
+     * - Frame 0 (synchronous, <2 ms): swaps title, pill highlight, visible remote body, accent
+     *   views, and zero-disk shortcuts so the new remote paints on the very next vsync frame.
+     * - Frame 1 (posted right after Frame 0 commits): tears down the old watcher and starts
+     *   watching/resuming the new device off the critical paint path.
+     */
+    private fun switchActiveDeviceInPlace(newId: String?) {
+        val gen = ++switchGeneration
+
+        // 1. Cleanly reset transient UI state from the previous remote (zero blocking I/O / IPC)
+        if (pcMode && !pcCouchMode) {
+            dismissPcSoftKeyboard()
+        } else {
+            pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
+            pcKeyRepeatRunnable = null
+        }
+        pcTouchpadGesture?.cancelActiveState()
+        releaseAllActiveHolds()
+        stopKeyboardFocus?.invoke()
+        stopKeyboardFocus = null
+        statusHandler.removeCallbacksAndMessages(null)
+        shortcutPromptDialog?.dismiss()
+        shortcutPromptDialog = null
+        shieldCompanionPromptDialog?.dismiss()
+        shieldCompanionPromptDialog = null
+        exitTouchpadFn?.invoke()
+        if (numpadOpen) setNumpadMode(false)
+        if (colorRowOpen) {
+            colorRowOpen = false
+            slideRow().visibility = View.GONE
+            findViewById<View>(R.id.normal_bottom_row).visibility = View.VISIBLE
+        }
+
+        // 2. Persist the device switch when triggered from a pill / picker (in-memory SharedPrefs edit)
+        if (newId != null) {
+            TvStore.switchTo(appPrefs, newId)
+        }
+
+        // 3. Recompute active device flags & reset ephemeral per-session state
+        val activeDev = TvStore.active(appPrefs)
+        samsungMode = TvStore.isSamsung(activeDev)
+        shieldMode = TvStore.isAndroidTvFamily(activeDev)
+        androidTvMode = TvStore.isAndroidTv(activeDev)
+        pcMode = TvStore.isPc(activeDev)
+        wifiPcMode = TvStore.isWifiPc(activeDev)
+        pcCouchMode = pcMode && PcExperimental.isCouchMode(appPrefs)
+        smartHomeMode = TvStore.isSmartHome(activeDev)
+        currentVolume = null
+        currentBrightness = null
+        currentMuted = false
+        currentScreenOff = false
+        lastPadDefaultPref = null
+        btManualReconnectAttempt = false
+        btReconnectFailedOnce = false
+        pcOneShotMods = 0
+        pcLockedMods = 0
+        pcLedMask = 0
+        if (!pcMode) lastAutoHdmiPcId = null
+
+        val usePcTrackpadLayout = pcMode && !pcCouchMode
+        var justInflatedPc = false
+        if (usePcTrackpadLayout && findViewById<View>(R.id.pc_remote_body) == null) {
+            findViewById<android.view.ViewStub>(R.id.stub_pc_remote_body)?.inflate()?.let { pcBody ->
+                applyPressAnimations(pcBody)
+            }
+            justInflatedPc = true
+        }
+        if (usePcTrackpadLayout && !pcControlsInitialized) {
+            setupPcModeControls()
+            pcControlsInitialized = true
+        }
+        ensurePcCouchGestures()
+        applyWindowModeForCurrentDevice()
+
+        // 4. Fast-path theme update: skip completely if unchanged, update only the 4 accent views
+        //    if only per-device accent changed, and run full applyTheme() only if base theme changed
+        //    or PC views were newly inflated.
+        val newBaseSig = ThemeManager.getActiveBaseThemeSignature(this)
+        val newVisualSig = ThemeManager.getActiveVisualSignature(this)
+        val baseChanged = newBaseSig != lastAppliedBaseThemeSig
+        if (baseChanged || justInflatedPc) {
+            lastAppliedBaseThemeSig = newBaseSig
+            lastAppliedVisualSig = newVisualSig
+            applyTheme()
+        } else if (newVisualSig != lastAppliedVisualSig) {
+            lastAppliedVisualSig = newVisualSig
+            applyDeviceAccentViews(ThemeManager.getActiveTheme(this))
+        }
+
+        // 5. Frame-0 UI swap (title, in-place pill highlight, remote body, shortcuts)
+        findViewById<TextView>(R.id.tv_main_title).text = activeDev?.name ?: "TV Power"
+        refreshQuickSwitch()
+        updateBackCallback()
+
+        if (smartHomeMode) {
+            setupSmartHomeMode()
+            if (baseChanged) smartHomePanel?.render(forceRebuild = true)
+            applyDeviceMode()
+        } else if (pcMode) {
+            applyDeviceMode()
+            if (pcCouchMode) {
+                applyPadMode()
+                applyVolumeVisibility()
+                refreshShortcuts()
+            } else {
+                refreshPcShortcuts()
+                refreshPcModifierUi()
+                refreshPcFnDrawerUi()
+            }
+            if (wifiPcMode) applyWifiPcState(wifiPc.state()) else applyBluetoothPcState(btHid.state())
+        } else {
+            configureRightPill()
+            applyPadMode()
+            applyDeviceMode()
+            applyVolumeVisibility()
+            applyBrightnessVisibility()
+            refreshShortcuts()
+            setScreenOffButton(false)
+            when {
+                shieldMode -> {
+                    applyMuteUi(appPrefs.getBoolean("shield_last_muted_${shieldClient.deviceIp}", false))
+                }
+                samsungMode -> {
+                    applyMuteUi(appPrefs.getBoolean("samsung_last_muted_${samsungClient.tvIp}", false))
+                }
+                else -> {
+                    val cachedVolume = appPrefs.getInt("last_volume", -1)
+                    val cachedMuted = appPrefs.getBoolean("last_muted", false)
+                    if (cachedVolume >= 0) setVolumeState(cachedVolume, cachedMuted) else applyMuteUi(false)
+                    val cachedBrightness = appPrefs.getInt("last_brightness", -1)
+                    if (cachedBrightness >= 0) setBrightnessBar(cachedBrightness)
+                }
+            }
+            setStatus(TvStatus.CHECKING)
+        }
+
+        // 6. Frame-1 connection switch: runs immediately after the new UI frame commits so
+        //    watchers, locks, and Bluetooth/network calls never delay UI rendering.
+        findViewById<View>(R.id.main_root).post {
+            if (switchGeneration != gen || isFinishing) return@post
+            TvIpHeal.end()
+            stopWatching?.invoke()
+            stopWatching = null
+            if (!smartHomeMode && !pcMode) {
+                when {
+                    shieldMode -> shieldClient.resumeConnection()
+                    samsungMode -> Unit
+                    else -> {
+                        client.resumeConnection()
+                        TvIpHeal.begin()
+                    }
+                }
+            }
+            startWatching()
+        }
+    }
+
+    /**
+     * Silently handles non-critical startup tasks (recents icon, silent update check) and
+     * pre-warms PC Trackpad, Smart Lights cards, and saved app shortcut icons once the main
+     * thread goes idle after startup—so cold start is faster and first taps have zero inflation.
+     */
+    private fun scheduleIdlePrewarm(checkUpdates: Boolean = false) {
+        Looper.myQueue().addIdleHandler {
+            if (isFinishing) return@addIdleHandler false
+            // Deferred recents task icon (avoids allocating & drawing a 192x192 bitmap during onCreate)
+            runCatching {
+                val iconDrawable = AppCompatResources.getDrawable(this, R.drawable.ic_launcher_foreground)
+                val iconBmp = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
+                iconDrawable?.setBounds(0, 0, 192, 192)
+                val iconCanvas = Canvas(iconBmp)
+                iconCanvas.scale(1.5f, 1.5f, 96f, 96f)
+                iconDrawable?.draw(iconCanvas)
+                @Suppress("DEPRECATION")
+                setTaskDescription(ActivityManager.TaskDescription(getString(R.string.app_name), iconBmp, Color.TRANSPARENT))
+            }
+            if (checkUpdates) {
+                AppUpdater.checkSilentlyIfDue(this, appPrefs)
+            }
+            val all = TvStore.list(appPrefs)
+            val hasPc = all.any { TvStore.isPc(it) }
+            if (hasPc && vOrNull<View>(R.id.pc_remote_body) == null) {
+                findViewById<android.view.ViewStub>(R.id.stub_pc_remote_body)?.inflate()?.let { pcBody ->
+                    pcBody.visibility = View.GONE
+                    hotViewCache.put(R.id.pc_remote_body, pcBody)
+                    applyPressAnimations(pcBody)
+                    if (!pcControlsInitialized) {
+                        setupPcModeControls()
+                        pcControlsInitialized = true
+                    }
+                    applyTheme()
+                }
+            }
+            // Pre-build Smart Lights cards while idle (kept GONE, zero bulb polling until user taps Lights)
+            if (smartHomePanel == null) {
+                val firstLights = all.firstOrNull { TvStore.isSmartHome(it) }
+                if (firstLights != null) {
+                    buildSmartHomePanelFor(firstLights.id)
+                }
+            }
+            // Pre-decode saved app shortcut icons into IconRenderer's RAM cache on a worker thread
+            AppExecutors.io {
+                val activeId = TvStore.activeId(appPrefs)
+                all.forEach { dev ->
+                    if (dev.id == activeId) return@forEach
+                    when {
+                        TvStore.isWifiPc(dev) -> {
+                            val raw = appPrefs.getString("wifi_pc_shortcuts_${dev.id}", null) ?: return@forEach
+                            runCatching {
+                                val arr = org.json.JSONArray(raw)
+                                for (i in 0 until arr.length()) {
+                                    val appId = arr.getJSONObject(i).optString("id")
+                                    if (appId.isNotBlank()) wifiPc.loadCachedAppIcon(appId)
+                                }
+                            }
+                        }
+                        TvStore.isLgTv(dev) || TvStore.isAndroidTvFamily(dev) || TvStore.isSamsung(dev) -> {
+                            val raw = appPrefs.getString("app_shortcuts_${dev.id}", null) ?: return@forEach
+                            runCatching {
+                                val arr = org.json.JSONArray(raw)
+                                for (i in 0 until arr.length()) {
+                                    val appId = arr.getJSONObject(i).optString("id")
+                                    if (appId.isNotBlank()) {
+                                        client.loadCachedIcon(appId)?.let { bmp ->
+                                            IconRenderer.toCircle(bmp, cacheKey = appId)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            false
+        }
+    }
+
+    private fun styleQuickSwitchPill(
+        pill: TextView,
+        dev: TvStore.Tv,
+        selected: Boolean,
+        theme: ThemeConfig,
+        d: Float,
+    ) {
+        val isWifiPc = TvStore.isWifiPc(dev)
+        val isBtPc = TvStore.isBtPc(dev)
+        val isSmartHome = TvStore.isSmartHome(dev)
+        val devAccent = TvStore.effectiveAccent(dev)
+        val selectedBg = devAccent ?: theme.btnAccentBg
+        val selectedFg = if (devAccent != null) ColorUtil.contrastText(devAccent) else theme.btnAccentText
+        val fgColor = if (selected) selectedFg else theme.secondaryText
+        pill.setTextColor(fgColor)
+        pill.setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+
+        when {
+            isSmartHome -> {
+                val iconTint = when {
+                    selected -> selectedFg
+                    devAccent != null -> devAccent
+                    else -> 0xFFF59E0B.toInt()
+                }
+                val existing = pill.compoundDrawablesRelative[0]
+                val dr = existing ?: AppCompatResources.getDrawable(this, R.drawable.ic_lightbulb)?.mutate()?.also {
+                    it.setBounds(0, 0, (13 * d).toInt(), (13 * d).toInt())
+                }
+                dr?.setTint(iconTint)
+                if (existing == null) {
+                    pill.setCompoundDrawablesRelative(dr, null, null, null)
+                    pill.compoundDrawablePadding = (5 * d).toInt()
+                }
+            }
+            isWifiPc || isBtPc -> {
+                val iconRes = if (isWifiPc) R.drawable.ic_transport_wifi else R.drawable.ic_transport_bluetooth
+                val iconTint = when {
+                    selected -> selectedFg
+                    devAccent != null -> devAccent
+                    isWifiPc -> 0xFF34C759.toInt()
+                    else -> 0xFF5AC8FA.toInt()
+                }
+                val existing = pill.compoundDrawablesRelative[0]
+                val dr = existing ?: AppCompatResources.getDrawable(this, iconRes)?.mutate()?.also {
+                    it.setBounds(0, 0, (13 * d).toInt(), (13 * d).toInt())
+                }
+                dr?.setTint(iconTint)
+                if (existing == null) {
+                    pill.setCompoundDrawablesRelative(dr, null, null, null)
+                    pill.compoundDrawablePadding = (5 * d).toInt()
+                }
+            }
+            !selected && devAccent != null -> {
+                val dotSize = (7 * d).toInt().coerceAtLeast(6)
+                val dot = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(devAccent)
+                    setBounds(0, 0, dotSize, dotSize)
+                }
+                pill.setCompoundDrawablesRelative(dot, null, null, null)
+                pill.compoundDrawablePadding = (6 * d).toInt()
+            }
+            else -> {
+                if (pill.compoundDrawablesRelative[0] != null) {
+                    pill.setCompoundDrawablesRelative(null, null, null, null)
+                }
+            }
+        }
+
+        val bg = (pill.background as? GradientDrawable) ?: GradientDrawable().also {
+            it.cornerRadius = 14 * d
+            pill.background = it
+        }
+        bg.setColor(if (selected) selectedBg else theme.surfaceBg)
+        if (selected) {
+            pill.setOnClickListener(null)
+        } else {
+            pill.setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                switchActiveDeviceInPlace(dev.id)
+            }
+        }
+    }
+
     private fun refreshQuickSwitch() {
-        val scroll = findViewById<View>(R.id.device_quick_switch_scroll)
+        val scroll = findViewById<android.widget.HorizontalScrollView>(R.id.device_quick_switch_scroll)
         val container = findViewById<LinearLayout>(R.id.device_quick_switch)
         val allDevices = TvStore.list(appPrefs)
         val devices = TvStore.visibleInPills(allDevices)
         if (allDevices.size <= 1 || devices.isEmpty()) {
             scroll.visibility = View.GONE
+            renderedPillStructureSig = ""
+            renderedPillActiveId = null
+            pillViewsById.clear()
+            pillDevicesById.clear()
             return
         }
         scroll.visibility = View.VISIBLE
-        container.removeAllViews()
         val activeId = TvStore.activeId(appPrefs)
         val theme = ThemeManager.getActiveTheme(this)
         val d = resources.displayMetrics.density
+        val baseSig = ThemeManager.getActiveBaseThemeSignature(this)
+        val structSig = buildString {
+            append(baseSig)
+            devices.forEach { dev ->
+                append('|').append(dev.id).append(':').append(dev.name)
+                    .append(':').append(dev.type).append(':').append(dev.accentColor)
+            }
+        }
+
+        // Fast path: pill bar structure & theme unchanged — only restyle the 2 pills that changed!
+        if (structSig == renderedPillStructureSig && pillViewsById.size == devices.size) {
+            val prevId = renderedPillActiveId
+            if (prevId != activeId) {
+                if (prevId != null) {
+                    val prevPill = pillViewsById[prevId]
+                    val prevDev = pillDevicesById[prevId]
+                    if (prevPill != null && prevDev != null) {
+                        styleQuickSwitchPill(prevPill, prevDev, selected = false, theme = theme, d = d)
+                    }
+                }
+                if (activeId != null) {
+                    val newPill = pillViewsById[activeId]
+                    val newDev = pillDevicesById[activeId]
+                    if (newPill != null && newDev != null) {
+                        styleQuickSwitchPill(newPill, newDev, selected = true, theme = theme, d = d)
+                    }
+                }
+                renderedPillActiveId = activeId
+            }
+            activeId?.let { pillViewsById[it] }?.let { target ->
+                val visLeft = scroll.scrollX
+                val visRight = visLeft + scroll.width
+                if (scroll.width > 0 && (target.left < visLeft || target.right > visRight)) {
+                    val targetCenter = (target.left + target.right) / 2
+                    val scrollTarget = (targetCenter - scroll.width / 2).coerceAtLeast(0)
+                    scroll.smoothScrollTo(scrollTarget, 0)
+                }
+            }
+            return
+        }
+
+        container.removeAllViews()
+        pillViewsById.clear()
+        pillDevicesById.clear()
+        renderedPillStructureSig = structSig
+        renderedPillActiveId = activeId
+        var selectedPill: View? = null
         devices.forEachIndexed { idx, dev ->
             val selected = dev.id == activeId
-            val isWifiPc = TvStore.isWifiPc(dev)
-            val isBtPc = TvStore.isBtPc(dev)
-            val isSmartHome = TvStore.isSmartHome(dev)
-            val devAccent = TvStore.effectiveAccent(dev)
-            val selectedBg = devAccent ?: theme.btnAccentBg
-            val selectedFg = if (devAccent != null) ColorUtil.contrastText(devAccent) else theme.btnAccentText
             val pill = TextView(this).apply {
                 text = dev.name
                 textSize = 12f
@@ -2173,67 +2603,19 @@ class MainActivity : AppCompatActivity() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 maxWidth = (172 * d).toInt()
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                val fgColor = if (selected) selectedFg else theme.secondaryText
-                setTextColor(fgColor)
-                setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
                 setPadding((11 * d).toInt(), (5 * d).toInt(), (12 * d).toInt(), (5 * d).toInt())
-                when {
-                    isSmartHome -> {
-                        val iconTint = when {
-                            selected -> selectedFg
-                            devAccent != null -> devAccent
-                            else -> 0xFFF59E0B.toInt()
-                        }
-                        val dr = AppCompatResources.getDrawable(this@MainActivity, R.drawable.ic_lightbulb)?.mutate()
-                        dr?.setBounds(0, 0, (13 * d).toInt(), (13 * d).toInt())
-                        dr?.setTint(iconTint)
-                        setCompoundDrawablesRelative(dr, null, null, null)
-                        compoundDrawablePadding = (5 * d).toInt()
-                    }
-                    isWifiPc || isBtPc -> {
-                        val iconRes = if (isWifiPc) R.drawable.ic_transport_wifi else R.drawable.ic_transport_bluetooth
-                        val iconTint = when {
-                            selected -> selectedFg
-                            devAccent != null -> devAccent
-                            isWifiPc -> 0xFF34C759.toInt()
-                            else -> 0xFF5AC8FA.toInt()
-                        }
-                        val dr = AppCompatResources.getDrawable(this@MainActivity, iconRes)?.mutate()
-                        dr?.setBounds(0, 0, (13 * d).toInt(), (13 * d).toInt())
-                        dr?.setTint(iconTint)
-                        setCompoundDrawablesRelative(dr, null, null, null)
-                        compoundDrawablePadding = (5 * d).toInt()
-                    }
-                    !selected && devAccent != null -> {
-                        val dotSize = (7 * d).toInt().coerceAtLeast(6)
-                        val dot = GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor(devAccent)
-                            setBounds(0, 0, dotSize, dotSize)
-                        }
-                        setCompoundDrawablesRelative(dot, null, null, null)
-                        compoundDrawablePadding = (6 * d).toInt()
-                    }
-                }
-                background = GradientDrawable().apply {
-                    cornerRadius = 14 * d
-                    setColor(if (selected) selectedBg else theme.surfaceBg)
-                }
                 isClickable = true
                 isFocusable = true
-                if (!selected) {
-                    setOnClickListener {
-                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        TvStore.switchTo(appPrefs, dev.id)
-                        recreate()
-                    }
-                }
                 setOnLongClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     showTvActions(dev.id)
                     true
                 }
             }
+            styleQuickSwitchPill(pill, dev, selected, theme, d)
+            pillViewsById[dev.id] = pill
+            pillDevicesById[dev.id] = dev
+            if (selected) selectedPill = pill
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -2241,12 +2623,29 @@ class MainActivity : AppCompatActivity() {
             if (idx > 0) lp.marginStart = (8 * d).toInt()
             container.addView(pill, lp)
         }
+        selectedPill?.let { target ->
+            scroll.post {
+                val targetCenter = (target.left + target.right) / 2
+                val scrollTarget = (targetCenter - scroll.width / 2).coerceAtLeast(0)
+                scroll.smoothScrollTo(scrollTarget, 0)
+            }
+        }
     }
 
     private fun setupSmartHomeMode() {
         if (!smartHomeMode) return
         val profileId = TvStore.activeId(appPrefs) ?: return
-        val container = findViewById<LinearLayout>(R.id.lights_remote_body)
+        buildSmartHomePanelFor(profileId)
+    }
+
+    private fun buildSmartHomePanelFor(profileId: String) {
+        // Reuse the already-built Lights panel when switching back to the same Lights profile
+        // so returning to Lights is a single visibility flip with zero card inflation.
+        if (smartHomeProfileId == profileId && smartHomeController != null && smartHomePanel != null) {
+            return
+        }
+        smartHomeController?.close(closeSockets = false)
+        val container = v<LinearLayout>(R.id.lights_remote_body)
         val ctrl = SmartHomeController(
             context = this,
             prefs = appPrefs,
@@ -2260,6 +2659,7 @@ class MainActivity : AppCompatActivity() {
                 }
             },
         )
+        smartHomeProfileId = profileId
         smartHomeController = ctrl
         smartHomePanel = SmartHomeUi.Panel(
             activity = this,
@@ -2307,9 +2707,9 @@ class MainActivity : AppCompatActivity() {
                 "more" -> showPcMoreCategoriesSheet()
                 "trackpad" -> if (activeId != null) {
                     PcExperimental.setCouchMode(appPrefs, activeId, false)
-                    recreate()
+                    switchActiveDeviceInPlace(null)
                 }
-                "wol" -> Thread { client.sendWakeOnLan() }.start()
+                "wol" -> AppExecutors.io { client.sendWakeOnLan() }
                 "lock" -> pcSink().sendSystemAction(WifiPcProto.SYS_LOCK)
                 "sleep" -> pcSink().sendSystemAction(WifiPcProto.SYS_SLEEP)
                 "screen_off" -> pcSink().sendSystemAction(WifiPcProto.SYS_MONITOR_OFF)
@@ -2321,146 +2721,160 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyDeviceMode() {
         val showTvBody = !smartHomeMode && (!pcMode || pcCouchMode)
-        findViewById<View>(R.id.tv_remote_body).visibility = if (showTvBody) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.pc_remote_body).visibility = if (pcMode && !pcCouchMode) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.lights_remote_body).visibility = if (smartHomeMode) View.VISIBLE else View.GONE
+        v<View>(R.id.tv_remote_body).visibility = if (showTvBody) View.VISIBLE else View.GONE
+        vOrNull<View>(R.id.pc_remote_body)?.visibility = if (pcMode && !pcCouchMode) View.VISIBLE else View.GONE
+        v<View>(R.id.lights_remote_body).visibility = if (smartHomeMode) View.VISIBLE else View.GONE
         if ((pcMode && !pcCouchMode) || smartHomeMode) return
-        val normalRow = findViewById<LinearLayout>(R.id.normal_bottom_row)
-        val mediaRow = findViewById<View>(R.id.media_buttons_row)
-        val btnInput = findViewById<android.widget.ImageButton>(R.id.btn_input)
-        val btnHome = findViewById<android.widget.ImageButton>(R.id.btn_home)
-        val btnBack = findViewById<android.widget.ImageButton>(R.id.btn_back)
-        val btnSettings = findViewById<android.widget.ImageButton>(R.id.btn_settings)
-        val btnMute = findViewById<android.widget.ImageButton>(R.id.btn_mute)
-        val btnKeyboard = findViewById<android.widget.ImageButton>(R.id.btn_keyboard)
+
+        val modeKey = when {
+            pcCouchMode -> "pc_couch"
+            shieldMode && androidTvMode -> "android_tv"
+            shieldMode -> "shield"
+            samsungMode -> "samsung"
+            else -> "webos"
+        }
+        if (lastAppliedTvBodyModeKey == modeKey) {
+            applyBrightnessVisibility()
+            return
+        }
+        lastAppliedTvBodyModeKey = modeKey
+
+        val normalRow = v<LinearLayout>(R.id.normal_bottom_row)
+        val mediaRow = v<View>(R.id.media_buttons_row)
+        val btnInput = v<android.widget.ImageButton>(R.id.btn_input)
+        val btnHome = v<android.widget.ImageButton>(R.id.btn_home)
+        val btnBack = v<android.widget.ImageButton>(R.id.btn_back)
+        val btnSettings = v<android.widget.ImageButton>(R.id.btn_settings)
+        val btnMute = v<android.widget.ImageButton>(R.id.btn_mute)
+        val btnKeyboard = v<android.widget.ImageButton>(R.id.btn_keyboard)
         // Use one consistent Android Material icon set across LG TV, NVIDIA Shield, and PC
-        btnKeyboard.setImageResource(R.drawable.ic_android_keyboard)
-        btnMute.setImageResource(R.drawable.ic_android_mute)
-        btnBack.setImageResource(R.drawable.ic_android_back)
-        btnSettings.setImageResource(if (pcCouchMode) R.drawable.ic_more_actions else R.drawable.ic_settings)
+        setImgRes(btnKeyboard, R.drawable.ic_android_keyboard)
+        setImgRes(btnMute, R.drawable.ic_android_mute)
+        setImgRes(btnBack, R.drawable.ic_android_back)
+        setImgRes(btnSettings, if (pcCouchMode) R.drawable.ic_more_actions else R.drawable.ic_settings)
         btnHome.contentDescription = "Home"
         btnBack.contentDescription = if (pcCouchMode) "Backspace" else "Back"
         btnSettings.contentDescription = if (pcCouchMode) "More PC Actions" else "Settings"
-        findViewById<TextView>(R.id.tv_home_label).text = "Home"
-        findViewById<TextView>(R.id.tv_back_label).text = if (pcCouchMode) "Backspace" else "Back"
-        findViewById<TextView>(R.id.tv_settings_label).text = if (pcCouchMode) "More" else "Menu"
+        v<TextView>(R.id.tv_home_label).text = "Home"
+        v<TextView>(R.id.tv_back_label).text = if (pcCouchMode) "Backspace" else "Back"
+        v<TextView>(R.id.tv_settings_label).text = if (pcCouchMode) "More" else "Menu"
 
-        val btnPicture = findViewById<android.widget.ImageButton>(R.id.btn_picture)
-        val btnSound = findViewById<android.widget.ImageButton>(R.id.btn_sound)
-        val tvPictureLabel = findViewById<TextView>(R.id.tv_picture_label)
-        val tvSoundLabel = findViewById<TextView>(R.id.tv_sound_label)
+        val btnPicture = v<android.widget.ImageButton>(R.id.btn_picture)
+        val btnSound = v<android.widget.ImageButton>(R.id.btn_sound)
+        val tvPictureLabel = v<TextView>(R.id.tv_picture_label)
+        val tvSoundLabel = v<TextView>(R.id.tv_sound_label)
 
         if (pcCouchMode) {
             // Shield-style Couch Remote for PCs: top app/Steam shortcuts, Power + Touchpad + Keyboard,
             // D-pad/in-place multi-touch PC trackpad with Left/Right click, Volume pill, and Media row.
-            findViewById<View>(R.id.col_media).visibility = View.INVISIBLE
-            findViewById<View>(R.id.space_top_left).visibility = View.VISIBLE
-            findViewById<View>(R.id.brightness_col).visibility = View.INVISIBLE
+            v<View>(R.id.col_media).visibility = View.INVISIBLE
+            v<View>(R.id.space_top_left).visibility = View.VISIBLE
+            v<View>(R.id.brightness_col).visibility = View.INVISIBLE
             (btnInput.parent as? View)?.visibility = View.VISIBLE
-            btnInput.setImageResource(R.drawable.ic_menu)
+            setImgRes(btnInput, R.drawable.ic_menu)
             btnInput.contentDescription = "PC Menu Key"
-            findViewById<TextView>(R.id.tv_input_label).text = "Menu"
-            findViewById<View>(R.id.pad_mouse_buttons).visibility = View.VISIBLE
-            findViewById<Button>(R.id.btn_touchpad_click).text = "Left"
-            findViewById<View>(R.id.btn_touchpad_right_click).visibility = View.VISIBLE
+            v<TextView>(R.id.tv_input_label).text = "Menu"
+            v<View>(R.id.pad_mouse_buttons).visibility = View.VISIBLE
+            vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Left"
+            vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.VISIBLE
 
             normalRow.visibility = View.GONE
-            findViewById<View>(R.id.col_media_play).visibility = View.GONE
-            findViewById<View>(R.id.col_media_pause).visibility = View.GONE
-            findViewById<View>(R.id.col_media_play_pause).visibility = View.VISIBLE
+            v<View>(R.id.col_media_play).visibility = View.GONE
+            v<View>(R.id.col_media_pause).visibility = View.GONE
+            v<View>(R.id.col_media_play_pause).visibility = View.VISIBLE
             (mediaRow as? LinearLayout)?.weightSum = 3f
             mediaRow.visibility = View.VISIBLE
             colorRowOpen = false
         } else if (shieldMode) {
-            findViewById<View>(R.id.col_media).visibility = View.INVISIBLE
+            v<View>(R.id.col_media).visibility = View.INVISIBLE
             if (androidTvMode) {
                 // Generic Android TV / Google TV has no pointer cursor, so the top button toggles D-pad <-> Swipe Pad
-                findViewById<View>(R.id.space_top_left).visibility = View.VISIBLE
-                findViewById<View>(R.id.touchpad_col).visibility = View.VISIBLE
-                findViewById<View>(R.id.dpad_btn_col).visibility = View.GONE
+                v<View>(R.id.space_top_left).visibility = View.VISIBLE
+                v<View>(R.id.touchpad_col).visibility = View.VISIBLE
+                v<View>(R.id.dpad_btn_col).visibility = View.GONE
                 (btnInput.parent as? View)?.visibility = View.VISIBLE
-                btnInput.setImageResource(R.drawable.ic_input)
+                setImgRes(btnInput, R.drawable.ic_input)
                 btnInput.contentDescription = "Input Source"
-                findViewById<TextView>(R.id.tv_input_label).text = "Input"
-                findViewById<View>(R.id.pad_mouse_buttons).visibility = View.GONE
+                v<TextView>(R.id.tv_input_label).text = "Input"
+                v<View>(R.id.pad_mouse_buttons).visibility = View.GONE
             } else {
-                findViewById<View>(R.id.space_top_left).visibility = View.VISIBLE
-                findViewById<View>(R.id.brightness_col).visibility = View.INVISIBLE
+                v<View>(R.id.space_top_left).visibility = View.VISIBLE
+                v<View>(R.id.brightness_col).visibility = View.INVISIBLE
                 (btnInput.parent as? View)?.visibility = View.INVISIBLE
-                findViewById<View>(R.id.pad_mouse_buttons).visibility = View.VISIBLE
-                findViewById<Button>(R.id.btn_touchpad_click).text = "Left"
-                findViewById<View>(R.id.btn_touchpad_right_click).visibility = View.VISIBLE
+                v<View>(R.id.pad_mouse_buttons).visibility = View.VISIBLE
+                vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Left"
+                vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.VISIBLE
             }
 
             normalRow.visibility = View.GONE
-            findViewById<View>(R.id.col_media_play).visibility = View.GONE
-            findViewById<View>(R.id.col_media_pause).visibility = View.GONE
-            findViewById<View>(R.id.col_media_play_pause).visibility = View.VISIBLE
+            v<View>(R.id.col_media_play).visibility = View.GONE
+            v<View>(R.id.col_media_pause).visibility = View.GONE
+            v<View>(R.id.col_media_play_pause).visibility = View.VISIBLE
             (mediaRow as? LinearLayout)?.weightSum = 3f
             mediaRow.visibility = View.VISIBLE
             colorRowOpen = false
         } else if (samsungMode) {
             // Samsung Tizen has no pointer cursor, so the top button toggles D-pad <-> Swipe Pad
-            findViewById<View>(R.id.space_top_left).visibility = View.VISIBLE
-            findViewById<View>(R.id.touchpad_col).visibility = View.VISIBLE
-            findViewById<View>(R.id.dpad_btn_col).visibility = View.GONE
-            findViewById<View>(R.id.col_media).visibility = View.VISIBLE
+            v<View>(R.id.space_top_left).visibility = View.VISIBLE
+            v<View>(R.id.touchpad_col).visibility = View.VISIBLE
+            v<View>(R.id.dpad_btn_col).visibility = View.GONE
+            v<View>(R.id.col_media).visibility = View.VISIBLE
 
             (btnInput.parent as? View)?.visibility = View.VISIBLE
-            btnInput.setImageResource(R.drawable.ic_input)
+            setImgRes(btnInput, R.drawable.ic_input)
             btnInput.contentDescription = "Source"
-            findViewById<TextView>(R.id.tv_input_label).text = "Source"
-            findViewById<View>(R.id.pad_mouse_buttons).visibility = View.GONE
-            findViewById<Button>(R.id.btn_touchpad_click).text = "Click"
-            findViewById<View>(R.id.btn_touchpad_right_click).visibility = View.GONE
+            v<TextView>(R.id.tv_input_label).text = "Source"
+            v<View>(R.id.pad_mouse_buttons).visibility = View.GONE
+            vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Click"
+            vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.GONE
 
             // Hide LG-only Screen Off & More Actions; repurpose Picture -> Ambient/Art Mode, Sound -> TV Guide
-            findViewById<View>(R.id.col_screen_off).visibility = View.GONE
-            findViewById<View>(R.id.col_more_actions).visibility = View.GONE
-            findViewById<View>(R.id.col_picture).visibility = View.VISIBLE
-            findViewById<View>(R.id.col_sound).visibility = View.VISIBLE
-            btnPicture.setImageResource(R.drawable.ic_picture)
+            v<View>(R.id.col_screen_off).visibility = View.GONE
+            v<View>(R.id.col_more_actions).visibility = View.GONE
+            v<View>(R.id.col_picture).visibility = View.VISIBLE
+            v<View>(R.id.col_sound).visibility = View.VISIBLE
+            setImgRes(btnPicture, R.drawable.ic_picture)
             btnPicture.contentDescription = "Ambient Mode"
             tvPictureLabel.text = "Ambient"
-            btnSound.setImageResource(R.drawable.ic_guide)
+            setImgRes(btnSound, R.drawable.ic_guide)
             btnSound.contentDescription = "TV Guide"
             tvSoundLabel.text = "Guide"
 
             normalRow.weightSum = 4f
             normalRow.visibility = View.VISIBLE
-            findViewById<View>(R.id.col_media_play).visibility = View.VISIBLE
-            findViewById<View>(R.id.col_media_pause).visibility = View.VISIBLE
-            findViewById<View>(R.id.col_media_play_pause).visibility = View.GONE
+            v<View>(R.id.col_media_play).visibility = View.VISIBLE
+            v<View>(R.id.col_media_pause).visibility = View.VISIBLE
+            v<View>(R.id.col_media_play_pause).visibility = View.GONE
             (mediaRow as? LinearLayout)?.weightSum = 4f
             mediaRow.visibility = View.GONE
         } else {
-            findViewById<View>(R.id.space_top_left).visibility = View.VISIBLE
-            findViewById<View>(R.id.col_media).visibility = View.VISIBLE
+            v<View>(R.id.space_top_left).visibility = View.VISIBLE
+            v<View>(R.id.col_media).visibility = View.VISIBLE
 
             (btnInput.parent as? View)?.visibility = View.VISIBLE
-            btnInput.setImageResource(R.drawable.ic_input)
+            setImgRes(btnInput, R.drawable.ic_input)
             btnInput.contentDescription = "Input Source"
-            findViewById<TextView>(R.id.tv_input_label).text = "Input"
-            findViewById<View>(R.id.pad_mouse_buttons).visibility = View.GONE
-            findViewById<Button>(R.id.btn_touchpad_click).text = "Click"
-            findViewById<View>(R.id.btn_touchpad_right_click).visibility = View.GONE
+            v<TextView>(R.id.tv_input_label).text = "Input"
+            v<View>(R.id.pad_mouse_buttons).visibility = View.GONE
+            vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Click"
+            vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.GONE
 
-            findViewById<View>(R.id.col_screen_off).visibility = View.VISIBLE
-            findViewById<View>(R.id.col_picture).visibility = View.VISIBLE
-            findViewById<View>(R.id.col_sound).visibility = View.VISIBLE
-            findViewById<View>(R.id.col_more_actions).visibility = View.VISIBLE
-            btnPicture.setImageResource(R.drawable.ic_picture)
+            v<View>(R.id.col_screen_off).visibility = View.VISIBLE
+            v<View>(R.id.col_picture).visibility = View.VISIBLE
+            v<View>(R.id.col_sound).visibility = View.VISIBLE
+            v<View>(R.id.col_more_actions).visibility = View.VISIBLE
+            setImgRes(btnPicture, R.drawable.ic_picture)
             btnPicture.contentDescription = "Picture Mode"
             tvPictureLabel.text = "Picture"
-            btnSound.setImageResource(R.drawable.ic_sound)
+            setImgRes(btnSound, R.drawable.ic_sound)
             btnSound.contentDescription = "Sound Mode"
             tvSoundLabel.text = "Sound"
 
             normalRow.weightSum = 6f
             normalRow.visibility = View.VISIBLE
-            findViewById<View>(R.id.col_media_play).visibility = View.VISIBLE
-            findViewById<View>(R.id.col_media_pause).visibility = View.VISIBLE
-            findViewById<View>(R.id.col_media_play_pause).visibility = View.GONE
+            v<View>(R.id.col_media_play).visibility = View.VISIBLE
+            v<View>(R.id.col_media_pause).visibility = View.VISIBLE
+            v<View>(R.id.col_media_play_pause).visibility = View.GONE
             (mediaRow as? LinearLayout)?.weightSum = 4f
             mediaRow.visibility = View.GONE
         }
@@ -2493,10 +2907,13 @@ class MainActivity : AppCompatActivity() {
                     buttonText = "Remove",
                     cancelClosesScreen = false,
                     onAccept = {
+                        if (TvStore.isBtPc(tv)) {
+                            btHid.stopAndUnregister(tv.ip)
+                        }
                         TvStore.remove(appPrefs, id)
                         if (TvStore.list(appPrefs).isEmpty() && client.tvIp.isBlank()) {
                             startActivity(android.content.Intent(this, SetupActivity::class.java)); finish()
-                        } else recreate()
+                        } else switchActiveDeviceInPlace(null)
                     }
                 )
             }
@@ -2575,15 +2992,15 @@ class MainActivity : AppCompatActivity() {
         val isSwipe = navPadMode == NavPadMode.SWIPE_PAD
         val showMouseButtons = navPadMode == NavPadMode.TOUCHPAD && (pcCouchMode || (shieldMode && !androidTvMode))
 
-        findViewById<View>(R.id.dpad_group).visibility = if (showPadSurface) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.pad_surface).visibility = if (showPadSurface) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.iv_pad_icon).visibility = if (isSwipe) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.swipe_pad_cues).visibility = if (isSwipe) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.pad_mouse_buttons).visibility = if (showMouseButtons) View.VISIBLE else View.GONE
+        v<View>(R.id.dpad_group).visibility = if (showPadSurface) View.GONE else View.VISIBLE
+        v<View>(R.id.pad_surface).visibility = if (showPadSurface) View.VISIBLE else View.GONE
+        v<View>(R.id.iv_pad_icon).visibility = if (isSwipe) View.GONE else View.VISIBLE
+        v<View>(R.id.swipe_pad_cues).visibility = if (isSwipe) View.VISIBLE else View.GONE
+        v<View>(R.id.pad_mouse_buttons).visibility = if (showMouseButtons) View.VISIBLE else View.GONE
 
         // Keep the single top cycling button visible and label/icon it for the next mode in the cycle
-        findViewById<View>(R.id.touchpad_col).visibility = View.VISIBLE
-        findViewById<View>(R.id.dpad_btn_col).visibility = View.GONE
+        v<View>(R.id.touchpad_col).visibility = View.VISIBLE
+        v<View>(R.id.dpad_btn_col).visibility = View.GONE
 
         val nextMode = when {
             useFullscreen -> NavPadMode.TOUCHPAD
@@ -2594,21 +3011,21 @@ class MainActivity : AppCompatActivity() {
             }
             else -> if (navPadMode == NavPadMode.DPAD) NavPadMode.SWIPE_PAD else NavPadMode.DPAD
         }
-        val topIcon = findViewById<android.widget.ImageView>(R.id.iv_touchpad_icon)
-        val topLabel = findViewById<TextView>(R.id.tv_touchpad_label)
+        val topIcon = v<android.widget.ImageView>(R.id.iv_touchpad_icon)
+        val topLabel = v<TextView>(R.id.tv_touchpad_label)
         when (nextMode) {
             NavPadMode.TOUCHPAD -> {
-                topIcon.setImageResource(R.drawable.ic_touchpad)
+                setImgRes(topIcon, R.drawable.ic_touchpad)
                 topIcon.contentDescription = "Touchpad"
                 topLabel.text = "Touchpad"
             }
             NavPadMode.SWIPE_PAD -> {
-                topIcon.setImageResource(R.drawable.ic_swipe_pad)
+                setImgRes(topIcon, R.drawable.ic_swipe_pad)
                 topIcon.contentDescription = "Swipe Pad"
                 topLabel.text = "Swipe Pad"
             }
             NavPadMode.DPAD -> {
-                topIcon.setImageResource(R.drawable.ic_dpad)
+                setImgRes(topIcon, R.drawable.ic_dpad)
                 topIcon.contentDescription = "D-pad"
                 topLabel.text = "D-pad"
             }
@@ -2617,8 +3034,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyVolumeVisibility() {
         val vis = if (TvStore.devBool(appPrefs, PREF_SHOW_VOLUME_BUTTONS, true)) View.VISIBLE else View.INVISIBLE
-        findViewById<View>(R.id.volume_col).visibility = vis
-        findViewById<View>(R.id.volume_pill).visibility = vis
+        v<View>(R.id.volume_col).visibility = vis
+        v<View>(R.id.volume_pill).visibility = vis
         applyBrightnessVisibility()
     }
 
@@ -2630,34 +3047,37 @@ class MainActivity : AppCompatActivity() {
             else -> TvStore.devBool(appPrefs, PREF_SHOW_BRIGHTNESS_SLIDER, true)
         }
         val vis = if (show) View.VISIBLE else View.INVISIBLE
-        findViewById<View>(R.id.brightness_col).visibility = vis
-        findViewById<View>(R.id.brightness_pill).visibility = vis
+        v<View>(R.id.brightness_col).visibility = vis
+        v<View>(R.id.brightness_pill).visibility = vis
     }
 
     private fun configureRightPill() {
-        if (shieldMode || samsungMode || RightPill.get(appPrefs) == RightPill.CHANNEL) setupChannelPill()
-        else setupBrightnessPill()
+        val isChannel = shieldMode || samsungMode || RightPill.get(appPrefs) == RightPill.CHANNEL
+        val sig = "${if (isChannel) "ch" else "br"}|${highlightColor()}"
+        if (lastRightPillSig == sig) return
+        lastRightPillSig = sig
+        if (isChannel) setupChannelPill() else setupBrightnessPill()
     }
 
     private fun setupBrightnessPill() {
-        findViewById<View>(R.id.brightness_bar).visibility = View.VISIBLE
-        findViewById<android.widget.ImageButton>(R.id.btn_brightness_up).setImageResource(R.drawable.ic_brightness_up)
-        findViewById<android.widget.ImageButton>(R.id.btn_brightness_down).setImageResource(R.drawable.ic_brightness_down)
+        v<View>(R.id.brightness_bar).visibility = View.VISIBLE
+        setImgRes(v<android.widget.ImageButton>(R.id.btn_brightness_up), R.drawable.ic_brightness_up)
+        setImgRes(v<android.widget.ImageButton>(R.id.btn_brightness_down), R.drawable.ic_brightness_down)
         setupPillDrag(
             pillId = R.id.brightness_pill,
             barId  = R.id.brightness_bar,
             getLevel = { currentBrightness },
             onTapUp   = { val lvl = ((currentBrightness ?: 50) + 5).coerceIn(0, 100)
                           setBrightnessBar(lvl)
-                          Thread { client.setBrightness(lvl) }.start() },
+                          AppExecutors.io { client.setBrightness(lvl) } },
             onTapDown = { val lvl = ((currentBrightness ?: 50) - 5).coerceIn(0, 100)
                           setBrightnessBar(lvl)
-                          Thread { client.setBrightness(lvl) }.start() },
+                          AppExecutors.io { client.setBrightness(lvl) } },
             onDragEnd = { level ->
                 statusHandler.removeCallbacks(brightnessSendLoop)
                 brightnessSendRunnable = null
                 setBrightnessBar(level)
-                Thread { client.setBrightness(level); scheduleBrightnessRefresh() }.start()
+                AppExecutors.io { client.setBrightness(level); scheduleBrightnessRefresh() }
             },
             onDragMove = { level ->
                 brightnessDragLevel = level
@@ -2673,13 +3093,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupChannelPill() {
-        val bar   = findViewById<View>(R.id.brightness_bar)
-        val label = findViewById<TextView>(R.id.brightness_label)
-        val pill  = findViewById<View>(R.id.brightness_pill)
+        val bar   = v<View>(R.id.brightness_bar)
+        val label = v<TextView>(R.id.brightness_label)
+        val pill  = v<View>(R.id.brightness_pill)
         bar.visibility = View.INVISIBLE
         label.text = ""
-        findViewById<android.widget.ImageButton>(R.id.btn_brightness_up).setImageResource(R.drawable.ic_channel_up)
-        findViewById<android.widget.ImageButton>(R.id.btn_brightness_down).setImageResource(R.drawable.ic_channel_down)
+        setImgRes(v<android.widget.ImageButton>(R.id.btn_brightness_up), R.drawable.ic_channel_up)
+        setImgRes(v<android.widget.ImageButton>(R.id.btn_brightness_down), R.drawable.ic_channel_down)
         val pillFrame = pill as? android.widget.FrameLayout
         val hlColor = highlightColor()
         val halfH = pill.layoutParams?.height?.div(2) ?: (115 * resources.displayMetrics.density).toInt()
@@ -2924,10 +3344,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val volumeRefreshRunnable = Runnable {
-        Thread {
+        AppExecutors.io {
             val state = client.getVolume()
             if (state != null) runOnUiThread { setVolumeState(state.volume, state.muted) }
-        }.start()
+        }
     }
 
     private fun scheduleVolumeRefresh() {
@@ -2974,10 +3394,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val brightnessRefreshRunnable = Runnable {
-        Thread {
+        AppExecutors.io {
             val level = client.getBrightness()
             if (level != null) runOnUiThread { setBrightnessBar(level) }
-        }.start()
+        }
     }
 
     private fun scheduleBrightnessRefresh() {
@@ -3017,7 +3437,7 @@ class MainActivity : AppCompatActivity() {
     private fun autoDiscover() {
         if (discovering) return
         discovering = true
-        Thread {
+        AppExecutors.io {
             val found = TvDiscovery.discover(this)
             runOnUiThread {
                 discovering = false
@@ -3028,12 +3448,33 @@ class MainActivity : AppCompatActivity() {
                     setStatus(TvStatus.DISCONNECTED)
                 }
             }
-        }.start()
+        }
     }
 
-    private fun refreshShortcuts() {
-        val container = findViewById<LinearLayout>(R.id.shortcuts_row)
-        container.removeAllViews()
+    internal fun refreshShortcuts() {
+        val outer = findViewById<LinearLayout>(R.id.shortcuts_row)
+        val activeId = TvStore.activeId(appPrefs) ?: "_default"
+        val baseSig = ThemeManager.getActiveBaseThemeSignature(this)
+        val style = getShortcutStyle(appPrefs)
+        val rawShortcuts = when {
+            pcCouchMode -> if (wifiPcMode) appPrefs.getString("wifi_pc_shortcuts_$activeId", "") else ""
+            else -> appPrefs.getString(TvStore.shortcutsKey(appPrefs), null) ?: "_defaults"
+        }
+        val contentSig = "$baseSig|$style|$pcCouchMode|$shieldMode|$samsungMode|$rawShortcuts"
+
+        // Hide any other device's cached shortcut container without destroying its views
+        for (i in 0 until outer.childCount) {
+            outer.getChildAt(i).visibility = View.GONE
+        }
+        cachedShortcutGroups[activeId]?.let { (sig, cachedView) ->
+            if (sig == contentSig) {
+                cachedView.visibility = View.VISIBLE
+                return
+            }
+            outer.removeView(cachedView)
+            cachedShortcutGroups.remove(activeId)
+        }
+
         val shortcuts = when {
             pcCouchMode -> if (wifiPcMode) wifiPc.loadShortcuts() else emptyList()
             shieldMode -> {
@@ -3046,9 +3487,19 @@ class MainActivity : AppCompatActivity() {
         }
         if (shortcuts.isEmpty()) return
 
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        outer.addView(container)
+        cachedShortcutGroups[activeId] = contentSig to container
+
         val density = resources.displayMetrics.density
         val theme = ThemeManager.getActiveTheme(this)
-        val useIcons = getShortcutStyle(appPrefs) == STYLE_ICONS
+        val useIcons = style == STYLE_ICONS
 
         fun launchShortcut(app: WebOsClient.TvApp) {
             if (pcCouchMode) {
@@ -3069,19 +3520,19 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             if (samsungMode) {
-                Thread {
+                AppExecutors.io {
                     if (!tvConnected) {
                         samsungClient.sendWakeOnLan()
                         Thread.sleep(2500)
                     }
                     samsungClient.launchApp(app.id)
-                }.start()
+                }
                 return
             }
             val gen = ++wakeHomeGen
-            Thread {
+            AppExecutors.io {
                 if (tvIsOn()) client.launchApp(app.id) else wakeTv(gen) { client.launchApp(app.id) }
-            }.start()
+            }
         }
 
         if (useIcons) {
@@ -3114,14 +3565,14 @@ class MainActivity : AppCompatActivity() {
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     }
 
-                    val cached = if (pcCouchMode) wifiPc.loadCachedAppIcon(app.id) else client.loadCachedIcon(app.id)
+                    val cached = if (pcCouchMode) wifiPc.loadCachedAppIconMemoryOnly(app.id) else client.loadCachedIconMemoryOnly(app.id)
                     if (cached != null) {
                         iv.setImageBitmap(
-                            if (pcCouchMode) toPcShortcutCircleBitmap(cached, pillColor, iconSize.coerceAtLeast(84))
-                            else toCircleBitmap(cached)
+                            if (pcCouchMode) IconRenderer.toPcShortcutCircle(cached, pillColor, iconSize.coerceAtLeast(84), cacheKey = app.id)
+                            else IconRenderer.toCircle(cached, cacheKey = app.id)
                         )
                     } else {
-                        iv.setImageBitmap(makeShortcutLetterBitmap(app.title, pillColor, iconSize.coerceAtLeast(84)))
+                        iv.setImageBitmap(IconRenderer.makeLetterCircle(app.title, pillColor, iconSize.coerceAtLeast(84)))
                         missing.add(app to iv)
                     }
 
@@ -3187,42 +3638,61 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            if (missing.isNotEmpty() && !samsungMode) {
+            if (missing.isNotEmpty()) {
                 val targetPx = iconSize.coerceAtLeast(84)
-                Thread {
-                    if (pcCouchMode) {
+                val isCouch = pcCouchMode
+                val isShield = shieldMode
+                val isSamsung = samsungMode
+                val switchGenSnapshot = switchGeneration
+                AppExecutors.io {
+                    if (isCouch) {
                         missing.forEach { (app, iv) ->
-                            val bmp = wifiPc.fetchAppIcon(app.id) ?: return@forEach
-                            val circle = toPcShortcutCircleBitmap(bmp, theme.circleBtnBg, targetPx)
+                            val bmp = wifiPc.loadCachedAppIcon(app.id) ?: wifiPc.fetchAppIcon(app.id) ?: return@forEach
+                            val circle = IconRenderer.toPcShortcutCircle(bmp, theme.circleBtnBg, targetPx, cacheKey = app.id)
                             runOnUiThread {
-                                if (!isFinishing) iv.setImageBitmap(circle)
+                                if (!isFinishing && switchGeneration == switchGenSnapshot) iv.setImageBitmap(circle)
                             }
                         }
-                        return@Thread
+                        return@io
                     }
-                    val tvIconUrls: Map<String, String?> = if (!shieldMode && missing.any { it.first.iconUrl.isNullOrEmpty() }) {
+                    // Decode any disk-cached icons off the UI thread first before hitting the network
+                    val stillMissing = ArrayList<Pair<WebOsClient.TvApp, android.widget.ImageView>>()
+                    missing.forEach { pair ->
+                        val (app, iv) = pair
+                        val diskBmp = client.loadCachedIcon(app.id)
+                        if (diskBmp != null) {
+                            val circle = IconRenderer.toCircle(diskBmp, cacheKey = app.id)
+                            runOnUiThread {
+                                if (!isFinishing && switchGeneration == switchGenSnapshot) iv.setImageBitmap(circle)
+                            }
+                        } else {
+                            stillMissing.add(pair)
+                        }
+                    }
+                    if (stillMissing.isEmpty() || isSamsung) return@io
+                    val tvIconUrls: Map<String, String?> = if (!isShield && stillMissing.any { it.first.iconUrl.isNullOrEmpty() }) {
                         val (allTvApps, _) = client.listApps()
                         allTvApps.associate { it.id to it.iconUrl }
                     } else {
                         emptyMap()
                     }
-                    missing.forEach { (app, iv) ->
+                    stillMissing.forEach { (app, iv) ->
                         val url = app.iconUrl
                             ?: when {
-                                shieldMode -> PlayStoreMetadata.fetch(app.id)?.iconUrl
+                                isShield -> PlayStoreMetadata.fetch(app.id)?.iconUrl
                                 else -> tvIconUrls[app.id]
                             }
                         if (!url.isNullOrEmpty()) {
                             val bmp = client.cacheIcon(app.id, url)
                             if (bmp != null) {
-                                val circle = toCircleBitmap(bmp)
+                                val circle = IconRenderer.toCircle(bmp, cacheKey = app.id)
                                 runOnUiThread {
-                                    if (!isFinishing) iv.setImageBitmap(circle)
+                                    if (!isFinishing && switchGeneration == switchGenSnapshot) iv.setImageBitmap(circle)
                                 }
                             }
                         }
                     }
-                }.start()
+                }
             }
             return
         }
@@ -3319,74 +3789,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun toCircleBitmap(src: Bitmap): Bitmap {
-        val size = minOf(src.width, src.height)
-        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
-        paint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
-        val sx = (src.width - size) / 2
-        val sy = (src.height - size) / 2
-        canvas.drawBitmap(
-            src,
-            android.graphics.Rect(sx, sy, sx + size, sy + size),
-            android.graphics.RectF(0f, 0f, size.toFloat(), size.toFloat()),
-            paint,
-        )
-        return out
-    }
-
-    /**
-     * Renders a native PC app or Steam icon into a circular shortcut badge:
-     * - Opaque Steam icons/art fill the circle edge-to-edge.
-     * - Transparent Windows Shell icons sit centered on a circular [bgColor] badge with clean padding.
-     */
-    private fun toPcShortcutCircleBitmap(src: Bitmap, bgColor: Int, targetSize: Int): Bitmap {
-        val w = src.width
-        val h = src.height
-        if (w <= 0 || h <= 0) return toCircleBitmap(src)
-        val hasAlphaCorners =
-            android.graphics.Color.alpha(src.getPixel(0, 0)) < 240 ||
-                android.graphics.Color.alpha(src.getPixel(w - 1, 0)) < 240 ||
-                android.graphics.Color.alpha(src.getPixel(0, h - 1)) < 240 ||
-                android.graphics.Color.alpha(src.getPixel(w - 1, h - 1)) < 240
-        if (!hasAlphaCorners) return toCircleBitmap(src)
-
-        val size = targetSize.coerceAtLeast(64)
-        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val bgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = bgColor
-            style = android.graphics.Paint.Style.FILL
-        }
-        canvas.drawCircle(size / 2f, size / 2f, size / 2f, bgPaint)
-        val pad = size * 0.19f
-        val dst = android.graphics.RectF(pad, pad, size - pad, size - pad)
-        val bmpPaint = android.graphics.Paint(
-            android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG
-        )
-        canvas.drawBitmap(src, null, dst, bmpPaint)
-        return out
-    }
-
-    private fun makeShortcutLetterBitmap(title: String, bgColor: Int, size: Int): Bitmap {
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
-        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
-        paint.apply {
-            color = Color.WHITE
-            textSize = size * 0.42f
-            textAlign = android.graphics.Paint.Align.CENTER
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-        }
-        val letter = title.firstOrNull { it.isLetter() }?.uppercaseChar()?.toString() ?: "?"
-        canvas.drawText(letter, size / 2f, size / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
-        return bmp
-    }
-
-
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (smartHomeMode) return super.onKeyDown(keyCode, event)
         if (pcMode) {
@@ -3438,1420 +3840,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupPcModeControls() {
-        val surface = findViewById<View>(R.id.pc_touchpad_surface)
-        // Keep touchpad non-focusable so touching/dragging never steals focus or dismisses the soft keyboard
-        surface.isFocusable = false
-        surface.isFocusableInTouchMode = false
-        val dragBadge = findViewById<View>(R.id.pc_drag_badge)
-        pcTouchpadGesture = PcTouchpadGesture(
-            hid = pcSink(),
-            density = resources.displayMetrics.density,
-            onDragLockChanged = { dragging ->
-                dragBadge.visibility = if (dragging) View.VISIBLE else View.GONE
-            },
-            onMouseClick = {
-                flushPendingPcTextEdit()
-                clearPcKeyboardBuffer()
-            },
-        )
-        surface.setOnTouchListener { v, ev ->
-            pcTouchpadGesture?.onTouch(v, ev) ?: false
-        }
-        findViewById<View>(R.id.pc_status_banner).setOnClickListener {
-            reconnectActivePc()
-        }
-        setupPcInlineKeyboard()
-    }
-
-    private fun setupPcInlineKeyboard() {
-        val modButtons = listOf(
-            R.id.btn_pc_mod_ctrl to HidProtocol.MOD_LEFT_CTRL,
-            R.id.btn_pc_mod_shift to HidProtocol.MOD_LEFT_SHIFT,
-            R.id.btn_pc_mod_alt to HidProtocol.MOD_LEFT_ALT,
-            R.id.btn_pc_mod_win to HidProtocol.MOD_LEFT_GUI,
-        )
-        modButtons.forEach { (id, modBit) ->
-            val btn = findViewById<TextView>(id)
-            btn.setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                togglePcModifier(modBit, lockDirect = false)
-            }
-            btn.setOnLongClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                togglePcModifier(modBit, lockDirect = true)
-                true
-            }
-        }
-
-        fun bindSpecialKey(id: Int, hidCode: Int) {
-            findViewById<View>(id).setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                sendPcKeyWithActiveMods(hidCode)
-            }
-        }
-        val keyTouchSlop = android.view.ViewConfiguration.get(this).scaledTouchSlop.toFloat()
-        fun bindRepeatableView(view: View, hidCode: Int) {
-            var downX = 0f
-            var downY = 0f
-            var cancelledByScroll = false
-            var didRepeat = false
-            view.setOnTouchListener { v, ev ->
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downX = ev.rawX
-                        downY = ev.rawY
-                        cancelledByScroll = false
-                        didRepeat = false
-                        v.isPressed = true
-                        pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
-                        // Never fire on ACTION_DOWN inside a HorizontalScrollView: wait for tap-up
-                        // or a stationary hold so dragging to scroll keys never triggers Delete/arrows.
-                        val repeat = object : Runnable {
-                            override fun run() {
-                                if (!v.isPressed || cancelledByScroll) return
-                                if (!didRepeat) {
-                                    didRepeat = true
-                                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                }
-                                if (!pcSink().isConnected()) {
-                                    reconnectActivePc()
-                                } else {
-                                    pcSink().sendKeyTap(hidCode, pcOneShotMods or pcLockedMods)
-                                }
-                                statusHandler.postDelayed(this, 55L)
-                            }
-                        }
-                        pcKeyRepeatRunnable = repeat
-                        statusHandler.postDelayed(repeat, 320L)
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        if (!cancelledByScroll) {
-                            val dist = kotlin.math.hypot(
-                                (ev.rawX - downX).toDouble(),
-                                (ev.rawY - downY).toDouble(),
-                            ).toFloat()
-                            if (dist > keyTouchSlop) {
-                                cancelledByScroll = true
-                                v.isPressed = false
-                                pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
-                                pcKeyRepeatRunnable = null
-                            }
-                        }
-                        false
-                    }
-                    MotionEvent.ACTION_CANCEL -> {
-                        cancelledByScroll = true
-                        v.isPressed = false
-                        pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
-                        pcKeyRepeatRunnable = null
-                        true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        v.isPressed = false
-                        pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
-                        pcKeyRepeatRunnable = null
-                        if (!cancelledByScroll) {
-                            if (!didRepeat) {
-                                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                sendPcKeyWithActiveMods(hidCode)
-                            } else {
-                                consumePcOneShotModifiers()
-                            }
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            }
-        }
-        bindRepeatableView(findViewById(R.id.btn_pc_key_left), HidProtocol.KEY_LEFT)
-        bindRepeatableView(findViewById(R.id.btn_pc_key_up), HidProtocol.KEY_UP)
-        bindRepeatableView(findViewById(R.id.btn_pc_key_down), HidProtocol.KEY_DOWN)
-        bindRepeatableView(findViewById(R.id.btn_pc_key_right), HidProtocol.KEY_RIGHT)
-        bindSpecialKey(R.id.btn_pc_key_tab, HidProtocol.KEY_TAB)
-        bindSpecialKey(R.id.btn_pc_key_esc, HidProtocol.KEY_ESC)
-        bindRepeatableView(findViewById(R.id.btn_pc_key_bksp), HidProtocol.KEY_BACKSPACE)
-        bindRepeatableView(findViewById(R.id.btn_pc_key_del), HidProtocol.KEY_DELETE)
-        findViewById<View>(R.id.btn_pc_key_enter).setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            sendPcKeyWithActiveMods(HidProtocol.KEY_ENTER)
-            clearPcKeyboardBuffer()
-        }
-
-        findViewById<View>(R.id.btn_pc_fn_toggle).setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            pcFnDrawerOpen = !pcFnDrawerOpen
-            refreshPcFnDrawerUi()
-        }
-
-        // Populate collapsible Fn special-key drawer (Navigation/System + F1..F12)
-        val d = resources.displayMetrics.density
-        fun dp(v: Int) = (v * d).toInt()
-        fun populateFnRow(containerId: Int, keys: List<HidProtocol.SpecialKey>) {
-            val row = findViewById<LinearLayout>(containerId)
-            row.removeAllViews()
-            keys.forEachIndexed { idx, key ->
-                val chip = TextView(this).apply {
-                    tag = key
-                    text = key.label
-                    textSize = 11.5f
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    gravity = android.view.Gravity.CENTER
-                    setPadding(dp(9), 0, dp(9), 0)
-                    isClickable = true
-                    isFocusable = true
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)
-                    ).also { if (idx > 0) it.marginStart = dp(5) }
-                }
-                if (key.repeatable) {
-                    bindRepeatableView(chip, key.keyCode)
-                } else {
-                    chip.setOnClickListener {
-                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        sendPcKeyWithActiveMods(key.keyCode)
-                    }
-                }
-                row.addView(chip)
-            }
-        }
-        populateFnRow(R.id.pc_fn_nav_row, HidProtocol.NAV_SPECIAL_KEYS)
-        populateFnRow(R.id.pc_fn_fkeys_row, HidProtocol.FUNCTION_KEYS)
-        refreshPcFnDrawerUi()
-
-        val input = findViewById<PcKeyEditText>(R.id.pc_keyboard_input)
-        input.isSaveEnabled = false
-        val closeBtn = findViewById<View>(R.id.btn_pc_keyboard_close)
-        closeBtn.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            flushPendingPcTextEdit(input)
-            clearPcKeyboardBuffer(input)
-        }
-
-        clearPcKeyboardBuffer(input)
-
-        input.setOnFocusChangeListener { _, hasFocus ->
-            pcInputFocused = hasFocus
-        }
-
-        input.onEmptyBackspace = {
-            if (pcMode) {
-                sendPcKeyWithActiveMods(HidProtocol.KEY_BACKSPACE)
-            }
-        }
-
-        input.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
-                sendPcKeyWithActiveMods(HidProtocol.KEY_ENTER)
-                clearPcKeyboardBuffer(input)
-                true
-            } else false
-        }
-
-        input.setOnKeyListener { _, keyCode, event ->
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                when (keyCode) {
-                    KeyEvent.KEYCODE_DEL -> {
-                        if (input.text.isNullOrEmpty()) {
-                            sendPcKeyWithActiveMods(HidProtocol.KEY_BACKSPACE)
-                            return@setOnKeyListener true
-                        }
-                        return@setOnKeyListener false
-                    }
-                    KeyEvent.KEYCODE_ENTER -> {
-                        sendPcKeyWithActiveMods(HidProtocol.KEY_ENTER)
-                        clearPcKeyboardBuffer(input)
-                        return@setOnKeyListener true
-                    }
-                    KeyEvent.KEYCODE_TAB -> {
-                        sendPcKeyWithActiveMods(HidProtocol.KEY_TAB)
-                        clearPcKeyboardBuffer(input)
-                        return@setOnKeyListener true
-                    }
-                    KeyEvent.KEYCODE_ESCAPE -> {
-                        sendPcKeyWithActiveMods(HidProtocol.KEY_ESC)
-                        clearPcKeyboardBuffer(input)
-                        return@setOnKeyListener true
-                    }
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        sendPcKeyWithActiveMods(HidProtocol.KEY_UP)
-                        clearPcKeyboardBuffer(input)
-                        return@setOnKeyListener true
-                    }
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        sendPcKeyWithActiveMods(HidProtocol.KEY_DOWN)
-                        clearPcKeyboardBuffer(input)
-                        return@setOnKeyListener true
-                    }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        sendPcKeyWithActiveMods(HidProtocol.KEY_LEFT)
-                        clearPcKeyboardBuffer(input)
-                        return@setOnKeyListener true
-                    }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        sendPcKeyWithActiveMods(HidProtocol.KEY_RIGHT)
-                        clearPcKeyboardBuffer(input)
-                        return@setOnKeyListener true
-                    }
-                }
-            }
-            false
-        }
-
-        input.doAfterTextChanged { editable ->
-            if (pcResettingInput || !pcMode) return@doAfterTextChanged
-            val current = editable?.toString() ?: ""
-            updatePcKeyboardPlaceholderVisibility(current.isEmpty())
-
-            val activeMods = pcOneShotMods or pcLockedMods
-            // When Ctrl/Shift/Alt/Win is active and the user taps a key on the soft keyboard,
-            // send that modified combo directly without polluting the visible text line.
-            if (activeMods != 0) {
-                cancelPendingPcTextEdit()
-                val diff = PcKeyboardLogic.computeCursorEdit(pcLastSentText, current, pcCursorPos, input.selectionEnd)
-                if (diff.textToType.isNotEmpty() && diff.backspaces == 0) {
-                    sendPcTypedWithActiveMods(diff.textToType)
-                    pcResettingInput = true
-                    input.setText(pcLastSentText)
-                    input.setSelection(pcCursorPos.coerceIn(0, pcLastSentText.length))
-                    pcResettingInput = false
-                    updatePcKeyboardPlaceholderVisibility(pcLastSentText.isEmpty())
-                    return@doAfterTextChanged
-                }
-            }
-
-            val previewEdit = PcKeyboardLogic.computeCursorEdit(
-                previous = pcLastSentText,
-                current = current,
-                previousCursor = pcCursorPos,
-                currentSelectionEnd = input.selectionEnd,
-            )
-            if (previewEdit.isNoOp) {
-                cancelPendingPcTextEdit()
-                return@doAfterTextChanged
-            }
-
-            if (previewEdit.shouldCoalesce || pcPendingEditRunnable != null) {
-                // Coalesce rapid mid-sentence edits / multi-char replacements so we move the PC
-                // caret ONCE and apply one concise diff instead of cascading back and forth.
-                schedulePcTextEditFlush(input)
-            } else {
-                flushPendingPcTextEdit(input)
-            }
-        }
-    }
-
-    private fun cancelPendingPcTextEdit() {
-        pcPendingEditRunnable?.let { statusHandler.removeCallbacks(it) }
-        pcPendingEditRunnable = null
-    }
-
-    private fun schedulePcTextEditFlush(input: EditText) {
-        cancelPendingPcTextEdit()
-        val task = Runnable {
-            pcPendingEditRunnable = null
-            flushPendingPcTextEdit(input)
-        }
-        pcPendingEditRunnable = task
-        statusHandler.postDelayed(task, 220L)
-    }
-
-    private fun flushPendingPcTextEdit(input: EditText? = findViewById(R.id.pc_keyboard_input)) {
-        cancelPendingPcTextEdit()
-        if (!pcMode || input == null) return
-        val current = input.text?.toString() ?: ""
-        val edit = PcKeyboardLogic.computeCursorEdit(
-            previous = pcLastSentText,
-            current = current,
-            previousCursor = pcCursorPos,
-            currentSelectionEnd = input.selectionEnd,
-        )
-        if (edit.isNoOp) return
-        if (!pcSink().isConnected()) {
-            reconnectActivePc()
-            return
-        }
-        if (edit.cursorDelta < 0) {
-            pcSink().sendKeyRepeat(HidProtocol.KEY_LEFT, -edit.cursorDelta)
-        } else if (edit.cursorDelta > 0) {
-            pcSink().sendKeyRepeat(HidProtocol.KEY_RIGHT, edit.cursorDelta)
-        }
-        if (edit.backspaces > 0) {
-            pcSink().sendKeyRepeat(HidProtocol.KEY_BACKSPACE, edit.backspaces)
-        }
-        if (edit.textToType.isNotEmpty()) {
-            sendPcTypedWithActiveMods(edit.textToType)
-        }
-        pcLastSentText = current
-        pcCursorPos = edit.newCursor
-    }
-
-    private fun updatePcKeyboardPlaceholderVisibility(empty: Boolean) {
-        findViewById<View>(R.id.pc_keyboard_placeholder)?.visibility =
-            if (empty) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.btn_pc_keyboard_close)?.visibility =
-            if (empty) View.GONE else View.VISIBLE
-    }
-
-    private fun clearPcKeyboardBuffer(input: EditText? = findViewById(R.id.pc_keyboard_input)) {
-        cancelPendingPcTextEdit()
-        pcLastSentText = ""
-        pcCursorPos = 0
-        if (input != null) {
-            pcResettingInput = true
-            input.setText("")
-            pcResettingInput = false
-        }
-        updatePcKeyboardPlaceholderVisibility(true)
-    }
-
-    private fun togglePcModifier(modBit: Int, lockDirect: Boolean) {
-        flushPendingPcTextEdit()
-        val next = PcKeyboardLogic.nextModifierState(
-            PcKeyboardLogic.ModState(pcOneShotMods, pcLockedMods),
-            modBit,
-            longPress = lockDirect,
-        )
-        pcOneShotMods = next.oneShot
-        pcLockedMods = next.locked
-        pcSink().setModifier(modBit, next.isActive(modBit))
-        refreshPcModifierUi()
-    }
-
-    private fun consumePcOneShotModifiers() {
-        val toRelease = pcOneShotMods
-        if (toRelease == 0) return
-        pcOneShotMods = 0
-        listOf(
-            HidProtocol.MOD_LEFT_CTRL,
-            HidProtocol.MOD_LEFT_SHIFT,
-            HidProtocol.MOD_LEFT_ALT,
-            HidProtocol.MOD_LEFT_GUI,
-        ).forEach { bit ->
-            if ((toRelease and bit) != 0 && (pcLockedMods and bit) == 0) {
-                pcSink().setModifier(bit, false)
-            }
-        }
-        refreshPcModifierUi()
-    }
-
-    private fun clearPcKeyboardModifiers() {
-        val all = pcOneShotMods or pcLockedMods
-        pcOneShotMods = 0
-        pcLockedMods = 0
-        if (all != 0) {
-            listOf(
-                HidProtocol.MOD_LEFT_CTRL,
-                HidProtocol.MOD_LEFT_SHIFT,
-                HidProtocol.MOD_LEFT_ALT,
-                HidProtocol.MOD_LEFT_GUI,
-            ).forEach { bit ->
-                if ((all and bit) != 0) pcSink().setModifier(bit, false)
-            }
-        }
-        refreshPcModifierUi()
-    }
-
-    private fun sendPcKeyWithActiveMods(hidKeyCode: Int, fromTextDiff: Boolean = false) {
-        if (!fromTextDiff) {
-            flushPendingPcTextEdit()
-        }
-        if (!pcSink().isConnected()) {
-            reconnectActivePc()
-            return
-        }
-        val mods = pcOneShotMods or pcLockedMods
-        pcSink().sendKeyTap(hidKeyCode, mods)
-        consumePcOneShotModifiers()
-        if (!fromTextDiff && pcLastSentText.isNotEmpty()) {
-            when (hidKeyCode) {
-                HidProtocol.KEY_BACKSPACE -> {
-                    if (pcCursorPos > 0) {
-                        val removeStart = Character.offsetByCodePoints(pcLastSentText, pcCursorPos, -1)
-                        val updated = pcLastSentText.removeRange(removeStart, pcCursorPos)
-                        pcLastSentText = updated
-                        pcCursorPos = removeStart
-                        findViewById<EditText>(R.id.pc_keyboard_input)?.let { input ->
-                            pcResettingInput = true
-                            input.setText(updated)
-                            input.setSelection(pcCursorPos)
-                            pcResettingInput = false
-                        }
-                        updatePcKeyboardPlaceholderVisibility(updated.isEmpty())
-                    }
-                }
-                HidProtocol.KEY_DELETE -> {
-                    if (pcCursorPos < pcLastSentText.length) {
-                        val removeEnd = Character.offsetByCodePoints(pcLastSentText, pcCursorPos, 1)
-                        val updated = pcLastSentText.removeRange(pcCursorPos, removeEnd)
-                        pcLastSentText = updated
-                        findViewById<EditText>(R.id.pc_keyboard_input)?.let { input ->
-                            pcResettingInput = true
-                            input.setText(updated)
-                            input.setSelection(pcCursorPos.coerceIn(0, updated.length))
-                            pcResettingInput = false
-                        }
-                        updatePcKeyboardPlaceholderVisibility(updated.isEmpty())
-                    }
-                }
-                HidProtocol.KEY_ENTER,
-                HidProtocol.KEY_TAB,
-                HidProtocol.KEY_ESC,
-                HidProtocol.KEY_LEFT,
-                HidProtocol.KEY_RIGHT,
-                HidProtocol.KEY_UP,
-                HidProtocol.KEY_DOWN -> clearPcKeyboardBuffer()
-            }
-        }
-    }
-
-    private fun sendPcTypedWithActiveMods(typed: String) {
-        if (!pcSink().isConnected()) {
-            reconnectActivePc()
-            return
-        }
-        val activeMods = pcOneShotMods or pcLockedMods
-        if (activeMods == 0) {
-            pcSink().sendText(typed)
-            return
-        }
-        // Apply active modifiers (Ctrl / Shift / Alt / Win) to each typed character cleanly
-        for (ch in typed) {
-            val mapped = HidProtocol.charToHid(ch) ?: continue
-            val (charMod, keyCode) = mapped
-            val currentMods = pcOneShotMods or pcLockedMods
-            pcSink().sendKeyTap(keyCode, currentMods or charMod)
-            consumePcOneShotModifiers()
-        }
-    }
-
-    private fun refreshPcModifierUi() {
-        val theme = ThemeManager.getActiveTheme(this)
-        val d = resources.displayMetrics.density
-        val specs = listOf(
-            Triple(R.id.btn_pc_mod_ctrl, HidProtocol.MOD_LEFT_CTRL, "Ctrl"),
-            Triple(R.id.btn_pc_mod_shift, HidProtocol.MOD_LEFT_SHIFT, "Shift"),
-            Triple(R.id.btn_pc_mod_alt, HidProtocol.MOD_LEFT_ALT, "Alt"),
-            Triple(R.id.btn_pc_mod_win, HidProtocol.MOD_LEFT_GUI, "Win"),
-        )
-        val activeLabels = ArrayList<String>(4)
-        specs.forEach { (id, bit, label) ->
-            val tv = findViewById<TextView>(id) ?: return@forEach
-            val locked = (pcLockedMods and bit) != 0
-            val oneShot = (pcOneShotMods and bit) != 0
-            val active = locked || oneShot
-            if (active) activeLabels.add(label)
-            tv.text = if (locked) "$label ●" else label
-            tv.setTextColor(if (active) theme.btnAccentText else theme.primaryText)
-            tv.background = GradientDrawable().apply {
-                cornerRadius = 8f * d
-                setColor(if (active) theme.btnAccentBg else theme.circleBtnBg)
-                if (!active) setStroke((1f * d).toInt(), theme.btnGhostBorder)
-            }
-        }
-        val lockBadges = buildList {
-            if ((pcLedMask and HidProtocol.LED_CAPS_LOCK) != 0) add("CAPS")
-            if ((pcLedMask and HidProtocol.LED_SCROLL_LOCK) != 0) add("SCRLK")
-        }
-        findViewById<TextView>(R.id.pc_keyboard_placeholder)?.text = when {
-            activeLabels.isNotEmpty() -> "${activeLabels.joinToString("+")} + …"
-            lockBadges.isNotEmpty() -> "${lockBadges.joinToString(" · ")} ON · Type to PC…"
-            else -> "Type to PC…"
-        }
-    }
-
-    private fun applyPcLedMask(mask: Int) {
-        pcLedMask = mask
-        refreshPcModifierUi()
-        refreshPcFnDrawerUi()
-    }
-
-    private fun refreshPcFnDrawerUi() {
-        val theme = ThemeManager.getActiveTheme(this)
-        val d = resources.displayMetrics.density
-        val capsOn = (pcLedMask and HidProtocol.LED_CAPS_LOCK) != 0
-        val scrollOn = (pcLedMask and HidProtocol.LED_SCROLL_LOCK) != 0
-        val anyLockOn = capsOn || scrollOn
-
-        findViewById<View>(R.id.pc_fn_drawer)?.visibility = if (pcFnDrawerOpen) View.VISIBLE else View.GONE
-        findViewById<TextView>(R.id.btn_pc_fn_toggle)?.apply {
-            text = when {
-                pcFnDrawerOpen -> "Fn ▾"
-                anyLockOn -> "Fn ▴ ●"
-                else -> "Fn ▴"
-            }
-            contentDescription = if (pcFnDrawerOpen) {
-                "Hide F1 to F12 and special keys"
-            } else {
-                "Show F1 to F12 and special keys"
-            }
-            androidx.appcompat.widget.TooltipCompat.setTooltipText(
-                this,
-                "F1–F12, Caps Lock, Home, End, PgUp/Dn & more",
-            )
-            setTextColor(
-                when {
-                    pcFnDrawerOpen -> theme.btnAccentText
-                    anyLockOn -> theme.btnAccentBg
-                    else -> theme.primaryText
-                }
-            )
-            background = GradientDrawable().apply {
-                cornerRadius = 99f * d
-                if (pcFnDrawerOpen) {
-                    setColor(theme.btnAccentBg)
-                } else {
-                    setColor(ColorUtil.withAlpha(theme.btnAccentBg, if (anyLockOn) 0x38 else 0x26))
-                    setStroke(
-                        (1f * d).toInt(),
-                        ColorUtil.withAlpha(theme.btnAccentBg, if (anyLockOn) 0xFF else 0x88),
-                    )
-                }
-            }
-        }
-        listOf(R.id.pc_fn_nav_row, R.id.pc_fn_fkeys_row).forEach { id ->
-            val row = findViewById<LinearLayout>(id) ?: return@forEach
-            for (i in 0 until row.childCount) {
-                val tv = row.getChildAt(i) as? TextView ?: continue
-                val key = tv.tag as? HidProtocol.SpecialKey
-                val lockActive = when (key?.keyCode) {
-                    HidProtocol.KEY_CAPS_LOCK -> capsOn
-                    HidProtocol.KEY_SCROLL_LOCK -> scrollOn
-                    else -> false
-                }
-                if (key != null) {
-                    tv.text = if (lockActive) "${key.label} ●" else key.label
-                }
-                tv.setTextColor(if (lockActive) theme.btnAccentText else theme.primaryText)
-                tv.background = GradientDrawable().apply {
-                    cornerRadius = 7f * d
-                    setColor(if (lockActive) theme.btnAccentBg else theme.surfaceBg)
-                    if (!lockActive) setStroke((1f * d).toInt(), theme.btnGhostBorder)
-                }
-            }
-        }
-    }
-
-    private fun dismissPcSoftKeyboard() {
-        val input = findViewById<EditText>(R.id.pc_keyboard_input)
-        val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-        flushPendingPcTextEdit(input)
-        pcFnDrawerOpen = false
-        pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
-        pcKeyRepeatRunnable = null
-        clearPcKeyboardModifiers()
-        clearPcKeyboardBuffer(input)
-        imm.hideSoftInputFromWindow(input.windowToken, 0)
-        input.clearFocus()
-        pcInputFocused = false
-        findViewById<View>(R.id.btn_pc_keyboard_close)?.visibility = View.GONE
-        refreshPcFnDrawerUi()
-    }
-
-    private fun applyBluetoothPcState(state: BluetoothHidClient.State) {
-        val banner = findViewById<TextView>(R.id.pc_status_banner)
-        when (state) {
-            is BluetoothHidClient.State.Connected -> {
-                setStatus(TvStatus.CONNECTED)
-                banner.visibility = View.GONE
-            }
-            BluetoothHidClient.State.Connecting -> {
-                setStatus(TvStatus.CHECKING)
-                banner.text = "Connecting via Bluetooth…"
-                banner.visibility = View.VISIBLE
-            }
-            BluetoothHidClient.State.NeedsPermission -> {
-                setStatus(TvStatus.DISCONNECTED)
-                banner.text = "Tap to grant Bluetooth permission"
-                banner.visibility = View.VISIBLE
-            }
-            BluetoothHidClient.State.BluetoothOff -> {
-                setStatus(TvStatus.DISCONNECTED)
-                banner.text = "Bluetooth is off — tap to enable"
-                banner.visibility = View.VISIBLE
-            }
-            BluetoothHidClient.State.Unsupported -> {
-                setStatus(TvStatus.DISCONNECTED)
-                banner.text = "Bluetooth HID requires Android 9+"
-                banner.visibility = View.VISIBLE
-            }
-            BluetoothHidClient.State.Disconnected -> {
-                setStatus(TvStatus.DISCONNECTED)
-                banner.text = "Disconnected — tap to reconnect"
-                banner.visibility = View.VISIBLE
-            }
-        }
-    }
-
-    private fun applyWifiPcState(state: WifiPcClient.State) {
-        val banner = findViewById<TextView>(R.id.pc_status_banner)
-        when (state) {
-            is WifiPcClient.State.Connected -> {
-                setStatus(TvStatus.CONNECTED)
-                banner.visibility = View.GONE
-                maybeBackfillWifiPcMac(state.ip)
-            }
-            WifiPcClient.State.Connecting -> {
-                setStatus(TvStatus.CHECKING)
-                banner.text = "Connecting to PC over Wi-Fi…"
-                banner.visibility = View.VISIBLE
-            }
-            WifiPcClient.State.NeedsPairing -> {
-                setStatus(TvStatus.PAIRING)
-                banner.text = "Pairing required — tap to enter 6-digit PIN"
-                banner.visibility = View.VISIBLE
-            }
-            WifiPcClient.State.Disconnected -> {
-                setStatus(TvStatus.DISCONNECTED)
-                banner.text = "PC unreachable over Wi-Fi — tap to reconnect"
-                banner.visibility = View.VISIBLE
-            }
-        }
-    }
-
-    private fun reconnectActivePc() {
-        if (wifiPcMode) {
-            val active = TvStore.active(appPrefs) ?: return
-            if (wifiPc.state() is WifiPcClient.State.NeedsPairing || active.clientKey.isBlank()) {
-                promptWifiPcRepair(active.ip, active.name)
-            } else {
-                wifiPc.reconnectNow()
-            }
-            return
-        }
-        reconnectBluetoothPc()
-    }
-
-    private fun promptWifiPcRepair(ip: String, name: String) {
-        if (ip.isBlank()) return
-        Toast.makeText(this, "Requesting pairing PIN from $name…", Toast.LENGTH_SHORT).show()
-        Thread {
-            val res = wifiPc.startPairing(ip)
-            runOnUiThread {
-                if (isFinishing) { res.getOrNull()?.close(); return@runOnUiThread }
-                val session = res.getOrNull()
-                if (session == null) {
-                    Toast.makeText(this, "Can't reach TV Power PC Server at $ip", Toast.LENGTH_SHORT).show()
-                    return@runOnUiThread
-                }
-                val input = EditText(this).apply {
-                    hint = "6-digit PIN"
-                    inputType = android.text.InputType.TYPE_CLASS_NUMBER
-                    setSingleLine(true)
-                }
-                androidx.appcompat.app.AlertDialog.Builder(this)
-                    .setTitle("Pair with $name")
-                    .setMessage("Enter the 6-digit PIN shown in your PC's taskbar notification.")
-                    .setView(input)
-                    .setPositiveButton("Pair") { _, _ ->
-                        val pin = input.text.toString().trim()
-                        Thread {
-                            val tokenRes = session.submitPin(pin)
-                            session.close()
-                            runOnUiThread {
-                                val token = tokenRes.getOrNull()
-                                if (token != null) {
-                                    appPrefs.edit().putString("client_key", token).apply()
-                                    TvStore.syncFromLive(appPrefs)
-                                    wifiPc.connect(ip, token, name)
-                                } else {
-                                    Toast.makeText(this, "PIN didn't match — try again", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }.start()
-                    }
-                    .setNegativeButton("Cancel") { _, _ -> session.close() }
-                    .setOnCancelListener { session.close() }
-                    .show()
-            }
-        }.start()
-    }
-
-    private fun reconnectBluetoothPc() {
-        if (!BluetoothHidClient.hasConnectPermission(this)) {
-            val perms = BluetoothHidClient.requiredPermissions()
-            if (perms.isNotEmpty()) requestPermissions(perms, REQ_BT_PERMS)
-            return
-        }
-        if (!btHid.isBluetoothEnabled()) {
-            runCatching {
-                startActivity(android.content.Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE))
-            }
-            return
-        }
-        val addr = TvStore.active(appPrefs)?.ip.orEmpty()
-        if (addr.isNotBlank()) {
-            btHid.connectAddress(addr)
-        } else {
-            btHid.start()
-        }
-    }
-
-    private fun maybeBackfillWifiPcMac(ip: String) {
-        val active = TvStore.active(appPrefs) ?: return
-        if (!TvStore.isWifiPc(active) || active.mac.isNotBlank() || ip.isBlank()) return
-        Thread {
-            val found = WifiPcDiscovery.discover(this, timeoutMs = 900)
-                .firstOrNull { it.ip == ip && it.mac.isNotBlank() }
-                ?: return@Thread
-            runOnUiThread {
-                val cur = TvStore.active(appPrefs) ?: return@runOnUiThread
-                if (cur.id == active.id && cur.mac.isBlank()) {
-                    TvStore.update(appPrefs, cur.id, cur.name, cur.ip, found.mac)
-                }
-            }
-        }.start()
-    }
-
-    private fun executePcShortcut(item: PcShortcutStore.Shortcut) {
-        val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
-        if (sys != null) {
-            if (sys == PcShortcutStore.SystemAction.WAKE_ON_LAN) {
-                val active = TvStore.active(appPrefs)
-                val mac = active?.mac.orEmpty()
-                if (mac.isBlank()) {
-                    Toast.makeText(
-                        this,
-                        "No MAC address saved yet — connect once over Wi-Fi or set it in Settings › Saved Devices",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                    return
-                }
-                Thread {
-                    client.sendWakeOnLan()
-                    runOnUiThread {
-                        Toast.makeText(this, "Sent Wake-on-LAN to ${active?.name ?: "PC"}", Toast.LENGTH_SHORT).show()
-                    }
-                }.start()
-                return
-            }
-
-            val runAction = {
-                if (!pcSink().isConnected()) {
-                    reconnectActivePc()
-                    Toast.makeText(this, "Connecting to PC…", Toast.LENGTH_SHORT).show()
-                } else {
-                    val wireId = sys.wireId
-                    val handled = wireId != null && pcSink().sendSystemAction(wireId)
-                    if (!handled) {
-                        val fb = sys.btFallbackSpec?.let { HidProtocol.parseShortcut(it) }
-                        if (fb != null) {
-                            pcSink().sendShortcut(fb)
-                        } else {
-                            Toast.makeText(
-                                this,
-                                "${sys.label} requires Wi-Fi PC Server connection",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                    }
-                }
-            }
-
-            val confirm = sys.confirmMessage
-            if (confirm != null) {
-                androidx.appcompat.app.AlertDialog.Builder(this)
-                    .setTitle(item.label)
-                    .setMessage(confirm)
-                    .setPositiveButton(item.label) { _, _ -> runAction() }
-                    .setNegativeButton("Cancel", null)
-                    .show()
-            } else {
-                runAction()
-            }
-            return
-        }
-
-        if (!pcSink().isConnected()) {
-            reconnectActivePc()
-            Toast.makeText(this, "Connecting to PC…", Toast.LENGTH_SHORT).show()
-            return
-        }
-        HidProtocol.parseShortcut(item.spec)?.let { parsed -> pcSink().sendShortcut(parsed) }
-    }
-
-    private fun buildPcShortcutChip(
-        item: PcShortcutStore.Shortcut,
-        size: PcShortcutStore.ButtonSize,
-        theme: ThemeConfig,
-        onTap: () -> Unit,
-        onLongPress: () -> Unit,
-    ): TextView {
-        val d = resources.displayMetrics.density
-        fun dp(v: Int) = (v * d).toInt()
-        val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
-        val isDanger = sys == PcShortcutStore.SystemAction.SHUTDOWN || sys == PcShortcutStore.SystemAction.REBOOT
-        val isWol = sys == PcShortcutStore.SystemAction.WAKE_ON_LAN
-        val textColor = when {
-            isDanger -> 0xFFFF6B6B.toInt()
-            isWol -> 0xFF34C759.toInt()
-            else -> theme.primaryText
-        }
-        return TextView(this).apply {
-            textSize = size.textSp
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setTextColor(textColor)
-            applyPcShortcutMediaIcon(
-                spec = item.spec,
-                rawLabel = item.label,
-                iconSizePx = dp((size.textSp + 3f).toInt()),
-                tintColor = textColor,
-            )
-            setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
-            background = GradientDrawable().apply {
-                cornerRadius = 10f * d
-                setColor(theme.circleBtnBg)
-                setStroke(dp(1), theme.btnGhostBorder)
-            }
-            setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                onTap()
-            }
-            setOnLongClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                onLongPress()
-                true
-            }
-        }
-    }
-
-    /** Quick long-press menu to open the Drag-to-Move organizer, edit, or delete a shortcut. */
-    private fun showPcShortcutQuickActions(
-        item: PcShortcutStore.Shortcut,
-        onChanged: () -> Unit,
-    ) {
-        val actions = listOf(
-            Triple("organize", "Move / Organize shortcuts…", false),
-            Triple("edit", "Edit shortcut", false),
-            Triple("delete", "Delete", false),
-        )
-        showPickerSheet(item.label, actions) { action ->
-            when (action) {
-                "organize" -> showPcOrganizeShortcutsSheet(appPrefs) { onChanged() }
-                "edit" -> showPcShortcutDialog(appPrefs, editing = item) { onChanged() }
-                "delete" -> {
-                    PcShortcutStore.remove(appPrefs, item.id)
-                    onChanged()
-                }
-            }
-        }
-    }
-
-    private fun refreshPcShortcuts() {
-        val theme = ThemeManager.getActiveTheme(this)
-        val d = resources.displayMetrics.density
-        fun dp(v: Int) = (v * d).toInt()
-
-        val wrap = findViewById<WrapLayout>(R.id.pc_shortcuts_wrap)
-        val topBarKey = PcShortcutStore.Category.CUSTOM.key
-        val showTopBar = PcShortcutStore.isCategoryVisible(appPrefs, topBarKey)
-
-        wrap.removeAllViews()
-        wrap.visibility = View.VISIBLE
-
-        val size = PcShortcutStore.getButtonSize(appPrefs)
-        wrap.hGapPx = dp(size.gapDp)
-        wrap.vGapPx = dp(size.gapDp)
-
-        if (showTopBar) {
-            PcShortcutStore.listForCategoryKey(appPrefs, topBarKey).forEach { item ->
-                wrap.addView(
-                    buildPcShortcutChip(
-                        item = item,
-                        size = size,
-                        theme = theme,
-                        onTap = { executePcShortcut(item) },
-                        onLongPress = { showPcShortcutQuickActions(item) { refreshPcShortcuts() } },
-                    )
-                )
-            }
-
-            val addChip = TextView(this).apply {
-                text = "+"
-                textSize = size.textSp + 1f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                setTextColor(theme.btnAccentBg)
-                setPadding(dp(size.padHDp), dp(size.padVDp - 1), dp(size.padHDp), dp(size.padVDp - 1))
-                contentDescription = "Add shortcut to Top Bar"
-                background = GradientDrawable().apply {
-                    cornerRadius = 10f * d
-                    setColor(0)
-                    setStroke(dp(1), theme.btnGhostBorder)
-                }
-                setOnClickListener {
-                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    showPcShortcutDialog(appPrefs, initialCategoryKey = topBarKey) { refreshPcShortcuts() }
-                }
-            }
-            wrap.addView(addChip)
-        }
-
-        // Single consistent "More ▾" pill stays available even when Top Bar shortcuts are hidden
-        val accentColor = ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg
-        val moreChip = TextView(this).apply {
-            text = "More ▾"
-            textSize = size.textSp
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(if (theme.statusBarLightIcons) theme.primaryText else accentColor)
-            setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
-            contentDescription = "More PC categories (Media, Miscellaneous, Display, Power)"
-            background = GradientDrawable().apply {
-                cornerRadius = 10f * d
-                setColor(ColorUtil.withAlpha(accentColor, if (theme.statusBarLightIcons) 0x22 else 0x2C))
-                setStroke(dp(1), ColorUtil.withAlpha(accentColor, 0x88))
-            }
-            setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                showPcMoreCategoriesSheet()
-            }
-        }
-        wrap.addView(moreChip)
-    }
-
-    /**
-     * Spacious full-width bottom sheet for secondary PC categories (Media, Display, Power & custom).
-     * One-shot categories (Display, Power, custom) execute and auto-dismiss straight back to
-     * Top Bar + trackpad; Media stays open so you can tap Next/Prev/Play multiple times.
-     * Tap "≡ Organize" in the header to drag-and-move shortcuts across Top Bar and all categories.
-     */
-    private fun showPcMoreCategoriesSheet() {
-        val theme = ThemeManager.getActiveTheme(this)
-        val accentColor = ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg
-        val d = resources.displayMetrics.density
-        fun dp(v: Int) = (v * d).toInt()
-
-        val sheet = createDraggableBottomSheet(
-            theme = theme,
-            horizontalPaddingDp = 18,
-            bottomPaddingDp = 24,
-            defaultHeightFraction = 0.48f,
-        )
-        val dialog = sheet.dialog
-        val root = sheet.sheetRoot
-
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).also { it.bottomMargin = dp(10) }
-        }
-        val titleView = TextView(this).apply {
-            text = "More"
-            textSize = 17f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            maxLines = 1
-            setTextColor(theme.primaryText)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        header.addView(titleView)
-
-        fun shortSizeLabel(s: PcShortcutStore.ButtonSize): String = when (s) {
-            PcShortcutStore.ButtonSize.SMALL -> "Size: S"
-            PcShortcutStore.ButtonSize.MEDIUM -> "Size: M"
-            PcShortcutStore.ButtonSize.LARGE -> "Size: L"
-        }
-
-        fun utilPill(label: String): TextView = TextView(this).apply {
-            text = label
-            textSize = 11.5f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            maxLines = 1
-            setTextColor(theme.secondaryText)
-            setPadding(dp(9), dp(5), dp(9), dp(5))
-            background = GradientDrawable().apply {
-                cornerRadius = 9f * d
-                setColor(theme.surfaceBg)
-                setStroke(dp(1), theme.btnGhostBorder)
-            }
-        }
-
-        val organizeBtn = utilPill("≡ Organize")
-        val sizeBtn = utilPill(shortSizeLabel(PcShortcutStore.getButtonSize(appPrefs)))
-        val manageBtn = android.widget.ImageButton(this).apply {
-            setImageResource(R.drawable.ic_visibility)
-            imageTintList = android.content.res.ColorStateList.valueOf(theme.secondaryText)
-            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-            contentDescription = "Show or hide categories"
-            setPadding(dp(8), dp(5), dp(8), dp(5))
-            background = GradientDrawable().apply {
-                cornerRadius = 9f * d
-                setColor(theme.surfaceBg)
-                setStroke(dp(1), theme.btnGhostBorder)
-            }
-        }
-        header.addView(organizeBtn)
-        header.addView(sizeBtn, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).also { it.marginStart = dp(6) })
-        header.addView(manageBtn, LinearLayout.LayoutParams(
-            dp(34),
-            dp(28),
-        ).also { it.marginStart = dp(6) })
-        root.addView(header)
-
-        val scroll = object : android.widget.ScrollView(this) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val mode = View.MeasureSpec.getMode(heightMeasureSpec)
-                val size = View.MeasureSpec.getSize(heightMeasureSpec)
-                val constrained = if (mode == View.MeasureSpec.EXACTLY) {
-                    heightMeasureSpec
-                } else {
-                    val limit = if (mode == View.MeasureSpec.AT_MOST) {
-                        minOf(size, sheet.defaultHeightPx)
-                    } else {
-                        sheet.defaultHeightPx
-                    }
-                    View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST)
-                }
-                super.onMeasure(widthMeasureSpec, constrained)
-            }
-        }.apply {
-            isVerticalScrollBarEnabled = false
-            isFillViewport = false
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            )
-        }
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-            )
-        }
-        scroll.addView(body)
-        root.addView(scroll)
-
-        lateinit var renderSheet: () -> Unit
-        renderSheet = {
-            body.removeAllViews()
-            val chipSize = PcShortcutStore.getButtonSize(appPrefs)
-            sizeBtn.text = shortSizeLabel(chipSize)
-
-            val topBarKey = PcShortcutStore.Category.CUSTOM.key
-            val topBarHidden = !PcShortcutStore.isCategoryVisible(appPrefs, topBarKey)
-            val topBarCat = PcShortcutStore.allCategories(appPrefs).firstOrNull { it.key == topBarKey }
-            val topBarItems = if (topBarHidden) PcShortcutStore.listForCategoryKey(appPrefs, topBarKey) else emptyList()
-
-            val pinnedPcApps = if (wifiPcMode && PcExperimental.isExperimentalEnabled(appPrefs)) {
-                wifiPc.loadShortcuts()
-            } else {
-                emptyList()
-            }
-            val secondaryCats = buildList {
-                if (topBarHidden && topBarCat != null && topBarItems.isNotEmpty()) {
-                    add(topBarCat)
-                }
-                addAll(PcShortcutStore.visibleMoreCategories(appPrefs))
-            }
-
-            if (pinnedPcApps.isNotEmpty()) {
-                val appsCard = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(14), dp(12), dp(14), dp(14))
-                    background = GradientDrawable().apply {
-                        cornerRadius = 14f * d
-                        setColor(theme.surfaceBg)
-                    }
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    )
-                }
-                val appsHeader = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = android.view.Gravity.CENTER_VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    ).also { it.bottomMargin = dp(10) }
-                }
-                appsHeader.addView(TextView(this).apply {
-                    text = "PC APPS · EXPERIMENTAL"
-                    textSize = 12f
-                    letterSpacing = 0.06f
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    setTextColor(theme.sectionLabel)
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                appsHeader.addView(TextView(this).apply {
-                    text = "Edit"
-                    textSize = 12.5f
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    setTextColor(theme.btnAccentBg)
-                    setPadding(dp(10), dp(2), dp(2), dp(2))
-                    setOnClickListener {
-                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        PcExperimental.showPcAppPickerDialog(this@MainActivity, wifiPc) {
-                            refreshShortcuts()
-                            renderSheet()
-                        }
-                    }
-                })
-                appsCard.addView(appsHeader)
-
-                val appsWrap = WrapLayout(this).apply {
-                    hGapPx = dp(chipSize.gapDp)
-                    vGapPx = dp(chipSize.gapDp)
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    )
-                }
-                val missingMoreIcons = ArrayList<Pair<WebOsClient.TvApp, android.widget.ImageView>>()
-                val chipIconPx = dp(when (chipSize) {
-                    PcShortcutStore.ButtonSize.SMALL -> 16
-                    PcShortcutStore.ButtonSize.MEDIUM -> 18
-                    PcShortcutStore.ButtonSize.LARGE -> 20
-                })
-                pinnedPcApps.forEach { app ->
-                    val chip = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = android.view.Gravity.CENTER_VERTICAL
-                        setPadding(dp(chipSize.padHDp), dp(chipSize.padVDp), dp(chipSize.padHDp), dp(chipSize.padVDp))
-                        background = GradientDrawable().apply {
-                            cornerRadius = 10f * d
-                            setColor(theme.circleBtnBg)
-                            setStroke(dp(1), theme.btnGhostBorder)
-                        }
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener {
-                            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                            maybeAutoSwitchLinkedTvOnInput()
-                            wifiPc.launchApp(app.id)
-                            dialog.dismiss()
-                        }
-                    }
-                    val iconView = android.widget.ImageView(this).apply {
-                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                        layoutParams = LinearLayout.LayoutParams(chipIconPx, chipIconPx).also { it.marginEnd = dp(6) }
-                    }
-                    val cached = wifiPc.loadCachedAppIcon(app.id)
-                    if (cached != null) {
-                        iconView.setImageBitmap(cached)
-                        iconView.visibility = View.VISIBLE
-                    } else {
-                        iconView.visibility = View.GONE
-                        missingMoreIcons.add(app to iconView)
-                    }
-                    chip.addView(iconView)
-                    chip.addView(TextView(this).apply {
-                        text = app.title
-                        textSize = chipSize.textSp
-                        setTextColor(theme.primaryText)
-                        maxLines = 1
-                        ellipsize = android.text.TextUtils.TruncateAt.END
-                    })
-                    appsWrap.addView(chip)
-                }
-                appsCard.addView(appsWrap)
-                body.addView(appsCard)
-
-                if (missingMoreIcons.isNotEmpty()) {
-                    Thread {
-                        missingMoreIcons.forEach { (app, iv) ->
-                            val bmp = wifiPc.fetchAppIcon(app.id) ?: return@forEach
-                            runOnUiThread {
-                                if (dialog.isShowing && !isFinishing) {
-                                    iv.setImageBitmap(bmp)
-                                    iv.visibility = View.VISIBLE
-                                }
-                            }
-                        }
-                    }.start()
-                }
-            }
-
-            if (secondaryCats.isEmpty() && pinnedPcApps.isEmpty()) {
-                val emptyCard = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(16), dp(16), dp(16), dp(16))
-                    background = GradientDrawable().apply {
-                        cornerRadius = 14f * d
-                        setColor(theme.surfaceBg)
-                    }
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    )
-                }
-                emptyCard.addView(TextView(this).apply {
-                    text = "All categories are currently hidden for this PC."
-                    textSize = 14f
-                    setTextColor(theme.secondaryText)
-                })
-                emptyCard.addView(Button(this).apply {
-                    text = "Show Categories"
-                    isAllCaps = false
-                    textSize = 14f
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    setTextColor(theme.btnAccentText)
-                    background = GradientDrawable().apply {
-                        cornerRadius = 10f * d
-                        setColor(theme.btnAccentBg)
-                    }
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        dp(42),
-                    ).also { it.topMargin = dp(12) }
-                    setOnClickListener {
-                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        showPcCategoryVisibilityDialog(appPrefs) {
-                            refreshPcShortcuts()
-                            renderSheet()
-                        }
-                    }
-                })
-                body.addView(emptyCard)
-            } else {
-                secondaryCats.forEachIndexed { idx, cat ->
-                    val isMovedTopBar = cat.key == topBarKey
-                    val card = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(dp(14), dp(12), dp(14), dp(14))
-                        background = GradientDrawable().apply {
-                            cornerRadius = 14f * d
-                            setColor(theme.surfaceBg)
-                        }
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                        ).also { if (idx > 0 || pinnedPcApps.isNotEmpty()) it.topMargin = dp(12) }
-                    }
-
-                    val catHeader = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = android.view.Gravity.CENTER_VERTICAL
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                        ).also { it.bottomMargin = dp(10) }
-                    }
-                    val keepOpenHint = if (cat.key == PcShortcutStore.Category.MEDIA.key) " · stays open" else ""
-                    catHeader.addView(TextView(this).apply {
-                        text = cat.label.uppercase() + keepOpenHint
-                        textSize = 12f
-                        letterSpacing = 0.06f
-                        typeface = android.graphics.Typeface.DEFAULT_BOLD
-                        setTextColor(theme.sectionLabel)
-                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    })
-                    if (isMovedTopBar) {
-                        catHeader.addView(TextView(this).apply {
-                            text = "Show on Top"
-                            textSize = 11.5f
-                            typeface = android.graphics.Typeface.DEFAULT_BOLD
-                            setTextColor(accentColor)
-                            setPadding(dp(8), dp(2), dp(8), dp(2))
-                            background = GradientDrawable().apply {
-                                cornerRadius = 8f * d
-                                setColor(ColorUtil.withAlpha(accentColor, 0x1A))
-                                setStroke(dp(1), ColorUtil.withAlpha(accentColor, 0x66))
-                            }
-                            setOnClickListener {
-                                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                PcShortcutStore.setCategoryVisible(appPrefs, topBarKey, true)
-                                refreshPcShortcuts()
-                                renderSheet()
-                            }
-                        })
-                    }
-                    catHeader.addView(TextView(this).apply {
-                        text = "+ Add shortcut"
-                        textSize = 12.5f
-                        typeface = android.graphics.Typeface.DEFAULT_BOLD
-                        setTextColor(theme.btnAccentBg)
-                        setPadding(dp(10), dp(2), dp(2), dp(2))
-                        setOnClickListener {
-                            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                            showPcShortcutDialog(appPrefs, initialCategoryKey = cat.key) {
-                                refreshPcShortcuts()
-                                renderSheet()
-                            }
-                        }
-                    })
-                    card.addView(catHeader)
-
-                    val catWrap = WrapLayout(this).apply {
-                        hGapPx = dp(chipSize.gapDp)
-                        vGapPx = dp(chipSize.gapDp)
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                        )
-                    }
-                    val items = PcShortcutStore.listForCategoryKey(appPrefs, cat.key)
-                    if (items.isEmpty()) {
-                        catWrap.addView(TextView(this).apply {
-                            text = "No shortcuts yet"
-                            textSize = 13f
-                            setTextColor(theme.secondaryText)
-                        })
-                    } else {
-                        val stayOpen = cat.key == PcShortcutStore.Category.MEDIA.key
-                        items.forEach { item ->
-                            catWrap.addView(
-                                buildPcShortcutChip(
-                                    item = item,
-                                    size = chipSize,
-                                    theme = theme,
-                                    onTap = {
-                                        executePcShortcut(item)
-                                        if (!stayOpen) dialog.dismiss()
-                                    },
-                                    onLongPress = {
-                                        showPcShortcutQuickActions(item) {
-                                            refreshPcShortcuts()
-                                            renderSheet()
-                                        }
-                                    },
-                                )
-                            )
-                        }
-                    }
-                    card.addView(catWrap)
-                    body.addView(card)
-                }
-            }
-        }
-
-        organizeBtn.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            showPcOrganizeShortcutsSheet(appPrefs) {
-                refreshPcShortcuts()
-                renderSheet()
-            }
-        }
-        sizeBtn.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            PcShortcutStore.cycleButtonSize(appPrefs)
-            refreshPcShortcuts()
-            renderSheet()
-        }
-        manageBtn.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            showPcCategoryVisibilityDialog(appPrefs) {
-                refreshPcShortcuts()
-                renderSheet()
-            }
-        }
-
-        renderSheet()
-        sheet.bindScrollableContent(scroll, titleView)
-        sheet.show()
-    }
-
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         TestLog.touch(ev)
         if (ev.action == MotionEvent.ACTION_DOWN) {
@@ -4871,9 +3859,93 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    private fun ensureNumpadInflated() {
+        if (findViewById<View>(R.id.numpad_scroll) != null) return
+        val root = findViewById<android.view.ViewStub>(R.id.stub_numpad)?.inflate() ?: return
+        root.findViewById<View>(R.id.btn_numpad_close).setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            setNumpadMode(false)
+        }
+        listOf(
+            R.id.btn_num_0, R.id.btn_num_1, R.id.btn_num_2, R.id.btn_num_3,
+            R.id.btn_num_4, R.id.btn_num_5, R.id.btn_num_6, R.id.btn_num_7,
+            R.id.btn_num_8, R.id.btn_num_9,
+        ).forEachIndexed { digit, id ->
+            setShieldHoldButton(
+                root.findViewById(id),
+                ShieldProto.KEYCODE_0 + digit,
+                onBeforeDown = { echoReadout("$digit") },
+            ) {
+                echoReadout("$digit")
+                sendKeyCommand {
+                    if (samsungMode) sendSamsungKeyResult("KEY_$digit")
+                    else client.pressKey("$digit")
+                }
+            }
+        }
+        root.findViewById<View>(R.id.btn_num_list).setOnClickListener {
+            sendKeyCommand {
+                when {
+                    shieldMode -> shieldClient.sendKey(ShieldProto.KEYCODE_MENU)
+                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_CH_LIST)
+                    else -> client.pressKey("LIST")
+                }
+            }
+        }
+        root.findViewById<View>(R.id.btn_num_dash).setOnClickListener {
+            echoReadout("–")
+            sendKeyCommand {
+                when {
+                    shieldMode -> shieldClient.sendKey(ShieldProto.KEYCODE_BACK)
+                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_MINUS)
+                    else -> client.pressKey("DASH")
+                }
+            }
+        }
+        setShieldHoldButton(root.findViewById(R.id.btn_np_ch_up), ShieldProto.KEYCODE_CHANNEL_UP) {
+            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_CHUP) else client.channelUp() }
+        }
+        setShieldHoldButton(root.findViewById(R.id.btn_np_ch_down), ShieldProto.KEYCODE_CHANNEL_DOWN) {
+            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_CHDOWN) else client.channelDown() }
+        }
+        setShieldHoldButton(root.findViewById(R.id.btn_np_guide), ShieldProto.KEYCODE_GUIDE) {
+            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_GUIDE) else client.pressKey("GUIDE") }
+        }
+        setShieldHoldButton(root.findViewById(R.id.btn_np_info), ShieldProto.KEYCODE_INFO) {
+            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_INFO) else client.pressKey("INFO") }
+        }
+        setShieldHoldButton(root.findViewById(R.id.btn_np_cc), ShieldProto.KEYCODE_CAPTIONS) {
+            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_CAPTION) else client.pressKey("CC") }
+        }
+        root.findViewById<View>(R.id.btn_np_exit).setOnClickListener {
+            sendKeyCommand {
+                when {
+                    shieldMode -> shieldClient.pressBack()
+                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_EXIT)
+                    else -> client.pressKey("EXIT")
+                }
+            }
+        }
+        setShieldHoldButton(root.findViewById(R.id.btn_np_enter), ShieldProto.KEYCODE_DPAD_CENTER) {
+            sendKeyCommand { if (samsungMode) sendSamsungKeyResult(SamsungProto.KEY_ENTER) else client.pressEnter() }
+        }
+        root.findViewById<View>(R.id.btn_np_tv).setOnClickListener {
+            sendCommand {
+                when {
+                    shieldMode -> shieldClient.sendKey(ShieldProto.KEYCODE_TV)
+                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_TV)
+                    else -> client.launchApp("com.webos.app.livetv")
+                }
+            }
+        }
+        applyTheme()
+        applyPressAnimations(root)
+    }
+
     private fun setNumpadMode(open: Boolean) {
+        if (open) ensureNumpadInflated()
         numpadOpen = open
-        findViewById<View>(R.id.numpad_scroll).visibility = if (open) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.numpad_scroll)?.visibility = if (open) View.VISIBLE else View.GONE
         findViewById<View>(R.id.main_scroll).visibility   = if (open) View.GONE else View.VISIBLE
     }
 
@@ -4893,369 +3965,6 @@ class MainActivity : AppCompatActivity() {
                 tv.alpha = 1f
             }.start()
         }, 2000)
-    }
-
-    private fun showPicturePicker() {
-        // LG C4 SDR picture modes — the API doesn't expose a modes list
-        val modes = listOf(
-            "vivid"      to "Vivid",
-            "standard"   to "Standard",
-            "eco"        to "Eco",
-            "cinema"     to "Cinema",
-            "expert1"    to "Expert (Bright Room)",
-            "expert2"    to "Expert (Dark Room)",
-            "game"       to "Game Optimizer",
-            "filmMaker"  to "Filmmaker Mode",
-            "sports"     to "Sports",
-        )
-        Thread {
-            val current = client.getCurrentPictureMode()
-            runOnUiThread { displayPicturePicker(modes, current) }
-        }.start()
-    }
-
-
-    private fun displayPicturePicker(modes: List<Pair<String, String>>, current: String?) {
-        showPickerSheet("Picture Mode", modes.map { (id, label) -> Triple(id, label, id == current) }) { id ->
-            sendCommand { client.setPictureMode(id) }
-        }
-    }
-
-    private fun showSoundPicker() {
-        val modes = listOf(
-            "standard"    to "Standard",
-            "movie"       to "Movie",
-            "music"       to "Music",
-            "sports"      to "Sports",
-            "game"        to "Game",
-            "news"        to "News",
-            "aiSoundPlus" to "AI Sound+",
-        )
-        Thread {
-            val current = client.getSoundMode()
-            runOnUiThread { displaySoundPicker(modes, current) }
-        }.start()
-    }
-
-    private fun displaySoundPicker(modes: List<Pair<String, String>>, current: String?) {
-        showPickerSheet("Sound Mode", modes.map { (id, label) -> Triple(id, label, id == current) }) { id ->
-            sendCommand { client.setSoundMode(id) }
-        }
-    }
-
-    private fun promptShieldMousePairing(onPaired: () -> Unit = {}) {
-        showShieldServicePairDialog(
-            shieldMouseClient = shieldMouseClient,
-            ip = shieldClient.deviceIp,
-            existingDialog = shieldMousePairDialog,
-            onDialogShown = { shieldMousePairDialog = it },
-            onPaired = onPaired,
-        )
-    }
-
-    private fun showInputPicker(inputs: List<WebOsClient.InputSource>) {
-        showPickerSheet("Input Source", inputs.map { Triple(it.id, it.label, false) }) { id ->
-            sendCommand { client.switchInput(id) }
-        }
-    }
-
-    private fun showTextInputDialog() {
-        val dialog = android.app.Dialog(this)
-        dialog.setContentView(R.layout.dialog_keyboard_input)
-        dialog.window?.apply {
-            setBackgroundDrawableResource(android.R.color.transparent)
-            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
-            setGravity(android.view.Gravity.BOTTOM)
-            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
-            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setDimAmount(0.88f)
-            attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
-        }
-
-        val theme = ThemeManager.getActiveTheme(this)
-        val d = resources.displayMetrics.density
-
-        dialog.findViewById<LinearLayout>(R.id.keyboard_card).background = GradientDrawable().apply {
-            setColor(theme.circleBtnBg)
-            cornerRadius = 23 * d
-        }
-
-        val editText = dialog.findViewById<PcKeyEditText>(R.id.keyboard_input)
-        editText.setTextColor(theme.primaryText)
-        editText.setHintTextColor(theme.secondaryText)
-        editText.onImeBack = {
-            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
-                .hideSoftInputFromWindow(editText.windowToken, 0)
-            if (dialog.isShowing) dialog.dismiss()
-        }
-
-        val sendBtn = dialog.findViewById<ImageButton>(R.id.keyboard_send)
-        sendBtn.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.parseColor("#555555"))
-        }
-        sendBtn.imageTintList = ColorStateList.valueOf(Color.WHITE)
-
-        val status = dialog.findViewById<TextView>(R.id.keyboard_status)
-        status.background = GradientDrawable().apply {
-            setColor(theme.circleBtnBg)
-            cornerRadius = 16 * d
-        }
-        // The error stays up until the next send; the focus hint comes and goes with the TV.
-        // Once the TV has refused typing, Send opens the text as a web search on the TV instead
-        var error: String? = null
-        var syncedText = ""
-        var focus = when {
-            pcMode || samsungMode -> KeyboardFocus.FIELD
-            shieldMode -> if (shieldClient.hasActiveImeField()) KeyboardFocus.FIELD else KeyboardFocus.NO_FIELD
-            else -> KeyboardFocus.UNKNOWN
-        }
-        var searchOnly = !shieldMode && !pcMode && !samsungMode && TypingSupport.isRefused(appPrefs)
-        if (pcMode && !pcSink().isConnected()) {
-            error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
-        }
-        fun showStatus() {
-            val e = error
-            when {
-                e != null -> { status.text = e; status.setTextColor(0xFFE05555.toInt()) }
-                searchOnly -> {
-                    status.text = "Newer LG TVs (webOS 25 and 26) block typing from apps. Send searches the web on the TV instead."
-                    status.setTextColor(theme.secondaryText)
-                }
-                focus == KeyboardFocus.NO_FIELD -> {
-                    status.text = if (shieldMode) {
-                        "Select a text field on your ${if (androidTvMode) "Android TV" else "Shield"} (keys still send directly)"
-                    } else {
-                        "Select a text field on the TV first"
-                    }
-                    status.setTextColor(theme.secondaryText)
-                }
-                else -> { status.text = ""; status.visibility = View.GONE; return }
-            }
-            status.visibility = View.VISIBLE
-        }
-        if (error != null || searchOnly || (shieldMode && focus == KeyboardFocus.NO_FIELD)) showStatus()
-        // A firmware update lifts the refusal; the version is read now, so the sheet leaves search
-        // mode on its own when the TV reports a new one
-        if (!shieldMode && !pcMode && !samsungMode) {
-            Thread {
-                client.refreshSoftwareVersion()
-                if (searchOnly && !TypingSupport.isRefused(appPrefs)) runOnUiThread {
-                    if (!dialog.isShowing) return@runOnUiThread
-                    searchOnly = false
-                    showStatus()
-                }
-            }.start()
-        }
-
-        fun send() {
-            // The IME's Send action still fires while the button is disabled for a send in flight
-            if (!sendBtn.isEnabled) return
-            val text = editText.text.toString()
-            if (pcMode) {
-                if (!pcSink().isConnected()) {
-                    error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
-                    showStatus()
-                    reconnectActivePc()
-                    return
-                }
-                val pending = if (text.length > syncedText.length && text.startsWith(syncedText)) {
-                    text.substring(syncedText.length)
-                } else ""
-                syncedText = text
-                window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                if (pending.isNotEmpty()) pcSink().sendText(pending)
-                pcSink().sendKeyTap(HidProtocol.KEY_ENTER)
-                dialog.dismiss()
-                return
-            }
-            if (shieldMode) {
-                val pending = if (text.length > syncedText.length && text.startsWith(syncedText)) {
-                    text.substring(syncedText.length)
-                } else ""
-                syncedText = text
-                sendBtn.isEnabled = false
-                window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                keyExecutor.execute {
-                    if (pending.isNotEmpty()) shieldClient.sendTextDelta(pending)
-                    val res = shieldClient.sendEnter()
-                    runOnUiThread {
-                        sendBtn.isEnabled = true
-                        if (res is WebOsClient.Result.Success) {
-                            dialog.dismiss()
-                        } else if (res is WebOsClient.Result.Error && dialog.isShowing) {
-                            error = res.message
-                            showStatus()
-                        }
-                    }
-                }
-                return
-            }
-            if (samsungMode) {
-                if (text.isEmpty()) { dialog.dismiss(); return }
-                sendBtn.isEnabled = false
-                window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                Thread {
-                    val res = samsungClient.sendText(text, finishInput = true)
-                    runOnUiThread {
-                        sendBtn.isEnabled = true
-                        when (res) {
-                            SamsungTvClient.Result.Success -> dialog.dismiss()
-                            is SamsungTvClient.Result.Error -> {
-                                if (dialog.isShowing) {
-                                    error = res.message
-                                    showStatus()
-                                }
-                            }
-                        }
-                    }
-                }.start()
-                return
-            }
-            if (text.isEmpty()) { dialog.dismiss(); return }
-            sendBtn.isEnabled = false
-            window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            val search = searchOnly
-            Thread {
-                val result: WebOsClient.TypeResult = when {
-                    search -> {
-                        when (val r = client.openInBrowser(text)) {
-                            is WebOsClient.Result.Success -> WebOsClient.TypeResult.Typed
-                            is WebOsClient.Result.NeedsPairing -> WebOsClient.TypeResult.NeedsPairing
-                            is WebOsClient.Result.Error -> WebOsClient.TypeResult.Failed(
-                                if (isPermissionError(r.message)) "This TV won't open links from this app" else r.message)
-                        }
-                    }
-                    else -> client.typeText(text)
-                }
-                if (result is WebOsClient.TypeResult.Refused) TypingSupport.markRefused(appPrefs)
-                runOnUiThread {
-                    sendBtn.isEnabled = true
-                    if (result is WebOsClient.TypeResult.Typed) { dialog.dismiss(); return@runOnUiThread }
-                    if (result is WebOsClient.TypeResult.Refused) searchOnly = true
-                    if (!dialog.isShowing) {
-                        if (result is WebOsClient.TypeResult.Failed && !isFinishing)
-                            Toast.makeText(this, result.message, Toast.LENGTH_SHORT).show()
-                        return@runOnUiThread
-                    }
-                    error = when (result) {
-                        is WebOsClient.TypeResult.NeedsPairing -> "Accept pairing on your TV, then try again"
-                        is WebOsClient.TypeResult.Failed -> result.message.ifEmpty { "The device rejected the text" }
-                        else -> null
-                    }
-                    showStatus()
-                }
-            }.start()
-        }
-
-        sendBtn.setOnClickListener { send() }
-        editText.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
-                send(); true
-            } else false
-        }
-        editText.setOnKeyListener { _, keyCode, event ->
-            if ((shieldMode || pcMode) && event.action == KeyEvent.ACTION_DOWN) {
-                when (keyCode) {
-                    KeyEvent.KEYCODE_DEL -> if (editText.text.isNullOrEmpty()) {
-                        if (pcMode) pcSink().sendKeyTap(HidProtocol.KEY_BACKSPACE)
-                        else keyExecutor.execute { shieldClient.sendBackspace(1) }
-                        return@setOnKeyListener true
-                    }
-                    KeyEvent.KEYCODE_ENTER -> {
-                        send()
-                        return@setOnKeyListener true
-                    }
-                }
-            }
-            false
-        }
-        editText.doAfterTextChanged { editable ->
-            if (error != null) { error = null; showStatus() }
-            if (!shieldMode && !pcMode) return@doAfterTextChanged
-            val current = editable?.toString() ?: ""
-            val prev = syncedText
-            if (current == prev) return@doAfterTextChanged
-            syncedText = current
-            var prefix = 0
-            val minLen = minOf(prev.length, current.length)
-            while (prefix < minLen && prev[prefix] == current[prefix]) prefix++
-            val deletes = prev.length - prefix
-            val inserts = current.substring(prefix)
-            if (pcMode) {
-                if (!pcSink().isConnected()) {
-                    error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
-                    showStatus()
-                    return@doAfterTextChanged
-                }
-                repeat(deletes) { pcSink().sendKeyTap(HidProtocol.KEY_BACKSPACE) }
-                if (inserts.isNotEmpty()) pcSink().sendText(inserts)
-                return@doAfterTextChanged
-            }
-            keyExecutor.execute {
-                if (deletes > 0) shieldClient.sendBackspace(deletes)
-                if (inserts.isNotEmpty()) {
-                    val res = shieldClient.sendTextDelta(inserts)
-                    if (res is WebOsClient.Result.Error) {
-                        runOnUiThread {
-                            if (dialog.isShowing) {
-                                error = res.message
-                                showStatus()
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        val stopFocusWatch: () -> Unit = when {
-            pcMode || samsungMode -> { {} }
-            shieldMode -> {
-                shieldClient.onImeFocusChanged = { hasField ->
-                    runOnUiThread {
-                        if (!dialog.isShowing) return@runOnUiThread
-                        focus = if (hasField) KeyboardFocus.FIELD else KeyboardFocus.NO_FIELD
-                        showStatus()
-                    }
-                }
-                { shieldClient.onImeFocusChanged = null }
-            }
-            else -> {
-                client.watchKeyboardFocus { f ->
-                    runOnUiThread {
-                        if (!dialog.isShowing) return@runOnUiThread
-                        focus = f
-                        showStatus()
-                    }
-                }
-            }
-        }
-
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
-        stopKeyboardFocus = stopFocusWatch
-        dialog.setOnDismissListener {
-            stopFocusWatch()
-            stopKeyboardFocus = null
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED)
-        }
-
-        // Also dismiss the dialog whenever the soft keyboard is hidden (e.g., Android gesture Back
-        // or the keyboard's down-arrow dismiss button) so the dimmed textbox never lingers alone.
-        var imeWasVisible = false
-        dialog.window?.decorView?.let { decor ->
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(decor) { v, insets ->
-                val imeVisible = insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
-                if (imeVisible) {
-                    imeWasVisible = true
-                } else if (imeWasVisible && dialog.isShowing) {
-                    dialog.dismiss()
-                }
-                androidx.core.view.ViewCompat.onApplyWindowInsets(v, insets)
-            }
-        }
-
-        dialog.show()
-        editText.requestFocus()
     }
 
     private fun setShieldHoldButton(
@@ -5378,11 +4087,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun sendCommand(block: () -> WebOsClient.Result) = runCommand(block) { Thread(it).start() }
+    internal fun sendCommand(block: () -> WebOsClient.Result) = runCommand(block) { Thread(it).start() }
 
-    private fun sendKeyCommand(block: () -> WebOsClient.Result) = sendKeyCommand(haptic = true, block = block)
+    internal fun sendKeyCommand(block: () -> WebOsClient.Result) = sendKeyCommand(haptic = true, block = block)
 
-    private fun sendKeyCommand(haptic: Boolean, block: () -> WebOsClient.Result) {
+    internal fun sendKeyCommand(haptic: Boolean, block: () -> WebOsClient.Result) {
         keyBacklog.incrementAndGet()
         val queuedAt = keyGate.now()
         runCommand({ try { runKey(queuedAt, block) } finally { keyBacklog.decrementAndGet() } }, haptic = haptic) { keyExecutor.execute(it) }

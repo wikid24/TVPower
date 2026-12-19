@@ -14,18 +14,38 @@ import androidx.core.view.WindowInsetsCompat
  * root in the theme background keeps the bar areas the right colour.
  */
 object SystemBars {
+    private val basePaddings = java.util.WeakHashMap<View, IntArray>()
+
     fun applyTo(activity: Activity, root: View, background: Int, includeIme: Boolean = false) {
         // Below 35 the decor still keeps content clear of the bars itself; padding again
         // there would reserve the status bar height twice.
         if (Build.VERSION.SDK_INT < 35) return
         WindowCompat.setDecorFitsSystemWindows(activity.window, false)
         root.setBackgroundColor(background)
-        val l = root.paddingLeft; val t = root.paddingTop; val r = root.paddingRight; val b = root.paddingBottom
+        val base = basePaddings.getOrPut(root) {
+            intArrayOf(root.paddingLeft, root.paddingTop, root.paddingRight, root.paddingBottom)
+        }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val imeBottom = if (includeIme) insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
-            v.setPadding(l + bars.left, t + bars.top, r + bars.right, b + maxOf(bars.bottom, imeBottom))
+            v.setPadding(
+                base[0] + bars.left,
+                base[1] + bars.top,
+                base[2] + bars.right,
+                base[3] + maxOf(bars.bottom, imeBottom),
+            )
             insets
         }
+        ViewCompat.requestApplyInsets(root)
+    }
+
+    /** Colors the status & navigation bars and sets light/dark status-bar icons for [theme]. */
+    @Suppress("DEPRECATION")
+    fun styleWindow(activity: Activity, theme: ThemeConfig) {
+        val w = activity.window
+        w.statusBarColor = theme.windowBg
+        w.navigationBarColor = theme.windowBg
+        WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightStatusBars =
+            theme.statusBarLightIcons
     }
 }

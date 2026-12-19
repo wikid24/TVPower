@@ -358,7 +358,7 @@ object PcExperimental {
             spinner.visibility = android.view.View.VISIBLE
             retryBtn.visibility = android.view.View.GONE
             statusText.text = if (forceReconnect) "Reconnecting to PC…" else "Loading apps & Steam games from PC…"
-            Thread {
+            AppExecutors.io {
                 if (forceReconnect) {
                     wifiPc.reconnectNow()
                     runCatching { Thread.sleep(450L) }
@@ -383,7 +383,7 @@ object PcExperimental {
                         retryBtn.visibility = android.view.View.VISIBLE
                     }
                 }
-            }.start()
+            }
         }
 
         retryBtn.setOnClickListener { loadFromPc(forceReconnect = true) }

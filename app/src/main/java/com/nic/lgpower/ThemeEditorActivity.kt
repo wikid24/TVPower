@@ -4,7 +4,6 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -159,19 +158,11 @@ class ThemeEditorActivity : AppCompatActivity() {
 
     // ── Editor chrome ──────────────────────────────────────────────────────────
 
-    @Suppress("DEPRECATION")
     private fun styleChrome() {
         val root = findViewById<View>(R.id.editor_root)
         root.setBackgroundColor(active.windowBg)
         ThemeManager.applyToRoot(root, active)
-        window.statusBarColor = active.windowBg
-        window.navigationBarColor = active.windowBg
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val flags = window.decorView.systemUiVisibility
-            window.decorView.systemUiVisibility = if (active.statusBarLightIcons)
-                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-            else flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-        }
+        SystemBars.styleWindow(this, active)
         findViewById<EditText>(R.id.edit_theme_name).apply {
             setTextColor(active.primaryText)
             setHintTextColor(ColorUtil.withAlpha(active.secondaryText, 0x66))

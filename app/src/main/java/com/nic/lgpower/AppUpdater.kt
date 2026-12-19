@@ -244,7 +244,7 @@ object AppUpdater {
         onDone: (() -> Unit)? = null,
     ) {
         Toast.makeText(activity, "Checking for updates…", Toast.LENGTH_SHORT).show()
-        Thread {
+        AppExecutors.io {
             val res = fetchLatest()
             prefs.edit().putLong(PREF_LAST_CHECK_MS, System.currentTimeMillis()).apply()
             activity.runOnUiThread {
@@ -266,7 +266,7 @@ object AppUpdater {
                     ).show()
                 }
             }
-        }.start()
+        }
     }
 
     /** Gentle once-per-24h background check on app launch; never nags for a skipped version. */
@@ -276,16 +276,16 @@ object AppUpdater {
         if (now - last < AUTO_CHECK_INTERVAL_MS) return
         prefs.edit().putLong(PREF_LAST_CHECK_MS, now).apply()
 
-        Thread {
-            val info = fetchLatest().getOrNull() ?: return@Thread
-            if (!isNewer(info.version, BuildConfig.VERSION_NAME)) return@Thread
+        AppExecutors.io {
+            val info = fetchLatest().getOrNull() ?: return@io
+            if (!isNewer(info.version, BuildConfig.VERSION_NAME)) return@io
             val skipped = prefs.getString(PREF_SKIPPED_VERSION, null)
-            if (skipped == info.version) return@Thread
+            if (skipped == info.version) return@io
             activity.runOnUiThread {
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 showUpdateDialog(activity, prefs, info, allowSkip = true)
             }
-        }.start()
+        }
     }
 
     private fun showUpdateDialog(
@@ -367,7 +367,7 @@ object AppUpdater {
             .setNegativeButton("Cancel") { _, _ -> cancelled.set(true) }
             .show()
 
-        Thread {
+        AppExecutors.io {
             val res = downloadApk(
                 context = activity,
                 url = apkUrl,
@@ -403,7 +403,7 @@ object AppUpdater {
                 }
                 launchApkInstaller(activity, file)
             }
-        }.start()
+        }
     }
 
     private fun launchApkInstaller(activity: AppCompatActivity, apkFile: File) {

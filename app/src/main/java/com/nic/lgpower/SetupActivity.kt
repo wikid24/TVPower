@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -17,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 
 class SetupActivity : AppCompatActivity() {
@@ -29,6 +29,9 @@ class SetupActivity : AppCompatActivity() {
     private val prefs by lazy { getSharedPreferences("webos", MODE_PRIVATE) }
     // Adding a second device from the remote, as opposed to first-run setup
     private val addMode by lazy { intent.getBooleanExtra(EXTRA_ADD_TV, false) }
+    // Re-pairing an existing Bluetooth PC or Shield/Android TV profile in place (keeps shortcuts & settings)
+    private val repairBtId by lazy { intent.getStringExtra(EXTRA_REPAIR_BT_ID)?.takeIf { it.isNotBlank() } }
+    private val repairShieldId by lazy { intent.getStringExtra(EXTRA_REPAIR_SHIELD_ID)?.takeIf { it.isNotBlank() } }
     // Set once the new device is saved; until then backing out must restore the device that was active,
     // even after pairing has already overwritten the live connection prefs
     private var added = false
@@ -42,15 +45,25 @@ class SetupActivity : AppCompatActivity() {
     private var stopPairing: (() -> Unit)? = null
     private val timeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var pairingTimeout: Runnable? = null
+    private val btRetryRunnables = ArrayList<Runnable>()
     private var manualType: String = TvStore.TYPE_WEBOS
     private var currentScreen: Screen = Screen.SEARCHING
     private var btPairingPending = false
     private var btDiscoverableAfterPerm = false
     private var btScanAfterPerm = false
     private var btScanning = false
-    private val nearbyBtDevices = LinkedHashMap<String, String>()
-    private var originalBtAdapterName: String? = null
+    private val nearbyBtDevices = LinkedHashMap<String, BluetoothHidClient.NearbyHost>()
+    private var btPairingTargetName: String = ""
     private var btReceiverRegistered = false
+
+    private val restoreBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data
+        if (result.resultCode == RESULT_OK && uri != null) {
+            SettingsBackupUi.handleRestoreUri(this, prefs, uri)
+        }
+    }
 
     private data class DiscoveredDevice(
         val ip: String,
@@ -67,7 +80,16 @@ class SetupActivity : AppCompatActivity() {
         // Settles the saved-TV list before pairing writes the live prefs, so a fresh
         // install is not mistaken for an upgrade with an unnamed TV
         TvStore.list(prefs)
-        if (addMode) {
+        val repairTarget = repairBtId?.let { id -> TvStore.list(prefs).firstOrNull { it.id == id } }
+        val repairShieldTarget = repairShieldId?.let { id -> TvStore.list(prefs).firstOrNull { it.id == id } }
+        if (repairTarget != null) {
+            findViewById<TextView>(R.id.setup_subtitle).text = "Pair this phone with ${repairTarget.name}"
+            findViewById<TextView>(R.id.bt_pc_hint).text =
+                "Bluetooth pairings don't transfer between phones. Pair this phone with ${repairTarget.name} using Scan for PCs or Make Discoverable — all your shortcuts and settings will be kept."
+            findViewById<TextView>(R.id.btn_bt_back_network).text = "Cancel"
+        } else if (repairShieldTarget != null) {
+            findViewById<TextView>(R.id.setup_subtitle).text = "Re-pair ${repairShieldTarget.name}"
+        } else if (addMode) {
             // A recreated activity (rotation) must not run this again: by then the live prefs may
             // already hold the new TV, and beginAdd would copy them into the active entry
             if (savedInstanceState == null) TvStore.beginAdd(prefs)
@@ -75,19 +97,53 @@ class SetupActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.btn_bt_pc_mode).setOnClickListener { openBluetoothPcSetup() }
         findViewById<View>(R.id.btn_smart_lights_mode).setOnClickListener { openSmartLightsSetup(discoveredSmartLights) }
+        findViewById<View>(R.id.btn_restore_backup).setOnClickListener {
+            runCatching {
+                restoreBackupLauncher.launch(SettingsBackupUi.createOpenDocumentIntent())
+            }.onFailure {
+                Toast.makeText(this, "Could not open file picker", Toast.LENGTH_SHORT).show()
+            }
+        }
         findViewById<View>(R.id.btn_bt_scan).setOnClickListener { startNearbyPcScan() }
         findViewById<View>(R.id.btn_bt_discoverable).setOnClickListener { requestDiscoverableForPc() }
         findViewById<View>(R.id.btn_bt_refresh).setOnClickListener { refreshBluetoothDevices() }
         findViewById<View>(R.id.btn_bt_back_network).setOnClickListener {
             btPairingPending = false
-            btHid.stopDiscoveryScan()
+            btHid.cancelPendingConnection()
             btHid.onAnyHostConnected = null
             btHid.onRegistrationChanged = null
-            restoreBluetoothAdapterNameIfChanged()
             unregisterBtReceiver()
-            startDiscovery()
+            if (repairTarget != null) {
+                finish()
+            } else {
+                startDiscovery()
+            }
         }
-        startDiscovery()
+        if (repairTarget != null) {
+            openBluetoothPcSetup()
+        } else if (repairShieldTarget != null && repairShieldTarget.ip.isNotBlank()) {
+            selectShield(repairShieldTarget.ip, repairShieldTarget.name, repairShieldTarget.type)
+        } else {
+            startDiscovery()
+            // If user tapped a .tvpower file on a fresh install, open the restore sheet immediately
+            if (intent?.action == Intent.ACTION_VIEW && intent.data != null) {
+                val uri = intent.data!!
+                intent.data = null
+                SettingsBackupUi.handleRestoreUri(this, prefs, uri)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (btPairingPending) {
+            btHid.syncConnectedHost()
+        }
+        if (currentScreen == Screen.BT_PC) {
+            updateBluetoothStatusBanner()
+            refreshBluetoothDevices()
+            if (nearbyBtDevices.isNotEmpty()) refreshNearbyBluetoothDevices()
+        }
     }
 
     // The remote below resumes before this activity is destroyed and copies the live prefs into
@@ -102,10 +158,17 @@ class SetupActivity : AppCompatActivity() {
         btHid.stopDiscoveryScan()
         btHid.onAnyHostConnected = null
         btHid.onRegistrationChanged = null
-        if (!added) restoreBluetoothAdapterNameIfChanged()
+        if (!added) {
+            if (TvStore.list(prefs).none { TvStore.isBtPc(it) }) {
+                btHid.stopAndUnregister()
+            } else {
+                btHid.cancelPendingConnection()
+            }
+        }
         unregisterBtReceiver()
         stopPairing?.invoke()
         pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
+        clearBtRetryRunnables()
         cancelAddIfAbandoned()
     }
 
@@ -124,18 +187,18 @@ class SetupActivity : AppCompatActivity() {
 
     private fun startDiscovery() {
         showScreen(Screen.SEARCHING)
-        Thread {
+        AppExecutors.io {
             val tvList = java.util.concurrent.atomic.AtomicReference<List<TvDiscovery.Found>>(emptyList())
             val samsungList = java.util.concurrent.atomic.AtomicReference<List<SamsungDiscovery.FoundSamsung>>(emptyList())
             val shieldList = java.util.concurrent.atomic.AtomicReference<List<ShieldDiscovery.FoundShield>>(emptyList())
             val pcList = java.util.concurrent.atomic.AtomicReference<List<WifiPcProto.DiscoveredPc>>(emptyList())
             val lightsList = java.util.concurrent.atomic.AtomicReference<List<SmartDiscoveredDevice>>(emptyList())
             val latch = java.util.concurrent.CountDownLatch(5)
-            Thread { tvList.set(TvDiscovery.discoverDetailed(this)); latch.countDown() }.start()
-            Thread { samsungList.set(SamsungDiscovery.discover(this)); latch.countDown() }.start()
-            Thread { shieldList.set(ShieldDiscovery.discover(this)); latch.countDown() }.start()
-            Thread { pcList.set(WifiPcDiscovery.discover(this)); latch.countDown() }.start()
-            Thread { lightsList.set(SmartDriverRegistry.discoverAll(this, timeoutMs = 2200L)); latch.countDown() }.start()
+            AppExecutors.io { tvList.set(TvDiscovery.discoverDetailed(this)); latch.countDown() }
+            AppExecutors.io { samsungList.set(SamsungDiscovery.discover(this)); latch.countDown() }
+            AppExecutors.io { shieldList.set(ShieldDiscovery.discover(this)); latch.countDown() }
+            AppExecutors.io { pcList.set(WifiPcDiscovery.discover(this)); latch.countDown() }
+            AppExecutors.io { lightsList.set(SmartDriverRegistry.discoverAll(this, timeoutMs = 2200L)); latch.countDown() }
             latch.await()
 
             val devices = ArrayList<DiscoveredDevice>()
@@ -168,7 +231,7 @@ class SetupActivity : AppCompatActivity() {
             runOnUiThread {
                 if (currentScreen == Screen.SEARCHING) showTvList(devices)
             }
-        }.start()
+        }
     }
 
     private fun showTvList(devices: List<DiscoveredDevice>) {
@@ -386,7 +449,7 @@ class SetupActivity : AppCompatActivity() {
             return
         }
         Toast.makeText(this, "Connecting to Yeelight at $ip…", Toast.LENGTH_SHORT).show()
-        Thread {
+        AppExecutors.io {
             YeelightDriver.bindContext(this)
             val probed = YeelightDriver.probeManual(ip)
             runOnUiThread {
@@ -397,7 +460,7 @@ class SetupActivity : AppCompatActivity() {
                     field.error = "No Yeelight LAN response on $ip:55443"
                 }
             }
-        }.start()
+        }
     }
 
     // ── Pairing ───────────────────────────────────────────────────────────────
@@ -430,11 +493,11 @@ class SetupActivity : AppCompatActivity() {
                     prefs.edit().putString("device_type", TvStore.TYPE_WEBOS).apply()
                     pairedUdn = udns[ip]
                     // Grab MAC (and the fingerprint, if discovery did not have it) while the name step shows
-                    Thread {
+                    AppExecutors.io {
                         val mac = client.getMacFromDevice()
                         if (mac != null) runOnUiThread { if (!addCancelled) client.saveTvMac(mac) }
                         if (pairedUdn == null) pairedUdn = TvDiscovery.fingerprint(this, ip)
-                    }.start()
+                    }
                     showSuccess(ip, TvStore.TYPE_WEBOS, null)
                 }
             }
@@ -456,7 +519,7 @@ class SetupActivity : AppCompatActivity() {
             showPairingFailed(ip, deviceType = TvStore.TYPE_SAMSUNG, suggestedName = suggestedName)
         }.also { timeoutHandler.postDelayed(it, 40_000) }
 
-        Thread {
+        AppExecutors.io {
             val res = samsungClient.pair(ip, timeoutMs = 35_000L)
             runOnUiThread {
                 pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
@@ -487,7 +550,7 @@ class SetupActivity : AppCompatActivity() {
                     }
                 }
             }
-        }.start()
+        }
     }
 
     private fun selectShield(ip: String, suggestedName: String?, deviceType: String = TvStore.TYPE_SHIELD) {
@@ -563,7 +626,7 @@ class SetupActivity : AppCompatActivity() {
                 pinError.visibility = View.GONE
                 pinSubmit.isEnabled = false
                 pinSubmit.text = "Pairing…"
-                Thread {
+                AppExecutors.io {
                     val res = session.submitPin(pin)
                     runOnUiThread {
                         if (addCancelled || isFinishing) return@runOnUiThread
@@ -572,8 +635,20 @@ class SetupActivity : AppCompatActivity() {
                                 (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                                     .hideSoftInputFromWindow(pinField.windowToken, 0)
                                 pinGroup.visibility = View.GONE
-                                shieldClient.savePairedDevice(ip, session.fingerprint(), deviceType)
-                                showSuccess(ip, deviceType, suggestedName)
+                                val existingShield = repairShieldId?.let { id ->
+                                    TvStore.list(prefs).firstOrNull { it.id == id }
+                                }
+                                if (existingShield != null) {
+                                    added = true
+                                    TvStore.switchTo(prefs, existingShield.id)
+                                    shieldClient.savePairedDevice(ip, session.fingerprint(), existingShield.type)
+                                    TvStore.syncFromLive(prefs)
+                                    Toast.makeText(this, "Re-paired ${existingShield.name}", Toast.LENGTH_SHORT).show()
+                                    finish()
+                                } else {
+                                    shieldClient.savePairedDevice(ip, session.fingerprint(), deviceType)
+                                    showSuccess(ip, deviceType, suggestedName)
+                                }
                             }
                             is ShieldClient.PinResult.InvalidPin -> {
                                 pinSubmit.isEnabled = true
@@ -588,7 +663,7 @@ class SetupActivity : AppCompatActivity() {
                             }
                         }
                     }
-                }.start()
+                }
             }
         }
         pinSubmit.setOnClickListener { submit() }
@@ -609,7 +684,7 @@ class SetupActivity : AppCompatActivity() {
             showPairingFailed(ip, deviceType = TvStore.TYPE_WIFI_PC, suggestedName = suggestedName)
         }.also { timeoutHandler.postDelayed(it, 10_000) }
 
-        Thread {
+        AppExecutors.io {
             val res = wifiPc.startPairing(ip)
             runOnUiThread {
                 pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
@@ -624,7 +699,7 @@ class SetupActivity : AppCompatActivity() {
                     showWifiPcPinPrompt(ip, session, suggestedName)
                 }
             }
-        }.start()
+        }
     }
 
     private fun showWifiPcPinPrompt(
@@ -670,7 +745,7 @@ class SetupActivity : AppCompatActivity() {
                 pinError.visibility = View.GONE
                 pinSubmit.isEnabled = false
                 pinSubmit.text = "Pairing…"
-                Thread {
+                AppExecutors.io {
                     val res = session.submitPin(pin)
                     runOnUiThread {
                         if (addCancelled || isFinishing) {
@@ -700,7 +775,7 @@ class SetupActivity : AppCompatActivity() {
                             pinField.selectAll()
                         }
                     }
-                }.start()
+                }
             }
         }
         pinSubmit.setOnClickListener { submit() }
@@ -750,7 +825,13 @@ class SetupActivity : AppCompatActivity() {
                 else -> selectTv(ip)
             }
         }
-        search.setOnClickListener { startDiscovery() }
+        if (repairShieldId != null) {
+            search.text = "Cancel"
+            search.setOnClickListener { finish() }
+        } else {
+            search.text = "Search again"
+            search.setOnClickListener { startDiscovery() }
+        }
     }
 
     private fun showPairingScreen(
@@ -846,7 +927,7 @@ class SetupActivity : AppCompatActivity() {
                     startActivity(Intent(this, MainActivity::class.java))
                     finish()
                 } else {
-                    Thread {
+                    AppExecutors.io {
                         when (type) {
                             TvStore.TYPE_SHIELD, TvStore.TYPE_ANDROID_TV -> {
                                 val apps = shieldClient.listApps()
@@ -877,7 +958,7 @@ class SetupActivity : AppCompatActivity() {
                             startActivity(Intent(this, MainActivity::class.java))
                             finish()
                         }
-                    }.start()
+                    }
                 }
             }
         }
@@ -920,16 +1001,22 @@ class SetupActivity : AppCompatActivity() {
         btHid.onAnyHostConnected = { address, name ->
             runOnUiThread {
                 if (!btPairingPending || isFinishing || addCancelled) return@runOnUiThread
+                val repairTarget = repairBtId?.let { id -> TvStore.list(prefs).firstOrNull { it.id == id } }
+                if (repairTarget != null) {
+                    finishBluetoothPcRepair(repairTarget, address)
+                    return@runOnUiThread
+                }
                 val existing = TvStore.match(prefs, address, address, TvStore.TYPE_BT_PC)
                 if (existing != null) {
-                    Toast.makeText(this, "${existing.name} is already added", Toast.LENGTH_SHORT).show()
+                    // Re-pairing an already saved/restored Bluetooth PC keeps its shortcuts & settings
+                    if (addMode) TvStore.cancelAdd(prefs)
+                    finishBluetoothPcRepair(existing, address)
                     return@runOnUiThread
                 }
                 completeBluetoothPcPairing(address, name)
             }
         }
-        btHid.start()
-        applyDesiredBluetoothName()
+        btHid.prepareForPairing()
         updateBluetoothStatusBanner()
         refreshBluetoothDevices()
         if (btDiscoverableAfterPerm) {
@@ -958,7 +1045,6 @@ class SetupActivity : AppCompatActivity() {
             return
         }
         registerBtReceiver()
-        applyDesiredBluetoothName()
         beginNearbyPcScan()
     }
 
@@ -1001,16 +1087,17 @@ class SetupActivity : AppCompatActivity() {
                 cornerRadius = 14 * d
             }
         }
-        if (nearbyBtDevices.isEmpty()) {
+        val bondedAddrs = btHid.bondedDevices().map { it.address.uppercase() }.toSet()
+        val deduped = BluetoothHidClient.deduplicateNearbyHosts(nearbyBtDevices.values, bondedAddrs)
+        if (deduped.isEmpty()) {
             card.addView(TextView(this).apply {
-                text = "Searching… Make sure Bluetooth is open on your Windows 10 PC."
+                text = "Searching… Make sure Bluetooth is open on your Windows PC."
                 textSize = 13f
                 setTextColor(theme.secondaryText)
                 setPadding((16 * d).toInt(), (14 * d).toInt(), (16 * d).toInt(), (14 * d).toInt())
             })
         } else {
-            val bondedAddrs = btHid.bondedDevices().map { it.address.uppercase() }.toSet()
-            nearbyBtDevices.entries.forEachIndexed { idx, (address, name) ->
+            deduped.forEachIndexed { idx, host ->
                 if (idx > 0) {
                     card.addView(View(this).apply {
                         setBackgroundColor(theme.divider)
@@ -1019,7 +1106,7 @@ class SetupActivity : AppCompatActivity() {
                         ).also { it.marginStart = (16 * d).toInt() }
                     })
                 }
-                val isBonded = address.uppercase() in bondedAddrs
+                val isBonded = host.address.uppercase() in bondedAddrs
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -1029,18 +1116,18 @@ class SetupActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, (58 * d).toInt()
                     )
-                    setOnClickListener { pairAndConnectBluetoothPc(address, name) }
+                    setOnClickListener { pairAndConnectBluetoothPc(host.address, host.name) }
                 }
                 row.addView(LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     addView(TextView(this@SetupActivity).apply {
-                        text = name
+                        text = host.name
                         textSize = 15f
                         setTextColor(theme.primaryText)
                     })
                     addView(TextView(this@SetupActivity).apply {
-                        text = if (isBonded) "$address · Paired (tap to connect)" else "$address · Tap to pair as Mouse & Keyboard"
+                        text = if (isBonded) "${host.address} · Paired (tap to connect)" else "${host.address} · Tap to pair as Mouse & Keyboard"
                         textSize = 12f
                         setTextColor(theme.secondaryText)
                     })
@@ -1055,7 +1142,7 @@ class SetupActivity : AppCompatActivity() {
         btHid.stopDiscoveryScan()
         btScanning = false
         findViewById<android.widget.Button>(R.id.btn_bt_scan).text = "Scan for PCs"
-        applyDesiredBluetoothName()
+        btHid.prepareForPairing()
         selectBluetoothPc(address, name, initiateBond = true)
     }
 
@@ -1075,26 +1162,8 @@ class SetupActivity : AppCompatActivity() {
             return
         }
         registerBtReceiver()
-        applyDesiredBluetoothName()
+        btHid.prepareForPairing()
         launchDiscoverableWhenReady()
-    }
-
-    private fun applyDesiredBluetoothName() {
-        val field = findViewById<android.widget.EditText>(R.id.edit_bt_device_name)
-        val desired = field.text.toString().trim().ifBlank { DEFAULT_BT_NAME }
-        val current = btHid.getLocalDeviceName()
-        if (originalBtAdapterName == null && !current.isNullOrBlank() && current != desired) {
-            originalBtAdapterName = current
-        }
-        if (current != desired) {
-            btHid.setLocalDeviceName(desired)
-        }
-    }
-
-    private fun restoreBluetoothAdapterNameIfChanged() {
-        val orig = originalBtAdapterName ?: return
-        originalBtAdapterName = null
-        btHid.setLocalDeviceName(orig)
     }
 
     private fun launchDiscoverableWhenReady() {
@@ -1127,8 +1196,7 @@ class SetupActivity : AppCompatActivity() {
 
     private fun updateBluetoothStatusBanner() {
         val banner = findViewById<TextView>(R.id.bt_pc_status)
-        val visibleName = btHid.getLocalDeviceName()
-            ?: findViewById<android.widget.EditText>(R.id.edit_bt_device_name).text.toString().trim().ifBlank { DEFAULT_BT_NAME }
+        val visibleName = btHid.getLocalDeviceName() ?: BluetoothHidClient.localDeviceName(this)
         val theme = ThemeManager.getActiveTheme(this)
         when {
             !btHid.isAppRegistered() -> {
@@ -1160,9 +1228,14 @@ class SetupActivity : AppCompatActivity() {
                         BluetoothDevice.EXTRA_DEVICE,
                         BluetoothDevice::class.java,
                     ) ?: return
+                    val devType = runCatching { dev.type }.getOrDefault(BluetoothDevice.DEVICE_TYPE_UNKNOWN)
+                    // Ignore BLE-only beacons — Bluetooth HID Mouse & Keyboard requires Classic/Dual-mode
+                    if (devType == BluetoothDevice.DEVICE_TYPE_LE) return
                     val name = runCatching { dev.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: return
-                    if (nearbyBtDevices[dev.address] != name) {
-                        nearbyBtDevices[dev.address] = name
+                    val majorClass = runCatching { dev.bluetoothClass?.majorDeviceClass }.getOrNull() ?: 0
+                    val candidate = BluetoothHidClient.NearbyHost(dev.address, name, devType, majorClass)
+                    if (nearbyBtDevices[dev.address] != candidate) {
+                        nearbyBtDevices[dev.address] = candidate
                         if (currentScreen == Screen.BT_PC) refreshNearbyBluetoothDevices()
                     }
                 }
@@ -1173,21 +1246,31 @@ class SetupActivity : AppCompatActivity() {
                 }
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
                     val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
+                    if (state == BluetoothDevice.BOND_BONDED || state == BluetoothDevice.BOND_NONE) {
+                        if (currentScreen == Screen.BT_PC) {
+                            refreshBluetoothDevices()
+                            if (nearbyBtDevices.isNotEmpty()) refreshNearbyBluetoothDevices()
+                        }
+                    }
                     if (state == BluetoothDevice.BOND_BONDED) {
                         val dev = androidx.core.content.IntentCompat.getParcelableExtra(
                             intent,
                             BluetoothDevice.EXTRA_DEVICE,
                             BluetoothDevice::class.java,
                         )
-                        if (currentScreen == Screen.BT_PC) refreshBluetoothDevices()
                         if (dev != null && btPairingPending) {
-                            // Brief settle delay after bonding so Windows 10 finishes loading hidbth.sys
-                            // before we open the HID interrupt channel.
-                            timeoutHandler.postDelayed({
-                                if (btPairingPending && !isFinishing) {
-                                    btHid.connectAddress(dev.address)
-                                }
-                            }, 600L)
+                            val devName = runCatching { dev.name }.getOrNull()?.takeIf { it.isNotBlank() }
+                                ?: btPairingTargetName.ifBlank { dev.address }
+                            if (currentScreen == Screen.PAIRING) {
+                                findViewById<TextView>(R.id.pairing_message).text =
+                                    "Paired with $devName!\nConnecting Mouse & Keyboard…"
+                                // Reset timeout after bonding completes so time spent accepting OS
+                                // pairing prompts never cuts short Windows HID driver initialization.
+                                armBluetoothPairingTimeout(dev.address, devName, initiateBond = false, timeoutMs = 15_000L)
+                            }
+                            // Windows takes 1-6s after bonding to load hidbth.sys + mouhid/kbdhid;
+                            // retry HID connect gently (connectAddress safely no-ops if already connecting).
+                            scheduleBtConnectRetries(dev.address, delaysMs = longArrayOf(800L, 2800L, 5500L, 9000L))
                         }
                     }
                 }
@@ -1251,38 +1334,84 @@ class SetupActivity : AppCompatActivity() {
                     })
                 }
                 val already = TvStore.match(prefs, host.address, host.address, TvStore.TYPE_BT_PC)
+                val displayName = already?.name ?: host.name
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    isClickable = already == null
-                    isFocusable = already == null
-                    alpha = if (already == null) 1f else 0.45f
-                    setPadding((16 * d).toInt(), 0, (16 * d).toInt(), 0)
+                    isClickable = true
+                    isFocusable = true
+                    setPadding((16 * d).toInt(), 0, (8 * d).toInt(), 0)
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, (60 * d).toInt()
                     )
-                    if (already == null) {
-                        setOnClickListener { selectBluetoothPc(host.address, host.name) }
-                    }
+                    setOnClickListener { selectBluetoothPc(host.address, displayName) }
                 }
                 row.addView(LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     addView(TextView(this@SetupActivity).apply {
-                        text = already?.name ?: host.name
+                        text = displayName
                         textSize = 16f
                         setTextColor(theme.primaryText)
                     })
                     addView(TextView(this@SetupActivity).apply {
-                        text = if (already == null) "Bluetooth · ${host.address}" else "Bluetooth PC · ${host.address} · already added"
+                        text = when {
+                            repairBtId != null -> "Bluetooth · ${host.address} · tap to pair & connect"
+                            already != null -> "Bluetooth PC · ${host.address} · saved (tap to reconnect)"
+                            else -> "Bluetooth · ${host.address}"
+                        }
                         textSize = 13f
                         setTextColor(theme.secondaryText)
                     })
+                })
+                // Subtle unpair button so stale/hidden OS bonds can be cleared directly
+                row.addView(android.widget.ImageView(this).apply {
+                    setImageResource(R.drawable.ic_close)
+                    setColorFilter(ColorUtil.withAlpha(theme.secondaryText, 0xAA))
+                    contentDescription = "Unpair $displayName"
+                    scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+                    val pad = (10 * d).toInt()
+                    setPadding(pad, pad, pad, pad)
+                    layoutParams = LinearLayout.LayoutParams((40 * d).toInt(), (40 * d).toInt())
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { confirmUnpairBluetoothHost(host.address, displayName) }
                 })
                 card.addView(row)
             }
         }
         container.addView(card)
+    }
+
+    private fun confirmUnpairBluetoothHost(address: String, name: String) {
+        showWarningSheet(
+            chipText = "UNPAIR BLUETOOTH",
+            title = "Forget $name on this phone?",
+            body = "Removes the Android Bluetooth pairing for $name ($address) so you can pair fresh as a Mouse & Keyboard.",
+            buttonText = "Unpair",
+            cancelClosesScreen = false,
+            onAccept = {
+                val started = btHid.unpairDevice(address)
+                if (started) {
+                    Toast.makeText(this, "Unpairing $name…", Toast.LENGTH_SHORT).show()
+                    timeoutHandler.postDelayed({
+                        if (!isFinishing && currentScreen == Screen.BT_PC) {
+                            refreshBluetoothDevices()
+                            if (nearbyBtDevices.isNotEmpty()) refreshNearbyBluetoothDevices()
+                        }
+                    }, 500L)
+                } else {
+                    Toast.makeText(
+                        this,
+                        "Open Bluetooth settings → Previously connected devices to forget $name",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    runCatching {
+                        startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
+                    }
+                }
+            },
+        )
     }
 
     private fun selectBluetoothPc(address: String, name: String, initiateBond: Boolean = false) {
@@ -1312,14 +1441,49 @@ class SetupActivity : AppCompatActivity() {
         retryBtn.visibility = View.GONE
         backBtn.visibility = View.GONE
 
+        btPairingTargetName = name
         btPairingPending = true
+        clearBtRetryRunnables()
+        armBluetoothPairingTimeout(
+            address = address,
+            name = name,
+            initiateBond = initiateBond,
+            timeoutMs = if (initiateBond) 30_000L else 15_000L,
+        )
+
+        btHid.whenRegistered {
+            if (initiateBond) {
+                btHid.bondDevice(address)
+            } else {
+                btHid.connectAddress(address)
+                runOnUiThread {
+                    if (btPairingPending && !isFinishing && !addCancelled && !btHid.isConnected()) {
+                        scheduleBtConnectRetries(address, delaysMs = longArrayOf(2500L, 5500L, 9000L))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun armBluetoothPairingTimeout(
+        address: String,
+        name: String,
+        initiateBond: Boolean,
+        timeoutMs: Long,
+    ) {
+        val theme = ThemeManager.getActiveTheme(this)
+        val retryBtn = findViewById<android.widget.Button>(R.id.btn_pairing_retry)
+        val backBtn = findViewById<android.widget.Button>(R.id.btn_pairing_search)
         pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
-        val timeoutMs = if (initiateBond) 25_000L else 8_000L
         pairingTimeout = Runnable {
             if (!btPairingPending || isFinishing || addCancelled) return@Runnable
+            if (btHid.syncConnectedHost() != null) return@Runnable
+            clearBtRetryRunnables()
+            btHid.cancelPendingConnection(address)
             findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.GONE
             findViewById<TextView>(R.id.pairing_message).apply {
-                text = "Could not connect HID Mouse & Keyboard to $name.\nIf $name was previously paired in phone/Windows Bluetooth settings, remove it on both devices first, then pair from here."
+                val diag = btHid.diagnosticSummary(address)
+                text = "Could not connect HID Mouse & Keyboard to $name.\nIf $name has an older \"TV Power Remote\" or phone pairing in Windows Bluetooth settings, remove all old entries on both devices, then pair from here.\n\n($diag)"
                 setTextColor(theme.secondaryText)
             }
             applyButton(retryBtn, theme, accent = true)
@@ -1330,20 +1494,41 @@ class SetupActivity : AppCompatActivity() {
             backBtn.text = "Back to Bluetooth list"
             backBtn.visibility = View.VISIBLE
             backBtn.setOnClickListener {
+                clearBtRetryRunnables()
+                btHid.cancelPendingConnection(address)
                 showScreen(Screen.BT_PC)
                 refreshBluetoothDevices()
             }
         }.also { timeoutHandler.postDelayed(it, timeoutMs) }
+    }
 
-        btHid.whenRegistered {
-            if (initiateBond) btHid.bondDevice(address) else btHid.connectAddress(address)
+    private fun scheduleBtConnectRetries(address: String, delaysMs: LongArray) {
+        clearBtRetryRunnables()
+        for (delay in delaysMs) {
+            val r = Runnable {
+                if (btPairingPending && !isFinishing && !addCancelled && !btHid.isConnected()) {
+                    btHid.connectAddress(address)
+                }
+            }
+            btRetryRunnables.add(r)
+            timeoutHandler.postDelayed(r, delay)
         }
     }
 
-    private fun completeBluetoothPcPairing(address: String, name: String) {
+    private fun clearBtRetryRunnables() {
+        for (r in btRetryRunnables) timeoutHandler.removeCallbacks(r)
+        btRetryRunnables.clear()
+    }
+
+    private fun stopBluetoothPairingSession() {
         btPairingPending = false
         btHid.onAnyHostConnected = null
         pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
+        clearBtRetryRunnables()
+    }
+
+    private fun completeBluetoothPcPairing(address: String, name: String) {
+        stopBluetoothPairingSession()
         val theme = ThemeManager.getActiveTheme(this)
         val d = resources.displayMetrics.density
         showScreen(Screen.PAIRING)
@@ -1365,6 +1550,15 @@ class SetupActivity : AppCompatActivity() {
             .apply()
         pairedUdn = address
         showSuccess(address, TvStore.TYPE_BT_PC, name)
+    }
+
+    private fun finishBluetoothPcRepair(existing: TvStore.Tv, address: String) {
+        stopBluetoothPairingSession()
+        added = true
+        TvStore.update(prefs, existing.id, existing.name, address, address)
+        TvStore.switchTo(prefs, existing.id)
+        Toast.makeText(this, "Paired ${existing.name} with this phone", Toast.LENGTH_SHORT).show()
+        finish()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -1396,7 +1590,8 @@ class SetupActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_ADD_TV = "add_tv"
-        private const val DEFAULT_BT_NAME = "TV Power Remote"
+        const val EXTRA_REPAIR_BT_ID = "repair_bt_id"
+        const val EXTRA_REPAIR_SHIELD_ID = "repair_shield_id"
         private const val REQ_BT_PERMS = 401
         private const val REQ_BT_ENABLE = 402
         private const val REQ_BT_DISCOVERABLE = 403
@@ -1413,6 +1608,8 @@ class SetupActivity : AppCompatActivity() {
             if (s == Screen.SEARCHING || s == Screen.TV_LIST) View.VISIBLE else View.GONE
         findViewById<View>(R.id.btn_smart_lights_mode).visibility =
             if (s == Screen.SEARCHING || s == Screen.TV_LIST) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.btn_restore_backup).visibility =
+            if (!addMode && (s == Screen.SEARCHING || s == Screen.TV_LIST)) View.VISIBLE else View.GONE
         findViewById<View>(R.id.btn_ir_only).visibility =
             if (s != Screen.PAIRING && s != Screen.BT_PC && !addMode && hasIr) View.VISIBLE else View.GONE
     }
@@ -1434,20 +1631,10 @@ class SetupActivity : AppCompatActivity() {
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun applyTheme() {
         val theme = ThemeManager.getActiveTheme(this)
         ThemeManager.applyToRoot(findViewById(R.id.setup_root), theme)
-        window.statusBarColor = theme.windowBg
-        window.navigationBarColor = theme.windowBg
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val flags = window.decorView.systemUiVisibility
-            window.decorView.systemUiVisibility = if (theme.statusBarLightIcons)
-                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-            else
-                flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-        }
+        SystemBars.styleWindow(this, theme)
 
         findViewById<TextView>(R.id.setup_title).setTextColor(theme.primaryText)
         findViewById<TextView>(R.id.setup_subtitle).setTextColor(theme.secondaryText)
@@ -1458,19 +1645,14 @@ class SetupActivity : AppCompatActivity() {
             setColor(theme.surfaceBg)
             cornerRadius = 14 * d
         }
-        findViewById<View>(R.id.bt_info_divider).setBackgroundColor(theme.divider)
         findViewById<TextView>(R.id.bt_pc_status).setTextColor(theme.primaryText)
         findViewById<TextView>(R.id.bt_pc_hint).setTextColor(theme.secondaryText)
-        findViewById<TextView>(R.id.bt_name_label).setTextColor(theme.primaryText)
-        findViewById<android.widget.EditText>(R.id.edit_bt_device_name).apply {
-            setTextColor(theme.secondaryText)
-            setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x78))
-        }
         findViewById<TextView>(R.id.bt_nearby_label).setTextColor(theme.sectionLabel)
         findViewById<TextView>(R.id.bt_devices_label).setTextColor(theme.sectionLabel)
         findViewById<TextView>(R.id.btn_bt_refresh).setTextColor(theme.btnAccentBg)
         applyButton(findViewById(R.id.btn_bt_pc_mode), theme, accent = false)
         applyButton(findViewById(R.id.btn_smart_lights_mode), theme, accent = false)
+        applyButton(findViewById(R.id.btn_restore_backup), theme, accent = false)
         applyButton(findViewById(R.id.btn_bt_scan), theme, accent = true)
         applyButton(findViewById(R.id.btn_bt_discoverable), theme, accent = false)
         findViewById<TextView>(R.id.btn_bt_back_network).apply {

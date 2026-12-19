@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
+import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -34,12 +35,21 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         data object Unsupported : State()
         data object NeedsPermission : State()
         data object BluetoothOff : State()
+        data class NotPaired(val address: String) : State()
         data object Disconnected : State()
         data object Connecting : State()
         data class Connected(val address: String, val name: String) : State()
     }
 
     data class BondedHost(val address: String, val name: String)
+
+    /** Discovered nearby Bluetooth host candidate used to deduplicate multi-MAC PC advertisements. */
+    data class NearbyHost(
+        val address: String,
+        val name: String,
+        val deviceType: Int,
+        val majorClass: Int,
+    )
 
     companion object {
         // 5 ms (200 Hz) motion coalescing ceiling keeps HCI TX queue clear with 0 ms first-packet lag.
@@ -73,11 +83,6 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
                 ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
                 PackageManager.PERMISSION_GRANTED
 
-        fun hasAdvertisePermission(context: Context): Boolean =
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADVERTISE) ==
-                PackageManager.PERMISSION_GRANTED
-
         fun hasScanPermission(context: Context): Boolean =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) ==
@@ -86,11 +91,87 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
                 ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
                     PackageManager.PERMISSION_GRANTED
             }
+
+        /**
+         * Returns the phone OS's preferred device name (Bluetooth adapter name, falling back to
+         * Android's Device Name setting or hardware model) without modifying or overriding the
+         * system Bluetooth name.
+         */
+        @SuppressLint("MissingPermission")
+        fun localDeviceName(context: Context): String {
+            val btName = if (hasConnectPermission(context)) {
+                runCatching {
+                    (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
+                        ?.adapter?.name
+                }.getOrNull()
+            } else null
+            val globalName = runCatching {
+                Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
+            }.getOrNull()
+            return resolveOsDeviceName(
+                adapterName = btName,
+                deviceName = globalName,
+                manufacturer = Build.MANUFACTURER,
+                model = Build.MODEL,
+            )
+        }
+
+        internal fun resolveOsDeviceName(
+            adapterName: String?,
+            deviceName: String? = null,
+            manufacturer: String? = null,
+            model: String? = null,
+        ): String {
+            adapterName?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+            deviceName?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+            val cleanModel = model?.trim()?.replace(Regex("\\s+"), " ").orEmpty()
+            val cleanMfr = manufacturer?.trim()?.replace(Regex("\\s+"), " ").orEmpty()
+            if (cleanModel.isEmpty()) return cleanMfr.ifEmpty { "Android Device" }
+            if (cleanMfr.isEmpty() || cleanModel.startsWith(cleanMfr, ignoreCase = true)) {
+                return cleanModel
+            }
+            val prettyMfr = cleanMfr.replaceFirstChar {
+                if (it.isLowerCase()) it.titlecase(java.util.Locale.US) else it.toString()
+            }
+            return "$prettyMfr $cleanModel"
+        }
+
+        /**
+         * Deduplicates discovered Bluetooth devices that share the same name across multiple MAC
+         * addresses (e.g. a Windows PC broadcasting both its Classic MAC and rotating BLE RPAs),
+         * keeping the single highest-priority Classic/Computer candidate per device name.
+         */
+        internal fun deduplicateNearbyHosts(
+            candidates: Collection<NearbyHost>,
+            bondedAddressesUpper: Set<String> = emptySet(),
+        ): List<NearbyHost> {
+            val bestByName = LinkedHashMap<String, NearbyHost>()
+            val bestScore = HashMap<String, Int>()
+            for (host in candidates) {
+                if (host.deviceType == BluetoothDevice.DEVICE_TYPE_LE) continue
+                val key = host.name.trim().lowercase(java.util.Locale.US)
+                if (key.isEmpty()) continue
+                var score = 0
+                if (host.address.uppercase(java.util.Locale.US) in bondedAddressesUpper) score += 4
+                if (host.majorClass == android.bluetooth.BluetoothClass.Device.Major.COMPUTER) score += 3
+                score += when (host.deviceType) {
+                    BluetoothDevice.DEVICE_TYPE_CLASSIC -> 2
+                    BluetoothDevice.DEVICE_TYPE_DUAL -> 1
+                    else -> 0
+                }
+                val prev = bestScore[key]
+                if (prev == null || score > prev) {
+                    bestScore[key] = score
+                    bestByName[key] = host
+                }
+            }
+            return bestByName.values.toList()
+        }
     }
 
     private sealed class Action {
         data class Click(val buttonBit: Int) : Action()
-        data class KeyCombo(val modifiers: Int, val keyCodes: IntArray) : Action()
+        class KeyCombo(val modifiers: Int, val keyCodes: IntArray) : Action()
         data class KeyTap(val modifiers: Int, val keyCode: Int) : Action()
         data class KeyRepeat(val modifiers: Int, val keyCode: Int, val count: Int) : Action()
         data class ModifierState(val modBit: Int, val down: Boolean) : Action()
@@ -107,10 +188,15 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
     private val lock = Any()
     @Volatile private var hidProxy: BluetoothHidDevice? = null
     @Volatile private var appRegistered = false
+    @Volatile private var appRegistering = false
     @Volatile private var proxyRequested = false
+    private val regGeneration = AtomicInteger(0)
     @Volatile private var targetAddress: String = ""
     @Volatile private var connectedDevice: BluetoothDevice? = null
     @Volatile private var currentState: State = State.Disconnected
+    @Volatile private var lastRegisterResult: Boolean? = null
+    @Volatile private var lastConnectResult: Boolean? = null
+    @Volatile private var lastUnplugSeen: Boolean = false
 
     // Lock-free hot path for 120Hz+ touchpad deltas
     private val pendingDx = AtomicInteger(0)
@@ -154,26 +240,16 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
     fun isAppRegistered(): Boolean = appRegistered && hidProxy != null
 
     @SuppressLint("MissingPermission")
-    fun isDiscoverable(): Boolean {
-        if (!hasConnectPermission(appContext)) return false
-        return runCatching {
-            adapter()?.scanMode == BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE
-        }.getOrDefault(false)
-    }
+    fun isDiscoverable(): Boolean =
+        hasConnectPermission(appContext) &&
+            runCatching {
+                adapter()?.scanMode == BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE
+            }.getOrDefault(false)
 
     @SuppressLint("MissingPermission")
     fun getLocalDeviceName(): String? {
         if (!hasConnectPermission(appContext)) return null
         return runCatching { adapter()?.name?.takeIf { it.isNotBlank() } }.getOrNull()
-    }
-
-    @SuppressLint("MissingPermission")
-    fun setLocalDeviceName(name: String): Boolean {
-        val clean = name.trim()
-        if (clean.isEmpty() || !hasConnectPermission(appContext)) return false
-        val bt = adapter() ?: return false
-        if (!bt.isEnabled) return false
-        return runCatching { bt.setName(clean) }.getOrDefault(false)
     }
 
     /** Runs [callback] immediately if the HID profile is registered, or as soon as registration finishes. */
@@ -215,15 +291,68 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
             connectAddress(address)
             return true
         }
+        // Prefer Bluetooth Classic BR/EDR transport on dual-mode Windows PCs so Android doesn't
+        // bond over BLE-only (which cannot carry Classic BluetoothHidDevice).
+        val bredrOk = runCatching {
+            val m = BluetoothDevice::class.java.getMethod("createBond", Int::class.javaPrimitiveType)
+            (m.invoke(dev, BluetoothDevice.TRANSPORT_BREDR) as? Boolean) == true
+        }.getOrDefault(false)
+        if (bredrOk) return true
         return runCatching { dev.createBond() }.getOrDefault(false)
+    }
+
+    /** Compact diagnostic summary for Bluetooth pairing troubleshooting. */
+    @SuppressLint("MissingPermission")
+    fun diagnosticSummary(address: String = ""): String {
+        val bt = adapter()
+        val dev = if (address.isNotBlank() && hasConnectPermission(appContext)) {
+            runCatching { bt?.getRemoteDevice(address) }.getOrNull()
+        } else null
+        val bondStr = when (runCatching { dev?.bondState }.getOrNull()) {
+            BluetoothDevice.BOND_BONDED -> "BONDED"
+            BluetoothDevice.BOND_BONDING -> "BONDING"
+            BluetoothDevice.BOND_NONE -> "NONE"
+            else -> "?"
+        }
+        val typeStr = when (runCatching { dev?.type }.getOrNull()) {
+            BluetoothDevice.DEVICE_TYPE_CLASSIC -> "CLASSIC"
+            BluetoothDevice.DEVICE_TYPE_DUAL -> "DUAL"
+            BluetoothDevice.DEVICE_TYPE_LE -> "LE"
+            else -> "UNK"
+        }
+        val proxyState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dev != null && hasConnectPermission(appContext)) {
+            when (runCatching { hidProxy?.getConnectionState(dev) }.getOrNull()) {
+                BluetoothProfile.STATE_CONNECTED -> "CONNECTED"
+                BluetoothProfile.STATE_CONNECTING -> "CONNECTING"
+                BluetoothProfile.STATE_DISCONNECTED -> "DISCONNECTED"
+                else -> "?"
+            }
+        } else "?"
+        val localName = getLocalDeviceName() ?: "?"
+        val hidStr = if (isAppRegistered()) "ready" else if (appRegistering) "registering" else "off(reg=$lastRegisterResult)"
+        return "HID=$hidStr · bond=$bondStr($typeStr) · connect=$lastConnectResult · link=$proxyState · unplug=$lastUnplugSeen · name=\"$localName\""
     }
 
     fun state(): State = currentState
 
     override fun isConnected(): Boolean = connectedDevice != null && hidProxy != null && appRegistered
 
-    fun connectedAddress(): String? = connectedDevice?.address
+    @SuppressLint("MissingPermission")
+    fun isHostBonded(address: String): Boolean {
+        if (address.isBlank() || !isSupported() || !hasConnectPermission(appContext)) return false
+        val bt = adapter() ?: return false
+        if (!bt.isEnabled) return false
+        return runCatching {
+            val dev = bt.getRemoteDevice(address)
+            dev.bondState == BluetoothDevice.BOND_BONDED && dev.type != BluetoothDevice.DEVICE_TYPE_LE
+        }.getOrDefault(false)
+    }
 
+    /**
+     * Lists currently bonded Bluetooth Classic / Dual-mode hosts compatible with HID Device.
+     * Excludes BLE-only (`DEVICE_TYPE_LE`) bonds (such as hidden Windows Phone Link / Swift Pair
+     * entries) which Android Bluetooth Settings may hide and which cannot use Classic HID.
+     */
     @SuppressLint("MissingPermission")
     fun bondedDevices(): List<BondedHost> {
         if (!isSupported() || !hasConnectPermission(appContext)) return emptyList()
@@ -232,9 +361,36 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         return runCatching {
             bt.bondedDevices
                 .orEmpty()
+                .filter { dev ->
+                    runCatching {
+                        dev.bondState == BluetoothDevice.BOND_BONDED &&
+                            dev.type != BluetoothDevice.DEVICE_TYPE_LE
+                    }.getOrDefault(false)
+                }
                 .map { BondedHost(it.address, it.name?.takeIf { n -> n.isNotBlank() } ?: it.address) }
                 .sortedBy { it.name.lowercase() }
         }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Attempts to remove a stale Android OS Bluetooth bond via `BluetoothDevice.removeBond()`.
+     * Returns true if the OS accepted the unpair request, false if blocked (caller can open
+     * Android Bluetooth settings as a fallback).
+     */
+    @SuppressLint("MissingPermission")
+    fun unpairDevice(address: String): Boolean {
+        if (address.isBlank() || !isSupported() || !hasConnectPermission(appContext)) return false
+        val bt = adapter() ?: return false
+        if (!bt.isEnabled) return false
+        cancelPendingConnection(address)
+        if (connectedDevice?.address.equals(address, ignoreCase = true)) {
+            disconnectHost()
+        }
+        return runCatching {
+            val dev = bt.getRemoteDevice(address)
+            val method = BluetoothDevice::class.java.getMethod("removeBond")
+            (method.invoke(dev) as? Boolean) == true
+        }.getOrDefault(false)
     }
 
     /**
@@ -257,13 +413,113 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
             return
         }
 
-        if (address.isNotBlank()) {
-            targetAddress = address
-        }
+        targetAddress = address
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             startApi28(bt)
         }
+    }
+
+    /**
+     * Registers the HID profile for interactive pairing without auto-connecting to any
+     * previously saved or OS-remembered host.
+     */
+    fun prepareForPairing() {
+        targetAddress = ""
+        lastUnplugSeen = false
+        start(address = "")
+    }
+
+    /**
+     * Checks Android's HID service for an already-connected host (e.g. if Windows opened the HID
+     * channel while the OS pairing prompt had focus) and emits Connected + onAnyHostConnected.
+     */
+    @SuppressLint("MissingPermission")
+    fun syncConnectedHost(): BondedHost? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !hasConnectPermission(appContext)) return null
+        val proxy = hidProxy ?: return null
+        val existing = connectedDevice ?: runCatching { proxy.connectedDevices }.getOrDefault(emptyList()).firstOrNull()
+        return existing?.let { markHostConnected(it) }
+    }
+
+    /**
+     * Cancels any in-flight or pending connection attempt (e.g. when the user backs out of
+     * pairing or a pairing attempt times out) so the OS stops retrying in the background.
+     */
+    @SuppressLint("MissingPermission")
+    fun cancelPendingConnection(address: String = "") {
+        val addrToCancel = address.ifBlank { targetAddress }
+        targetAddress = ""
+        stopDiscoveryScan()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val proxy = hidProxy ?: return
+        if (!hasConnectPermission(appContext)) return
+        val bt = adapter()
+        callbackExecutor.execute {
+            runCatching {
+                val active = proxy.getDevicesMatchingConnectionStates(
+                    intArrayOf(BluetoothProfile.STATE_CONNECTING)
+                )
+                for (dev in active) {
+                    if (addrToCancel.isBlank() || dev.address.equals(addrToCancel, ignoreCase = true)) {
+                        proxy.disconnect(dev)
+                    }
+                }
+                if (addrToCancel.isNotBlank() && bt != null) {
+                    val target = runCatching { bt.getRemoteDevice(addrToCancel) }.getOrNull()
+                    if (target != null && connectedDevice?.address?.equals(addrToCancel, ignoreCase = true) != true) {
+                        proxy.disconnect(target)
+                    }
+                }
+            }
+        }
+        if (connectedDevice == null) publishState(State.Disconnected)
+    }
+
+    /**
+     * Fully tears down the active/pending HID connection and unregisters the HID Device profile
+     * (used when removing a Bluetooth PC from the app or restoring a backup) so Android's
+     * Bluetooth stack does not keep reconnecting or triggering pairing prompts.
+     */
+    @SuppressLint("MissingPermission")
+    fun stopAndUnregister(address: String = "") {
+        val addrToDrop = address.ifBlank { targetAddress }
+        targetAddress = ""
+        keepActive = false
+        pendingRegisteredCallbacks.clear()
+        releaseAll()
+        stopDiscoveryScan()
+        regGeneration.incrementAndGet()
+        appRegistered = false
+        appRegistering = false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val proxy = hidProxy
+        val prevConnected = connectedDevice
+        connectedDevice = null
+        heldModifiers = 0
+        buttonMask.set(0)
+        if (proxy != null && hasConnectPermission(appContext)) {
+            val bt = adapter()
+            callbackExecutor.execute {
+                runCatching {
+                    val live = proxy.getDevicesMatchingConnectionStates(
+                        intArrayOf(BluetoothProfile.STATE_CONNECTED, BluetoothProfile.STATE_CONNECTING)
+                    )
+                    for (dev in live) {
+                        proxy.disconnect(dev)
+                    }
+                    if (prevConnected != null) proxy.disconnect(prevConnected)
+                    if (addrToDrop.isNotBlank() && bt != null) {
+                        runCatching { bt.getRemoteDevice(addrToDrop) }.getOrNull()?.let { proxy.disconnect(it) }
+                    }
+                }
+                runCatching { proxy.unregisterApp() }
+                // Give com.android.bluetooth time to finish async SDP teardown before any queued registerApp()
+                sleepQuiet(250L)
+                onRegistrationChanged?.invoke(false)
+            }
+        }
+        publishState(State.Disconnected)
     }
 
     @RequiresApi(Build.VERSION_CODES.P)
@@ -294,7 +550,13 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
             if (proxyRequested) return
             proxyRequested = true
         }
-        if (targetAddress.isNotBlank()) publishState(State.Connecting)
+        if (targetAddress.isNotBlank()) {
+            if (!isHostBonded(targetAddress)) {
+                publishState(State.NotPaired(targetAddress))
+            } else {
+                publishState(State.Connecting)
+            }
+        }
         bt.getProfileProxy(appContext, profileListener, BluetoothProfile.HID_DEVICE)
     }
 
@@ -315,25 +577,43 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         }
         val current = connectedDevice
         if (current != null && current.address.equals(address, ignoreCase = true)) {
-            publishState(State.Connected(current.address, safeName(current)))
+            markHostConnected(current)
             return
         }
         val target = runCatching { bt.getRemoteDevice(address) }.getOrNull() ?: run {
-            publishState(State.Disconnected)
+            publishState(State.NotPaired(address))
+            return
+        }
+        if (runCatching { target.bondState }.getOrDefault(BluetoothDevice.BOND_NONE) != BluetoothDevice.BOND_BONDED) {
+            publishState(State.NotPaired(address))
             return
         }
         publishState(State.Connecting)
         callbackExecutor.execute {
             runCatching {
+                when (proxy.getConnectionState(target)) {
+                    BluetoothProfile.STATE_CONNECTED -> {
+                        markHostConnected(target, wakeSender = true)
+                        return@execute
+                    }
+                    // Do not interrupt an in-flight HID connection attempt with a duplicate connect() call
+                    BluetoothProfile.STATE_CONNECTING -> return@execute
+                    else -> {}
+                }
                 if (current != null && !current.address.equals(address, ignoreCase = true)) {
                     proxy.disconnect(current)
                 }
                 val ok = proxy.connect(target)
+                lastConnectResult = ok
                 if (!ok && connectedDevice == null) {
-                    publishState(State.Disconnected)
+                    when (proxy.getConnectionState(target)) {
+                        BluetoothProfile.STATE_CONNECTED -> markHostConnected(target, wakeSender = true)
+                        BluetoothProfile.STATE_CONNECTING -> {} // Connection in progress; wait for callback
+                        else -> publishDisconnectedOrNotPaired(address)
+                    }
                 }
             }.onFailure {
-                if (connectedDevice == null) publishState(State.Disconnected)
+                if (connectedDevice == null) publishDisconnectedOrNotPaired(address)
             }
         }
     }
@@ -644,6 +924,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
             synchronized(lock) {
                 hidProxy = null
                 appRegistered = false
+                appRegistering = false
                 proxyRequested = false
                 connectedDevice = null
             }
@@ -651,12 +932,43 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         }
     }
 
+    private fun markHostConnected(device: BluetoothDevice, wakeSender: Boolean = false): BondedHost {
+        connectedDevice = device
+        val name = safeName(device)
+        publishState(State.Connected(device.address, name))
+        onAnyHostConnected?.invoke(device.address, name)
+        if (wakeSender && keepActive) LockSupport.unpark(senderThread)
+        return BondedHost(device.address, name)
+    }
+
+    private fun publishDisconnectedOrNotPaired(address: String) {
+        if (address.isNotBlank() && !isHostBonded(address)) {
+            publishState(State.NotPaired(address))
+        } else {
+            publishState(State.Disconnected)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    @SuppressLint("MissingPermission")
+    private fun tryRegisterApp(
+        hid: BluetoothHidDevice,
+        sdp: BluetoothHidDeviceAppSdpSettings,
+        outQos: BluetoothHidDeviceAppQosSettings,
+        cb: BluetoothHidDevice.Callback,
+    ): Boolean =
+        runCatching { hid.registerApp(sdp, null, outQos, callbackExecutor, cb) }.getOrDefault(false) ||
+            runCatching { hid.registerApp(sdp, null, null, callbackExecutor, cb) }.getOrDefault(false)
+
     @RequiresApi(Build.VERSION_CODES.P)
     @SuppressLint("MissingPermission")
     private fun registerHidAppLocked(hid: BluetoothHidDevice) {
-        if (appRegistered || !hasConnectPermission(appContext)) return
+        if (appRegistered || appRegistering || !hasConnectPermission(appContext)) return
+        appRegistering = true
+        val gen = regGeneration.incrementAndGet()
+        val sdpName = localDeviceName(appContext)
         val sdp = BluetoothHidDeviceAppSdpSettings(
-            "TV Power Remote",
+            sdpName,
             "Bluetooth Mouse & Keyboard",
             "TV Power",
             BluetoothHidDevice.SUBCLASS1_COMBO,
@@ -670,23 +982,21 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
             11250,
             BluetoothHidDeviceAppQosSettings.MAX,
         )
-        val cb = hidCallbackApi28()
-        val started = runCatching {
-            hid.registerApp(sdp, null, outQos, callbackExecutor, cb)
-        }.getOrDefault(false) || runCatching {
-            hid.registerApp(sdp, null, null, callbackExecutor, cb)
-        }.getOrDefault(false)
-        if (!started) {
-            // A previous registration from an earlier session can block registerApp; reset once.
-            callbackExecutor.execute {
+        val cb = hidCallbackApi28(gen)
+        // Run on callbackExecutor so any preceding stopAndUnregister() finishes unregisterApp() first.
+        callbackExecutor.execute {
+            if (gen != regGeneration.get()) return@execute
+            val started = tryRegisterApp(hid, sdp, outQos, cb)
+            lastRegisterResult = started
+            if (!started) {
+                // A previous registration from an earlier session can block registerApp; reset once.
                 runCatching { hid.unregisterApp() }
-                sleepQuiet(150L)
-                val retryOk = runCatching {
-                    hid.registerApp(sdp, null, outQos, callbackExecutor, cb)
-                }.getOrDefault(false) || runCatching {
-                    hid.registerApp(sdp, null, null, callbackExecutor, cb)
-                }.getOrDefault(false)
+                sleepQuiet(300L)
+                if (gen != regGeneration.get()) return@execute
+                val retryOk = tryRegisterApp(hid, sdp, outQos, cb)
+                lastRegisterResult = retryOk
                 if (!retryOk) {
+                    appRegistering = false
                     onRegistrationChanged?.invoke(false)
                     publishState(State.Disconnected)
                 }
@@ -695,9 +1005,11 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
     }
 
     @RequiresApi(Build.VERSION_CODES.P)
-    private fun hidCallbackApi28(): BluetoothHidDevice.Callback = object : BluetoothHidDevice.Callback() {
+    private fun hidCallbackApi28(generation: Int): BluetoothHidDevice.Callback = object : BluetoothHidDevice.Callback() {
         @SuppressLint("MissingPermission")
         override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
+            if (generation != regGeneration.get()) return
+            appRegistering = false
             appRegistered = registered
             onRegistrationChanged?.invoke(registered)
             if (!registered) {
@@ -716,44 +1028,36 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
                     targetAddress.isBlank() || it.address.equals(targetAddress, ignoreCase = true)
                 }
                 if (existing != null) {
-                    connectedDevice = existing
-                    val name = safeName(existing)
-                    publishState(State.Connected(existing.address, name))
-                    onAnyHostConnected?.invoke(existing.address, name)
+                    markHostConnected(existing)
                     return
                 }
             }
             val addr = targetAddress
             if (addr.isNotBlank()) {
                 connectAddress(addr)
-            } else if (pluggedDevice != null) {
-                if (proxy != null && hasConnectPermission(appContext)) {
-                    runCatching { proxy.connect(pluggedDevice) }
-                }
             }
+            // Never auto-connect to OS-remembered `pluggedDevice` when no target is selected:
+            // if a PC removed or doesn't recognize this phone, auto-connecting triggers unwanted
+            // pairing prompts on both devices.
         }
 
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChanged(device: BluetoothDevice?, state: Int) {
             when (state) {
                 BluetoothProfile.STATE_CONNECTED -> {
-                    if (device != null) {
-                        connectedDevice = device
-                        val name = safeName(device)
-                        publishState(State.Connected(device.address, name))
-                        onAnyHostConnected?.invoke(device.address, name)
-                        if (keepActive) LockSupport.unpark(senderThread)
-                    }
+                    if (device != null) markHostConnected(device, wakeSender = true)
                 }
                 BluetoothProfile.STATE_CONNECTING -> {
                     publishState(State.Connecting)
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
-                    if (device == null || connectedDevice?.address == device.address) {
+                    if (device == null || connectedDevice?.address == device.address ||
+                        device.address.equals(targetAddress, ignoreCase = true)
+                    ) {
                         connectedDevice = null
                         heldModifiers = 0
                         buttonMask.set(0)
-                        publishState(State.Disconnected)
+                        publishDisconnectedOrNotPaired(device?.address ?: targetAddress)
                     }
                 }
             }
@@ -802,11 +1106,15 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
 
         @SuppressLint("MissingPermission")
         override fun onVirtualCableUnplug(device: BluetoothDevice?) {
-            if (device == null || connectedDevice?.address == device.address) {
+            lastUnplugSeen = true
+            if (device == null || connectedDevice?.address == device.address ||
+                device.address.equals(targetAddress, ignoreCase = true)
+            ) {
                 connectedDevice = null
                 heldModifiers = 0
                 buttonMask.set(0)
-                publishState(State.Disconnected)
+                // Virtual Cable Unplug means the PC removed/rejected this phone's HID pairing
+                publishState(State.NotPaired(device?.address ?: targetAddress))
             }
         }
     }

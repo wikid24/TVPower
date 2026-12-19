@@ -151,9 +151,12 @@ object YeelightDriver : SmartDeviceDriver {
     }
 
     override fun closeAll() {
-        val keys = pool.keys.toList()
-        for (k in keys) {
-            pool.remove(k)?.closeQuietly()
+        val toClose = ArrayList<PooledConnection>()
+        for (k in pool.keys.toList()) {
+            pool.remove(k)?.let { toClose.add(it) }
+        }
+        if (toClose.isNotEmpty()) {
+            AppExecutors.io { toClose.forEach { it.closeQuietly() } }
         }
     }
 

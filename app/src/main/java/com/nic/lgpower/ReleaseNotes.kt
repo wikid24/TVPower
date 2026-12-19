@@ -13,6 +13,13 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(85, "1.54.0", "2026-12-18", listOf(
+            "Added portable Settings Backup & Restore (.tvpower file) with optional AES-256-GCM passphrase encryption — save via Files/Drive or Share Sheet, and restore from Setup, Settings, or by tapping any .tvpower file with no account or login required",
+            "Overhauled Bluetooth PC pairing & multi-phone reliability: uses your phone's native Bluetooth name, adds 1-tap in-place Re-pair (preserving shortcuts & settings), forces Classic BR/EDR bonding, deduplicates multi-MAC scans, adds 1-tap Unpair on paired PCs, and cleanly unregisters HID when removing a Bluetooth PC",
+            "Added 1-tap in-place Re-pair for NVIDIA Shield and Android TV / Google TV in Device Info when restoring onto a new phone or recovering a stale pairing",
+            "Eliminated remote-switching delay and screen flicker by replacing Activity recreation with instant in-place switching in both the remote and Settings, keeping live connections warm, caching per-device shortcut views & pill highlights, pre-warming PC Trackpad and Smart Lights on idle, and offloading all disk/socket/Bluetooth work off the UI thread",
+            "Reduced release APK size with full R8 code & resource shrinking, added an ART Baseline Profile for faster startup and smoother gestures, consolidated background threads into shared executors, and added an in-memory icon cache",
+        )),
         Release(84, "1.53.0", "2026-12-18", listOf(
             "Added a Swipe Pad across all TV-style remotes (LG TV, Samsung TV, Android TV / Google TV, and NVIDIA Shield): swipe in any direction for a single crisp D-pad press, tap for OK, or press and hold for OK hold",
             "Updated the top Touchpad button to cycle smoothly between D-pad, Touchpad, and Swipe Pad (or D-pad and Swipe Pad on TVs without a pointer cursor) with live directional swipe feedback",

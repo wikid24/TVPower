@@ -12,7 +12,7 @@ class ScreenOffActivity : Activity() {
         super.onCreate(savedInstanceState)
         getSystemService(Vibrator::class.java)
             ?.vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
-        Thread {
+        AppExecutors.io {
             val client = WebOsClient(this)
             // The shared session may be a socket left half-open while the phone slept
             client.resetConnection()
@@ -28,6 +28,6 @@ class ScreenOffActivity : Activity() {
                 }
                 finish()
             }
-        }.start()
+        }
     }
 }

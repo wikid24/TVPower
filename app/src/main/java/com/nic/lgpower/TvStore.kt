@@ -88,6 +88,9 @@ object TvStore {
     private const val ACTIVE = "active_tv"
     private const val SHORTCUTS = "app_shortcuts"
 
+    @Volatile private var cachedRawJson: String? = null
+    @Volatile private var cachedTvList: List<Tv>? = null
+
     /** Shortcuts are saved per TV; the pre-1.35 single list belongs to whichever TV was migrated. */
     fun shortcutsKey(prefs: SharedPreferences): String =
         prefs.getString(ACTIVE, null)?.let { "${SHORTCUTS}_$it" } ?: SHORTCUTS
@@ -187,14 +190,18 @@ object TvStore {
         }
     }
 
-    /** Writes the live connection prefs into the active entry. */
+    /** Writes the live connection prefs into the active entry (no-op when already in sync). */
     @Synchronized fun syncFromLive(prefs: SharedPreferences) {
         val id = prefs.getString(ACTIVE, null) ?: return
         val ip = prefs.getString("tv_ip", "") ?: ""
         if (ip.isBlank()) return
-        write(prefs, read(prefs).map {
-            if (it.id == id) it.copy(ip = ip, mac = prefs.getString("tv_mac", "") ?: "", clientKey = prefs.getString("client_key", "") ?: "")
-            else it
+        val mac = prefs.getString("tv_mac", "") ?: ""
+        val key = prefs.getString("client_key", "") ?: ""
+        val current = read(prefs)
+        val existing = current.firstOrNull { it.id == id } ?: return
+        if (existing.ip == ip && existing.mac == mac && existing.clientKey == key) return
+        write(prefs, current.map {
+            if (it.id == id) it.copy(ip = ip, mac = mac, clientKey = key) else it
         })
     }
 
@@ -404,32 +411,41 @@ object TvStore {
         e.apply()
     }
 
-    private fun read(prefs: SharedPreferences): List<Tv> = runCatching {
-        val arr = JSONArray(prefs.getString(LIST, "[]"))
-        (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            val accent = if (o.has("accent") && !o.isNull("accent")) o.getInt("accent") else null
-            val themeId = if (o.has("theme") && !o.isNull("theme")) o.optString("theme").ifBlank { null } else null
-            val accentOk = o.optBoolean("accent_ok", false)
-            val shortcutStyle = if (o.has("shortcut_style") && !o.isNull("shortcut_style"))
-                o.optString("shortcut_style").ifBlank { null } else null
-            val hiddenPills = o.optBoolean("hidden_pills", false)
-            Tv(
-                o.getString("id"),
-                o.getString("name"),
-                o.optString("ip"),
-                o.optString("mac"),
-                o.optString("key"),
-                o.optString("udn"),
-                o.optString("type").ifBlank { TYPE_WEBOS },
-                accent,
-                themeId,
-                accentOk,
-                shortcutStyle,
-                hiddenPills,
-            )
-        }
-    }.getOrDefault(emptyList())
+    private fun read(prefs: SharedPreferences): List<Tv> {
+        val raw = prefs.getString(LIST, "[]") ?: "[]"
+        val prevRaw = cachedRawJson
+        val prevList = cachedTvList
+        if (prevRaw == raw && prevList != null) return prevList
+        val parsed = runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val accent = if (o.has("accent") && !o.isNull("accent")) o.getInt("accent") else null
+                val themeId = if (o.has("theme") && !o.isNull("theme")) o.optString("theme").ifBlank { null } else null
+                val accentOk = o.optBoolean("accent_ok", false)
+                val shortcutStyle = if (o.has("shortcut_style") && !o.isNull("shortcut_style"))
+                    o.optString("shortcut_style").ifBlank { null } else null
+                val hiddenPills = o.optBoolean("hidden_pills", false)
+                Tv(
+                    o.getString("id"),
+                    o.getString("name"),
+                    o.optString("ip"),
+                    o.optString("mac"),
+                    o.optString("key"),
+                    o.optString("udn"),
+                    o.optString("type").ifBlank { TYPE_WEBOS },
+                    accent,
+                    themeId,
+                    accentOk,
+                    shortcutStyle,
+                    hiddenPills,
+                )
+            }
+        }.getOrDefault(emptyList())
+        cachedRawJson = raw
+        cachedTvList = parsed
+        return parsed
+    }
 
     private fun write(prefs: SharedPreferences, tvs: List<Tv>) {
         val arr = JSONArray()
@@ -449,6 +465,9 @@ object TvStore {
             if (it.hiddenFromPills) obj.put("hidden_pills", true)
             arr.put(obj)
         }
-        prefs.edit().putString(LIST, arr.toString()).apply()
+        val json = arr.toString()
+        cachedRawJson = json
+        cachedTvList = tvs
+        prefs.edit().putString(LIST, json).apply()
     }
 }

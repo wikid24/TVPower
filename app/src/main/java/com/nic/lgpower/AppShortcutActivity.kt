@@ -16,7 +16,7 @@ class AppShortcutActivity : Activity() {
         getSystemService(Vibrator::class.java)
             ?.vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
 
-        Thread {
+        AppExecutors.io {
             val prefs = getSharedPreferences("webos", MODE_PRIVATE)
             val result = when {
                 TvStore.activeIsAndroidTvFamily(prefs) -> ShieldClient(this).launchApp(appId)
@@ -48,6 +48,6 @@ class AppShortcutActivity : Activity() {
                 }
                 finish()
             }
-        }.start()
+        }
     }
 }

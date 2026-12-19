@@ -154,4 +154,57 @@ class HidProtocolTest {
             assertArrayEquals(intArrayOf(key.keyCode), withMod.keyCodes)
         }
     }
+
+    @Test
+    fun bluetoothNameUsesPhoneOsPreferredNameDirectly() {
+        assertEquals(
+            "Pixel 8",
+            BluetoothHidClient.resolveOsDeviceName(adapterName = "Pixel 8", deviceName = "Pixel 8", manufacturer = "Google", model = "Pixel 8")
+        )
+        assertEquals(
+            "Nick's Phone",
+            BluetoothHidClient.resolveOsDeviceName(adapterName = null, deviceName = "Nick's Phone", manufacturer = "Google", model = "Pixel 8")
+        )
+        assertEquals(
+            "Samsung SM-S928U",
+            BluetoothHidClient.resolveOsDeviceName(adapterName = null, deviceName = null, manufacturer = "samsung", model = "SM-S928U")
+        )
+        assertEquals(
+            "OnePlus 13",
+            BluetoothHidClient.resolveOsDeviceName(adapterName = null, deviceName = null, manufacturer = "OnePlus", model = "OnePlus 13")
+        )
+    }
+
+    @Test
+    fun deduplicateNearbyHostsPrefersClassicComputerMacOverDuplicateBleEntries() {
+        val rpaEntry = BluetoothHidClient.NearbyHost(
+            address = "4E:11:22:33:44:55",
+            name = "DEREK-PC3",
+            deviceType = 0, // DEVICE_TYPE_UNKNOWN
+            majorClass = 0x1F00, // UNCATEGORIZED
+        )
+        val leEntry = BluetoothHidClient.NearbyHost(
+            address = "62:AA:BB:CC:DD:EE",
+            name = "DEREK-PC3",
+            deviceType = 2, // DEVICE_TYPE_LE
+            majorClass = 0x0100,
+        )
+        val classicPc = BluetoothHidClient.NearbyHost(
+            address = "AA:BB:CC:11:22:33",
+            name = "DEREK-PC3",
+            deviceType = 1, // DEVICE_TYPE_CLASSIC
+            majorClass = 0x0100, // COMPUTER
+        )
+        val otherHost = BluetoothHidClient.NearbyHost(
+            address = "11:22:33:44:55:66",
+            name = "Living Room HTPC",
+            deviceType = 3, // DEVICE_TYPE_DUAL
+            majorClass = 0x0100,
+        )
+
+        val result = BluetoothHidClient.deduplicateNearbyHosts(listOf(rpaEntry, leEntry, classicPc, otherHost))
+        assertEquals(2, result.size)
+        assertEquals("AA:BB:CC:11:22:33", result[0].address)
+        assertEquals("11:22:33:44:55:66", result[1].address)
+    }
 }

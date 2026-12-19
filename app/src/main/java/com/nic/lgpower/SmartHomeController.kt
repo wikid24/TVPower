@@ -292,12 +292,14 @@ class SmartHomeController(
         }
     }
 
-    fun close() {
+    fun close(closeSockets: Boolean = true) {
         closed = true
         pendingSliderJobs.values.forEach { mainHandler.removeCallbacks(it) }
         pendingSliderJobs.clear()
         executor.shutdownNow()
-        SmartDriverRegistry.closeAll()
+        if (closeSockets) {
+            SmartDriverRegistry.closeAll()
+        }
     }
 
     companion object {

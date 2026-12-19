@@ -21,7 +21,8 @@
 
 ## Features
 
-- **All your devices in one app** — Pair multiple LG TVs, Samsung TVs, Android TVs / Google TVs, NVIDIA Shields, PCs, and Smart Lights, drag to reorder them left-to-right in Settings, hide or show individual devices on the top quick-switch pill bar, and switch between them in one tap.
+- **All your devices in one app** — Pair multiple LG TVs, Samsung TVs, Android TVs / Google TVs, NVIDIA Shields, PCs, and Smart Lights, drag to reorder them left-to-right in Settings, hide or show individual devices on the top quick-switch pill bar, and switch between remotes instantly in one tap without flicker.
+- **Portable Backup & Restore** — Back up all devices, shortcuts, smart lights, groups, presets, and custom themes to a single `.tvpower` file (with optional AES-256-GCM passphrase encryption) — no account or cloud login needed. Save or share the file, then restore from Setup, Settings, or by tapping any `.tvpower` file on a new phone, with 1-tap in-place re-pairing for Bluetooth PCs, NVIDIA Shield, and Android TV.
 - **Smart Lights & Groups (Extensible Local Smart Home)** — Fast, 1-tap control for **Yeelight Wi-Fi bulbs** (UDP multicast auto-discovery + pooled local TCP control, no cloud or account required) built on a driver-based architecture ready for future local smart-home protocols.
   - Create groups instantly with default names, **drag & drop lights** into groups, between groups, or out of groups, and collapse the individual lights list once grouped.
   - Exposed **Brightness** and **Color Temperature (`1700K–6500K`)** sliders right on every group card, plus **per-group editable presets** (tap to apply, long-press to customize brightness/warmth/RGB color with live preview, or `+` to save your current look) and 1-tap inline renaming.

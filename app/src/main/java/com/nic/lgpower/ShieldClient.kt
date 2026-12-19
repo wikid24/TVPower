@@ -210,6 +210,7 @@ class ShieldClient(context: Context) {
     private val writeLock = Any()
     @Volatile private var remoteSocket: SSLSocket? = null
     @Volatile private var remoteOut: OutputStream? = null
+    @Volatile private var connectedIp: String = ""
     @Volatile private var handshakeReady = false
     @Volatile private var watching = false
     @Volatile private var currentStarted = false
@@ -235,43 +236,89 @@ class ShieldClient(context: Context) {
 
     fun hasActiveImeField(): Boolean = hasImeFieldCounter
 
-    fun watchConnection(onStatus: (Status) -> Unit): () -> Unit {
+    fun watchConnection(keepSocketOnStop: Boolean = false, onStatus: (Status) -> Unit): () -> Unit {
+        val targetIp = deviceIp
         onStatusChanged = onStatus
         synchronized(sessionLock) {
+            val reuseLive = watching &&
+                targetIp.isNotBlank() &&
+                connectedIp == targetIp &&
+                remoteSocket != null &&
+                remoteSocket?.isClosed == false
+            if (reuseLive) {
+                val gen = readerGeneration
+                val status = when {
+                    !handshakeReady -> Status.Connecting
+                    currentStarted -> Status.Connected
+                    else -> Status.Sleeping
+                }
+                onStatus(status)
+                return {
+                    if (keepSocketOnStop) {
+                        if (onStatusChanged === onStatus) onStatusChanged = null
+                    } else {
+                        synchronized(sessionLock) {
+                            if (readerGeneration == gen) {
+                                watching = false
+                                readerGeneration++
+                                closeSocketLocked()
+                            }
+                        }
+                    }
+                }
+            }
+            closeSocketLocked()
             watching = true
+            connectedIp = targetIp
             val gen = ++readerGeneration
             onStatus(Status.Connecting)
-            Thread({ runSessionLoop(gen) }, "shield-session-$gen").start()
+            Thread({ runSessionLoop(gen, targetIp) }, "shield-session-$gen").start()
             return {
-                synchronized(sessionLock) {
-                    if (readerGeneration == gen) {
-                        watching = false
-                        readerGeneration++
-                        closeSocketLocked()
+                if (keepSocketOnStop) {
+                    if (onStatusChanged === onStatus) onStatusChanged = null
+                } else {
+                    synchronized(sessionLock) {
+                        if (readerGeneration == gen) {
+                            watching = false
+                            readerGeneration++
+                            closeSocketLocked()
+                        }
                     }
                 }
             }
         }
     }
 
+    fun disconnect() {
+        onStatusChanged = null
+        onVolumeChanged = null
+        synchronized(sessionLock) {
+            watching = false
+            readerGeneration++
+            closeSocketLocked()
+        }
+    }
+
     fun resumeConnection() {
-        if (deviceIp.isBlank()) return
+        val targetIp = deviceIp
+        if (targetIp.isBlank()) return
         synchronized(sessionLock) {
             if (!watching) return
-            if (remoteSocket == null || remoteSocket?.isClosed == true) {
+            if (connectedIp != targetIp || remoteSocket == null || remoteSocket?.isClosed == true) {
+                closeSocketLocked()
+                connectedIp = targetIp
                 val gen = ++readerGeneration
-                Thread({ runSessionLoop(gen) }, "shield-session-$gen").start()
+                Thread({ runSessionLoop(gen, targetIp) }, "shield-session-$gen").start()
             }
         }
     }
 
-    private fun runSessionLoop(gen: Int) {
+    private fun runSessionLoop(gen: Int, targetIp: String) {
         var backoffMs = 1000L
         while (true) {
             synchronized(sessionLock) {
                 if (!watching || readerGeneration != gen) return
             }
-            val targetIp = deviceIp
             if (targetIp.isBlank()) {
                 onStatusChanged?.invoke(Status.Disconnected)
                 return
@@ -291,11 +338,12 @@ class ShieldClient(context: Context) {
                 }
                 synchronized(sessionLock) {
                     if (!watching || readerGeneration != gen) {
-                        runCatching { sock.close() }
+                        AppExecutors.io { runCatching { sock.close() } }
                         return
                     }
                     remoteSocket = sock
                     remoteOut = sock.outputStream
+                    connectedIp = targetIp
                     handshakeReady = false
                     readyLatch = CountDownLatch(1)
                 }
@@ -310,6 +358,12 @@ class ShieldClient(context: Context) {
                 synchronized(sessionLock) {
                     if (remoteSocket === sock) closeSocketLocked()
                     if (!watching || readerGeneration != gen) return
+                    // If the user switched away to another remote while this socket was kept warm,
+                    // stop reconnecting in the background until they switch back.
+                    if (onStatusChanged == null) {
+                        watching = false
+                        return
+                    }
                 }
                 onStatusChanged?.invoke(Status.Disconnected)
                 try { Thread.sleep(backoffMs) } catch (_: InterruptedException) { return }
@@ -411,9 +465,10 @@ class ShieldClient(context: Context) {
     }
 
     private fun closeSocketLocked() {
-        runCatching { remoteSocket?.close() }
+        val toClose = remoteSocket
         remoteSocket = null
         remoteOut = null
+        connectedIp = ""
         handshakeReady = false
         currentStarted = false
         readyLatch = CountDownLatch(1)
@@ -430,6 +485,9 @@ class ShieldClient(context: Context) {
         heldKeyTransport.entries.removeIf { it.value == 6466 }
         held6466CenterDownAtMs = 0L
         lastEndLongAtMs = 0L
+        if (toClose != null) {
+            AppExecutors.io { runCatching { toClose.close() } }
+        }
     }
 
     private fun ensureReady(): Boolean {

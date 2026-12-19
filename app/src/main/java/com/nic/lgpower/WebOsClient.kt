@@ -962,8 +962,12 @@ class WebOsClient(appContext: Context) {
             command = sharedCommandSession?.takeUnless { it.inUse() }
             if (command != null) sharedCommandSession = null
         }
-        pointer?.close()
-        command?.close("reset")
+        if (pointer != null || command != null) {
+            AppExecutors.io {
+                pointer?.close()
+                command?.close("reset")
+            }
+        }
     }
 
     /**
@@ -1895,8 +1899,10 @@ class WebOsClient(appContext: Context) {
 
     fun cacheIcon(appId: String, url: String): android.graphics.Bitmap? {
         val bmp = fetchIcon(url) ?: return null
+        val file = iconFile(appId)
         runCatching {
-            iconFile(appId).outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            file.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            IconRenderer.putCachedFile(file, bmp)
         }
         runCatching {
             val palette = androidx.palette.graphics.Palette.from(bmp).generate()
@@ -1911,11 +1917,11 @@ class WebOsClient(appContext: Context) {
         return bmp
     }
 
-    fun loadCachedIcon(appId: String): android.graphics.Bitmap? {
-        val file = iconFile(appId)
-        if (!file.exists()) return null
-        return runCatching { android.graphics.BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
-    }
+    fun loadCachedIconMemoryOnly(appId: String): android.graphics.Bitmap? =
+        IconRenderer.loadCachedFileMemoryOnly(iconFile(appId))
+
+    fun loadCachedIcon(appId: String): android.graphics.Bitmap? =
+        IconRenderer.loadCachedFile(iconFile(appId))
 
     fun loadCachedColor(appId: String): Int? =
         brandColor(appId)

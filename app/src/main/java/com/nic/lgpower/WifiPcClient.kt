@@ -189,19 +189,20 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         if (appId.isNotBlank()) enqueue(Action.LaunchApp(appId))
     }
 
-    private fun iconCacheFile(appId: String): java.io.File {
+    private fun iconCacheFile(appId: String, ensureDir: Boolean = true): java.io.File {
         val dir = java.io.File(appContext.cacheDir, "pc_icons")
-        if (!dir.exists()) dir.mkdirs()
+        if (ensureDir && !dir.exists()) dir.mkdirs()
         val safe = appId.replace(Regex("[^A-Za-z0-9._-]"), "_")
         return java.io.File(dir, "$safe.img")
     }
 
+    /** Pure in-memory lookup with zero filesystem syscalls (safe on the UI thread hot path). */
+    fun loadCachedAppIconMemoryOnly(appId: String): android.graphics.Bitmap? =
+        IconRenderer.loadCachedFileMemoryOnly(iconCacheFile(appId, ensureDir = false))
+
     /** Synchronously loads a previously cached native PC icon bitmap, if present. */
-    fun loadCachedAppIcon(appId: String): android.graphics.Bitmap? = runCatching {
-        val f = iconCacheFile(appId)
-        if (!f.exists() || f.length() <= 0L) return@runCatching null
-        android.graphics.BitmapFactory.decodeFile(f.absolutePath)
-    }.getOrNull()
+    fun loadCachedAppIcon(appId: String): android.graphics.Bitmap? =
+        IconRenderer.loadCachedFile(iconCacheFile(appId))
 
     /**
      * Fetches the native PC/Steam icon for [appId] from `pc-server` over Wi-Fi (blocking; call
@@ -234,7 +235,11 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         if (bytes.isEmpty()) return null
         val bmp = runCatching { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
             ?: return null
-        runCatching { iconCacheFile(appId).writeBytes(bytes) }
+        val file = iconCacheFile(appId)
+        runCatching {
+            file.writeBytes(bytes)
+            IconRenderer.putCachedFile(file, bmp)
+        }
         return bmp
     }
 
@@ -560,13 +565,19 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     }
 
     private fun closeSocketsLocked() {
-        runCatching { tcpSocket?.close() }
-        runCatching { udpSocket?.close() }
+        val oldTcp = tcpSocket
+        val oldUdp = udpSocket
         tcpSocket = null
         tcpOut = null
         udpSocket = null
         udpTargetAddr = null
         udpKey = null
+        if (oldTcp != null || oldUdp != null) {
+            AppExecutors.io {
+                runCatching { oldTcp?.close() }
+                runCatching { oldUdp?.close() }
+            }
+        }
     }
 
     // ── Dedicated urgent sender loop ──────────────────────────────────────────

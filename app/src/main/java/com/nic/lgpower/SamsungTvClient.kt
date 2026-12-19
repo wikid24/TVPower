@@ -96,11 +96,15 @@ class SamsungTvClient(context: Context) {
         @Volatile private var pendingAppsRef = AtomicReference<List<SamsungProto.InstalledApp>?>(null)
 
         fun resetConnection() {
+            val ws: WebSocket?
             synchronized(lock) {
-                runCatching { activeWs?.close(1000, "reset") }
+                ws = activeWs
                 activeWs = null
                 activeIp = ""
                 activeReady = false
+            }
+            if (ws != null) {
+                AppExecutors.io { runCatching { ws.close(1000, "reset") } }
             }
         }
     }

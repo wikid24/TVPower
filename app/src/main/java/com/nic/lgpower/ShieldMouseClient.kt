@@ -283,10 +283,13 @@ class ShieldMouseClient(context: Context) {
             sessionGeneration++
             closeSessionLocked()
         }
-        runCatching { pinSocket?.close() }
+        val oldPin = pinSocket
         pinSocket = null
         pinOut = null
         pinInp = null
+        if (oldPin != null) {
+            AppExecutors.io { runCatching { oldPin.close() } }
+        }
     }
 
     fun startPairing(
@@ -601,7 +604,7 @@ class ShieldMouseClient(context: Context) {
         connecting = false
         ready = false
         outStream = null
-        runCatching { socket?.close() }
+        val oldSocket = socket
         socket = null
         synchronized(readyWaiters) {
             readyWaiters.forEach { it.countDown() }
@@ -613,6 +616,9 @@ class ShieldMouseClient(context: Context) {
             pendingDx = 0
             pendingDy = 0
             flushScheduled = false
+        }
+        if (oldSocket != null) {
+            AppExecutors.io { runCatching { oldSocket.close() } }
         }
     }
 
