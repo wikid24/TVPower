@@ -13,6 +13,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(86, "1.54.1", "2026-12-19", listOf(
+            "Improved Bluetooth PC mouse responsiveness: restored instant radio wake-on-touch, removed per-move preference lookups, ensured Active-mode keep-warm starts immediately on reconnect, eliminated sender-loop cadence drift, and added 7.5 ms guaranteed HID QoS negotiation with graceful fallback",
+            "Fixed LG TV app shortcut icons falling back to single-letter circles by upgrading public HTTP CDN icon URLs to HTTPS, supporting relative LAN icon paths, preventing mid-switch icon updates from being dropped, and retrying automatically once the TV connects",
+            "Overhauled Copy connection report in Settings to run live diagnostics for every device type (LG TV, Samsung TV, Android TV / NVIDIA Shield, Wi-Fi PC, Bluetooth PC, and Smart Lights), fixed Android 12+ Wi-Fi status detection, added MAC address scrubbing, and added copy confirmation feedback",
+        )),
         Release(85, "1.54.0", "2026-12-18", listOf(
             "Added portable Settings Backup & Restore (.tvpower file) with optional AES-256-GCM passphrase encryption — save via Files/Drive or Share Sheet, and restore from Setup, Settings, or by tapping any .tvpower file with no account or login required",
             "Overhauled Bluetooth PC pairing & multi-phone reliability: uses your phone's native Bluetooth name, adds 1-tap in-place Re-pair (preserving shortcuts & settings), forces Classic BR/EDR bonding, deduplicates multi-MAC scans, adds 1-tap Unpair on paired PCs, and cleanly unregisters HID when removing a Bluetooth PC",

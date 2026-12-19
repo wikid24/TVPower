@@ -52,8 +52,9 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
     )
 
     companion object {
-        // 5 ms (200 Hz) motion coalescing ceiling keeps HCI TX queue clear with 0 ms first-packet lag.
-        private const val MOTION_INTERVAL_NS = 5_000_000L
+        // 6 ms coalescing window (stamped before sendReport IPC) lets every 120 Hz touch frame
+        // (8.33 ms) dispatch immediately with zero beat-frequency stall while coalescing 240 Hz bursts.
+        private const val MOTION_INTERVAL_NS = 6_000_000L
         // Keep-warm 0-delta heartbeat while the PC touchpad is active in foreground so Windows
         // Bluetooth stays in low-latency Active mode instead of sleeping in 300-500ms Sniff mode.
         private const val KEEP_ACTIVE_INTERVAL_NS = 150_000_000L
@@ -645,7 +646,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
 
     override fun wakeLink() {
         if (!isConnected()) return
-        if (System.nanoTime() - lastReportNs > 120_000_000L) {
+        if (System.nanoTime() - lastReportNs > 60_000_000L) {
             buttonDirty.set(true)
             LockSupport.unpark(senderThread)
         }
@@ -739,10 +740,11 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
                 val now = System.nanoTime()
                 val elapsed = now - lastMotionNs
                 if (elapsed >= MOTION_INTERVAL_NS) {
+                    // Stamp before synchronous Binder sendReport() so IPC duration doesn't drift the cadence
+                    lastMotionNs = now
                     flushMouseDeltas()
-                    lastMotionNs = System.nanoTime()
                 } else {
-                    // Coalesce sub-5ms touch bursts without adding delay to the initial movement
+                    // Coalesce sub-6ms touch bursts without adding delay to the initial movement
                     LockSupport.parkNanos(MOTION_INTERVAL_NS - elapsed)
                 }
                 continue
@@ -932,7 +934,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         }
     }
 
-    private fun markHostConnected(device: BluetoothDevice, wakeSender: Boolean = false): BondedHost {
+    private fun markHostConnected(device: BluetoothDevice, wakeSender: Boolean = true): BondedHost {
         connectedDevice = device
         val name = safeName(device)
         publishState(State.Connected(device.address, name))
@@ -954,11 +956,16 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
     private fun tryRegisterApp(
         hid: BluetoothHidDevice,
         sdp: BluetoothHidDeviceAppSdpSettings,
-        outQos: BluetoothHidDeviceAppQosSettings,
+        qosCandidates: List<BluetoothHidDeviceAppQosSettings?>,
         cb: BluetoothHidDevice.Callback,
-    ): Boolean =
-        runCatching { hid.registerApp(sdp, null, outQos, callbackExecutor, cb) }.getOrDefault(false) ||
-            runCatching { hid.registerApp(sdp, null, null, callbackExecutor, cb) }.getOrDefault(false)
+    ): Boolean {
+        for (qos in qosCandidates) {
+            if (runCatching { hid.registerApp(sdp, null, qos, callbackExecutor, cb) }.getOrDefault(false)) {
+                return true
+            }
+        }
+        return false
+    }
 
     @RequiresApi(Build.VERSION_CODES.P)
     @SuppressLint("MissingPermission")
@@ -974,26 +981,47 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
             BluetoothHidDevice.SUBCLASS1_COMBO,
             HidProtocol.DESCRIPTOR,
         )
-        val outQos = BluetoothHidDeviceAppQosSettings(
-            BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
-            800,
-            9,
-            0,
-            11250,
-            BluetoothHidDeviceAppQosSettings.MAX,
+        // Try guaranteed 7.5 ms (133 Hz) HID latency first so the L2CAP stack prioritizes the
+        // tightest BR/EDR poll slot, falling back cleanly if the chipset rejects guaranteed QoS.
+        val qosCandidates = listOf(
+            BluetoothHidDeviceAppQosSettings(
+                BluetoothHidDeviceAppQosSettings.SERVICE_GUARANTEED,
+                1200,
+                16,
+                0,
+                7500,
+                BluetoothHidDeviceAppQosSettings.MAX,
+            ),
+            BluetoothHidDeviceAppQosSettings(
+                BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
+                1200,
+                16,
+                0,
+                7500,
+                BluetoothHidDeviceAppQosSettings.MAX,
+            ),
+            BluetoothHidDeviceAppQosSettings(
+                BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
+                800,
+                9,
+                0,
+                11250,
+                BluetoothHidDeviceAppQosSettings.MAX,
+            ),
+            null,
         )
         val cb = hidCallbackApi28(gen)
         // Run on callbackExecutor so any preceding stopAndUnregister() finishes unregisterApp() first.
         callbackExecutor.execute {
             if (gen != regGeneration.get()) return@execute
-            val started = tryRegisterApp(hid, sdp, outQos, cb)
+            val started = tryRegisterApp(hid, sdp, qosCandidates, cb)
             lastRegisterResult = started
             if (!started) {
                 // A previous registration from an earlier session can block registerApp; reset once.
                 runCatching { hid.unregisterApp() }
                 sleepQuiet(300L)
                 if (gen != regGeneration.get()) return@execute
-                val retryOk = tryRegisterApp(hid, sdp, outQos, cb)
+                val retryOk = tryRegisterApp(hid, sdp, qosCandidates, cb)
                 lastRegisterResult = retryOk
                 if (!retryOk) {
                     appRegistering = false

@@ -58,6 +58,7 @@ class MainActivity : AppCompatActivity() {
         object : PcInputSink {
             private fun raw(): PcInputSink = if (wifiPcMode) wifiPc else btHid
             override fun isConnected(): Boolean = raw().isConnected()
+            override fun wakeLink() = raw().wakeLink()
             override fun currentLedMask(): Int = raw().currentLedMask()
             override fun move(dx: Int, dy: Int) { maybeAutoSwitchLinkedTvOnInput(); raw().move(dx, dy) }
             override fun scroll(wheel: Int, pan: Int) { maybeAutoSwitchLinkedTvOnInput(); raw().scroll(wheel, pan) }
@@ -73,8 +74,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
     internal fun pcSink(): PcInputSink = pcDispatchSink
+    @Volatile private var autoSwitchHdmiEligible = false
+    private fun refreshAutoSwitchHdmiFlag() {
+        val activeId = if (pcMode) TvStore.activeId(appPrefs) else null
+        autoSwitchHdmiEligible = activeId != null &&
+            lastAutoHdmiPcId != activeId &&
+            PcExperimental.isAutoSwitchHdmi(appPrefs, activeId)
+    }
     internal fun maybeAutoSwitchLinkedTvOnInput() {
-        if (!pcMode) return
+        if (!autoSwitchHdmiEligible) return
+        autoSwitchHdmiEligible = false
         val curActiveId = TvStore.activeId(appPrefs) ?: return
         if (lastAutoHdmiPcId == curActiveId) return
         if (!PcExperimental.isAutoSwitchHdmi(appPrefs, curActiveId)) return
@@ -1235,6 +1244,7 @@ class MainActivity : AppCompatActivity() {
         if (!pcMode) {
             lastAutoHdmiPcId = null
         }
+        refreshAutoSwitchHdmiFlag()
         if (appPrefs.getBoolean(PREF_TOUR_PENDING, false)) {
             appPrefs.edit().putBoolean(PREF_TOUR_PENDING, false).apply()
             val tourKind = when {
@@ -2282,6 +2292,7 @@ class MainActivity : AppCompatActivity() {
         pcLockedMods = 0
         pcLedMask = 0
         if (!pcMode) lastAutoHdmiPcId = null
+        refreshAutoSwitchHdmiFlag()
 
         val usePcTrackpadLayout = pcMode && !pcCouchMode
         var justInflatedPc = false
