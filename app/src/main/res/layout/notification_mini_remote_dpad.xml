@@ -1,0 +1,265 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingTop="4dp"
+    android:paddingBottom="2dp">
+
+    <!-- Top Row: User's 1–5 customizable quick buttons -->
+    <LinearLayout
+        android:id="@+id/mini_remote_row"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/mini_accent_bar"
+            android:layout_width="3dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="6dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_accent_bar" />
+
+        <FrameLayout
+            android:id="@+id/mini_btn_0"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_mini_remote_btn">
+            <ImageView
+                android:id="@+id/mini_icon_0"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:tint="@color/mini_remote_fg"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/mini_btn_1"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_mini_remote_btn">
+            <ImageView
+                android:id="@+id/mini_icon_1"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:tint="@color/mini_remote_fg"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/mini_btn_2"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_mini_remote_btn">
+            <ImageView
+                android:id="@+id/mini_icon_2"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:tint="@color/mini_remote_fg"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/mini_btn_3"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_mini_remote_btn">
+            <ImageView
+                android:id="@+id/mini_icon_3"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:tint="@color/mini_remote_fg"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/mini_btn_4"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_mini_remote_btn">
+            <ImageView
+                android:id="@+id/mini_icon_4"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:tint="@color/mini_remote_fg"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- D-Pad Row 1: Back | Up | Home | Pad -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:layout_marginTop="6dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:id="@+id/mini_dpad_back"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_mini_remote_btn">
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_android_back"
+                android:tint="@color/mini_remote_sub"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/mini_dpad_up"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_mini_remote_btn">
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_arrow_up"
+                android:tint="@color/mini_remote_fg"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/mini_dpad_home"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_mini_remote_btn">
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_home"
+                android:tint="@color/mini_remote_sub"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/mini_dpad_pad"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_mini_remote_btn">
+            <ImageView
+                android:id="@+id/mini_dpad_pad_icon"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_touchpad"
+                android:tint="@color/mini_remote_fg"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- D-Pad Row 2: Left | OK | Right | Down -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:layout_marginTop="6dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:id="@+id/mini_dpad_left"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_mini_remote_btn">
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_arrow_left"
+                android:tint="@color/mini_remote_fg"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/mini_dpad_ok"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_mini_remote_btn">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:text="@string/widget_ok_short"
+                android:textColor="@color/mini_remote_fg"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/mini_dpad_right"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_mini_remote_btn">
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_arrow_right"
+                android:tint="@color/mini_remote_fg"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/mini_dpad_down"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_mini_remote_btn">
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_arrow_down"
+                android:tint="@color/mini_remote_fg"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+    </LinearLayout>
+
+</LinearLayout>

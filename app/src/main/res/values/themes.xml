@@ -6,6 +6,15 @@
         <item name="android:navigationBarColor">#000000</item>
     </style>
 
+    <style name="Theme.LGRemote.QuickPadOverlay" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.55</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
     <!-- Numpad dialer keys — colors here are dark-theme defaults, applyTheme re-derives them -->
     <style name="GhostKey">
         <item name="android:layout_width">88dp</item>

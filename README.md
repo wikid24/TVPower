@@ -1,34 +1,32 @@
-<img src="screenshots/v6/banner.png" width="100%" alt="TV Power — A remote for LG webOS TVs, Samsung Smart TVs, Android TV / Google TV, NVIDIA Shield, PCs, and Smart Lights over Wi-Fi & Bluetooth.">
+<img src="screenshots/v6/banner.png" width="100%" alt="TV Power — A fast, ad-free Android remote for LG, Samsung, Roku, Android TV, NVIDIA Shield, and PCs over Wi-Fi & Bluetooth.">
 
 <p align="center">
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/wikid24/TVPower?label=release&color=e63946" alt="Latest release"></a>
 </p>
 
-**TV Power** is a free, open-source Android remote for **LG webOS TVs**, **Samsung Smart TVs**, **Android TV / Google TV**, **NVIDIA Shield**, **PCs (Wi-Fi & Bluetooth)**, and **Yeelight Smart Lights**. Control all of your devices from one fast, clean app — no ads, no accounts, nothing tracked.
+**TV Power** is a free, open-source Android remote for **LG webOS TVs**, **Samsung Smart TVs**, **Roku TVs & Streamers**, **Android TV / Google TV**, **NVIDIA Shield**, and **PCs (Wi-Fi & Bluetooth)**. Control every screen in your living room from one fast, clean app — no ads, no accounts, nothing tracked.
 
 <p align="center">
   <img src="screenshots/v6/01_main_dark.png" width="24%" alt="LG TV remote">
   <img src="screenshots/v6/12_samsung.png" width="24%" alt="Samsung Smart TV remote">
-  <img src="screenshots/v6/09_shield.png" width="24%" alt="NVIDIA Shield remote">
-  <img src="screenshots/v6/13_lights.png" width="24%" alt="Smart Lights & Groups">
+  <img src="screenshots/v6/09_shield.png" width="24%" alt="NVIDIA Shield and Android TV remote">
+  <img src="screenshots/v6/14_widgets.png" width="24%" alt="Home-screen widgets and lock screen controls">
 </p>
 <p align="center">
   <img src="screenshots/v6/11_pc_wifi.png" width="24%" alt="PC over Wi-Fi">
   <img src="screenshots/v6/10_pc_bluetooth.png" width="24%" alt="PC over Bluetooth">
-  <img src="screenshots/v6/03_touchpad.png" width="24%" alt="Touchpad">
-  <img src="screenshots/v6/07_main_light.png" width="24%" alt="Light and custom themes">
+  <img src="screenshots/v6/03_touchpad.png" width="24%" alt="Touchpad and Swipe Pad">
+  <img src="screenshots/v6/07_main_light.png" width="24%" alt="Eight built-in themes and per-device accents">
 </p>
 
 ## Features
 
-- **One instant remote for every device** — Pair multiple TVs, streaming boxes, and PCs, reorder or hide pills on the top quick-switch bar, and jump between remotes in a single tap with zero flicker.
-- **LG & Samsung Smart TV Remotes** — Full Wi-Fi control for LG webOS (including 2025/2026 models) and Samsung Tizen (2016–2026) TVs with Wake-on-LAN, volume & brightness/channel sliders, keyboard typing, media & numpad keys, labeled app shortcuts, and home screen widgets.
-- **Android TV, Google TV & NVIDIA Shield** — Works out of the box with Google TV Streamer, Sony Bravia, Onn, Chromecast, and NVIDIA Shield — plus Shield's native on-screen mouse cursor touchpad and full installed-app discovery.
-- **D-pad, Touchpad & Swipe Pad** — Cycle on the fly between a classic D-pad, pointer touchpad, and eyes-free Swipe Pad gestures on any TV remote.
-- **PC Mouse, Keyboard & Shortcuts (Bluetooth or Wi-Fi)** — Turn your phone into a responsive multi-touch trackpad and full PC keyboard (`Ctrl`, `Alt`, `Win`, `F1`–`F12`, phone volume buttons) with customizable shortcuts for media, display switching, and power actions. Connects directly over **Bluetooth** (Windows, macOS & Linux — no PC software needed) or over **Wi-Fi** with the lightweight [TV Power PC Server](pc-server/README.md).
-- **Themes & Per-Device Identity** — 8 built-in themes plus a custom theme creator, per-device accent colors, and per-device layout preferences so you can tell which remote you're holding at a glance.
-- **Account-Free Backup & Restore** — Export all devices, shortcuts, and custom themes to a portable `.tvpower` file (with optional AES-256-GCM passphrase encryption) to restore on any phone without an account or cloud login.
-- **Smart Lights (Yeelight LAN)** — Optional local Wi-Fi control for Yeelight bulbs with room groups, brightness & color temperature sliders, and custom presets.
+- **One Instant Remote for Every TV & Streamer** — Control **LG webOS**, **Samsung Tizen**, **Roku**, **Android TV / Google TV** (Sony Bravia, Onn, Chromecast, Google TV Streamer), and **NVIDIA Shield** from a single app. Jump between devices in one tap with zero flicker, wake TVs over Wi-Fi (Wake-on-LAN), type directly from your phone keyboard, and launch apps with labeled shortcuts.
+- **Home-Screen Widgets, Lock Screen Remote & Notification Drawer Controls** — Control your TV or PC without even opening the app. Place customizable **Shortcut Button**, **Remote Bar**, and **D-Pad Remote** widgets on your launcher, pop up a floating trackpad/swipe pad/keyboard overlay right over your home screen, or use the **Lock Screen Remote** and **Notification Drawer Controls** — which automatically hide when you leave home to save battery.
+- **D-Pad, Touchpad & Eyes-Free Swipe Pad** — Switch on the fly between a classic D-pad, pointer touchpad (including NVIDIA Shield's native on-screen mouse cursor), and eyes-free Swipe Pad gestures. Your preferred pad automatically syncs to your widgets and quick controls.
+- **PC Trackpad, Keyboard, App Launcher & TV HDMI Auto-Switch** — Turn your phone into a low-latency multi-touch trackpad and full PC keyboard (`Ctrl`, `Alt`, `Win`, `F1`–`F12`, phone volume keys) with live drag-and-drop shortcut organization. Connect over **Bluetooth** (Windows, macOS & Linux — no PC software needed) or over **Wi-Fi** with the lightweight [TV Power PC Server](pc-server/README.md) to also launch Windows apps & Steam games and automatically switch your TV to your PC's HDMI input.
+- **Clean Themes & Per-Device Identity** — Choose from 8 built-in dark and light themes with per-device accent colors and layout preferences so you always know which remote you're holding at a glance.
+- **Account-Free Backup & Restore** — Export your saved devices, shortcuts, and preferences to a portable `.tvpower` file (with optional AES-256-GCM passphrase encryption) to restore on any phone without an account or cloud login.
 
 ## Download
 
@@ -54,12 +52,17 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 2. Open TV Power, tap your Samsung TV (or enter its IP under **Enter IP address manually › Samsung**), and select **Allow** on the TV screen.
 3. *(Optional)* To wake the TV from standby, enable **Power On with Mobile** in your Samsung TV's Network settings.
 
+### Roku TV & Streaming Devices
+1. Connect your phone and Roku device to the same Wi-Fi network.
+2. Open TV Power, tap **Add Device**, and select your Roku — no pairing code required.
+3. *(If not discovered)* Ensure **Control by mobile apps** is set to **Default** or **Permissive** in **Roku Settings › System › Advanced system settings**.
+
 ### Android TV / Google TV & NVIDIA Shield
 1. Connect your phone and TV or streaming box to the same Wi-Fi network.
-2. Tap **Add TV, Shield, PC, or Lights**, select your device (NVIDIA Shield devices are automatically detected with mouse & app features enabled), and enter the 6-character pairing code shown on your TV.
+2. Tap **Add Device**, select your device (NVIDIA Shield devices are automatically detected with mouse & app features enabled), and enter the 6-character pairing code shown on your TV.
 
 ### PC over Bluetooth
-1. Tap the device name at the top → **Add TV, Shield, PC, or Lights** → **Connect PC via Bluetooth**.
+1. Tap the device name at the top → **Add Device** → **Connect PC via Bluetooth**.
 2. Tap **Scan for PCs** (or make your phone discoverable from your PC's Bluetooth settings) and accept the pairing prompt on both devices.
 
 *(If your phone was previously paired to the PC in Android's Bluetooth settings, unpair it on both devices first and pair from inside TV Power.)*
@@ -67,11 +70,7 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 ### PC over Wi-Fi
 1. Download and run **TV Power PC Server** on your Windows or Linux PC (it sits quietly in your taskbar/system tray).
 2. *(Recommended on Windows)* Accept the one-time **Install Windows Service** prompt so your phone can control elevated apps, UAC prompts, and the Windows login screen.
-3. In TV Power on your phone, tap **Add TV, Shield, PC, or Lights**, select your PC, and enter the 6-digit PIN shown on your PC.
-
-### Smart Lights (Yeelight LAN)
-1. In the **Yeelight** app, open each bulb › **Settings › LAN Control** and turn it on.
-2. In TV Power, tap **Add TV, Shield, PC, or Lights** and select **Smart Lights** to discover your bulbs and organize them into room groups.
+3. In TV Power on your phone, tap **Add Device**, select your PC, and enter the 6-digit PIN shown on your PC.
 
 ## Build from Source
 
@@ -80,4 +79,4 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 
 ## Disclaimer
 
-TV Power is an independent hobby project and is not affiliated with, endorsed by, or connected to LG Electronics, Samsung Electronics, Google, Sony, NVIDIA, or Yeelight. LG, webOS, Samsung, Tizen, Android TV, Google TV, NVIDIA Shield, and Yeelight are trademarks of their respective owners.
+TV Power is an independent hobby project and is not affiliated with, endorsed by, or connected to LG Electronics, Samsung Electronics, Roku, Google, Sony, or NVIDIA. LG, webOS, Samsung, Tizen, Roku, Android TV, Google TV, and NVIDIA Shield are trademarks of their respective owners.

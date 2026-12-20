@@ -1,0 +1,455 @@
+package com.nic.lgpower.devices.androidtv
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.math.BigInteger
+import java.security.MessageDigest
+import com.nic.lgpower.ui.main.MainActivity
+import com.nic.lgpower.core.PlayStoreMetadata
+
+class ShieldProtoTest {
+
+    @Test
+    fun selfSignedCertAndSslContextWorkOnJvm() {
+        val id = ShieldCert.generateSelfSigned()
+        val parts = ShieldCert.rsaParts(id.certificate)
+        assertNotNull(parts)
+        assertEquals(256, parts!!.first.size)
+        assertTrue(parts.second.isNotEmpty())
+        assertEquals(64, ShieldCert.certFingerprint(id.certificate).length)
+        val ctx = ShieldCert.sslContext(id)
+        assertEquals("TLSv1.2", ctx.protocol)
+    }
+
+    @Test
+    fun minimalUnsignedBytesStripsLeadingZero() {
+        val v = BigInteger(1, ByteArray(256) { if (it == 0) 0x80.toByte() else 0x01 })
+        val raw = with(ShieldCert) { v.toMinimalUnsignedBytes() }
+        assertEquals(256, raw.size)
+        assertEquals(0x80.toByte(), raw[0])
+    }
+
+    @Test
+    fun frameRoundTrip() {
+        val payload = ShieldProto.remoteKeyInject(ShieldProto.KEYCODE_DPAD_UP)
+        val out = ByteArrayOutputStream()
+        ShieldProto.writeFrame(out, payload)
+        val decoded = ShieldProto.readFrame(ByteArrayInputStream(out.toByteArray()))
+        assertArrayEquals(payload, decoded)
+    }
+
+    @Test
+    fun pairingMessagesParseCleanly() {
+        val reqAck = ShieldProto.Writer().apply {
+            int32(1, 2)
+            int32(2, ShieldProto.STATUS_OK)
+            msg(11) { string(1, "SHIELD") }
+        }.toByteArray()
+        val parsed = ShieldProto.parsePairing(reqAck)
+        assertEquals(ShieldProto.STATUS_OK, parsed.status)
+        assertTrue(parsed.isRequestAck)
+        assertFalse(parsed.isOption)
+    }
+
+    @Test
+    fun pairingSecretValidatesCheckByte() {
+        val cMod = byteArrayOf(1, 2, 3)
+        val cExp = byteArrayOf(1, 0, 1)
+        val sMod = byteArrayOf(4, 5, 6)
+        val sExp = byteArrayOf(1, 0, 1)
+        val tail = byteArrayOf(0xAB.toByte(), 0xCD.toByte())
+
+        val md = MessageDigest.getInstance("SHA-256")
+        md.update(cMod); md.update(cExp); md.update(sMod); md.update(sExp); md.update(tail)
+        val expected = md.digest()
+        val validPin = "%02X%02X%02X".format(expected[0], tail[0], tail[1])
+
+        val computed = ShieldProto.computePairingSecret(cMod, cExp, sMod, sExp, validPin)
+        assertNotNull(computed)
+        assertArrayEquals(expected, computed)
+
+        val wrongPin = "%02X%02X%02X".format((expected[0].toInt() xor 0xFF) and 0xFF, tail[0], tail[1])
+        assertNull(ShieldProto.computePairingSecret(cMod, cExp, sMod, sExp, wrongPin))
+        assertNull(ShieldProto.computePairingSecret(cMod, cExp, sMod, sExp, "12345"))
+        assertNull(ShieldProto.computePairingSecret(cMod, cExp, sMod, sExp, "ZZZZZZ"))
+    }
+
+    @Test
+    fun parseIncomingRemoteMessages() {
+        val ping = ShieldProto.Writer().apply {
+            msg(8) { int32(1, 42) }
+        }.toByteArray()
+        assertEquals(ShieldProto.IncomingRemote.PingRequest(42), ShieldProto.parseRemote(ping))
+
+        val start = ShieldProto.Writer().apply {
+            msg(40) { bool(1, true) }
+        }.toByteArray()
+        assertEquals(ShieldProto.IncomingRemote.Start(true), ShieldProto.parseRemote(start))
+
+        val vol = ShieldProto.Writer().apply {
+            msg(50) {
+                int32(6, 25)
+                int32(7, 10)
+                bool(8, true)
+            }
+        }.toByteArray()
+        assertEquals(ShieldProto.IncomingRemote.VolumeLevel(25, 10, true), ShieldProto.parseRemote(vol))
+
+        val ime = ShieldProto.Writer().apply {
+            msg(22) {
+                msg(2) {
+                    int32(1, 7)
+                    string(2, "hello")
+                    int32(3, 0)
+                    int32(4, 5)
+                }
+            }
+        }.toByteArray()
+        assertEquals(ShieldProto.IncomingRemote.ImeState(7, "hello", 0, 5), ShieldProto.parseRemote(ime))
+
+        val cfg = ShieldProto.remoteConfigure("Pixel", "Google", "com.nic.lgpower", "1.43.0", 623)
+        assertEquals(ShieldProto.IncomingRemote.Configure(623), ShieldProto.parseRemote(cfg))
+
+        val imeInject = ShieldProto.Writer().apply {
+            msg(20) {
+                msg(1) {
+                    int32(1, 14)
+                    string(12, "com.google.android.youtube.tv")
+                }
+                msg(2) {
+                    int32(1, 3)
+                    string(2, "")
+                }
+            }
+        }.toByteArray()
+        assertEquals(
+            ShieldProto.IncomingRemote.ImeKeyInject(
+                imeCounter = 14,
+                currentApp = "com.google.android.youtube.tv",
+                fieldCounter = 3,
+                value = "",
+                start = 0,
+                end = 0,
+            ),
+            ShieldProto.parseRemote(imeInject)
+        )
+
+        val batchEdit = ShieldProto.remoteImeBatchEdit(14, 3, 5, 5, "hello")
+        assertEquals(ShieldProto.IncomingRemote.ImeBatchEdit(14, 3), ShieldProto.parseRemote(batchEdit))
+
+        val voiceBegin = ShieldProto.Writer().apply {
+            msg(30) {
+                int32(1, 99)
+                string(2, "com.google.android.katniss")
+            }
+        }.toByteArray()
+        assertEquals(
+            ShieldProto.IncomingRemote.VoiceBegin(99, "com.google.android.katniss"),
+            ShieldProto.parseRemote(voiceBegin)
+        )
+
+        val voiceEnd = ShieldProto.remoteVoiceEnd(99)
+        assertEquals(ShieldProto.IncomingRemote.VoiceEnd(99), ShieldProto.parseRemote(voiceEnd))
+    }
+
+    @Test
+    fun voicePayloadAndKeycodeMappingEncodeCorrectly() {
+        val pcm = ByteArray(8192) { 0x12 }
+        val payload = ShieldProto.remoteVoicePayload(7, pcm)
+        val top = ShieldProto.parseFields(payload)
+        assertEquals(1, top.size)
+        assertEquals(31, top[0].number)
+        val inner = ShieldProto.parseFields(top[0].bytes)
+        assertEquals(7L, inner.first { it.number == 1 }.varint)
+        assertArrayEquals(pcm, inner.first { it.number == 2 }.bytes)
+
+        assertEquals(ShieldProto.KEYCODE_A, ShieldProto.keyCodeForChar('a'))
+        assertEquals(ShieldProto.KEYCODE_A + 25, ShieldProto.keyCodeForChar('Z'))
+        assertEquals(ShieldProto.KEYCODE_0 + 5, ShieldProto.keyCodeForChar('5'))
+        assertEquals(ShieldProto.KEYCODE_SPACE, ShieldProto.keyCodeForChar(' '))
+        assertEquals(ShieldProto.KEYCODE_ENTER, ShieldProto.keyCodeForChar('\n'))
+        assertEquals(ShieldProto.KEYCODE_PERIOD, ShieldProto.keyCodeForChar('.'))
+        assertNull(ShieldProto.keyCodeForChar('\u2603'))
+    }
+
+    @Test
+    fun adbPacketAndKeyEncodingRoundTrip() {
+        val id = ShieldCert.generateSelfSigned()
+        val pub = id.certificate.publicKey as java.security.interfaces.RSAPublicKey
+        val adbPub = ShieldAdbClient.encodeAdbPublicKey(pub)
+        assertEquals(524, adbPub.size)
+
+        val token = ByteArray(20) { (it + 1).toByte() }
+        val sig = ShieldAdbClient.signToken(id.privateKey, token)
+        assertEquals(256, sig.size)
+
+        val cipher = javax.crypto.Cipher.getInstance("RSA/ECB/PKCS1Padding").apply {
+            init(javax.crypto.Cipher.DECRYPT_MODE, pub)
+        }
+        val decrypted = cipher.doFinal(sig)
+        assertEquals(35, decrypted.size)
+        assertArrayEquals(token, decrypted.copyOfRange(15, 35))
+
+        val out = ByteArrayOutputStream()
+        ShieldAdbClient.writePacket(out, 0x4E584E43, 0x01000000, 4096, "host::\u0000".toByteArray())
+        val pkt = ShieldAdbClient.readPacket(ByteArrayInputStream(out.toByteArray()))
+        assertEquals(0x4E584E43, pkt.command)
+        assertEquals(0x01000000, pkt.arg0)
+        assertEquals(4096, pkt.arg1)
+        assertEquals("host::\u0000", pkt.data.toString(Charsets.UTF_8))
+    }
+
+    @Test
+    fun parseInstalledShieldAppsReturnsOnlyDeviceApps() {
+        val sample = """
+            Activity #0:
+              ResolveInfo{1234 com.google.android.tvlauncher/.MainActivity}
+                packageName=com.google.android.tvlauncher
+            Activity #1:
+              ResolveInfo{2345 com.netflix.ninja/.MainActivity}
+                packageName=com.netflix.ninja
+            Activity #2:
+              ResolveInfo{3456 com.teamsmart.videomanager.tv/.MainActivity}
+                nonLocalizedLabel=SmartTube
+                packageName=com.teamsmart.videomanager.tv
+            ===LAUNCHER===
+            Activity #0:
+              ResolveInfo{4567 com.android.systemui/.MainActivity}
+                packageName=com.android.systemui
+            Activity #1:
+              ResolveInfo{5678 com.example.myplayer/.PlayerActivity}
+                nonLocalizedLabel=My Custom Player
+                packageName=com.example.myplayer
+            ===PKGS3===
+            package:com.netflix.ninja
+            package:com.teamsmart.videomanager.tv
+            package:com.example.myplayer
+            package:ar.tvplayer.tv
+        """.trimIndent()
+
+        val apps = ShieldAdbClient.parseInstalledApps(sample)
+        val ids = apps.map { it.id }.toSet()
+        assertFalse(ids.contains("com.google.android.tvlauncher"))
+        assertFalse(ids.contains("com.android.systemui"))
+        assertFalse(ids.contains("com.disney.disneyplus")) // not installed in sample
+        assertTrue(ids.contains("com.netflix.ninja"))
+        assertTrue(ids.contains("com.teamsmart.videomanager.tv"))
+        assertTrue(ids.contains("com.example.myplayer"))
+        assertTrue(ids.contains("ar.tvplayer.tv"))
+        assertEquals("My Custom Player", apps.first { it.id == "com.example.myplayer" }.title)
+        assertEquals("Netflix", apps.first { it.id == "com.netflix.ninja" }.title)
+        assertEquals("TiviMate", apps.first { it.id == "ar.tvplayer.tv" }.title)
+    }
+
+    @Test
+    fun playStoreMetadataParsesTitleAndIconUrl() {
+        val html = """
+            <html><head>
+            <meta property="og:title" content="Plex: Stream Movies &amp; TV - Apps on Google Play">
+            <meta property="og:image" content="https://play-lh.googleusercontent.com/abc123=w240-h480-rw">
+            </head></html>
+        """.trimIndent()
+        val meta = PlayStoreMetadata.parseHtml(html)
+        assertNotNull(meta)
+        assertEquals("Plex: Stream Movies & TV", meta!!.title)
+        assertEquals("https://play-lh.googleusercontent.com/abc123=s256", meta.iconUrl)
+    }
+
+    @Test
+    fun shieldExcludesSystemStubsAndMediashell() {
+        val raw = """
+            Activity #0:
+              ResolveInfo{1 com.google.android.apps.mediashell/.MediaShellActivity}
+                packageName=com.google.android.apps.mediashell
+            Activity #1:
+              ResolveInfo{2 com.nvidia.shield.welcome/.WelcomeActivity}
+                packageName=com.nvidia.shield.welcome
+            Activity #2:
+              ResolveInfo{3 com.plexapp.android/.MainActivity}
+                packageName=com.plexapp.android
+        """.trimIndent()
+        val apps = ShieldAdbClient.parseInstalledApps(raw)
+        assertEquals(listOf("com.plexapp.android"), apps.map { it.id })
+    }
+
+    @Test
+    fun shieldMouseEnvelopeAndZigzagPacketsRoundTrip() {
+        val hello = ShieldMouseProto.helloPacket("TV Power")
+        val (helloSvc, helloBody) = ShieldMouseProto.readPacket(ByteArrayInputStream(hello))
+        assertEquals(ShieldMouseProto.SERVICE_HANDSHAKE, helloSvc)
+        val hf = ShieldProto.parseFields(helloBody)
+        assertEquals(1L, hf.first { it.number == 1 }.varint)
+        assertEquals("TV Power", hf.first { it.number == 2 }.bytes.toString(Charsets.UTF_8))
+
+        val rel = ShieldMouseProto.mousePacket(ShieldMouseProto.INPUT_RELATIVE, -12, 34)
+        val (relSvc, relBody) = ShieldMouseProto.readPacket(ByteArrayInputStream(rel))
+        assertEquals(ShieldMouseProto.SERVICE_VIRTUAL_INPUT, relSvc)
+        val mf = ShieldProto.parseFields(relBody)
+        assertEquals(ShieldMouseProto.MOUSE_COMMAND.toLong(), mf.first { it.number == 1 }.varint)
+        assertEquals(ShieldMouseProto.ACCESSORY_MOUSE.toLong(), mf.first { it.number == 2 }.varint)
+        assertEquals(ShieldMouseProto.INPUT_RELATIVE.toLong(), mf.first { it.number == 4 }.varint)
+        // Packed zigzag sint32: -12 -> 23 (0x17), 34 -> 68 (0x44)
+        assertArrayEquals(byteArrayOf(0x17, 0x44), mf.first { it.number == 6 }.bytes)
+
+        val btn = ShieldMouseProto.mousePacket(
+            ShieldMouseProto.INPUT_BUTTON,
+            ShieldMouseProto.BTN_RIGHT,
+            state = ShieldMouseProto.STATE_DOWN,
+        )
+        val (btnSvc, btnBody) = ShieldMouseProto.readPacket(ByteArrayInputStream(btn))
+        assertEquals(ShieldMouseProto.SERVICE_VIRTUAL_INPUT, btnSvc)
+        val bf = ShieldProto.parseFields(btnBody)
+        assertEquals(ShieldMouseProto.INPUT_BUTTON.toLong(), bf.first { it.number == 4 }.varint)
+        assertEquals(ShieldMouseProto.STATE_DOWN.toLong(), bf.first { it.number == 5 }.varint)
+    }
+
+    @Test
+    fun shieldCompanionAppAndMenuPacketsEncodeExactWireBytes() {
+        fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+        assertEquals("08f10712020800", ShieldMouseProto.listAppsPacket().toHex())
+        assertEquals(
+            "08e907120c08141001200a280132029602",
+            ShieldMouseProto.keyPacket(ShieldMouseProto.KEY_EVDEV_MENU, ShieldMouseProto.STATE_DOWN).toHex(),
+        )
+        val start = ShieldMouseProto.startAppPacket("com.netflix.ninja")
+        val (startSvc, startBody) = ShieldMouseProto.readPacket(ByteArrayInputStream(start))
+        assertEquals(ShieldMouseProto.SERVICE_APP, startSvc)
+        val sf = ShieldProto.parseFields(startBody)
+        assertEquals(ShieldMouseProto.APP_CMD_START.toLong(), sf.first { it.number == 1 }.varint)
+        val inner = ShieldProto.parseFields(sf.first { it.number == 2 }.bytes)
+        assertEquals("com.netflix.ninja", inner.first { it.number == 1 }.bytes.toString(Charsets.UTF_8))
+    }
+
+    @Test
+    fun shieldCompanionAppDbParsesOnlyInstalledAppsAndStartResult() {
+        val dbBody = ShieldProto.Writer().apply {
+            int32(1, ShieldMouseProto.APP_RESPONSE_DB)
+            msg(2) {
+                msg(1) {
+                    string(1, "com.google.android.tvlauncher")
+                    string(2, "Android TV Home")
+                }
+                msg(1) {
+                    string(1, "com.teamsmart.videomanager.tv")
+                    string(2, "SmartTube")
+                    string(4, "https://smarttube.example")
+                }
+                msg(1) {
+                    msg(1) {
+                        string(1, "com.plexapp.android")
+                        string(2, "Plex")
+                    }
+                }
+            }
+        }.toByteArray()
+
+        // Include trailing envelope field 3 (18 f1 07) followed by a start result packet
+        val startOkBody = ShieldProto.Writer().apply {
+            int32(1, ShieldMouseProto.APP_RESPONSE_START)
+        }.toByteArray()
+        val startFailBody = ShieldProto.Writer().apply {
+            int32(1, ShieldMouseProto.APP_RESPONSE_START)
+            msg(2) { int32(1, 1) }
+        }.toByteArray()
+
+        val wire = ByteArrayOutputStream().apply {
+            write(ShieldMouseProto.packet(ShieldMouseProto.SERVICE_APP, dbBody))
+            write(byteArrayOf(0x18, 0xF1.toByte(), 0x07)) // trailing envelope field 3
+            write(ShieldMouseProto.packet(ShieldMouseProto.SERVICE_APP, startOkBody))
+            write(ShieldMouseProto.packet(ShieldMouseProto.SERVICE_APP, startFailBody))
+        }.toByteArray()
+
+        val inp = ByteArrayInputStream(wire)
+        val (s1, b1) = ShieldMouseProto.readPacket(inp)
+        assertEquals(ShieldMouseProto.SERVICE_APP, s1)
+        val listResp = ShieldMouseProto.parseAppResponse(b1) as ShieldMouseProto.AppResponse.AppList
+        assertEquals(listOf("com.plexapp.android", "com.teamsmart.videomanager.tv"), listResp.apps.map { it.id })
+        assertEquals("Plex", listResp.apps[0].title)
+        assertEquals("SmartTube", listResp.apps[1].title)
+
+        val (s2, b2) = ShieldMouseProto.readPacket(inp)
+        assertEquals(ShieldMouseProto.SERVICE_APP, s2)
+        assertEquals(ShieldMouseProto.AppResponse.StartResult(true), ShieldMouseProto.parseAppResponse(b2))
+
+        val (s3, b3) = ShieldMouseProto.readPacket(inp)
+        assertEquals(ShieldMouseProto.SERVICE_APP, s3)
+        assertEquals(ShieldMouseProto.AppResponse.StartResult(false), ShieldMouseProto.parseAppResponse(b3))
+    }
+
+    @Test
+    fun remoteKeyInjectHoldAndReleaseDirectionsEncodeProperly() {
+        val start = ShieldProto.remoteKeyInject(ShieldProto.KEYCODE_DPAD_CENTER, ShieldProto.DIR_START_LONG)
+        val startOuter = ShieldProto.parseFields(start).first { it.number == 10 }.bytes
+        val startInner = ShieldProto.parseFields(startOuter)
+        assertEquals(ShieldProto.KEYCODE_DPAD_CENTER.toLong(), startInner.first { it.number == 1 }.varint)
+        assertEquals(ShieldProto.DIR_START_LONG.toLong(), startInner.first { it.number == 2 }.varint)
+
+        val end = ShieldProto.remoteKeyInject(ShieldProto.KEYCODE_DPAD_CENTER, ShieldProto.DIR_END_LONG)
+        val endOuter = ShieldProto.parseFields(end).first { it.number == 10 }.bytes
+        val endInner = ShieldProto.parseFields(endOuter)
+        assertEquals(ShieldProto.KEYCODE_DPAD_CENTER.toLong(), endInner.first { it.number == 1 }.varint)
+        assertEquals(ShieldProto.DIR_END_LONG.toLong(), endInner.first { it.number == 2 }.varint)
+    }
+
+    @Test
+    fun shieldNative8987KeyPacketsMatchCapturedWireBytes() {
+        fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+        val cases = listOf(
+            ShieldProto.KEYCODE_DPAD_UP to "08e907120c08141001200a28013202ce01",
+            ShieldProto.KEYCODE_DPAD_DOWN to "08e907120c08141001200a28013202d801",
+            ShieldProto.KEYCODE_DPAD_LEFT to "08e907120c08141001200a28013202d201",
+            ShieldProto.KEYCODE_DPAD_RIGHT to "08e907120c08141001200a28013202d401",
+            ShieldProto.KEYCODE_DPAD_CENTER to "08e907120c08141001200a28013202c205",
+            ShieldProto.KEYCODE_HOME to "08e907120c08141001200a28013202d802",
+            ShieldProto.KEYCODE_BACK to "08e907120c08141001200a28013202bc02",
+            ShieldProto.KEYCODE_MENU to "08e907120c08141001200a280132029602",
+            ShieldProto.KEYCODE_MEDIA_PLAY_PAUSE to "08e907120c08141001200a28013202f604",
+            ShieldProto.KEYCODE_MEDIA_REWIND to "08e907120c08141001200a28013202d002",
+            ShieldProto.KEYCODE_MEDIA_FAST_FORWARD to "08e907120c08141001200a28013202a003",
+        )
+        for ((androidKey, expectedDownHex) in cases) {
+            val evdev = ShieldMouseProto.evdevForAndroidKeyCode(androidKey)
+            assertNotNull("Missing evdev mapping for $androidKey", evdev)
+            assertEquals(expectedDownHex, ShieldMouseProto.keyPacket(evdev!!, ShieldMouseProto.STATE_DOWN).toHex())
+            val expectedUpHex = expectedDownHex.replace("200a280132", "200a280232")
+            assertEquals(expectedUpHex, ShieldMouseProto.keyPacket(evdev, ShieldMouseProto.STATE_UP).toHex())
+        }
+    }
+
+    @Test
+    fun shieldKeepAlivePacketMatchesCapturedWireBytes() {
+        val hex = ShieldMouseProto.keepAlivePacket().joinToString("") { "%02x".format(it) }
+        assertEquals("080028fae0a6c0d130", hex)
+    }
+
+    @Test
+    fun discoveryClassifiesShieldVsGenericAndroidTv() {
+        assertTrue(ShieldDiscovery.classifyAsShield("SHIELD", "SHIELD", hasShieldPort = false))
+        assertTrue(ShieldDiscovery.classifyAsShield("Living Room TV", "Living Room TV", hasShieldPort = true))
+        assertFalse(ShieldDiscovery.classifyAsShield("Google TV Streamer", "Google TV Streamer", hasShieldPort = false))
+        assertFalse(ShieldDiscovery.classifyAsShield("BRAVIA 4K UR3", "BRAVIA 4K UR3", hasShieldPort = false))
+        assertFalse(ShieldDiscovery.classifyAsShield("onn. 4K Pro", "onn. 4K Pro", hasShieldPort = false))
+    }
+
+    @Test
+    fun genericAndroidTvCatalogHasValidAppLinksAndNoNvidiaApps() {
+        val apps = ShieldAdbClient.ANDROID_TV_APPLINK_APPS
+        assertTrue(apps.isNotEmpty())
+        for (app in apps) {
+            assertFalse("Generic Android TV catalog must not include NVIDIA-only app ${app.id}", app.id.startsWith("com.nvidia."))
+            assertNotNull("Missing native app link for ${app.id}", ShieldAdbClient.PACKAGE_TO_APPLINK[app.id])
+        }
+        val inputFrame = ShieldProto.remoteKeyInject(ShieldProto.KEYCODE_TV_INPUT)
+        val inner = ShieldProto.parseFields(ShieldProto.parseFields(inputFrame).first { it.number == 10 }.bytes)
+        assertEquals(178L, inner.first { it.number == 1 }.varint)
+    }
+}

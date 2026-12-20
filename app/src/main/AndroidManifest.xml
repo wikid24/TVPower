@@ -15,6 +15,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-feature android:name="android.hardware.consumerir" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
@@ -32,7 +33,7 @@
         <!-- Main remote control activity -->
         <activity
             android:screenOrientation="portrait"
-            android:name=".MainActivity"
+            android:name=".ui.main.MainActivity"
             android:exported="true"
             android:label="@string/app_name">
             <intent-filter>
@@ -57,139 +58,154 @@
         <!-- Settings -->
         <activity
             android:screenOrientation="portrait"
-            android:name=".SettingsActivity"
+            android:name=".ui.settings.SettingsActivity"
             android:exported="false"
             android:label="Settings" />
 
         <activity
             android:screenOrientation="portrait"
-            android:name=".TvDetailActivity"
+            android:name=".ui.settings.TvDetailActivity"
             android:exported="false"
             android:label="TV" />
 
         <!-- First-time setup / pairing -->
         <activity
             android:screenOrientation="portrait"
-            android:name=".SetupActivity"
+            android:name=".ui.setup.SetupActivity"
             android:exported="false"
             android:label="Setup" />
 
-        <!-- IR service remote (factory menus) -->
+        <!-- Unified Widget Config / Reconfigure screen -->
         <activity
-            android:screenOrientation="portrait"
-            android:name=".KeyboardTestActivity"
-            android:exported="false"
-            android:label="Keyboard test" />
-
-        <activity
-            android:screenOrientation="portrait"
-            android:name=".ServiceRemoteActivity"
-            android:exported="false"
-            android:label="Service Menu (IR)" />
-
-        <activity
-            android:screenOrientation="portrait"
-            android:name=".ServiceMenuWifiActivity"
-            android:exported="false"
-            android:label="Service Menu (Wi-Fi)" />
-
-        <!-- Custom theme editor -->
-        <activity
-            android:screenOrientation="portrait"
-            android:name=".ThemeEditorActivity"
-            android:exported="false"
-            android:label="Theme Editor"
-            android:windowSoftInputMode="adjustResize" />
-
-        <!-- Power widget trampoline: Wi-Fi off / Wake-on-LAN on, IR only as a fallback -->
-        <activity
-            android:screenOrientation="portrait"
-            android:name=".PowerActivity"
-            android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-        <!-- IR trampoline for the OK widget and IR-only fallbacks -->
-        <activity
-            android:screenOrientation="portrait"
-            android:name=".IrActivity"
-            android:exported="false"
-            android:theme="@android:style/Theme.NoDisplay" />
-
-        <!-- Screen off widget trampoline — uses Translucent so it can survive the network call -->
-        <activity
-            android:screenOrientation="portrait"
-            android:name=".ScreenOffActivity"
-            android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
-        <!-- App shortcut widget trampoline -->
-        <activity
-            android:screenOrientation="portrait"
-            android:name=".AppShortcutActivity"
-            android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
-        <!-- App shortcut widget config -->
-        <activity
-            android:screenOrientation="portrait"
-            android:name=".AppShortcutWidgetConfigActivity"
+            android:name=".ui.widgets.WidgetConfigActivity"
+            android:excludeFromRecents="true"
             android:exported="true"
-            android:label="Choose Shortcut">
+            android:label="Configure Widget"
+            android:screenOrientation="portrait"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
 
-        <!-- IR power widget -->
+        <!-- Quick Action Tile Widget (1x1 / 2x1 configurable & reconfigurable) -->
         <receiver
-            android:name=".LGPowerWidget"
+            android:name=".ui.widgets.QuickActionWidgetProvider"
             android:exported="true"
-            android:label="@string/widget_label">
+            android:label="@string/widget_quick_action_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info" />
+                android:resource="@xml/widget_quick_action_info" />
         </receiver>
 
-        <!-- OK/Enter widget -->
+        <!-- Mini Remote Widget (4x1 / 4x2 customizable multi-button bar) -->
         <receiver
-            android:name=".OkButtonWidget"
+            android:name=".ui.widgets.MiniRemoteWidgetProvider"
             android:exported="true"
-            android:label="@string/ok_widget_label">
+            android:label="@string/widget_mini_remote_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/ok_widget_info" />
+                android:resource="@xml/widget_mini_remote_info" />
         </receiver>
 
-        <!-- Screen off widget -->
+        <!-- D-Pad Remote Widget (3x3 / 4x3 directional pad + 1-tap Swipe/Trackpad) -->
         <receiver
-            android:name=".ScreenOffWidget"
+            android:name=".ui.widgets.DpadRemoteWidgetProvider"
             android:exported="true"
-            android:label="@string/screen_off_widget_label">
+            android:label="@string/widget_dpad_remote_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/screen_off_widget_info" />
+                android:resource="@xml/widget_dpad_remote_info" />
         </receiver>
 
-        <!-- App shortcut widget -->
+        <!-- Floating Quick Pad Overlay (Trackpad / Swipe Pad / D-Pad from widgets, mini-remote & QS tile) -->
+        <activity
+            android:name=".quickaccess.QuickPadActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Remote Pad"
+            android:launchMode="singleInstance"
+            android:screenOrientation="portrait"
+            android:taskAffinity=""
+            android:theme="@style/Theme.LGRemote.QuickPadOverlay"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Internal headless receiver for all home-screen widget taps -->
         <receiver
-            android:name=".AppShortcutWidget"
+            android:name=".ui.widgets.WidgetActionReceiver"
+            android:exported="false" />
+
+        <!-- Quick Settings Tiles (toggleable on/off from App Settings) -->
+        <service
+            android:name=".quickaccess.TvPowerTileService"
             android:exported="true"
-            android:label="@string/shortcut_widget_label">
+            android:icon="@drawable/ic_power"
+            android:label="TV Power"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
             <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/shortcut_widget_info" />
-        </receiver>
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="false" />
+        </service>
+
+        <service
+            android:name=".quickaccess.TvMuteTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_android_mute"
+            android:label="TV Mute"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="false" />
+        </service>
+
+        <service
+            android:name=".quickaccess.RemotePadTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_touchpad"
+            android:label="Remote Pad"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="false" />
+        </service>
+
+        <service
+            android:name=".quickaccess.LightsToggleTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_lightbulb"
+            android:label="Smart Lights"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <!-- Internal receiver for optional Notification / Lock-Screen Mini-Remote actions -->
+        <receiver
+            android:name=".quickaccess.MiniRemoteActionReceiver"
+            android:exported="false" />
 
         <!-- FileProvider for in-app APK update installation -->
         <provider

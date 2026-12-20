@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="mini_remote_fg">#FF1C1C1E</color>
+    <color name="mini_remote_sub">#FF636366</color>
+    <color name="mini_remote_btn_bg">#14000000</color>
+    <color name="mini_remote_btn_stroke">#1F000000</color>
+
+    <color name="widget_surface_bg">#F5F7F7FA</color>
+    <color name="widget_surface_stroke">#1A000000</color>
+    <color name="widget_btn_bg">#12000000</color>
+    <color name="widget_fg">#FF1C1C1E</color>
+    <color name="widget_sub">#FF636366</color>
+</resources>

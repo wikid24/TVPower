@@ -11,7 +11,7 @@
             android:visibility="gone">
 
             <!-- Primary Shortcuts chips + inline More ▾ button for Media, Display, Power & custom categories -->
-            <com.nic.lgpower.WrapLayout
+            <com.nic.lgpower.ui.views.WrapLayout
                 android:id="@+id/pc_shortcuts_wrap"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -327,7 +327,7 @@
                             android:textSize="14sp"
                             android:singleLine="true" />
 
-                        <com.nic.lgpower.PcKeyEditText
+                        <com.nic.lgpower.ui.views.PcKeyEditText
                             android:id="@+id/pc_keyboard_input"
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"

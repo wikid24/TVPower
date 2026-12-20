@@ -1,0 +1,344 @@
+package com.nic.lgpower.quickaccess
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.widget.RemoteViews
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.nic.lgpower.ui.main.MainActivity
+import com.nic.lgpower.R
+import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.DeviceCapabilities
+import com.nic.lgpower.core.HomeNetworkDetector
+
+/**
+ * Optional Lock-Screen & Notification Shade Mini-Remote (Feature #6).
+ *
+ * Disabled by default. When enabled by the user in Settings, displays a silent, sleek
+ * 1–5 button quick-control strip (Power, Mute, Vol −, Vol +, Play/Pause, Back, Home)
+ * that sends commands directly over LAN/Bluetooth without opening the app.
+ */
+object NotificationMiniRemote {
+
+    private const val LEGACY_CHANNEL_ID = "tvpower_mini_remote"
+    const val CHANNEL_ID = "tvpower_mini_remote_v2"
+    const val NOTIFICATION_ID = 4201
+
+    const val ACTION_MINI_COMMAND = "com.nic.lgpower.ACTION_MINI_REMOTE_CMD"
+    const val EXTRA_ACTION_ID = "action_id"
+
+    private val BTN_CONTAINER_IDS = intArrayOf(
+        R.id.mini_btn_0, R.id.mini_btn_1, R.id.mini_btn_2, R.id.mini_btn_3, R.id.mini_btn_4,
+    )
+    private val BTN_ICON_IDS = intArrayOf(
+        R.id.mini_icon_0, R.id.mini_icon_1, R.id.mini_icon_2, R.id.mini_icon_3, R.id.mini_icon_4,
+    )
+    private val BTN_LABEL_IDS = intArrayOf(
+        R.id.mini_label_0, R.id.mini_label_1, R.id.mini_label_2, R.id.mini_label_3, R.id.mini_label_4,
+    )
+
+    fun hasNotificationPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /**
+     * Shows, updates, or cancels the Mini-Remote notification to match current user preferences
+     * and home-network reachability (auto-hides cleanly when away from home Wi-Fi or unreachable).
+     */
+    fun sync(context: Context, prefs: SharedPreferences, allowQuickProbe: Boolean = false) {
+        val appCtx = context.applicationContext
+        if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs)) {
+            cancel(appCtx)
+            HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs)
+            return
+        }
+        if (!hasNotificationPermission(appCtx)) {
+            cancel(appCtx)
+            return
+        }
+        val target = QuickAccessPrefs.resolveControllableDevice(
+            prefs,
+            QuickAccessPrefs.getMiniRemoteTargetId(prefs),
+        )
+        if (target == null) {
+            cancel(appCtx)
+            HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs)
+            return
+        }
+
+        // Keep lightweight event-driven network callback registered while Mini-Remote is active
+        HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs)
+
+        // Hide completely when away from home Wi-Fi / unreachable to keep screen clutter-free & save battery
+        val reachability = HomeNetworkDetector.checkTargetReachability(
+            appCtx,
+            prefs,
+            target,
+            allowQuickProbe = allowQuickProbe,
+        )
+        if (!reachability.isAvailable) {
+            cancel(appCtx)
+            if (!allowQuickProbe && HomeNetworkDetector.needsAsyncProbe(appCtx, prefs, target)) {
+                AppExecutors.io {
+                    val probed = HomeNetworkDetector.checkTargetReachability(
+                        appCtx,
+                        prefs,
+                        target,
+                        allowQuickProbe = true,
+                    )
+                    if (probed.isAvailable) {
+                        sync(appCtx, prefs, allowQuickProbe = false)
+                    }
+                }
+            }
+            return
+        }
+
+        ensureChannel(appCtx)
+
+        val lockScreen = QuickAccessPrefs.isMiniRemoteLockScreen(prefs)
+        val persistent = QuickAccessPrefs.isMiniRemotePersistent(prefs)
+        val targetId = QuickAccessPrefs.getMiniRemoteTargetId(prefs)
+        val caps = DeviceCapabilities.forDevice(target)
+        val accentColor = DeviceCapabilities.badgeColor(target)
+        val buttons = QuickAccessPrefs.MiniAction.effectiveButtonsFor(
+            QuickAccessPrefs.getMiniRemoteButtons(prefs),
+            target,
+        )
+        // Only show TV D-Pad (Back/Home/Arrows/OK) on TVs & streaming boxes, never on PCs
+        val showDpad = QuickAccessPrefs.isMiniRemoteShowDpad(prefs) && caps.supportsTvNav
+
+        // Compact horizontal icon bar for collapsed shade & lock screen (fits cleanly without expanding)
+        val compactViews = RemoteViews(appCtx.packageName, R.layout.notification_mini_remote_compact)
+        // Expanded view: either quick buttons with labels, or quick buttons + D-Pad + Pad launcher
+        val expandedViews = RemoteViews(
+            appCtx.packageName,
+            if (showDpad) R.layout.notification_mini_remote_dpad else R.layout.notification_mini_remote,
+        )
+
+        // Color-coded 3dp leading accent stripe for instant visual device recognition (0dp extra height)
+        compactViews.setInt(R.id.mini_accent_bar, "setColorFilter", accentColor)
+        expandedViews.setInt(R.id.mini_accent_bar, "setColorFilter", accentColor)
+
+        val preferredPad = QuickAccessPrefs.getInAppPreferredPadMode(prefs, target)
+        for (slot in BTN_CONTAINER_IDS.indices) {
+            if (slot < buttons.size) {
+                val action = buttons[slot]
+                val pi = buildActionPendingIntent(appCtx, action, slot, targetId)
+                val isOpenPad = action == QuickAccessPrefs.MiniAction.OPEN_PAD
+                val iconRes = if (isOpenPad) QuickAccessPrefs.padModeIcon(preferredPad) else action.iconFor(caps)
+                val actionLabel = if (isOpenPad) QuickAccessPrefs.padModeFullLabel(preferredPad, caps) else action.labelFor(caps)
+                val shortLabel = if (isOpenPad) QuickAccessPrefs.padModeShortLabel(preferredPad, caps) else action.shortLabelFor(caps)
+
+                compactViews.setViewVisibility(BTN_CONTAINER_IDS[slot], View.VISIBLE)
+                compactViews.setImageViewResource(BTN_ICON_IDS[slot], iconRes)
+                compactViews.setContentDescription(BTN_CONTAINER_IDS[slot], actionLabel)
+                compactViews.setOnClickPendingIntent(BTN_CONTAINER_IDS[slot], pi)
+
+                expandedViews.setViewVisibility(BTN_CONTAINER_IDS[slot], View.VISIBLE)
+                expandedViews.setImageViewResource(BTN_ICON_IDS[slot], iconRes)
+                if (!showDpad) {
+                    expandedViews.setTextViewText(BTN_LABEL_IDS[slot], shortLabel)
+                }
+                expandedViews.setContentDescription(BTN_CONTAINER_IDS[slot], actionLabel)
+                expandedViews.setOnClickPendingIntent(BTN_CONTAINER_IDS[slot], pi)
+            } else {
+                compactViews.setViewVisibility(BTN_CONTAINER_IDS[slot], View.GONE)
+                expandedViews.setViewVisibility(BTN_CONTAINER_IDS[slot], View.GONE)
+            }
+        }
+
+        if (showDpad) {
+            val overlayPad = QuickAccessPrefs.preferredOverlayPadForDpadWidget(prefs, target)
+            expandedViews.setImageViewResource(R.id.mini_dpad_pad_icon, QuickAccessPrefs.padModeIcon(overlayPad))
+            val dpadBindings = listOf(
+                R.id.mini_dpad_back to QuickAccessPrefs.MiniAction.BACK,
+                R.id.mini_dpad_up to QuickAccessPrefs.MiniAction.UP,
+                R.id.mini_dpad_home to QuickAccessPrefs.MiniAction.HOME,
+                R.id.mini_dpad_pad to QuickAccessPrefs.MiniAction.OPEN_PAD,
+                R.id.mini_dpad_left to QuickAccessPrefs.MiniAction.LEFT,
+                R.id.mini_dpad_ok to QuickAccessPrefs.MiniAction.OK,
+                R.id.mini_dpad_right to QuickAccessPrefs.MiniAction.RIGHT,
+                R.id.mini_dpad_down to QuickAccessPrefs.MiniAction.DOWN,
+            )
+            dpadBindings.forEachIndexed { idx, (viewId, act) ->
+                if (viewId == R.id.mini_dpad_pad) {
+                    expandedViews.setContentDescription(viewId, QuickAccessPrefs.padModeFullLabel(overlayPad, caps))
+                    expandedViews.setOnClickPendingIntent(
+                        viewId,
+                        buildActionPendingIntent(appCtx, act, 20 + idx, targetId, overrideStartMode = overlayPad),
+                    )
+                } else {
+                    expandedViews.setContentDescription(viewId, act.label)
+                    expandedViews.setOnClickPendingIntent(
+                        viewId,
+                        buildActionPendingIntent(appCtx, act, 20 + idx, targetId),
+                    )
+                }
+            }
+        }
+
+        val openAppIntent = Intent(appCtx, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            appCtx,
+            0,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val visibility = if (lockScreen) {
+            NotificationCompat.VISIBILITY_PUBLIC
+        } else {
+            NotificationCompat.VISIBILITY_SECRET
+        }
+
+        val notification = NotificationCompat.Builder(appCtx, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_remote)
+            .setColor(accentColor)
+            .setSubText(caps.shortLabel)
+            .setContentTitle(target.name)
+            .setContentText("Tap to open full remote")
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(compactViews)
+            .setCustomBigContentView(expandedViews)
+            .setContentIntent(openPending)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(visibility)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setOngoing(persistent)
+            .setAutoCancel(false)
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+            .build()
+
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(appCtx, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                NotificationManagerCompat.from(appCtx).notify(NOTIFICATION_ID, notification)
+            }
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently
+        }
+    }
+
+    /** Cancels the Mini-Remote notification if currently displayed. */
+    fun cancel(context: Context) {
+        runCatching {
+            NotificationManagerCompat.from(context.applicationContext).cancel(NOTIFICATION_ID)
+        }
+    }
+
+    /** Called when [MainActivity] stops: hides the notification if user disabled persistence. */
+    fun onAppBackgrounded(context: Context, prefs: SharedPreferences) {
+        if (QuickAccessPrefs.isMiniRemoteEnabled(prefs) && !QuickAccessPrefs.isMiniRemotePersistent(prefs)) {
+            cancel(context)
+        }
+    }
+
+    private fun buildActionPendingIntent(
+        context: Context,
+        action: QuickAccessPrefs.MiniAction,
+        requestCode: Int,
+        targetDeviceId: String,
+        overrideStartMode: QuickAccessPrefs.PadStartMode? = null,
+    ): PendingIntent {
+        if (action.opensQuickPad) {
+            val startMode = overrideStartMode ?: when (action) {
+                QuickAccessPrefs.MiniAction.KEYBOARD -> QuickAccessPrefs.PadStartMode.KEYBOARD
+                QuickAccessPrefs.MiniAction.KEY_SHORTCUTS -> QuickAccessPrefs.PadStartMode.SHORTCUTS
+                QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> QuickAccessPrefs.PadStartMode.APPS
+                else -> QuickAccessPrefs.PadStartMode.AUTO
+            }
+            val padIntent = QuickPadActivity.createIntent(context, targetDeviceId, startMode)
+            return PendingIntent.getActivity(
+                context,
+                4250 + requestCode,
+                padIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+        val intent = Intent(context, MiniRemoteActionReceiver::class.java).apply {
+            this.action = ACTION_MINI_COMMAND
+            putExtra(EXTRA_ACTION_ID, action.id)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            4210 + requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun ensureChannel(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        // Clean up legacy IMPORTANCE_LOW channel (which Android/GrapheneOS categorized under Silent & hid from lock screen)
+        runCatching { nm.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
+        val existing = nm.getNotificationChannel(CHANNEL_ID)
+        if (existing != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Lock Screen Remote",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "Remote control buttons on your lock screen and notification shade"
+            setShowBadge(false)
+            enableVibration(false)
+            enableLights(false)
+            setSound(null, null)
+            lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+        }
+        nm.createNotificationChannel(channel)
+    }
+}
+
+/**
+ * Non-exported internal broadcast receiver that executes button taps from the Notification
+ * Mini-Remote in the background via [goAsync] + [AppExecutors.io].
+ */
+class MiniRemoteActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != NotificationMiniRemote.ACTION_MINI_COMMAND) return
+        val actionId = intent.getStringExtra(NotificationMiniRemote.EXTRA_ACTION_ID)
+        val miniAction = QuickAccessPrefs.MiniAction.fromId(actionId) ?: return
+        val appCtx = context.applicationContext
+        val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+        if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs)) return
+
+        val pending = goAsync()
+        AppExecutors.io {
+            try {
+                val targetId = QuickAccessPrefs.getMiniRemoteTargetId(prefs)
+                val outcome = QuickActionExecutor.executeAction(appCtx, prefs, targetId, miniAction)
+                if (!outcome.ok && outcome.message != null) {
+                    Handler(Looper.getMainLooper()).post {
+                        Toast.makeText(appCtx, outcome.message, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}

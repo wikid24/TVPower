@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TV Power</string>
-    <string name="widget_label">TV Power</string>
-    <string name="widget_description">Turn the TV on or off over Wi-Fi, IR if the TV is unreachable</string>
-    <string name="screen_off_widget_label">TV Screen Off</string>
-    <string name="screen_off_widget_description">Turn the panel off over Wi-Fi, audio keeps playing</string>
-    <string name="ok_widget_label">TV OK</string>
-    <string name="ok_widget_description">Send OK to the TV via IR</string>
-    <string name="shortcut_widget_label">LG App Shortcut</string>
-    <string name="shortcut_widget_description">Launch a TV app with one tap</string>
+    <string name="widget_quick_action_label">Shortcut Button</string>
+    <string name="widget_quick_action_desc">1-tap home-screen button for Power, Mute, Screen Off, D-Pad / Swipe / Trackpad, Keyboard, PC Keys, Apps, or Smart Lights</string>
+    <string name="widget_quick_action_default_title">Power</string>
+    <string name="widget_mini_remote_label">Remote Bar</string>
+    <string name="widget_mini_remote_desc">Compact home-screen bar with up to 5 customizable remote buttons for any TV, PC, or streamer</string>
+    <string name="widget_dpad_remote_label">D-Pad Remote</string>
+    <string name="widget_dpad_remote_desc">Home-screen D-Pad with OK, Back, Home, Volume, and 1-tap Touchpad / Swipe Pad overlay</string>
+    <string name="widget_pad_short">Pad</string>
+    <string name="widget_ok_short">OK</string>
     <color name="power_icon">#FFFFFFFF</color>
 </resources>

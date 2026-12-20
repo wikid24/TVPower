@@ -7,7 +7,7 @@
     android:visibility="gone">
 
     <!-- Scrim revealed as a disc growing out of the Touchpad button while it is held -->
-    <com.nic.lgpower.LockRevealView
+    <com.nic.lgpower.ui.views.LockRevealView
         android:id="@+id/lock_reveal"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />

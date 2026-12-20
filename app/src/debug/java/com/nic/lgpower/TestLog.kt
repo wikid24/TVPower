@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
+import com.nic.lgpower.devices.webos.scrubAddresses
 import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference

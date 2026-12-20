@@ -1,0 +1,546 @@
+package com.nic.lgpower.core
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
+import com.nic.lgpower.devices.pc.BluetoothHidClient
+import com.nic.lgpower.devices.smarthome.SmartHomeStore
+import com.nic.lgpower.quickaccess.NotificationMiniRemote
+import com.nic.lgpower.quickaccess.QuickAccessPrefs
+import com.nic.lgpower.ui.widgets.WidgetRenderer
+import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Zero-battery, zero-location-permission Home LAN & Bluetooth reachability detector.
+ *
+ * Determines whether the user is currently on their home network (or connected to a Bluetooth PC)
+ * without ever requesting Wi-Fi SSID / location permissions and without any periodic polling:
+ *
+ * 1. **Instant fast-path (0ms, zero I/O):**
+ *    - Cellular / offline (`LanNetwork.get(context) == null`) → [Reachability.AWAY_NO_WIFI]
+ *    - Phone's Wi-Fi IPv4 CIDR subnet doesn't match target device's subnet → [Reachability.AWAY_DIFFERENT_NETWORK]
+ *    - Current non-PII `LinkProperties` fingerprint (subnet + IPv4 gateway + DNS) matches a
+ *      previously recorded home network → [Reachability.AVAILABLE] (works even when TVs are in
+ *      standby / powered off so Wake-on-LAN Power tiles still work!)
+ * 2. **Ambiguous foreign Wi-Fi fallback (e.g. cafe/hotel also on `192.168.1.0/24`):**
+ *    - Runs one bounded TCP probe (~450ms) to saved LAN device ports (cached 20s per network
+ *      fingerprint) when [allowQuickProbe] is true; if a saved device responds, automatically
+ *      records the network as home.
+ * 3. **Event-driven network monitor ([syncNetworkMonitor]):**
+ *    - Registers a single lightweight `ConnectivityManager.registerDefaultNetworkCallback` only
+ *      while auto-hide is active and the Mini-Remote is enabled. Leaving Wi-Fi immediately hides
+ *      the Mini-Remote notification, refreshes Quick Settings tiles & widgets, and schedules
+ *      [HeadlessIdleReaper]. Returning to home Wi-Fi restores them automatically.
+ */
+object HomeNetworkDetector {
+
+    const val KEY_HOME_LAN_FINGERPRINTS = "home_lan_fingerprints"
+    private const val MAX_SAVED_FINGERPRINTS = 6
+    private const val PROBE_TIMEOUT_MS = 450
+    private const val PROBE_CACHE_TTL_MS = 20_000L
+    private const val MONITOR_DEBOUNCE_MS = 900L
+
+    enum class Reachability(val isAvailable: Boolean, val shortStatus: String) {
+        AVAILABLE(true, ""),
+        AWAY_NO_WIFI(false, "No Wi-Fi"),
+        AWAY_DIFFERENT_NETWORK(false, "Away"),
+        BT_UNAVAILABLE(false, "BT off"),
+        NO_TARGET(false, "No device"),
+    }
+
+    internal data class WifiSnapshot(
+        val network: Network?,
+        val subnets: List<Pair<String, Int>>,
+        val fingerprint: String?,
+    )
+
+    private val probeLock = Any()
+    @Volatile private var cachedProbeFingerprint: String? = null
+    @Volatile private var cachedProbeResult: Boolean = false
+    @Volatile private var cachedProbeTimeMs: Long = 0L
+
+    private val monitorRegistered = AtomicBoolean(false)
+    private var activeCallback: ConnectivityManager.NetworkCallback? = null
+    private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
+    private var pendingRefreshRunnable: Runnable? = null
+    @Volatile private var lastMonitorNetKey: String? = null
+
+    // ── Pure IPv4 subnet & fingerprint logic (unit-testable) ─────────────────
+
+    internal fun parseIpv4ToInt(ip: String?): Int? {
+        if (ip.isNullOrBlank()) return null
+        val parts = ip.trim().split('.')
+        if (parts.size != 4) return null
+        var acc = 0
+        for (p in parts) {
+            val v = p.toIntOrNull() ?: return null
+            if (v !in 0..255) return null
+            acc = (acc shl 8) or v
+        }
+        return acc
+    }
+
+    internal fun subnetMaskForPrefix(prefixLength: Int): Int {
+        val clamped = prefixLength.coerceIn(0, 32)
+        return when (clamped) {
+            0 -> 0
+            32 -> -1
+            else -> (-1) shl (32 - clamped)
+        }
+    }
+
+    internal fun isSameSubnet(localIp: String, prefixLength: Int, targetIp: String): Boolean {
+        val local = parseIpv4ToInt(localIp) ?: return false
+        val target = parseIpv4ToInt(targetIp) ?: return false
+        val mask = subnetMaskForPrefix(prefixLength)
+        return (local and mask) == (target and mask)
+    }
+
+    internal fun formatSubnet(localIp: String, prefixLength: Int): String? {
+        val local = parseIpv4ToInt(localIp) ?: return null
+        val clamped = prefixLength.coerceIn(0, 32)
+        val net = local and subnetMaskForPrefix(clamped)
+        val a = (net ushr 24) and 0xFF
+        val b = (net ushr 16) and 0xFF
+        val c = (net ushr 8) and 0xFF
+        val d = net and 0xFF
+        return "$a.$b.$c.$d/$clamped"
+    }
+
+    internal fun buildNetworkFingerprint(
+        subnet: String,
+        gatewayIp: String?,
+        dnsIps: List<String>,
+    ): String {
+        val cleanGw = gatewayIp?.trim().orEmpty()
+        val cleanDns = dnsIps.mapNotNull { ip ->
+            ip.trim().takeIf { parseIpv4ToInt(it) != null }
+        }.distinct().sorted().take(2).joinToString(",")
+        return "sub=$subnet|gw=$cleanGw|dns=$cleanDns"
+    }
+
+    /**
+     * Pure reachability decision for LAN targets.
+     *
+     * Note: When [savedHomeFingerprints] is empty (first launch / upgrade before first device
+     * connection records home Wi-Fi), matching the target IP's Wi-Fi subnet is treated as
+     * [Reachability.AVAILABLE] so users are never locked out before their first connection.
+     */
+    internal fun evaluateLanReachability(
+        autoHideEnabled: Boolean,
+        hasWifi: Boolean,
+        wifiSubnets: List<Pair<String, Int>>,
+        currentFingerprint: String?,
+        savedHomeFingerprints: Set<String>,
+        targetIps: List<String>,
+        isTethered: Boolean = false,
+        probeReachable: (() -> Boolean)? = null,
+    ): Reachability {
+        if (!autoHideEnabled) return Reachability.AVAILABLE
+        if (isTethered) return Reachability.AVAILABLE
+        if (!hasWifi) return Reachability.AWAY_NO_WIFI
+
+        val validTargets = targetIps.filter { parseIpv4ToInt(it) != null }
+        if (validTargets.isNotEmpty() && wifiSubnets.isNotEmpty()) {
+            val matchesSubnet = validTargets.any { targetIp ->
+                wifiSubnets.any { (localIp, prefix) -> isSameSubnet(localIp, prefix, targetIp) }
+            }
+            if (!matchesSubnet) return Reachability.AWAY_DIFFERENT_NETWORK
+        }
+
+        if (savedHomeFingerprints.isEmpty()) {
+            return Reachability.AVAILABLE
+        }
+        if (currentFingerprint != null && currentFingerprint in savedHomeFingerprints) {
+            return Reachability.AVAILABLE
+        }
+
+        // Subnet matches (e.g. coffee shop also uses 192.168.1.0/24) but gateway/DNS doesn't match home.
+        if (probeReachable != null && probeReachable()) {
+            return Reachability.AVAILABLE
+        }
+        return Reachability.AWAY_DIFFERENT_NETWORK
+    }
+
+    // ── Home fingerprint persistence ────────────────────────────────────────
+
+    fun savedHomeFingerprints(prefs: SharedPreferences): Set<String> =
+        prefs.getStringSet(KEY_HOME_LAN_FINGERPRINTS, emptySet())?.toSet() ?: emptySet()
+
+    /**
+     * Records the phone's current Wi-Fi/Ethernet `LinkProperties` fingerprint as a trusted home
+     * LAN. Called automatically whenever a LAN device connects or responds to a command.
+     */
+    fun recordHomeNetwork(context: Context, prefs: SharedPreferences) {
+        val snap = readWifiSnapshot(context)
+        val fp = snap.fingerprint ?: return
+        val existing = savedHomeFingerprints(prefs)
+        if (fp in existing) return
+        val updated = LinkedHashSet<String>()
+        updated.add(fp)
+        existing.take(MAX_SAVED_FINGERPRINTS - 1).forEach { updated.add(it) }
+        prefs.edit().putStringSet(KEY_HOME_LAN_FINGERPRINTS, updated).apply()
+        synchronized(probeLock) {
+            cachedProbeFingerprint = fp
+            cachedProbeResult = true
+            cachedProbeTimeMs = System.currentTimeMillis()
+        }
+    }
+
+    fun clearProbeCache() {
+        synchronized(probeLock) {
+            cachedProbeFingerprint = null
+            cachedProbeResult = false
+            cachedProbeTimeMs = 0L
+        }
+    }
+
+    // ── Device reachability checks ──────────────────────────────────────────
+
+    /**
+     * Evaluates whether [target] is currently reachable (at home on Wi-Fi, or Bluetooth ready).
+     *
+     * Pass [allowQuickProbe] = `true` ONLY from a worker thread (`AppExecutors.io`) when you want
+     * an unrecognized same-subnet Wi-Fi network to be probed with a fast 450ms TCP check.
+     * On the main thread, keep [allowQuickProbe] = `false` (0ms, zero I/O).
+     */
+    fun checkTargetReachability(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv?,
+        allowQuickProbe: Boolean = false,
+    ): Reachability {
+        if (target == null) return Reachability.NO_TARGET
+        val autoHide = QuickAccessPrefs.isAutoHideWhenAway(prefs)
+        if (!autoHide) return Reachability.AVAILABLE
+
+        val appCtx = context.applicationContext
+
+        if (TvStore.isBtPc(target)) {
+            return checkBluetoothPcReachability(appCtx, prefs, target)
+        }
+
+        val targetIps = collectTargetLanIps(prefs, target)
+        val tethered = targetIps.any { LanNetwork.isTethered(appCtx, it) }
+        val snap = readWifiSnapshot(appCtx)
+        val savedFps = savedHomeFingerprints(prefs)
+
+        val probeLambda: (() -> Boolean)? = if (snap.network != null && snap.fingerprint != null) {
+            {
+                checkCachedOrProbeLan(
+                    context = appCtx,
+                    prefs = prefs,
+                    wifiNetwork = snap.network,
+                    fingerprint = snap.fingerprint,
+                    primaryTarget = target,
+                    allowLiveProbe = allowQuickProbe,
+                )
+            }
+        } else {
+            null
+        }
+
+        return evaluateLanReachability(
+            autoHideEnabled = true,
+            hasWifi = snap.network != null,
+            wifiSubnets = snap.subnets,
+            currentFingerprint = snap.fingerprint,
+            savedHomeFingerprints = savedFps,
+            targetIps = targetIps,
+            isTethered = tethered,
+            probeReachable = probeLambda,
+        )
+    }
+
+    /** Convenience check for Smart Lights tile/widget given a profile ID (or active profile). */
+    fun checkLightsReachability(
+        context: Context,
+        prefs: SharedPreferences,
+        profileId: String = "",
+        allowQuickProbe: Boolean = false,
+    ): Reachability {
+        val profiles = TvStore.list(prefs).filter { TvStore.isSmartHome(it) }
+        val profile = if (profileId.isNotBlank()) {
+            profiles.firstOrNull { it.id == profileId } ?: profiles.firstOrNull()
+        } else {
+            profiles.firstOrNull()
+        }
+        return checkTargetReachability(context, prefs, profile, allowQuickProbe = allowQuickProbe)
+    }
+
+    /**
+     * Returns true if the current network is a same-subnet Wi-Fi network that does NOT yet match
+     * [savedHomeFingerprints] and has no fresh cached probe — meaning a background async probe
+     * could confirm whether this is actually a new/updated home router.
+     */
+    fun needsAsyncProbe(context: Context, prefs: SharedPreferences, target: TvStore.Tv?): Boolean {
+        if (target == null || TvStore.isBtPc(target)) return false
+        if (!QuickAccessPrefs.isAutoHideWhenAway(prefs)) return false
+        val snap = readWifiSnapshot(context.applicationContext)
+        if (snap.network == null || snap.fingerprint == null) return false
+        val savedFps = savedHomeFingerprints(prefs)
+        if (savedFps.isEmpty() || snap.fingerprint in savedFps) return false
+
+        val targetIps = collectTargetLanIps(prefs, target)
+        val matchesSubnet = targetIps.isEmpty() || targetIps.any { ip ->
+            snap.subnets.any { (localIp, prefix) -> isSameSubnet(localIp, prefix, ip) }
+        }
+        if (!matchesSubnet) return false
+
+        synchronized(probeLock) {
+            val fresh = cachedProbeFingerprint == snap.fingerprint &&
+                (System.currentTimeMillis() - cachedProbeTimeMs) < PROBE_CACHE_TTL_MS
+            return !fresh
+        }
+    }
+
+    private fun checkBluetoothPcReachability(
+        appCtx: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): Reachability {
+        val bt = BluetoothHidClient.getInstance(appCtx)
+        if (!bt.isBluetoothEnabled()) return Reachability.BT_UNAVAILABLE
+        if (bt.isConnected()) return Reachability.AVAILABLE
+
+        // If the phone is currently on a recognized home Wi-Fi network, allow BT controls so the
+        // user can wake/connect to their desk PC at home. If they are away on cellular and not
+        // connected over BT, hide/mark away so it doesn't clutter the lock screen on the go.
+        val savedFps = savedHomeFingerprints(prefs)
+        if (savedFps.isEmpty()) {
+            return if (target.mac.isBlank() || bt.isHostBonded(target.mac)) {
+                Reachability.AVAILABLE
+            } else {
+                Reachability.BT_UNAVAILABLE
+            }
+        }
+        val snap = readWifiSnapshot(appCtx)
+        val onHomeWifi = snap.network != null && snap.fingerprint != null && snap.fingerprint in savedFps
+        return if (onHomeWifi) Reachability.AVAILABLE else Reachability.BT_UNAVAILABLE
+    }
+
+    private fun collectTargetLanIps(prefs: SharedPreferences, target: TvStore.Tv): List<String> {
+        if (TvStore.isSmartHome(target)) {
+            return SmartHomeStore.loadDevices(prefs, target.id)
+                .map { it.host.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+        }
+        val ip = target.ip.trim()
+        return if (ip.isNotEmpty()) listOf(ip) else emptyList()
+    }
+
+    internal fun readWifiSnapshot(context: Context): WifiSnapshot {
+        val appCtx = context.applicationContext
+        val wifiNet = LanNetwork.get(appCtx) ?: return WifiSnapshot(null, emptyList(), null)
+        val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return WifiSnapshot(wifiNet, emptyList(), null)
+        val lp: LinkProperties = runCatching { cm.getLinkProperties(wifiNet) }.getOrNull()
+            ?: return WifiSnapshot(wifiNet, emptyList(), null)
+
+        val subnets = lp.linkAddresses.mapNotNull { la ->
+            val addr = la.address as? Inet4Address ?: return@mapNotNull null
+            val host = addr.hostAddress ?: return@mapNotNull null
+            if (addr.isLoopbackAddress) return@mapNotNull null
+            host to la.prefixLength
+        }
+        val primarySub = subnets.firstOrNull()?.let { (ip, prefix) -> formatSubnet(ip, prefix) }
+        val gateway = lp.routes.firstOrNull { route ->
+            route.isDefaultRoute && route.gateway is Inet4Address
+        }?.gateway?.hostAddress
+            ?: lp.routes.firstOrNull { route ->
+                val gw = route.gateway as? Inet4Address
+                gw != null && !gw.isAnyLocalAddress
+            }?.gateway?.hostAddress
+        val dnsIps = lp.dnsServers.filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress }
+
+        val fp = if (primarySub != null) buildNetworkFingerprint(primarySub, gateway, dnsIps) else null
+        return WifiSnapshot(wifiNet, subnets, fp)
+    }
+
+    private fun checkCachedOrProbeLan(
+        context: Context,
+        prefs: SharedPreferences,
+        wifiNetwork: Network,
+        fingerprint: String,
+        primaryTarget: TvStore.Tv,
+        allowLiveProbe: Boolean,
+    ): Boolean {
+        val now = System.currentTimeMillis()
+        synchronized(probeLock) {
+            if (cachedProbeFingerprint == fingerprint && (now - cachedProbeTimeMs) < PROBE_CACHE_TTL_MS) {
+                return cachedProbeResult
+            }
+        }
+        if (!allowLiveProbe) return false
+
+        val endpoints = collectProbeEndpoints(prefs, primaryTarget)
+        val anyReached = endpoints.any { (ip, port) ->
+            probeTcpPort(wifiNetwork, ip, port, PROBE_TIMEOUT_MS)
+        }
+        synchronized(probeLock) {
+            cachedProbeFingerprint = fingerprint
+            cachedProbeResult = anyReached
+            cachedProbeTimeMs = System.currentTimeMillis()
+        }
+        if (anyReached) {
+            recordHomeNetwork(context, prefs)
+        }
+        return anyReached
+    }
+
+    private fun collectProbeEndpoints(
+        prefs: SharedPreferences,
+        primaryTarget: TvStore.Tv,
+    ): List<Pair<String, Int>> {
+        val out = LinkedHashSet<Pair<String, Int>>()
+        fun addForDevice(dev: TvStore.Tv) {
+            if (TvStore.isSmartHome(dev)) {
+                SmartHomeStore.loadDevices(prefs, dev.id).take(2).forEach { light ->
+                    val host = light.host.trim()
+                    if (host.isNotBlank()) {
+                        out.add(host to (light.port.takeIf { it > 0 } ?: 55443))
+                    }
+                }
+                return
+            }
+            if (TvStore.isBtPc(dev) || dev.ip.isBlank()) return
+            val ip = dev.ip.trim()
+            when (dev.type) {
+                TvStore.TYPE_ROKU -> out.add(ip to 8060)
+                TvStore.TYPE_SAMSUNG -> { out.add(ip to 8002); out.add(ip to 8001) }
+                TvStore.TYPE_SHIELD, TvStore.TYPE_ANDROID_TV -> out.add(ip to 6466)
+                TvStore.TYPE_WIFI_PC -> out.add(ip to 47891)
+                else -> { out.add(ip to 3001); out.add(ip to 3000) } // LG webOS
+            }
+        }
+        addForDevice(primaryTarget)
+        TvStore.list(prefs).forEach { dev ->
+            if (out.size >= 5) return@forEach
+            if (dev.id != primaryTarget.id) addForDevice(dev)
+        }
+        return out.take(5)
+    }
+
+    private fun probeTcpPort(network: Network, ip: String, port: Int, timeoutMs: Int): Boolean {
+        return try {
+            val socket = Socket()
+            try {
+                runCatching { network.bindSocket(socket) }
+                socket.connect(InetSocketAddress(ip, port), timeoutMs)
+                true
+            } finally {
+                runCatching { socket.close() }
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    // ── Zero-battery event-driven network monitor ───────────────────────────
+
+    /**
+     * Registers (or unregisters) a single lightweight [ConnectivityManager.NetworkCallback] so the
+     * Notification Mini-Remote, Quick Settings Tiles, and Widgets automatically react when the
+     * phone leaves or rejoins home Wi-Fi — with zero polling and zero background timers.
+     */
+    fun syncNetworkMonitor(context: Context, prefs: SharedPreferences) {
+        val appCtx = context.applicationContext
+        val shouldMonitor = QuickAccessPrefs.isAutoHideWhenAway(prefs) &&
+            (QuickAccessPrefs.isMiniRemoteEnabled(prefs) || WidgetRenderer.hasAnyWidgets(appCtx))
+
+        if (!shouldMonitor) {
+            unregisterNetworkMonitor(appCtx)
+            return
+        }
+        if (!monitorRegistered.compareAndSet(false, true)) return
+
+        val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (cm == null) {
+            monitorRegistered.set(false)
+            return
+        }
+
+        lastMonitorNetKey = computeMonitorNetworkKey(appCtx)
+
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = scheduleRefreshIfChanged(appCtx)
+            override fun onLost(network: Network) = scheduleRefreshIfChanged(appCtx, force = true)
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                // Ignore Wi-Fi RSSI / signal-strength / bandwidth ticks on the same network!
+                // Only refresh when Wi-Fi transport presence or network identity actually changes.
+                val hasWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                val fp = if (hasWifi) readWifiSnapshot(appCtx).fingerprint.orEmpty() else ""
+                val key = "${network.networkHandle}:$hasWifi:$fp"
+                if (key != lastMonitorNetKey) {
+                    lastMonitorNetKey = key
+                    scheduleRefresh(appCtx)
+                }
+            }
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
+                scheduleRefreshIfChanged(appCtx)
+        }
+        activeCallback = callback
+        try {
+            cm.registerDefaultNetworkCallback(callback)
+        } catch (_: Exception) {
+            activeCallback = null
+            monitorRegistered.set(false)
+        }
+    }
+
+    fun unregisterNetworkMonitor(context: Context) {
+        if (!monitorRegistered.compareAndSet(true, false)) return
+        val cb = activeCallback
+        activeCallback = null
+        lastMonitorNetKey = null
+        pendingRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingRefreshRunnable = null
+        if (cb != null) {
+            val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            runCatching { cm?.unregisterNetworkCallback(cb) }
+        }
+    }
+
+    private fun computeMonitorNetworkKey(appCtx: Context): String {
+        val snap = readWifiSnapshot(appCtx)
+        val onWifi = snap.network != null
+        val handle = snap.network?.networkHandle ?: 0L
+        return "$handle:$onWifi:${snap.fingerprint.orEmpty()}"
+    }
+
+    private fun scheduleRefreshIfChanged(appCtx: Context, force: Boolean = false) {
+        val key = computeMonitorNetworkKey(appCtx)
+        if (!force && key == lastMonitorNetKey) return
+        lastMonitorNetKey = key
+        scheduleRefresh(appCtx)
+    }
+
+    private fun scheduleRefresh(appCtx: Context) {
+        pendingRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+        val task = Runnable {
+            pendingRefreshRunnable = null
+            AppExecutors.io {
+                val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+                // If Wi-Fi dropped completely, clear stale probe cache & reap idle LAN sockets
+                if (LanNetwork.get(appCtx) == null) {
+                    clearProbeCache()
+                    HeadlessIdleReaper.touchBackgroundActivity(appCtx)
+                }
+                NotificationMiniRemote.sync(appCtx, prefs, allowQuickProbe = true)
+                QuickAccessPrefs.requestTileUpdates(appCtx, prefs)
+                WidgetRenderer.refreshAll(appCtx)
+            }
+        }
+        pendingRefreshRunnable = task
+        mainHandler.postDelayed(task, MONITOR_DEBOUNCE_MS)
+    }
+}

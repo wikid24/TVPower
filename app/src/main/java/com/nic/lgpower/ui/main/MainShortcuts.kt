@@ -1,0 +1,436 @@
+package com.nic.lgpower.ui.main
+
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import com.nic.lgpower.R
+import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.PlayStoreMetadata
+import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.androidtv.ShieldAdbClient
+import com.nic.lgpower.devices.roku.RokuProto
+import com.nic.lgpower.devices.webos.WebOsClient
+import com.nic.lgpower.ui.theme.IconRenderer
+import com.nic.lgpower.ui.theme.ThemeManager
+
+/**
+ * App shortcut grid rendering, cached per-device containers, and background icon loader
+ * extracted from [MainActivity].
+ */
+internal fun MainActivity.refreshShortcuts() {
+    val outer = findViewById<LinearLayout>(R.id.shortcuts_row)
+    val activeId = TvStore.activeId(appPrefs) ?: "_default"
+    val baseSig = ThemeManager.getActiveBaseThemeSignature(this)
+    val style = MainActivity.getShortcutStyle(appPrefs)
+    val rawShortcuts = when {
+        pcCouchMode -> if (wifiPcMode) appPrefs.getString("wifi_pc_shortcuts_$activeId", "") else ""
+        else -> appPrefs.getString(TvStore.shortcutsKey(appPrefs), null) ?: "_defaults"
+    }
+    val contentSig = "$baseSig|$style|$pcCouchMode|$shieldMode|$samsungMode|$rokuMode|$rawShortcuts"
+
+    // Hide any other device's cached shortcut container without destroying its views
+    for (i in 0 until outer.childCount) {
+        outer.getChildAt(i).visibility = View.GONE
+    }
+    cachedShortcutGroups[activeId]?.let { (sig, cachedView) ->
+        if (sig == contentSig) {
+            cachedView.visibility = View.VISIBLE
+            if (!pendingShortcutIcons[activeId].isNullOrEmpty()) {
+                val targetPx = ((if (pcCouchMode) 38 else 44) * resources.displayMetrics.density).toInt().coerceAtLeast(84)
+                loadMissingShortcutIcons(
+                    deviceId = activeId,
+                    targetPx = targetPx,
+                    isCouch = pcCouchMode,
+                    isShield = shieldMode,
+                    isSamsung = samsungMode,
+                    isRoku = rokuMode,
+                    fallbackBg = ThemeManager.getActiveTheme(this).circleBtnBg,
+                )
+            }
+            return
+        }
+        outer.removeView(cachedView)
+        cachedShortcutGroups.remove(activeId)
+        pendingShortcutIcons.remove(activeId)
+    }
+
+    val shortcuts = when {
+        pcCouchMode -> if (wifiPcMode) wifiPc.loadShortcuts() else emptyList()
+        shieldMode -> {
+            val saved = shieldClient.loadShortcuts()
+            ShieldAdbClient.seedAppColors(appPrefs, saved)
+            saved
+        }
+        samsungMode -> samsungClient.loadShortcuts()
+        rokuMode -> rokuClient.loadShortcuts()
+        else -> client.loadShortcuts()
+    }
+    if (shortcuts.isEmpty()) return
+
+    val container = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        )
+    }
+    outer.addView(container)
+    cachedShortcutGroups[activeId] = contentSig to container
+
+    val density = resources.displayMetrics.density
+    val theme = ThemeManager.getActiveTheme(this)
+    val useIcons = style == MainActivity.STYLE_ICONS
+
+    fun launchShortcut(app: WebOsClient.TvApp) {
+        if (pcCouchMode) {
+            if (!wifiPc.isConnected()) {
+                Toast.makeText(this, "PC not connected over Wi-Fi", Toast.LENGTH_SHORT).show()
+            } else {
+                maybeAutoSwitchLinkedTvOnInput()
+                wifiPc.launchApp(app.id)
+            }
+            return
+        }
+        if (shieldMode) {
+            if (!androidTvMode && !app.id.contains("://") && !shieldClient.isServicePaired()) {
+                promptShieldMousePairing { sendCommand { shieldClient.launchApp(app.id) } }
+            } else {
+                sendCommand { shieldClient.launchApp(app.id) }
+            }
+            return
+        }
+        if (samsungMode) {
+            AppExecutors.io {
+                if (!tvConnected) {
+                    samsungClient.sendWakeOnLan()
+                    Thread.sleep(2500)
+                }
+                samsungClient.launchApp(app.id)
+            }
+            return
+        }
+        if (rokuMode) {
+            sendCommand { rokuClient.launchApp(app.id) }
+            return
+        }
+        val gen = ++wakeHomeGen
+        AppExecutors.io {
+            if (tvIsOn()) client.launchApp(app.id) else wakeTv(gen) { client.launchApp(app.id) }
+        }
+    }
+
+    if (useIcons) {
+        val iconSize = ((if (pcCouchMode) 38 else 44) * density).toInt()
+        val itemWidth = ((if (pcCouchMode) 64 else 68) * density).toInt()
+        val gap = (8 * density).toInt()
+        val rowGap = (8 * density).toInt()
+        // PC Couch Mode stays strictly one compact horizontal row (scrollable if >4 apps)
+        val perRow = when {
+            pcCouchMode -> shortcuts.size.coerceAtLeast(1)
+            shortcuts.size <= 4 -> shortcuts.size
+            else -> (shortcuts.size + 1) / 2
+        }
+        val chunks = shortcuts.chunked(perRow.coerceAtLeast(1))
+        val missing = ArrayList<Pair<WebOsClient.TvApp, ImageView>>()
+
+        chunks.forEachIndexed { rowIndex, chunk ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).also { if (rowIndex > 0) it.topMargin = rowGap }
+            }
+
+            chunk.forEachIndexed { colIndex, app ->
+                val pillColor = client.loadCachedColor(app.id) ?: theme.circleBtnBg
+                val iv = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+
+                val cached = if (pcCouchMode) wifiPc.loadCachedAppIconMemoryOnly(app.id) else client.loadCachedIconMemoryOnly(app.id)
+                if (cached != null) {
+                    iv.setImageBitmap(
+                        if (pcCouchMode) IconRenderer.toPcShortcutCircle(cached, pillColor, iconSize.coerceAtLeast(84), cacheKey = app.id)
+                        else IconRenderer.toCircle(cached, cacheKey = app.id)
+                    )
+                } else {
+                    iv.setImageBitmap(IconRenderer.makeLetterCircle(app.title, pillColor, iconSize.coerceAtLeast(84)))
+                    missing.add(app to iv)
+                }
+
+                val label = TextView(this).apply {
+                    text = app.title
+                    textSize = 10.5f
+                    setTextColor(theme.secondaryText)
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).also { it.topMargin = (3 * density).toInt() }
+                }
+
+                val itemCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    contentDescription = app.title
+                    isClickable = true
+                    isFocusable = true
+                    setPadding(0, (2 * density).toInt(), 0, (2 * density).toInt())
+                    setRipple(this, rippleColor(theme), 12f)
+                    setOnTouchListener { v, event ->
+                        when (event.action) {
+                            MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(70).start()
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                        }
+                        false
+                    }
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        launchShortcut(app)
+                    }
+                    addView(iv, LinearLayout.LayoutParams(iconSize, iconSize))
+                    addView(label)
+                }
+
+                val params = LinearLayout.LayoutParams(itemWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
+                if (colIndex > 0) params.marginStart = gap
+                row.addView(itemCol, params)
+            }
+
+            if (pcCouchMode) {
+                val hScroll = HorizontalScrollView(this).apply {
+                    isHorizontalScrollBarEnabled = false
+                    isFillViewport = true
+                    overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    )
+                }
+                hScroll.addView(
+                    row,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+                container.addView(hScroll)
+            } else {
+                container.addView(row)
+            }
+        }
+
+        if (missing.isNotEmpty()) {
+            pendingShortcutIcons[activeId] = missing
+            loadMissingShortcutIcons(
+                deviceId = activeId,
+                targetPx = iconSize.coerceAtLeast(84),
+                isCouch = pcCouchMode,
+                isShield = shieldMode,
+                isSamsung = samsungMode,
+                isRoku = rokuMode,
+                fallbackBg = theme.circleBtnBg,
+            )
+        } else {
+            pendingShortcutIcons.remove(activeId)
+        }
+        return
+    }
+
+    val gap = (8 * density).toInt()
+    val rowHeight = ((if (pcCouchMode) 42 else 52) * density).toInt()
+
+    // PC Couch Mode stays strictly one compact horizontal row (scrollable when many apps are pinned)
+    val perRow = when {
+        pcCouchMode -> shortcuts.size.coerceAtLeast(1)
+        shortcuts.size <= 2 -> shortcuts.size
+        else -> (shortcuts.size + 1) / 2
+    }
+    val chunks = shortcuts.chunked(perRow.coerceAtLeast(1))
+
+    chunks.forEachIndexed { rowIndex, chunk ->
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = if (pcCouchMode) Gravity.CENTER else Gravity.START
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, rowHeight,
+            ).also { if (rowIndex > 0) it.topMargin = gap }
+        }
+
+        chunk.forEachIndexed { colIndex, app ->
+            val pillColor = client.loadCachedColor(app.id) ?: theme.circleBtnBg
+            val pillBg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = (if (pcCouchMode) 12 else 16) * density
+                setColor(pillColor)
+            }
+
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                background = pillBg
+                isClickable = true
+                isFocusable = true
+                if (pcCouchMode) {
+                    val padH = (12 * density).toInt()
+                    setPadding(padH, 0, padH, 0)
+                }
+                setRipple(this, rippleColor(theme), if (pcCouchMode) 12f else 16f)
+                setOnTouchListener { v, event ->
+                    when (event.action) {
+                        MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(70).start()
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                    }
+                    false
+                }
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    launchShortcut(app)
+                }
+            }
+
+            val label = TextView(this).apply {
+                text = app.title
+                textSize = if (pcCouchMode || perRow >= 3) 12.5f else 14f
+                setTextColor(0xFFFFFFFF.toInt())
+                setTypeface(null, Typeface.BOLD)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            item.addView(label)
+
+            val params = if (pcCouchMode) {
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, rowHeight)
+            } else {
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            }
+            if (colIndex > 0) params.marginStart = gap
+            row.addView(item, params)
+        }
+
+        if (pcCouchMode) {
+            val hScroll = HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                isFillViewport = true
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    rowHeight,
+                )
+            }
+            hScroll.addView(
+                row,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    rowHeight,
+                ),
+            )
+            container.addView(hScroll)
+        } else {
+            container.addView(row)
+        }
+    }
+}
+
+internal fun MainActivity.loadMissingShortcutIcons(
+    deviceId: String,
+    targetPx: Int,
+    isCouch: Boolean,
+    isShield: Boolean,
+    isSamsung: Boolean,
+    isRoku: Boolean,
+    fallbackBg: Int,
+) {
+    val snapshot = pendingShortcutIcons[deviceId]?.toList() ?: return
+    if (snapshot.isEmpty()) return
+    if (!shortcutIconLoadInFlight.add(deviceId)) return
+
+    AppExecutors.io {
+        try {
+            if (isCouch) {
+                snapshot.forEach { pair ->
+                    val (app, iv) = pair
+                    val bmp = wifiPc.loadCachedAppIcon(app.id) ?: wifiPc.fetchAppIcon(app.id) ?: return@forEach
+                    val circle = IconRenderer.toPcShortcutCircle(bmp, fallbackBg, targetPx, cacheKey = app.id)
+                    runOnUiThread {
+                        if (!isFinishing) {
+                            iv.setImageBitmap(circle)
+                            pendingShortcutIcons[deviceId]?.remove(pair)
+                        }
+                    }
+                }
+                return@io
+            }
+            // 1. Decode any disk-cached icons off the UI thread first before hitting the network
+            val stillMissing = ArrayList<Pair<WebOsClient.TvApp, ImageView>>()
+            snapshot.forEach { pair ->
+                val (app, iv) = pair
+                val diskBmp = client.loadCachedIcon(app.id)
+                if (diskBmp != null) {
+                    val circle = IconRenderer.toCircle(diskBmp, cacheKey = app.id)
+                    runOnUiThread {
+                        if (!isFinishing) {
+                            iv.setImageBitmap(circle)
+                            pendingShortcutIcons[deviceId]?.remove(pair)
+                        }
+                    }
+                } else {
+                    stillMissing.add(pair)
+                }
+            }
+            if (stillMissing.isEmpty() || isSamsung) return@io
+
+            // 2. Try saved iconUrl first; if missing or stale (e.g. TV IP changed or backup restored),
+            //    refresh launch points from the TV once and retry with the fresh URL.
+            var freshTvIconUrls: Map<String, String?>? = null
+            fun lookupFreshTvUrl(appId: String): String? {
+                if (freshTvIconUrls == null) {
+                    val (allTvApps, _) = client.listApps()
+                    freshTvIconUrls = allTvApps.associate { it.id to it.iconUrl }
+                }
+                return freshTvIconUrls?.get(appId)
+            }
+
+            stillMissing.forEach { pair ->
+                val (app, iv) = pair
+                var bmp = app.iconUrl?.takeIf { it.isNotBlank() }?.let { client.cacheIcon(app.id, it) }
+                if (bmp == null) {
+                    val freshUrl = when {
+                        isRoku -> rokuClient.deviceIp.takeIf { it.isNotBlank() }?.let { RokuProto.iconUrl(it, app.id) }
+                        isShield -> PlayStoreMetadata.fetch(app.id)?.iconUrl
+                        else -> lookupFreshTvUrl(app.id)
+                    }
+                    if (!freshUrl.isNullOrBlank() && freshUrl != app.iconUrl) {
+                        bmp = client.cacheIcon(app.id, freshUrl)
+                    }
+                }
+                if (bmp != null) {
+                    val circle = IconRenderer.toCircle(bmp, cacheKey = app.id)
+                    runOnUiThread {
+                        if (!isFinishing) {
+                            iv.setImageBitmap(circle)
+                            pendingShortcutIcons[deviceId]?.remove(pair)
+                        }
+                    }
+                }
+            }
+        } finally {
+            shortcutIconLoadInFlight.remove(deviceId)
+        }
+    }
+}

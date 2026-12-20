@@ -136,7 +136,7 @@ jobs:
           import os, re
           android_ver = os.environ["ANDROID_VER"]
           server_ver = os.environ["SERVER_VER"]
-          src = open("app/src/main/java/com/nic/lgpower/ReleaseNotes.kt", encoding="utf-8").read()
+          src = open("app/src/main/java/com/nic/lgpower/core/ReleaseNotes.kt", encoding="utf-8").read()
           m = re.search(r'Release\(\s*\d+,\s*"([^"]+)",\s*"([^"]+)",\s*listOf\((.*?)\)\)', src, re.S)
           srv_notes = []
           srv_date = ""

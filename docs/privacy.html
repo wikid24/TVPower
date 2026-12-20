@@ -28,11 +28,12 @@
 </head>
 <body>
 <h1>TV Power — Privacy Policy</h1>
-<p class="updated">Last updated: 18 December 2026</p>
+<p class="updated">Last updated: 20 December 2026</p>
 
 <p>TV Power is a free, open-source Android remote control app for <strong>LG webOS TVs</strong>,
-<strong>Samsung Smart TVs</strong>, <strong>Android TV / Google TV</strong>,
-<strong>NVIDIA Shield</strong>, <strong>PCs (mouse &amp; keyboard over Wi-Fi or Bluetooth)</strong>,
+<strong>Samsung Smart TVs</strong>, <strong>Roku TVs &amp; streaming devices</strong>,
+<strong>Android TV / Google TV</strong>, <strong>NVIDIA Shield</strong>,
+<strong>PCs (mouse &amp; keyboard over Wi-Fi or Bluetooth)</strong>,
 and <strong>Smart Lights (Yeelight LAN)</strong>. In short: <strong>TV Power does not collect,
 track, sell, or share any personal data.</strong> It has no user accounts, no analytics,
 no advertising, and no developer-operated servers.</p>
@@ -46,7 +47,8 @@ pairing credentials are never uploaded without your action. Specifically, the ap
   <li><strong>Local pairing credentials</strong> — pairing tokens and keys issued by your own devices so you do not have to re-pair every time (LG webOS client key, Samsung Tizen token, Android TV / Shield mutual-TLS client certificate and private key, and Wi-Fi PC Server pairing token).</li>
   <li><strong>Smart Lights configuration</strong> — local bulb IP addresses and ports, custom light names, room groups, and your saved lighting presets.</li>
   <li><strong>Shortcuts &amp; cached icons</strong> — configured TV/Shield app shortcuts, custom PC keyboard shortcuts and categories, and locally cached app icons.</li>
-  <li><strong>Appearance &amp; remote preferences</strong> — built-in or custom themes, per-device accent colors, button/touchpad/swipe-pad settings, and pill-bar visibility.</li>
+  <li><strong>Appearance &amp; remote preferences</strong> — built-in theme selection, per-device accent colors, default navigation pad, home-screen widget layouts, Lock Screen Remote &amp; Notification Drawer preferences, and pill-bar visibility.</li>
+  <li><strong>Local home-network fingerprint</strong> — an anonymized local subnet/gateway fingerprint stored only on your phone so optional Lock Screen Remote and Notification Drawer Controls can automatically hide when you leave home. No Wi-Fi SSID or location data is collected.</li>
 </ul>
 <p>None of this data is ever sent to the developer or any third party. Removing a device forgets
 its saved pairing, and uninstalling the app deletes all stored data.</p>
@@ -62,7 +64,7 @@ backup files or passphrase.</p>
 
 <h2>Local network, Bluetooth &amp; IR communication</h2>
 <ul>
-  <li><strong>Local Wi-Fi (LAN):</strong> Remote control traffic goes directly between your phone and your own devices on your local network — LG webOS WebSockets, Samsung Tizen WebSockets/REST, Android TV / NVIDIA Shield mutual-TLS Remote Protocol v2 &amp; Companion control, Wi-Fi PC Server (TCP/UDP), Smart Lights (Yeelight UDP multicast discovery and local TCP on port <code>55443</code>), and Wake-on-LAN magic packets.</li>
+  <li><strong>Local Wi-Fi (LAN):</strong> Remote control traffic goes directly between your phone and your own devices on your local network — LG webOS WebSockets, Samsung Tizen WebSockets/REST, Roku External Control Protocol (ECP on port <code>8060</code>), Android TV / NVIDIA Shield mutual-TLS Remote Protocol v2 &amp; Companion control, Wi-Fi PC Server (TCP/UDP), Smart Lights (Yeelight UDP multicast discovery and local TCP on port <code>55443</code>), and Wake-on-LAN magic packets.</li>
   <li><strong>Bluetooth HID:</strong> When using Bluetooth PC mode, your phone connects directly to your paired PC as a standard Bluetooth wireless mouse and keyboard. No input leaves your phone and PC.</li>
   <li><strong>Infrared (IR):</strong> On phones with an IR blaster, optional IR codes (such as power, OK, or service menu codes) are transmitted directly from the phone to your TV.</li>
   <li><strong>Keyboard input:</strong> Text typed into TV or PC keyboard fields is sent directly to the target device's active input and is not logged or retained by the app.</li>
@@ -91,6 +93,7 @@ the server tray menu.</p>
   <li><code>VIBRATE</code> — provide optional haptic feedback for button presses, touchpad, and swipe pad.</li>
   <li><code>WAKE_LOCK</code> — keep Wi-Fi/screen responsive during active remote sessions and support the optional <em>Keep screen on</em> setting.</li>
   <li><code>REQUEST_INSTALL_PACKAGES</code> — launch Android's package installer when you choose to install a verified in-app update from GitHub Releases.</li>
+  <li><code>POST_NOTIFICATIONS</code> — display the optional <strong>Lock Screen Remote</strong> notification when enabled by you in Settings.</li>
 </ul>
 
 <h2>Bug reports &amp; feedback</h2>

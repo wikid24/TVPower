@@ -151,6 +151,17 @@
                         android:paddingHorizontal="2dp" />
 
                     <Button
+                        android:id="@+id/btn_manual_type_roku"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="6dp"
+                        android:text="Roku"
+                        android:textAllCaps="false"
+                        android:textSize="11sp"
+                        android:paddingHorizontal="2dp" />
+
+                    <Button
                         android:id="@+id/btn_manual_type_android_tv"
                         android:layout_width="0dp"
                         android:layout_height="38dp"
@@ -559,20 +570,6 @@
             android:layout_marginTop="10dp"
             android:text="Restore from Backup"
             android:textAllCaps="false"
-            android:visibility="gone" />
-
-        <!-- Some IR-phone owners never want the app on their network; the service
-             remote is IR-only, so it works without pairing -->
-        <TextView
-            android:id="@+id/btn_ir_only"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:layout_marginTop="28dp"
-            android:gravity="center"
-            android:paddingHorizontal="16dp"
-            android:text="Skip, use the IR service remote"
-            android:textSize="14sp"
-            android:background="?android:attr/selectableItemBackground"
             android:visibility="gone" />
 
     </LinearLayout>

@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/mini_remote_row"
+    android:layout_width="match_parent"
+    android:layout_height="40dp"
+    android:baselineAligned="false"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <ImageView
+        android:id="@+id/mini_accent_bar"
+        android:layout_width="3dp"
+        android:layout_height="26dp"
+        android:layout_marginEnd="6dp"
+        android:contentDescription="@null"
+        android:src="@drawable/ic_accent_bar" />
+
+    <FrameLayout
+        android:id="@+id/mini_btn_0"
+        android:layout_width="0dp"
+        android:layout_height="38dp"
+        android:layout_weight="1"
+        android:background="@drawable/bg_mini_remote_btn">
+        <ImageView
+            android:id="@+id/mini_icon_0"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:tint="@color/mini_remote_fg"
+            tools:ignore="UseAppTint" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/mini_btn_1"
+        android:layout_width="0dp"
+        android:layout_height="38dp"
+        android:layout_marginStart="6dp"
+        android:layout_weight="1"
+        android:background="@drawable/bg_mini_remote_btn">
+        <ImageView
+            android:id="@+id/mini_icon_1"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:tint="@color/mini_remote_fg"
+            tools:ignore="UseAppTint" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/mini_btn_2"
+        android:layout_width="0dp"
+        android:layout_height="38dp"
+        android:layout_marginStart="6dp"
+        android:layout_weight="1"
+        android:background="@drawable/bg_mini_remote_btn">
+        <ImageView
+            android:id="@+id/mini_icon_2"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:tint="@color/mini_remote_fg"
+            tools:ignore="UseAppTint" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/mini_btn_3"
+        android:layout_width="0dp"
+        android:layout_height="38dp"
+        android:layout_marginStart="6dp"
+        android:layout_weight="1"
+        android:background="@drawable/bg_mini_remote_btn">
+        <ImageView
+            android:id="@+id/mini_icon_3"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:tint="@color/mini_remote_fg"
+            tools:ignore="UseAppTint" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/mini_btn_4"
+        android:layout_width="0dp"
+        android:layout_height="38dp"
+        android:layout_marginStart="6dp"
+        android:layout_weight="1"
+        android:background="@drawable/bg_mini_remote_btn">
+        <ImageView
+            android:id="@+id/mini_icon_4"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:tint="@color/mini_remote_fg"
+            tools:ignore="UseAppTint" />
+    </FrameLayout>
+</LinearLayout>
