@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.LanNetwork
 import com.nic.lgpower.core.TvStore
 
@@ -73,7 +74,7 @@ internal interface HealEnv {
     /** False when the phone has nothing but mobile data to search on. */
     fun hasLan(): Boolean
     fun now(): Long = System.currentTimeMillis()
-    fun async(name: String, block: () -> Unit) { Thread(block, name).start() }
+    fun async(name: String, block: () -> Unit) { AppExecutors.io(block) }
     fun log(msg: String) { android.util.Log.i("TvIpHeal", msg) }
 }
 

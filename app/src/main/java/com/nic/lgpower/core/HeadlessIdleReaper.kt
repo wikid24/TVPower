@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * Ensures that:
  * - While any UI screen is in the foreground, warm sockets are never torn down.
- * - After leaving the app or completing a headless widget / mini-remote / Quick Settings tile tap,
+ * - After leaving the app or completing a headless widget or Lock Screen Remote tap,
  *   a debounced idle timer keeps sockets warm briefly (so rapid taps like Vol+ Vol+ Mute are instant)
  *   and then closes every persistent socket, WebSocket 15s ping timer, and reconnect loop so idle
  *   background battery usage stays at ~0%.
@@ -68,8 +68,7 @@ internal class IdleReaperCoordinator(
  * Process-wide idle socket reaper for background battery hygiene.
  *
  * Tears down all persistent LAN sockets and WebSocket ping timers 8 seconds after the app goes
- * to the background or after the last headless widget / notification mini-remote / Quick Settings
- * tile tap.
+ * to the background or after the last headless widget or Lock Screen Remote tap.
  */
 object HeadlessIdleReaper {
 
@@ -97,8 +96,8 @@ object HeadlessIdleReaper {
     }
 
     /**
-     * Call after any headless background command (widget, notification mini-remote, or Quick
-     * Settings tile) so rapid taps reuse warm sockets while idle sockets are always closed cleanly.
+     * Call after any headless background command (widget or Lock Screen Remote) so rapid taps
+     * reuse warm sockets while idle sockets are always closed cleanly.
      */
     fun touchBackgroundActivity(context: Context) {
         appContext = context.applicationContext

@@ -108,16 +108,17 @@ class ResumeCheckTest {
     // The gate is what keeps a press off a socket about to be replaced; the client needs a Context
     // to run, so this pins the call sites instead
     @Test fun everyPathThatSendsOnTheSharedSocketsWaitsOnTheGate() {
-        val src = File("src/main/java/com/nic/lgpower/devices/webos/WebOsClient.kt").readText()
-        for (fn in listOf("fun pressKey(", "private fun execute(", "private fun lunaRequest(")) {
-            val start = src.indexOf(fn)
+        val clientSrc = File("src/main/java/com/nic/lgpower/devices/webos/WebOsClient.kt").readText()
+        val combinedSrc = clientSrc + "\n" + File("src/main/java/com/nic/lgpower/devices/webos/WebOsCommands.kt").readText()
+        for (fn in listOf("fun pressKey(", "internal fun execute(", "internal fun WebOsClient.lunaRequestImpl(")) {
+            val start = combinedSrc.indexOf(fn)
             assertTrue("$fn not found", start >= 0)
-            assertTrue("$fn does not wait on resumeGate", src.substring(start, start + 250).contains("resumeGate.await("))
+            assertTrue("$fn does not wait on resumeGate", combinedSrc.substring(start, start + 250).contains("resumeGate.await("))
         }
-        val tap = src.indexOf("private fun afterResumeCheck(")
-        assertTrue(src.substring(tap, tap + 300).contains("resumeGate.runAfter("))
-        assertTrue(src.contains("fun pointerClick() = afterResumeCheck"))
-        assertTrue(src.contains("fun pointerKey(keyCode: String) = afterResumeCheck"))
+        val tap = clientSrc.indexOf("private fun afterResumeCheck(")
+        assertTrue(clientSrc.substring(tap, tap + 300).contains("resumeGate.runAfter("))
+        assertTrue(clientSrc.contains("fun pointerClick() = afterResumeCheck"))
+        assertTrue(clientSrc.contains("fun pointerKey(keyCode: String) = afterResumeCheck"))
     }
 
     @Test fun anOlderCheckEndingLeavesANewerOneClosed() {

@@ -7,13 +7,15 @@ import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.PcExperimental
+import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.ui.widgets.WidgetRenderer
+import org.json.JSONArray
 
 /**
  * Shared preferences & pure helper logic for the optional Lock Screen Remote notification
- * (OFF by default; configurable target, customizable buttons 1–5, lock-screen visibility,
- * persistence, and away-from-home auto-hide) and per-device default navigation pad sync
- * across the app, widgets, and floating Remote Pad overlay.
+ * (OFF by default; configurable target, customizable buttons 1–5, optional TV D-Pad,
+ * and away-from-home auto-hide) and per-device default navigation pad sync across the app,
+ * home-screen widgets, and floating Remote Pad overlay.
  */
 object QuickAccessPrefs {
 
@@ -47,7 +49,10 @@ object QuickAccessPrefs {
         fun isSupportedBy(caps: DeviceCapabilities): Boolean = when (this) {
             POWER -> caps.supportsPower
             OK, BACK, HOME, MENU, UP, DOWN, LEFT, RIGHT -> caps.supportsTvNav
-            INPUT -> caps.type == TvStore.TYPE_SAMSUNG || caps.type == TvStore.TYPE_ANDROID_TV
+            INPUT -> caps.type == TvStore.TYPE_WEBOS ||
+                caps.type == TvStore.TYPE_SAMSUNG ||
+                caps.type == TvStore.TYPE_ROKU ||
+                caps.type == TvStore.TYPE_ANDROID_TV
             PREV_TRACK, NEXT_TRACK -> caps.supportsMediaSkip
             KEYBOARD, KEY_SHORTCUTS -> caps.isPc
             APP_SHORTCUTS -> caps.supportsAppShortcuts
@@ -133,7 +138,8 @@ object QuickAccessPrefs {
         TOUCHPAD("touchpad", "Touchpad / Trackpad"),
         KEYBOARD("keyboard", "Keyboard"),
         SHORTCUTS("shortcuts", "Key Shortcuts"),
-        APPS("apps", "App Shortcuts");
+        APPS("apps", "App Shortcuts"),
+        INPUTS("inputs", "Input Source");
 
         fun isSupportedBy(caps: DeviceCapabilities): Boolean = when (this) {
             AUTO -> true
@@ -142,6 +148,7 @@ object QuickAccessPrefs {
             TOUCHPAD -> caps.supportsPointerTouchpad
             KEYBOARD, SHORTCUTS -> caps.isPc
             APPS -> caps.supportsAppShortcuts
+            INPUTS -> caps.type == TvStore.TYPE_WEBOS || caps.type == TvStore.TYPE_ROKU
         }
 
         fun labelFor(caps: DeviceCapabilities?): String {
@@ -171,15 +178,13 @@ object QuickAccessPrefs {
     // Lock Screen Remote preference keys (OFF by default)
     const val KEY_MINI_ENABLED = "mini_remote_enabled"
     const val KEY_MINI_TARGET = "mini_remote_target_id"
-    const val KEY_MINI_LOCKSCREEN = "mini_remote_lockscreen"
-    const val KEY_MINI_PERSISTENT = "mini_remote_persistent"
     const val KEY_MINI_BUTTONS = "mini_remote_buttons"
     const val KEY_MINI_SHOW_DPAD = "mini_remote_show_dpad"
 
     // Shared home-network auto-hide preference (ON by default for zero clutter & battery savings)
     const val KEY_AUTO_HIDE_AWAY = "qa_auto_hide_away"
 
-    // Per-device default in-app navigation pad ("dpad", "touchpad", "swipe") synced across app + widgets + tiles
+    // Per-device default in-app navigation pad ("dpad", "touchpad", "swipe") synced across app + widgets
     const val PREF_DEFAULT_NAV_PAD = "default_nav_pad"
     private const val LEGACY_PREF_PAD_INSTEAD_OF_DPAD = "touchpad_instead_of_dpad"
 
@@ -201,37 +206,28 @@ object QuickAccessPrefs {
         val caps = DeviceCapabilities.forDevice(device)
         if (caps.isPc) {
             if (!PcExperimental.isCouchMode(prefs, device.id)) return PadStartMode.TOUCHPAD
-            val saved = prefs.getString("${PREF_DEFAULT_NAV_PAD}_${device.id}", null)
-            return when (saved) {
-                PadStartMode.TOUCHPAD.id -> PadStartMode.TOUCHPAD
-                PadStartMode.SWIPE.id -> PadStartMode.SWIPE
-                PadStartMode.DPAD.id -> PadStartMode.DPAD
-                else -> {
-                    val legacy = prefs.getBoolean(
-                        "${LEGACY_PREF_PAD_INSTEAD_OF_DPAD}_${device.id}",
-                        prefs.getBoolean(LEGACY_PREF_PAD_INSTEAD_OF_DPAD, false),
-                    )
-                    if (legacy) PadStartMode.TOUCHPAD else PadStartMode.DPAD
-                }
-            }
+            return readSavedOrLegacyPadMode(prefs, device.id)
         }
-        val saved = prefs.getString("${PREF_DEFAULT_NAV_PAD}_${device.id}", null)
-        val raw = when (saved) {
+        return when (readSavedOrLegacyPadMode(prefs, device.id)) {
+            PadStartMode.TOUCHPAD -> if (caps.supportsPointerTouchpad) PadStartMode.TOUCHPAD else PadStartMode.DPAD
+            PadStartMode.SWIPE -> if (caps.supportsSwipePad) PadStartMode.SWIPE else PadStartMode.DPAD
+            else -> PadStartMode.DPAD
+        }
+    }
+
+    private fun readSavedOrLegacyPadMode(prefs: SharedPreferences, deviceId: String): PadStartMode {
+        val saved = prefs.getString("${PREF_DEFAULT_NAV_PAD}_$deviceId", null)
+        return when (saved) {
             PadStartMode.TOUCHPAD.id -> PadStartMode.TOUCHPAD
             PadStartMode.SWIPE.id -> PadStartMode.SWIPE
             PadStartMode.DPAD.id -> PadStartMode.DPAD
             else -> {
                 val legacy = prefs.getBoolean(
-                    "${LEGACY_PREF_PAD_INSTEAD_OF_DPAD}_${device.id}",
+                    "${LEGACY_PREF_PAD_INSTEAD_OF_DPAD}_$deviceId",
                     prefs.getBoolean(LEGACY_PREF_PAD_INSTEAD_OF_DPAD, false),
                 )
                 if (legacy) PadStartMode.TOUCHPAD else PadStartMode.DPAD
             }
-        }
-        return when (raw) {
-            PadStartMode.TOUCHPAD -> if (caps.supportsPointerTouchpad) PadStartMode.TOUCHPAD else PadStartMode.DPAD
-            PadStartMode.SWIPE -> if (caps.supportsSwipePad) PadStartMode.SWIPE else PadStartMode.DPAD
-            else -> PadStartMode.DPAD
         }
     }
 
@@ -282,6 +278,7 @@ object QuickAccessPrefs {
         PadStartMode.KEYBOARD -> "Type"
         PadStartMode.SHORTCUTS -> "Keys"
         PadStartMode.APPS -> "Apps"
+        PadStartMode.INPUTS -> "Input"
         PadStartMode.AUTO -> caps?.padShortLabel ?: "Pad"
     }
 
@@ -292,6 +289,7 @@ object QuickAccessPrefs {
         PadStartMode.KEYBOARD -> R.drawable.ic_android_keyboard
         PadStartMode.SHORTCUTS -> R.drawable.ic_tune
         PadStartMode.APPS -> R.drawable.ic_remote
+        PadStartMode.INPUTS -> R.drawable.ic_input
         PadStartMode.AUTO -> R.drawable.ic_touchpad
     }
 
@@ -310,20 +308,6 @@ object QuickAccessPrefs {
 
     fun setMiniRemoteTargetId(prefs: SharedPreferences, deviceId: String) {
         prefs.edit().putString(KEY_MINI_TARGET, deviceId).apply()
-    }
-
-    fun isMiniRemoteLockScreen(prefs: SharedPreferences): Boolean =
-        prefs.getBoolean(KEY_MINI_LOCKSCREEN, true)
-
-    fun setMiniRemoteLockScreen(prefs: SharedPreferences, visible: Boolean) {
-        prefs.edit().putBoolean(KEY_MINI_LOCKSCREEN, visible).apply()
-    }
-
-    fun isMiniRemotePersistent(prefs: SharedPreferences): Boolean =
-        prefs.getBoolean(KEY_MINI_PERSISTENT, true)
-
-    fun setMiniRemotePersistent(prefs: SharedPreferences, persistent: Boolean) {
-        prefs.edit().putBoolean(KEY_MINI_PERSISTENT, persistent).apply()
     }
 
     fun getMiniRemoteButtons(prefs: SharedPreferences): List<MiniAction> =
@@ -395,14 +379,44 @@ object QuickAccessPrefs {
     }
 
     /**
+     * Loads saved app shortcuts for [target] (Wi-Fi PC pinned apps, per-device TV shortcuts, or
+     * LG webOS fallback shortcuts) from a single canonical JSON parser shared by widgets & overlays.
+     */
+    fun loadSavedAppShortcuts(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv?,
+    ): List<WebOsClient.TvApp> {
+        val key = when {
+            target != null && TvStore.isWifiPc(target) -> "wifi_pc_shortcuts_${target.id}"
+            target != null -> "app_shortcuts_${target.id}"
+            else -> TvStore.shortcutsKey(prefs)
+        }
+        val raw = prefs.getString(key, null)
+        if (!raw.isNullOrBlank()) {
+            val parsed = runCatching {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        val id = o.optString("id")
+                        val title = o.optString("title", id)
+                        if (id.isNotBlank()) add(WebOsClient.TvApp(id, title, o.optString("iconUrl").ifBlank { null }))
+                    }
+                }
+            }.getOrDefault(emptyList())
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return if (target == null || TvStore.isLgTv(target)) WebOsClient(context).loadShortcuts() else emptyList()
+    }
+
+    /**
      * Single entry point to call whenever the active device, device name, or per-device pad changes:
      * refreshes Lock Screen Remote and all home-screen widgets off the UI thread.
      */
     fun notifyActiveDeviceChanged(context: Context, prefs: SharedPreferences) {
         val appCtx = context.applicationContext
-        AppExecutors.io {
-            NotificationMiniRemote.sync(appCtx, prefs)
-            WidgetRenderer.refreshAll(appCtx)
-        }
+        AppExecutors.io { NotificationMiniRemote.sync(appCtx, prefs) }
+        WidgetRenderer.refreshAllAsync(appCtx)
     }
 }

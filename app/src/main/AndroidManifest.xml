@@ -128,7 +128,7 @@
                 android:resource="@xml/widget_dpad_remote_info" />
         </receiver>
 
-        <!-- Floating Quick Pad Overlay (Trackpad / Swipe Pad / D-Pad from widgets, mini-remote & QS tile) -->
+        <!-- Floating Quick Pad Overlay (Trackpad / Swipe Pad / D-Pad / Inputs from widgets & Lock Screen Remote) -->
         <activity
             android:name=".quickaccess.QuickPadActivity"
             android:excludeFromRecents="true"

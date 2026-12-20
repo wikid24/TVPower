@@ -40,9 +40,14 @@ internal fun SettingsActivity.setupQuickAccessControls() {
             }
             QuickAccessPrefs.setMiniRemoteEnabled(prefs, true)
             NotificationMiniRemote.sync(this, prefs)
+            Toast.makeText(
+                this,
+                "Lock Screen Remote enabled — appears automatically when your phone locks",
+                Toast.LENGTH_LONG,
+            ).show()
         } else {
             QuickAccessPrefs.setMiniRemoteEnabled(prefs, false)
-            NotificationMiniRemote.cancel(this)
+            NotificationMiniRemote.sync(this, prefs)
         }
         refreshQuickAccessUi()
     }
@@ -65,33 +70,17 @@ internal fun SettingsActivity.setupQuickAccessControls() {
         NotificationMiniRemote.sync(this, prefs)
     }
 
-    val swLockScreen = findViewById<Switch>(R.id.switch_mini_remote_lockscreen)
-    swLockScreen.setOnCheckedChangeListener { _, checked ->
-        if (QuickAccessPrefs.isMiniRemoteLockScreen(prefs) == checked) return@setOnCheckedChangeListener
-        QuickAccessPrefs.setMiniRemoteLockScreen(prefs, checked)
-        NotificationMiniRemote.sync(this, prefs)
-    }
-
-    val swPersistent = findViewById<Switch>(R.id.switch_mini_remote_persistent)
-    swPersistent.setOnCheckedChangeListener { _, checked ->
-        if (QuickAccessPrefs.isMiniRemotePersistent(prefs) == checked) return@setOnCheckedChangeListener
-        QuickAccessPrefs.setMiniRemotePersistent(prefs, checked)
-        NotificationMiniRemote.sync(this, prefs)
-    }
-
     val swAutoHideAway = findViewById<Switch>(R.id.switch_qa_auto_hide_away)
     swAutoHideAway.setOnCheckedChangeListener { _, checked ->
         if (QuickAccessPrefs.isAutoHideWhenAway(prefs) == checked) return@setOnCheckedChangeListener
         QuickAccessPrefs.setAutoHideWhenAway(prefs, checked)
         HomeNetworkDetector.syncNetworkMonitor(this, prefs)
         NotificationMiniRemote.sync(this, prefs)
-        WidgetRenderer.refreshAll(this)
+        WidgetRenderer.refreshAllAsync(this)
     }
 
     findViewById<View>(R.id.row_mini_remote_enabled).setOnClickListener { swMiniEnabled.toggle() }
     findViewById<View>(R.id.row_mini_remote_dpad).setOnClickListener { swMiniDpad.toggle() }
-    findViewById<View>(R.id.row_mini_remote_lockscreen).setOnClickListener { swLockScreen.toggle() }
-    findViewById<View>(R.id.row_mini_remote_persistent).setOnClickListener { swPersistent.toggle() }
     findViewById<View>(R.id.row_qa_auto_hide_away).setOnClickListener { swAutoHideAway.toggle() }
 
     refreshQuickAccessUi()
@@ -112,8 +101,6 @@ internal fun SettingsActivity.refreshQuickAccessUi() {
     findViewById<View>(R.id.row_mini_remote_buttons).visibility = miniVis
     findViewById<View>(R.id.row_mini_remote_dpad).visibility =
         if (miniEnabled && miniSupportsDpad) View.VISIBLE else View.GONE
-    findViewById<View>(R.id.row_mini_remote_lockscreen).visibility = miniVis
-    findViewById<View>(R.id.row_mini_remote_persistent).visibility = miniVis
 
     findViewById<TextView>(R.id.tv_mini_remote_target_value).text =
         QuickAccessPrefs.targetDisplayLabel(prefs, QuickAccessPrefs.getMiniRemoteTargetId(prefs))
@@ -124,14 +111,6 @@ internal fun SettingsActivity.refreshQuickAccessUi() {
     val swMiniDpad = findViewById<Switch>(R.id.switch_mini_remote_dpad)
     val dpadVal = QuickAccessPrefs.isMiniRemoteShowDpad(prefs)
     if (swMiniDpad.isChecked != dpadVal) swMiniDpad.isChecked = dpadVal
-
-    val swLock = findViewById<Switch>(R.id.switch_mini_remote_lockscreen)
-    val lockVal = QuickAccessPrefs.isMiniRemoteLockScreen(prefs)
-    if (swLock.isChecked != lockVal) swLock.isChecked = lockVal
-
-    val swPersist = findViewById<Switch>(R.id.switch_mini_remote_persistent)
-    val persistVal = QuickAccessPrefs.isMiniRemotePersistent(prefs)
-    if (swPersist.isChecked != persistVal) swPersist.isChecked = persistVal
 
     syncCardDividers(findViewById(R.id.group_mini_remote))
 

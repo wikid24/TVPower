@@ -1,0 +1,396 @@
+package com.nic.lgpower.devices.webos
+
+import com.nic.lgpower.TestLog
+import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.TypingSupport
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
+
+internal fun WebOsClient.getVolumeImpl(): WebOsClient.VolumeState? {
+    if (buildWsRequest() == null) return null
+    val reply = commandSession().send("ssap://audio/getVolume", JSONObject())
+    val payload = (reply as? WebOsClient.CmdReply.Ok)?.payload ?: return null
+    val nested = payload.optJSONObject("volumeStatus")
+    noteSoundOutput(nested)
+    val src = nested ?: payload
+    val vol = src.optInt("volume", -1).takeIf { it >= 0 } ?: return null
+    val muted = if (nested != null) nested.optBoolean("muteStatus", false)
+                else payload.optBoolean("muted", false)
+    return WebOsClient.VolumeState(vol, muted)
+}
+
+internal fun WebOsClient.brightnessUpImpl()   = adjustBrightness(+5)
+internal fun WebOsClient.brightnessDownImpl() = adjustBrightness(-5)
+
+// Writing picture settings needs WRITE_SETTINGS, which the TV only grants to
+// the legacy signed manifest we no longer send (see buildRegistration). The
+// Luna alert route works with the plain registration on every firmware.
+internal fun WebOsClient.setBrightnessImpl(level: Int) = lunaRequest(
+    "com.webos.settingsservice/setSystemSettings",
+    JSONObject()
+        .put("category", "picture")
+        .put("settings", JSONObject()
+            .put("energySaving", "off")
+            .put("backlight", level.toString()))
+)
+
+internal fun WebOsClient.setVolumeImpl(level: Int) = execute(
+    "ssap://audio/setVolume",
+    JSONObject().put("volume", level)
+)
+
+// Some sets ignore setVolume (external speakers over ARC/optical, or a burst of
+// requests during a drag) while the volume keys still work, so read the level back
+// and step the rest of the way.
+internal fun WebOsClient.settleVolumeImpl(target: Int) {
+    val actual = getVolume()?.volume ?: return
+    val delta = target - actual
+    if (delta == 0 || abs(delta) > 40) return
+    repeat(abs(delta)) {
+        if (delta > 0) volumeUp() else volumeDown()
+        Thread.sleep(60)
+    }
+}
+
+internal fun WebOsClient.getBrightnessImpl(): Int? {
+    if (buildWsRequest() == null) return null
+    val reply = commandSession().send(
+        "ssap://settings/getSystemSettings",
+        JSONObject().put("category", "picture").put("keys", JSONArray().put("backlight"))
+    )
+    return (reply as? WebOsClient.CmdReply.Ok)?.payload
+        ?.optJSONObject("settings")?.optString("backlight")?.toIntOrNull()
+}
+
+internal fun WebOsClient.adjustBrightnessImpl(delta: Int): WebOsClient.Result {
+    if (buildWsRequest() == null) return WebOsClient.Result.Error("No TV IP configured")
+    val session = commandSession()
+    val current = run {
+        val r = session.send(
+            "ssap://settings/getSystemSettings",
+            JSONObject().put("category", "picture").put("keys", JSONArray().put("backlight"))
+        )
+        (r as? WebOsClient.CmdReply.Ok)?.payload
+            ?.optJSONObject("settings")?.optString("backlight")?.toIntOrNull()
+    } ?: return WebOsClient.Result.Error("Could not read backlight")
+    return setBrightness((current + delta).coerceIn(0, 100))
+}
+
+/** Fetch brightness and volume in parallel over the shared session.
+ *  Returns null if the TV answered neither. */
+internal fun WebOsClient.getTvStateImpl(): WebOsClient.TvState? {
+    if (buildWsRequest() == null) return null
+    val session = commandSession()
+    var brightness: Int? = null
+    var volume: Int? = null
+    var muted = false
+
+    val latch = CountDownLatch(2)
+    AppExecutors.io {
+        try {
+            val r = session.send("ssap://settings/getSystemSettings",
+                JSONObject().put("category", "picture").put("keys", JSONArray().put("backlight")))
+            brightness = (r as? WebOsClient.CmdReply.Ok)?.payload
+                ?.optJSONObject("settings")?.optString("backlight")?.toIntOrNull()
+        } finally {
+            latch.countDown()
+        }
+    }
+    AppExecutors.io {
+        try {
+            val r = session.send("ssap://audio/getVolume", JSONObject())
+            if (r is WebOsClient.CmdReply.Ok) {
+                val p = r.payload
+                val nested = p?.optJSONObject("volumeStatus")
+                noteSoundOutput(nested)
+                val src = nested ?: p
+                volume = src?.optInt("volume", -1)?.takeIf { it >= 0 }
+                muted = if (nested != null) nested.optBoolean("muteStatus", false)
+                        else p?.optBoolean("muted", false) ?: false
+            }
+        } finally {
+            latch.countDown()
+        }
+    }
+    latch.await(5000, TimeUnit.MILLISECONDS)
+
+    return if (brightness == null && volume == null) null else WebOsClient.TvState(brightness, volume, muted)
+}
+
+internal fun WebOsClient.getExternalInputListImpl(): Pair<List<WebOsClient.InputSource>, String?> {
+    if (buildWsRequest() == null) return Pair(emptyList(), "No TV IP configured")
+    return when (val reply = commandSession().send("ssap://tv/getExternalInputList", JSONObject(), 8)) {
+        is WebOsClient.CmdReply.NeedsPairing -> Pair(emptyList(), "Pairing required")
+        is WebOsClient.CmdReply.Err          -> Pair(emptyList(), reply.msg)
+        is WebOsClient.CmdReply.Ok -> {
+            val devices = reply.payload?.optJSONArray("devices")
+                ?: return Pair(emptyList(), "No inputs found")
+            val list = mutableListOf<WebOsClient.InputSource>()
+            for (i in 0 until devices.length()) {
+                val d = devices.getJSONObject(i)
+                val id = d.optString("id").takeIf { it.isNotEmpty() } ?: continue
+                list.add(WebOsClient.InputSource(id, d.optString("label").ifEmpty { id }))
+            }
+            if (list.isNotEmpty()) prefs.edit().putString(inputsCacheKey(), JSONArray().also { arr ->
+                list.forEach { arr.put(JSONObject().put("id", it.id).put("label", it.label)) }
+            }.toString()).apply()
+            Pair(list, if (list.isEmpty()) "No inputs found" else null)
+        }
+    }
+}
+
+private fun WebOsClient.inputsCacheKey() = TvStore.activeId(prefs)?.let { "inputs_cache_$it" } ?: "inputs_cache"
+
+// Last list the TV gave us, so the wake picker still offers inputs while the TV is off
+internal fun WebOsClient.cachedInputsImpl(): List<WebOsClient.InputSource> = cachedInputsForTv(TvStore.activeId(prefs))
+
+internal fun WebOsClient.cachedInputsForTvImpl(tvId: String?): List<WebOsClient.InputSource> {
+    val key = tvId?.let { "inputs_cache_$it" } ?: "inputs_cache"
+    val json = prefs.getString(key, null) ?: return emptyList()
+    return runCatching {
+        val arr = JSONArray(json)
+        (0 until arr.length()).map { arr.getJSONObject(it).let { o -> WebOsClient.InputSource(o.getString("id"), o.getString("label")) } }
+    }.getOrDefault(emptyList())
+}
+
+internal fun WebOsClient.setPictureModeImpl(mode: String) = lunaRequest(
+    "com.webos.settingsservice/setSystemSettings",
+    JSONObject()
+        .put("category", "picture")
+        .put("settings", JSONObject().put("pictureMode", mode))
+)
+
+internal fun WebOsClient.getCurrentPictureModeImpl(): String? {
+    if (buildWsRequest() == null) return null
+    val reply = commandSession().send(
+        "ssap://settings/getSystemSettings",
+        JSONObject().put("category", "picture").put("keys", JSONArray().put("pictureMode"))
+    )
+    return (reply as? WebOsClient.CmdReply.Ok)?.payload
+        ?.optJSONObject("settings")?.optString("pictureMode")
+}
+
+internal fun WebOsClient.setSoundModeImpl(mode: String) = lunaRequest(
+    "com.webos.settingsservice/setSystemSettings",
+    JSONObject()
+        .put("category", "sound")
+        .put("settings", JSONObject().put("soundMode", mode))
+)
+
+internal fun WebOsClient.lunaRequestImpl(uri: String, params: JSONObject): WebOsClient.Result {
+    if (buildWsRequest() == null) return WebOsClient.Result.Error("No TV IP configured")
+    WebOsClient.resumeGate.await(WebOsClient.RESUME_GATE_MAX_MS)
+    val lunaUri = "luna://$uri"
+    val session = commandSession()
+
+    val alertReply = session.send(
+        "ssap://system.notifications/createAlert",
+        JSONObject().apply {
+            put("message", " ")
+            put("buttons", JSONArray().put(JSONObject()
+                .put("label", "").put("onClick", lunaUri).put("params", params)))
+            put("onclose", JSONObject().put("uri", lunaUri).put("params", params))
+            put("onfail",  JSONObject().put("uri", lunaUri).put("params", params))
+        }
+    )
+    val alertId = (alertReply as? WebOsClient.CmdReply.Ok)?.payload?.optString("alertId")
+    if (alertId.isNullOrEmpty()) return when (alertReply) {
+        is WebOsClient.CmdReply.NeedsPairing -> WebOsClient.Result.NeedsPairing
+        is WebOsClient.CmdReply.Err          -> WebOsClient.Result.Error(alertReply.msg)
+        else -> WebOsClient.Result.Error("No alertId returned")
+    }
+
+    return when (val r = session.send(
+        "ssap://system.notifications/closeAlert",
+        JSONObject().put("alertId", alertId)
+    )) {
+        is WebOsClient.CmdReply.Ok           -> WebOsClient.Result.Success
+        is WebOsClient.CmdReply.NeedsPairing -> WebOsClient.Result.NeedsPairing
+        is WebOsClient.CmdReply.Err          -> WebOsClient.Result.Error(r.msg)
+    }
+}
+
+internal fun WebOsClient.getSoundModeImpl(): String? {
+    if (buildWsRequest() == null) return null
+    val reply = commandSession().send(
+        "ssap://settings/getSystemSettings",
+        JSONObject().put("category", "sound").put("keys", JSONArray().put("soundMode"))
+    )
+    return (reply as? WebOsClient.CmdReply.Ok)?.payload
+        ?.optJSONObject("settings")?.optString("soundMode")
+}
+
+/** Types into the TV's focused field. A permission refusal is retried through the notification route when its effect can be seen. */
+internal fun WebOsClient.typeTextImpl(text: String): WebOsClient.TypeResult {
+    return when (val r = sendText(text)) {
+        is WebOsClient.Result.Success -> WebOsClient.TypeResult.Typed
+        is WebOsClient.Result.NeedsPairing -> WebOsClient.TypeResult.NeedsPairing
+        is WebOsClient.Result.Error ->
+            if (!isPermissionError(r.message)) WebOsClient.TypeResult.Failed(r.message)
+            else if (typeThroughNotification(text)) WebOsClient.TypeResult.Typed
+            else WebOsClient.TypeResult.Refused
+    }
+}
+
+// The notification service runs the call as itself, which is how settings writes get past the same
+// 401 on webOS 26. Whether the IME honours it is unknown, so it only counts when the keyboard
+// subscription shows the text length grow; without that the answer is "no" rather than a guess.
+private fun WebOsClient.typeThroughNotification(text: String): Boolean {
+    val before = kbdTextLength
+    if (kbdFocus != KeyboardFocus.FIELD || before < 0) return false
+    if (lunaRequest("com.webos.service.ime/insertText",
+            JSONObject().put("text", text).put("replace", false)) !is WebOsClient.Result.Success) return false
+    val until = System.currentTimeMillis() + 2_000
+    while (System.currentTimeMillis() < until) {
+        if (kbdTextLength > before) return true
+        Thread.sleep(100)
+    }
+    return false
+}
+
+/** Opens typed text on the TV browser: a link as typed, anything else as a web search. */
+internal fun WebOsClient.openInBrowserImpl(text: String) = execute(
+    "ssap://system.launcher/open",
+    JSONObject().put("target", TypingSupport.browserTarget(text))
+)
+
+/**
+ * Reads the TV's software version once per connection and stores it for the active TV. Run when
+ * the keyboard opens, so a connection that never types sends nothing extra. Blocks; call off the main thread.
+ */
+internal fun WebOsClient.refreshSoftwareVersionImpl() {
+    if (buildWsRequest() == null) return
+    // A keyboard opened right on resume must not pick up the session the resume check may still retire
+    WebOsClient.resumeGate.await(WebOsClient.RESUME_GATE_MAX_MS)
+    val session = commandSession()
+    if (versionReadFor === session) return
+    versionReadFor = session
+    runCatching {
+        session.awaitSettled()
+        if (session.state != WebOsClient.CmdState.READY) return
+        fun payloadOf(uri: String, payload: JSONObject) =
+            (session.send(uri, payload, 4) as? WebOsClient.CmdReply.Ok)?.payload
+        // webOS 26 refuses the first with a permission error, so the system property service gets a turn
+        val version = TypingSupport.versionOf(payloadOf("ssap://com.webos.service.update/getCurrentSWInformation", JSONObject()))
+            ?: TypingSupport.versionOf(payloadOf("ssap://com.webos.service.tv.systemproperty/getSystemInfo",
+                JSONObject().put("keys", JSONArray().put("firmwareVersion").put("sdkVersion"))))
+        if (version != null && session.ip == tvIp) TypingSupport.noteVersion(prefs, version)
+    }
+}
+
+/**
+ * Holds a registerRemoteKeyboard subscription on the shared command session and reports
+ * whether the TV has a text field focused. Returns a stop function that unsubscribes.
+ */
+internal fun WebOsClient.watchKeyboardFocusImpl(listener: (KeyboardFocus) -> Unit): () -> Unit {
+    val thread = Thread {
+        var idle = false
+        try {
+            while (true) {
+                // Rides the session the power watcher keeps up rather than dialling one: its retry
+                // and pairing backoff must stay the only thing that reconnects, or a refused
+                // pairing would put the TV's prompt back up every couple of seconds
+                val session = WebOsClient.sharedCommandSession?.takeIf { it.state == WebOsClient.CmdState.READY && it.ip == tvIp }
+                val id = session?.exchange("subscribe", WebOsClient.KEYBOARD_URI, JSONObject().put("subscribe", true)) { frame, _ ->
+                    noteKeyboardFrame(frame)
+                    listener(keyboardFocusOf(frame))
+                }
+                if (session == null || id == null) {
+                    if (!idle) { idle = true; listener(KeyboardFocus.UNKNOWN) }
+                    Thread.sleep(1_000)
+                    continue
+                }
+                idle = false
+                try { session.awaitDeath() } finally {
+                    session.endExchange(id, true)
+                    // Also on stop: a stale length from the last sheet would make the next typing check misread
+                    kbdFocus = KeyboardFocus.UNKNOWN; kbdTextLength = -1
+                }
+                listener(KeyboardFocus.UNKNOWN)
+            }
+        } catch (_: InterruptedException) { }
+    }
+    thread.start()
+    return { thread.interrupt() }
+}
+
+private fun WebOsClient.readySession(): Pair<WebOsClient.CommandSession?, String?> {
+    if (buildWsRequest() == null) return null to "No TV IP configured"
+    val session = commandSession()
+    session.awaitSettled()
+    return when (session.state) {
+        WebOsClient.CmdState.READY -> session to null
+        WebOsClient.CmdState.NEEDS_PAIRING -> null to "TV is waiting for pairing"
+        else -> null to "Can't connect to TV"
+    }
+}
+
+/** The notification route used for settings writes, aimed at insertText; both raw replies for the keyboard test. */
+internal fun WebOsClient.rawNotificationInsertImpl(text: String): Pair<WebOsClient.RawCall, WebOsClient.RawCall?> {
+    val lunaUri = "luna://com.webos.service.ime/insertText"
+    val params = JSONObject().put("text", text).put("replace", false)
+    val alert = rawRequest("ssap://system.notifications/createAlert", JSONObject().apply {
+        put("message", " ")
+        put("buttons", JSONArray().put(JSONObject().put("label", "").put("onClick", lunaUri).put("params", params)))
+        put("onclose", JSONObject().put("uri", lunaUri).put("params", params))
+        put("onfail", JSONObject().put("uri", lunaUri).put("params", params))
+    })
+    val alertId = alert.frame?.let { runCatching { JSONObject(it) }.getOrNull() }
+        ?.optJSONObject("payload")?.optString("alertId")
+    if (alertId.isNullOrEmpty()) return alert to null
+    return alert to rawRequest("ssap://system.notifications/closeAlert", JSONObject().put("alertId", alertId))
+}
+
+/** Sends one request and returns the raw reply frame. Used by the keyboard test. */
+internal fun WebOsClient.rawRequestImpl(uri: String, payload: JSONObject = JSONObject(), timeoutSecs: Long = 6): WebOsClient.RawCall {
+    val (session, failure) = readySession()
+    if (session == null) return WebOsClient.RawCall(null, failure)
+    val got = AtomicReference<String?>()
+    val latch = CountDownLatch(1)
+    val id = session.exchange("request", uri, payload) { _, text -> got.set(text); latch.countDown() }
+        ?: return WebOsClient.RawCall(null, "Not connected")
+    val answered = latch.await(timeoutSecs, TimeUnit.SECONDS)
+    session.endExchange(id, false)
+    return if (answered) WebOsClient.RawCall(got.get(), null) else WebOsClient.RawCall(null, "No reply within ${timeoutSecs}s")
+}
+
+/** Subscribes and passes every raw frame to [listener]; returns a stop function, or null with the reason in [onFail]. */
+internal fun WebOsClient.rawSubscribeImpl(uri: String, payload: JSONObject, onFail: (String) -> Unit, listener: (String) -> Unit): (() -> Unit)? {
+    val (session, failure) = readySession()
+    if (session == null) { onFail(failure ?: "Can't connect to TV"); return null }
+    val id = session.exchange("subscribe", uri, payload) { _, text -> listener(text) }
+    if (id == null) { onFail("Not connected"); return null }
+    return { session.endExchange(id, true) }
+}
+
+internal fun WebOsClient.listAppsImpl(): Pair<List<WebOsClient.TvApp>, String?> {
+    if (buildWsRequest() == null) return Pair(emptyList(), "No TV IP configured")
+    return when (val reply = commandSession().send(
+        "ssap://com.webos.applicationManager/listLaunchPoints", JSONObject(), timeoutSecs = 10
+    )) {
+        is WebOsClient.CmdReply.NeedsPairing -> Pair(emptyList(), "Needs pairing")
+        is WebOsClient.CmdReply.Err          -> Pair(emptyList(), reply.msg)
+        is WebOsClient.CmdReply.Ok -> {
+            val arr = reply.payload?.optJSONArray("launchPoints")
+                ?: return Pair(emptyList(), "Unexpected response: ${reply.payload?.toString()?.take(200)}")
+            val seen = mutableSetOf<String>()
+            val list = mutableListOf<WebOsClient.TvApp>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                if (!obj.optBoolean("visible", true)) continue
+                val id = obj.optString("appId").takeIf { it.isNotEmpty() } ?: obj.optString("id")
+                val title = obj.optString("title")
+                val icon = obj.optString("largeIcon").takeIf { it.isNotEmpty() }
+                    ?: obj.optString("icon").takeIf { it.isNotEmpty() }
+                if (id.isNotEmpty() && title.isNotEmpty() && seen.add(id))
+                    list.add(WebOsClient.TvApp(id, title, icon))
+            }
+            Pair(list.sortedBy { it.title.lowercase() }, null)
+        }
+    }
+}

@@ -427,6 +427,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
 
     private fun runConnectionLoop(gen: Int, ip: String, token: String, name: String) {
         var backoffMs = 800L
+        var consecutiveFailures = 0
         while (wantConnected && connectionGen == gen) {
             publishState(State.Connecting)
             var sock: Socket? = null
@@ -472,6 +473,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 }
 
                 backoffMs = 800L
+                consecutiveFailures = 0
                 publishState(State.Connected(ip, name))
                 LockSupport.unpark(senderThread)
 
@@ -550,13 +552,23 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
             }
 
             if (!wantConnected || connectionGen != gen) break
-            publishState(State.Disconnected)
+            consecutiveFailures++
+            // On the first transient blip (e.g. Wi-Fi waking from Doze right as the app regains
+            // focus), retry quickly once while staying in Connecting so we never flash an error banner.
+            val sleepMs = if (consecutiveFailures == 1) {
+                250L
+            } else {
+                publishState(State.Disconnected)
+                backoffMs
+            }
             try {
-                Thread.sleep(backoffMs)
+                Thread.sleep(sleepMs)
             } catch (_: InterruptedException) {
                 break
             }
-            backoffMs = (backoffMs * 2).coerceAtMost(4000L)
+            if (consecutiveFailures > 1) {
+                backoffMs = (backoffMs * 2).coerceAtMost(4000L)
+            }
         }
     }
 

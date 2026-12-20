@@ -40,7 +40,7 @@ Shared, device-agnostic building blocks:
 
 ### 2. `devices/<ecosystem>` — Isolated Device Drivers
 Each supported ecosystem lives in its own self-contained package (`*Proto.kt`, `*Discovery.kt`, `*Client.kt`):
-- `devices/webos/` — LG webOS SSAP WebSocket client, SSDP discovery, IP self-healing, pointer socket
+- `devices/webos/` — LG webOS SSAP WebSocket transport & session engine (`WebOsClient.kt`), TV command APIs (`WebOsCommands.kt`), one-shot quick actions & pairing (`WebOsQuickActions.kt`), icon/shortcut cache (`WebOsIconCache.kt`), SSDP discovery, IP self-healing
 - `devices/samsung/` — Samsung Tizen WSS remote client, protocol, SSDP/mDNS discovery
 - `devices/roku/` — Roku ECP HTTP (port 8060) client, XML parser, SSDP/sweep discovery
 - `devices/androidtv/` — NVIDIA Shield & Android TV / Google TV Remote Protocol v2, TLS cert, ADB/mouse service, Swipe Pad gesture
@@ -48,15 +48,15 @@ Each supported ecosystem lives in its own self-contained package (`*Proto.kt`, `
 - `devices/smarthome/` — Extensible `SmartDeviceDriver` / `SmartDriverRegistry` architecture, `YeelightDriver` LAN TCP driver, group/scene store, and Lights UI
 
 ### 3. `quickaccess` — Headless Background Controls
-- `QuickPadActivity.kt` — Translucent floating bottom-sheet overlay bringing continuous Trackpad, Swipe Pad, and D-Pad controls directly from home-screen widgets and the Lock Screen Remote
+- `QuickPadActivity.kt` + `QuickPadPanels.kt` — Translucent floating bottom-sheet overlay bringing continuous Trackpad, Swipe Pad, D-Pad, PC Keyboard/Shortcuts, Apps, and TV Input Source controls directly from home-screen widgets and the Lock Screen Remote
 - `QuickAccessPrefs.kt` — user preferences for Lock Screen Remote, away-from-home auto-hide, and per-device default pad sync
 - `QuickActionExecutor.kt` — unified headless command dispatcher across all TV/PC/Lights ecosystems without disturbing active-device prefs
-- `NotificationMiniRemote.kt` — optional silent Lock Screen Remote (with optional expanded D-Pad) + internal `MiniRemoteActionReceiver`
+- `NotificationMiniRemote.kt` — optional silent Lock Screen Remote (strictly lock-screen-only via dynamic screen-off/unlock receiver) + internal `MiniRemoteActionReceiver`
 
 ### 4. `ui/<feature>` — Presentation Layer
-- `ui/main/` — `MainActivity.kt` + focused extensions: `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainPcControls.kt`
-- `ui/widgets/` — Unified, reconfigurable home-screen widget architecture: `WidgetModels.kt` (`WidgetConfigStore`, sealed `WidgetAction`), `WidgetProviders.kt` (`QuickActionWidgetProvider`, `MiniRemoteWidgetProvider`, `DpadRemoteWidgetProvider`, responsive `WidgetRenderer`), `WidgetActionReceiver.kt` (silent headless `goAsync()` executor), and `WidgetConfigActivity.kt`
-- `ui/settings/` — `SettingsActivity.kt`, `SettingsQuickAccess.kt`, `DeviceOrderAdapter.kt`, `TvDetailActivity.kt`, `SettingsBackupUi.kt`, `AppGridAdapter.kt`, `ReleaseNotesDialog.kt`
+- `ui/main/` — `MainActivity.kt` + focused extensions: `MainDeviceModes.kt`, `MainPillsAndTheme.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainPcControls.kt`
+- `ui/widgets/` — Unified, reconfigurable home-screen widget architecture: `WidgetModels.kt` (`WidgetConfigStore`, `WidgetLayoutFit`, sealed `WidgetAction`), `WidgetProviders.kt` (`QuickActionWidgetProvider`, `MiniRemoteWidgetProvider`, `DpadRemoteWidgetProvider`, responsive `WidgetRenderer`), `WidgetActionReceiver.kt` (silent headless `goAsync()` executor), and `WidgetConfigActivity.kt` + `WidgetConfigPreviews.kt` + `WidgetConfigPickers.kt`
+- `ui/settings/` — `SettingsActivity.kt` + `SettingsAppearance.kt` + `SettingsQuickAccess.kt` + `SettingsHubController.kt`, `DeviceOrderAdapter.kt`, `TvDetailActivity.kt`, `SettingsBackupUi.kt`, `AppGridAdapter.kt`, `ReleaseNotesDialog.kt`
 - `ui/setup/` — `SetupActivity.kt` (multi-ecosystem discovery & zero-friction onboarding)
 - `ui/theme/` — `ThemeConfig.kt`, `ThemeManager.kt`, `ColorUtil.kt`, `ColorPickerDialog.kt`, `IconRenderer.kt`, `SystemBars.kt`
 - `ui/views/` — reusable custom views & sheets: `UiKit.kt`, `PickerSheet.kt`, `WarningSheet.kt`, `LockRevealView.kt`, `PcKeyEditText.kt`, `WrapLayout.kt`, `TouchpadGesture.kt`

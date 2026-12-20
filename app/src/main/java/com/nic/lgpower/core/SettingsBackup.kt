@@ -63,6 +63,8 @@ object SettingsBackup {
         "tour_pending",
         "tour_settings_pending",
         "last_seen_version",
+        "mini_remote_lockscreen",
+        "mini_remote_persistent",
     )
 
     /** Launcher-assigned per-phone widget IDs and retired QS tile prefs must not migrate. */

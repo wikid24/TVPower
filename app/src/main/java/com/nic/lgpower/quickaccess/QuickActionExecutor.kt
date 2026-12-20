@@ -30,8 +30,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Unified headless command executor shared by Android Quick Settings Tiles, the optional
- * Notification / Lock-Screen Mini-Remote, and Home-Screen Widgets.
+ * Unified headless command executor shared by the optional Lock Screen Remote and
+ * Home-Screen Widgets.
  *
  * Always runs on a worker thread, never mutates [TvStore]'s active device prefs when targeting
  * a pinned device, and notifies [HeadlessIdleReaper] after every background command so idle

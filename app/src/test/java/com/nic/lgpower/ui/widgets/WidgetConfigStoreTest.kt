@@ -143,15 +143,101 @@ class WidgetConfigStoreTest {
         val shield = TvStore.Tv("sh1", "Shield", "192.168.1.5", "", "", type = TvStore.TYPE_SHIELD)
         val roku = TvStore.Tv("r1", "Roku", "192.168.1.6", "", "", type = TvStore.TYPE_ROKU)
 
+        // All TVs default top-right to Input Source; Shield streaming box defaults to Mute
+        assertEquals(WidgetCommand.INPUT, WidgetCommand.dpadTopRightFor(lg))
         assertEquals(WidgetCommand.INPUT, WidgetCommand.dpadTopRightFor(samsung))
+        assertEquals(WidgetCommand.INPUT, WidgetCommand.dpadTopRightFor(roku))
         assertEquals(WidgetCommand.INPUT, WidgetCommand.dpadTopRightFor(androidTv))
         assertEquals(WidgetCommand.MUTE, WidgetCommand.dpadTopRightFor(shield))
-        assertEquals(WidgetCommand.MUTE, WidgetCommand.dpadTopRightFor(lg))
-        assertEquals(WidgetCommand.MUTE, WidgetCommand.dpadTopRightFor(roku))
+
+        // LG and Roku use floating Inputs overlay; Samsung & Android TV send native headless key
+        assertTrue(WidgetCommand.requiresInputOverlay(WidgetCommand.INPUT, lg))
+        assertTrue(WidgetCommand.requiresInputOverlay(WidgetCommand.INPUT, roku))
+        assertEquals(false, WidgetCommand.requiresInputOverlay(WidgetCommand.INPUT, samsung))
+        assertEquals(false, WidgetCommand.requiresInputOverlay(WidgetCommand.INPUT, androidTv))
 
         assertEquals("Source", WidgetCommand.INPUT.labelFor(DeviceCapabilities.forDevice(samsung)))
         assertEquals("Input", WidgetCommand.INPUT.labelFor(DeviceCapabilities.forDevice(androidTv)))
         assertEquals("Options (*)", WidgetCommand.MENU.labelFor(DeviceCapabilities.forDevice(roku)))
         assertEquals("Menu", WidgetCommand.MENU.labelFor(DeviceCapabilities.forDevice(lg)))
+
+        // Custom 9-slot D-Pad grid and bottom-bar buttons round-trip cleanly in exact user order
+        val customSlots = listOf(
+            WidgetCommand.HOME, WidgetCommand.UP, WidgetCommand.SCREEN_OFF,
+            WidgetCommand.LEFT, WidgetCommand.OK, WidgetCommand.RIGHT,
+            WidgetCommand.BACK, WidgetCommand.DOWN, WidgetCommand.MENU,
+        )
+        val customBottom = listOf(WidgetCommand.PLAY_PAUSE, WidgetCommand.VOL_UP, WidgetCommand.VOL_DOWN, WidgetCommand.POWER)
+        val cfg = WidgetConfig(
+            widgetId = 99,
+            kind = WidgetKind.DPAD_REMOTE,
+            targetDeviceId = "l1",
+            dpadSlots = customSlots,
+            dpadBottomButtons = customBottom,
+        )
+        val parsed = WidgetConfigStore.parseJson(WidgetConfigStore.toJson(cfg), 99, WidgetKind.DPAD_REMOTE)
+        assertEquals(customSlots, parsed.dpadSlots)
+        assertEquals(customBottom, parsed.dpadBottomButtons)
+
+        // Unsupported slot (Screen Off) falls back cleanly to device default on Shield
+        val shieldEffective = WidgetCommand.effectiveDpadSlotsFor(parsed.dpadSlots, shield)
+        assertEquals(WidgetCommand.MUTE, shieldEffective[2])
+        assertEquals(WidgetCommand.HOME, shieldEffective[0])
+        assertEquals(WidgetCommand.BACK, shieldEffective[6])
+        assertEquals(WidgetCommand.MENU, shieldEffective[8])
+    }
+
+    @Test
+    fun widgetLayoutFitShowsTextOnlyWhenButtonsHaveSpace() {
+        // Quick Action: normal 1×1 portrait shows title + subtitle; compact hides subtitle; tiny hides both
+        val qaNormal = WidgetLayoutFit.forQuickAction(widthDp = 60, heightDp = 74, hasSubtitle = true)
+        assertTrue(qaNormal.showTitle)
+        assertTrue(qaNormal.showSubtitle)
+
+        val qaCompact = WidgetLayoutFit.forQuickAction(widthDp = 50, heightDp = 56, hasSubtitle = true)
+        assertTrue(qaCompact.showTitle)
+        assertEquals(false, qaCompact.showSubtitle)
+
+        val qaTiny = WidgetLayoutFit.forQuickAction(widthDp = 120, heightDp = 44, hasSubtitle = true)
+        assertEquals(false, qaTiny.showTitle)
+        assertEquals(false, qaTiny.showSubtitle)
+
+        // Mini Remote Bar: standard 4×1 (even compact 48dp tall) fits 5 labels; very narrow 160dp or short 44dp hides them
+        assertTrue(WidgetLayoutFit.forMiniRemote(widthDp = 240, heightDp = 50, buttonCount = 5).showLabels)
+        assertTrue(WidgetLayoutFit.forMiniRemote(widthDp = 185, heightDp = 48, buttonCount = 5).showLabels)
+        assertEquals(false, WidgetLayoutFit.forMiniRemote(widthDp = 160, heightDp = 74, buttonCount = 5).showLabels)
+        assertTrue(WidgetLayoutFit.forMiniRemote(widthDp = 160, heightDp = 74, buttonCount = 4).showLabels)
+        assertEquals(false, WidgetLayoutFit.forMiniRemote(widthDp = 554, heightDp = 44, buttonCount = 5).showLabels)
+
+        // D-Pad Remote: standard 3×3 shows 3×3 labels, hides 5-button bottom labels (too narrow), shows 4-button bottom labels
+        val dpad3x3Five = WidgetLayoutFit.forDpadRemote(widthDp = 200, heightDp = 240, bottomButtonCount = 5)
+        assertTrue(dpad3x3Five.showPadLabel)
+        assertTrue(dpad3x3Five.showGridLabels)
+        assertTrue(dpad3x3Five.showBottomRow)
+        assertEquals(false, dpad3x3Five.showBottomLabels)
+
+        val dpad3x3Four = WidgetLayoutFit.forDpadRemote(widthDp = 200, heightDp = 240, bottomButtonCount = 4)
+        assertTrue(dpad3x3Four.showGridLabels)
+        assertTrue(dpad3x3Four.showBottomLabels)
+
+        // D-Pad Remote: 4×3 shows both 3×3 labels AND 5-button bottom labels
+        val dpad4x3 = WidgetLayoutFit.forDpadRemote(widthDp = 268, heightDp = 240, bottomButtonCount = 5)
+        assertTrue(dpad4x3.showGridLabels)
+        assertTrue(dpad4x3.showBottomLabels)
+
+        // D-Pad Remote: squished 3×2 hides grid labels cleanly
+        val dpadSquished = WidgetLayoutFit.forDpadRemote(widthDp = 200, heightDp = 156, bottomButtonCount = 5)
+        assertEquals(false, dpadSquished.showBottomRow)
+        assertEquals(false, dpadSquished.showGridLabels)
+        assertEquals(false, dpadSquished.showBottomLabels)
+
+        // Accessibility fontScale raises thresholds so enlarged text never clips
+        assertEquals(false, WidgetLayoutFit.forMiniRemote(widthDp = 185, heightDp = 48, buttonCount = 5, fontScale = 1.3f).showLabels)
+
+        // Responsive breakpoint map always starts at (0, 0) so AOSP never falls back to a landscape entry
+        val dpadBps = WidgetLayoutFit.dpadResponsiveBreakpoints(bottomButtonCount = 5)
+        assertTrue(dpadBps.contains(0 to 0))
+        assertTrue(dpadBps.any { (w, h) -> WidgetLayoutFit.forDpadRemote(w, h, 5).showBottomLabels })
     }
 }
+

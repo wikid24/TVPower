@@ -63,7 +63,10 @@ enum class WidgetCommand(
     fun isSupportedBy(caps: DeviceCapabilities): Boolean = when (this) {
         POWER -> caps.supportsPower
         OK, BACK, HOME, MENU, UP, DOWN, LEFT, RIGHT -> caps.supportsTvNav
-        INPUT -> caps.type == TvStore.TYPE_SAMSUNG || caps.type == TvStore.TYPE_ANDROID_TV
+        INPUT -> caps.type == TvStore.TYPE_WEBOS ||
+            caps.type == TvStore.TYPE_SAMSUNG ||
+            caps.type == TvStore.TYPE_ROKU ||
+            caps.type == TvStore.TYPE_ANDROID_TV
         SCREEN_OFF -> caps.supportsScreenOff
         PREV_TRACK, NEXT_TRACK -> caps.supportsMediaSkip
         KEYBOARD, KEY_SHORTCUTS -> caps.isPc
@@ -109,9 +112,10 @@ enum class WidgetCommand(
         val DEFAULT_PC_BT_MINI_BUTTONS: List<WidgetCommand> = listOf(MUTE, VOL_DOWN, VOL_UP, PLAY_PAUSE, OPEN_PAD)
         val MINI_PICKER_OPTIONS: List<WidgetCommand> = listOf(
             POWER, MUTE, VOL_DOWN, VOL_UP, PREV_TRACK, PLAY_PAUSE, NEXT_TRACK,
-            OK, BACK, HOME, SCREEN_OFF, OPEN_PAD, KEYBOARD, KEY_SHORTCUTS, APP_SHORTCUTS,
+            OK, BACK, HOME, MENU, INPUT, SCREEN_OFF, OPEN_PAD, KEYBOARD, KEY_SHORTCUTS, APP_SHORTCUTS,
         )
         const val MAX_MINI_BUTTONS = 5
+        const val DPAD_GRID_SIZE = 9
 
         fun fromId(id: String?): WidgetCommand? = entries.firstOrNull { it.id == id }
 
@@ -121,15 +125,81 @@ enum class WidgetCommand(
         }
 
         /**
-         * Top-right corner command for the 3×3 D-Pad widget & floating D-Pad, matching the in-app
-         * top row (`Home | Mute | Input/Source`):
-         * - Samsung TV & Android TV / Google TV -> single-tap headless `INPUT` (Source / Input)
-         * - NVIDIA Shield (no Input), LG webOS & Roku (in-app Input is an interactive picker), PCs -> `MUTE`
+         * Default top-right corner command for the 3×3 D-Pad widget & floating D-Pad, matching the
+         * in-app top row (`Home | Mute | Input/Source`):
+         * - All TVs (LG webOS, Samsung, Roku, Android TV / Google TV) -> `INPUT` (Input Source)
+         * - NVIDIA Shield (streaming box with no TV inputs) & PCs -> `MUTE`
          */
         fun dpadTopRightFor(target: TvStore.Tv?): WidgetCommand = when (target?.type) {
-            TvStore.TYPE_SAMSUNG, TvStore.TYPE_ANDROID_TV -> INPUT
+            TvStore.TYPE_WEBOS,
+            TvStore.TYPE_SAMSUNG,
+            TvStore.TYPE_ROKU,
+            TvStore.TYPE_ANDROID_TV -> INPUT
             else -> MUTE
         }
+
+        /** Default 3×3 grid for the D-Pad Remote widget, matching the in-app remote layout. */
+        fun defaultDpadSlotsFor(target: TvStore.Tv?): List<WidgetCommand> {
+            val caps = DeviceCapabilities.forDevice(target)
+            val topRight = dpadTopRightFor(target)
+            return if (target != null && !caps.supportsTvNav) {
+                listOf(
+                    VOL_DOWN, UP, VOL_UP,
+                    LEFT, OK, RIGHT,
+                    PREV_TRACK, DOWN, NEXT_TRACK,
+                )
+            } else {
+                listOf(
+                    HOME, UP, topRight,
+                    LEFT, OK, RIGHT,
+                    BACK, DOWN, MENU,
+                )
+            }
+        }
+
+        /** Default bottom quick-bar (1–5 buttons) for the D-Pad Remote widget when resized taller. */
+        fun defaultDpadBottomFor(target: TvStore.Tv?, gridSlots: List<WidgetCommand>): List<WidgetCommand> {
+            val caps = DeviceCapabilities.forDevice(target)
+            val hasMuteInGrid = MUTE in gridSlots
+            return buildList {
+                if (caps.supportsPower) add(POWER)
+                add(VOL_DOWN)
+                if (!hasMuteInGrid) add(MUTE)
+                add(VOL_UP)
+                add(PLAY_PAUSE)
+            }.take(MAX_MINI_BUTTONS)
+        }
+
+        /** Resolves the 9 D-Pad grid commands for [target], falling back per slot if unsupported or unconfigured. */
+        fun effectiveDpadSlotsFor(configured: List<WidgetCommand>, target: TvStore.Tv?): List<WidgetCommand> {
+            val defaults = defaultDpadSlotsFor(target)
+            if (configured.size != DPAD_GRID_SIZE) return defaults
+            if (target == null) return configured
+            val caps = DeviceCapabilities.forDevice(target)
+            return configured.mapIndexed { idx, cmd ->
+                if (cmd.isSupportedBy(caps)) cmd else defaults[idx]
+            }
+        }
+
+        /** Resolves the 1–5 bottom-bar commands for [target] on the D-Pad Remote widget. */
+        fun effectiveDpadBottomFor(
+            configured: List<WidgetCommand>,
+            target: TvStore.Tv?,
+            gridSlots: List<WidgetCommand>,
+        ): List<WidgetCommand> {
+            if (configured.isEmpty()) return defaultDpadBottomFor(target, gridSlots)
+            if (target == null) return configured.take(MAX_MINI_BUTTONS)
+            val caps = DeviceCapabilities.forDevice(target)
+            val filtered = configured.filter { it.isSupportedBy(caps) }.distinct().take(MAX_MINI_BUTTONS)
+            return filtered.ifEmpty { defaultDpadBottomFor(target, gridSlots) }
+        }
+
+        /** All commands offered when customizing any D-Pad grid slot (includes arrows + OK + actions). */
+        fun dpadSlotOptionsFor(target: TvStore.Tv?, fallbackDevices: List<TvStore.Tv> = emptyList()): List<WidgetCommand> =
+            filterOptions(entries.toList(), target, fallbackDevices)
+
+        fun requiresInputOverlay(cmd: WidgetCommand, target: TvStore.Tv?): Boolean =
+            cmd == INPUT && target != null && (target.type == TvStore.TYPE_WEBOS || target.type == TvStore.TYPE_ROKU)
 
         fun quickActionOptionsFor(target: TvStore.Tv?, fallbackDevices: List<TvStore.Tv> = emptyList()): List<WidgetCommand> =
             filterOptions(entries.toList(), target, fallbackDevices)
@@ -231,6 +301,10 @@ data class WidgetConfig(
     val action: WidgetAction = WidgetAction.DeviceCmd(WidgetCommand.POWER),
     /** Ordered 1–5 buttons when [kind] == [WidgetKind.MINI_REMOTE]. */
     val buttons: List<WidgetCommand> = WidgetCommand.DEFAULT_MINI_BUTTONS,
+    /** Custom 9-slot 3×3 grid when [kind] == [WidgetKind.DPAD_REMOTE]; empty = device defaults. */
+    val dpadSlots: List<WidgetCommand> = emptyList(),
+    /** Custom 1–5 bottom-bar buttons when [kind] == [WidgetKind.DPAD_REMOTE]; empty = device defaults. */
+    val dpadBottomButtons: List<WidgetCommand> = emptyList(),
 )
 
 /**
@@ -264,6 +338,17 @@ object WidgetConfigStore {
             .ifEmpty { WidgetCommand.DEFAULT_MINI_BUTTONS }
             .forEach { btns.put(it.id) }
         o.put("buttons", btns)
+        if (config.dpadSlots.size == WidgetCommand.DPAD_GRID_SIZE) {
+            val slotsArr = JSONArray()
+            config.dpadSlots.forEach { slotsArr.put(it.id) }
+            o.put("dpadSlots", slotsArr)
+        }
+        if (config.dpadBottomButtons.isNotEmpty()) {
+            val bottomArr = JSONArray()
+            config.dpadBottomButtons.distinct().take(WidgetCommand.MAX_MINI_BUTTONS)
+                .forEach { bottomArr.put(it.id) }
+            o.put("dpadBottomButtons", bottomArr)
+        }
         return o.toString()
     }
 
@@ -287,6 +372,23 @@ object WidgetConfigStore {
             } else {
                 WidgetCommand.DEFAULT_MINI_BUTTONS
             }
+            val slotsArr = o.optJSONArray("dpadSlots")
+            val dpadSlots = if (slotsArr != null && slotsArr.length() == WidgetCommand.DPAD_GRID_SIZE) {
+                val parsed = (0 until slotsArr.length()).mapNotNull { WidgetCommand.fromId(slotsArr.optString(it)) }
+                if (parsed.size == WidgetCommand.DPAD_GRID_SIZE) parsed else emptyList()
+            } else {
+                emptyList()
+            }
+            val bottomArr = o.optJSONArray("dpadBottomButtons")
+            val dpadBottomButtons = if (bottomArr != null) {
+                buildList {
+                    for (i in 0 until bottomArr.length()) {
+                        WidgetCommand.fromId(bottomArr.optString(i))?.let { add(it) }
+                    }
+                }.distinct().take(WidgetCommand.MAX_MINI_BUTTONS)
+            } else {
+                emptyList()
+            }
             WidgetConfig(
                 widgetId = widgetId,
                 kind = kind,
@@ -294,6 +396,8 @@ object WidgetConfigStore {
                 customLabel = customLabel,
                 action = action,
                 buttons = buttons,
+                dpadSlots = dpadSlots,
+                dpadBottomButtons = dpadBottomButtons,
             )
         }.getOrElse {
             WidgetConfig(widgetId = widgetId, kind = defaultKind)
@@ -368,3 +472,147 @@ object WidgetConfigStore {
         }
     }
 }
+
+/**
+ * Pure per-button dimension calculations for home-screen widgets: shows button text labels
+ * whenever the rendered button has enough width and height, and cleanly hides them when a
+ * widget is resized too small so icons stay crisp and unclipped.
+ */
+object WidgetLayoutFit {
+
+    data class QuickActionFit(
+        val showTitle: Boolean,
+        val showSubtitle: Boolean,
+    )
+
+    data class MiniRemoteFit(
+        val showLabels: Boolean,
+    )
+
+    data class DpadRemoteFit(
+        val showPadLabel: Boolean,
+        val showGridLabels: Boolean,
+        val showBottomRow: Boolean,
+        val showBottomLabels: Boolean,
+    )
+
+    fun quickActionTitleMinSize(fontScale: Float = 1f): Pair<Int, Int> {
+        val fs = fontScale.coerceAtLeast(1f)
+        return kotlin.math.ceil(38f * fs).toInt() to kotlin.math.ceil(34f + 14f * fs).toInt() // 38×48dp at 1.0x
+    }
+
+    fun quickActionSubtitleMinSize(fontScale: Float = 1f): Pair<Int, Int> {
+        val fs = fontScale.coerceAtLeast(1f)
+        return kotlin.math.ceil(46f * fs).toInt() to kotlin.math.ceil(38f + 26f * fs).toInt() // 46×64dp at 1.0x
+    }
+
+    fun forQuickAction(
+        widthDp: Int,
+        heightDp: Int,
+        hasSubtitle: Boolean,
+        fontScale: Float = 1f,
+    ): QuickActionFit {
+        val (minWForTitle, minHForTitle) = quickActionTitleMinSize(fontScale)
+        val showTitle = widthDp >= minWForTitle && heightDp >= minHForTitle
+
+        val (minWForSub, minHForSub) = quickActionSubtitleMinSize(fontScale)
+        val showSubtitle = hasSubtitle && showTitle && widthDp >= minWForSub && heightDp >= minHForSub
+        return QuickActionFit(showTitle = showTitle, showSubtitle = showSubtitle)
+    }
+
+    fun miniRemoteMinSizeForLabels(
+        buttonCount: Int,
+        fontScale: Float = 1f,
+    ): Pair<Int, Int> {
+        val fs = fontScale.coerceAtLeast(1f)
+        val count = buttonCount.coerceAtLeast(1)
+        // Card padding: 16dp H, 8dp V; header + margin: 14dp V; 4dp gaps between buttons
+        // Mirrors live preview: 18dp icon + 2dp gap + 9.5sp (~9.5dp, no font padding)
+        val minW = kotlin.math.ceil(16f + (count - 1) * 4f + count * 30f * fs).toInt()
+        val minH = kotlin.math.ceil(22f + 17f + 9f * fs).toInt() // 48dp at 1.0x
+        return minW to minH
+    }
+
+    fun forMiniRemote(
+        widthDp: Int,
+        heightDp: Int,
+        buttonCount: Int,
+        fontScale: Float = 1f,
+    ): MiniRemoteFit {
+        val (minW, minH) = miniRemoteMinSizeForLabels(buttonCount, fontScale)
+        return MiniRemoteFit(showLabels = widthDp >= minW && heightDp >= minH)
+    }
+
+    fun forDpadRemote(
+        widthDp: Int,
+        heightDp: Int,
+        bottomButtonCount: Int,
+        fontScale: Float = 1f,
+    ): DpadRemoteFit {
+        val fs = fontScale.coerceAtLeast(1f)
+        val showBottomRow = bottomButtonCount > 0 && heightDp >= 200
+        // Card padding: 20dp H, 20dp V; header 28dp + 8dp margin = 36dp; 6dp row gaps
+        val availH = if (showBottomRow) {
+            (heightDp - 20 - 36 - 18).coerceAtLeast(0).toFloat()
+        } else {
+            (heightDp - 20 - 36 - 12).coerceAtLeast(0).toFloat()
+        }
+        val totalWeight = if (showBottomRow) 3.85f else 3f
+        val gridCellH = availH / totalWeight
+        val gridCellW = (widthDp - 20 - 12) / 3f
+
+        // Mirror live preview: 19dp icon + 2dp gap + 9.5sp (~11dp) label
+        val minCellW = 34f * fs
+        val minGridCellH = 20f + 12f * fs // 32dp at 1.0x
+        val showGridLabels = gridCellW >= minCellW && gridCellH >= minGridCellH
+
+        val showBottomLabels = if (showBottomRow) {
+            val count = bottomButtonCount.coerceAtLeast(1)
+            val bottomCellW = (widthDp - 20 - (count - 1) * 6) / count.toFloat()
+            val bottomCellH = availH * (0.85f / totalWeight)
+            // 18dp icon + 2dp gap + 9.5sp (~11dp) label
+            val minBottomCellH = 19f + 12f * fs // 31dp at 1.0x
+            bottomCellW >= minCellW && bottomCellH >= minBottomCellH
+        } else {
+            false
+        }
+
+        val showPadLabel = widthDp >= kotlin.math.ceil(170f * fs).toInt()
+        return DpadRemoteFit(
+            showPadLabel = showPadLabel,
+            showGridLabels = showGridLabels,
+            showBottomRow = showBottomRow,
+            showBottomLabels = showBottomLabels,
+        )
+    }
+
+    /**
+     * Responsive breakpoint sizes `(widthDp, heightDp)` for Android 12+ `RemoteViews(Map<SizeF, RemoteViews>)`
+     * covering every D-Pad state transition monotonically.
+     */
+    fun dpadResponsiveBreakpoints(
+        bottomButtonCount: Int,
+        fontScale: Float = 1f,
+    ): List<Pair<Int, Int>> {
+        val fs = fontScale.coerceAtLeast(1f)
+        val padW = kotlin.math.ceil(170f * fs).toInt()
+        val gridW = kotlin.math.ceil(32f + 3f * 34f * fs).toInt()
+        val gridHNoBottom = kotlin.math.ceil(68f + 3f * (20f + 12f * fs)).toInt()
+        val pts = LinkedHashSet<Pair<Int, Int>>()
+        pts.add(0 to 0)
+        pts.add(padW to 1)
+        pts.add(gridW to gridHNoBottom)
+        pts.add(maxOf(padW, gridW) to gridHNoBottom)
+        if (bottomButtonCount > 0) {
+            val bottomW = kotlin.math.ceil(20f + (bottomButtonCount - 1) * 6f + bottomButtonCount * 34f * fs).toInt()
+            val bottomLabelH = kotlin.math.ceil(74f + (19f + 12f * fs) * (3.85f / 0.85f)).toInt()
+            pts.add(1 to 200)
+            pts.add(gridW to 200)
+            pts.add(maxOf(padW, gridW) to 200)
+            pts.add(bottomW to maxOf(200, bottomLabelH))
+            pts.add(maxOf(padW, bottomW) to maxOf(200, bottomLabelH))
+        }
+        return pts.toList()
+    }
+}
+

@@ -675,48 +675,78 @@ internal fun MainActivity.dismissPcSoftKeyboard() {
     refreshPcFnDrawerUi()
 }
 
+private fun MainActivity.cancelPendingPcBannerReveal() {
+    pcBannerRevealRunnable?.let { statusHandler.removeCallbacks(it) }
+    pcBannerRevealRunnable = null
+}
+
+private fun MainActivity.schedulePcConnectingBanner(banner: TextView?, message: String) {
+    cancelPendingPcBannerReveal()
+    if (banner == null) return
+    // If already showing an offline/error banner, update text right away; otherwise wait
+    // briefly so fast <450ms reconnects on app resume never flash a transient banner.
+    if (banner.visibility == View.VISIBLE) {
+        banner.text = message
+        return
+    }
+    val reveal = Runnable {
+        pcBannerRevealRunnable = null
+        if (!isFinishing && pcMode) {
+            banner.text = message
+            banner.visibility = View.VISIBLE
+        }
+    }
+    pcBannerRevealRunnable = reveal
+    statusHandler.postDelayed(reveal, 450L)
+}
+
 internal fun MainActivity.applyBluetoothPcState(state: BluetoothHidClient.State) {
     val banner = findViewById<TextView>(R.id.pc_status_banner)
     when (state) {
         is BluetoothHidClient.State.Connected -> {
+            cancelPendingPcBannerReveal()
             btManualReconnectAttempt = false
             btReconnectFailedOnce = false
-            setStatus(TvStatus.CONNECTED)
+            setStatus(MainActivity.TvStatus.CONNECTED)
             banner?.visibility = View.GONE
         }
         BluetoothHidClient.State.Connecting -> {
-            setStatus(TvStatus.CHECKING)
-            banner?.text = "Connecting via Bluetooth…"
-            banner?.visibility = View.VISIBLE
+            setStatus(MainActivity.TvStatus.CHECKING)
+            schedulePcConnectingBanner(banner, "Connecting via Bluetooth…")
         }
         BluetoothHidClient.State.NeedsPermission -> {
-            setStatus(TvStatus.DISCONNECTED)
+            cancelPendingPcBannerReveal()
+            setStatus(MainActivity.TvStatus.DISCONNECTED)
             banner?.text = "Tap to grant Bluetooth permission"
             banner?.visibility = View.VISIBLE
         }
         BluetoothHidClient.State.BluetoothOff -> {
-            setStatus(TvStatus.DISCONNECTED)
+            cancelPendingPcBannerReveal()
+            setStatus(MainActivity.TvStatus.DISCONNECTED)
             banner?.text = "Bluetooth is off — tap to enable"
             banner?.visibility = View.VISIBLE
         }
         is BluetoothHidClient.State.NotPaired -> {
+            cancelPendingPcBannerReveal()
             btManualReconnectAttempt = false
             btReconnectFailedOnce = false
-            setStatus(TvStatus.PAIRING)
+            setStatus(MainActivity.TvStatus.PAIRING)
             banner?.text = "PC not paired with this phone — tap to pair"
             banner?.visibility = View.VISIBLE
         }
         BluetoothHidClient.State.Unsupported -> {
-            setStatus(TvStatus.DISCONNECTED)
+            cancelPendingPcBannerReveal()
+            setStatus(MainActivity.TvStatus.DISCONNECTED)
             banner?.text = "Bluetooth HID requires Android 9+"
             banner?.visibility = View.VISIBLE
         }
         BluetoothHidClient.State.Disconnected -> {
+            cancelPendingPcBannerReveal()
             if (btManualReconnectAttempt) {
                 btManualReconnectAttempt = false
                 btReconnectFailedOnce = true
             }
-            setStatus(TvStatus.DISCONNECTED)
+            setStatus(MainActivity.TvStatus.DISCONNECTED)
             banner?.text = if (btReconnectFailedOnce) {
                 "Couldn't connect — tap to re-pair this phone"
             } else {
@@ -731,22 +761,24 @@ internal fun MainActivity.applyWifiPcState(state: WifiPcClient.State) {
     val banner = findViewById<TextView>(R.id.pc_status_banner)
     when (state) {
         is WifiPcClient.State.Connected -> {
-            setStatus(TvStatus.CONNECTED)
+            cancelPendingPcBannerReveal()
+            setStatus(MainActivity.TvStatus.CONNECTED)
             banner?.visibility = View.GONE
             maybeBackfillWifiPcMac(state.ip)
         }
         WifiPcClient.State.Connecting -> {
-            setStatus(TvStatus.CHECKING)
-            banner?.text = "Connecting to PC over Wi-Fi…"
-            banner?.visibility = View.VISIBLE
+            setStatus(MainActivity.TvStatus.CHECKING)
+            schedulePcConnectingBanner(banner, "Connecting to PC over Wi-Fi…")
         }
         WifiPcClient.State.NeedsPairing -> {
-            setStatus(TvStatus.PAIRING)
+            cancelPendingPcBannerReveal()
+            setStatus(MainActivity.TvStatus.PAIRING)
             banner?.text = "Pairing required — tap to enter 6-digit PIN"
             banner?.visibility = View.VISIBLE
         }
         WifiPcClient.State.Disconnected -> {
-            setStatus(TvStatus.DISCONNECTED)
+            cancelPendingPcBannerReveal()
+            setStatus(MainActivity.TvStatus.DISCONNECTED)
             banner?.text = "PC unreachable over Wi-Fi — tap to reconnect"
             banner?.visibility = View.VISIBLE
         }

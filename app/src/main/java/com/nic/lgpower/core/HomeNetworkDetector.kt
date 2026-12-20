@@ -36,8 +36,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *      records the network as home.
  * 3. **Event-driven network monitor ([syncNetworkMonitor]):**
  *    - Registers a single lightweight `ConnectivityManager.registerDefaultNetworkCallback` only
- *      while auto-hide is active and the Mini-Remote is enabled. Leaving Wi-Fi immediately hides
- *      the Mini-Remote notification, refreshes Quick Settings tiles & widgets, and schedules
+ *      while auto-hide is active and the Lock Screen Remote or widgets are active. Leaving Wi-Fi
+ *      immediately hides the Lock Screen Remote, refreshes home-screen widgets, and schedules
  *      [HeadlessIdleReaper]. Returning to home Wi-Fi restores them automatically.
  */
 object HomeNetworkDetector {
@@ -72,6 +72,7 @@ object HomeNetworkDetector {
     private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
     private var pendingRefreshRunnable: Runnable? = null
     @Volatile private var lastMonitorNetKey: String? = null
+    @Volatile private var lastMonitorTransportKey: String? = null
 
     // ── Pure IPv4 subnet & fingerprint logic (unit-testable) ─────────────────
 
@@ -345,7 +346,10 @@ object HomeNetworkDetector {
             ?: return WifiSnapshot(wifiNet, emptyList(), null)
         val lp: LinkProperties = runCatching { cm.getLinkProperties(wifiNet) }.getOrNull()
             ?: return WifiSnapshot(wifiNet, emptyList(), null)
+        return buildSnapshotFromLinkProperties(wifiNet, lp)
+    }
 
+    private fun buildSnapshotFromLinkProperties(network: Network, lp: LinkProperties): WifiSnapshot {
         val subnets = lp.linkAddresses.mapNotNull { la ->
             val addr = la.address as? Inet4Address ?: return@mapNotNull null
             val host = addr.hostAddress ?: return@mapNotNull null
@@ -363,7 +367,7 @@ object HomeNetworkDetector {
         val dnsIps = lp.dnsServers.filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress }
 
         val fp = if (primarySub != null) buildNetworkFingerprint(primarySub, gateway, dnsIps) else null
-        return WifiSnapshot(wifiNet, subnets, fp)
+        return WifiSnapshot(network, subnets, fp)
     }
 
     private fun checkCachedOrProbeLan(
@@ -449,14 +453,22 @@ object HomeNetworkDetector {
 
     /**
      * Registers (or unregisters) a single lightweight [ConnectivityManager.NetworkCallback] so the
-     * Notification Mini-Remote, Quick Settings Tiles, and Widgets automatically react when the
-     * phone leaves or rejoins home Wi-Fi — with zero polling and zero background timers.
+     * Lock Screen Remote and Home-Screen Widgets automatically react when the phone leaves or
+     * rejoins home Wi-Fi — with zero polling and zero background timers.
      */
     fun syncNetworkMonitor(context: Context, prefs: SharedPreferences) {
         val appCtx = context.applicationContext
-        val shouldMonitor = QuickAccessPrefs.isAutoHideWhenAway(prefs) &&
-            (QuickAccessPrefs.isMiniRemoteEnabled(prefs) || WidgetRenderer.hasAnyWidgets(appCtx))
+        val autoHide = QuickAccessPrefs.isAutoHideWhenAway(prefs)
+        if (!autoHide) {
+            unregisterNetworkMonitor(appCtx)
+            return
+        }
+        // Fast path: already registered and Lock Screen Remote alone keeps monitoring enabled
+        // (avoids 3 AppWidgetManager Binder IPCs on every foreground sync).
+        val miniEnabled = QuickAccessPrefs.isMiniRemoteEnabled(prefs)
+        if (monitorRegistered.get() && miniEnabled) return
 
+        val shouldMonitor = miniEnabled || WidgetRenderer.hasAnyWidgets(appCtx)
         if (!shouldMonitor) {
             unregisterNetworkMonitor(appCtx)
             return
@@ -469,24 +481,38 @@ object HomeNetworkDetector {
             return
         }
 
-        lastMonitorNetKey = computeMonitorNetworkKey(appCtx)
+        val initialSnap = readWifiSnapshot(appCtx)
+        val initialOnWifi = initialSnap.network != null
+        val initialHandle = initialSnap.network?.networkHandle ?: 0L
+        lastMonitorTransportKey = "$initialHandle:$initialOnWifi"
+        lastMonitorNetKey = "$initialHandle:$initialOnWifi:${initialSnap.fingerprint.orEmpty()}"
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = scheduleRefreshIfChanged(appCtx)
             override fun onLost(network: Network) = scheduleRefreshIfChanged(appCtx, force = true)
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                // Ignore Wi-Fi RSSI / signal-strength / bandwidth ticks on the same network!
-                // Only refresh when Wi-Fi transport presence or network identity actually changes.
+                // Zero-IPC fast path: Wi-Fi RSSI / link-speed ticks fire frequently on the same
+                // network. Only trigger a refresh when the active network handle or Wi-Fi
+                // transport flips; subnet/gateway/DNS changes arrive via onLinkPropertiesChanged.
                 val hasWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                val fp = if (hasWifi) readWifiSnapshot(appCtx).fingerprint.orEmpty() else ""
-                val key = "${network.networkHandle}:$hasWifi:$fp"
+                val transportKey = "${network.networkHandle}:$hasWifi"
+                if (transportKey != lastMonitorTransportKey) {
+                    lastMonitorTransportKey = transportKey
+                    scheduleRefreshIfChanged(appCtx)
+                }
+            }
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                // Use the already-provided LinkProperties directly (zero extra Binder IPC)
+                val snap = buildSnapshotFromLinkProperties(network, linkProperties)
+                val onWifi = lastMonitorTransportKey?.startsWith("${network.networkHandle}:true") == true ||
+                    LanNetwork.get(appCtx)?.networkHandle == network.networkHandle
+                val key = "${network.networkHandle}:$onWifi:${snap.fingerprint.orEmpty()}"
                 if (key != lastMonitorNetKey) {
                     lastMonitorNetKey = key
+                    lastMonitorTransportKey = "${network.networkHandle}:$onWifi"
                     scheduleRefresh(appCtx)
                 }
             }
-            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
-                scheduleRefreshIfChanged(appCtx)
         }
         activeCallback = callback
         try {
@@ -502,6 +528,7 @@ object HomeNetworkDetector {
         val cb = activeCallback
         activeCallback = null
         lastMonitorNetKey = null
+        lastMonitorTransportKey = null
         pendingRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingRefreshRunnable = null
         if (cb != null) {
@@ -514,6 +541,7 @@ object HomeNetworkDetector {
         val snap = readWifiSnapshot(appCtx)
         val onWifi = snap.network != null
         val handle = snap.network?.networkHandle ?: 0L
+        lastMonitorTransportKey = "$handle:$onWifi"
         return "$handle:$onWifi:${snap.fingerprint.orEmpty()}"
     }
 

@@ -67,7 +67,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Row 1 (matches in-app top surround): Home | Up | Input/Source or Mute (per device) -->
+    <!-- Row 1 (3 customizable slots: 0, 1, 2) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -75,58 +75,132 @@
         android:baselineAligned="false"
         android:orientation="horizontal">
 
-        <FrameLayout
-            android:id="@+id/widget_dpad_home"
+        <LinearLayout
+            android:id="@+id/widget_dpad_slot_0"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/bg_widget_action_btn">
+            android:background="@drawable/bg_widget_action_btn"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
             <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:layout_gravity="center"
+                android:id="@+id/widget_dpad_icon_0"
+                android:layout_width="19dp"
+                android:layout_height="19dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_home"
-                android:tint="@color/widget_sub"
+                android:tint="@color/widget_fg"
                 tools:ignore="UseAppTint" />
-        </FrameLayout>
+            <TextView
+                android:id="@+id/widget_dpad_text_0"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/widget_ok_short"
+                android:textColor="@color/widget_fg"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/widget_dpad_label_0"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/widget_sub"
+                android:textSize="9.5sp"
+                android:visibility="gone"
+                tools:ignore="SmallSp" />
+        </LinearLayout>
 
-        <FrameLayout
-            android:id="@+id/widget_dpad_up"
+        <LinearLayout
+            android:id="@+id/widget_dpad_slot_1"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginHorizontal="6dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_widget_action_btn">
+            android:background="@drawable/bg_widget_action_btn"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
             <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_gravity="center"
+                android:id="@+id/widget_dpad_icon_1"
+                android:layout_width="19dp"
+                android:layout_height="19dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_arrow_up"
                 android:tint="@color/widget_fg"
                 tools:ignore="UseAppTint" />
-        </FrameLayout>
+            <TextView
+                android:id="@+id/widget_dpad_text_1"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/widget_ok_short"
+                android:textColor="@color/widget_fg"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/widget_dpad_label_1"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/widget_sub"
+                android:textSize="9.5sp"
+                android:visibility="gone"
+                tools:ignore="SmallSp" />
+        </LinearLayout>
 
-        <FrameLayout
-            android:id="@+id/widget_dpad_top_right"
+        <LinearLayout
+            android:id="@+id/widget_dpad_slot_2"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/bg_widget_action_btn">
+            android:background="@drawable/bg_widget_action_btn"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
             <ImageView
-                android:id="@+id/widget_dpad_top_right_icon"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:layout_gravity="center"
+                android:id="@+id/widget_dpad_icon_2"
+                android:layout_width="19dp"
+                android:layout_height="19dp"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_android_mute"
-                android:tint="@color/widget_sub"
+                android:src="@drawable/ic_input"
+                android:tint="@color/widget_fg"
                 tools:ignore="UseAppTint" />
-        </FrameLayout>
+            <TextView
+                android:id="@+id/widget_dpad_text_2"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/widget_ok_short"
+                android:textColor="@color/widget_fg"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/widget_dpad_label_2"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/widget_sub"
+                android:textSize="9.5sp"
+                android:visibility="gone"
+                tools:ignore="SmallSp" />
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- Row 2: Left | OK | Right -->
+    <!-- Row 2 (3 customizable slots: 3, 4, 5) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -135,57 +209,132 @@
         android:baselineAligned="false"
         android:orientation="horizontal">
 
-        <FrameLayout
-            android:id="@+id/widget_dpad_left"
+        <LinearLayout
+            android:id="@+id/widget_dpad_slot_3"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/bg_widget_action_btn">
+            android:background="@drawable/bg_widget_action_btn"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
             <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_gravity="center"
+                android:id="@+id/widget_dpad_icon_3"
+                android:layout_width="19dp"
+                android:layout_height="19dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_arrow_left"
                 android:tint="@color/widget_fg"
                 tools:ignore="UseAppTint" />
-        </FrameLayout>
+            <TextView
+                android:id="@+id/widget_dpad_text_3"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/widget_ok_short"
+                android:textColor="@color/widget_fg"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/widget_dpad_label_3"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/widget_sub"
+                android:textSize="9.5sp"
+                android:visibility="gone"
+                tools:ignore="SmallSp" />
+        </LinearLayout>
 
-        <FrameLayout
-            android:id="@+id/widget_dpad_ok"
+        <LinearLayout
+            android:id="@+id/widget_dpad_slot_4"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginHorizontal="6dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_widget_action_btn">
+            android:background="@drawable/bg_widget_action_btn"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
+            <ImageView
+                android:id="@+id/widget_dpad_icon_4"
+                android:layout_width="19dp"
+                android:layout_height="19dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_ok"
+                android:tint="@color/widget_fg"
+                android:visibility="gone"
+                tools:ignore="UseAppTint" />
             <TextView
-                android:layout_width="wrap_content"
+                android:id="@+id/widget_dpad_text_4"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center"
+                android:gravity="center"
                 android:text="@string/widget_ok_short"
                 android:textColor="@color/widget_fg"
                 android:textSize="14sp"
                 android:textStyle="bold" />
-        </FrameLayout>
+            <TextView
+                android:id="@+id/widget_dpad_label_4"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/widget_sub"
+                android:textSize="9.5sp"
+                android:visibility="gone"
+                tools:ignore="SmallSp" />
+        </LinearLayout>
 
-        <FrameLayout
-            android:id="@+id/widget_dpad_right"
+        <LinearLayout
+            android:id="@+id/widget_dpad_slot_5"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/bg_widget_action_btn">
+            android:background="@drawable/bg_widget_action_btn"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
             <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_gravity="center"
+                android:id="@+id/widget_dpad_icon_5"
+                android:layout_width="19dp"
+                android:layout_height="19dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_arrow_right"
                 android:tint="@color/widget_fg"
                 tools:ignore="UseAppTint" />
-        </FrameLayout>
+            <TextView
+                android:id="@+id/widget_dpad_text_5"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/widget_ok_short"
+                android:textColor="@color/widget_fg"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/widget_dpad_label_5"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/widget_sub"
+                android:textSize="9.5sp"
+                android:visibility="gone"
+                tools:ignore="SmallSp" />
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- Row 3 (matches in-app bottom surround): Back | Down | Menu -->
+    <!-- Row 3 (3 customizable slots: 6, 7, 8) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -194,149 +343,300 @@
         android:baselineAligned="false"
         android:orientation="horizontal">
 
-        <FrameLayout
-            android:id="@+id/widget_dpad_back"
+        <LinearLayout
+            android:id="@+id/widget_dpad_slot_6"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/bg_widget_action_btn">
+            android:background="@drawable/bg_widget_action_btn"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
             <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:layout_gravity="center"
+                android:id="@+id/widget_dpad_icon_6"
+                android:layout_width="19dp"
+                android:layout_height="19dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_android_back"
-                android:tint="@color/widget_sub"
+                android:tint="@color/widget_fg"
                 tools:ignore="UseAppTint" />
-        </FrameLayout>
+            <TextView
+                android:id="@+id/widget_dpad_text_6"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/widget_ok_short"
+                android:textColor="@color/widget_fg"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/widget_dpad_label_6"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/widget_sub"
+                android:textSize="9.5sp"
+                android:visibility="gone"
+                tools:ignore="SmallSp" />
+        </LinearLayout>
 
-        <FrameLayout
-            android:id="@+id/widget_dpad_down"
+        <LinearLayout
+            android:id="@+id/widget_dpad_slot_7"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginHorizontal="6dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_widget_action_btn">
+            android:background="@drawable/bg_widget_action_btn"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
             <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_gravity="center"
+                android:id="@+id/widget_dpad_icon_7"
+                android:layout_width="19dp"
+                android:layout_height="19dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_arrow_down"
                 android:tint="@color/widget_fg"
                 tools:ignore="UseAppTint" />
-        </FrameLayout>
+            <TextView
+                android:id="@+id/widget_dpad_text_7"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/widget_ok_short"
+                android:textColor="@color/widget_fg"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/widget_dpad_label_7"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/widget_sub"
+                android:textSize="9.5sp"
+                android:visibility="gone"
+                tools:ignore="SmallSp" />
+        </LinearLayout>
 
-        <FrameLayout
-            android:id="@+id/widget_dpad_menu"
+        <LinearLayout
+            android:id="@+id/widget_dpad_slot_8"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/bg_widget_action_btn">
+            android:background="@drawable/bg_widget_action_btn"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
             <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:layout_gravity="center"
+                android:id="@+id/widget_dpad_icon_8"
+                android:layout_width="19dp"
+                android:layout_height="19dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_settings"
-                android:tint="@color/widget_sub"
+                android:tint="@color/widget_fg"
                 tools:ignore="UseAppTint" />
-        </FrameLayout>
+            <TextView
+                android:id="@+id/widget_dpad_text_8"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/widget_ok_short"
+                android:textColor="@color/widget_fg"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/widget_dpad_label_8"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/widget_sub"
+                android:textSize="9.5sp"
+                android:visibility="gone"
+                tools:ignore="SmallSp" />
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- Optional Row 4 (shown when widget height >= 200dp): Power | Vol - | Mute* | Vol + | Play/Pause -->
+    <!-- Optional Row 4 (shown when widget height >= 200dp: 1–5 customizable quick buttons) -->
     <LinearLayout
         android:id="@+id/widget_dpad_bottom_row"
         android:layout_width="match_parent"
-        android:layout_height="40dp"
+        android:layout_height="0dp"
         android:layout_marginTop="6dp"
+        android:layout_weight="0.85"
         android:baselineAligned="false"
         android:orientation="horizontal"
         android:visibility="gone">
 
-        <FrameLayout
-            android:id="@+id/widget_dpad_power"
+        <LinearLayout
+            android:id="@+id/widget_dpad_bottom_0"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="6dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_widget_action_btn">
+            android:background="@drawable/bg_widget_action_btn"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
             <ImageView
+                android:id="@+id/widget_dpad_bottom_icon_0"
                 android:layout_width="18dp"
                 android:layout_height="18dp"
-                android:layout_gravity="center"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_power"
                 android:tint="@color/widget_fg"
                 tools:ignore="UseAppTint" />
-        </FrameLayout>
+            <TextView
+                android:id="@+id/widget_dpad_bottom_label_0"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/widget_sub"
+                android:textSize="9.5sp"
+                android:visibility="gone"
+                tools:ignore="SmallSp" />
+        </LinearLayout>
 
-        <FrameLayout
-            android:id="@+id/widget_dpad_vol_down"
+        <LinearLayout
+            android:id="@+id/widget_dpad_bottom_1"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="6dp"
+            android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_widget_action_btn">
+            android:background="@drawable/bg_widget_action_btn"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
             <ImageView
+                android:id="@+id/widget_dpad_bottom_icon_1"
                 android:layout_width="18dp"
                 android:layout_height="18dp"
-                android:layout_gravity="center"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_volume_down"
                 android:tint="@color/widget_fg"
                 tools:ignore="UseAppTint" />
-        </FrameLayout>
+            <TextView
+                android:id="@+id/widget_dpad_bottom_label_1"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/widget_sub"
+                android:textSize="9.5sp"
+                android:visibility="gone"
+                tools:ignore="SmallSp" />
+        </LinearLayout>
 
-        <FrameLayout
-            android:id="@+id/widget_dpad_mute"
+        <LinearLayout
+            android:id="@+id/widget_dpad_bottom_2"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="6dp"
+            android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_widget_action_btn">
+            android:background="@drawable/bg_widget_action_btn"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
             <ImageView
+                android:id="@+id/widget_dpad_bottom_icon_2"
                 android:layout_width="18dp"
                 android:layout_height="18dp"
-                android:layout_gravity="center"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_android_mute"
                 android:tint="@color/widget_fg"
                 tools:ignore="UseAppTint" />
-        </FrameLayout>
+            <TextView
+                android:id="@+id/widget_dpad_bottom_label_2"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/widget_sub"
+                android:textSize="9.5sp"
+                android:visibility="gone"
+                tools:ignore="SmallSp" />
+        </LinearLayout>
 
-        <FrameLayout
-            android:id="@+id/widget_dpad_vol_up"
+        <LinearLayout
+            android:id="@+id/widget_dpad_bottom_3"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="6dp"
+            android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_widget_action_btn">
+            android:background="@drawable/bg_widget_action_btn"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
             <ImageView
+                android:id="@+id/widget_dpad_bottom_icon_3"
                 android:layout_width="18dp"
                 android:layout_height="18dp"
-                android:layout_gravity="center"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_volume_up"
                 android:tint="@color/widget_fg"
                 tools:ignore="UseAppTint" />
-        </FrameLayout>
+            <TextView
+                android:id="@+id/widget_dpad_bottom_label_3"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/widget_sub"
+                android:textSize="9.5sp"
+                android:visibility="gone"
+                tools:ignore="SmallSp" />
+        </LinearLayout>
 
-        <FrameLayout
-            android:id="@+id/widget_dpad_play_pause"
+        <LinearLayout
+            android:id="@+id/widget_dpad_bottom_4"
             android:layout_width="0dp"
             android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:background="@drawable/bg_widget_action_btn">
+            android:background="@drawable/bg_widget_action_btn"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
             <ImageView
+                android:id="@+id/widget_dpad_bottom_icon_4"
                 android:layout_width="18dp"
                 android:layout_height="18dp"
-                android:layout_gravity="center"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_play_pause"
                 android:tint="@color/widget_fg"
                 tools:ignore="UseAppTint" />
-        </FrameLayout>
+            <TextView
+                android:id="@+id/widget_dpad_bottom_label_4"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/widget_sub"
+                android:textSize="9.5sp"
+                android:visibility="gone"
+                tools:ignore="SmallSp" />
+        </LinearLayout>
     </LinearLayout>
 
 </LinearLayout>

@@ -46,9 +46,9 @@ fun macList(s: String): List<String> = s.split(Regex("[,;\\s]+")).filter { it.is
 class WebOsClient(appContext: Context) {
 
     // Sessions outlive the Activity that opened them, so nothing here may hold an Activity
-    private val context: Context = appContext.applicationContext
+    internal val context: Context = appContext.applicationContext
 
-    private val prefs = context.getSharedPreferences("webos", Context.MODE_PRIVATE)
+    internal val prefs = context.getSharedPreferences("webos", Context.MODE_PRIVATE)
 
     val tvIp: String get() = prefs.getString("tv_ip", DEFAULT_TV_IP) ?: DEFAULT_TV_IP
     val tvMac: String get() = prefs.getString("tv_mac", "") ?: ""
@@ -67,13 +67,13 @@ class WebOsClient(appContext: Context) {
 
     // getinfo reports the Wi-Fi and the wired MAC whichever interface is plugged in,
     // and only the live one wakes the TV, so both are kept and both get a packet.
-    private fun macsFrom(payload: JSONObject?): List<String> =
+    internal fun macsFrom(payload: JSONObject?): List<String> =
         listOf("wifiInfo", "wiredInfo").mapNotNull {
             payload?.optJSONObject(it)?.optString("macAddress")?.takeIf { m -> m.isNotEmpty() }
         }
 
     /** Adds what the TV reports to the saved MACs without dropping one typed in by hand. */
-    private fun mergeMacs(found: List<String>) {
+    internal fun mergeMacs(found: List<String>) {
         val saved = macList(tvMac)
         val merged = (saved + found).distinctBy { it.uppercase() }
         if (merged != saved) prefs.edit().putString("tv_mac", merged.joinToString(", ")).apply()
@@ -91,7 +91,7 @@ class WebOsClient(appContext: Context) {
         data class Error(val message: String) : Result()
     }
 
-    private fun buildClient(pingIntervalSecs: Long = 0, targetHost: String = tvIp): OkHttpClient {
+    internal fun buildClient(pingIntervalSecs: Long = 0, targetHost: String = tvIp): OkHttpClient {
         return AppHttp.newLanTrustAllBuilder()
             .socketFactory(NoDelaySocketFactory(
                 (if (LanNetwork.isTethered(context, targetHost)) null else LanNetwork.get(context))
@@ -109,7 +109,7 @@ class WebOsClient(appContext: Context) {
     // com.lge.test signed manifest (no prompt, no reply). A flat merged
     // permissions list without signatures pairs on both old and new firmware —
     // mirrors aiowebostv's webOS 26 handshake fix (home-assistant-libs #719).
-    private fun buildRegistration(clientKey: String?) = JSONObject().apply {
+    internal fun buildRegistration(clientKey: String?) = JSONObject().apply {
         put("id", "reg_0")
         put("type", "register")
         put("payload", JSONObject().apply {
@@ -145,22 +145,22 @@ class WebOsClient(appContext: Context) {
     }.toString()
 
     // A hand-edited address that is not a valid host would make the builder throw
-    private fun buildWsRequest(): Request? =
+    internal fun buildWsRequest(): Request? =
         if (tvIp.isBlank()) null else runCatching { Request.Builder().url("wss://$tvIp:$TV_PORT").build() }.getOrNull()
 
     // ── Persistent command session ────────────────────────────────────────────
     // One shared WebSocket connection for all SSAP commands. Requests are multiplexed
     // by unique ID — multiple threads can send concurrently without per-command TLS overhead.
 
-    private sealed class CmdReply {
+    internal sealed class CmdReply {
         data class Ok(val payload: JSONObject?) : CmdReply()
         object NeedsPairing : CmdReply()
         data class Err(val msg: String) : CmdReply()
     }
 
-    private enum class CmdState { CONNECTING, READY, NEEDS_PAIRING, DEAD }
+    internal enum class CmdState { CONNECTING, READY, NEEDS_PAIRING, DEAD }
 
-    private inner class CommandSession {
+    internal inner class CommandSession {
 
         @Volatile private var http: OkHttpClient? = null
         val ip = tvIp
@@ -459,7 +459,7 @@ class WebOsClient(appContext: Context) {
 
     // The sessions are process-wide: every WebOsClient (remote, settings, widgets,
     // trampolines) shares one command and one pointer connection instead of opening its own
-    private fun commandSession(): CommandSession {
+    internal fun commandSession(): CommandSession {
         val fresh: CommandSession
         val old: CommandSession?
         synchronized(stateLock) {
@@ -483,7 +483,7 @@ class WebOsClient(appContext: Context) {
         return pointer != null
     }
 
-    private fun execute(uri: String, payload: JSONObject = JSONObject(), timeoutSecs: Long = 6): Result {
+    internal fun execute(uri: String, payload: JSONObject = JSONObject(), timeoutSecs: Long = 6): Result {
         resumeGate.await(RESUME_GATE_MAX_MS)
         return when (val r = commandSession().send(uri, payload, timeoutSecs)) {
             is CmdReply.Ok         -> Result.Success
@@ -1150,460 +1150,41 @@ class WebOsClient(appContext: Context) {
     @Volatile var volumeNeedsKeys = false
         private set
 
-    private fun noteSoundOutput(status: JSONObject?) {
+    internal fun noteSoundOutput(status: JSONObject?) {
         status ?: return
         val output = status.optString("soundOutput")
         volumeNeedsKeys = !status.optBoolean("adjustVolume", true) ||
             (output.isNotEmpty() && output !in TV_OWN_OUTPUTS)
     }
 
-    fun getVolume(): VolumeState? {
-        if (buildWsRequest() == null) return null
-        val reply = commandSession().send("ssap://audio/getVolume", JSONObject())
-        val payload = (reply as? CmdReply.Ok)?.payload ?: return null
-        val nested = payload.optJSONObject("volumeStatus")
-        noteSoundOutput(nested)
-        val src = nested ?: payload
-        val vol = src.optInt("volume", -1).takeIf { it >= 0 } ?: return null
-        val muted = if (nested != null) nested.optBoolean("muteStatus", false)
-                    else payload.optBoolean("muted", false)
-        return VolumeState(vol, muted)
-    }
 
-    fun brightnessUp()   = adjustBrightness(+5)
-    fun brightnessDown() = adjustBrightness(-5)
-
-    // Writing picture settings needs WRITE_SETTINGS, which the TV only grants to
-    // the legacy signed manifest we no longer send (see buildRegistration). The
-    // Luna alert route works with the plain registration on every firmware.
-    fun setBrightness(level: Int) = lunaRequest(
-        "com.webos.settingsservice/setSystemSettings",
-        JSONObject()
-            .put("category", "picture")
-            .put("settings", JSONObject()
-                .put("energySaving", "off")
-                .put("backlight", level.toString()))
-    )
-
-    fun setVolume(level: Int) = execute(
-        "ssap://audio/setVolume",
-        JSONObject().put("volume", level)
-    )
-
-    // Some sets ignore setVolume (external speakers over ARC/optical, or a burst of
-    // requests during a drag) while the volume keys still work, so read the level back
-    // and step the rest of the way.
-    fun settleVolume(target: Int) {
-        val actual = getVolume()?.volume ?: return
-        val delta = target - actual
-        if (delta == 0 || abs(delta) > 40) return
-        repeat(abs(delta)) {
-            if (delta > 0) volumeUp() else volumeDown()
-            Thread.sleep(60)
-        }
-    }
-
-    fun getBrightness(): Int? {
-        if (buildWsRequest() == null) return null
-        val reply = commandSession().send(
-            "ssap://settings/getSystemSettings",
-            JSONObject().put("category", "picture").put("keys", JSONArray().put("backlight"))
-        )
-        return (reply as? CmdReply.Ok)?.payload
-            ?.optJSONObject("settings")?.optString("backlight")?.toIntOrNull()
-    }
-
-    private fun adjustBrightness(delta: Int): Result {
-        if (buildWsRequest() == null) return Result.Error("No TV IP configured")
-        val session = commandSession()
-        val current = run {
-            val r = session.send(
-                "ssap://settings/getSystemSettings",
-                JSONObject().put("category", "picture").put("keys", JSONArray().put("backlight"))
-            )
-            (r as? CmdReply.Ok)?.payload
-                ?.optJSONObject("settings")?.optString("backlight")?.toIntOrNull()
-        } ?: return Result.Error("Could not read backlight")
-        return setBrightness((current + delta).coerceIn(0, 100))
-    }
+    fun getVolume(): VolumeState? = getVolumeImpl()
+    fun brightnessUp(): Result = brightnessUpImpl()
+    fun brightnessDown(): Result = brightnessDownImpl()
+    fun setBrightness(level: Int): Result = setBrightnessImpl(level)
+    fun setVolume(level: Int): Result = setVolumeImpl(level)
+    fun settleVolume(target: Int) = settleVolumeImpl(target)
+    fun getBrightness(): Int? = getBrightnessImpl()
+    fun adjustBrightness(delta: Int): Result = adjustBrightnessImpl(delta)
 
     data class TvState(val brightness: Int?, val volume: Int?, val muted: Boolean)
-
-    /** Fetch brightness and volume in parallel over the shared session.
-     *  Returns null if the TV answered neither. */
-    fun getTvState(): TvState? {
-        if (buildWsRequest() == null) return null
-        val session = commandSession()
-        var brightness: Int? = null
-        var volume: Int? = null
-        var muted = false
-
-        val latch = CountDownLatch(2)
-        AppExecutors.io {
-            try {
-                val r = session.send("ssap://settings/getSystemSettings",
-                    JSONObject().put("category", "picture").put("keys", JSONArray().put("backlight")))
-                brightness = (r as? CmdReply.Ok)?.payload
-                    ?.optJSONObject("settings")?.optString("backlight")?.toIntOrNull()
-            } finally {
-                latch.countDown()
-            }
-        }
-        AppExecutors.io {
-            try {
-                val r = session.send("ssap://audio/getVolume", JSONObject())
-                if (r is CmdReply.Ok) {
-                    val p = r.payload
-                    val nested = p?.optJSONObject("volumeStatus")
-                    noteSoundOutput(nested)
-                    val src = nested ?: p
-                    volume = src?.optInt("volume", -1)?.takeIf { it >= 0 }
-                    muted = if (nested != null) nested.optBoolean("muteStatus", false)
-                            else p?.optBoolean("muted", false) ?: false
-                }
-            } finally {
-                latch.countDown()
-            }
-        }
-        latch.await(5000, TimeUnit.MILLISECONDS)
-
-        return if (brightness == null && volume == null) null else TvState(brightness, volume, muted)
-    }
+    fun getTvState(): TvState? = getTvStateImpl()
 
     data class InputSource(val id: String, val label: String)
+    fun getExternalInputList(): Pair<List<InputSource>, String?> = getExternalInputListImpl()
+    fun cachedInputs(): List<InputSource> = cachedInputsImpl()
+    fun cachedInputsForTv(tvId: String?): List<InputSource> = cachedInputsForTvImpl(tvId)
+    fun switchInput(inputId: String) = execute("ssap://tv/switchInput", JSONObject().put("inputId", inputId))
+    fun switchInputForLinkedTv(ip: String, clientKey: String, inputId: String): Pair<Result, Boolean> =
+        switchInputForLinkedTvImpl(ip, clientKey, inputId)
+    fun sendQuickActionToTarget(ip: String, macStr: String, clientKey: String, action: String): Result =
+        sendQuickActionToTargetImpl(ip, macStr, clientKey, action)
 
-    fun getExternalInputList(): Pair<List<InputSource>, String?> {
-        if (buildWsRequest() == null) return Pair(emptyList(), "No TV IP configured")
-        return when (val reply = commandSession().send("ssap://tv/getExternalInputList", JSONObject(), 8)) {
-            is CmdReply.NeedsPairing -> Pair(emptyList(), "Pairing required")
-            is CmdReply.Err          -> Pair(emptyList(), reply.msg)
-            is CmdReply.Ok -> {
-                val devices = reply.payload?.optJSONArray("devices")
-                    ?: return Pair(emptyList(), "No inputs found")
-                val list = mutableListOf<InputSource>()
-                for (i in 0 until devices.length()) {
-                    val d = devices.getJSONObject(i)
-                    val id = d.optString("id").takeIf { it.isNotEmpty() } ?: continue
-                    list.add(InputSource(id, d.optString("label").ifEmpty { id }))
-                }
-                if (list.isNotEmpty()) prefs.edit().putString(inputsCacheKey(), JSONArray().also { arr ->
-                    list.forEach { arr.put(JSONObject().put("id", it.id).put("label", it.label)) }
-                }.toString()).apply()
-                Pair(list, if (list.isEmpty()) "No inputs found" else null)
-            }
-        }
-    }
-
-    private fun inputsCacheKey() = TvStore.activeId(prefs)?.let { "inputs_cache_$it" } ?: "inputs_cache"
-
-    // Last list the TV gave us, so the wake picker still offers inputs while the TV is off
-    fun cachedInputs(): List<InputSource> = cachedInputsForTv(TvStore.activeId(prefs))
-
-    fun cachedInputsForTv(tvId: String?): List<InputSource> {
-        val key = tvId?.let { "inputs_cache_$it" } ?: "inputs_cache"
-        val json = prefs.getString(key, null) ?: return emptyList()
-        return runCatching {
-            val arr = JSONArray(json)
-            (0 until arr.length()).map { arr.getJSONObject(it).let { o -> InputSource(o.getString("id"), o.getString("label")) } }
-        }.getOrDefault(emptyList())
-    }
-
-    fun switchInput(inputId: String) = execute(
-        "ssap://tv/switchInput",
-        JSONObject().put("inputId", inputId)
-    )
-
-    /**
-     * Standalone one-shot HDMI input switch for a linked LG webOS TV without disturbing
-     * the currently active device prefs or command session. Checks the TV's foreground app
-     * first so it skips switching (no flicker/banner) if the TV is already on [inputId].
-     * Returns `(result, alreadyOnTarget)`.
-     */
-    fun switchInputForLinkedTv(ip: String, clientKey: String, inputId: String): Pair<Result, Boolean> {
-        if (ip.isBlank() || inputId.isBlank() || !isPrivateLanHost(ip)) {
-            return Result.Error("Invalid linked TV address") to false
-        }
-        val req = runCatching { Request.Builder().url("wss://$ip:$TV_PORT").build() }.getOrNull()
-            ?: return Result.Error("Invalid TV URL") to false
-        val http = buildClient(pingIntervalSecs = 0, targetHost = ip)
-        val latch = CountDownLatch(1)
-        val resultRef = AtomicReference<Pair<Result, Boolean>>(Result.Error("Timed out reaching TV") to false)
-        val expectedAppId = "com.webos.app.${inputId.lowercase().replace("_", "")}"
-
-        val ws = http.newWebSocket(req, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(buildRegistration(clientKey.ifBlank { null }))
-            }
-
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                val msg = runCatching { JSONObject(text) }.getOrNull() ?: return
-                val id = msg.optString("id")
-                val type = msg.optString("type")
-                when {
-                    type == "registered" -> {
-                        val fg = JSONObject()
-                            .put("id", "fg_1")
-                            .put("type", "request")
-                            .put("uri", "ssap://com.webos.applicationManager/getForegroundAppInfo")
-                        webSocket.send(fg.toString())
-                    }
-                    id == "reg_0" && (type == "response" || type == "error") -> {
-                        resultRef.set(Result.NeedsPairing to false)
-                        latch.countDown()
-                    }
-                    id == "fg_1" -> {
-                        val currentApp = msg.optJSONObject("payload")?.optString("appId").orEmpty()
-                        if (type != "error" && currentApp.equals(expectedAppId, ignoreCase = true)) {
-                            // Already on the target HDMI input — no need to switch or flash banner
-                            resultRef.set(Result.Success to true)
-                            latch.countDown()
-                        } else {
-                            val sw = JSONObject()
-                                .put("id", "sw_2")
-                                .put("type", "request")
-                                .put("uri", "ssap://tv/switchInput")
-                                .put("payload", JSONObject().put("inputId", inputId))
-                            webSocket.send(sw.toString())
-                        }
-                    }
-                    id == "sw_2" -> {
-                        val res = if (type == "error" || responseFailed(msg)) {
-                            Result.Error(frameErrorText(msg) ?: msg.optString("error", "Switch failed"))
-                        } else {
-                            Result.Success
-                        }
-                        resultRef.set(res to false)
-                        latch.countDown()
-                    }
-                }
-            }
-
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                resultRef.set(Result.Error(t.message ?: "Connection failed") to false)
-                latch.countDown()
-            }
-        })
-
-        latch.await(6000L, TimeUnit.MILLISECONDS)
-        runCatching { ws.close(1000, "done") }
-        return resultRef.get()
-    }
-
-    /**
-     * Standalone one-shot quick action (`power`, `mute`, `vol_up`, `vol_down`, `play_pause`, `back`,
-     * `home`, `ok`, `screen_off`, or `launch:<appId>`) for a pinned LG webOS TV without disturbing
-     * the currently active device prefs or command session.
-     * For `power`, turns the TV off if reachable over WSS, or sends Wake-on-LAN if unreachable.
-     */
-    fun sendQuickActionToTarget(ip: String, clientKey: String, macStr: String, action: String): Result {
-        if (ip.isBlank() || !isPrivateLanHost(ip)) {
-            return Result.Error("Invalid TV address")
-        }
-        val first = sendQuickActionOnce(ip, clientKey, macStr, action)
-        if (first is Result.Success || first is Result.NeedsPairing || action == "power") {
-            return first
-        }
-        // Wi-Fi radio waking from sleep/Doze can drop the first handshake; retry once cleanly
-        return sendQuickActionOnce(ip, clientKey, macStr, action)
-    }
-
-    private fun sendQuickActionOnce(ip: String, clientKey: String, macStr: String, action: String): Result {
-        val req = runCatching { Request.Builder().url("wss://$ip:$TV_PORT").build() }.getOrNull()
-            ?: return Result.Error("Invalid TV URL")
-        val http = buildClient(pingIntervalSecs = 0, targetHost = ip)
-        val latch = CountDownLatch(1)
-        val resultRef = AtomicReference<Result>(Result.Error("Could not reach TV"))
-        var reachable = false
-
-        val ws = http.newWebSocket(req, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                reachable = true
-                webSocket.send(buildRegistration(clientKey.ifBlank { null }))
-            }
-
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                val msg = runCatching { JSONObject(text) }.getOrNull() ?: return
-                val id = msg.optString("id")
-                val type = msg.optString("type")
-                when {
-                    type == "registered" -> {
-                        when (action) {
-                            "power" -> {
-                                webSocket.send(
-                                    JSONObject().put("id", "qa_1").put("type", "request")
-                                        .put("uri", "ssap://system/turnOff").toString()
-                                )
-                            }
-                            "play_pause" -> {
-                                webSocket.send(
-                                    JSONObject().put("id", "qa_1").put("type", "request")
-                                        .put("uri", "ssap://media.controls/play").toString()
-                                )
-                            }
-                            "screen_off" -> {
-                                webSocket.send(
-                                    JSONObject().put("id", "qa_1").put("type", "request")
-                                        .put("uri", "ssap://com.webos.service.tvpower/power/turnOffScreen")
-                                        .put("payload", JSONObject().put("standbyMode", "active")).toString()
-                                )
-                            }
-                            "mute", "vol_up", "vol_down", "back", "home", "menu", "ok", "up", "down", "left", "right" -> {
-                                webSocket.send(
-                                    JSONObject().put("id", "qa_ptr").put("type", "request")
-                                        .put("uri", "ssap://com.webos.service.networkinput/getPointerInputSocket")
-                                        .toString()
-                                )
-                            }
-                            else -> if (action.startsWith("launch:")) {
-                                val appId = action.removePrefix("launch:")
-                                webSocket.send(
-                                    JSONObject().put("id", "qa_1").put("type", "request")
-                                        .put("uri", "ssap://system.launcher/launch")
-                                        .put("payload", JSONObject().put("id", appId)).toString()
-                                )
-                            } else {
-                                resultRef.set(Result.Error("Unsupported action"))
-                                latch.countDown()
-                            }
-                        }
-                    }
-                    id == "reg_0" && (type == "response" || type == "error") -> {
-                        resultRef.set(Result.NeedsPairing)
-                        latch.countDown()
-                    }
-                    id == "qa_ptr" -> {
-                        val sockPath = msg.optJSONObject("payload")?.optString("socketPath").orEmpty()
-                        if (sockPath.isBlank()) {
-                            resultRef.set(Result.Error("Pointer socket unavailable"))
-                            latch.countDown()
-                        } else {
-                            val ptrKey = when (action) {
-                                "mute" -> "MUTE"
-                                "vol_up" -> "VOLUMEUP"
-                                "vol_down" -> "VOLUMEDOWN"
-                                "home" -> "HOME"
-                                "menu" -> "MENU"
-                                "ok" -> "ENTER"
-                                "up" -> "UP"
-                                "down" -> "DOWN"
-                                "left" -> "LEFT"
-                                "right" -> "RIGHT"
-                                else -> "BACK"
-                            }
-                            val ptrReq = runCatching { Request.Builder().url(sockPath).build() }.getOrNull()
-                            if (ptrReq == null) {
-                                resultRef.set(Result.Error("Invalid pointer socket"))
-                                latch.countDown()
-                            } else {
-                                http.newWebSocket(ptrReq, object : WebSocketListener() {
-                                    override fun onOpen(webSocket: WebSocket, response: Response) {
-                                        webSocket.send("type:button\nname:$ptrKey\n\n")
-                                        resultRef.set(Result.Success)
-                                        webSocket.close(1000, "done")
-                                        latch.countDown()
-                                    }
-                                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                                        resultRef.set(Result.Error(t.message ?: "Pointer failed"))
-                                        latch.countDown()
-                                    }
-                                })
-                            }
-                        }
-                    }
-                    id == "qa_1" -> {
-                        val res = if (type == "error" || responseFailed(msg)) {
-                            Result.Error(frameErrorText(msg) ?: msg.optString("error", "Command failed"))
-                        } else {
-                            Result.Success
-                        }
-                        resultRef.set(res)
-                        latch.countDown()
-                    }
-                }
-            }
-
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                resultRef.set(Result.Error(t.message ?: "Connection failed"))
-                latch.countDown()
-            }
-        })
-
-        latch.await(if (action == "power") 3500L else 6000L, TimeUnit.MILLISECONDS)
-        runCatching { ws.close(1000, "done") }
-        val res = resultRef.get()
-        if (action == "power" && !reachable && res is Result.Error && macList(macStr).isNotEmpty()) {
-            sendWakeOnLanTo(ip, macStr)
-            return Result.Success
-        }
-        return res
-    }
-
-    fun setPictureMode(mode: String) = lunaRequest(
-        "com.webos.settingsservice/setSystemSettings",
-        JSONObject()
-            .put("category", "picture")
-            .put("settings", JSONObject().put("pictureMode", mode))
-    )
-
-    fun getCurrentPictureMode(): String? {
-        if (buildWsRequest() == null) return null
-        val reply = commandSession().send(
-            "ssap://settings/getSystemSettings",
-            JSONObject().put("category", "picture").put("keys", JSONArray().put("pictureMode"))
-        )
-        return (reply as? CmdReply.Ok)?.payload
-            ?.optJSONObject("settings")?.optString("pictureMode")
-    }
-
-    fun setSoundMode(mode: String) = lunaRequest(
-        "com.webos.settingsservice/setSystemSettings",
-        JSONObject()
-            .put("category", "sound")
-            .put("settings", JSONObject().put("soundMode", mode))
-    )
-
-    private fun lunaRequest(uri: String, params: JSONObject): Result {
-        if (buildWsRequest() == null) return Result.Error("No TV IP configured")
-        resumeGate.await(RESUME_GATE_MAX_MS)
-        val lunaUri = "luna://$uri"
-        val session = commandSession()
-
-        val alertReply = session.send(
-            "ssap://system.notifications/createAlert",
-            JSONObject().apply {
-                put("message", " ")
-                put("buttons", JSONArray().put(JSONObject()
-                    .put("label", "").put("onClick", lunaUri).put("params", params)))
-                put("onclose", JSONObject().put("uri", lunaUri).put("params", params))
-                put("onfail",  JSONObject().put("uri", lunaUri).put("params", params))
-            }
-        )
-        val alertId = (alertReply as? CmdReply.Ok)?.payload?.optString("alertId")
-        if (alertId.isNullOrEmpty()) return when (alertReply) {
-            is CmdReply.NeedsPairing -> Result.NeedsPairing
-            is CmdReply.Err          -> Result.Error(alertReply.msg)
-            else -> Result.Error("No alertId returned")
-        }
-
-        return when (val r = session.send(
-            "ssap://system.notifications/closeAlert",
-            JSONObject().put("alertId", alertId)
-        )) {
-            is CmdReply.Ok           -> Result.Success
-            is CmdReply.NeedsPairing -> Result.NeedsPairing
-            is CmdReply.Err          -> Result.Error(r.msg)
-        }
-    }
-
-    fun getSoundMode(): String? {
-        if (buildWsRequest() == null) return null
-        val reply = commandSession().send(
-            "ssap://settings/getSystemSettings",
-            JSONObject().put("category", "sound").put("keys", JSONArray().put("soundMode"))
-        )
-        return (reply as? CmdReply.Ok)?.payload
-            ?.optJSONObject("settings")?.optString("soundMode")
-    }
+    fun setPictureMode(mode: String): Result = setPictureModeImpl(mode)
+    fun getCurrentPictureMode(): String? = getCurrentPictureModeImpl()
+    fun setSoundMode(mode: String): Result = setSoundModeImpl(mode)
+    fun lunaRequest(lunaUri: String, params: JSONObject = JSONObject()): Result = lunaRequestImpl(lunaUri, params)
+    fun getSoundMode(): String? = getSoundModeImpl()
 
     fun launchApp(appId: String) = execute(
         "ssap://system.launcher/launch",
@@ -1667,373 +1248,57 @@ class WebOsClient(appContext: Context) {
         data class Failed(val message: String) : TypeResult()
     }
 
-    /** Types into the TV's focused field. A permission refusal is retried through the notification route when its effect can be seen. */
-    fun typeText(text: String): TypeResult {
-        return when (val r = sendText(text)) {
-            is Result.Success -> TypeResult.Typed
-            is Result.NeedsPairing -> TypeResult.NeedsPairing
-            is Result.Error ->
-                if (!isPermissionError(r.message)) TypeResult.Failed(r.message)
-                else if (typeThroughNotification(text)) TypeResult.Typed
-                else TypeResult.Refused
-        }
-    }
 
-    // The notification service runs the call as itself, which is how settings writes get past the same
-    // 401 on webOS 26. Whether the IME honours it is unknown, so it only counts when the keyboard
-    // subscription shows the text length grow; without that the answer is "no" rather than a guess.
-    private fun typeThroughNotification(text: String): Boolean {
-        val before = kbdTextLength
-        if (kbdFocus != KeyboardFocus.FIELD || before < 0) return false
-        if (lunaRequest("com.webos.service.ime/insertText",
-                JSONObject().put("text", text).put("replace", false)) !is Result.Success) return false
-        val until = System.currentTimeMillis() + 2_000
-        while (System.currentTimeMillis() < until) {
-            if (kbdTextLength > before) return true
-            Thread.sleep(100)
-        }
-        return false
-    }
+    fun typeText(text: String): TypeResult = typeTextImpl(text)
+    fun openInBrowser(url: String): Result = openInBrowserImpl(url)
 
-    /** Opens typed text on the TV browser: a link as typed, anything else as a web search. */
-    fun openInBrowser(text: String) = execute(
-        "ssap://system.launcher/open",
-        JSONObject().put("target", TypingSupport.browserTarget(text))
-    )
+    @Volatile internal var kbdFocus = KeyboardFocus.UNKNOWN
+    @Volatile internal var kbdTextLength = -1
 
-    @Volatile private var kbdFocus = KeyboardFocus.UNKNOWN
-    @Volatile private var kbdTextLength = -1
-
-    private fun noteKeyboardFrame(frame: JSONObject) {
+    internal fun noteKeyboardFrame(frame: JSONObject) {
         val focus = keyboardFocusOf(frame)
         if (focus != KeyboardFocus.UNKNOWN) kbdFocus = focus
         if (focus == KeyboardFocus.NO_FIELD) kbdTextLength = -1
         keyboardTextLengthOf(frame)?.let { kbdTextLength = it }
     }
 
-    @Volatile private var versionReadFor: CommandSession? = null
+    @Volatile internal var versionReadFor: CommandSession? = null
 
-    /**
-     * Reads the TV's software version once per connection and stores it for the active TV. Run when
-     * the keyboard opens, so a connection that never types sends nothing extra. Blocks; call off the main thread.
-     */
-    fun refreshSoftwareVersion() {
-        if (buildWsRequest() == null) return
-        // A keyboard opened right on resume must not pick up the session the resume check may still retire
-        resumeGate.await(RESUME_GATE_MAX_MS)
-        val session = commandSession()
-        if (versionReadFor === session) return
-        versionReadFor = session
-        runCatching {
-            session.awaitSettled()
-            if (session.state != CmdState.READY) return
-            fun payloadOf(uri: String, payload: JSONObject) =
-                (session.send(uri, payload, 4) as? CmdReply.Ok)?.payload
-            // webOS 26 refuses the first with a permission error, so the system property service gets a turn
-            val version = TypingSupport.versionOf(payloadOf("ssap://com.webos.service.update/getCurrentSWInformation", JSONObject()))
-                ?: TypingSupport.versionOf(payloadOf("ssap://com.webos.service.tv.systemproperty/getSystemInfo",
-                    JSONObject().put("keys", JSONArray().put("firmwareVersion").put("sdkVersion"))))
-            if (version != null && session.ip == tvIp) TypingSupport.noteVersion(prefs, version)
-        }
-    }
 
-    /**
-     * Holds a registerRemoteKeyboard subscription on the shared command session and reports
-     * whether the TV has a text field focused. Returns a stop function that unsubscribes.
-     */
-    fun watchKeyboardFocus(listener: (KeyboardFocus) -> Unit): () -> Unit {
-        val thread = Thread {
-            var idle = false
-            try {
-                while (true) {
-                    // Rides the session the power watcher keeps up rather than dialling one: its retry
-                    // and pairing backoff must stay the only thing that reconnects, or a refused
-                    // pairing would put the TV's prompt back up every couple of seconds
-                    val session = sharedCommandSession?.takeIf { it.state == CmdState.READY && it.ip == tvIp }
-                    val id = session?.exchange("subscribe", KEYBOARD_URI, JSONObject().put("subscribe", true)) { frame, _ ->
-                        noteKeyboardFrame(frame)
-                        listener(keyboardFocusOf(frame))
-                    }
-                    if (session == null || id == null) {
-                        if (!idle) { idle = true; listener(KeyboardFocus.UNKNOWN) }
-                        Thread.sleep(1_000)
-                        continue
-                    }
-                    idle = false
-                    try { session.awaitDeath() } finally {
-                        session.endExchange(id, true)
-                        // Also on stop: a stale length from the last sheet would make the next typing check misread
-                        kbdFocus = KeyboardFocus.UNKNOWN; kbdTextLength = -1
-                    }
-                    listener(KeyboardFocus.UNKNOWN)
-                }
-            } catch (_: InterruptedException) { }
-        }
-        thread.start()
-        return { thread.interrupt() }
-    }
+    fun refreshSoftwareVersion() = refreshSoftwareVersionImpl()
+    fun watchKeyboardFocus(onChange: (KeyboardFocus) -> Unit): () -> Unit = watchKeyboardFocusImpl(onChange)
 
-    /** One request's answer as the TV sent it, or why none arrived. */
-    class RawCall(val frame: String?, val failure: String?)
-
-    private fun readySession(): Pair<CommandSession?, String?> {
-        if (buildWsRequest() == null) return null to "No TV IP configured"
-        val session = commandSession()
-        session.awaitSettled()
-        return when (session.state) {
-            CmdState.READY -> session to null
-            CmdState.NEEDS_PAIRING -> null to "TV is waiting for pairing"
-            else -> null to "Can't connect to TV"
-        }
-    }
-
-    /** The notification route used for settings writes, aimed at insertText; both raw replies for the keyboard test. */
-    fun rawNotificationInsert(text: String): Pair<RawCall, RawCall?> {
-        val lunaUri = "luna://com.webos.service.ime/insertText"
-        val params = JSONObject().put("text", text).put("replace", false)
-        val alert = rawRequest("ssap://system.notifications/createAlert", JSONObject().apply {
-            put("message", " ")
-            put("buttons", JSONArray().put(JSONObject().put("label", "").put("onClick", lunaUri).put("params", params)))
-            put("onclose", JSONObject().put("uri", lunaUri).put("params", params))
-            put("onfail", JSONObject().put("uri", lunaUri).put("params", params))
-        })
-        val alertId = alert.frame?.let { runCatching { JSONObject(it) }.getOrNull() }
-            ?.optJSONObject("payload")?.optString("alertId")
-        if (alertId.isNullOrEmpty()) return alert to null
-        return alert to rawRequest("ssap://system.notifications/closeAlert", JSONObject().put("alertId", alertId))
-    }
-
-    /** Sends one request and returns the raw reply frame. Used by the keyboard test. */
-    fun rawRequest(uri: String, payload: JSONObject = JSONObject(), timeoutSecs: Long = 6): RawCall {
-        val (session, failure) = readySession()
-        if (session == null) return RawCall(null, failure)
-        val got = AtomicReference<String?>()
-        val latch = CountDownLatch(1)
-        val id = session.exchange("request", uri, payload) { _, text -> got.set(text); latch.countDown() }
-            ?: return RawCall(null, "Not connected")
-        val answered = latch.await(timeoutSecs, TimeUnit.SECONDS)
-        session.endExchange(id, false)
-        return if (answered) RawCall(got.get(), null) else RawCall(null, "No reply within ${timeoutSecs}s")
-    }
-
-    /** Subscribes and passes every raw frame to [listener]; returns a stop function, or null with the reason in [onFail]. */
-    fun rawSubscribe(uri: String, payload: JSONObject, onFail: (String) -> Unit, listener: (String) -> Unit): (() -> Unit)? {
-        val (session, failure) = readySession()
-        if (session == null) { onFail(failure ?: "Can't connect to TV"); return null }
-        val id = session.exchange("subscribe", uri, payload) { _, text -> listener(text) }
-        if (id == null) { onFail("Not connected"); return null }
-        return { session.endExchange(id, true) }
-    }
-
-    // ── App list ──────────────────────────────────────────────────────────────
+    data class RawCall(val frame: String?, val failure: String?)
+    fun rawNotificationInsert(text: String): Pair<RawCall, RawCall?> = rawNotificationInsertImpl(text)
+    fun rawRequest(uri: String, payload: JSONObject = JSONObject(), timeoutSecs: Long = 6): RawCall =
+        rawRequestImpl(uri, payload, timeoutSecs)
+    fun rawSubscribe(
+        uri: String,
+        payload: JSONObject = JSONObject(),
+        onFrame: (String) -> Unit,
+        onError: (String) -> Unit = {},
+    ): (() -> Unit)? = rawSubscribeImpl(uri, payload, onFrame, onError)
 
     data class TvApp(val id: String, val title: String, val iconUrl: String? = null)
+    fun listApps(): Pair<List<TvApp>, String?> = listAppsImpl()
+    fun watchForPairing(ip: String, onPromptShown: () -> Unit, onPaired: () -> Unit): () -> Unit =
+        watchForPairingImpl(ip, onPromptShown, onPaired)
 
-    fun listApps(): Pair<List<TvApp>, String?> {
-        if (buildWsRequest() == null) return Pair(emptyList(), "No TV IP configured")
-        return when (val reply = commandSession().send(
-            "ssap://com.webos.applicationManager/listLaunchPoints", JSONObject(), timeoutSecs = 10
-        )) {
-            is CmdReply.NeedsPairing -> Pair(emptyList(), "Needs pairing")
-            is CmdReply.Err          -> Pair(emptyList(), reply.msg)
-            is CmdReply.Ok -> {
-                val arr = reply.payload?.optJSONArray("launchPoints")
-                    ?: return Pair(emptyList(), "Unexpected response: ${reply.payload?.toString()?.take(200)}")
-                val seen = mutableSetOf<String>()
-                val list = mutableListOf<TvApp>()
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    if (!obj.optBoolean("visible", true)) continue
-                    val id = obj.optString("appId").takeIf { it.isNotEmpty() } ?: obj.optString("id")
-                    val title = obj.optString("title")
-                    val icon = obj.optString("largeIcon").takeIf { it.isNotEmpty() }
-                        ?: obj.optString("icon").takeIf { it.isNotEmpty() }
-                    if (id.isNotEmpty() && title.isNotEmpty() && seen.add(id))
-                        list.add(TvApp(id, title, icon))
-                }
-                Pair(list.sortedBy { it.title.lowercase() }, null)
-            }
-        }
-    }
-
-    /**
-     * Watches for pairing completion in a background thread loop.
-     * - Calls [onPromptShown] the first time the TV displays its pairing prompt.
-     * - Calls [onPaired] once the user accepts and the client key is saved.
-     * - Retries silently on connection failure.
-     * Returns a stop function; call it from onDestroy to cancel.
-     */
-    fun watchForPairing(
-        ip: String,
-        onPromptShown: () -> Unit,
-        onPaired: () -> Unit
-    ): () -> Unit {
-        val flags = intArrayOf(1, 0) // [0] = running (1=true), [1] = promptShown (1=true)
-        // Held while a key is stored and while stopping, so a pairing the user already backed
-        // out of can't land its key afterwards
-        val stopLock = Any()
-        val current = AtomicReference<WebSocket?>()
-
-        Thread {
-            fun running() = flags[0] == 1
-            fun promptShown() = flags[1] == 1
-            while (running()) {
-                // Pairs against the candidate IP directly — it's only persisted once
-                // pairing succeeds, so abandoning setup doesn't lock in a TV
-                val req = Request.Builder().url("wss://$ip:$TV_PORT").build()
-                val savedKey = prefs.getString("client_key", null)
-                val http = buildClient()
-                val latch = CountDownLatch(1)
-
-                current.set(http.newWebSocket(req, object : WebSocketListener() {
-                    override fun onOpen(ws: WebSocket, response: Response) {
-                        if (!running()) { ws.close(1000, null); latch.countDown(); return }
-                        ws.send(buildRegistration(savedKey))
-                    }
-                    override fun onMessage(ws: WebSocket, text: String) {
-                        if (!running()) { ws.close(1000, null); latch.countDown(); return }
-                        val json = runCatching { JSONObject(text) }.getOrNull() ?: return
-                        when {
-                            json.optString("type") == "registered" -> {
-                                val key = json.optJSONObject("payload")?.optString("client-key")
-                                val stillWanted = synchronized(stopLock) {
-                                    running().also { wanted ->
-                                        if (wanted) {
-                                            if (!key.isNullOrEmpty()) prefs.edit().putString("client_key", key).apply()
-                                            flags[0] = 0
-                                        }
-                                    }
-                                }
-                                ws.close(1000, null)
-                                latch.countDown()
-                                if (stillWanted) onPaired()
-                            }
-                            json.optString("type") == "response" && json.optString("id") == "reg_0" -> {
-                                if (!promptShown()) { flags[1] = 1; onPromptShown() }
-                                // Keep connection alive — WebOS sends "registered" on the same
-                                // socket once the user taps Accept on the TV
-                            }
-                        }
-                    }
-                    override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) { latch.countDown() }
-                    override fun onClosed(ws: WebSocket, code: Int, reason: String) { latch.countDown() }
-                }))
-
-                latch.await(30, TimeUnit.SECONDS)
-                if (running()) Thread.sleep(2000)
-            }
-        }.start()
-
-        return {
-            synchronized(stopLock) { flags[0] = 0 }
-            // Closing the socket also takes the pairing prompt off the TV
-            current.get()?.cancel()
-        }
-    }
-
-    fun saveShortcuts(apps: List<TvApp>) {
-        val arr = JSONArray()
-        apps.forEach { app ->
-            arr.put(JSONObject().apply {
-                put("id", app.id)
-                put("title", app.title)
-                if (app.iconUrl != null) put("iconUrl", app.iconUrl)
-            })
-        }
-        prefs.edit().putString(TvStore.shortcutsKey(prefs), arr.toString()).apply()
-    }
-
-    fun loadShortcuts(): List<TvApp> {
-        val json = prefs.getString(TvStore.shortcutsKey(prefs), null) ?: return defaultShortcuts()
-        return runCatching {
-            val arr = JSONArray(json)
-            (0 until arr.length()).map {
-                val obj = arr.getJSONObject(it)
-                TvApp(obj.getString("id"), obj.getString("title"), obj.optString("iconUrl").takeIf { s -> s.isNotEmpty() })
-            }
-        }.getOrElse { defaultShortcuts() }
-    }
-
-    private val iconHttp by lazy { buildClient() }
-    private val publicIconHttp by lazy {
-        AppHttp.newBuilder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(false)
-            .build()
-    }
-
-    fun fetchIcon(url: String): android.graphics.Bitmap? = runCatching {
-        val trimmed = url.trim()
-        if (trimmed.isEmpty()) return@runCatching null
-        // Some webOS TVs return relative /path icon URLs served by the TV over LAN
-        val resolved = if (trimmed.startsWith("/") && tvIp.isNotBlank()) {
-            "http://$tvIp:3000$trimmed"
-        } else {
-            trimmed
-        }
-        val parsed = java.net.URI(resolved)
-        val scheme = parsed.scheme?.lowercase() ?: return@runCatching null
-        if (scheme != "http" && scheme != "https") return@runCatching null
-        val host = parsed.host?.lowercase() ?: return@runCatching null
-        val isLan = isPrivateLanHost(host)
-        // Upgrade public http:// CDN icon URLs (such as LG's ngfts.lge.com) to HTTPS while
-        // keeping verified TLS on public hosts and self-signed TLS only on private LAN TV hosts.
-        val requestUrl = if (!isLan && scheme == "http") {
-            "https://" + resolved.substring(7)
-        } else {
-            resolved
-        }
-        val httpClient = if (isLan) iconHttp else publicIconHttp
-        httpClient.newCall(Request.Builder().url(requestUrl).build()).execute().use { response ->
-            if (!response.isSuccessful) return@runCatching null
-            val body = response.body ?: return@runCatching null
-            if (body.contentLength() > MAX_ICON_BYTES) return@runCatching null
-            val bytes = readBounded(body.byteStream(), MAX_ICON_BYTES) ?: return@runCatching null
-            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-        }
-    }.getOrNull()
-
-    private fun iconFile(appId: String): java.io.File {
-        val safe = appId.replace("..", "_").replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        return java.io.File(context.filesDir, "icon_$safe.png")
-    }
-
-    fun cacheIcon(appId: String, url: String): android.graphics.Bitmap? {
-        val bmp = fetchIcon(url) ?: return null
-        val file = iconFile(appId)
-        runCatching {
-            file.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-            IconRenderer.putCachedFile(file, bmp)
-        }
-        runCatching {
-            val raw = IconRenderer.extractDominantColor(bmp, fallback = 0xFF333355.toInt())
-            val color = android.graphics.Color.rgb(
-                (android.graphics.Color.red(raw) * 0.6f).toInt(),
-                (android.graphics.Color.green(raw) * 0.6f).toInt(),
-                (android.graphics.Color.blue(raw) * 0.6f).toInt()
-            )
-            prefs.edit().putInt("color_$appId", color).apply()
-        }
-        return bmp
-    }
-
-    fun loadCachedIconMemoryOnly(appId: String): android.graphics.Bitmap? =
-        IconRenderer.loadCachedFileMemoryOnly(iconFile(appId))
-
-    fun loadCachedIcon(appId: String): android.graphics.Bitmap? =
-        IconRenderer.loadCachedFile(iconFile(appId))
-
-    fun loadCachedColor(appId: String): Int? =
-        brandColor(appId)
-            ?: if (prefs.contains("color_$appId")) prefs.getInt("color_$appId", 0) else null
+    fun saveShortcuts(apps: List<TvApp>) = saveShortcutsImpl(apps)
+    fun loadShortcuts(): List<TvApp> = loadShortcutsImpl()
+    fun fetchIcon(url: String): android.graphics.Bitmap? = fetchIconImpl(url)
+    fun cacheIcon(appId: String, url: String): android.graphics.Bitmap? = cacheIconImpl(appId, url)
+    fun loadCachedIconMemoryOnly(appId: String): android.graphics.Bitmap? = loadCachedIconMemoryOnlyImpl(appId)
+    fun loadCachedIcon(appId: String): android.graphics.Bitmap? = loadCachedIconImpl(appId)
+    fun loadCachedColor(appId: String): Int? = loadCachedColorImpl(appId)
+    fun pickDefaultShortcuts(apps: List<TvApp>, count: Int = 4): List<TvApp> =
+        WebOsIconCache.pickDefaultShortcuts(apps, count)
 
     companion object {
         const val DEFAULT_TV_IP = ""
         const val TV_PORT = 3001
         private const val MAX_ICON_BYTES = 2 * 1024 * 1024
-        private const val TAG = "WebOsClient"
+        internal const val TAG = "WebOsClient"
         private val cmdSids = AtomicInteger()
         private val ptrSids = AtomicInteger()
 
@@ -2055,31 +1320,18 @@ class WebOsClient(appContext: Context) {
                 (a == 169 && b == 254)
         }
 
-        /** Reads at most [maxBytes] from [input]; returns null if the stream exceeds the cap. */
-        fun readBounded(input: java.io.InputStream, maxBytes: Int): ByteArray? {
-            val out = java.io.ByteArrayOutputStream()
-            val buf = ByteArray(8192)
-            var total = 0
-            while (true) {
-                val n = input.read(buf)
-                if (n <= 0) break
-                total += n
-                if (total > maxBytes) return null
-                out.write(buf, 0, n)
-            }
-            return out.toByteArray()
-        }
-        private const val CONN_TAG = "LgpConn"
-        private const val KEYBOARD_URI = "ssap://com.webos.service.ime/registerRemoteKeyboard"
+        internal fun readBounded(stream: java.io.InputStream, maxBytes: Int): ByteArray? = WebOsIconCache.readBounded(stream, maxBytes)
+        internal const val CONN_TAG = "LgpConn"
+        internal const val KEYBOARD_URI = "ssap://com.webos.service.ime/registerRemoteKeyboard"
         private const val POWER_STATE_URI = "ssap://com.webos.service.tvpower/power/getPowerState"
-        private const val WATCH_RETRY_MS = 5_000L
+        internal const val WATCH_RETRY_MS = 5_000L
         private const val CONNECT_GRACE_MS = 10_000L
         private const val RESET_KEEP_MS = 5_000L
         // Several round trips even on a jittery Wi-Fi. A false alarm only costs the handshake
         // every resume used to cost; a socket that really died costs this much on top of it
         private const val RESUME_PROBE_MS = 1_000L
         private const val RESUME_GATE_SLACK_MS = 500L
-        private const val RESUME_GATE_MAX_MS = RESUME_PROBE_MS + RESUME_GATE_SLACK_MS
+        internal const val RESUME_GATE_MAX_MS = RESUME_PROBE_MS + RESUME_GATE_SLACK_MS
         private const val RESUME_POINTER_IDLE_MS = 30_000L
         private const val PAIRING_BLOCK_MS = 30_000L
         private const val PAIRING_RETRY_MS = 30_000L
@@ -2093,9 +1345,9 @@ class WebOsClient(appContext: Context) {
 
         // Guards only the swap of the two shared sessions, never any network work
         private val stateLock = Any()
-        @Volatile private var sharedCommandSession: WebOsClient.CommandSession? = null
+        @Volatile internal var sharedCommandSession: WebOsClient.CommandSession? = null
         @Volatile private var sharedPointerSession: WebOsClient.PointerSession? = null
-        private val resumeGate = ResumeGate()
+        internal val resumeGate = ResumeGate()
         const val FACTORY_APP_ID = "com.webos.app.factorywin"
 
         // Builds the OkHttp client and opens the pointer socket off the caller's thread
@@ -2120,68 +1372,6 @@ class WebOsClient(appContext: Context) {
         private val OFF_TRANSITIONS = listOf("Power Off", "Standby", "Suspend")
         private val TV_OWN_OUTPUTS = setOf("tv_speaker", "tv_external_speaker", "headphone", "tv_speaker_headphone")
 
-        private val BRAND_COLORS = mapOf(
-            "youtube.leanback.v4"           to 0xFFCC0000.toInt(),
-            "youtubemusic.leanback.v4"      to 0xFF9C0A28.toInt(),
-            "youtube.kids"                  to 0xFFCC0000.toInt(),
-            "netflix"                       to 0xFFAA0A12.toInt(),
-            "amazon"                        to 0xFF0073AA.toInt(),
-            "com.spotify.tvv2"              to 0xFF157A3C.toInt(),
-            "com.spotify.tv"                to 0xFF157A3C.toInt(),
-            "com.disney.disneyplus-prod"    to 0xFF0D2D9E.toInt(),
-            "com.disney.disneyplus"         to 0xFF0D2D9E.toInt(),
-            "com.apple.appletv"             to 0xFF2A2A2A.toInt(),
-            "com.hbo.hbonow"               to 0xFF3D1580.toInt(),
-            "com.wbd.stream"               to 0xFF3D1580.toInt(),
-            "com.hulu.livingroomplus"       to 0xFF0D7A3E.toInt(),
-            "tv.twitch"                     to 0xFF5B2DAD.toInt(),
-            "com.plexapp.plex"              to 0xFF7A5600.toInt(),
-            "io.strem.tv"                   to 0xFF7B2FBE.toInt(),
-            "crunchyroll.leanback.v4"       to 0xFFA34D16.toInt(),
-            "com.crunchyroll.crunchyroid"   to 0xFFA34D16.toInt(),
-            "com.tubitv"                    to 0xFFA33200.toInt(),
-            "com.peacocktv.peacockandroid"  to 0xFF00407A.toInt(),
-            "com.paramount.plus"            to 0xFF003399.toInt(),
-            "com.cbs.paramount"             to 0xFF003399.toInt(),
-            "com.discoveryplus.tv"          to 0xFF0047B2.toInt(),
-            "com.skyshowtime.skyshowtime"   to 0xFF001F6E.toInt(),
-            "com.viaplay.tvapp"             to 0xFF7A003C.toInt(),
-            "viaplay.tvapp"                 to 0xFF7A003C.toInt(),
-            "com.mb.jellyfin"               to 0xFF005580.toInt(),
-            "org.jellyfin.androidtv"        to 0xFF005580.toInt(),
-            "drtv.webos"                    to 0xFFAA0000.toInt(),
-            "com.drtv.smart"                to 0xFFAA0000.toInt(),
-            "com.espn.score_center"         to 0xFF8C0000.toInt(),
-            "com.limelight"                 to 0xFF1A4D80.toInt(),
-            "org.xbmc.kodi"                 to 0xFF1A3A6B.toInt(),
-        )
-
-        fun brandColor(appId: String): Int? = BRAND_COLORS[appId]
-    }
-
-    private fun defaultShortcuts() = listOf(
-        TvApp("youtube.leanback.v4", "YouTube"),
-        TvApp("netflix", "Netflix")
-    )
-
-    /**
-     * First shortcuts for a freshly paired TV: the well-known streaming apps it actually
-     * has, in a fixed order of popularity, topped up from the TV's own launcher list.
-     * webOS exposes neither usage counts nor the on-screen ribbon order, so this is the
-     * closest thing to "the apps you use".
-     */
-    fun pickDefaultShortcuts(apps: List<TvApp>, count: Int = 4): List<TvApp> {
-        val wanted = listOf("youtube", "netflix", "amazon", "prime", "disney", "hbo", "max", "viaplay",
-            "spotify", "apple", "plex", "twitch", "tv 2", "dr tv", "skyshowtime", "paramount")
-        val picked = mutableListOf<TvApp>()
-        for (w in wanted) {
-            if (picked.size >= count) break
-            apps.firstOrNull { a -> a !in picked && (a.id.lowercase().contains(w) || a.title.lowercase() == w || a.title.lowercase().startsWith("$w ")) }
-                ?.let { picked.add(it) }
-        }
-        val system = listOf("com.webos.", "com.palm.", "com.lge.", "com.lgsmartplatform")
-        apps.filter { a -> a !in picked && system.none { a.id.startsWith(it) } }
-            .takeLast(count - picked.size).forEach { picked.add(it) }
-        return picked.take(count)
+        fun brandColor(appId: String): Int? = WebOsIconCache.brandColor(appId)
     }
 }

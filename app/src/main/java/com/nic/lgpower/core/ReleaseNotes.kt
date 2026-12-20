@@ -11,6 +11,13 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(90, "1.56.0", "2026-12-20", listOf(
+            "Redesigned Widget Setup with interactive live previews — tap any button to edit, drag to reorder or swap 3×3 D-Pad slots, and customize all 9 D-Pad buttons plus the bottom bar",
+            "Added Input Source as the default top-right D-Pad widget button across all TVs (LG, Samsung, Roku, and Android TV / Google TV) with a floating Inputs switcher for LG and Roku",
+            "Home-screen widgets now adaptively show centered button labels when space permits and hide them cleanly when resized small, matching Light and Dark themes",
+            "Made Lock Screen Remote strictly lock-screen-only so it appears automatically when locked and never clutters the notification drawer while using your phone",
+            "Improved battery life and responsiveness by removing Wi-Fi RSSI Binder IPC wakeups, pooling background threads, coalescing async widget updates, and removing transient PC reconnect banner flashes",
+        )),
         Release(89, "1.55.2", "2026-12-20", listOf(
             "Fixed Bluetooth PC widgets (Keyboard, Trackpad, Key Shortcuts, and media controls) failing with Not Connected by actively establishing the Bluetooth HID link with live status and tap-to-retry",
             "Replaced colored dots on home-screen widgets with Wi-Fi and Bluetooth transport icons matching the in-app device pill bar",

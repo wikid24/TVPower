@@ -1,17 +1,20 @@
 package com.nic.lgpower.quickaccess
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.Toast
@@ -23,13 +26,16 @@ import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.HomeNetworkDetector
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Optional Lock-Screen & Notification Shade Mini-Remote (Feature #6).
+ * Optional Lock Screen Remote (OFF by default).
  *
- * Disabled by default. When enabled by the user in Settings, displays a silent, sleek
- * 1–5 button quick-control strip (Power, Mute, Vol −, Vol +, Play/Pause, Back, Home)
- * that sends commands directly over LAN/Bluetooth without opening the app.
+ * Strictly lock-screen-only:
+ * - Never clutters the notification drawer while the phone is unlocked or while the app is open.
+ * - Listens via a zero-battery dynamic broadcast receiver for [Intent.ACTION_SCREEN_OFF] and
+ *   [Intent.ACTION_USER_PRESENT]: posts the silent remote notification when the phone locks
+ *   (if home Wi-Fi / target is reachable) and cancels it immediately when the phone unlocks.
  */
 object NotificationMiniRemote {
 
@@ -39,6 +45,12 @@ object NotificationMiniRemote {
 
     const val ACTION_MINI_COMMAND = "com.nic.lgpower.ACTION_MINI_REMOTE_CMD"
     const val EXTRA_ACTION_ID = "action_id"
+
+    private val lockReceiverRegistered = AtomicBoolean(false)
+    private var lockScreenReceiver: BroadcastReceiver? = null
+    // Starts true so the first cancel() after process start clears any stale notification;
+    // subsequent cancel() calls while unlocked become 0-IPC no-ops.
+    private val maybePosted = AtomicBoolean(true)
 
     private val BTN_CONTAINER_IDS = intArrayOf(
         R.id.mini_btn_0, R.id.mini_btn_1, R.id.mini_btn_2, R.id.mini_btn_3, R.id.mini_btn_4,
@@ -58,19 +70,78 @@ object NotificationMiniRemote {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    /**
-     * Shows, updates, or cancels the Mini-Remote notification to match current user preferences
-     * and home-network reachability (auto-hides cleanly when away from home Wi-Fi or unreachable).
-     */
-    fun sync(context: Context, prefs: SharedPreferences, allowQuickProbe: Boolean = false) {
-        val appCtx = context.applicationContext
-        if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs)) {
-            cancel(appCtx)
-            HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs)
+    /** Returns true when the phone's lock screen is active or the display is currently off. */
+    fun isPhoneLocked(context: Context): Boolean {
+        val km = context.getSystemService(KeyguardManager::class.java)
+        if (km?.isKeyguardLocked == true) return true
+        val pm = context.getSystemService(PowerManager::class.java)
+        return pm != null && !pm.isInteractive
+    }
+
+    private fun syncLockScreenMonitor(appCtx: Context, prefs: SharedPreferences) {
+        val want = QuickAccessPrefs.isMiniRemoteEnabled(prefs) && hasNotificationPermission(appCtx)
+        if (!want) {
+            if (lockReceiverRegistered.compareAndSet(true, false)) {
+                val r = lockScreenReceiver
+                lockScreenReceiver = null
+                if (r != null) runCatching { appCtx.unregisterReceiver(r) }
+            }
             return
         }
-        if (!hasNotificationPermission(appCtx)) {
+        if (!lockReceiverRegistered.compareAndSet(false, true)) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent?) {
+                val ctx = context.applicationContext
+                val p = ctx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        AppExecutors.io {
+                            sync(ctx, p, allowQuickProbe = false, forceShowForLock = true)
+                        }
+                    }
+                    Intent.ACTION_USER_PRESENT -> {
+                        cancel(ctx)
+                    }
+                }
+            }
+        }
+        lockScreenReceiver = receiver
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        try {
+            ContextCompat.registerReceiver(
+                appCtx,
+                receiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        } catch (_: Exception) {
+            lockScreenReceiver = null
+            lockReceiverRegistered.set(false)
+        }
+    }
+
+    /**
+     * Synchronizes the Lock Screen Remote:
+     * - When disabled or lacking permission: unregisters listeners and cancels any notification.
+     * - When the phone is unlocked (e.g., app in focus): cancels any notification so it never
+     *   clutters the notification drawer while using the phone.
+     * - When the phone locks ([forceShowForLock] or [isPhoneLocked]): posts the silent lock-screen
+     *   remote if the target device is reachable on home Wi-Fi / Bluetooth.
+     */
+    fun sync(
+        context: Context,
+        prefs: SharedPreferences,
+        allowQuickProbe: Boolean = false,
+        forceShowForLock: Boolean = false,
+    ) {
+        val appCtx = context.applicationContext
+        syncLockScreenMonitor(appCtx, prefs)
+        if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs) || !hasNotificationPermission(appCtx)) {
             cancel(appCtx)
+            HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs)
             return
         }
         val target = QuickAccessPrefs.resolveControllableDevice(
@@ -83,8 +154,14 @@ object NotificationMiniRemote {
             return
         }
 
-        // Keep lightweight event-driven network callback registered while Mini-Remote is active
+        // Keep lightweight event-driven network callback registered while Lock Screen Remote is enabled
         HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs)
+
+        // Strict lock-screen-only behavior: never display in the notification drawer while unlocked
+        if (!forceShowForLock && !isPhoneLocked(appCtx)) {
+            cancel(appCtx)
+            return
+        }
 
         // Hide completely when away from home Wi-Fi / unreachable to keep screen clutter-free & save battery
         val reachability = HomeNetworkDetector.checkTargetReachability(
@@ -103,8 +180,8 @@ object NotificationMiniRemote {
                         target,
                         allowQuickProbe = true,
                     )
-                    if (probed.isAvailable) {
-                        sync(appCtx, prefs, allowQuickProbe = false)
+                    if (probed.isAvailable && isPhoneLocked(appCtx)) {
+                        sync(appCtx, prefs, allowQuickProbe = false, forceShowForLock = true)
                     }
                 }
             }
@@ -113,8 +190,6 @@ object NotificationMiniRemote {
 
         ensureChannel(appCtx)
 
-        val lockScreen = QuickAccessPrefs.isMiniRemoteLockScreen(prefs)
-        val persistent = QuickAccessPrefs.isMiniRemotePersistent(prefs)
         val targetId = QuickAccessPrefs.getMiniRemoteTargetId(prefs)
         val caps = DeviceCapabilities.forDevice(target)
         val accentColor = DeviceCapabilities.badgeColor(target)
@@ -205,12 +280,6 @@ object NotificationMiniRemote {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val visibility = if (lockScreen) {
-            NotificationCompat.VISIBILITY_PUBLIC
-        } else {
-            NotificationCompat.VISIBILITY_SECRET
-        }
-
         val notification = NotificationCompat.Builder(appCtx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_remote)
             .setColor(accentColor)
@@ -222,11 +291,11 @@ object NotificationMiniRemote {
             .setCustomBigContentView(expandedViews)
             .setContentIntent(openPending)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setVisibility(visibility)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setSilent(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
-            .setOngoing(persistent)
+            .setOngoing(false)
             .setAutoCancel(false)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .build()
@@ -237,23 +306,36 @@ object NotificationMiniRemote {
                 PackageManager.PERMISSION_GRANTED
             ) {
                 NotificationManagerCompat.from(appCtx).notify(NOTIFICATION_ID, notification)
+                maybePosted.set(true)
             }
         } catch (_: SecurityException) {
             // Permission revoked concurrently
         }
     }
 
-    /** Cancels the Mini-Remote notification if currently displayed. */
+    /** Cancels the Lock Screen Remote notification if currently displayed (0-IPC no-op otherwise). */
     fun cancel(context: Context) {
+        if (!maybePosted.compareAndSet(true, false)) return
         runCatching {
             NotificationManagerCompat.from(context.applicationContext).cancel(NOTIFICATION_ID)
         }
     }
 
-    /** Called when [MainActivity] stops: hides the notification if user disabled persistence. */
+    /**
+     * Called when [MainActivity] stops: if the phone just locked, show the Lock Screen Remote
+     * immediately; if the phone is still unlocked (user switched to another app), keep the
+     * notification drawer clean.
+     */
     fun onAppBackgrounded(context: Context, prefs: SharedPreferences) {
-        if (QuickAccessPrefs.isMiniRemoteEnabled(prefs) && !QuickAccessPrefs.isMiniRemotePersistent(prefs)) {
-            cancel(context)
+        val appCtx = context.applicationContext
+        if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs)) {
+            cancel(appCtx)
+            return
+        }
+        if (isPhoneLocked(appCtx)) {
+            AppExecutors.io { sync(appCtx, prefs, forceShowForLock = true) }
+        } else {
+            cancel(appCtx)
         }
     }
 
