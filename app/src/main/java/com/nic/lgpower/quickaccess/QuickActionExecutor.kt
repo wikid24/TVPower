@@ -111,6 +111,43 @@ object QuickActionExecutor {
         return if (wifi.isConnected()) wifi else null
     }
 
+    /**
+     * Ensures [BluetoothHidClient] is connected to [pc] for a headless command or shortcut,
+     * actively starting the HID connection if idle and returning the client if connected within
+     * [timeoutMs], or null if Bluetooth is off / unbonded / unreachable.
+     */
+    internal fun ensureBluetoothPcConnected(
+        context: Context,
+        pc: TvStore.Tv,
+        timeoutMs: Long = 3_500L,
+    ): BluetoothHidClient? {
+        val appCtx = context.applicationContext
+        val bt = BluetoothHidClient.getInstance(appCtx)
+        val addr = pc.ip
+        if (bt.isConnected()) {
+            val st = bt.state()
+            if (addr.isBlank() || (st is BluetoothHidClient.State.Connected && st.address.equals(addr, ignoreCase = true))) {
+                return bt
+            }
+        }
+        if (addr.isBlank() || !BluetoothHidClient.isSupported() || !BluetoothHidClient.hasConnectPermission(appCtx)) {
+            return null
+        }
+        bt.start(addr)
+        val until = System.currentTimeMillis() + timeoutMs
+        while (!bt.isConnected() && System.currentTimeMillis() < until) {
+            when (bt.state()) {
+                BluetoothHidClient.State.BluetoothOff,
+                BluetoothHidClient.State.NeedsPermission,
+                BluetoothHidClient.State.Unsupported,
+                is BluetoothHidClient.State.NotPaired -> return null
+                else -> Unit
+            }
+            runCatching { Thread.sleep(80) }
+        }
+        return if (bt.isConnected()) bt else null
+    }
+
     private fun executeLgWebOs(
         context: Context,
         tv: TvStore.Tv,
@@ -152,6 +189,8 @@ object QuickActionExecutor {
                         QuickAccessPrefs.MiniAction.OK -> client.pressEnter()
                         QuickAccessPrefs.MiniAction.BACK -> client.pressKey("BACK")
                         QuickAccessPrefs.MiniAction.HOME -> client.pressKey("HOME")
+                        QuickAccessPrefs.MiniAction.MENU -> client.pressKey("MENU")
+                        QuickAccessPrefs.MiniAction.INPUT -> client.pressKey("HOME")
                         QuickAccessPrefs.MiniAction.UP -> client.pressUp()
                         QuickAccessPrefs.MiniAction.DOWN -> client.pressDown()
                         QuickAccessPrefs.MiniAction.LEFT -> client.pressLeft()
@@ -192,6 +231,8 @@ object QuickActionExecutor {
             QuickAccessPrefs.MiniAction.OK -> SamsungProto.KEY_ENTER
             QuickAccessPrefs.MiniAction.BACK -> SamsungProto.KEY_RETURN
             QuickAccessPrefs.MiniAction.HOME -> SamsungProto.KEY_HOME
+            QuickAccessPrefs.MiniAction.MENU -> SamsungProto.KEY_MENU
+            QuickAccessPrefs.MiniAction.INPUT -> SamsungProto.KEY_SOURCE
             QuickAccessPrefs.MiniAction.UP -> SamsungProto.KEY_UP
             QuickAccessPrefs.MiniAction.DOWN -> SamsungProto.KEY_DOWN
             QuickAccessPrefs.MiniAction.LEFT -> SamsungProto.KEY_LEFT
@@ -240,6 +281,8 @@ object QuickActionExecutor {
             QuickAccessPrefs.MiniAction.OK -> ShieldProto.KEYCODE_DPAD_CENTER
             QuickAccessPrefs.MiniAction.BACK -> ShieldProto.KEYCODE_BACK
             QuickAccessPrefs.MiniAction.HOME -> ShieldProto.KEYCODE_HOME
+            QuickAccessPrefs.MiniAction.MENU -> ShieldProto.KEYCODE_SETTINGS
+            QuickAccessPrefs.MiniAction.INPUT -> ShieldProto.KEYCODE_TV_INPUT
             QuickAccessPrefs.MiniAction.UP -> ShieldProto.KEYCODE_DPAD_UP
             QuickAccessPrefs.MiniAction.DOWN -> ShieldProto.KEYCODE_DPAD_DOWN
             QuickAccessPrefs.MiniAction.LEFT -> ShieldProto.KEYCODE_DPAD_LEFT
@@ -283,6 +326,8 @@ object QuickActionExecutor {
             QuickAccessPrefs.MiniAction.OK -> roku.pressKey(RokuProto.KEY_SELECT, tv.ip)
             QuickAccessPrefs.MiniAction.BACK -> roku.pressKey(RokuProto.KEY_BACK, tv.ip)
             QuickAccessPrefs.MiniAction.HOME -> roku.pressKey(RokuProto.KEY_HOME, tv.ip)
+            QuickAccessPrefs.MiniAction.MENU -> roku.pressKey(RokuProto.KEY_INFO, tv.ip)
+            QuickAccessPrefs.MiniAction.INPUT -> roku.pressKey(RokuProto.KEY_HOME, tv.ip)
             QuickAccessPrefs.MiniAction.UP -> roku.pressKey(RokuProto.KEY_UP, tv.ip)
             QuickAccessPrefs.MiniAction.DOWN -> roku.pressKey(RokuProto.KEY_DOWN, tv.ip)
             QuickAccessPrefs.MiniAction.LEFT -> roku.pressKey(RokuProto.KEY_LEFT, tv.ip)
@@ -328,6 +373,8 @@ object QuickActionExecutor {
             QuickAccessPrefs.MiniAction.OK -> wifi.sendKeyTap(HidProtocol.KEY_ENTER)
             QuickAccessPrefs.MiniAction.BACK -> wifi.sendKeyTap(HidProtocol.KEY_ESC)
             QuickAccessPrefs.MiniAction.HOME -> wifi.sendKeyTap(HidProtocol.KEY_HOME)
+            QuickAccessPrefs.MiniAction.MENU,
+            QuickAccessPrefs.MiniAction.INPUT -> wifi.sendKeyTap(HidProtocol.KEY_MENU)
             QuickAccessPrefs.MiniAction.UP -> wifi.sendKeyTap(HidProtocol.KEY_UP)
             QuickAccessPrefs.MiniAction.DOWN -> wifi.sendKeyTap(HidProtocol.KEY_DOWN)
             QuickAccessPrefs.MiniAction.LEFT -> wifi.sendKeyTap(HidProtocol.KEY_LEFT)
@@ -345,10 +392,8 @@ object QuickActionExecutor {
         pc: TvStore.Tv,
         action: QuickAccessPrefs.MiniAction,
     ): ActionOutcome {
-        val bt = BluetoothHidClient.getInstance(context)
-        if (!bt.isConnected()) {
-            return ActionOutcome(false, pc.name, "${pc.name} Bluetooth not connected")
-        }
+        val bt = ensureBluetoothPcConnected(context, pc)
+            ?: return ActionOutcome(false, pc.name, "${pc.name} Bluetooth not connected")
         when (action) {
             QuickAccessPrefs.MiniAction.POWER ->
                 return ActionOutcome(false, pc.name, "${pc.name} does not support Power over Bluetooth")
@@ -367,6 +412,8 @@ object QuickActionExecutor {
             QuickAccessPrefs.MiniAction.OK -> bt.sendKeyTap(HidProtocol.KEY_ENTER)
             QuickAccessPrefs.MiniAction.BACK -> bt.sendKeyTap(HidProtocol.KEY_ESC)
             QuickAccessPrefs.MiniAction.HOME -> bt.sendKeyTap(HidProtocol.KEY_HOME)
+            QuickAccessPrefs.MiniAction.MENU,
+            QuickAccessPrefs.MiniAction.INPUT -> bt.sendKeyTap(HidProtocol.KEY_MENU)
             QuickAccessPrefs.MiniAction.UP -> bt.sendKeyTap(HidProtocol.KEY_UP)
             QuickAccessPrefs.MiniAction.DOWN -> bt.sendKeyTap(HidProtocol.KEY_DOWN)
             QuickAccessPrefs.MiniAction.LEFT -> bt.sendKeyTap(HidProtocol.KEY_LEFT)
@@ -410,11 +457,8 @@ object QuickActionExecutor {
                 ensureWifiPcConnected(appCtx, target)
                     ?: return ActionOutcome(false, target.name, "${target.name} is not connected")
             } else {
-                val bt = BluetoothHidClient.getInstance(appCtx)
-                if (!bt.isConnected()) {
-                    return ActionOutcome(false, target.name, "${target.name} Bluetooth not connected")
-                }
-                bt
+                ensureBluetoothPcConnected(appCtx, target)
+                    ?: return ActionOutcome(false, target.name, "${target.name} Bluetooth not connected")
             }
             if (sys != null) {
                 val wireId = sys.wireId

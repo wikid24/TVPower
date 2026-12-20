@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -86,7 +87,10 @@ class QuickPadActivity : AppCompatActivity() {
     private lateinit var mouseBtnRow: LinearLayout
     private var pcTouchpad: PcTouchpadGesture? = null
     private var statusBadge: TextView? = null
+    private var statusDot: View? = null
     private var activeKeyboardInput: PcKeyEditText? = null
+    private var btStateCallback: ((BluetoothHidClient.State) -> Unit)? = null
+    private var wifiStateCallback: ((WifiPcClient.State) -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -122,7 +126,6 @@ class QuickPadActivity : AppCompatActivity() {
         activeMode = pickInitialMode(requested)
 
         buildUi()
-        warmTargetConnection()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -132,6 +135,7 @@ class QuickPadActivity : AppCompatActivity() {
         val resolved = QuickAccessPrefs.resolveControllableDevice(prefs, configuredTargetId)
         val requested = QuickAccessPrefs.PadStartMode.fromId(intent.getStringExtra(EXTRA_START_MODE))
         if (resolved != null && resolved.id != targetDevice.id) {
+            detachPcStateListeners()
             targetDevice = resolved
             caps = DeviceCapabilities.forDevice(resolved)
             val savedApps = loadSavedAppsForTarget()
@@ -164,13 +168,29 @@ class QuickPadActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         HeadlessIdleReaper.onUiStarted(this)
+        warmTargetConnection()
     }
 
     override fun onStop() {
         super.onStop()
+        detachPcStateListeners()
         hideSoftKeyboard()
         pcTouchpad?.cancelActiveState()
         HeadlessIdleReaper.onUiStopped(this)
+    }
+
+    private fun detachPcStateListeners() {
+        btStateCallback?.let { cb ->
+            val bt = BluetoothHidClient.getInstance(this)
+            if (bt.onStateChanged === cb) bt.onStateChanged = null
+            bt.setKeepActive(false)
+            btStateCallback = null
+        }
+        wifiStateCallback?.let { cb ->
+            val wifi = WifiPcClient.getInstance(this)
+            if (wifi.onStateChanged === cb) wifi.onStateChanged = null
+            wifiStateCallback = null
+        }
     }
 
     private fun pickInitialMode(requested: QuickAccessPrefs.PadStartMode): PadMode {
@@ -203,29 +223,106 @@ class QuickPadActivity : AppCompatActivity() {
         BluetoothHidClient.getInstance(this)
     }
 
+    private fun setHeaderStatus(text: String, dotColor: Int) {
+        statusBadge?.text = text
+        statusDot?.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(dotColor)
+        }
+    }
+
+    private fun applyBtOverlayState(st: BluetoothHidClient.State) {
+        when (st) {
+            is BluetoothHidClient.State.Connected ->
+                setHeaderStatus("Connected · Bluetooth PC", 0xFF4CAF50.toInt())
+            BluetoothHidClient.State.Connecting ->
+                setHeaderStatus("Connecting via Bluetooth…", 0xFF888888.toInt())
+            BluetoothHidClient.State.BluetoothOff ->
+                setHeaderStatus("Bluetooth is off", 0xFFF44336.toInt())
+            BluetoothHidClient.State.NeedsPermission ->
+                setHeaderStatus("Bluetooth permission required — open app", 0xFFF44336.toInt())
+            is BluetoothHidClient.State.NotPaired ->
+                setHeaderStatus("Not paired — tap Open App to pair", 0xFFFF9800.toInt())
+            BluetoothHidClient.State.Unsupported ->
+                setHeaderStatus("Bluetooth HID requires Android 9+", 0xFFF44336.toInt())
+            BluetoothHidClient.State.Disconnected ->
+                setHeaderStatus("Not connected · Tap to retry", 0xFFF44336.toInt())
+        }
+    }
+
+    private fun applyWifiOverlayState(st: WifiPcClient.State) {
+        when (st) {
+            is WifiPcClient.State.Connected ->
+                setHeaderStatus("Connected · Wi-Fi PC", 0xFF4CAF50.toInt())
+            WifiPcClient.State.Connecting ->
+                setHeaderStatus("Connecting to Wi-Fi PC…", 0xFF888888.toInt())
+            WifiPcClient.State.NeedsPairing ->
+                setHeaderStatus("Pairing required — tap Open App", 0xFFFF9800.toInt())
+            WifiPcClient.State.Disconnected ->
+                setHeaderStatus("Not connected · Tap to retry", 0xFFF44336.toInt())
+        }
+    }
+
     private fun warmTargetConnection() {
         val dev = targetDevice
-        AppExecutors.io {
-            when {
-                TvStore.isWifiPc(dev) -> {
-                    val wifi = QuickActionExecutor.ensureWifiPcConnected(this, dev, timeoutMs = 2_500L)
-                    if (wifi != null) HomeNetworkDetector.recordHomeNetwork(this, prefs)
+        detachPcStateListeners()
+        when {
+            TvStore.isWifiPc(dev) -> {
+                val wifi = WifiPcClient.getInstance(this)
+                val cb: (WifiPcClient.State) -> Unit = { st ->
                     runOnUiThread {
-                        statusBadge?.text = if (wifi != null) "Connected · Wi-Fi PC" else "Connecting…"
+                        if (!isFinishing && TvStore.isWifiPc(targetDevice)) {
+                            applyWifiOverlayState(st)
+                            if (st is WifiPcClient.State.Connected) {
+                                HomeNetworkDetector.recordHomeNetwork(this, prefs)
+                            }
+                        }
                     }
                 }
-                TvStore.isBtPc(dev) -> {
-                    val bt = BluetoothHidClient.getInstance(this)
-                    runOnUiThread {
-                        statusBadge?.text = if (bt.isConnected()) "Connected · Bluetooth PC" else "Bluetooth not connected"
+                wifiStateCallback = cb
+                wifi.onStateChanged = cb
+                applyWifiOverlayState(wifi.state())
+                AppExecutors.io {
+                    if (!wifi.isConnected() && dev.ip.isNotBlank() && dev.clientKey.isNotBlank()) {
+                        wifi.connect(dev.ip, dev.clientKey, dev.name)
                     }
                 }
-                TvStore.isLgTv(dev) && dev.id == TvStore.activeId(prefs) -> {
+            }
+            TvStore.isBtPc(dev) -> {
+                val bt = BluetoothHidClient.getInstance(this)
+                val cb: (BluetoothHidClient.State) -> Unit = { st ->
+                    runOnUiThread {
+                        if (!isFinishing && TvStore.isBtPc(targetDevice)) {
+                            applyBtOverlayState(st)
+                        }
+                    }
+                }
+                btStateCallback = cb
+                bt.setKeepActive(true)
+                bt.onStateChanged = cb
+                val cur = bt.state()
+                if (cur is BluetoothHidClient.State.Connected &&
+                    (dev.ip.isBlank() || cur.address.equals(dev.ip, ignoreCase = true))
+                ) {
+                    applyBtOverlayState(cur)
+                } else {
+                    setHeaderStatus("Connecting via Bluetooth…", 0xFF888888.toInt())
+                    AppExecutors.io {
+                        if (!isFinishing && TvStore.isBtPc(targetDevice) && dev.ip.isNotBlank()) {
+                            bt.start(dev.ip)
+                        }
+                    }
+                }
+            }
+            TvStore.isLgTv(dev) && dev.id == TvStore.activeId(prefs) -> {
+                AppExecutors.io {
                     val client = WebOsClient(this)
                     client.resetConnection()
                     if (activeMode == PadMode.TOUCHPAD) client.warmPointerSession()
                 }
-                TvStore.isShield(dev) && activeMode == PadMode.TOUCHPAD -> {
+            }
+            TvStore.isShield(dev) && activeMode == PadMode.TOUCHPAD -> {
+                AppExecutors.io {
                     ShieldMouseClient.getInstance(this).connectIfPaired(dev.ip)
                 }
             }
@@ -269,7 +366,7 @@ class QuickPadActivity : AppCompatActivity() {
 
         sheet.addView(UiKit.sheetHandle(this, ColorUtil.withAlpha(theme.secondaryText, 0x55), bottomMarginDp = 10))
 
-        // Header: Colored Device Dot + Name + Type + Open App + Close
+        // Header: Transport Icon + Device Name + Live Connection Status + Open App + Close
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -278,15 +375,24 @@ class QuickPadActivity : AppCompatActivity() {
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            if (caps.isPc) {
+                setOnClickListener { warmTargetConnection() }
+            }
         }
         val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        val transportIconRes = if (TvStore.isBtPc(targetDevice)) {
+            R.drawable.ic_transport_bluetooth
+        } else {
+            R.drawable.ic_transport_wifi
+        }
+        val transportTint = if (TvStore.isBtPc(targetDevice)) 0xFF5AC8FA.toInt() else 0xFF34C759.toInt()
         titleRow.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_accent_dot)
-            imageTintList = ColorStateList.valueOf(DeviceCapabilities.badgeColor(targetDevice))
-            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(7) }
+            setImageResource(transportIconRes)
+            imageTintList = ColorStateList.valueOf(transportTint)
+            layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(6) }
         })
         titleRow.addView(TextView(this).apply {
             text = targetDevice.name
@@ -296,13 +402,31 @@ class QuickPadActivity : AppCompatActivity() {
             maxLines = 1
         })
         titleCol.addView(titleRow)
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, 0)
+        }
+        if (caps.isPc) {
+            statusDot = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(6) }
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(0xFF888888.toInt())
+                }
+            }
+            statusRow.addView(statusDot)
+        } else {
+            statusDot = null
+        }
         statusBadge = TextView(this).apply {
             text = caps.displayLabel
             textSize = 12f
             setTextColor(theme.secondaryText)
             maxLines = 1
         }
-        titleCol.addView(statusBadge)
+        statusRow.addView(statusBadge)
+        titleCol.addView(statusRow)
         header.addView(titleCol)
 
         val openAppPill = TextView(this).apply {
@@ -1052,10 +1176,18 @@ class QuickPadActivity : AppCompatActivity() {
             grid.addView(row)
         }
 
+        val topRightAction = when (targetDevice.type) {
+            TvStore.TYPE_SAMSUNG, TvStore.TYPE_ANDROID_TV -> QuickAccessPrefs.MiniAction.INPUT
+            else -> QuickAccessPrefs.MiniAction.MUTE
+        }
         addRow(listOf(
-            makeCell(null, null, onTap = null),
+            if (caps.supportsTvNav) {
+                makeCell(R.drawable.ic_home, "Home") { fireAction(QuickAccessPrefs.MiniAction.HOME) }
+            } else {
+                makeCell(null, null, onTap = null)
+            },
             makeCell(R.drawable.ic_arrow_up, "Up") { fireAction(QuickAccessPrefs.MiniAction.UP) },
-            makeCell(null, null, onTap = null),
+            makeCell(topRightAction.iconFor(caps), topRightAction.labelFor(caps)) { fireAction(topRightAction) },
         ))
         addRow(listOf(
             makeCell(R.drawable.ic_arrow_left, "Left") { fireAction(QuickAccessPrefs.MiniAction.LEFT) },
@@ -1063,9 +1195,19 @@ class QuickPadActivity : AppCompatActivity() {
             makeCell(R.drawable.ic_arrow_right, "Right") { fireAction(QuickAccessPrefs.MiniAction.RIGHT) },
         ))
         addRow(listOf(
-            makeCell(null, null, onTap = null),
+            if (caps.supportsTvNav) {
+                makeCell(R.drawable.ic_android_back, "Back") { fireAction(QuickAccessPrefs.MiniAction.BACK) }
+            } else {
+                makeCell(null, null, onTap = null)
+            },
             makeCell(R.drawable.ic_arrow_down, "Down") { fireAction(QuickAccessPrefs.MiniAction.DOWN) },
-            makeCell(null, null, onTap = null),
+            if (caps.supportsTvNav) {
+                makeCell(R.drawable.ic_settings, QuickAccessPrefs.MiniAction.MENU.labelFor(caps)) {
+                    fireAction(QuickAccessPrefs.MiniAction.MENU)
+                }
+            } else {
+                makeCell(null, null, onTap = null)
+            },
         ))
         padHost.addView(grid)
     }

@@ -95,8 +95,11 @@ class ShieldMouseClient(context: Context) {
     @Volatile var onReady: (() -> Unit)? = null
     @Volatile var onPairingNeeded: (() -> Unit)? = null
     @Volatile var onError: ((String) -> Unit)? = null
+    @Volatile var onConnectionChanged: ((Boolean) -> Unit)? = null
 
     fun isReady(): Boolean = ready && outStream != null
+
+    fun isReadyFor(ip: String): Boolean = ready && outStream != null && ip.isNotBlank() && activeIp == ip
 
     fun isPaired(ip: String): Boolean =
         ip.isNotBlank() &&
@@ -134,6 +137,7 @@ class ShieldMouseClient(context: Context) {
                 if (ready) {
                     waiter?.countDown()
                     onReady?.invoke()
+            onConnectionChanged?.invoke(true)
                 } else if (waiter != null) {
                     synchronized(readyWaiters) { readyWaiters.add(waiter) }
                 }
@@ -564,6 +568,7 @@ class ShieldMouseClient(context: Context) {
                 readyWaiters.forEach { it.countDown() }
             }
             onReady?.invoke()
+            onConnectionChanged?.invoke(true)
 
             while (true) {
                 val (service, body) = ShieldMouseProto.readPacket(inp)
@@ -603,6 +608,7 @@ class ShieldMouseClient(context: Context) {
     private fun closeSessionLocked() {
         keepAliveFuture?.cancel(false)
         keepAliveFuture = null
+        val wasReady = ready
         mouseRangeSent = false
         connecting = false
         ready = false
@@ -619,6 +625,9 @@ class ShieldMouseClient(context: Context) {
             pendingDx = 0
             pendingDy = 0
             flushScheduled = false
+        }
+        if (wasReady) {
+            onConnectionChanged?.invoke(false)
         }
         if (oldSocket != null) {
             AppExecutors.io { runCatching { oldSocket.close() } }

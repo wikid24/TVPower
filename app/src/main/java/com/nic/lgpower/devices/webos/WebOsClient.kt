@@ -1447,7 +1447,7 @@ class WebOsClient(appContext: Context) {
                                         .put("payload", JSONObject().put("standbyMode", "active")).toString()
                                 )
                             }
-                            "mute", "vol_up", "vol_down", "back", "home", "ok", "up", "down", "left", "right" -> {
+                            "mute", "vol_up", "vol_down", "back", "home", "menu", "ok", "up", "down", "left", "right" -> {
                                 webSocket.send(
                                     JSONObject().put("id", "qa_ptr").put("type", "request")
                                         .put("uri", "ssap://com.webos.service.networkinput/getPointerInputSocket")
@@ -1482,6 +1482,7 @@ class WebOsClient(appContext: Context) {
                                 "vol_up" -> "VOLUMEUP"
                                 "vol_down" -> "VOLUMEDOWN"
                                 "home" -> "HOME"
+                                "menu" -> "MENU"
                                 "ok" -> "ENTER"
                                 "up" -> "UP"
                                 "down" -> "DOWN"

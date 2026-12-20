@@ -11,6 +11,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(89, "1.55.2", "2026-12-20", listOf(
+            "Fixed Bluetooth PC widgets (Keyboard, Trackpad, Key Shortcuts, and media controls) failing with Not Connected by actively establishing the Bluetooth HID link with live status and tap-to-retry",
+            "Replaced colored dots on home-screen widgets with Wi-Fi and Bluetooth transport icons matching the in-app device pill bar",
+            "Fixed NVIDIA Shield in-app status dot showing red while connected and aligned connection status dots consistently across all devices",
+            "Aligned D-Pad Remote widget and floating D-Pad corners with the in-app remote (Home top-left, Input/Source or Mute top-right, Back bottom-left, Menu/Options bottom-right)",
+        )),
         Release(88, "1.55.1", "2026-12-20", listOf(
             "Removed Notification Drawer Controls (Quick Settings tiles) to simplify Settings, eliminate system-tile desyncs, and reduce APK size (~1.18 MB)",
             "Renamed the Settings Hub entry to Lock Screen Remote and improved active-device synchronization for Lock Screen Remote and Home-Screen Widgets",
@@ -32,11 +38,6 @@ object ReleaseNotes {
             "Overhauled Bluetooth PC pairing & multi-phone reliability with native phone naming, 1-tap Re-pair, and clean HID unregistration",
             "Added 1-tap in-place Re-pair for NVIDIA Shield and Android TV / Google TV in Device Info",
             "Eliminated remote-switching delay with instant in-place switching, warm connections, cached shortcut views, and ART Baseline Profile",
-        )),
-        Release(84, "1.53.0", "2026-12-18", listOf(
-            "Added a Swipe Pad across all TV-style remotes (LG, Samsung, Android TV, and NVIDIA Shield) with directional swipe feedback",
-            "Updated the Touchpad button to cycle between D-pad, Touchpad, and Swipe Pad, plus a per-device Swipe Pad Vibration toggle",
-            "PC Apps & Steam Games launcher now discovers Microsoft Store / UWP apps (such as Spotify) with native icons (PC Server v2.2.1)",
         )),
     )
 }

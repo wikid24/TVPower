@@ -127,6 +127,8 @@ class WidgetActionReceiver : BroadcastReceiver() {
             WidgetCommand.NEXT_TRACK -> QuickAccessPrefs.MiniAction.NEXT_TRACK
             WidgetCommand.BACK -> QuickAccessPrefs.MiniAction.BACK
             WidgetCommand.HOME -> QuickAccessPrefs.MiniAction.HOME
+            WidgetCommand.MENU -> QuickAccessPrefs.MiniAction.MENU
+            WidgetCommand.INPUT -> QuickAccessPrefs.MiniAction.INPUT
             WidgetCommand.UP -> QuickAccessPrefs.MiniAction.UP
             WidgetCommand.DOWN -> QuickAccessPrefs.MiniAction.DOWN
             WidgetCommand.LEFT -> QuickAccessPrefs.MiniAction.LEFT

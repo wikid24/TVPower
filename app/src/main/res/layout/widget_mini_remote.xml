@@ -20,12 +20,13 @@
         android:paddingHorizontal="2dp">
 
         <ImageView
-            android:id="@+id/widget_mini_accent_dot"
-            android:layout_width="6dp"
-            android:layout_height="6dp"
+            android:id="@+id/widget_mini_transport_icon"
+            android:layout_width="12dp"
+            android:layout_height="12dp"
             android:layout_marginEnd="5dp"
             android:contentDescription="@null"
-            android:src="@drawable/ic_accent_dot" />
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_transport_wifi" />
 
         <TextView
             android:id="@+id/widget_mini_title"

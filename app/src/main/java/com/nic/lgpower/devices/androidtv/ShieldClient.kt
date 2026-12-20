@@ -219,6 +219,7 @@ class ShieldClient(context: Context) {
     @Volatile private var handshakeReady = false
     @Volatile private var watching = false
     @Volatile private var currentStarted = false
+    @Volatile private var hasReceivedStart = false
     @Volatile private var negotiatedFeatures = ShieldProto.FEATURES_ALL
     @Volatile private var imeFieldCounter = 0
     @Volatile private var imeValue = ""
@@ -254,7 +255,7 @@ class ShieldClient(context: Context) {
                 val gen = readerGeneration
                 val status = when {
                     !handshakeReady -> Status.Connecting
-                    currentStarted -> Status.Connected
+                    !hasReceivedStart || currentStarted -> Status.Connected
                     else -> Status.Sleeping
                 }
                 onStatus(status)
@@ -402,12 +403,15 @@ class ShieldClient(context: Context) {
                 writeFrameRaw(ShieldProto.remoteSetActive(negotiatedFeatures))
                 handshakeReady = true
                 readyLatch.countDown()
-                onStatusChanged?.invoke(if (currentStarted) Status.Connected else Status.Sleeping)
+                onStatusChanged?.invoke(
+                    if (!hasReceivedStart || currentStarted) Status.Connected else Status.Sleeping
+                )
             }
             is ShieldProto.IncomingRemote.PingRequest -> {
                 writeFrameRaw(ShieldProto.remotePingResponse(msg.val1))
             }
             is ShieldProto.IncomingRemote.Start -> {
+                hasReceivedStart = true
                 currentStarted = msg.started
                 if (handshakeReady) {
                     onStatusChanged?.invoke(if (msg.started) Status.Connected else Status.Sleeping)
@@ -476,6 +480,7 @@ class ShieldClient(context: Context) {
         connectedIp = ""
         handshakeReady = false
         currentStarted = false
+        hasReceivedStart = false
         readyLatch = CountDownLatch(1)
         negotiatedFeatures = ShieldProto.FEATURES_ALL
         imeCounter = 0

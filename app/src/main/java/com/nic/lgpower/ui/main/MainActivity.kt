@@ -2063,32 +2063,50 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (shieldMode) {
-            if (shieldClient.deviceIp.isBlank()) {
+            val targetIp = shieldClient.deviceIp
+            if (targetIp.isBlank()) {
                 setStatus(TvStatus.DISCONNECTED)
                 return
             }
-            if (!androidTvMode) shieldMouseClient.connectIfPaired(shieldClient.deviceIp)
+            val watchAlive = AtomicBoolean(true)
+            var lastRemoteStatus: ShieldClient.Status = ShieldClient.Status.Connecting
+            fun updateShieldStatusDot() {
+                if (!watchAlive.get() || isFinishing || !shieldMode) return
+                val companionConnected = !androidTvMode && shieldMouseClient.isReadyFor(targetIp)
+                val dotStatus = when {
+                    lastRemoteStatus == ShieldClient.Status.Connected || companionConnected -> TvStatus.CONNECTED
+                    lastRemoteStatus == ShieldClient.Status.Connecting -> TvStatus.CHECKING
+                    else -> TvStatus.DISCONNECTED
+                }
+                setStatus(dotStatus)
+            }
+
+            if (!androidTvMode) {
+                shieldMouseClient.onConnectionChanged = {
+                    runOnUiThread { updateShieldStatusDot() }
+                }
+                shieldMouseClient.connectIfPaired(targetIp)
+            }
             shieldClient.onVolumeChanged = { info ->
                 runOnUiThread {
+                    if (!watchAlive.get()) return@runOnUiThread
                     val lvl = info.levelPercent
                     if (lvl != null) setVolumeState(lvl, info.muted) else applyMuteUi(info.muted)
                 }
             }
             val stopShield = shieldClient.watchConnection(keepSocketOnStop = true) { st ->
                 runOnUiThread {
-                    if (stopWatching == null) return@runOnUiThread
-                    when (st) {
-                        ShieldClient.Status.Connecting -> setStatus(TvStatus.CHECKING)
-                        ShieldClient.Status.Connected -> setStatus(TvStatus.CONNECTED)
-                        ShieldClient.Status.Sleeping -> setStatus(TvStatus.PAIRING)
-                        ShieldClient.Status.Disconnected -> setStatus(TvStatus.DISCONNECTED)
-                    }
+                    lastRemoteStatus = st
+                    updateShieldStatusDot()
                 }
             }
             stopWatching = {
+                watchAlive.set(false)
                 shieldClient.onVolumeChanged = null
+                shieldMouseClient.onConnectionChanged = null
                 stopShield()
             }
+            updateShieldStatusDot()
             return
         }
         if (samsungMode) {

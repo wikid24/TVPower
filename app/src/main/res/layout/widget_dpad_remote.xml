@@ -8,7 +8,7 @@
     android:orientation="vertical"
     android:padding="10dp">
 
-    <!-- Header: Accent Dot + Device Name + Instant Touchpad / Swipe Pad Overlay button -->
+    <!-- Header: Transport Icon + Device Name + Instant Touchpad / Swipe Pad Overlay button -->
     <LinearLayout
         android:id="@+id/widget_dpad_header"
         android:layout_width="match_parent"
@@ -19,12 +19,13 @@
         android:paddingHorizontal="2dp">
 
         <ImageView
-            android:id="@+id/widget_dpad_accent_dot"
-            android:layout_width="7dp"
-            android:layout_height="7dp"
-            android:layout_marginEnd="6dp"
+            android:id="@+id/widget_dpad_transport_icon"
+            android:layout_width="13dp"
+            android:layout_height="13dp"
+            android:layout_marginEnd="5dp"
             android:contentDescription="@null"
-            android:src="@drawable/ic_accent_dot" />
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_transport_wifi" />
 
         <TextView
             android:id="@+id/widget_dpad_title"
@@ -66,7 +67,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Row 1: Back | Up | Home -->
+    <!-- Row 1 (matches in-app top surround): Home | Up | Input/Source or Mute (per device) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -75,7 +76,7 @@
         android:orientation="horizontal">
 
         <FrameLayout
-            android:id="@+id/widget_dpad_back"
+            android:id="@+id/widget_dpad_home"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
@@ -85,7 +86,7 @@
                 android:layout_height="20dp"
                 android:layout_gravity="center"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_android_back"
+                android:src="@drawable/ic_home"
                 android:tint="@color/widget_sub"
                 tools:ignore="UseAppTint" />
         </FrameLayout>
@@ -108,17 +109,18 @@
         </FrameLayout>
 
         <FrameLayout
-            android:id="@+id/widget_dpad_home"
+            android:id="@+id/widget_dpad_top_right"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:background="@drawable/bg_widget_action_btn">
             <ImageView
+                android:id="@+id/widget_dpad_top_right_icon"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
                 android:layout_gravity="center"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_home"
+                android:src="@drawable/ic_android_mute"
                 android:tint="@color/widget_sub"
                 tools:ignore="UseAppTint" />
         </FrameLayout>
@@ -183,7 +185,7 @@
         </FrameLayout>
     </LinearLayout>
 
-    <!-- Row 3: Vol - | Down | Vol + -->
+    <!-- Row 3 (matches in-app bottom surround): Back | Down | Menu -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -193,7 +195,7 @@
         android:orientation="horizontal">
 
         <FrameLayout
-            android:id="@+id/widget_dpad_vol_down"
+            android:id="@+id/widget_dpad_back"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
@@ -203,7 +205,7 @@
                 android:layout_height="20dp"
                 android:layout_gravity="center"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_volume_down"
+                android:src="@drawable/ic_android_back"
                 android:tint="@color/widget_sub"
                 tools:ignore="UseAppTint" />
         </FrameLayout>
@@ -226,7 +228,7 @@
         </FrameLayout>
 
         <FrameLayout
-            android:id="@+id/widget_dpad_vol_up"
+            android:id="@+id/widget_dpad_menu"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
@@ -236,13 +238,13 @@
                 android:layout_height="20dp"
                 android:layout_gravity="center"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_volume_up"
+                android:src="@drawable/ic_settings"
                 android:tint="@color/widget_sub"
                 tools:ignore="UseAppTint" />
         </FrameLayout>
     </LinearLayout>
 
-    <!-- Optional Row 4 (shown when widget height >= 200dp): Power | Mute | Play/Pause -->
+    <!-- Optional Row 4 (shown when widget height >= 200dp): Power | Vol - | Mute* | Vol + | Play/Pause -->
     <LinearLayout
         android:id="@+id/widget_dpad_bottom_row"
         android:layout_width="match_parent"
@@ -256,6 +258,7 @@
             android:id="@+id/widget_dpad_power"
             android:layout_width="0dp"
             android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_widget_action_btn">
             <ImageView
@@ -269,10 +272,27 @@
         </FrameLayout>
 
         <FrameLayout
+            android:id="@+id/widget_dpad_vol_down"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_widget_action_btn">
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_volume_down"
+                android:tint="@color/widget_fg"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+
+        <FrameLayout
             android:id="@+id/widget_dpad_mute"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginHorizontal="6dp"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_widget_action_btn">
             <ImageView
@@ -281,6 +301,23 @@
                 android:layout_gravity="center"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_android_mute"
+                android:tint="@color/widget_fg"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/widget_dpad_vol_up"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_widget_action_btn">
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_volume_up"
                 android:tint="@color/widget_fg"
                 tools:ignore="UseAppTint" />
         </FrameLayout>

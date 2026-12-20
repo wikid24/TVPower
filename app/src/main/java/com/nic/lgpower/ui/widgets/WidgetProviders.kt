@@ -193,8 +193,7 @@ object WidgetRenderer {
         val showDeviceRow = displaySubtitle.isNotBlank()
         views.setViewVisibility(R.id.widget_qa_device_row, if (showDeviceRow) View.VISIBLE else View.GONE)
         if (showDeviceRow) {
-            val dotColor = if (reachability.isAvailable) DeviceCapabilities.badgeColor(target) else AWAY_DOT_COLOR
-            views.setInt(R.id.widget_qa_accent_dot, "setColorFilter", dotColor)
+            applyTransportIcon(views, R.id.widget_qa_transport_icon, target, reachability.isAvailable)
             views.setTextViewText(R.id.widget_qa_subtitle, displaySubtitle)
         }
 
@@ -254,19 +253,14 @@ object WidgetRenderer {
             !reachability.isAvailable -> reachability.shortStatus
             else -> DeviceCapabilities.forDevice(target).shortLabel
         }
-        val dotColor = if (target != null && reachability.isAvailable) {
-            DeviceCapabilities.badgeColor(target)
-        } else {
-            AWAY_DOT_COLOR
-        }
 
         val views = RemoteViews(appCtx.packageName, R.layout.widget_mini_remote)
 
-        // Always display the slim colored device-identity strip (even at 4×1) so multiple
+        // Always display the slim transport + device-name strip (even at 4×1) so multiple
         // home-screen bars are unmistakable; show button text labels when height >= 80dp (4×2+).
         val showLabels = minH >= 80
         views.setViewVisibility(R.id.widget_mini_header, View.VISIBLE)
-        views.setInt(R.id.widget_mini_accent_dot, "setColorFilter", dotColor)
+        applyTransportIcon(views, R.id.widget_mini_transport_icon, target, reachability.isAvailable)
         views.setTextViewText(R.id.widget_mini_title, headerTitle)
         views.setTextViewText(R.id.widget_mini_type, rightBadge)
         if (target == null) {
@@ -336,14 +330,8 @@ object WidgetRenderer {
             !reachability.isAvailable -> "${target.name} · ${reachability.shortStatus}"
             else -> DeviceCapabilities.compactDeviceTag(target)
         }
-        val dotColor = if (target != null && reachability.isAvailable) {
-            DeviceCapabilities.badgeColor(target)
-        } else {
-            AWAY_DOT_COLOR
-        }
-
         val views = RemoteViews(appCtx.packageName, R.layout.widget_dpad_remote)
-        views.setInt(R.id.widget_dpad_accent_dot, "setColorFilter", dotColor)
+        applyTransportIcon(views, R.id.widget_dpad_transport_icon, target, reachability.isAvailable)
         views.setTextViewText(R.id.widget_dpad_title, headerTitle)
         if (target == null) {
             views.setOnClickPendingIntent(
@@ -364,23 +352,39 @@ object WidgetRenderer {
             buildOpenPadPendingIntent(appCtx, widgetId * 64 + 60, effectiveTargetId, overlayPad),
         )
 
-        // Hide TV-only Back/Home/Power cells if a D-Pad widget is ever pinned to a device without them
-        views.setViewVisibility(R.id.widget_dpad_back, if (caps.supportsTvNav) View.VISIBLE else View.INVISIBLE)
+        // Match in-app D-Pad surround for muscle memory:
+        // Top-Left = Home, Top-Right = Input/Source (Samsung/Android TV) or Mute (LG/Roku/Shield/PC),
+        // Bottom-Left = Back, Bottom-Right = Menu/Options.
+        val topRightCmd = WidgetCommand.dpadTopRightFor(target)
+        views.setImageViewResource(R.id.widget_dpad_top_right_icon, topRightCmd.iconFor(caps))
+        views.setContentDescription(R.id.widget_dpad_top_right, topRightCmd.labelFor(caps))
+        views.setContentDescription(R.id.widget_dpad_menu, WidgetCommand.MENU.labelFor(caps))
+
+        // Hide TV-only Home/Back/Menu/Power cells if a D-Pad widget is ever pinned to a device without them
         views.setViewVisibility(R.id.widget_dpad_home, if (caps.supportsTvNav) View.VISIBLE else View.INVISIBLE)
+        views.setViewVisibility(R.id.widget_dpad_back, if (caps.supportsTvNav) View.VISIBLE else View.INVISIBLE)
+        views.setViewVisibility(R.id.widget_dpad_menu, if (caps.supportsTvNav) View.VISIBLE else View.INVISIBLE)
         views.setViewVisibility(R.id.widget_dpad_power, if (caps.supportsPower) View.VISIBLE else View.GONE)
+        // Avoid duplicating Mute in the bottom bar when Top-Right already shows Mute
+        views.setViewVisibility(
+            R.id.widget_dpad_mute,
+            if (topRightCmd == WidgetCommand.MUTE) View.GONE else View.VISIBLE,
+        )
 
         val bindings = listOf(
-            R.id.widget_dpad_back to WidgetCommand.BACK,
-            R.id.widget_dpad_up to WidgetCommand.UP,
             R.id.widget_dpad_home to WidgetCommand.HOME,
+            R.id.widget_dpad_up to WidgetCommand.UP,
+            R.id.widget_dpad_top_right to topRightCmd,
             R.id.widget_dpad_left to WidgetCommand.LEFT,
             R.id.widget_dpad_ok to WidgetCommand.OK,
             R.id.widget_dpad_right to WidgetCommand.RIGHT,
-            R.id.widget_dpad_vol_down to WidgetCommand.VOL_DOWN,
+            R.id.widget_dpad_back to WidgetCommand.BACK,
             R.id.widget_dpad_down to WidgetCommand.DOWN,
-            R.id.widget_dpad_vol_up to WidgetCommand.VOL_UP,
+            R.id.widget_dpad_menu to WidgetCommand.MENU,
             R.id.widget_dpad_power to WidgetCommand.POWER,
+            R.id.widget_dpad_vol_down to WidgetCommand.VOL_DOWN,
             R.id.widget_dpad_mute to WidgetCommand.MUTE,
+            R.id.widget_dpad_vol_up to WidgetCommand.VOL_UP,
             R.id.widget_dpad_play_pause to WidgetCommand.PLAY_PAUSE,
         )
         bindings.forEachIndexed { idx, (viewId, cmd) ->
@@ -403,6 +407,37 @@ object WidgetRenderer {
         val active = TvStore.active(prefs)
         if (active != null && DeviceCapabilities.forDevice(active).supportsTvNav) return active
         return controllable.firstOrNull { DeviceCapabilities.forDevice(it).supportsTvNav } ?: active ?: controllable.first()
+    }
+
+    private fun applyTransportIcon(
+        views: RemoteViews,
+        viewId: Int,
+        target: TvStore.Tv?,
+        isAvailable: Boolean,
+    ) {
+        if (target == null) {
+            views.setViewVisibility(viewId, View.GONE)
+            return
+        }
+        val iconRes: Int
+        val tint: Int
+        when {
+            TvStore.isBtPc(target) -> {
+                iconRes = R.drawable.ic_transport_bluetooth
+                tint = if (isAvailable) 0xFF5AC8FA.toInt() else AWAY_DOT_COLOR
+            }
+            TvStore.isSmartHome(target) -> {
+                iconRes = R.drawable.ic_lightbulb
+                tint = if (isAvailable) 0xFFF59E0B.toInt() else AWAY_DOT_COLOR
+            }
+            else -> {
+                iconRes = R.drawable.ic_transport_wifi
+                tint = if (isAvailable) 0xFF34C759.toInt() else AWAY_DOT_COLOR
+            }
+        }
+        views.setViewVisibility(viewId, View.VISIBLE)
+        views.setImageViewResource(viewId, iconRes)
+        views.setInt(viewId, "setColorFilter", tint)
     }
 
     private fun resolveQuickActionTarget(prefs: android.content.SharedPreferences, cfg: WidgetConfig): TvStore.Tv? {

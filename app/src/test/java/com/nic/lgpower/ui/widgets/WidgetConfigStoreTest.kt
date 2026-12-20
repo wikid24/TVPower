@@ -1,5 +1,7 @@
 package com.nic.lgpower.ui.widgets
 
+import com.nic.lgpower.core.DeviceCapabilities
+import com.nic.lgpower.core.TvStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -131,5 +133,25 @@ class WidgetConfigStoreTest {
         )
         val parsed = WidgetConfigStore.parseJson(WidgetConfigStore.toJson(keyShortcutCfg), 42)
         assertEquals(WidgetAction.PcKeyShortcut("Alt+Tab", "Switch App"), parsed.action)
+    }
+
+    @Test
+    fun dpadTopRightAndMenuAlignWithDeviceCapabilities() {
+        val lg = TvStore.Tv("l1", "LG", "192.168.1.2", "", "", type = TvStore.TYPE_WEBOS)
+        val samsung = TvStore.Tv("s1", "Samsung", "192.168.1.3", "", "", type = TvStore.TYPE_SAMSUNG)
+        val androidTv = TvStore.Tv("a1", "Sony", "192.168.1.4", "", "", type = TvStore.TYPE_ANDROID_TV)
+        val shield = TvStore.Tv("sh1", "Shield", "192.168.1.5", "", "", type = TvStore.TYPE_SHIELD)
+        val roku = TvStore.Tv("r1", "Roku", "192.168.1.6", "", "", type = TvStore.TYPE_ROKU)
+
+        assertEquals(WidgetCommand.INPUT, WidgetCommand.dpadTopRightFor(samsung))
+        assertEquals(WidgetCommand.INPUT, WidgetCommand.dpadTopRightFor(androidTv))
+        assertEquals(WidgetCommand.MUTE, WidgetCommand.dpadTopRightFor(shield))
+        assertEquals(WidgetCommand.MUTE, WidgetCommand.dpadTopRightFor(lg))
+        assertEquals(WidgetCommand.MUTE, WidgetCommand.dpadTopRightFor(roku))
+
+        assertEquals("Source", WidgetCommand.INPUT.labelFor(DeviceCapabilities.forDevice(samsung)))
+        assertEquals("Input", WidgetCommand.INPUT.labelFor(DeviceCapabilities.forDevice(androidTv)))
+        assertEquals("Options (*)", WidgetCommand.MENU.labelFor(DeviceCapabilities.forDevice(roku)))
+        assertEquals("Menu", WidgetCommand.MENU.labelFor(DeviceCapabilities.forDevice(lg)))
     }
 }

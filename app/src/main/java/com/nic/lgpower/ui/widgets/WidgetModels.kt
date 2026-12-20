@@ -48,6 +48,8 @@ enum class WidgetCommand(
     OK("ok", "OK / Select", "OK", R.drawable.ic_ok),
     BACK("back", "Back", "Back", R.drawable.ic_android_back),
     HOME("home", "Home", "Home", R.drawable.ic_home),
+    MENU("menu", "Menu", "Menu", R.drawable.ic_settings),
+    INPUT("input", "Input / Source", "Input", R.drawable.ic_input),
     UP("up", "D-Pad Up", "Up", R.drawable.ic_arrow_up),
     DOWN("down", "D-Pad Down", "Down", R.drawable.ic_arrow_down),
     LEFT("left", "D-Pad Left", "Left", R.drawable.ic_arrow_left),
@@ -60,7 +62,8 @@ enum class WidgetCommand(
 
     fun isSupportedBy(caps: DeviceCapabilities): Boolean = when (this) {
         POWER -> caps.supportsPower
-        OK, BACK, HOME, UP, DOWN, LEFT, RIGHT -> caps.supportsTvNav
+        OK, BACK, HOME, MENU, UP, DOWN, LEFT, RIGHT -> caps.supportsTvNav
+        INPUT -> caps.type == TvStore.TYPE_SAMSUNG || caps.type == TvStore.TYPE_ANDROID_TV
         SCREEN_OFF -> caps.supportsScreenOff
         PREV_TRACK, NEXT_TRACK -> caps.supportsMediaSkip
         KEYBOARD, KEY_SHORTCUTS -> caps.isPc
@@ -72,6 +75,8 @@ enum class WidgetCommand(
         if (caps == null) return label
         return when (this) {
             POWER -> if (caps.isPc) "Sleep / Wake" else label
+            MENU -> if (caps.type == TvStore.TYPE_ROKU) "Options (*)" else label
+            INPUT -> if (caps.type == TvStore.TYPE_SAMSUNG) "Source" else "Input"
             OPEN_PAD -> caps.padActionLabel
             APP_SHORTCUTS -> if (caps.isPc) "PC Apps & Games" else "App Shortcuts"
             else -> label
@@ -82,6 +87,8 @@ enum class WidgetCommand(
         if (caps == null) return shortLabel
         return when (this) {
             POWER -> if (caps.isPc) "Sleep" else shortLabel
+            MENU -> if (caps.type == TvStore.TYPE_ROKU) "Options" else shortLabel
+            INPUT -> if (caps.type == TvStore.TYPE_SAMSUNG) "Source" else "Input"
             OPEN_PAD -> caps.padShortLabel
             else -> shortLabel
         }
@@ -111,6 +118,17 @@ enum class WidgetCommand(
         fun defaultMiniButtonsFor(target: TvStore.Tv?): List<WidgetCommand> {
             val caps = DeviceCapabilities.forDevice(target)
             return if (target != null && !caps.supportsPower) DEFAULT_PC_BT_MINI_BUTTONS else DEFAULT_MINI_BUTTONS
+        }
+
+        /**
+         * Top-right corner command for the 3×3 D-Pad widget & floating D-Pad, matching the in-app
+         * top row (`Home | Mute | Input/Source`):
+         * - Samsung TV & Android TV / Google TV -> single-tap headless `INPUT` (Source / Input)
+         * - NVIDIA Shield (no Input), LG webOS & Roku (in-app Input is an interactive picker), PCs -> `MUTE`
+         */
+        fun dpadTopRightFor(target: TvStore.Tv?): WidgetCommand = when (target?.type) {
+            TvStore.TYPE_SAMSUNG, TvStore.TYPE_ANDROID_TV -> INPUT
+            else -> MUTE
         }
 
         fun quickActionOptionsFor(target: TvStore.Tv?, fallbackDevices: List<TvStore.Tv> = emptyList()): List<WidgetCommand> =
