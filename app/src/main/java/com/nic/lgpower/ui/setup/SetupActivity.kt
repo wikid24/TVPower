@@ -723,6 +723,7 @@ class SetupActivity : AppCompatActivity() {
                                     TvStore.switchTo(prefs, existingShield.id)
                                     shieldClient.savePairedDevice(ip, session.fingerprint(), existingShield.type)
                                     TvStore.syncFromLive(prefs)
+                                    com.nic.lgpower.quickaccess.QuickAccessPrefs.notifyActiveDeviceChanged(this, prefs)
                                     Toast.makeText(this, "Re-paired ${existingShield.name}", Toast.LENGTH_SHORT).show()
                                     finish()
                                 } else {
@@ -1649,6 +1650,7 @@ class SetupActivity : AppCompatActivity() {
         added = true
         TvStore.update(prefs, existing.id, existing.name, address, address)
         TvStore.switchTo(prefs, existing.id)
+        com.nic.lgpower.quickaccess.QuickAccessPrefs.notifyActiveDeviceChanged(this, prefs)
         Toast.makeText(this, "Paired ${existing.name} with this phone", Toast.LENGTH_SHORT).show()
         finish()
     }

@@ -181,8 +181,8 @@ class SettingsBackupTest {
 
         assertEquals(1, backup.summary.deviceCount)
         assertTrue(backup.summary.hasMiniRemoteEnabled)
-        assertTrue("qs_tiles_enabled" in backup.prefs)
-        assertTrue("qs_tile_power_target_id" in backup.prefs)
+        assertFalse("Retired QS tile keys must not be exported", "qs_tiles_enabled" in backup.prefs)
+        assertFalse("Retired QS tile keys must not be exported", "qs_tile_power_target_id" in backup.prefs)
         assertTrue("mini_remote_enabled" in backup.prefs)
         assertTrue("mini_remote_buttons" in backup.prefs)
         assertFalse("Per-phone widget IDs must not be exported", "widget_cfg_v2_42" in backup.prefs)
@@ -192,7 +192,6 @@ class SettingsBackupTest {
         val targetPrefs = memoryPrefs(mutableMapOf("widget_cfg_v2_99" to """{"kind":"mini_remote"}"""))
         assertTrue(SettingsBackup.applyPrefs(targetPrefs, backup.prefs, currentVersionCode = 87))
         assertEquals("""{"kind":"mini_remote"}""", targetPrefs.getString("widget_cfg_v2_99", null))
-        assertEquals("rk1", targetPrefs.getString("qs_tile_power_target_id", null))
         assertEquals("power,mute,vol_down,vol_up", targetPrefs.getString("mini_remote_buttons", null))
     }
 

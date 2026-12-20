@@ -37,7 +37,7 @@ internal enum class SettingsPage(
     PC_FEATURES(R.id.page_pc_features, "TV HDMI Link & Experimental", deviceScoped = true),
     SMART_HOME(R.id.page_smart_home, "Smart Lights", deviceScoped = true),
     DEVICE_APPEARANCE(R.id.page_device_appearance, "Theme & Accent", deviceScoped = true),
-    QUICK_ACCESS(R.id.page_quick_access, "Notification & Lock Screen"),
+    QUICK_ACCESS(R.id.page_quick_access, "Lock Screen Remote"),
     APPEARANCE_GENERAL(R.id.page_appearance_general, "Appearance & Display"),
     BACKUP(R.id.page_backup, "Backup & Restore"),
     ABOUT(R.id.page_about, "About & Updates"),
@@ -329,15 +329,14 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
         }
 
         // 3. App Settings hub card summaries
-        val qsEnabled = QuickAccessPrefs.isQsTilesEnabled(prefs)
         val miniEnabled = QuickAccessPrefs.isMiniRemoteEnabled(prefs) &&
             NotificationMiniRemote.hasNotificationPermission(activity)
-        val qaParts = buildList {
-            if (qsEnabled) add("Drawer controls: ${QuickAccessPrefs.activeTilesSummary(prefs)}") else add("Drawer controls off")
-            add(if (miniEnabled) "Lock screen remote on" else "Lock screen remote off")
+        activity.findViewById<TextView>(R.id.tv_hub_quick_access_summary).text = if (miniEnabled) {
+            val targetLabel = QuickAccessPrefs.targetDisplayLabel(prefs, QuickAccessPrefs.getMiniRemoteTargetId(prefs))
+            "On · $targetLabel"
+        } else {
+            "Off · Tap to show quick controls on your lock screen"
         }
-        activity.findViewById<TextView>(R.id.tv_hub_quick_access_summary).text =
-            qaParts.joinToString(" · ")
 
         val globalThemeName = activity.findViewById<TextView>(R.id.tv_current_theme)?.text?.toString()
             ?.ifBlank { "Dark" } ?: "Dark"

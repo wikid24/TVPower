@@ -447,7 +447,7 @@ object SettingsBackupUi {
         }
         if (backup.summary.hasMiniRemoteEnabled && !NotificationMiniRemote.hasNotificationPermission(activity)) {
             content.addView(TextView(activity).apply {
-                text = "Note: Lock Screen Remote is enabled in this backup. After restoring, toggle it in Settings › Notification & Lock Screen to grant notification permission on this phone."
+                text = "Note: Lock Screen Remote is enabled in this backup. After restoring, toggle it in Settings › Lock Screen Remote to grant notification permission on this phone."
                 textSize = 12f
                 setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xCC))
                 setPadding(0, dp(8), 0, 0)

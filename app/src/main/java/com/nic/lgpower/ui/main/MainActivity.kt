@@ -1402,7 +1402,7 @@ class MainActivity : AppCompatActivity() {
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         HomeNetworkDetector.syncNetworkMonitor(this, appPrefs)
-        NotificationMiniRemote.sync(this, appPrefs)
+        QuickAccessPrefs.notifyActiveDeviceChanged(this, appPrefs)
 
         if (smartHomeMode) {
             applyDeviceMode()
@@ -2541,12 +2541,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             startWatching()
-            val ctx = applicationContext
-            AppExecutors.io {
-                NotificationMiniRemote.sync(ctx, appPrefs)
-                QuickAccessPrefs.requestTileUpdates(ctx, appPrefs)
-                WidgetRenderer.refreshAll(ctx)
-            }
+            QuickAccessPrefs.notifyActiveDeviceChanged(this, appPrefs)
         }
     }
 
@@ -2572,7 +2567,6 @@ class MainActivity : AppCompatActivity() {
             if (checkUpdates) {
                 AppUpdater.checkSilentlyIfDue(this, appPrefs)
             }
-            QuickAccessPrefs.syncTileComponents(this, appPrefs)
             val all = TvStore.list(appPrefs)
             val hasPc = all.any { TvStore.isPc(it) }
             if (hasPc && vOrNull<View>(R.id.pc_remote_body) == null) {
@@ -2943,7 +2937,6 @@ class MainActivity : AppCompatActivity() {
                         TvStore.remove(appPrefs, id)
                         if (TvStore.list(appPrefs).isEmpty() && client.tvIp.isBlank()) {
                             NotificationMiniRemote.sync(this, appPrefs)
-                            QuickAccessPrefs.syncTileComponents(this, appPrefs)
                             WidgetRenderer.refreshAll(this)
                             startActivity(android.content.Intent(this, SetupActivity::class.java)); finish()
                         } else switchActiveDeviceInPlace(null)
@@ -2977,12 +2970,7 @@ class MainActivity : AppCompatActivity() {
                 TvStore.rename(appPrefs, tv.id, field.text.toString())
                 findViewById<TextView>(R.id.tv_main_title).text = TvStore.activeName(appPrefs)
                 refreshQuickSwitch()
-                val ctx = applicationContext
-                AppExecutors.io {
-                    NotificationMiniRemote.sync(ctx, appPrefs)
-                    QuickAccessPrefs.requestTileUpdates(ctx, appPrefs)
-                    WidgetRenderer.refreshAll(ctx)
-                }
+                QuickAccessPrefs.notifyActiveDeviceChanged(this, appPrefs)
             }
             .setNegativeButton("Cancel", null)
             .create()
@@ -3016,7 +3004,6 @@ class MainActivity : AppCompatActivity() {
             lastPadDefaultMode = navPadMode
             WidgetRenderer.refreshAll(this)
             NotificationMiniRemote.sync(this, appPrefs)
-            QuickAccessPrefs.requestTileUpdates(this, appPrefs)
         }
         if (navPadMode == NavPadMode.TOUCHPAD) {
             when {

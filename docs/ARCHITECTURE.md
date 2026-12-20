@@ -48,11 +48,10 @@ Each supported ecosystem lives in its own self-contained package (`*Proto.kt`, `
 - `devices/smarthome/` — Extensible `SmartDeviceDriver` / `SmartDriverRegistry` architecture, `YeelightDriver` LAN TCP driver, group/scene store, and Lights UI
 
 ### 3. `quickaccess` — Headless Background Controls
-- `QuickSettingsTiles.kt` — `TvPowerTileService`, `TvMuteTileService`, `RemotePadTileService`, `LightsToggleTileService`
-- `QuickPadActivity.kt` — Translucent floating bottom-sheet overlay bringing continuous Trackpad, Swipe Pad, and D-Pad controls directly from widgets, the mini-remote, and the Remote Pad Quick Settings tile
-- `QuickAccessPrefs.kt` — user preferences for Quick Settings Tiles and Notification Mini-Remote
+- `QuickPadActivity.kt` — Translucent floating bottom-sheet overlay bringing continuous Trackpad, Swipe Pad, and D-Pad controls directly from home-screen widgets and the Lock Screen Remote
+- `QuickAccessPrefs.kt` — user preferences for Lock Screen Remote, away-from-home auto-hide, and per-device default pad sync
 - `QuickActionExecutor.kt` — unified headless command dispatcher across all TV/PC/Lights ecosystems without disturbing active-device prefs
-- `NotificationMiniRemote.kt` — optional silent Lock-Screen / Notification Shade Mini-Remote (with optional expanded D-Pad) + internal `MiniRemoteActionReceiver`
+- `NotificationMiniRemote.kt` — optional silent Lock Screen Remote (with optional expanded D-Pad) + internal `MiniRemoteActionReceiver`
 
 ### 4. `ui/<feature>` — Presentation Layer
 - `ui/main/` — `MainActivity.kt` + focused extensions: `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainPcControls.kt`
@@ -66,7 +65,7 @@ Each supported ecosystem lives in its own self-contained package (`*Proto.kt`, `
 
 ## Core Engineering Invariants
 1. **Shared pools, no ad-hoc threads:** Use `AppExecutors.io` for short background tasks and `AppHttp.base` (`.newBuilder()`) for HTTP/WebSocket connections so connection pools and threads are reused.
-2. **Zero background battery drain:** `HeadlessIdleReaper` automatically tears down all persistent LAN sockets (`WebOsClient`, `SamsungTvClient`, `ShieldClient`, `ShieldMouseClient`, `WifiPcClient`, `YeelightDriver`, and idle `AppHttp` pools) 8 seconds after the app backgrounds or after the last headless widget / mini-remote / Quick Settings tile tap.
+2. **Zero background battery drain:** `HeadlessIdleReaper` automatically tears down all persistent LAN sockets (`WebOsClient`, `SamsungTvClient`, `ShieldClient`, `ShieldMouseClient`, `WifiPcClient`, `YeelightDriver`, and idle `AppHttp` pools) 8 seconds after the app backgrounds or after the last headless widget or Lock Screen Remote tap.
 3. **LAN-only security:** Validate user-supplied or discovered device hosts with `WebOsClient.isPrivateLanHost(ip)` before making cleartext LAN requests. Internal `BroadcastReceiver`s must be `android:exported="false"`, and all `PendingIntent`s must include `FLAG_IMMUTABLE`.
 4. **Zero UI-thread stalls on device switch:** Switching devices in `MainActivity` updates views first and defers network/socket teardown/connect to a `post {}` frame callback; JSON stores (`PcShortcutStore`, `SmartHomeStore`) cache parsed models in RAM keyed by raw JSON string.
 5. **Pure-Kotlin protocol & store tests:** Keep protocol parsers, frame builders, and preference codecs free of Android `Context` dependencies so every subsystem stays covered by fast JVM tests in `app/src/test/`.
@@ -85,4 +84,4 @@ Each supported ecosystem lives in its own self-contained package (`*Proto.kt`, `
 ### Adding a New Smart Home Driver (e.g., Philips Hue, LIFX, Wiz)
 1. Implement `SmartDeviceDriver` and `<Brand>Proto.kt` inside `devices/smarthome/`.
 2. Register the driver in `SmartDriverRegistry` (`devices/smarthome/SmartHomeModels.kt`).
-3. Discovery, grouping, scenes, UI cards, and the Quick Settings Lights tile pick it up automatically.
+3. Discovery, grouping, scenes, and Lights UI cards pick it up automatically.

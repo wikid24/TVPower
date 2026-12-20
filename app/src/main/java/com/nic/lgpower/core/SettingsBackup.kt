@@ -65,10 +65,11 @@ object SettingsBackup {
         "last_seen_version",
     )
 
-    /** Launcher-assigned per-phone widget IDs are device-local and must not migrate across phones. */
+    /** Launcher-assigned per-phone widget IDs and retired QS tile prefs must not migrate. */
     private val EXCLUDED_PREF_PREFIXES = listOf(
         "widget_cfg_v2_",
         "shortcut_widget_",
+        "qs_tile",
     )
 
     private const val MAX_PREF_KEY_LEN = 128
@@ -367,7 +368,6 @@ object SettingsBackup {
         if (ok) {
             runCatching { HomeNetworkDetector.clearProbeCache() }
             runCatching { HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs) }
-            runCatching { QuickAccessPrefs.syncTileComponents(appCtx, prefs) }
             runCatching { NotificationMiniRemote.sync(appCtx, prefs) }
             runCatching { WidgetRenderer.refreshAll(appCtx) }
         }

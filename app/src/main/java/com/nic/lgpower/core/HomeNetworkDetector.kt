@@ -536,7 +536,6 @@ object HomeNetworkDetector {
                     HeadlessIdleReaper.touchBackgroundActivity(appCtx)
                 }
                 NotificationMiniRemote.sync(appCtx, prefs, allowQuickProbe = true)
-                QuickAccessPrefs.requestTileUpdates(appCtx, prefs)
                 WidgetRenderer.refreshAll(appCtx)
             }
         }

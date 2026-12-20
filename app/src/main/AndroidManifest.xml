@@ -145,64 +145,7 @@
             android:name=".ui.widgets.WidgetActionReceiver"
             android:exported="false" />
 
-        <!-- Quick Settings Tiles (toggleable on/off from App Settings) -->
-        <service
-            android:name=".quickaccess.TvPowerTileService"
-            android:exported="true"
-            android:icon="@drawable/ic_power"
-            android:label="TV Power"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-                android:value="false" />
-        </service>
-
-        <service
-            android:name=".quickaccess.TvMuteTileService"
-            android:exported="true"
-            android:icon="@drawable/ic_android_mute"
-            android:label="TV Mute"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-                android:value="false" />
-        </service>
-
-        <service
-            android:name=".quickaccess.RemotePadTileService"
-            android:exported="true"
-            android:icon="@drawable/ic_touchpad"
-            android:label="Remote Pad"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-                android:value="false" />
-        </service>
-
-        <service
-            android:name=".quickaccess.LightsToggleTileService"
-            android:exported="true"
-            android:icon="@drawable/ic_lightbulb"
-            android:label="Smart Lights"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-                android:value="true" />
-        </service>
-
-        <!-- Internal receiver for optional Notification / Lock-Screen Mini-Remote actions -->
+        <!-- Internal receiver for optional Lock Screen Remote actions -->
         <receiver
             android:name=".quickaccess.MiniRemoteActionReceiver"
             android:exported="false" />

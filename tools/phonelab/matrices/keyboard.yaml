@@ -1,5 +1,0 @@
-# Keyboard trials scored from registerRemoteKeyboard surroundingTextLength deltas.
-# Fake TV only (--tv real refuses kbd): faketv has a focused field by default (--kbd-focus field).
-name: keyboard
-rows:
-  - {sc: kbd, text: hello, n: 5}

@@ -1,25 +1,19 @@
 package com.nic.lgpower.quickaccess
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
-import android.content.pm.PackageManager
-import android.os.Handler
-import android.os.Looper
-import android.service.quicksettings.TileService
 import com.nic.lgpower.R
+import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.DeviceCapabilities
-import com.nic.lgpower.core.HomeNetworkDetector
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.PcExperimental
-import com.nic.lgpower.devices.smarthome.SmartGroup
-import com.nic.lgpower.devices.smarthome.SmartHomeStore
+import com.nic.lgpower.ui.widgets.WidgetRenderer
 
 /**
- * Shared preferences & pure helper logic for:
- * 1. Android Quick Settings Tiles (Power, Mute, Remote Pad, Smart Lights) — toggleable ON/OFF & configurable per target.
- * 2. Optional Lock-Screen / Notification Mini-Remote — opt-in (OFF by default), configurable target,
- *    customizable buttons (1–5), lock-screen visibility, and persistence.
+ * Shared preferences & pure helper logic for the optional Lock Screen Remote notification
+ * (OFF by default; configurable target, customizable buttons 1–5, lock-screen visibility,
+ * persistence, and away-from-home auto-hide) and per-device default navigation pad sync
+ * across the app, widgets, and floating Remote Pad overlay.
  */
 object QuickAccessPrefs {
 
@@ -167,20 +161,7 @@ object QuickAccessPrefs {
         }
     }
 
-    // Quick Settings Tiles preference keys
-    const val KEY_QS_ENABLED = "qs_tiles_enabled"
-    const val KEY_QS_POWER_ENABLED = "qs_tile_power_enabled"
-    const val KEY_QS_MUTE_ENABLED = "qs_tile_mute_enabled"
-    const val KEY_QS_LIGHTS_ENABLED = "qs_tile_lights_enabled"
-    const val KEY_QS_PAD_ENABLED = "qs_tile_pad_enabled"
-    const val KEY_QS_POWER_TARGET = "qs_tile_power_target_id"
-    const val KEY_QS_MUTE_TARGET = "qs_tile_mute_target_id"
-    const val KEY_QS_PAD_TARGET = "qs_tile_pad_target_id"
-    const val KEY_QS_PAD_MODE = "qs_tile_pad_mode"
-    const val KEY_QS_LIGHTS_PROFILE = "qs_tile_lights_profile_id"
-    const val KEY_QS_LIGHTS_GROUP = "qs_tile_lights_group_id"
-
-    // Notification Mini-Remote preference keys (OFF by default)
+    // Lock Screen Remote preference keys (OFF by default)
     const val KEY_MINI_ENABLED = "mini_remote_enabled"
     const val KEY_MINI_TARGET = "mini_remote_target_id"
     const val KEY_MINI_LOCKSCREEN = "mini_remote_lockscreen"
@@ -307,101 +288,7 @@ object QuickAccessPrefs {
         PadStartMode.AUTO -> R.drawable.ic_touchpad
     }
 
-    // ── Quick Settings Tiles getters / setters ──────────────────────────────
-
-    fun isQsTilesEnabled(prefs: SharedPreferences): Boolean =
-        prefs.getBoolean(KEY_QS_ENABLED, true)
-
-    fun setQsTilesEnabled(prefs: SharedPreferences, enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_QS_ENABLED, enabled).apply()
-    }
-
-    fun isQsPowerEnabled(prefs: SharedPreferences): Boolean =
-        isQsTilesEnabled(prefs) && prefs.getBoolean(KEY_QS_POWER_ENABLED, true)
-
-    fun isQsPowerTileChecked(prefs: SharedPreferences): Boolean =
-        prefs.getBoolean(KEY_QS_POWER_ENABLED, true)
-
-    fun setQsPowerTileChecked(prefs: SharedPreferences, enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_QS_POWER_ENABLED, enabled).apply()
-    }
-
-    fun isQsMuteEnabled(prefs: SharedPreferences): Boolean =
-        isQsTilesEnabled(prefs) && prefs.getBoolean(KEY_QS_MUTE_ENABLED, true)
-
-    fun isQsMuteTileChecked(prefs: SharedPreferences): Boolean =
-        prefs.getBoolean(KEY_QS_MUTE_ENABLED, true)
-
-    fun setQsMuteTileChecked(prefs: SharedPreferences, enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_QS_MUTE_ENABLED, enabled).apply()
-    }
-
-    fun isQsLightsEnabled(prefs: SharedPreferences): Boolean =
-        isQsTilesEnabled(prefs) && prefs.getBoolean(KEY_QS_LIGHTS_ENABLED, true)
-
-    fun isQsLightsTileChecked(prefs: SharedPreferences): Boolean =
-        prefs.getBoolean(KEY_QS_LIGHTS_ENABLED, true)
-
-    fun setQsLightsTileChecked(prefs: SharedPreferences, enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_QS_LIGHTS_ENABLED, enabled).apply()
-    }
-
-    fun isQsPadEnabled(prefs: SharedPreferences): Boolean =
-        isQsTilesEnabled(prefs) && prefs.getBoolean(KEY_QS_PAD_ENABLED, true)
-
-    fun isQsPadTileChecked(prefs: SharedPreferences): Boolean =
-        prefs.getBoolean(KEY_QS_PAD_ENABLED, true)
-
-    fun setQsPadTileChecked(prefs: SharedPreferences, enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_QS_PAD_ENABLED, enabled).apply()
-    }
-
-    /** Empty string means "Follow active device". */
-    fun getQsPadTargetId(prefs: SharedPreferences): String =
-        prefs.getString(KEY_QS_PAD_TARGET, "").orEmpty()
-
-    fun setQsPadTargetId(prefs: SharedPreferences, deviceId: String) {
-        prefs.edit().putString(KEY_QS_PAD_TARGET, deviceId).apply()
-    }
-
-    fun getQsPadMode(prefs: SharedPreferences): PadStartMode =
-        PadStartMode.fromId(prefs.getString(KEY_QS_PAD_MODE, null))
-
-    fun setQsPadMode(prefs: SharedPreferences, mode: PadStartMode) {
-        prefs.edit().putString(KEY_QS_PAD_MODE, mode.id).apply()
-    }
-
-    /** Empty string means "Follow active device". */
-    fun getQsPowerTargetId(prefs: SharedPreferences): String =
-        prefs.getString(KEY_QS_POWER_TARGET, "").orEmpty()
-
-    fun setQsPowerTargetId(prefs: SharedPreferences, deviceId: String) {
-        prefs.edit().putString(KEY_QS_POWER_TARGET, deviceId).apply()
-    }
-
-    /** Empty string means "Follow active device". */
-    fun getQsMuteTargetId(prefs: SharedPreferences): String =
-        prefs.getString(KEY_QS_MUTE_TARGET, "").orEmpty()
-
-    fun setQsMuteTargetId(prefs: SharedPreferences, deviceId: String) {
-        prefs.edit().putString(KEY_QS_MUTE_TARGET, deviceId).apply()
-    }
-
-    fun getQsLightsProfileId(prefs: SharedPreferences): String =
-        prefs.getString(KEY_QS_LIGHTS_PROFILE, "").orEmpty()
-
-    /** Empty string means "All lights in profile". */
-    fun getQsLightsGroupId(prefs: SharedPreferences): String =
-        prefs.getString(KEY_QS_LIGHTS_GROUP, "").orEmpty()
-
-    fun setQsLightsTarget(prefs: SharedPreferences, profileId: String, groupId: String) {
-        prefs.edit()
-            .putString(KEY_QS_LIGHTS_PROFILE, profileId)
-            .putString(KEY_QS_LIGHTS_GROUP, groupId)
-            .apply()
-    }
-
-    // ── Notification Mini-Remote getters / setters ──────────────────────────
+    // ── Lock Screen Remote getters / setters ────────────────────────────────
 
     fun isMiniRemoteEnabled(prefs: SharedPreferences): Boolean =
         prefs.getBoolean(KEY_MINI_ENABLED, false)
@@ -488,18 +375,6 @@ object QuickAccessPrefs {
     fun resolveControllableDevice(prefs: SharedPreferences, configuredTargetId: String): TvStore.Tv? =
         resolveControllableDevice(TvStore.list(prefs), TvStore.activeId(prefs), configuredTargetId)
 
-    /** Resolves `(smartHomeProfile, optionalGroup)` for the Smart Lights Quick Settings tile. */
-    fun resolveLightsTarget(prefs: SharedPreferences): Pair<TvStore.Tv?, SmartGroup?> {
-        val profiles = TvStore.list(prefs).filter { TvStore.isSmartHome(it) }
-        if (profiles.isEmpty()) return null to null
-        val prefProfileId = getQsLightsProfileId(prefs)
-        val profile = profiles.firstOrNull { it.id == prefProfileId } ?: profiles.first()
-        val groupId = getQsLightsGroupId(prefs)
-        val group = if (groupId.isBlank()) null
-        else SmartHomeStore.loadGroups(prefs, profile.id).firstOrNull { it.id == groupId }
-        return profile to group
-    }
-
     fun controllableDevices(prefs: SharedPreferences): List<TvStore.Tv> =
         TvStore.list(prefs).filter { !TvStore.isSmartHome(it) }
 
@@ -512,94 +387,15 @@ object QuickAccessPrefs {
         return dev?.name ?: "Follow active device"
     }
 
-    fun lightsTargetDisplayLabel(prefs: SharedPreferences): String {
-        val (profile, group) = resolveLightsTarget(prefs)
-        if (profile == null) return "No Smart Lights added"
-        return if (group != null) "${group.name} (${profile.name})" else "All lights (${profile.name})"
-    }
-
-    fun activeTilesSummary(prefs: SharedPreferences): String {
-        val enabled = buildList {
-            if (isQsPowerTileChecked(prefs)) add("Power")
-            if (isQsMuteTileChecked(prefs)) add("Mute")
-            if (isQsPadTileChecked(prefs)) add("Remote Pad")
-            if (isQsLightsTileChecked(prefs)) add("Lights")
-        }
-        return if (enabled.isEmpty()) "None enabled" else enabled.joinToString(", ")
-    }
-
-    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
-
     /**
-     * Enables or disables the 4 Quick Settings [TileService] manifest components to match user
-     * preferences, and requests a tile state refresh.
-     *
-     * When disabling an active tile, we first request a listening update while the service is
-     * still enabled so SystemUI immediately greys out any pinned tile to [android.service.quicksettings.Tile.STATE_UNAVAILABLE]
-     * ("Disabled") before disabling the component via [PackageManager].
+     * Single entry point to call whenever the active device, device name, or per-device pad changes:
+     * refreshes Lock Screen Remote and all home-screen widgets off the UI thread.
      */
-    fun syncTileComponents(context: Context, prefs: SharedPreferences) {
+    fun notifyActiveDeviceChanged(context: Context, prefs: SharedPreferences) {
         val appCtx = context.applicationContext
-        val pm = appCtx.packageManager
-        val specs: List<Pair<Class<out TileService>, () -> Boolean>> = listOf(
-            TvPowerTileService::class.java to { isQsPowerEnabled(prefs) },
-            TvMuteTileService::class.java to { isQsMuteEnabled(prefs) },
-            RemotePadTileService::class.java to { isQsPadEnabled(prefs) },
-            LightsToggleTileService::class.java to { isQsLightsEnabled(prefs) },
-        )
-        for ((cls, isEnabledFn) in specs) {
-            val cn = ComponentName(appCtx, cls)
-            val enabled = isEnabledFn()
-            if (enabled) {
-                runCatching {
-                    if (pm.getComponentEnabledSetting(cn) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
-                        pm.setComponentEnabledSetting(
-                            cn,
-                            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                            PackageManager.DONT_KILL_APP,
-                        )
-                    }
-                }
-                runCatching { TileService.requestListeningState(appCtx, cn) }
-            } else {
-                val curState = runCatching { pm.getComponentEnabledSetting(cn) }
-                    .getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
-                if (curState != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
-                    // Push STATE_UNAVAILABLE ("Disabled") to any already-pinned tile first
-                    runCatching { TileService.requestListeningState(appCtx, cn) }
-                    mainHandler.postDelayed({
-                        if (!isEnabledFn()) {
-                            runCatching {
-                                pm.setComponentEnabledSetting(
-                                    cn,
-                                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                                    PackageManager.DONT_KILL_APP,
-                                )
-                            }
-                        }
-                    }, 350L)
-                }
-            }
-        }
-        runCatching { HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs) }
-    }
-
-    /**
-     * Requests a lightweight SystemUI refresh for currently enabled Quick Settings tiles
-     * without toggling `PackageManager` components (so user-pinned tile positions are preserved).
-     */
-    fun requestTileUpdates(context: Context, prefs: SharedPreferences) {
-        val appCtx = context.applicationContext
-        val specs = listOf(
-            TvPowerTileService::class.java to isQsPowerEnabled(prefs),
-            TvMuteTileService::class.java to isQsMuteEnabled(prefs),
-            RemotePadTileService::class.java to isQsPadEnabled(prefs),
-            LightsToggleTileService::class.java to isQsLightsEnabled(prefs),
-        )
-        for ((cls, enabled) in specs) {
-            if (enabled) {
-                runCatching { TileService.requestListeningState(appCtx, ComponentName(appCtx, cls)) }
-            }
+        AppExecutors.io {
+            NotificationMiniRemote.sync(appCtx, prefs)
+            WidgetRenderer.refreshAll(appCtx)
         }
     }
 }

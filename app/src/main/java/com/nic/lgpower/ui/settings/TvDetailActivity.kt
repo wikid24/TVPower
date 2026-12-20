@@ -12,7 +12,6 @@ import com.nic.lgpower.R
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.webos.macList
-import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.ui.setup.SetupActivity
 import com.nic.lgpower.ui.theme.SystemBars
@@ -177,12 +176,7 @@ class TvDetailActivity : AppCompatActivity() {
     }
 
     private fun syncQuickAccessAndWidgets() {
-        val ctx = applicationContext
-        com.nic.lgpower.core.AppExecutors.io {
-            QuickAccessPrefs.requestTileUpdates(ctx, prefs)
-            NotificationMiniRemote.sync(ctx, prefs)
-            WidgetRenderer.refreshAll(ctx)
-        }
+        QuickAccessPrefs.notifyActiveDeviceChanged(this, prefs)
     }
 
     private fun save(isBtPc: Boolean = false, isSmartHome: Boolean = false) {

@@ -45,13 +45,6 @@ object QuickActionExecutor {
         val message: String? = null,
     )
 
-    data class LightsOutcome(
-        val ok: Boolean,
-        val isOn: Boolean?,
-        val label: String,
-        val message: String? = null,
-    )
-
     fun executeAction(
         context: Context,
         prefs: SharedPreferences,
@@ -519,32 +512,5 @@ object QuickActionExecutor {
         latch.await(timeoutMs, TimeUnit.MILLISECONDS)
         HeadlessIdleReaper.touchBackgroundActivity(appCtx)
         return okCount.get() > 0
-    }
-
-    /** Queries whether any bulb in the configured Quick Settings lights target is currently ON. */
-    fun queryLightsOn(context: Context, prefs: SharedPreferences): Pair<String, Boolean?> {
-        val (profile, group) = QuickAccessPrefs.resolveLightsTarget(prefs)
-        val (label, bulbs) = resolveLightBulbs(prefs, profile?.id.orEmpty(), group?.id.orEmpty())
-        return label to queryBulbsAnyOn(context, bulbs)
-    }
-
-    /** Toggles the configured lights group (or all lights): if any is on -> turn all off, else turn all on. */
-    fun toggleLights(context: Context, prefs: SharedPreferences): LightsOutcome {
-        val (profile, group) = QuickAccessPrefs.resolveLightsTarget(prefs)
-        val (label, bulbs) = resolveLightBulbs(prefs, profile?.id.orEmpty(), group?.id.orEmpty())
-        if (bulbs.isEmpty()) {
-            return LightsOutcome(false, null, label, "No Smart Lights configured")
-        }
-        val currentlyOn = queryBulbsAnyOn(context, bulbs)
-        val targetOn = !(currentlyOn ?: false)
-        val ok = broadcastSmartCommand(context, bulbs, SmartCommand.SetPower(targetOn))
-        if (ok) {
-            HomeNetworkDetector.recordHomeNetwork(context.applicationContext, prefs)
-        }
-        return if (ok) {
-            LightsOutcome(true, targetOn, label)
-        } else {
-            LightsOutcome(false, currentlyOn, label, "Could not reach $label")
-        }
     }
 }

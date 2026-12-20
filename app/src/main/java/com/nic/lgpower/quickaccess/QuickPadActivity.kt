@@ -314,6 +314,7 @@ class QuickPadActivity : AppCompatActivity() {
             setPadding(dp(12), dp(7), dp(12), dp(7))
             setOnClickListener {
                 TvStore.switchTo(prefs, targetDevice.id)
+                QuickAccessPrefs.notifyActiveDeviceChanged(this@QuickPadActivity, prefs)
                 startActivity(Intent(this@QuickPadActivity, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 })
@@ -576,6 +577,7 @@ class QuickPadActivity : AppCompatActivity() {
                     else -> {
                         if (targetDevice.id != TvStore.activeId(prefs)) {
                             TvStore.switchTo(prefs, targetDevice.id)
+                            QuickAccessPrefs.notifyActiveDeviceChanged(this, prefs)
                         }
                         val webOs = WebOsClient(this)
                         val gesture = TouchpadGesture(

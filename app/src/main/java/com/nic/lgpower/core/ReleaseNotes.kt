@@ -11,10 +11,15 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(88, "1.55.1", "2026-12-20", listOf(
+            "Removed Notification Drawer Controls (Quick Settings tiles) to simplify Settings, eliminate system-tile desyncs, and reduce APK size (~1.18 MB)",
+            "Renamed the Settings Hub entry to Lock Screen Remote and improved active-device synchronization for Lock Screen Remote and Home-Screen Widgets",
+            "Cleaned up repository structure and documentation",
+        )),
         Release(87, "1.55.0", "2026-12-20", listOf(
             "Added full Roku TV and streaming device support (SSDP discovery, ECP remote, keyboard typing, app shortcuts, and HDMI switching)",
             "Redesigned Home-Screen Widgets (Shortcut Button, Remote Bar, D-Pad Remote) with floating Trackpad/Swipe/D-Pad/Keyboard overlay that never pulls the app to foreground",
-            "Added Lock Screen Remote and Notification Drawer Controls with device badges and automatic away-from-home hiding to save battery",
+            "Added optional Lock Screen Remote with device badges and automatic away-from-home hiding to save battery",
             "Added live drag-and-drop PC shortcut organization directly in the Top Bar and More sheet, with PC Apps & Steam Games as a first-class category",
             "Expanded Auto-Switch TV HDMI across LG, Samsung, Roku, and Android TV / Google TV, plus a reorganized 1-screen Settings Hub and ~17% smaller APK",
         )),
@@ -32,10 +37,6 @@ object ReleaseNotes {
             "Added a Swipe Pad across all TV-style remotes (LG, Samsung, Android TV, and NVIDIA Shield) with directional swipe feedback",
             "Updated the Touchpad button to cycle between D-pad, Touchpad, and Swipe Pad, plus a per-device Swipe Pad Vibration toggle",
             "PC Apps & Steam Games launcher now discovers Microsoft Store / UWP apps (such as Spotify) with native icons (PC Server v2.2.1)",
-        )),
-        Release(83, "1.52.1", "2026-12-18", listOf(
-            "Fixed Bluetooth PC media and volume keys (Play/Pause, Previous, Next, Mute, Volume Up/Down)",
-            "Unified Hide/Show eye icons and Smart Lights power controls across the app",
         )),
     )
 }

@@ -52,6 +52,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
             val targetId = intent.getStringExtra(EXTRA_TARGET_ID).orEmpty()
             if (targetId.isNotBlank() && TvStore.list(prefs).any { it.id == targetId }) {
                 TvStore.switchTo(prefs, targetId)
+                QuickAccessPrefs.notifyActiveDeviceChanged(appCtx, prefs)
             }
             val launch = Intent(appCtx, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP

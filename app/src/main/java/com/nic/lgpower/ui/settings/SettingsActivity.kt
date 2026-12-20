@@ -173,7 +173,6 @@ class SettingsActivity : AppCompatActivity() {
                 refreshQuickAccessUi()
                 WidgetRenderer.refreshAll(this)
                 NotificationMiniRemote.sync(this, prefs)
-                QuickAccessPrefs.requestTileUpdates(this, prefs)
             }
         }
         switchFullscreenPad.setOnCheckedChangeListener { _, v ->
@@ -1074,6 +1073,7 @@ class SettingsActivity : AppCompatActivity() {
             if (!selected) {
                 pill.setOnClickListener {
                     TvStore.switchTo(prefs, dev.id)
+                    QuickAccessPrefs.notifyActiveDeviceChanged(this, prefs)
                     refreshSettingsInPlace()
                 }
             }
@@ -1571,7 +1571,6 @@ class SettingsActivity : AppCompatActivity() {
             R.id.switch_pc_experimental_enable,
             R.id.switch_pc_couch_mode,
             R.id.switch_pc_auto_hdmi,
-            R.id.switch_qs_tiles_enabled,
             R.id.switch_mini_remote_enabled,
             R.id.switch_mini_remote_dpad,
             R.id.switch_mini_remote_lockscreen,
@@ -1586,6 +1585,7 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_load_apps)
             ?.compoundDrawableTintList = ColorStateList.valueOf(chevronTint)
         hubController.applyTheme(theme)
+        refreshQuickAccessUi()
     }
 
     private fun setupDeviceOrderList() {
