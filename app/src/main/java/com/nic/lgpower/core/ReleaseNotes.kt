@@ -11,6 +11,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(92, "1.56.2", "2026-12-20", listOf(
+            "Fixed Bluetooth PC connection wedging at the OS level by replacing SERVICE_GUARANTEED L2CAP QoS with spec-safe SERVICE_BEST_EFFORT and automatic OS-default QoS fallback",
+            "Added self-healing Bluetooth HID profile reset on manual reconnect, floating pad retry, and widget taps so stuck connections recover automatically without toggling system Bluetooth",
+            "Fixed Bluetooth PC reachability check and stale connection-state detection after backgrounding",
+        )),
         Release(91, "1.56.1", "2026-12-20", listOf(
             "Fixed NVIDIA Shield / Android TV \"Could not reach Shield\" errors in widgets and the remote by sharing one process-wide TLS session, fixing handshake race conditions, and adding Wake-on-LAN retry for sleeping devices",
             "Fixed LG webOS widgets pinned to a non-active TV failing to authenticate due to swapped MAC and client-key parameters",
