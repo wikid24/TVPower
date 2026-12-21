@@ -34,9 +34,13 @@ object RokuDriver : RemoteDriver {
             QuickAccessPrefs.MiniAction.MUTE -> roku.pressKey(RokuProto.KEY_VOLUME_MUTE)
             QuickAccessPrefs.MiniAction.VOL_UP -> roku.pressKey(RokuProto.KEY_VOLUME_UP)
             QuickAccessPrefs.MiniAction.VOL_DOWN -> roku.pressKey(RokuProto.KEY_VOLUME_DOWN)
-            QuickAccessPrefs.MiniAction.PREV_TRACK -> roku.pressKey(RokuProto.KEY_REV)
+            QuickAccessPrefs.MiniAction.CH_UP -> roku.pressKey(RokuProto.KEY_CHANNEL_UP)
+            QuickAccessPrefs.MiniAction.CH_DOWN -> roku.pressKey(RokuProto.KEY_CHANNEL_DOWN)
+            QuickAccessPrefs.MiniAction.PREV_TRACK,
+            QuickAccessPrefs.MiniAction.REWIND -> roku.pressKey(RokuProto.KEY_REV)
             QuickAccessPrefs.MiniAction.PLAY_PAUSE -> roku.pressKey(RokuProto.KEY_PLAY)
-            QuickAccessPrefs.MiniAction.NEXT_TRACK -> roku.pressKey(RokuProto.KEY_FWD)
+            QuickAccessPrefs.MiniAction.NEXT_TRACK,
+            QuickAccessPrefs.MiniAction.FAST_FORWARD -> roku.pressKey(RokuProto.KEY_FWD)
             QuickAccessPrefs.MiniAction.OK -> roku.pressKey(RokuProto.KEY_SELECT)
             QuickAccessPrefs.MiniAction.BACK -> roku.pressKey(RokuProto.KEY_BACK)
             QuickAccessPrefs.MiniAction.HOME -> roku.pressKey(RokuProto.KEY_HOME)
@@ -46,6 +50,14 @@ object RokuDriver : RemoteDriver {
             QuickAccessPrefs.MiniAction.DOWN -> roku.pressKey(RokuProto.KEY_DOWN)
             QuickAccessPrefs.MiniAction.LEFT -> roku.pressKey(RokuProto.KEY_LEFT)
             QuickAccessPrefs.MiniAction.RIGHT -> roku.pressKey(RokuProto.KEY_RIGHT)
+            QuickAccessPrefs.MiniAction.INSTANT_REPLAY -> roku.pressKey(RokuProto.KEY_INSTANT_REPLAY)
+            QuickAccessPrefs.MiniAction.FIND_REMOTE -> roku.pressKey(RokuProto.KEY_FIND_REMOTE)
+            QuickAccessPrefs.MiniAction.SEARCH -> roku.pressKey(RokuProto.KEY_SEARCH)
+            QuickAccessPrefs.MiniAction.STOP,
+            QuickAccessPrefs.MiniAction.CAPTIONS,
+            QuickAccessPrefs.MiniAction.AMBIENT,
+            QuickAccessPrefs.MiniAction.TV_GUIDE,
+            QuickAccessPrefs.MiniAction.DEVICE_SETTINGS,
             QuickAccessPrefs.MiniAction.OPEN_PAD,
             QuickAccessPrefs.MiniAction.KEYBOARD,
             QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
@@ -71,9 +83,11 @@ object RokuDriver : RemoteDriver {
             RemoteKey.RIGHT -> RokuProto.KEY_RIGHT
             RemoteKey.OK -> RokuProto.KEY_SELECT
             RemoteKey.HOME, RemoteKey.BACK_LONG -> RokuProto.KEY_HOME
-            RemoteKey.BACK -> RokuProto.KEY_BACK
-            RemoteKey.MENU -> RokuProto.KEY_INFO
-            RemoteKey.MENU_LONG -> RokuProto.KEY_INSTANT_REPLAY
+            RemoteKey.BACK, RemoteKey.EXIT -> RokuProto.KEY_BACK
+            RemoteKey.MENU, RemoteKey.INFO -> RokuProto.KEY_INFO
+            RemoteKey.MENU_LONG, RemoteKey.INSTANT_REPLAY -> RokuProto.KEY_INSTANT_REPLAY
+            RemoteKey.FIND_REMOTE -> RokuProto.KEY_FIND_REMOTE
+            RemoteKey.SEARCH -> RokuProto.KEY_SEARCH
             RemoteKey.VOL_UP -> RokuProto.KEY_VOLUME_UP
             RemoteKey.VOL_DOWN -> RokuProto.KEY_VOLUME_DOWN
             RemoteKey.MUTE -> RokuProto.KEY_VOLUME_MUTE
@@ -82,10 +96,19 @@ object RokuDriver : RemoteDriver {
             RemoteKey.REWIND -> RokuProto.KEY_REV
             RemoteKey.PLAY, RemoteKey.PAUSE, RemoteKey.PLAY_PAUSE -> RokuProto.KEY_PLAY
             RemoteKey.FAST_FORWARD -> RokuProto.KEY_FWD
-            RemoteKey.RED, RemoteKey.GREEN, RemoteKey.YELLOW, RemoteKey.BLUE -> return CommandResult.Success
+            RemoteKey.RED, RemoteKey.GREEN, RemoteKey.YELLOW, RemoteKey.BLUE,
+            RemoteKey.STOP, RemoteKey.CAPTIONS, RemoteKey.OSD, RemoteKey.AUDIO_TRACK,
+            RemoteKey.GUIDE, RemoteKey.AMBIENT, RemoteKey.DEVICE_SETTINGS -> return CommandResult.Success
         }
         return clientFor(context, prefs, target).pressKey(code)
     }
+
+    override fun sendText(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        text: String,
+    ): CommandResult = clientFor(context, prefs, target).sendText(text)
 
     override fun sendDigit(
         context: Context,

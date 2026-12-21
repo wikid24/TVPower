@@ -6,10 +6,14 @@ import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.AndroidTvDriver
+import com.nic.lgpower.devices.firetv.FireTvDriver
+import com.nic.lgpower.devices.kodi.KodiDriver
 import com.nic.lgpower.devices.pc.BluetoothPcDriver
 import com.nic.lgpower.devices.pc.WifiPcDriver
 import com.nic.lgpower.devices.roku.RokuDriver
 import com.nic.lgpower.devices.samsung.SamsungDriver
+import com.nic.lgpower.devices.sony.SonyDriver
+import com.nic.lgpower.devices.vizio.VizioDriver
 import com.nic.lgpower.devices.webos.WebOsDriver
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.quickaccess.QuickActionExecutor
@@ -40,6 +44,18 @@ enum class RemoteKey {
     PAUSE,
     PLAY_PAUSE,
     FAST_FORWARD,
+    STOP,
+    CAPTIONS,
+    INFO,
+    OSD,
+    AUDIO_TRACK,
+    EXIT,
+    GUIDE,
+    AMBIENT,
+    INSTANT_REPLAY,
+    FIND_REMOTE,
+    SEARCH,
+    DEVICE_SETTINGS,
 }
 
 /** Discrete non-digit keys on the TV Numpad overlay. */
@@ -58,7 +74,8 @@ enum class NumpadKey {
 
 /**
  * Device-agnostic driver contract for every controllable remote-control ecosystem
- * (LG webOS, Samsung Tizen, Roku ECP, NVIDIA Shield / Android TV, Wi-Fi PC, Bluetooth PC).
+ * (LG webOS, Samsung Tizen, Roku ECP, NVIDIA Shield / Android TV, Fire TV, Vizio, Sony, Kodi,
+ * Wi-Fi PC, Bluetooth PC).
  *
  * Adding a new TV or streaming brand requires only implementing this interface inside
  * `devices/<brand>/`, registering it in [RemoteDriverRegistry], and adding its
@@ -84,6 +101,14 @@ interface RemoteDriver {
         target: TvStore.Tv,
         key: RemoteKey,
     ): CommandResult = CommandResult.Success
+
+    /** Sends text input to a focused field on the target TV, streaming box, or media center. */
+    fun sendText(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        text: String,
+    ): CommandResult = CommandResult.Error("Text input is not supported on ${target.name}")
 
     /** Sends a numeric digit (0..9) on devices supporting a numpad. */
     fun sendDigit(
@@ -133,6 +158,10 @@ object RemoteDriverRegistry {
         register(SamsungDriver)
         register(RokuDriver)
         register(AndroidTvDriver)
+        register(FireTvDriver)
+        register(VizioDriver)
+        register(SonyDriver)
+        register(KodiDriver)
         register(WifiPcDriver)
         register(BluetoothPcDriver)
     }

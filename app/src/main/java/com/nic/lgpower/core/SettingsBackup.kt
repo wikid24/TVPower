@@ -68,11 +68,12 @@ object SettingsBackup {
         "mini_remote_persistent",
     )
 
-    /** Launcher-assigned per-phone widget IDs and retired QS tile prefs must not migrate. */
+    /** Launcher-assigned per-phone widget IDs, retired QS tile prefs, and developer demo flags must not migrate. */
     private val EXCLUDED_PREF_PREFIXES = listOf(
         "widget_cfg_v2_",
         "shortcut_widget_",
         "qs_tile",
+        "dev_demo_",
     )
 
     private const val MAX_PREF_KEY_LEN = 128

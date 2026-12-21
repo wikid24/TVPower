@@ -30,8 +30,8 @@ TVPower/
 `TvPowerApp.kt` is the single root `Application` class; every other production file lives cleanly inside one of 4 top-level feature domains:
 
 ### 1. `core/` — App-Wide Infrastructure
-- **`core/`** — app-wide primitives & maintenance: `TvStore.kt`, `DeviceCapabilities.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`), `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`, `AppUpdater.kt`, `ReleaseNotes.kt`
-- **`core/network/`** — all LAN, HTTP, Wi-Fi, WoL & home-network detection: `AppHttp.kt`, `NoDelaySocketFactory.kt`, `LanNetwork.kt`, `LanHostValidator.kt`, `LowLatencyWifi.kt`, `WakeOnLan.kt`, `HomeNetworkDetector.kt`
+- **`core/`** — app-wide primitives & maintenance: `TvStore.kt`, `DeviceCapabilities.kt`, `RemoteExtras.kt`, `DemoMode.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`, `DeviceShortcutCodec`), `AppIconCache.kt`, `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`, `AppUpdater.kt`, `ReleaseNotes.kt`
+- **`core/network/`** — all LAN, HTTP, Wi-Fi, WoL & home-network detection: `AppHttp.kt`, `NoDelaySocketFactory.kt`, `LanNetwork.kt`, `LanHostValidator.kt`, `NetworkIdentifiers.kt` (`macList`, `sameUdn`, `scrubAddresses`), `LowLatencyWifi.kt`, `WakeOnLan.kt`, `HomeNetworkDetector.kt`
 
 ### 2. `devices/` — Pure Device Protocols, Discovery, Clients & Drivers (Zero UI)
 Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Proto`, `<Brand>Discovery` layout across every ecosystem — with zero cross-brand coupling (Samsung, Roku, and Android TV clients return `CommandResult` and `DeviceApp`/`DeviceInputSource` directly without importing `WebOsClient`):
@@ -40,6 +40,10 @@ Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Prot
 - `devices/samsung/` — `SamsungDriver.kt`, `SamsungTvClient.kt`, `SamsungProto.kt`, `SamsungDiscovery.kt`
 - `devices/roku/` — `RokuDriver.kt`, `RokuClient.kt`, `RokuProto.kt`, `RokuDiscovery.kt`
 - `devices/androidtv/` — `AndroidTvDriver.kt`, `ShieldClient.kt`, `ShieldProto.kt`, `ShieldCert.kt`, `ShieldDiscovery.kt`, `ShieldMouseClient.kt`, `ShieldMouseProto.kt`, `ShieldAdbClient.kt`, `PlayStoreMetadata.kt`
+- `devices/firetv/` — `FireTvDriver.kt`, `FireTvClient.kt`, `FireTvProto.kt`, `FireTvDiscovery.kt`
+- `devices/vizio/` — `VizioDriver.kt`, `VizioClient.kt`, `VizioProto.kt`, `VizioDiscovery.kt`
+- `devices/sony/` — `SonyDriver.kt`, `SonyClient.kt`, `SonyProto.kt`, `SonyDiscovery.kt`
+- `devices/kodi/` — `KodiDriver.kt`, `KodiClient.kt`, `KodiProto.kt`, `KodiDiscovery.kt`
 - `devices/pc/` — `WifiPcDriver.kt`, `BluetoothPcDriver.kt`, `WifiPcClient.kt`, `WifiPcProto.kt`, `WifiPcDiscovery.kt`, `BluetoothHidClient.kt`, `HidProtocol.kt`, `PcInputSink.kt`, `PcShortcutStore.kt`, `PcExperimental.kt`
 - `devices/smarthome/` — `SmartHomeModels.kt`, `SmartHomeStore.kt`, `SmartHomeController.kt`, `YeelightDriver.kt`, `YeelightProto.kt`
 
@@ -52,7 +56,7 @@ Shared background execution & services backing home-screen widgets and the Lock 
 
 ### 4. `ui/` — Presentation Layer
 All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen Widgets:
-- `ui/main/` — `MainActivity.kt`, `MainState.kt`, `MainDeviceModes.kt`, `MainPillsAndTheme.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainPcControls.kt`
+- `ui/main/` — `MainActivity.kt`, `MainState.kt`, `MainDeviceModes.kt`, `MainExtrasBar.kt`, `MainPillsAndTheme.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainPcControls.kt`
 - `ui/gestures/` — one file per touch-surface gesture handler: `LgTouchpadGesture.kt`, `ShieldTouchpadGesture.kt`, `ShieldSwipePadGesture.kt`, `PcTouchpadGesture.kt`
 - `ui/quickpad/` — floating bottom-sheet overlay launched from widgets & Lock Screen Remote: `QuickPadActivity.kt`, `QuickPadPanels.kt`
 - `ui/widgets/` — unified home-screen widgets: `WidgetModels.kt`, `WidgetProviders.kt`, `WidgetActionReceiver.kt`, `WidgetConnectionStatus.kt`, `WidgetConfigActivity.kt`, `WidgetConfigPreviews.kt`, `WidgetConfigPickers.kt`
@@ -61,7 +65,7 @@ All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen
 - `ui/settings/` — `SettingsActivity.kt`, `SettingsHub.kt`, `SettingsAppearance.kt`, `SettingsDeviceControls.kt`, `SettingsQuickAccess.kt`, `SettingsBackupUi.kt`, `TvDetailActivity.kt`, `DeviceOrderAdapter.kt`, `AppGridAdapter.kt`, `ReleaseNotesDialog.kt`, `ContactMail.kt`
 - `ui/setup/` — `SetupActivity.kt`, `SetupBluetoothPc.kt`, `ShieldPairDialog.kt`
 - `ui/theme/` — `ThemeConfig.kt`, `ThemeManager.kt`, `ColorUtil.kt`, `ColorPickerDialog.kt`, `IconRenderer.kt`, `SystemBars.kt`
-- `ui/views/` — reusable custom Views & sheets: `UiKit.kt`, `DraggableBottomSheet.kt`, `PickerSheet.kt`, `WarningSheet.kt`, `LockRevealView.kt`, `PcKeyEditText.kt`, `WrapLayout.kt`
+- `ui/views/` — reusable custom Views & sheets: `UiKit.kt`, `DraggableBottomSheet.kt`, `ExtraButtonsSheet.kt`, `PickerSheet.kt`, `WarningSheet.kt`, `LockRevealView.kt`, `PcKeyEditText.kt`, `WrapLayout.kt`
 
 ---
 

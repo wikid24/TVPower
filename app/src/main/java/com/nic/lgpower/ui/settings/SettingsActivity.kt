@@ -70,6 +70,10 @@ class SettingsActivity : AppCompatActivity() {
     internal val client by lazy { WebOsClient(this) }
     internal val samsungClient by lazy { SamsungTvClient(this) }
     internal val rokuClient by lazy { RokuClient(this) }
+    internal val fireTvClient by lazy { com.nic.lgpower.devices.firetv.FireTvClient(this) }
+    internal val vizioClient by lazy { com.nic.lgpower.devices.vizio.VizioClient(this) }
+    internal val sonyClient by lazy { com.nic.lgpower.devices.sony.SonyClient(this) }
+    internal val kodiClient by lazy { com.nic.lgpower.devices.kodi.KodiClient(this) }
     internal val shieldClient by lazy { ShieldClient(this) }
     internal val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
     internal var shieldPairDialog: AlertDialog? = null
@@ -138,7 +142,12 @@ class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         pendingBackupPath = savedInstanceState?.getString(STATE_PENDING_BACKUP_PATH)
         setContentView(R.layout.activity_settings)
-        SystemBars.applyTo(this, findViewById(R.id.settings_root), ThemeManager.getActiveTheme(this).windowBg)
+        SystemBars.applyTo(
+            this,
+            findViewById(R.id.settings_root),
+            ThemeManager.getActiveTheme(this).windowBg,
+            includeIme = true,
+        )
         hubController.attach(savedInstanceState)
         applyTheme()
         setupDeviceOrderList()
@@ -255,6 +264,10 @@ class SettingsActivity : AppCompatActivity() {
             switchVolumeSwipe,
             switchShowBrightnessSlider,
             switchBrightnessSwipe,
+            findViewById(R.id.switch_accent_ok_button),
+            findViewById(R.id.switch_pc_auto_hdmi),
+            findViewById(R.id.switch_pc_experimental_enable),
+            findViewById(R.id.switch_pc_couch_mode),
         ).forEach { makeRowToggle(it) }
         switchKeepScreenOn.setOnCheckedChangeListener { sw, v ->
             if (!v) { prefs.edit().putBoolean("keep_screen_on", false).apply(); return@setOnCheckedChangeListener }
@@ -276,18 +289,24 @@ class SettingsActivity : AppCompatActivity() {
         appsGrid            = findViewById(R.id.apps_grid)
 
         // Auto-save on every selection/reorder change
-        adapter = AppGridAdapter(this, client) { chosen ->
+        adapter = AppGridAdapter(this) { chosen ->
             when {
                 TvStore.activeIsAndroidTvFamily(prefs) -> shieldClient.saveShortcuts(chosen)
                 TvStore.activeIsSamsung(prefs) -> samsungClient.saveShortcuts(chosen)
                 TvStore.activeIsRoku(prefs) -> rokuClient.saveShortcuts(chosen)
+                TvStore.activeIsFireTv(prefs) -> fireTvClient.saveShortcuts(chosen)
+                TvStore.activeIsVizio(prefs) -> vizioClient.saveShortcuts(chosen)
+                TvStore.activeIsSony(prefs) -> sonyClient.saveShortcuts(chosen)
+                TvStore.activeIsKodi(prefs) -> kodiClient.saveShortcuts(chosen)
                 else -> client.saveShortcuts(chosen)
             }
             updateSummary(chosen)
+            val authHeader = if (TvStore.activeIsKodi(prefs)) kodiClient.authHeader() else null
+            val lgOrigin = if (TvStore.activeIsLgTv(prefs)) client.tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" } else null
             AppExecutors.io {
                 chosen.forEach { app ->
-                    if (!app.iconUrl.isNullOrEmpty() && client.loadCachedIcon(app.id) == null)
-                        client.cacheIcon(app.id, app.iconUrl)
+                    if (!app.iconUrl.isNullOrEmpty() && com.nic.lgpower.core.AppIconCache.loadCachedIcon(this, app.id) == null)
+                        com.nic.lgpower.core.AppIconCache.cacheIcon(this, app.id, app.iconUrl, authHeader, lgOrigin)
                 }
             }
         }
@@ -378,6 +397,21 @@ class SettingsActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.row_contact).setOnClickListener { ContactMail.open(this) }
 
+        val switchDemoMode = findViewById<Switch>(R.id.switch_demo_mode)
+        switchDemoMode.isChecked = com.nic.lgpower.core.DemoMode.isEnabled(prefs)
+        switchDemoMode.setOnCheckedChangeListener { _, checked ->
+            val count = com.nic.lgpower.core.DemoMode.setEnabled(prefs, checked)
+            refreshSettingsInPlace()
+            WidgetRenderer.refreshAllAsync(this)
+            Toast.makeText(
+                this,
+                if (checked) "Preview mode on — added $count sample devices to your device list"
+                else "Preview mode off — removed demo devices",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+        findViewById<View>(R.id.row_demo_mode).setOnClickListener { switchDemoMode.toggle() }
+
         // Theme picker & per-device appearance settings
         refreshThemeLabel()
         refreshDeviceProfileSwitcher()
@@ -427,13 +461,15 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         fun downloadMissingIcons(apps: List<DeviceApp>, forDeviceId: String?) {
+            val authHeader = if (TvStore.activeIsKodi(prefs)) kodiClient.authHeader() else null
+            val lgOrigin = if (TvStore.activeIsLgTv(prefs)) client.tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" } else null
             apps.forEach { app ->
                 val url = app.iconUrl
                 if (url.isNullOrEmpty()) return@forEach
-                if (client.loadCachedIcon(app.id) != null) return@forEach
+                if (com.nic.lgpower.core.AppIconCache.loadCachedIcon(this, app.id) != null) return@forEach
                 AppExecutors.io {
                     if (isFinishing || isDestroyed || TvStore.activeId(prefs) != forDeviceId) return@io
-                    client.cacheIcon(app.id, url)
+                    com.nic.lgpower.core.AppIconCache.cacheIcon(this, app.id, url, authHeader, lgOrigin)
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed && TvStore.activeId(prefs) == forDeviceId) {
                             adapter.refreshItem(app.id)
@@ -538,6 +574,80 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 return@setOnClickListener
             }
+            if (TvStore.activeIsFireTv(prefs)) {
+                loadAppsSpinner.visibility = View.VISIBLE
+                loadBtn.isEnabled = false
+                AppExecutors.io {
+                    val (apps, error) = fireTvClient.listApps()
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
+                        loadAppsSpinner.visibility = View.GONE
+                        loadBtn.isEnabled = true
+                        if (error != null) Toast.makeText(this, error, Toast.LENGTH_SHORT).show()
+                        adapter.setApps(apps, adapter.selectedApps.ifEmpty { fireTvClient.loadShortcuts() })
+                        appsGrid.visibility = View.VISIBLE
+                        updateSummary(adapter.selectedApps)
+                    }
+                }
+                return@setOnClickListener
+            }
+            if (TvStore.activeIsVizio(prefs)) {
+                val apps = com.nic.lgpower.devices.vizio.VizioProto.POPULAR_APPS
+                adapter.setApps(apps, adapter.selectedApps.ifEmpty { vizioClient.loadShortcuts() })
+                appsGrid.visibility = View.VISIBLE
+                updateSummary(adapter.selectedApps)
+                return@setOnClickListener
+            }
+            if (TvStore.activeIsSony(prefs)) {
+                loadAppsSpinner.visibility = View.VISIBLE
+                loadBtn.isEnabled = false
+                AppExecutors.io {
+                    val (apps, error) = sonyClient.listApps()
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
+                        loadAppsSpinner.visibility = View.GONE
+                        loadBtn.isEnabled = true
+                        if (error != null) {
+                            Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                            return@runOnUiThread
+                        }
+                        if (apps.isEmpty()) {
+                            Toast.makeText(this, "No apps returned by Sony TV", Toast.LENGTH_SHORT).show()
+                            return@runOnUiThread
+                        }
+                        adapter.setApps(apps, adapter.selectedApps.ifEmpty { sonyClient.loadShortcuts() })
+                        appsGrid.visibility = View.VISIBLE
+                        updateSummary(adapter.selectedApps)
+                        downloadMissingIcons(apps, requestDeviceId)
+                    }
+                }
+                return@setOnClickListener
+            }
+            if (TvStore.activeIsKodi(prefs)) {
+                loadAppsSpinner.visibility = View.VISIBLE
+                loadBtn.isEnabled = false
+                AppExecutors.io {
+                    val (addons, error) = kodiClient.listAddons()
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
+                        loadAppsSpinner.visibility = View.GONE
+                        loadBtn.isEnabled = true
+                        if (error != null) {
+                            Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                            return@runOnUiThread
+                        }
+                        if (addons.isEmpty()) {
+                            Toast.makeText(this, "No add-ons installed on Kodi", Toast.LENGTH_SHORT).show()
+                            return@runOnUiThread
+                        }
+                        adapter.setApps(addons, adapter.selectedApps.ifEmpty { kodiClient.loadShortcuts() })
+                        appsGrid.visibility = View.VISIBLE
+                        updateSummary(adapter.selectedApps)
+                        downloadMissingIcons(addons, requestDeviceId)
+                    }
+                }
+                return@setOnClickListener
+            }
             loadAppsSpinner.visibility = View.VISIBLE
             loadBtn.isEnabled = false
             AppExecutors.io {
@@ -556,6 +666,7 @@ class SettingsActivity : AppCompatActivity() {
                     }
                     adapter.setApps(apps, adapter.selectedApps.ifEmpty { client.loadShortcuts() })
                     appsGrid.visibility = View.VISIBLE
+                    updateSummary(adapter.selectedApps)
                     downloadMissingIcons(apps, requestDeviceId)
                 }
             }
@@ -646,7 +757,12 @@ class SettingsActivity : AppCompatActivity() {
         val newSig = ThemeManager.getActiveVisualSignature(this)
         val themeChanged = appliedVisualSig != newSig
         if (themeChanged) {
-            SystemBars.applyTo(this, findViewById(R.id.settings_root), ThemeManager.getActiveTheme(this).windowBg)
+            SystemBars.applyTo(
+                this,
+                findViewById(R.id.settings_root),
+                ThemeManager.getActiveTheme(this).windowBg,
+                includeIme = true,
+            )
             applyTheme()
         }
         refreshTvRows()

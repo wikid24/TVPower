@@ -8,7 +8,7 @@ import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.AppHttp
 import com.nic.lgpower.core.network.LanHostValidator
 import com.nic.lgpower.core.network.LanNetwork
-import com.nic.lgpower.devices.webos.macList
+import com.nic.lgpower.core.network.macList
 import java.net.URL
 import java.security.cert.X509Certificate
 import java.util.Collections

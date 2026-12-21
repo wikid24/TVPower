@@ -8,7 +8,7 @@ import com.nic.lgpower.ui.main.MainActivity
 import com.nic.lgpower.devices.pc.PcExperimental
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
-import com.nic.lgpower.devices.webos.sameUdn
+import com.nic.lgpower.core.network.sameUdn
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 
 /**
@@ -24,6 +24,10 @@ object TvStore {
     const val TYPE_SHIELD = "shield"
     const val TYPE_ANDROID_TV = "android_tv"
     const val TYPE_ROKU = "roku"
+    const val TYPE_FIRE_TV = "fire_tv"
+    const val TYPE_VIZIO = "vizio"
+    const val TYPE_SONY = "sony"
+    const val TYPE_KODI = "kodi"
     const val TYPE_BT_PC = "bt_pc"
     const val TYPE_WIFI_PC = "wifi_pc"
     const val TYPE_SMART_HOME = "smart_home"
@@ -64,6 +68,10 @@ object TvStore {
         TYPE_ANDROID_TV -> "Android TV / Google TV (Wi-Fi)"
         TYPE_SAMSUNG    -> "Samsung Smart TV (Wi-Fi)"
         TYPE_ROKU       -> "Roku TV / Device (Wi-Fi)"
+        TYPE_FIRE_TV    -> "Amazon Fire TV (Wi-Fi)"
+        TYPE_VIZIO      -> "Vizio SmartCast TV (Wi-Fi)"
+        TYPE_SONY       -> "Sony Bravia TV (Wi-Fi)"
+        TYPE_KODI       -> "Kodi Media Center (Wi-Fi)"
         TYPE_WIFI_PC    -> "PC (Wi-Fi)"
         TYPE_BT_PC      -> "PC (Bluetooth)"
         TYPE_SMART_HOME -> "Smart Lights (Wi-Fi)"
@@ -87,8 +95,16 @@ object TvStore {
         /** Declarative feature capabilities for this device type. */
         val capabilities: DeviceCapabilities get() = DeviceCapabilities.forDevice(this)
 
-        /** LAN host/IP for network-controlled devices (empty for Bluetooth PC / Smart Lights). */
-        val hostAddress: String get() = if (isBtPc(this) || isSmartHome(this)) "" else ip.trim()
+        /** LAN host/IP for network-controlled devices (empty for Bluetooth PC / Smart Lights; strips `:port` on Kodi). */
+        val hostAddress: String get() {
+            if (isBtPc(this) || isSmartHome(this)) return ""
+            val trimmed = ip.trim()
+            if (isKodi(this)) {
+                val colon = trimmed.lastIndexOf(':')
+                if (colon > 0 && trimmed.indexOf(':') == colon) return trimmed.substring(0, colon).trim()
+            }
+            return trimmed
+        }
 
         /** Bluetooth Classic MAC address for Bluetooth PCs (empty for LAN devices). */
         val bluetoothAddress: String get() = if (isBtPc(this)) ip.trim() else ""
@@ -161,6 +177,22 @@ object TvStore {
 
     fun activeIsRoku(prefs: SharedPreferences): Boolean = isRoku(active(prefs))
 
+    fun isFireTv(tv: Tv?): Boolean = tv?.type == TYPE_FIRE_TV
+
+    fun activeIsFireTv(prefs: SharedPreferences): Boolean = isFireTv(active(prefs))
+
+    fun isVizio(tv: Tv?): Boolean = tv?.type == TYPE_VIZIO
+
+    fun activeIsVizio(prefs: SharedPreferences): Boolean = isVizio(active(prefs))
+
+    fun isSony(tv: Tv?): Boolean = tv?.type == TYPE_SONY
+
+    fun activeIsSony(prefs: SharedPreferences): Boolean = isSony(active(prefs))
+
+    fun isKodi(tv: Tv?): Boolean = tv?.type == TYPE_KODI
+
+    fun activeIsKodi(prefs: SharedPreferences): Boolean = isKodi(active(prefs))
+
     fun isBtPc(tv: Tv?): Boolean = tv?.type == TYPE_BT_PC
 
     fun activeIsBtPc(prefs: SharedPreferences): Boolean = isBtPc(active(prefs))
@@ -193,6 +225,22 @@ object TvStore {
             TYPE_ROKU -> {
                 val n = all.count { it.type == TYPE_ROKU }
                 if (n == 0) "Roku" else "Roku ${n + 1}"
+            }
+            TYPE_FIRE_TV -> {
+                val n = all.count { it.type == TYPE_FIRE_TV }
+                if (n == 0) "Fire TV" else "Fire TV ${n + 1}"
+            }
+            TYPE_VIZIO -> {
+                val n = all.count { it.type == TYPE_VIZIO }
+                if (n == 0) "Vizio TV" else "Vizio TV ${n + 1}"
+            }
+            TYPE_SONY -> {
+                val n = all.count { it.type == TYPE_SONY }
+                if (n == 0) "Sony TV" else "Sony TV ${n + 1}"
+            }
+            TYPE_KODI -> {
+                val n = all.count { it.type == TYPE_KODI }
+                if (n == 0) "Kodi" else "Kodi ${n + 1}"
             }
             TYPE_SHIELD -> {
                 val n = all.count { it.type == TYPE_SHIELD }
@@ -246,6 +294,17 @@ object TvStore {
         write(prefs, read(prefs) + tv)
         prefs.edit().putString(ACTIVE, tv.id).putString("device_type", tv.type).apply()
         return tv
+    }
+
+    /** Inserts or replaces a device entry by ID without changing the currently active device. */
+    @Synchronized internal fun upsertEntry(prefs: SharedPreferences, tv: Tv) {
+        val current = read(prefs)
+        val updated = if (current.any { it.id == tv.id }) {
+            current.map { if (it.id == tv.id) tv else it }
+        } else {
+            current + tv
+        }
+        write(prefs, updated)
     }
 
     @Synchronized fun switchTo(prefs: SharedPreferences, id: String) {
@@ -430,6 +489,7 @@ object TvStore {
         PcShortcutStore.removeForDevice(prefs, id)
         PcExperimental.removeForDevice(prefs, id)
         SmartHomeStore.removeForProfile(prefs, id)
+        RemoteExtraButton.resetToDefaults(prefs, id)
         if (prefs.getString(ACTIVE, null) == id) {
             val next = rest.firstOrNull()
             if (next != null) switchTo(prefs, next.id)

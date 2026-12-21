@@ -8,12 +8,16 @@ import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.toCommandResult
 import com.nic.lgpower.core.toWebOsResult
 import com.nic.lgpower.devices.androidtv.AndroidTvDriver
+import com.nic.lgpower.devices.firetv.FireTvDriver
+import com.nic.lgpower.devices.kodi.KodiDriver
 import com.nic.lgpower.devices.pc.BluetoothPcDriver
 import com.nic.lgpower.devices.pc.WifiPcDriver
 import com.nic.lgpower.devices.pc.WifiPcProto
 import com.nic.lgpower.devices.roku.RokuDriver
 import com.nic.lgpower.devices.samsung.SamsungDriver
 import com.nic.lgpower.devices.samsung.SamsungTvClient
+import com.nic.lgpower.devices.sony.SonyDriver
+import com.nic.lgpower.devices.vizio.VizioDriver
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.devices.webos.WebOsDriver
 import org.junit.Assert.assertArrayEquals
@@ -42,6 +46,10 @@ class RemoteDriverRegistryTest {
         assertSame(RokuDriver, RemoteDriverRegistry.forType(TvStore.TYPE_ROKU))
         assertSame(AndroidTvDriver, RemoteDriverRegistry.forType(TvStore.TYPE_SHIELD))
         assertSame(AndroidTvDriver, RemoteDriverRegistry.forType(TvStore.TYPE_ANDROID_TV))
+        assertSame(FireTvDriver, RemoteDriverRegistry.forType(TvStore.TYPE_FIRE_TV))
+        assertSame(VizioDriver, RemoteDriverRegistry.forType(TvStore.TYPE_VIZIO))
+        assertSame(SonyDriver, RemoteDriverRegistry.forType(TvStore.TYPE_SONY))
+        assertSame(KodiDriver, RemoteDriverRegistry.forType(TvStore.TYPE_KODI))
         assertSame(WifiPcDriver, RemoteDriverRegistry.forType(TvStore.TYPE_WIFI_PC))
         assertSame(BluetoothPcDriver, RemoteDriverRegistry.forType(TvStore.TYPE_BT_PC))
         assertNull(RemoteDriverRegistry.forType(TvStore.TYPE_SMART_HOME))
@@ -55,6 +63,10 @@ class RemoteDriverRegistryTest {
             TvStore.TYPE_ROKU,
             TvStore.TYPE_SHIELD,
             TvStore.TYPE_ANDROID_TV,
+            TvStore.TYPE_FIRE_TV,
+            TvStore.TYPE_VIZIO,
+            TvStore.TYPE_SONY,
+            TvStore.TYPE_KODI,
             TvStore.TYPE_WIFI_PC,
             TvStore.TYPE_BT_PC,
         )
@@ -72,6 +84,11 @@ class RemoteDriverRegistryTest {
         assertArrayEquals(intArrayOf(8060), RokuDriver.probePorts(device(TvStore.TYPE_ROKU)))
         assertArrayEquals(intArrayOf(6466, 8987), AndroidTvDriver.probePorts(device(TvStore.TYPE_SHIELD)))
         assertArrayEquals(intArrayOf(6466), AndroidTvDriver.probePorts(device(TvStore.TYPE_ANDROID_TV)))
+        assertArrayEquals(intArrayOf(5555), FireTvDriver.probePorts(device(TvStore.TYPE_FIRE_TV)))
+        assertArrayEquals(intArrayOf(7345, 9000), VizioDriver.probePorts(device(TvStore.TYPE_VIZIO)))
+        assertArrayEquals(intArrayOf(80), SonyDriver.probePorts(device(TvStore.TYPE_SONY)))
+        assertArrayEquals(intArrayOf(8080), KodiDriver.probePorts(device(TvStore.TYPE_KODI, ip = "192.168.1.50")))
+        assertArrayEquals(intArrayOf(8088), KodiDriver.probePorts(device(TvStore.TYPE_KODI, ip = "192.168.1.50:8088")))
         assertArrayEquals(intArrayOf(WifiPcProto.TCP_PORT), WifiPcDriver.probePorts(device(TvStore.TYPE_WIFI_PC)))
         assertArrayEquals(intArrayOf(), BluetoothPcDriver.probePorts(device(TvStore.TYPE_BT_PC, ip = "11:22:33:44:55:66")))
         assertArrayEquals(intArrayOf(8001, 8002), SamsungDriver.probePorts(device(TvStore.TYPE_SAMSUNG, clientKey = "")))
@@ -83,6 +100,10 @@ class RemoteDriverRegistryTest {
         val lanTv = device(TvStore.TYPE_ROKU, ip = " 198.51.100.5 ")
         assertEquals("198.51.100.5", lanTv.hostAddress)
         assertEquals("", lanTv.bluetoothAddress)
+
+        val kodiCustomPort = device(TvStore.TYPE_KODI, ip = " 192.168.1.50:8088 ")
+        assertEquals("192.168.1.50", kodiCustomPort.hostAddress)
+        assertEquals("", kodiCustomPort.bluetoothAddress)
 
         val btPc = device(TvStore.TYPE_BT_PC, ip = " 11:22:33:44:55:66 ")
         assertEquals("", btPc.hostAddress)

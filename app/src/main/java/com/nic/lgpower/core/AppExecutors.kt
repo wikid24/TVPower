@@ -29,11 +29,12 @@ object AppExecutors {
 
     /**
      * Bounded pool for parallel LAN discovery / subnet probing / app-icon enrichment.
-     * Scales up to 32 workers during active scans and reclaims idle threads after 15 seconds.
+     * Scales up to 96 workers during active multi-brand discovery so parallel /24 scans never
+     * starve each other, and reclaims all idle threads after 15 seconds.
      */
     val scan: ExecutorService = ThreadPoolExecutor(
-        32,
-        32,
+        96,
+        96,
         15L,
         TimeUnit.SECONDS,
         LinkedBlockingQueue(),

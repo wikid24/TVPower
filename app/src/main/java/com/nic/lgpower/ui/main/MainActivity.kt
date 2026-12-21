@@ -98,6 +98,10 @@ class MainActivity : AppCompatActivity() {
     internal val client by lazy { WebOsClient(this) }
     internal val samsungClient by lazy { SamsungTvClient(this) }
     internal val rokuClient by lazy { RokuClient(this) }
+    internal val fireTvClient by lazy { com.nic.lgpower.devices.firetv.FireTvClient(this) }
+    internal val vizioClient by lazy { com.nic.lgpower.devices.vizio.VizioClient(this) }
+    internal val sonyClient by lazy { com.nic.lgpower.devices.sony.SonyClient(this) }
+    internal val kodiClient by lazy { com.nic.lgpower.devices.kodi.KodiClient(this) }
     internal val shieldClient by lazy { ShieldClient(this) }
     internal val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
     internal val btHid by lazy { BluetoothHidClient.getInstance(this) }
@@ -105,12 +109,17 @@ class MainActivity : AppCompatActivity() {
     internal var activeMode: ActiveDeviceMode = ActiveDeviceMode.EMPTY
     internal val samsungMode: Boolean get() = activeMode.isSamsung
     internal val rokuMode: Boolean get() = activeMode.isRoku
+    internal val fireTvMode: Boolean get() = activeMode.isFireTv
+    internal val vizioMode: Boolean get() = activeMode.isVizio
+    internal val sonyMode: Boolean get() = activeMode.isSony
+    internal val kodiMode: Boolean get() = activeMode.isKodi
     internal val shieldMode: Boolean get() = activeMode.isShieldFamily
     internal val androidTvMode: Boolean get() = activeMode.isAndroidTv
     internal val pcMode: Boolean get() = activeMode.isPc
     internal val wifiPcMode: Boolean get() = activeMode.isWifiPc
     internal val pcCouchMode: Boolean get() = activeMode.isCouchMode
     internal val smartHomeMode: Boolean get() = activeMode.isSmartHome
+    internal val lgMode: Boolean get() = TvStore.isLgTv(activeMode.device)
 
     internal fun refreshActiveMode(device: TvStore.Tv? = TvStore.active(appPrefs)): ActiveDeviceMode {
         val next = ActiveDeviceMode.from(appPrefs, device)
@@ -206,7 +215,26 @@ class MainActivity : AppCompatActivity() {
     internal fun sendSamsungKeyResult(key: String): CommandResult =
         samsungClient.sendKey(key).toCommandResult()
 
+    private var demoPreviewToast: Toast? = null
+
+    internal fun isDemoActive(): Boolean = com.nic.lgpower.core.DemoMode.isDemoDevice(TvStore.active(appPrefs))
+
+    internal fun showDemoAction(actionLabel: String) {
+        val devName = TvStore.activeName(appPrefs)
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            demoPreviewToast?.cancel()
+            demoPreviewToast = Toast.makeText(this, "Preview · $devName → $actionLabel", Toast.LENGTH_SHORT).also {
+                it.show()
+            }
+        }
+    }
+
     internal fun dispatchActiveRemoteKey(key: RemoteKey): CommandResult {
+        if (isDemoActive()) {
+            showDemoAction(com.nic.lgpower.core.DemoMode.keyLabel(key))
+            return CommandResult.Success
+        }
         if (pcCouchMode) {
             return when (key) {
                 RemoteKey.UP -> sendPcKeyResult(HidProtocol.KEY_UP)
@@ -381,7 +409,7 @@ class MainActivity : AppCompatActivity() {
     // Which row is sliding in over the bottom row right now: colours or media keys
     internal var slideRowId = R.id.color_buttons_row
     internal fun slideRow(): View = findViewById(slideRowId)
-    internal var numpadOpen = false
+    internal var numpadDialog: android.app.Dialog? = null
         set(value) { field = value; updateBackCallback() }
     internal var pcShortcutsEditMode = false
         set(value) { field = value; updateBackCallback() }
@@ -409,11 +437,10 @@ class MainActivity : AppCompatActivity() {
                     refreshPcShortcuts()
                 }
                 pcInputFocused -> dismissPcSoftKeyboard()
-                numpadOpen -> setNumpadMode(false)
                 colorRowOpen -> {
                     colorRowOpen = false
                     slideRow().visibility = View.GONE
-                    findViewById<View>(R.id.normal_bottom_row).visibility = View.VISIBLE
+                    restoreRestingBottomRow()
                 }
                 isNavPadNonDefault() -> {
                     navPadMode = defaultNavPadMode()
@@ -423,7 +450,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
     internal fun updateBackCallback() {
-        backCallback.isEnabled = isLocked || pcShortcutsEditMode || pcInputFocused || numpadOpen || colorRowOpen || isNavPadNonDefault()
+        backCallback.isEnabled = isLocked || pcShortcutsEditMode || pcInputFocused || colorRowOpen || isNavPadNonDefault()
     }
     internal val lockHandler = Handler(Looper.getMainLooper())
     internal val moveThresholdPx = 12f
@@ -520,8 +547,12 @@ class MainActivity : AppCompatActivity() {
             pcControlsInitialized = true
         }
         v<View>(R.id.status_dot).setOnClickListener {
-            if (pcMode && !pcSink().isConnected()) {
-                reconnectActivePc(userTappedBanner = true)
+            when {
+                pcMode && !pcSink().isConnected() -> reconnectActivePc(userTappedBanner = true)
+                !tvConnected -> {
+                    Toast.makeText(this, "Reconnecting to ${TvStore.activeName(appPrefs)}…", Toast.LENGTH_SHORT).show()
+                    startWatching()
+                }
             }
         }
         setupSmartHomeMode()
@@ -531,41 +562,54 @@ class MainActivity : AppCompatActivity() {
         setStatus(TvStatus.CHECKING)
         scheduleIdlePrewarm(checkUpdates = shouldCheckUpdatesOnIdle)
 
-        // Power — tap = WiFi (turn off, or WoL + retry until TV answers); long-press = Frame TV full off / IR blaster
+        // Power — tap = WiFi (turn off, or WoL + retry until TV answers); long-press = Frame TV full off / LG IR blaster
         findViewById<View>(R.id.btn_power).setOnLongClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             if (pcCouchMode) {
                 if (wifiPcMode) {
                     Toast.makeText(this, "Sending Wake-on-LAN to PC…", Toast.LENGTH_SHORT).show()
-                    AppExecutors.io { client.sendWakeOnLan() }
+                    val active = TvStore.active(appPrefs)
+                    AppExecutors.io {
+                        com.nic.lgpower.core.network.WakeOnLan.send(this, active?.ip.orEmpty(), active?.mac.orEmpty())
+                    }
                 }
                 return@setOnLongClickListener true
             }
             if (samsungMode) {
                 if (samsungClient.isFrameTv) {
                     Toast.makeText(this, "Powering off Frame TV…", Toast.LENGTH_SHORT).show()
-                    AppExecutors.io { samsungClient.togglePower(fullPowerOff = true) }
+                    sendCommand { samsungClient.togglePower(fullPowerOff = true).toCommandResult() }
                 } else {
                     val irManager = getSystemService(CONSUMER_IR_SERVICE) as? ConsumerIrManager
                     if (irManager?.hasIrEmitter() == true) {
                         runCatching { irManager.transmit(38000, SamsungProto.SAMSUNG_IR_POWER_PATTERN) }
                     } else {
-                        AppExecutors.io { samsungClient.togglePower(fullPowerOff = true) }
+                        sendCommand { samsungClient.togglePower(fullPowerOff = true).toCommandResult() }
                     }
                 }
                 return@setOnLongClickListener true
             }
-            val irManager = getSystemService(CONSUMER_IR_SERVICE) as? ConsumerIrManager
-            if (irManager?.hasIrEmitter() == true)
-                runCatching { irManager.transmit(LgIrCodes.CARRIER_HZ, LgIrCodes.LG_POWER_PATTERN) }
+            if (lgMode) {
+                val irManager = getSystemService(CONSUMER_IR_SERVICE) as? ConsumerIrManager
+                if (irManager?.hasIrEmitter() == true) {
+                    runCatching { irManager.transmit(LgIrCodes.CARRIER_HZ, LgIrCodes.LG_POWER_PATTERN) }
+                }
+            }
             true
         }
         findViewById<View>(R.id.btn_power).setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            if (isDemoActive()) {
+                showDemoAction("Power")
+                return@setOnClickListener
+            }
             if (pcCouchMode) {
                 if (!pcSink().isConnected() && wifiPcMode) {
                     Toast.makeText(this, "Sending Wake-on-LAN to PC…", Toast.LENGTH_SHORT).show()
-                    AppExecutors.io { client.sendWakeOnLan() }
+                    val active = TvStore.active(appPrefs)
+                    AppExecutors.io {
+                        com.nic.lgpower.core.network.WakeOnLan.send(this, active?.ip.orEmpty(), active?.mac.orEmpty())
+                    }
                 } else {
                     showPcCouchPowerSheet()
                 }
@@ -576,24 +620,30 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             if (samsungMode) {
-                AppExecutors.io { samsungClient.togglePower(fullPowerOff = false) }
+                sendCommand { samsungClient.togglePower(fullPowerOff = false).toCommandResult() }
                 return@setOnClickListener
             }
             if (rokuMode) {
-                AppExecutors.io { rokuClient.togglePower() }
+                sendCommand { rokuClient.togglePower() }
                 return@setOnClickListener
             }
+            if (fireTvMode) {
+                sendKeyCommand { fireTvClient.pressPower() }
+                return@setOnClickListener
+            }
+            if (vizioMode) {
+                sendCommand { vizioClient.togglePower() }
+                return@setOnClickListener
+            }
+            if (sonyMode) {
+                sendCommand { sonyClient.togglePower() }
+                return@setOnClickListener
+            }
+            if (kodiMode) return@setOnClickListener
             val gen = ++wakeHomeGen
             AppExecutors.io {
                 if (tvIsOn()) client.turnOff() else wakeTv(gen) { client.afterWake() }
             }
-        }
-
-        // Screen Off — WiFi (LG webOS only)
-        findViewById<View>(R.id.btn_screen_off).setOnClickListener {
-            if (pcCouchMode || shieldMode || samsungMode || rokuMode || currentScreenOff) return@setOnClickListener
-            setScreenOffButton(true)
-            sendCommand { client.turnOffScreen().toCommandResult() }
         }
 
         // D-pad
@@ -673,12 +723,20 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         val level = volumeDragLevel
                         volumeSentLevel = level
-                        AppExecutors.io { try { client.setVolume(level) } finally { volumeSending.set(false) } }
+                        AppExecutors.io {
+                            try {
+                                when {
+                                    sonyMode -> sonyClient.setVolume(level)
+                                    kodiMode -> kodiClient.setVolume(level)
+                                    else -> client.setVolume(level)
+                                }
+                            } finally { volumeSending.set(false) }
+                        }
                     }
                 }
                 if (volumeStepping && !volumeDragging && volumeDragLevel == volumeSentLevel) {
                     volumeSendRunnable = null
-                    if (!pcCouchMode && !shieldMode && !samsungMode && !rokuMode) scheduleVolumeRefresh()
+                    if (lgMode) scheduleVolumeRefresh()
                     return
                 }
                 statusHandler.postDelayed(this, if (volumeStepping) 80 else 50)
@@ -692,17 +750,17 @@ class MainActivity : AppCompatActivity() {
                           val queuedAt = keyGate.now()
                           keyExecutor.execute {
                               runKey(queuedAt) { dispatchActiveRemoteKey(RemoteKey.VOL_UP) }
-                              if (!pcCouchMode && !shieldMode && !samsungMode && !rokuMode) scheduleVolumeRefresh()
+                              if (lgMode) scheduleVolumeRefresh()
                           } },
             onTapDown = { currentVolume?.let { setVolumeState((it - 1).coerceIn(0, 100), currentMuted) }
                           val queuedAt = keyGate.now()
                           keyExecutor.execute {
                               runKey(queuedAt) { dispatchActiveRemoteKey(RemoteKey.VOL_DOWN) }
-                              if (!pcCouchMode && !shieldMode && !samsungMode && !rokuMode) scheduleVolumeRefresh()
+                              if (lgMode) scheduleVolumeRefresh()
                           } },
             onDragEnd = { level ->
                 volumeDragging = false
-                if (!samsungMode && !rokuMode && !pcCouchMode) setVolumeState(level, currentMuted)
+                if (activeMode.caps.supportsExactVolumeSlider || shieldMode) setVolumeState(level, currentMuted)
                 if (volumeStepping) {
                     volumeDragLevel = level
                     if (volumeSendRunnable == null) {
@@ -718,16 +776,22 @@ class MainActivity : AppCompatActivity() {
                     // this one the TV ends up at the older level, so wait it out first.
                     val until = System.currentTimeMillis() + 1_500
                     while (volumeSending.get() && System.currentTimeMillis() < until) Thread.sleep(20)
-                    client.setVolume(level)
-                    client.settleVolume(level)
-                    scheduleVolumeRefresh()
+                    when {
+                        sonyMode -> sonyClient.setVolume(level)
+                        kodiMode -> kodiClient.setVolume(level)
+                        else -> {
+                            client.setVolume(level)
+                            client.settleVolume(level)
+                            scheduleVolumeRefresh()
+                        }
+                    }
                 }
             },
             onDragMove = { level ->
                 if (!volumeDragging) {
                     volumeDragging = true
                     if (volumeSendRunnable == null) {
-                        volumeStepping = pcCouchMode || shieldMode || samsungMode || rokuMode || client.volumeNeedsKeys
+                        volumeStepping = !activeMode.caps.supportsExactVolumeSlider || (lgMode && client.volumeNeedsKeys)
                         if (volumeStepping) volumeSentLevel = currentVolume ?: level
                     }
                 }
@@ -743,10 +807,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btn_mute).setOnClickListener {
             val nextMuted = !currentMuted
             val v = currentVolume
-            if (v != null && !samsungMode && !rokuMode && !pcCouchMode) setVolumeState(v, nextMuted) else applyMuteUi(nextMuted)
+            if (v != null && (activeMode.caps.supportsExactVolumeSlider || shieldMode)) setVolumeState(v, nextMuted) else applyMuteUi(nextMuted)
             sendKeyCommand {
                 val r = dispatchActiveRemoteKey(RemoteKey.MUTE)
-                if (!pcCouchMode && !shieldMode && !samsungMode && !rokuMode) {
+                if (lgMode) {
                     statusHandler.removeCallbacks(volumeRefreshRunnable)
                     statusHandler.postDelayed(volumeRefreshRunnable, 1500)
                 }
@@ -758,6 +822,21 @@ class MainActivity : AppCompatActivity() {
 
         // Input / Source (PC Couch mode = PC keyboard Menu key; Android TV = TV Input; Roku = Input picker)
         findViewById<View>(R.id.btn_input).setOnClickListener {
+            if (isDemoActive()) {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                val dev = TvStore.active(appPrefs)
+                val caps = activeMode.caps
+                if (caps.supportsLiveInputPicker && dev != null) {
+                    val items = com.nic.lgpower.core.DemoMode.demoInputsFor(dev.type)
+                        .map { inp -> Triple(inp.id, inp.label, false) }
+                    showPickerSheet("Input Source (Preview)", items) { id ->
+                        showDemoAction("Switch input → $id")
+                    }
+                } else {
+                    showDemoAction(if (samsungMode) "Source" else "Input")
+                }
+                return@setOnClickListener
+            }
             if (pcCouchMode) {
                 sendKeyCommand { sendPcKeyResult(HidProtocol.KEY_MENU) }
                 return@setOnClickListener
@@ -796,11 +875,56 @@ class MainActivity : AppCompatActivity() {
                 }
                 return@setOnClickListener
             }
+            if (vizioMode) {
+                val gen = switchGeneration
+                AppExecutors.io {
+                    val found = vizioClient.listInputs()
+                    val inputs = found.ifEmpty {
+                        listOf(
+                            DeviceInputSource("HDMI-1", "HDMI-1"),
+                            DeviceInputSource("HDMI-2", "HDMI-2"),
+                            DeviceInputSource("HDMI-3", "HDMI-3"),
+                            DeviceInputSource("HDMI-4", "HDMI-4"),
+                        )
+                    }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || switchGeneration != gen || !vizioMode) return@runOnUiThread
+                        val items = inputs.map { inp -> Triple(inp.id, inp.label, false) }
+                        showPickerSheet("Vizio Inputs", items) { inputName ->
+                            sendCommand { vizioClient.switchInput(inputName) }
+                        }
+                    }
+                }
+                return@setOnClickListener
+            }
+            if (sonyMode) {
+                val gen = switchGeneration
+                AppExecutors.io {
+                    val found = sonyClient.listInputs()
+                    val inputs = found.ifEmpty {
+                        listOf(
+                            DeviceInputSource("extInput:hdmi?port=1", "HDMI 1"),
+                            DeviceInputSource("extInput:hdmi?port=2", "HDMI 2"),
+                            DeviceInputSource("extInput:hdmi?port=3", "HDMI 3"),
+                            DeviceInputSource("extInput:hdmi?port=4", "HDMI 4"),
+                        )
+                    }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || switchGeneration != gen || !sonyMode) return@runOnUiThread
+                        val items = inputs.map { inp -> Triple(inp.id, inp.label, false) }
+                        showPickerSheet("Sony Inputs", items) { uri ->
+                            sendCommand { sonyClient.switchInput(uri) }
+                        }
+                    }
+                }
+                return@setOnClickListener
+            }
+            if (!lgMode) return@setOnClickListener
             val gen = switchGeneration
             AppExecutors.io {
                 val (inputs, error) = client.getExternalInputList()
                 runOnUiThread {
-                    if (isFinishing || isDestroyed || switchGeneration != gen || pcMode || shieldMode || samsungMode || rokuMode || smartHomeMode) return@runOnUiThread
+                    if (isFinishing || isDestroyed || switchGeneration != gen || !lgMode) return@runOnUiThread
                     if (error != null || inputs.isEmpty()) {
                         Toast.makeText(this, error ?: "No inputs found", Toast.LENGTH_SHORT).show()
                         return@runOnUiThread
@@ -810,54 +934,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Picture mode (LG) / Ambient & Art Mode (Samsung) / Instant Replay (Roku)
-        findViewById<View>(R.id.btn_picture).setOnClickListener {
-            if (shieldMode) return@setOnClickListener
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            if (samsungMode) {
-                sendKeyCommand { sendSamsungKeyResult(SamsungProto.KEY_AMBIENT) }
-                return@setOnClickListener
-            }
-            if (rokuMode) {
-                sendKeyCommand { rokuClient.pressKey(RokuProto.KEY_INSTANT_REPLAY) }
-                return@setOnClickListener
-            }
-            showPicturePicker()
-        }
-
-        // Sound mode (LG) / TV Guide (Samsung) / Find Remote (Roku)
-        findViewById<View>(R.id.btn_sound).setOnClickListener {
-            if (shieldMode) return@setOnClickListener
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            if (samsungMode) {
-                sendKeyCommand { sendSamsungKeyResult(SamsungProto.KEY_GUIDE) }
-                return@setOnClickListener
-            }
-            if (rokuMode) {
-                sendKeyCommand { rokuClient.pressKey(RokuProto.KEY_FIND_REMOTE) }
-                return@setOnClickListener
-            }
-            showSoundPicker()
-        }
-
-        // More Actions ("..." button on LG Magic Remote -> SCREEN_REMOTE pointer key)
-        findViewById<View>(R.id.btn_more_actions).setOnClickListener {
-            if (shieldMode || samsungMode || rokuMode) return@setOnClickListener
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            sendKeyCommand { client.openMoreActions().toCommandResult() }
-        }
-
-        // Color buttons — tap Colors to show; row stays up so colors can be spammed,
-        // only a tap outside it (dispatchTouchEvent) restores the normal row
-        findViewById<View>(R.id.btn_colors).setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            if (!colorRowJustDismissed) {
-                slideRowId = R.id.color_buttons_row
-                colorRowOpen = true
-                slideRow().visibility = View.VISIBLE
-                findViewById<View>(R.id.normal_bottom_row).visibility = View.GONE
-            }
-        }
+        // Media row toggle button (TVs with a bottom extras row swap in the 4-button media row)
         findViewById<View>(R.id.btn_media).setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             if (!colorRowJustDismissed) {
@@ -881,12 +958,6 @@ class MainActivity : AppCompatActivity() {
             setShieldHoldButton(findViewById(id), shieldKey) {
                 sendKeyCommand { dispatchActiveRemoteKey(remoteKey) }
             }
-        }
-
-        // Numpad mode — lazily inflated via ViewStub on first tap of 123 / Numpad
-        findViewById<View>(R.id.btn_numpad).setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            setNumpadMode(true)
         }
 
         // App settings
@@ -1331,6 +1402,10 @@ class MainActivity : AppCompatActivity() {
             activeIdNow != lastActiveDeviceId ||
                 samsungMode != TvStore.activeIsSamsung(appPrefs) ||
                 rokuMode != TvStore.activeIsRoku(appPrefs) ||
+                fireTvMode != TvStore.activeIsFireTv(appPrefs) ||
+                vizioMode != TvStore.activeIsVizio(appPrefs) ||
+                sonyMode != TvStore.activeIsSony(appPrefs) ||
+                kodiMode != TvStore.activeIsKodi(appPrefs) ||
                 shieldMode != TvStore.activeIsAndroidTvFamily(appPrefs) ||
                 androidTvMode != TvStore.activeIsAndroidTv(appPrefs) ||
                 pcMode != TvStore.activeIsPc(appPrefs) ||
@@ -1400,12 +1475,14 @@ class MainActivity : AppCompatActivity() {
             startWatching()
             return
         }
-        when {
-            shieldMode -> shieldClient.resumeConnection()
-            samsungMode || rokuMode -> Unit
-            else -> {
-                client.resumeConnection()
-                WebOsIpHeal.begin()
+        if (!isDemoActive()) {
+            when {
+                shieldMode -> shieldClient.resumeConnection()
+                lgMode -> {
+                    client.resumeConnection()
+                    WebOsIpHeal.begin()
+                }
+                else -> Unit
             }
         }
         configureRightPill()
@@ -1415,9 +1492,9 @@ class MainActivity : AppCompatActivity() {
         refreshShortcuts()
         maybePromptShortcutStyle()
         maybePromptShieldCompanionPairing()
-        // Restore cached values immediately so bars aren't empty while network fetches
+        // Restore cached values immediately only for LG webOS; other devices fetch fresh live state
         val activeDev = TvStore.active(appPrefs)
-        if (!shieldMode && !samsungMode && !rokuMode) {
+        if (lgMode) {
             val cachedVolume = appPrefs.getInt("last_volume", -1)
             val cachedMuted = AppPrefs.getMuted(appPrefs, activeDev)
             if (cachedVolume >= 0) setVolumeState(cachedVolume, cachedMuted)
@@ -1504,6 +1581,10 @@ class MainActivity : AppCompatActivity() {
         wakeHint = null
         textInputDialog?.dismiss()
         textInputDialog = null
+        numpadDialog?.dismiss()
+        numpadDialog = null
+        demoPreviewToast?.cancel()
+        demoPreviewToast = null
         wifiRepairDialog?.dismiss()
         wifiRepairDialog = null
         shieldMousePairDialog?.dismiss()
@@ -1605,12 +1686,12 @@ class MainActivity : AppCompatActivity() {
     // Backlight has no push channel, so the levels are polled while the TV is on
     internal val levelsRefresh = object : Runnable {
         override fun run() {
-            if (!tvConnected || stopWatching == null || pcMode || shieldMode || samsungMode || rokuMode || smartHomeMode) return
+            if (!tvConnected || stopWatching == null || !lgMode) return
             val gen = switchGeneration
             AppExecutors.io {
                 val s = client.getTvState() ?: return@io
                 runOnUiThread {
-                    if (isFinishing || switchGeneration != gen || pcMode || shieldMode || samsungMode || rokuMode || smartHomeMode) return@runOnUiThread
+                    if (isFinishing || switchGeneration != gen || !lgMode) return@runOnUiThread
                     s.brightness?.let { setBrightnessBar(it) }
                     s.volume?.let { setVolumeState(it, s.muted) }
                 }
@@ -1650,14 +1731,16 @@ class MainActivity : AppCompatActivity() {
 
 
     internal var lastAppliedWindowModeKey: Pair<Boolean, Int>? = null
+    internal var lastExtrasRenderKey: String? = null
 
 
     internal val volumeRefreshRunnable = Runnable {
+        if (!lgMode) return@Runnable
         val gen = switchGeneration
         AppExecutors.io {
             val state = client.getVolume()
             if (state != null) runOnUiThread {
-                if (!isFinishing && switchGeneration == gen && !pcMode && !shieldMode && !samsungMode && !rokuMode && !smartHomeMode) {
+                if (!isFinishing && switchGeneration == gen && lgMode) {
                     setVolumeState(state.volume, state.muted)
                 }
             }
@@ -1666,11 +1749,12 @@ class MainActivity : AppCompatActivity() {
 
 
     internal val brightnessRefreshRunnable = Runnable {
+        if (!lgMode) return@Runnable
         val gen = switchGeneration
         AppExecutors.io {
             val level = client.getBrightness()
             if (level != null) runOnUiThread {
-                if (!isFinishing && switchGeneration == gen && !pcMode && !shieldMode && !samsungMode && !rokuMode && !smartHomeMode) {
+                if (!isFinishing && switchGeneration == gen && lgMode) {
                     setBrightnessBar(level)
                 }
             }
@@ -1695,15 +1779,19 @@ class MainActivity : AppCompatActivity() {
         }
         return when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> {
-                if (!samsungMode && !rokuMode) currentVolume?.let { setVolumeState((it + 1).coerceIn(0, 100), currentMuted) }
+                if (activeMode.caps.supportsExactVolumeSlider || shieldMode) {
+                    currentVolume?.let { setVolumeState((it + 1).coerceIn(0, 100), currentMuted) }
+                }
                 sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.VOL_UP) }
-                if (!shieldMode && !samsungMode && !rokuMode) scheduleVolumeRefresh()
+                if (lgMode) scheduleVolumeRefresh()
                 true
             }
             KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                if (!samsungMode && !rokuMode) currentVolume?.let { setVolumeState((it - 1).coerceIn(0, 100), currentMuted) }
+                if (activeMode.caps.supportsExactVolumeSlider || shieldMode) {
+                    currentVolume?.let { setVolumeState((it - 1).coerceIn(0, 100), currentMuted) }
+                }
                 sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.VOL_DOWN) }
-                if (!shieldMode && !samsungMode && !rokuMode) scheduleVolumeRefresh()
+                if (lgMode) scheduleVolumeRefresh()
                 true
             }
             else -> super.onKeyDown(keyCode, event)
@@ -1729,7 +1817,7 @@ class MainActivity : AppCompatActivity() {
                     colorRowJustDismissed = true
                     colorRowOpen = false
                     colorRow.visibility = View.GONE
-                    findViewById<View>(R.id.normal_bottom_row).visibility = View.VISIBLE
+                    restoreRestingBottomRow()
                 }
             }
         }
@@ -1876,8 +1964,17 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 when (result) {
-                    is CommandResult.NeedsPairing ->
-                        Toast.makeText(this, "Accept pairing on your TV, then try again", Toast.LENGTH_LONG).show()
+                    is CommandResult.NeedsPairing -> {
+                        val msg = when {
+                            kodiMode -> "Kodi rejected login — update credentials in Device Details"
+                            sonyMode -> "Sony TV rejected Pre-Shared Key — update it in Device Details"
+                            vizioMode -> "Vizio pairing expired — re-pair PIN in Device Details"
+                            fireTvMode -> "Accept the ADB debugging prompt on your Fire TV"
+                            rokuMode -> "Enable Control by mobile apps in Roku Network settings"
+                            else -> "Accept pairing on your TV, then try again"
+                        }
+                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                    }
                     is CommandResult.Error ->
                         Toast.makeText(this, result.message, Toast.LENGTH_SHORT).show()
                     else -> {}

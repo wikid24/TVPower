@@ -3,4 +3,6 @@
     <item name="lights_quick_bar" type="id" />
     <item name="lights_groups_section" type="id" />
     <item name="lights_devices_section" type="id" />
+    <item name="btn_screen_off" type="id" />
+    <item name="btn_numpad" type="id" />
 </resources>

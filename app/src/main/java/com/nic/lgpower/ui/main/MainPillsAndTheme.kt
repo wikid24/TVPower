@@ -218,17 +218,11 @@ internal fun MainActivity.setRipple(view: View?, color: Int, radiusDp: Float? = 
 internal fun MainActivity.applyRipples(theme: ThemeConfig) {
     val color = rippleColor(theme)
     listOf(R.id.btn_power, R.id.btn_dpad, R.id.btn_keyboard, R.id.btn_home, R.id.btn_mute, R.id.btn_input,
-           R.id.btn_back, R.id.btn_media, R.id.btn_settings, R.id.btn_screen_off, R.id.btn_picture,
-           R.id.btn_numpad, R.id.btn_colors, R.id.btn_sound, R.id.btn_more_actions,
+           R.id.btn_back, R.id.btn_media, R.id.btn_settings,
            R.id.btn_media_rew, R.id.btn_media_play, R.id.btn_media_pause, R.id.btn_media_play_pause, R.id.btn_media_ff,
            R.id.btn_color_red, R.id.btn_color_green, R.id.btn_color_yellow, R.id.btn_color_blue,
-           R.id.btn_numpad_close, R.id.btn_app_settings, R.id.btn_ok)
+           R.id.btn_app_settings, R.id.btn_ok)
         .forEach { setRipple(findViewById(it), color) }
-    listOf(R.id.btn_num_0, R.id.btn_num_1, R.id.btn_num_2, R.id.btn_num_3, R.id.btn_num_4,
-           R.id.btn_num_5, R.id.btn_num_6, R.id.btn_num_7, R.id.btn_num_8, R.id.btn_num_9,
-           R.id.btn_num_dash, R.id.btn_num_list, R.id.btn_np_ch_up, R.id.btn_np_ch_down, R.id.btn_np_enter,
-           R.id.btn_np_guide, R.id.btn_np_info, R.id.btn_np_cc, R.id.btn_np_exit, R.id.btn_np_tv)
-        .forEach { setRipple(findViewById(it), color, 18f) }
 }
 
 internal fun MainActivity.applyTheme() {
@@ -237,14 +231,14 @@ internal fun MainActivity.applyTheme() {
     ThemeManager.applyToRoot(findViewById(R.id.main_root), theme)
     val iconTint = ColorStateList.valueOf(theme.circleBtnIconTint)
     listOf(R.id.btn_keyboard, R.id.btn_home, R.id.btn_input,
-           R.id.btn_back, R.id.btn_settings, R.id.btn_picture,
-           R.id.btn_sound, R.id.btn_more_actions,
+           R.id.btn_back, R.id.btn_settings,
            R.id.btn_up, R.id.btn_down, R.id.btn_left, R.id.btn_right,
-           R.id.btn_mute, R.id.btn_screen_off,
+           R.id.btn_mute,
            R.id.btn_volume_up, R.id.btn_volume_down,
            R.id.btn_brightness_up, R.id.btn_brightness_down,
            R.id.btn_media_rew, R.id.btn_media_play, R.id.btn_media_pause, R.id.btn_media_play_pause, R.id.btn_media_ff, R.id.btn_media)
         .forEach { id -> findViewById<android.widget.ImageButton>(id)?.imageTintList = iconTint }
+    renderRemoteExtrasBar(force = true)
     // Touchpad icon is an ImageView (no button wrapper has the icon directly)
     findViewById<android.widget.ImageView>(R.id.iv_touchpad_icon)?.imageTintList = iconTint
     findViewById<android.widget.ImageView>(R.id.iv_dpad_icon)?.imageTintList = iconTint
@@ -316,32 +310,6 @@ internal fun MainActivity.applyTheme() {
         }
     refreshPcModifierUi()
     refreshPcFnDrawerUi()
-    // Numpad dialer: type colors and ghost-key fills derived from the theme so the
-    // chrome-less look holds on light themes too
-    val density = resources.displayMetrics.density
-    fun ghostKey() = GradientDrawable().apply {
-        cornerRadius = 18f * density
-        setColor((theme.primaryText and 0x00FFFFFF) or (0x0C shl 24))
-    }
-    findViewById<Button>(R.id.btn_numpad)?.setTextColor(theme.primaryText)
-    listOf(R.id.btn_num_0, R.id.btn_num_1, R.id.btn_num_2, R.id.btn_num_3,
-           R.id.btn_num_4, R.id.btn_num_5, R.id.btn_num_6, R.id.btn_num_7,
-           R.id.btn_num_8, R.id.btn_num_9, R.id.btn_num_dash,
-           R.id.btn_np_ch_up, R.id.btn_np_ch_down, R.id.btn_np_enter)
-        .forEach { id -> findViewById<Button>(id)?.apply {
-            setTextColor(theme.primaryText)
-            background = ghostKey()
-        } }
-    findViewById<Button>(R.id.btn_num_list)?.apply {
-        setTextColor(theme.secondaryText)
-        background = ghostKey()
-    }
-
-    listOf(R.id.btn_np_guide, R.id.btn_np_info, R.id.btn_np_cc, R.id.btn_np_exit, R.id.btn_np_tv)
-        .forEach { id -> findViewById<Button>(id)?.setTextColor(theme.secondaryText) }
-    findViewById<TextView>(R.id.tv_np_readout)?.setTextColor(
-        (theme.primaryText and 0x00FFFFFF) or (0x40 shl 24))
-    findViewById<android.widget.ImageButton>(R.id.btn_numpad_close)?.imageTintList = iconTint
     SystemBars.styleWindow(this, theme)
 }
 
@@ -497,11 +465,14 @@ internal fun MainActivity.applyVolumeVisibility() {
 }
 
 internal fun MainActivity.applyBrightnessVisibility() {
+    val caps = activeMode.caps
     val show = when {
-        androidTvMode || samsungMode || rokuMode -> true
-        shieldMode || pcMode -> false
-        RightPill.get(appPrefs) == RightPill.CHANNEL -> true
-        else -> TvStore.devBool(appPrefs, MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, true)
+        pcMode -> false
+        shieldMode && !androidTvMode -> false
+        caps.supportsBrightnessPill && RightPill.get(appPrefs) != RightPill.CHANNEL ->
+            TvStore.devBool(appPrefs, MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, true)
+        caps.supportsChannelPill -> true
+        else -> false
     }
     val vis = if (show) View.VISIBLE else View.INVISIBLE
     v<View>(R.id.brightness_col).visibility = vis
@@ -509,7 +480,8 @@ internal fun MainActivity.applyBrightnessVisibility() {
 }
 
 internal fun MainActivity.configureRightPill() {
-    val isChannel = shieldMode || samsungMode || rokuMode || RightPill.get(appPrefs) == RightPill.CHANNEL
+    val caps = activeMode.caps
+    val isChannel = !caps.supportsBrightnessPill || RightPill.get(appPrefs) == RightPill.CHANNEL
     val sig = "${if (isChannel) "ch" else "br"}|${highlightColor()}"
     if (lastRightPillSig == sig) return
     lastRightPillSig = sig
@@ -518,8 +490,14 @@ internal fun MainActivity.configureRightPill() {
 
 internal fun MainActivity.setupBrightnessPill() {
     v<View>(R.id.brightness_bar).visibility = View.VISIBLE
-    setImgRes(v<android.widget.ImageButton>(R.id.btn_brightness_up), R.drawable.ic_brightness_up)
-    setImgRes(v<android.widget.ImageButton>(R.id.btn_brightness_down), R.drawable.ic_brightness_down)
+    v<android.widget.ImageButton>(R.id.btn_brightness_up).apply {
+        setImgRes(this, R.drawable.ic_brightness_up)
+        contentDescription = "Brightness Up"
+    }
+    v<android.widget.ImageButton>(R.id.btn_brightness_down).apply {
+        setImgRes(this, R.drawable.ic_brightness_down)
+        contentDescription = "Brightness Down"
+    }
     setupPillDrag(
         pillId = R.id.brightness_pill,
         barId  = R.id.brightness_bar,
@@ -555,8 +533,14 @@ internal fun MainActivity.setupChannelPill() {
     val pill  = v<View>(R.id.brightness_pill)
     bar.visibility = View.INVISIBLE
     label.text = ""
-    setImgRes(v<android.widget.ImageButton>(R.id.btn_brightness_up), R.drawable.ic_channel_up)
-    setImgRes(v<android.widget.ImageButton>(R.id.btn_brightness_down), R.drawable.ic_channel_down)
+    v<android.widget.ImageButton>(R.id.btn_brightness_up).apply {
+        setImgRes(this, R.drawable.ic_channel_up)
+        contentDescription = "Channel Up"
+    }
+    v<android.widget.ImageButton>(R.id.btn_brightness_down).apply {
+        setImgRes(this, R.drawable.ic_channel_down)
+        contentDescription = "Channel Down"
+    }
     val pillFrame = pill as? android.widget.FrameLayout
     val hlColor = highlightColor()
     val halfH = pill.layoutParams?.height?.div(2) ?: (115 * resources.displayMetrics.density).toInt()
@@ -758,6 +742,12 @@ internal fun MainActivity.setupPillDrag(
                     if (isDragging) {
                         val level = ((1f - event.y / pillHeightPx) * 100).toInt().coerceIn(0, 100)
                         onDragEnd(level)
+                        // Clear temporary swipe gauge on stepping-only volume devices so a fake % never freezes on screen
+                        if (pillId == R.id.volume_pill && !activeMode.caps.supportsExactVolumeSlider && !shieldMode) {
+                            bar.layoutParams = bar.layoutParams.also { it.height = 0 }
+                            bar.requestLayout()
+                            ((pill.parent as? android.view.ViewGroup)?.getChildAt(0) as? TextView)?.text = ""
+                        }
                     } else if (!swipeIgnored && !didHoldRepeat) {
                         if (event.y < pillHeightPx / 2f) onTapUp() else onTapDown()
                     }
@@ -771,6 +761,11 @@ internal fun MainActivity.setupPillDrag(
                 if (wasDragging && sliderEnabled()) {
                     val level = ((1f - event.y / pillHeightPx) * 100).toInt().coerceIn(0, 100)
                     onDragEnd(level)
+                    if (pillId == R.id.volume_pill && !activeMode.caps.supportsExactVolumeSlider && !shieldMode) {
+                        bar.layoutParams = bar.layoutParams.also { it.height = 0 }
+                        bar.requestLayout()
+                        ((pill.parent as? android.view.ViewGroup)?.getChildAt(0) as? TextView)?.text = ""
+                    }
                 }
                 onActionUp?.invoke()
                 true

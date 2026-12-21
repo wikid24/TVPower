@@ -1,0 +1,205 @@
+package com.nic.lgpower.devices.kodi
+
+import com.nic.lgpower.core.DeviceApp
+import com.nic.lgpower.core.network.LanHostValidator
+import java.nio.charset.StandardCharsets
+import java.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Pure-Kotlin Kodi JSON-RPC 2.0 protocol helpers (HTTP `/jsonrpc`, default port 8080,
+ * optional HTTP Basic Authentication).
+ *
+ * Zero Android dependencies — 100% JVM unit-testable.
+ */
+internal object KodiProto {
+
+    const val DEFAULT_PORT = 8080
+
+    data class Endpoint(val host: String, val port: Int)
+
+    /**
+     * Parses `"host"` or `"host:port"` into a validated private-LAN [Endpoint], or returns null
+     * when the host is blank, invalid, or outside private LAN address space.
+     */
+    fun parseEndpoint(raw: String): Endpoint? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val colon = trimmed.lastIndexOf(':')
+        val host: String
+        val port: Int
+        if (colon > 0 && trimmed.indexOf(':') == colon) {
+            host = trimmed.substring(0, colon).trim()
+            port = trimmed.substring(colon + 1).trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+        } else {
+            host = trimmed
+            port = DEFAULT_PORT
+        }
+        if (!LanHostValidator.isPrivateLanHost(host)) return null
+        return Endpoint(host = host, port = port)
+    }
+
+    fun jsonRpcUrl(endpoint: Endpoint): String = "http://${endpoint.host}:${endpoint.port}/jsonrpc"
+
+    /** Builds Kodi's `/image/<encoded>` HTTP URL for an add-on `thumbnail` (`image://...`) URI. */
+    fun imageUrl(endpoint: Endpoint, thumbnail: String): String? {
+        val trimmed = thumbnail.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+            return trimmed
+        }
+        val encoded = java.net.URLEncoder.encode(trimmed, StandardCharsets.UTF_8.name()).replace("+", "%20")
+        return "http://${endpoint.host}:${endpoint.port}/image/$encoded"
+    }
+
+    /** Formats optional `"user:password"` credentials as an HTTP `Basic ...` Authorization header. */
+    fun basicAuthHeader(credentials: String): String? {
+        if (credentials.isBlank()) return null
+        val normalized = if (':' in credentials) credentials else "$credentials:"
+        val encoded = Base64.getEncoder().encodeToString(normalized.toByteArray(StandardCharsets.UTF_8))
+        return "Basic $encoded"
+    }
+
+    private fun rpc(method: String, params: JSONObject? = null): String {
+        val obj = JSONObject()
+            .put("jsonrpc", "2.0")
+            .put("id", 1)
+            .put("method", method)
+        if (params != null) obj.put("params", params)
+        return obj.toString()
+    }
+
+    fun pingJson(): String = rpc("JSONRPC.Ping")
+
+    fun inputJson(action: String): String = rpc("Input.$action")
+
+    fun sendTextJson(text: String, done: Boolean = true): String =
+        rpc("Input.SendText", JSONObject().put("text", text).put("done", done))
+
+    fun getVolumeMutedJson(): String =
+        rpc("Application.GetProperties", JSONObject().put("properties", JSONArray().put("volume").put("muted")))
+
+    fun setVolumeJson(level: Int): String =
+        rpc("Application.SetVolume", JSONObject().put("volume", level.coerceIn(0, 100)))
+
+    fun stepVolumeJson(up: Boolean): String =
+        rpc("Application.SetVolume", JSONObject().put("volume", if (up) "increment" else "decrement"))
+
+    fun toggleMuteJson(): String =
+        rpc("Application.SetMute", JSONObject().put("mute", "toggle"))
+
+    fun getActivePlayersJson(): String = rpc("Player.GetActivePlayers")
+
+    fun playerPlayPauseJson(playerId: Int): String =
+        rpc("Player.PlayPause", JSONObject().put("playerid", playerId))
+
+    fun playerStopJson(playerId: Int): String =
+        rpc("Player.Stop", JSONObject().put("playerid", playerId))
+
+    fun executeActionJson(action: String): String =
+        rpc("Input.ExecuteAction", JSONObject().put("action", action))
+
+    fun playerSeekStepJson(playerId: Int, forward: Boolean): String =
+        rpc(
+            "Player.Seek",
+            JSONObject()
+                .put("playerid", playerId)
+                .put("value", JSONObject().put("step", if (forward) "smallforward" else "smallbackward")),
+        )
+
+    fun playerGoToJson(playerId: Int, next: Boolean): String =
+        rpc(
+            "Player.GoTo",
+            JSONObject()
+                .put("playerid", playerId)
+                .put("to", if (next) "next" else "previous"),
+        )
+
+    fun getAddonsJson(type: String = "xbmc.addon.video"): String =
+        rpc(
+            "Addons.GetAddons",
+            JSONObject()
+                .put("type", type)
+                .put("enabled", true)
+                .put("properties", JSONArray().put("name").put("thumbnail")),
+        )
+
+    fun executeAddonJson(addonId: String): String =
+        rpc("Addons.ExecuteAddon", JSONObject().put("addonid", addonId))
+
+    data class AudioState(val volume: Int, val muted: Boolean)
+
+    fun hasRpcError(json: String): Boolean = runCatching {
+        JSONObject(json).has("error")
+    }.getOrDefault(true)
+
+    fun isPong(json: String): Boolean = runCatching {
+        JSONObject(json).optString("result").equals("pong", ignoreCase = true)
+    }.getOrDefault(false)
+
+    fun parseAudioState(json: String): AudioState? = runCatching {
+        val root = JSONObject(json)
+        if (root.has("error")) return null
+        val res = root.optJSONObject("result") ?: return null
+        if (!res.has("volume")) return null
+        AudioState(
+            volume = res.optInt("volume", 0).coerceIn(0, 100),
+            muted = res.optBoolean("muted", false),
+        )
+    }.getOrNull()
+
+    fun parseActivePlayerId(json: String): Int? = runCatching {
+        val root = JSONObject(json)
+        if (root.has("error")) return null
+        val arr = root.optJSONArray("result") ?: return null
+        if (arr.length() == 0) return null
+        arr.getJSONObject(0).optInt("playerid", 1)
+    }.getOrNull()
+
+    fun parseAddons(json: String, endpoint: Endpoint? = null): List<DeviceApp> = runCatching {
+        val root = JSONObject(json)
+        if (root.has("error")) return emptyList()
+        val arr = root.optJSONObject("result")?.optJSONArray("addons") ?: return emptyList()
+        val out = ArrayList<DeviceApp>(arr.length())
+        for (i in 0 until arr.length()) {
+            val item = arr.getJSONObject(i)
+            val id = item.optString("addonid").trim()
+            val name = item.optString("name").trim().ifBlank { id }
+            val thumb = item.optString("thumbnail").trim()
+            val iconUrl = if (thumb.isNotEmpty() && endpoint != null) imageUrl(endpoint, thumb) else null
+            if (id.isNotEmpty()) out.add(DeviceApp(id = id, title = name, iconUrl = iconUrl))
+        }
+        out.sortedBy { it.title.lowercase() }
+    }.getOrDefault(emptyList())
+
+    /** Formats a host and port into `"host"` (for default 8080) or `"host:port"` (for custom ports). */
+    fun formatAddress(host: String, port: Int): String =
+        if (port == DEFAULT_PORT) host.trim() else "${host.trim()}:$port"
+
+    /** Extracts the Basic Auth realm string from a `WWW-Authenticate` header, or null if not Basic auth. */
+    fun parseBasicAuthRealm(header: String?): String? {
+        if (header.isNullOrBlank()) return null
+        if (!header.trimStart().startsWith("Basic", ignoreCase = true)) return null
+        val match = Regex("""realm\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE).find(header)
+        return match?.groupValues?.getOrNull(1)?.trim() ?: ""
+    }
+
+    /** Returns the LAN host from an SSDP response if it identifies a Kodi/XBMC instance, else null. */
+    fun parseSsdpKodiHost(response: String, fallbackSenderIp: String? = null): String? {
+        if (!response.contains("Kodi", ignoreCase = true) && !response.contains("XBMC", ignoreCase = true)) {
+            return null
+        }
+        for (line in response.lineSequence()) {
+            if (line.startsWith("LOCATION:", ignoreCase = true)) {
+                val url = line.substringAfter(':').trim()
+                val afterScheme = url.substringAfter("://", "")
+                if (afterScheme.isNotEmpty()) {
+                    val host = afterScheme.substringBefore('/').substringBefore(':').trim()
+                    if (LanHostValidator.isPrivateLanHost(host)) return host
+                }
+            }
+        }
+        return fallbackSenderIp?.trim()?.takeIf { LanHostValidator.isPrivateLanHost(it) }
+    }
+}

@@ -63,6 +63,7 @@ internal object ShieldProto {
     const val KEYCODE_MENU = 82
     const val KEYCODE_SEARCH = 84
     const val KEYCODE_MEDIA_PLAY_PAUSE = 85
+    const val KEYCODE_MEDIA_STOP = 86
     const val KEYCODE_MEDIA_REWIND = 89
     const val KEYCODE_MEDIA_FAST_FORWARD = 90
     const val KEYCODE_MEDIA_PLAY = 126

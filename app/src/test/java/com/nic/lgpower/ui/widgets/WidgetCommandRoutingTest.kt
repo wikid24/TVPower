@@ -234,4 +234,110 @@ class WidgetCommandRoutingTest {
         val (_, deletedGroupBulbs) = com.nic.lgpower.quickaccess.QuickActionExecutor.resolveLightBulbs(prefs, profile.id, "deleted-group-id")
         assertTrue(deletedGroupBulbs.isEmpty())
     }
+
+    @Test
+    fun widgetCommandsStrictlyExcludeInapplicableButtonsForFireTvVizioSonyAndKodi() {
+        val fireTv = TvStore.Tv("ft1", "Fire TV", "192.168.1.30", "", "adb", type = TvStore.TYPE_FIRE_TV)
+        val vizio = TvStore.Tv("vz1", "Vizio TV", "192.168.1.31", "", "tok", type = TvStore.TYPE_VIZIO)
+        val sony = TvStore.Tv("sn1", "Sony TV", "192.168.1.32", "", "0000", type = TvStore.TYPE_SONY)
+        val kodi = TvStore.Tv("kd1", "Kodi", "192.168.1.33:8080", "", "", type = TvStore.TYPE_KODI)
+
+        // Fire TV: no Input, no Screen Off, no Prev/Next Track, no Ch+/-, no Stop, no Search; HAS Settings, Rew/FF, Keyboard
+        val fireOpts = WidgetCommand.miniPickerOptionsFor(fireTv)
+        assertTrue(
+            WidgetCommand.POWER in fireOpts &&
+                WidgetCommand.APP_SHORTCUTS in fireOpts &&
+                WidgetCommand.DEVICE_SETTINGS in fireOpts &&
+                WidgetCommand.REWIND in fireOpts &&
+                WidgetCommand.FAST_FORWARD in fireOpts &&
+                WidgetCommand.KEYBOARD in fireOpts
+        )
+        assertFalse(
+            WidgetCommand.INPUT in fireOpts ||
+                WidgetCommand.SCREEN_OFF in fireOpts ||
+                WidgetCommand.PREV_TRACK in fireOpts ||
+                WidgetCommand.CH_UP in fireOpts ||
+                WidgetCommand.STOP in fireOpts ||
+                WidgetCommand.SEARCH in fireOpts ||
+                WidgetCommand.AMBIENT in fireOpts ||
+                WidgetCommand.FIND_REMOTE in fireOpts
+        )
+        assertEquals(WidgetCommand.MUTE, WidgetCommand.dpadTopRightFor(fireTv))
+        assertFalse(WidgetCommand.requiresInputOverlay(WidgetCommand.INPUT, fireTv))
+
+        // Vizio: Input + Live Input overlay + Ch+/- + Captions; NO Keyboard, NO Screen Off, NO Ambient, NO Find Remote
+        val vizioOpts = WidgetCommand.miniPickerOptionsFor(vizio)
+        assertTrue(
+            WidgetCommand.INPUT in vizioOpts &&
+                WidgetCommand.POWER in vizioOpts &&
+                WidgetCommand.CH_UP in vizioOpts &&
+                WidgetCommand.CAPTIONS in vizioOpts
+        )
+        assertFalse(
+            WidgetCommand.SCREEN_OFF in vizioOpts ||
+                WidgetCommand.PREV_TRACK in vizioOpts ||
+                WidgetCommand.KEYBOARD in vizioOpts ||
+                WidgetCommand.AMBIENT in vizioOpts
+        )
+        assertEquals(WidgetCommand.INPUT, WidgetCommand.dpadTopRightFor(vizio))
+        assertTrue(WidgetCommand.requiresInputOverlay(WidgetCommand.INPUT, vizio))
+
+        // Sony: Input + Live Input overlay + Ch+/- + Captions + TV Guide + Stop + Keyboard; NO Screen Off or Ambient
+        val sonyOpts = WidgetCommand.miniPickerOptionsFor(sony)
+        assertTrue(
+            WidgetCommand.INPUT in sonyOpts &&
+                WidgetCommand.POWER in sonyOpts &&
+                WidgetCommand.CH_UP in sonyOpts &&
+                WidgetCommand.CAPTIONS in sonyOpts &&
+                WidgetCommand.TV_GUIDE in sonyOpts &&
+                WidgetCommand.STOP in sonyOpts &&
+                WidgetCommand.KEYBOARD in sonyOpts
+        )
+        assertFalse(
+            WidgetCommand.SCREEN_OFF in sonyOpts ||
+                WidgetCommand.PREV_TRACK in sonyOpts ||
+                WidgetCommand.AMBIENT in sonyOpts ||
+                WidgetCommand.FIND_REMOTE in sonyOpts
+        )
+        assertEquals(WidgetCommand.INPUT, WidgetCommand.dpadTopRightFor(sony))
+        assertTrue(WidgetCommand.requiresInputOverlay(WidgetCommand.INPUT, sony))
+
+        // Kodi: NO Power, NO Input, NO Screen Off, NO Ch+/-; HAS Stop, Subtitles (CAPTIONS), Prev/Next, Rew/FF, Keyboard, Add-ons
+        val kodiOpts = WidgetCommand.miniPickerOptionsFor(kodi)
+        assertFalse(
+            WidgetCommand.POWER in kodiOpts ||
+                WidgetCommand.INPUT in kodiOpts ||
+                WidgetCommand.SCREEN_OFF in kodiOpts ||
+                WidgetCommand.CH_UP in kodiOpts
+        )
+        assertTrue(
+            WidgetCommand.PREV_TRACK in kodiOpts &&
+                WidgetCommand.NEXT_TRACK in kodiOpts &&
+                WidgetCommand.STOP in kodiOpts &&
+                WidgetCommand.CAPTIONS in kodiOpts &&
+                WidgetCommand.KEYBOARD in kodiOpts &&
+                WidgetCommand.APP_SHORTCUTS in kodiOpts
+        )
+        assertEquals("Subtitles", WidgetCommand.CAPTIONS.labelFor(DeviceCapabilities.KODI))
+        assertEquals(WidgetCommand.MUTE, WidgetCommand.dpadTopRightFor(kodi))
+        assertFalse(WidgetCommand.POWER in WidgetCommand.defaultMiniButtonsFor(kodi))
+
+        // Brand-exclusive widget commands stay strictly scoped to their own brands
+        assertTrue(WidgetCommand.AMBIENT in WidgetCommand.miniPickerOptionsFor(samsungTv))
+        assertFalse(WidgetCommand.AMBIENT in WidgetCommand.miniPickerOptionsFor(lgTv))
+        assertTrue(WidgetCommand.INSTANT_REPLAY in WidgetCommand.miniPickerOptionsFor(rokuTv))
+        assertTrue(WidgetCommand.FIND_REMOTE in WidgetCommand.miniPickerOptionsFor(rokuTv))
+        assertTrue(WidgetCommand.SEARCH in WidgetCommand.miniPickerOptionsFor(rokuTv))
+        assertFalse(WidgetCommand.FIND_REMOTE in WidgetCommand.miniPickerOptionsFor(samsungTv))
+        // Shield & Android TV exclude voice-only Search, non-stock Stop, and redundant Device Settings
+        val shieldOpts = WidgetCommand.miniPickerOptionsFor(shield)
+        assertFalse(
+            WidgetCommand.DEVICE_SETTINGS in shieldOpts ||
+                WidgetCommand.SEARCH in shieldOpts ||
+                WidgetCommand.CH_UP in shieldOpts ||
+                WidgetCommand.STOP in shieldOpts
+        )
+        assertFalse(WidgetCommand.DEVICE_SETTINGS in WidgetCommand.miniPickerOptionsFor(androidTv))
+        assertFalse(WidgetCommand.SEARCH in WidgetCommand.miniPickerOptionsFor(androidTv))
+    }
 }

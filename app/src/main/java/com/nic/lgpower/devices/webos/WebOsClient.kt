@@ -27,13 +27,12 @@ import kotlin.math.abs
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import com.nic.lgpower.core.network.macList
+import com.nic.lgpower.core.network.scrubAddresses
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
-
-/** The `tv_mac` pref is a list; older installs hold a single address. Newlines count as separators because the detail screen's field wraps. */
-fun macList(s: String): List<String> = s.split(Regex("[,;\\s]+")).filter { it.isNotEmpty() }
 
 class WebOsClient(
     appContext: Context,
@@ -1316,8 +1315,8 @@ class WebOsClient(
 
     fun saveShortcuts(apps: List<DeviceApp>) = saveShortcutsImpl(apps)
     fun loadShortcuts(): List<DeviceApp> = loadShortcutsImpl()
-    fun fetchIcon(url: String): android.graphics.Bitmap? = fetchIconImpl(url)
-    fun cacheIcon(appId: String, url: String): android.graphics.Bitmap? = cacheIconImpl(appId, url)
+    fun fetchIcon(url: String, authHeader: String? = null): android.graphics.Bitmap? = fetchIconImpl(url, authHeader)
+    fun cacheIcon(appId: String, url: String, authHeader: String? = null): android.graphics.Bitmap? = cacheIconImpl(appId, url, authHeader)
     fun loadCachedIconMemoryOnly(appId: String): android.graphics.Bitmap? = loadCachedIconMemoryOnlyImpl(appId)
     fun loadCachedIcon(appId: String): android.graphics.Bitmap? = loadCachedIconImpl(appId)
     fun loadCachedColor(appId: String): Int? = loadCachedColorImpl(appId)
@@ -1392,6 +1391,6 @@ class WebOsClient(
         private val OFF_TRANSITIONS = listOf("Power Off", "Standby", "Suspend")
         private val TV_OWN_OUTPUTS = setOf("tv_speaker", "tv_external_speaker", "headphone", "tv_speaker_headphone")
 
-        fun brandColor(appId: String): Int? = WebOsIconCache.brandColor(appId)
+        fun brandColor(appId: String): Int? = com.nic.lgpower.core.AppIconCache.brandColor(appId)
     }
 }

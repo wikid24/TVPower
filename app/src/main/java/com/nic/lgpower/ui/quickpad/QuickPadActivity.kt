@@ -125,14 +125,12 @@ class QuickPadActivity : AppCompatActivity() {
             if (caps.supportsPointerTouchpad) add(PadMode.TOUCHPAD)
             if (caps.supportsSwipePad) add(PadMode.SWIPE)
             if (caps.supportsTvNav) add(PadMode.DPAD)
-            if (caps.isPc) {
-                add(PadMode.KEYBOARD)
-                add(PadMode.SHORTCUTS)
-            }
+            if (caps.supportsKeyboard) add(PadMode.KEYBOARD)
+            if (caps.isPc) add(PadMode.SHORTCUTS)
             if (caps.supportsAppShortcuts && savedApps.isNotEmpty()) {
                 add(PadMode.APPS)
             }
-            if (resolved.type == TvStore.TYPE_WEBOS || resolved.type == TvStore.TYPE_ROKU) {
+            if (caps.supportsLiveInputPicker) {
                 add(PadMode.INPUTS)
             }
         }.ifEmpty { listOf(PadMode.DPAD) }
@@ -168,14 +166,12 @@ class QuickPadActivity : AppCompatActivity() {
                 if (caps.supportsPointerTouchpad) add(PadMode.TOUCHPAD)
                 if (caps.supportsSwipePad) add(PadMode.SWIPE)
                 if (caps.supportsTvNav) add(PadMode.DPAD)
-                if (caps.isPc) {
-                    add(PadMode.KEYBOARD)
-                    add(PadMode.SHORTCUTS)
-                }
+                if (caps.supportsKeyboard) add(PadMode.KEYBOARD)
+                if (caps.isPc) add(PadMode.SHORTCUTS)
                 if (caps.supportsAppShortcuts && savedApps.isNotEmpty()) {
                     add(PadMode.APPS)
                 }
-                if (resolved.type == TvStore.TYPE_WEBOS || resolved.type == TvStore.TYPE_ROKU) {
+                if (caps.supportsLiveInputPicker) {
                     add(PadMode.INPUTS)
                 }
             }.ifEmpty { listOf(PadMode.DPAD) }
@@ -545,7 +541,7 @@ class QuickPadActivity : AppCompatActivity() {
                 setHeaderStatus("Connecting to Roku…", WidgetConnectionStatus.COLOR_CONNECTING)
                 AppExecutors.io {
                     val info = RokuClient(this).probeInfo(dev.ip)
-                    val online = info != null
+                    val online = info?.isPoweredOn == true
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
                             if (online) {
@@ -556,6 +552,54 @@ class QuickPadActivity : AppCompatActivity() {
                                 setHeaderStatus("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED)
                                 WidgetConnectionStatus.recordResult(this, dev.id, connected = false)
                             }
+                        }
+                    }
+                }
+            }
+            TvStore.isFireTv(dev) || TvStore.isVizio(dev) || TvStore.isSony(dev) || TvStore.isKodi(dev) -> {
+                val brand = caps.displayLabel
+                setHeaderStatus("Connecting to $brand…", WidgetConnectionStatus.COLOR_CONNECTING)
+                AppExecutors.io {
+                    val (statusText, statusColor, connected) = when (dev.type) {
+                        TvStore.TYPE_FIRE_TV -> {
+                            if (com.nic.lgpower.devices.firetv.FireTvClient.isConnectedTo(dev.ip)) {
+                                Triple("Connected · $brand", WidgetConnectionStatus.COLOR_CONNECTED, true)
+                            } else when (com.nic.lgpower.devices.firetv.FireTvClient(this, pinnedTarget = dev).probe()) {
+                                is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.Connected ->
+                                    Triple("Connected · $brand", WidgetConnectionStatus.COLOR_CONNECTED, true)
+                                is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.AuthRejected ->
+                                    Triple("Accept ADB prompt on Fire TV", WidgetConnectionStatus.COLOR_PAIRING, false)
+                                else ->
+                                    Triple("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED, false)
+                            }
+                        }
+                        TvStore.TYPE_VIZIO -> {
+                            val on = com.nic.lgpower.devices.vizio.VizioClient(this, pinnedTarget = dev).probePowerMode() == true
+                            if (on) Triple("Connected · $brand", WidgetConnectionStatus.COLOR_CONNECTED, true)
+                            else Triple("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED, false)
+                        }
+                        TvStore.TYPE_SONY -> {
+                            val on = com.nic.lgpower.devices.sony.SonyClient(this, pinnedTarget = dev).getPowerStatus() == true
+                            if (on) Triple("Connected · $brand", WidgetConnectionStatus.COLOR_CONNECTED, true)
+                            else Triple("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED, false)
+                        }
+                        TvStore.TYPE_KODI -> {
+                            when (com.nic.lgpower.devices.kodi.KodiClient(this, pinnedTarget = dev).ping()) {
+                                is com.nic.lgpower.core.CommandResult.Success ->
+                                    Triple("Connected · $brand", WidgetConnectionStatus.COLOR_CONNECTED, true)
+                                is com.nic.lgpower.core.CommandResult.NeedsPairing ->
+                                    Triple("Check Kodi login in Settings", WidgetConnectionStatus.COLOR_PAIRING, false)
+                                else ->
+                                    Triple("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED, false)
+                            }
+                        }
+                        else -> Triple("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED, false)
+                    }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
+                            setHeaderStatus(statusText, statusColor)
+                            if (connected) HomeNetworkDetector.recordHomeNetwork(this, prefs)
+                            WidgetConnectionStatus.recordResult(this, dev.id, connected = connected)
                         }
                     }
                 }
@@ -640,6 +684,7 @@ class QuickPadActivity : AppCompatActivity() {
             setTypeface(null, Typeface.BOLD)
             setTextColor(theme.primaryText)
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         })
         titleCol.addView(titleRow)
         val statusRow = LinearLayout(this).apply {
@@ -652,6 +697,7 @@ class QuickPadActivity : AppCompatActivity() {
             textSize = 12f
             setTextColor(theme.secondaryText)
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
         statusRow.addView(statusBadge)
         titleCol.addView(statusRow)
@@ -787,10 +833,12 @@ class QuickPadActivity : AppCompatActivity() {
             }
             val pill = TextView(this).apply {
                 text = labelText
-                textSize = 12.5f
+                textSize = 12f
                 setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
                 gravity = Gravity.CENTER
                 maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(dp(4), 0, dp(4), 0)
                 setTextColor(if (selected) ColorUtil.contrastText(accent) else theme.secondaryText)
                 background = UiKit.roundedBg(if (selected) accent else theme.circleBtnBg, 12f * d)
                 layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply {
@@ -833,7 +881,7 @@ class QuickPadActivity : AppCompatActivity() {
 
         when (activeMode) {
             PadMode.DPAD -> renderDpadGrid(theme)
-            PadMode.KEYBOARD -> renderPcKeyboardPanel(theme)
+            PadMode.KEYBOARD -> if (caps.isPc) renderPcKeyboardPanel(theme) else renderTvKeyboardPanel(theme)
             PadMode.SHORTCUTS -> renderPcShortcutsPanel(theme)
             PadMode.APPS -> renderAppsPanel(theme)
             PadMode.INPUTS -> renderInputsPanel(theme)
@@ -915,17 +963,42 @@ class QuickPadActivity : AppCompatActivity() {
                     }
                     TvStore.isShield(targetDevice) -> {
                         val mouse = ShieldMouseClient.getInstance(this)
+                        val paired = mouse.isPaired(targetDevice.ip)
+                        if (!paired) {
+                            hint.text = "Pair Shield Mouse inside the main app to use Touchpad"
+                        }
                         val gesture = ShieldTouchpadGesture(
                             mouse = mouse,
                             density = d,
                             hapticMovePx = 28f * d,
                             hapticEnabled = { TvStore.devBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, false) },
                         )
-                        surface.setOnTouchListener { v, ev -> gesture.onTouch(v, ev) }
+                        surface.setOnTouchListener { v, ev ->
+                            if (!mouse.isPaired(targetDevice.ip)) {
+                                if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                                    Toast.makeText(this, "Pair Shield Mouse in TV Power app first", Toast.LENGTH_SHORT).show()
+                                }
+                                true
+                            } else {
+                                gesture.onTouch(v, ev)
+                            }
+                        }
                         addMouseClickButtons(
                             theme = theme,
-                            onLeft = { mouse.click(com.nic.lgpower.devices.androidtv.ShieldMouseProto.BTN_LEFT) },
-                            onRight = { mouse.click(com.nic.lgpower.devices.androidtv.ShieldMouseProto.BTN_RIGHT) },
+                            onLeft = {
+                                if (mouse.isPaired(targetDevice.ip)) {
+                                    mouse.click(com.nic.lgpower.devices.androidtv.ShieldMouseProto.BTN_LEFT)
+                                } else {
+                                    Toast.makeText(this, "Pair Shield Mouse in TV Power app first", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onRight = {
+                                if (mouse.isPaired(targetDevice.ip)) {
+                                    mouse.click(com.nic.lgpower.devices.androidtv.ShieldMouseProto.BTN_RIGHT)
+                                } else {
+                                    Toast.makeText(this, "Pair Shield Mouse in TV Power app first", Toast.LENGTH_SHORT).show()
+                                }
+                            },
                         )
                     }
                     else -> {

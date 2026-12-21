@@ -27,6 +27,7 @@ import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.HeadlessIdleReaper
 import com.nic.lgpower.core.ReleaseNotes
+import com.nic.lgpower.core.RemoteExtraButton
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.PlayStoreMetadata
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
@@ -39,8 +40,8 @@ import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.samsung.SamsungTvClient
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
+import com.nic.lgpower.core.AppIconCache
 import com.nic.lgpower.devices.webos.WakeAction
-import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.ui.main.MainActivity
@@ -59,6 +60,7 @@ import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.theme.showColorPicker
 import com.nic.lgpower.ui.views.UiKit
+import com.nic.lgpower.ui.views.showExtraButtonsSheet
 import com.nic.lgpower.ui.views.showPickerSheet
 import com.nic.lgpower.ui.views.showWarningSheet
 import com.nic.lgpower.ui.widgets.WidgetRenderer
@@ -153,6 +155,10 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     val isAndroidTvFamily = TvStore.activeIsAndroidTvFamily(prefs)
     val isSamsung = TvStore.activeIsSamsung(prefs)
     val isRoku = TvStore.activeIsRoku(prefs)
+    val isFireTv = TvStore.activeIsFireTv(prefs)
+    val isVizio = TvStore.activeIsVizio(prefs)
+    val isSony = TvStore.activeIsSony(prefs)
+    val isKodi = TvStore.activeIsKodi(prefs)
     val isPc = TvStore.activeIsPc(prefs)
     val isSmartHome = TvStore.activeIsSmartHome(prefs)
     val isLgTv = TvStore.activeIsLgTv(prefs)
@@ -163,8 +169,11 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     findViewById<TextView>(R.id.tv_section_smart_home).text = "$devPrefix · SMART LIGHTS"
     findViewById<TextView>(R.id.tv_section_pc_features).text = "$devPrefix · TV HDMI LINK"
     findViewById<TextView>(R.id.tv_section_pc_experimental).text = "$devPrefix · EXPERIMENTAL"
-    findViewById<TextView>(R.id.tv_section_shortcuts).text =
-        if (isPc) "$devPrefix · PC KEYBOARD SHORTCUTS" else "$devPrefix · APP SHORTCUTS"
+    findViewById<TextView>(R.id.tv_section_shortcuts).text = when {
+        isPc -> "$devPrefix · PC KEYBOARD SHORTCUTS"
+        isKodi -> "$devPrefix · KODI ADD-ONS"
+        else -> "$devPrefix · APP SHORTCUTS"
+    }
 
     val caps = DeviceCapabilities.forDevice(activeDev)
     val isPcCouch = isPc && PcExperimental.isCouchMode(prefs, activeDev.id)
@@ -216,7 +225,8 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     val brightnessSwipeVis = if (isBrightnessMode && showBrightness) View.VISIBLE else View.GONE
     findViewById<View>(R.id.row_brightness_swipe).visibility = brightnessSwipeVis
 
-    findViewById<View>(R.id.row_pad_instead_of_dpad).visibility = swipePadVis
+    findViewById<View>(R.id.row_pad_instead_of_dpad).visibility =
+        if (caps.supportsSwipePad || isPcCouch) View.VISIBLE else View.GONE
     findViewById<View>(R.id.row_fullscreen_touchpad).visibility =
         if (hasTouchpadVis == View.VISIBLE && defaultNavPad == QuickAccessPrefs.PadStartMode.DPAD) View.VISIBLE else View.GONE
     findViewById<View>(R.id.row_touchpad_haptic).visibility = hasTouchpadVis
@@ -224,6 +234,19 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     findViewById<View>(R.id.row_show_volume_buttons).visibility = tvOrShieldVis
     val volSwipeVis = if (tvOrShieldVis == View.VISIBLE && showVolume) View.VISIBLE else View.GONE
     findViewById<View>(R.id.row_volume_swipe).visibility = volSwipeVis
+    val hasExtras = !isPc && RemoteExtraButton.availableFor(activeDev.type).isNotEmpty()
+    val extraRow = findViewById<View>(R.id.row_extra_buttons)
+    val extraVal = findViewById<TextView>(R.id.tv_extra_buttons_value)
+    extraRow.visibility = if (hasExtras) View.VISIBLE else View.GONE
+    if (hasExtras) {
+        extraVal.text = RemoteExtraButton.summaryFor(prefs, activeDev.id, activeDev.type)
+        extraRow.setOnClickListener {
+            showExtraButtonsSheet(prefs, activeDev) {
+                extraVal.text = RemoteExtraButton.summaryFor(prefs, activeDev.id, activeDev.type)
+                hubController.refreshSummaries()
+            }
+        }
+    }
     syncCardDividers(findViewById(R.id.group_controls))
 
     findViewById<View>(R.id.row_accent_ok_button).visibility = tvOrShieldVis
@@ -425,6 +448,11 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     findViewById<Button>(R.id.btn_load_apps).text = when {
         isShield -> "Load Apps from Shield"
         isAndroidTv -> "Browse Android TV Apps"
+        isRoku -> "Load Channels from Roku"
+        isFireTv -> "Load Apps from Fire TV"
+        isVizio -> "Browse Vizio Apps"
+        isSony -> "Load Apps from Sony TV"
+        isKodi -> "Load Kodi Add-ons"
         else -> "Load Apps from TV"
     }
     val manualVis = if (isAndroidTvFamily) View.VISIBLE else View.GONE
@@ -442,6 +470,14 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         }
         isSamsung -> samsungClient.loadShortcuts()
         isRoku -> rokuClient.loadShortcuts()
+        isFireTv -> {
+            val saved = fireTvClient.loadShortcuts()
+            ShieldAdbClient.seedAppColors(prefs, saved)
+            saved
+        }
+        isVizio -> vizioClient.loadShortcuts()
+        isSony -> sonyClient.loadShortcuts()
+        isKodi -> kodiClient.loadShortcuts()
         else -> client.loadShortcuts()
     }
     if (current.isNotEmpty()) {
@@ -455,8 +491,8 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
                 if (changed) shieldClient.saveShortcuts(enriched)
                 enriched.forEach { app ->
                     val url = app.iconUrl
-                    if (!url.isNullOrEmpty() && client.loadCachedIcon(app.id) == null) {
-                        client.cacheIcon(app.id, url)
+                    if (!url.isNullOrEmpty() && AppIconCache.loadCachedIcon(this, app.id) == null) {
+                        AppIconCache.cacheIcon(this, app.id, url)
                     }
                 }
                 runOnUiThread {
@@ -470,6 +506,29 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
                     }
                 }
             }
+        } else if (isKodi) {
+            AppExecutors.io {
+                val auth = kodiClient.authHeader()
+                var freshUrls: Map<String, String?>? = null
+                current.forEach { app ->
+                    if (AppIconCache.loadCachedIcon(this, app.id) != null) return@forEach
+                    var url = app.iconUrl
+                    if (url.isNullOrBlank()) {
+                        if (freshUrls == null) {
+                            val (allAddons, _) = kodiClient.listAddons()
+                            freshUrls = allAddons.associate { it.id to it.iconUrl }
+                        }
+                        url = freshUrls?.get(app.id)
+                    }
+                    if (!url.isNullOrBlank() && AppIconCache.cacheIcon(this, app.id, url, auth) != null) {
+                        runOnUiThread {
+                            if (!isFinishing && activeId == TvStore.activeId(prefs)) {
+                                adapter.refreshItem(app.id)
+                            }
+                        }
+                    }
+                }
+            }
         }
     } else {
         adapter.setApps(emptyList(), emptyList())
@@ -478,6 +537,10 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
             isShield -> "No shortcuts configured — load apps from Shield to pick some"
             isAndroidTv -> "No shortcuts configured — browse Android TV apps to pick some"
             isRoku -> "No shortcuts configured — load channels from Roku to pick some"
+            isFireTv -> "No shortcuts configured — load apps from Fire TV to pick some"
+            isVizio -> "No shortcuts configured — browse Vizio apps to pick some"
+            isSony -> "No shortcuts configured — load apps from Sony TV to pick some"
+            isKodi -> "No add-ons configured — load add-ons from Kodi to pick some"
             else -> "No shortcuts configured — load apps from TV to pick some"
         }
     }

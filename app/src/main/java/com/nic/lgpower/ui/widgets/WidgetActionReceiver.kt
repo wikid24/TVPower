@@ -319,8 +319,13 @@ class WidgetActionReceiver : BroadcastReceiver() {
             WidgetCommand.MUTE -> QuickAccessPrefs.MiniAction.MUTE
             WidgetCommand.VOL_DOWN -> QuickAccessPrefs.MiniAction.VOL_DOWN
             WidgetCommand.VOL_UP -> QuickAccessPrefs.MiniAction.VOL_UP
+            WidgetCommand.CH_DOWN -> QuickAccessPrefs.MiniAction.CH_DOWN
+            WidgetCommand.CH_UP -> QuickAccessPrefs.MiniAction.CH_UP
             WidgetCommand.PREV_TRACK -> QuickAccessPrefs.MiniAction.PREV_TRACK
+            WidgetCommand.REWIND -> QuickAccessPrefs.MiniAction.REWIND
             WidgetCommand.PLAY_PAUSE -> QuickAccessPrefs.MiniAction.PLAY_PAUSE
+            WidgetCommand.STOP -> QuickAccessPrefs.MiniAction.STOP
+            WidgetCommand.FAST_FORWARD -> QuickAccessPrefs.MiniAction.FAST_FORWARD
             WidgetCommand.NEXT_TRACK -> QuickAccessPrefs.MiniAction.NEXT_TRACK
             WidgetCommand.BACK -> QuickAccessPrefs.MiniAction.BACK
             WidgetCommand.HOME -> QuickAccessPrefs.MiniAction.HOME
@@ -331,6 +336,13 @@ class WidgetActionReceiver : BroadcastReceiver() {
             WidgetCommand.LEFT -> QuickAccessPrefs.MiniAction.LEFT
             WidgetCommand.RIGHT -> QuickAccessPrefs.MiniAction.RIGHT
             WidgetCommand.OK -> QuickAccessPrefs.MiniAction.OK
+            WidgetCommand.CAPTIONS -> QuickAccessPrefs.MiniAction.CAPTIONS
+            WidgetCommand.AMBIENT -> QuickAccessPrefs.MiniAction.AMBIENT
+            WidgetCommand.TV_GUIDE -> QuickAccessPrefs.MiniAction.TV_GUIDE
+            WidgetCommand.INSTANT_REPLAY -> QuickAccessPrefs.MiniAction.INSTANT_REPLAY
+            WidgetCommand.FIND_REMOTE -> QuickAccessPrefs.MiniAction.FIND_REMOTE
+            WidgetCommand.SEARCH -> QuickAccessPrefs.MiniAction.SEARCH
+            WidgetCommand.DEVICE_SETTINGS -> QuickAccessPrefs.MiniAction.DEVICE_SETTINGS
             WidgetCommand.SCREEN_OFF,
             WidgetCommand.OPEN_PAD,
             WidgetCommand.KEYBOARD,

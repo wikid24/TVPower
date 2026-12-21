@@ -1,7 +1,6 @@
 package com.nic.lgpower.core.network
 
 import android.content.Context
-import com.nic.lgpower.devices.webos.macList
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress

@@ -117,12 +117,16 @@ internal data class ActiveDeviceMode(
 ) {
     val isSamsung: Boolean get() = TvStore.isSamsung(device)
     val isRoku: Boolean get() = TvStore.isRoku(device)
+    val isFireTv: Boolean get() = TvStore.isFireTv(device)
+    val isVizio: Boolean get() = TvStore.isVizio(device)
+    val isSony: Boolean get() = TvStore.isSony(device)
+    val isKodi: Boolean get() = TvStore.isKodi(device)
     val isShieldFamily: Boolean get() = TvStore.isAndroidTvFamily(device)
     val isAndroidTv: Boolean get() = TvStore.isAndroidTv(device)
     val isPc: Boolean get() = TvStore.isPc(device)
     val isWifiPc: Boolean get() = TvStore.isWifiPc(device)
     val isSmartHome: Boolean get() = TvStore.isSmartHome(device)
-    val hasPointerTouchpad: Boolean get() = !isSamsung && !isAndroidTv && !isRoku
+    val hasPointerTouchpad: Boolean get() = caps.supportsPointerTouchpad
 
     companion object {
         val EMPTY = ActiveDeviceMode(

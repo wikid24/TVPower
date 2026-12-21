@@ -37,6 +37,22 @@ class ActiveDeviceModeTest {
         assertTrue(roku.isRoku)
         assertFalse(roku.isSamsung || roku.isShieldFamily || roku.isPc || roku.isSmartHome || roku.hasPointerTouchpad)
 
+        val fireTv = ActiveDeviceMode.from(prefs, dev(TvStore.TYPE_FIRE_TV))
+        assertTrue(fireTv.isFireTv)
+        assertFalse(fireTv.isVizio || fireTv.isSony || fireTv.isKodi || fireTv.hasPointerTouchpad)
+
+        val vizio = ActiveDeviceMode.from(prefs, dev(TvStore.TYPE_VIZIO))
+        assertTrue(vizio.isVizio)
+        assertFalse(vizio.isFireTv || vizio.isSony || vizio.isKodi || vizio.hasPointerTouchpad)
+
+        val sony = ActiveDeviceMode.from(prefs, dev(TvStore.TYPE_SONY))
+        assertTrue(sony.isSony)
+        assertFalse(sony.isFireTv || sony.isVizio || sony.isKodi || sony.hasPointerTouchpad)
+
+        val kodi = ActiveDeviceMode.from(prefs, dev(TvStore.TYPE_KODI))
+        assertTrue(kodi.isKodi)
+        assertFalse(kodi.isFireTv || kodi.isVizio || kodi.isSony || kodi.hasPointerTouchpad)
+
         val shield = ActiveDeviceMode.from(prefs, dev(TvStore.TYPE_SHIELD))
         assertTrue(shield.isShieldFamily)
         assertFalse(shield.isAndroidTv)
@@ -56,7 +72,8 @@ class ActiveDeviceModeTest {
 
         val lights = ActiveDeviceMode.from(prefs, dev(TvStore.TYPE_SMART_HOME))
         assertTrue(lights.isSmartHome)
-        assertFalse(lights.isPc || lights.isSamsung || lights.isRoku || lights.isShieldFamily)
+        assertFalse(lights.isPc || lights.isSamsung || lights.isRoku || lights.isShieldFamily ||
+            lights.isFireTv || lights.isVizio || lights.isSony || lights.isKodi)
     }
 
     @Test

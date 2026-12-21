@@ -22,9 +22,9 @@ import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.PcShortcutStore
+import com.nic.lgpower.core.AppIconCache
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
-import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.BluetoothWidgetService
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.ui.quickpad.QuickPadActivity
@@ -309,7 +309,7 @@ object WidgetRenderer {
             val rawBmp = if (target != null && TvStore.isWifiPc(target)) {
                 WifiPcClient.getInstance(appCtx).loadCachedAppIcon(action.appId)
             } else {
-                WebOsClient(appCtx).loadCachedIcon(action.appId)
+                AppIconCache.loadCachedIcon(appCtx, action.appId)
             }
             rawBmp?.let { IconRenderer.toCircle(it, cacheKey = "widget_${action.appId}", maxSizePx = 144) }
         } else {
@@ -400,12 +400,10 @@ object WidgetRenderer {
                 applyStatusDot(views, R.id.widget_mini_status_dot, target, statusDotColor)
                 views.setTextViewText(R.id.widget_mini_title, headerTitle)
                 views.setTextViewText(R.id.widget_mini_type, rightBadge)
-                if (target == null) {
-                    views.setOnClickPendingIntent(
-                        R.id.widget_mini_header,
-                        buildOpenRemotePendingIntent(appCtx, widgetId, cfg.targetDeviceId),
-                    )
-                }
+                views.setOnClickPendingIntent(
+                    R.id.widget_mini_header,
+                    buildOpenRemotePendingIntent(appCtx, widgetId, cfg.targetDeviceId),
+                )
 
                 for (slot in MINI_BTN_IDS.indices) {
                     if (slot < buttons.size) {
@@ -496,12 +494,10 @@ object WidgetRenderer {
                 applyTransportIcon(views, R.id.widget_dpad_transport_icon, target, reachability.isAvailable)
                 applyStatusDot(views, R.id.widget_dpad_status_dot, target, statusDotColor)
                 views.setTextViewText(R.id.widget_dpad_title, headerTitle)
-                if (target == null) {
-                    views.setOnClickPendingIntent(
-                        R.id.widget_dpad_title,
-                        buildOpenRemotePendingIntent(appCtx, widgetId, effectiveTargetId),
-                    )
-                }
+                views.setOnClickPendingIntent(
+                    R.id.widget_dpad_title,
+                    buildOpenRemotePendingIntent(appCtx, widgetId, effectiveTargetId),
+                )
 
                 views.setImageViewResource(R.id.widget_dpad_pad_icon, QuickAccessPrefs.padModeIcon(overlayPad))
                 views.setViewVisibility(R.id.widget_dpad_pad_label, if (fit.showPadLabel) View.VISIBLE else View.GONE)

@@ -11,6 +11,14 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(98, "1.58.0", "2026-12-21", listOf(
+            "Added local LAN support for Amazon Fire TV (ADB), Vizio SmartCast TVs (PIN pairing + live inputs), Sony Bravia TVs (Pre-Shared Key + exact volume + live inputs + apps), and Kodi Media Center (JSON-RPC 2.0 + 4-channel discovery + add-ons with thumbnails)",
+            "Added customizable per-device Extra Remote Buttons (unified single bottom row with Stop/OSD/Subtitles/Audio for Kodi, Replay/Find/Search for Roku, CC/Info/Exit for Vizio & Sony, Settings for Fire TV) — hide or show any extra button per device via Settings or long-press",
+            "Redesigned the 123 Numpad as a compact bottom sheet with inline digit echo, tap-outside/Close dismissal, and a clean TV channel utility strip",
+            "Expanded Home-Screen Widgets & floating QuickPad with capability-gated Channel +/−, Rewind/Fast Forward, Stop, Captions/Subtitles, Ambient Mode, TV Guide, Instant Replay, Find Remote, Search, and a new TV/Streamer/Kodi Keyboard panel",
+            "Added Developer Preview Mode (Settings › About & Updates) to test all 12 ecosystems offline with sample shortcuts and inputs without affecting real paired devices",
+            "Fixed soft-keyboard scrolling on Android 8–16 across Setup, Device Details, Settings, and Widget Config, aligned remote icons (hamburger Menu, Roku * Options, Find Remote chime waves, 3×3 Apps grid, full-color RGBY dots), and extracted device-agnostic core utilities",
+        )),
         Release(97, "1.57.1", "2026-12-21", listOf(
             "Fixed fullscreen Touchpad Overlay click buttons not responding and NVIDIA Shield / Android TV Numpad digits & controls not firing on tap",
             "Fixed volume slider dragging breaking after pausing or switching devices mid-drag, stale volume bars carrying across TVs, and rapid device-switch status/MAC races",

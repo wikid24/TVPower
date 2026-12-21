@@ -170,6 +170,7 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
     specialKeys.forEachIndexed { idx, (label, hidCode) ->
         keysRow.addView(TextView(this).apply {
             text = label
+            contentDescription = if (hidCode == HidProtocol.KEY_BACKSPACE) "Backspace" else label
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -203,14 +204,15 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
         ).apply { topMargin = dp(8) }
     }
     val arrows = listOf(
-        R.drawable.ic_arrow_left to HidProtocol.KEY_LEFT,
-        R.drawable.ic_arrow_down to HidProtocol.KEY_DOWN,
-        R.drawable.ic_arrow_up to HidProtocol.KEY_UP,
-        R.drawable.ic_arrow_right to HidProtocol.KEY_RIGHT,
+        Triple(R.drawable.ic_arrow_left, HidProtocol.KEY_LEFT, "Left Arrow"),
+        Triple(R.drawable.ic_arrow_down, HidProtocol.KEY_DOWN, "Down Arrow"),
+        Triple(R.drawable.ic_arrow_up, HidProtocol.KEY_UP, "Up Arrow"),
+        Triple(R.drawable.ic_arrow_right, HidProtocol.KEY_RIGHT, "Right Arrow"),
     )
-    arrows.forEachIndexed { idx, (iconRes, hidCode) ->
+    arrows.forEachIndexed { idx, (iconRes, hidCode, desc) ->
         arrowRow.addView(ImageButton(this).apply {
             setImageResource(iconRes)
+            contentDescription = desc
             imageTintList = ColorStateList.valueOf(theme.circleBtnIconTint)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             background = UiKit.roundedBg(theme.circleBtnBg, 12f * d)
@@ -219,7 +221,11 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
             }
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                if (sink.isConnected()) sink.sendKeyTap(hidCode)
+                if (sink.isConnected()) {
+                    sink.sendKeyTap(hidCode)
+                } else {
+                    Toast.makeText(this@renderPcKeyboardPanel, "${targetDevice.name} is not connected", Toast.LENGTH_SHORT).show()
+                }
             }
         })
     }
@@ -228,6 +234,175 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
     padHost.addView(panel)
 
     // Pop up the soft keyboard immediately when entering Keyboard mode
+    input.post {
+        input.requestFocus()
+        WindowCompat.getInsetsController(window, input).show(WindowInsetsCompat.Type.ime())
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+    }
+}
+
+/** Lightweight text-entry panel for TVs, streaming boxes, and Kodi launched from home-screen widgets. */
+internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
+    val d = resources.displayMetrics.density
+    fun dp(v: Int) = (v * d).toInt()
+    val accent = TvStore.effectiveAccent(targetDevice) ?: theme.btnAccentBg
+
+    val panel = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+        )
+    }
+
+    val statusText = TextView(this).apply {
+        textSize = 12f
+        setTextColor(theme.secondaryText)
+        visibility = View.GONE
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { bottomMargin = dp(8) }
+    }
+    panel.addView(statusText)
+
+    val inputRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(48),
+        )
+    }
+    val input = PcKeyEditText(this).apply {
+        hint = "Type to send to ${targetDevice.name}…"
+        textSize = 15f
+        setTextColor(theme.primaryText)
+        setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x88))
+        background = UiKit.roundedBg(theme.windowBg, 14f * d, strokeWidthPx = dp(1), strokeColor = theme.divider)
+        setPadding(dp(14), 0, dp(14), 0)
+        isSingleLine = true
+        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+            marginEnd = dp(8)
+        }
+    }
+    activeKeyboardInput = input
+
+    val sendBtn = TextView(this).apply {
+        text = "Send"
+        textSize = 14f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(ColorUtil.contrastText(accent))
+        gravity = Gravity.CENTER
+        background = UiKit.roundedBg(accent, 14f * d)
+        setPadding(dp(16), 0, dp(16), 0)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.MATCH_PARENT,
+        )
+    }
+
+    fun submitText() {
+        val text = input.text?.toString().orEmpty()
+        if (text.isEmpty() || !sendBtn.isEnabled) return
+        sendBtn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        sendBtn.isEnabled = false
+        sendBtn.alpha = 0.6f
+        statusText.visibility = View.GONE
+        val dev = targetDevice
+        AppExecutors.io {
+            val driver = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(dev)
+            val res = driver?.sendText(this, prefs, dev, text)
+                ?: com.nic.lgpower.core.CommandResult.Error("Text input isn't supported on ${dev.name}")
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                sendBtn.isEnabled = true
+                sendBtn.alpha = 1f
+                when (res) {
+                    is com.nic.lgpower.core.CommandResult.Success -> {
+                        input.setText("")
+                        statusText.text = "Sent to ${dev.name}"
+                        statusText.setTextColor(theme.secondaryText)
+                        statusText.visibility = View.VISIBLE
+                    }
+                    is com.nic.lgpower.core.CommandResult.NeedsPairing -> {
+                        statusText.text = "Pair or authenticate ${dev.name} first"
+                        statusText.setTextColor(0xFFE05555.toInt())
+                        statusText.visibility = View.VISIBLE
+                    }
+                    is com.nic.lgpower.core.CommandResult.Error -> {
+                        statusText.text = res.message
+                        statusText.setTextColor(0xFFE05555.toInt())
+                        statusText.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }
+    }
+
+    sendBtn.setOnClickListener { submitText() }
+    input.setOnEditorActionListener { _, actionId, _ ->
+        if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
+            actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        ) {
+            submitText()
+            true
+        } else false
+    }
+
+    inputRow.addView(input)
+    inputRow.addView(sendBtn)
+    panel.addView(inputRow)
+
+    // Quick companion keys below the input so users can focus/confirm search fields cleanly
+    val quickRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(40),
+        ).apply { topMargin = dp(10) }
+    }
+    val quickActions = buildList {
+        add("Back" to QuickAccessPrefs.MiniAction.BACK)
+        add("OK" to QuickAccessPrefs.MiniAction.OK)
+        if (caps.supportsSearch) add("Search" to QuickAccessPrefs.MiniAction.SEARCH)
+        add("Home" to QuickAccessPrefs.MiniAction.HOME)
+    }
+    quickActions.forEachIndexed { idx, (label, action) ->
+        quickRow.addView(TextView(this).apply {
+            text = label
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(theme.primaryText)
+            gravity = Gravity.CENTER
+            background = UiKit.roundedBg(theme.circleBtnBg, 12f * d)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                if (idx > 0) marginStart = dp(6)
+            }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                val dev = targetDevice
+                AppExecutors.io {
+                    val outcome = QuickActionExecutor.executeAction(this@renderTvKeyboardPanel, prefs, dev.id, action)
+                    if (!outcome.ok && !outcome.message.isNullOrBlank()) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                Toast.makeText(this@renderTvKeyboardPanel, outcome.message, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+            }
+        })
+    }
+    panel.addView(quickRow)
+
+    padHost.addView(panel)
+
     input.post {
         input.requestFocus()
         WindowCompat.getInsetsController(window, input).show(WindowInsetsCompat.Type.ime())
@@ -321,7 +496,6 @@ internal fun QuickPadActivity.renderAppsPanel(theme: ThemeConfig) {
     val accent = DeviceCapabilities.badgeColor(targetDevice)
     val isWifiPc = TvStore.isWifiPc(targetDevice)
     val wifiPc = if (isWifiPc) WifiPcClient.getInstance(this) else null
-    val webOs = if (!isWifiPc) WebOsClient(this) else null
 
     apps.forEach { app ->
         val chip = LinearLayout(this).apply {
@@ -337,7 +511,7 @@ internal fun QuickPadActivity.renderAppsPanel(theme: ThemeConfig) {
         val rawIcon = if (isWifiPc) {
             wifiPc?.loadCachedAppIcon(app.id)
         } else {
-            webOs?.loadCachedIcon(app.id)
+            com.nic.lgpower.core.AppIconCache.loadCachedIcon(this, app.id)
         }
         val iconBmp = if (rawIcon != null) {
             IconRenderer.toCircle(rawIcon, cacheKey = "qpad_${app.id}")
@@ -448,10 +622,10 @@ internal fun QuickPadActivity.renderDpadGrid(theme: ThemeConfig) {
         grid.addView(row)
     }
 
-    val topRightAction = when (targetDevice.type) {
-        TvStore.TYPE_WEBOS, TvStore.TYPE_SAMSUNG, TvStore.TYPE_ROKU, TvStore.TYPE_ANDROID_TV ->
-            QuickAccessPrefs.MiniAction.INPUT
-        else -> QuickAccessPrefs.MiniAction.MUTE
+    val topRightAction = if (caps.supportsInputSwitch) {
+        QuickAccessPrefs.MiniAction.INPUT
+    } else {
+        QuickAccessPrefs.MiniAction.MUTE
     }
     addRow(listOf(
         if (caps.supportsTvNav) {
@@ -556,7 +730,7 @@ internal fun QuickPadActivity.renderInputsPanel(theme: ThemeConfig) {
         listCol.addView(wrap)
     }
 
-    // Show cached LG inputs or standard Roku inputs immediately, then refresh live in background
+    // Show cached LG inputs or standard inputs immediately, then refresh live in background
     val initial = when (dev.type) {
         TvStore.TYPE_WEBOS -> WebOsClient(this).cachedInputsForTv(dev.id)
         TvStore.TYPE_ROKU -> listOf(
@@ -565,6 +739,18 @@ internal fun QuickPadActivity.renderInputsPanel(theme: ThemeConfig) {
             DeviceInputSource("tvinput.hdmi3", "HDMI 3"),
             DeviceInputSource("tvinput.hdmi4", "HDMI 4"),
             DeviceInputSource("tvinput.dtv", "Live TV"),
+        )
+        TvStore.TYPE_VIZIO -> listOf(
+            DeviceInputSource("HDMI-1", "HDMI-1"),
+            DeviceInputSource("HDMI-2", "HDMI-2"),
+            DeviceInputSource("HDMI-3", "HDMI-3"),
+            DeviceInputSource("HDMI-4", "HDMI-4"),
+        )
+        TvStore.TYPE_SONY -> listOf(
+            DeviceInputSource("extInput:hdmi?port=1", "HDMI 1"),
+            DeviceInputSource("extInput:hdmi?port=2", "HDMI 2"),
+            DeviceInputSource("extInput:hdmi?port=3", "HDMI 3"),
+            DeviceInputSource("extInput:hdmi?port=4", "HDMI 4"),
         )
         else -> emptyList()
     }
@@ -588,6 +774,8 @@ internal fun QuickPadActivity.renderInputsPanel(theme: ThemeConfig) {
                 }
             }
             TvStore.TYPE_ROKU -> RokuClient(this).listInputs(dev.ip).ifEmpty { initial }
+            TvStore.TYPE_VIZIO -> com.nic.lgpower.devices.vizio.VizioClient(this, pinnedTarget = dev).listInputs().ifEmpty { initial }
+            TvStore.TYPE_SONY -> com.nic.lgpower.devices.sony.SonyClient(this, pinnedTarget = dev).listInputs().ifEmpty { initial }
             else -> emptyList()
         }
         runOnUiThread {
@@ -615,6 +803,18 @@ internal fun QuickPadActivity.switchInputOnTarget(inp: DeviceInputSource) {
             }
             TvStore.TYPE_ROKU -> {
                 val res = RokuClient(this, pinnedTarget = dev).launchApp(inp.id, dev.ip)
+                if (res is com.nic.lgpower.core.CommandResult.Success) {
+                    HomeNetworkDetector.recordHomeNetwork(this, prefs); null
+                } else (res as? com.nic.lgpower.core.CommandResult.Error)?.message ?: "Could not switch to ${inp.label}"
+            }
+            TvStore.TYPE_VIZIO -> {
+                val res = com.nic.lgpower.devices.vizio.VizioClient(this, pinnedTarget = dev).switchInput(inp.id)
+                if (res is com.nic.lgpower.core.CommandResult.Success) {
+                    HomeNetworkDetector.recordHomeNetwork(this, prefs); null
+                } else (res as? com.nic.lgpower.core.CommandResult.Error)?.message ?: "Could not switch to ${inp.label}"
+            }
+            TvStore.TYPE_SONY -> {
+                val res = com.nic.lgpower.devices.sony.SonyClient(this, pinnedTarget = dev).switchInput(inp.id)
                 if (res is com.nic.lgpower.core.CommandResult.Success) {
                     HomeNetworkDetector.recordHomeNetwork(this, prefs); null
                 } else (res as? com.nic.lgpower.core.CommandResult.Error)?.message ?: "Could not switch to ${inp.label}"

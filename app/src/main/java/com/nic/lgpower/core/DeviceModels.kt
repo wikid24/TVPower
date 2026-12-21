@@ -55,3 +55,32 @@ fun CommandResult.toWebOsResult(): WebOsClient.Result = when (this) {
     CommandResult.NeedsPairing -> WebOsClient.Result.NeedsPairing
     is CommandResult.Error -> WebOsClient.Result.Error(message)
 }
+
+/**
+ * Canonical device-agnostic JSON codec for saved per-device [DeviceApp] shortcuts shared across
+ * all remote drivers.
+ */
+object DeviceShortcutCodec {
+
+    fun parse(raw: String): List<DeviceApp> = runCatching {
+        val arr = org.json.JSONArray(raw)
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optString("id").trim()
+            val title = o.optString("title").trim()
+            if (id.isEmpty() || title.isEmpty()) return@mapNotNull null
+            val icon = o.optString("iconUrl").ifBlank { o.optString("icon") }.ifBlank { null }
+            DeviceApp(id, title, icon)
+        }
+    }.getOrDefault(emptyList())
+
+    fun serialize(apps: List<DeviceApp>): String {
+        val arr = org.json.JSONArray()
+        apps.forEach { app ->
+            val o = org.json.JSONObject().put("id", app.id).put("title", app.title)
+            if (!app.iconUrl.isNullOrBlank()) o.put("iconUrl", app.iconUrl)
+            arr.put(o)
+        }
+        return arr.toString()
+    }
+}

@@ -433,6 +433,15 @@ object HomeNetworkDetector {
                 TvStore.TYPE_ROKU -> out.add(ip to 8060)
                 TvStore.TYPE_SAMSUNG -> { out.add(ip to 8002); out.add(ip to 8001) }
                 TvStore.TYPE_SHIELD, TvStore.TYPE_ANDROID_TV -> out.add(ip to 6466)
+                TvStore.TYPE_FIRE_TV -> out.add(ip to 5555)
+                TvStore.TYPE_VIZIO -> out.add(ip to 7345)
+                TvStore.TYPE_SONY -> out.add(ip to 80)
+                TvStore.TYPE_KODI -> {
+                    val colon = ip.lastIndexOf(':')
+                    val host = if (colon > 0) ip.substring(0, colon) else ip
+                    val port = if (colon > 0) ip.substring(colon + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: 8080 else 8080
+                    out.add(host to port)
+                }
                 TvStore.TYPE_WIFI_PC -> out.add(ip to 47891)
                 else -> { out.add(ip to 3001); out.add(ip to 3000) } // LG webOS
             }

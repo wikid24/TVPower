@@ -159,6 +159,8 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
         titleTv.text = when {
             page == SettingsPage.SHORTCUTS && activeDev != null && TvStore.isPc(activeDev) ->
                 "Keyboard Shortcuts"
+            page == SettingsPage.SHORTCUTS && activeDev != null && TvStore.isKodi(activeDev) ->
+                "Kodi Add-ons"
             else -> page.title
         }
 
@@ -277,12 +279,15 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
                     val sizeLabel = PcShortcutStore.getButtonSize(prefs).label
                     sumTv.text = "$keyCount shortcuts · $sizeLabel buttons"
                 } else {
-                    titleTv.text = "App Shortcuts"
+                    val isKodi = TvStore.isKodi(activeDev)
+                    titleTv.text = if (isKodi) "Kodi Add-ons" else "App Shortcuts"
                     iconIv.setImageResource(R.drawable.ic_tune)
                     val curText = activity.findViewById<TextView>(R.id.tv_shortcuts_summary)?.text?.toString().orEmpty()
                     val selectedMatch = Regex("(\\d+/\\d+) selected").find(curText)?.groupValues?.getOrNull(1)
                     sumTv.text = if (selectedMatch != null) {
                         "$selectedMatch pinned · Style & layout"
+                    } else if (isKodi) {
+                        "Pin favorite Kodi add-ons and choose shortcut style"
                     } else {
                         "Pin favorite apps and choose shortcut style"
                     }

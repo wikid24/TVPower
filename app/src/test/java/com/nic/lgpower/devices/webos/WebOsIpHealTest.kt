@@ -1,6 +1,7 @@
 package com.nic.lgpower.devices.webos
 
 import android.content.SharedPreferences
+import com.nic.lgpower.core.network.sameUdn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

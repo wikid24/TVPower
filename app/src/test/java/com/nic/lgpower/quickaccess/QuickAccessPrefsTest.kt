@@ -134,7 +134,8 @@ class QuickAccessPrefsTest {
         assertTrue(QuickAccessPrefs.PadStartMode.INPUTS in rokuModes)
         val lgModes = QuickAccessPrefs.PadStartMode.optionsFor(lg)
         assertTrue(QuickAccessPrefs.PadStartMode.INPUTS in lgModes)
-        assertEquals(6, lgModes.size)
+        assertTrue(QuickAccessPrefs.PadStartMode.KEYBOARD in lgModes)
+        assertEquals(7, lgModes.size)
     }
 
     @Test

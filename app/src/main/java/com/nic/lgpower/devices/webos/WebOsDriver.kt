@@ -6,13 +6,13 @@ import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.network.macList
 import com.nic.lgpower.core.toCommandResult
 import com.nic.lgpower.devices.NumpadKey
 import com.nic.lgpower.devices.RemoteDriver
 import com.nic.lgpower.devices.RemoteKey
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.quickaccess.QuickActionExecutor
-import org.json.JSONArray
 
 /**
  * [RemoteDriver] implementation for LG webOS Smart TVs.
@@ -69,9 +69,14 @@ object WebOsDriver : RemoteDriver {
                     QuickAccessPrefs.MiniAction.MUTE -> client.muteToggle()
                     QuickAccessPrefs.MiniAction.VOL_UP -> client.volumeUp()
                     QuickAccessPrefs.MiniAction.VOL_DOWN -> client.volumeDown()
-                    QuickAccessPrefs.MiniAction.PREV_TRACK -> client.pressKey("REWIND")
+                    QuickAccessPrefs.MiniAction.CH_UP -> client.channelUp()
+                    QuickAccessPrefs.MiniAction.CH_DOWN -> client.channelDown()
+                    QuickAccessPrefs.MiniAction.PREV_TRACK,
+                    QuickAccessPrefs.MiniAction.REWIND -> client.pressKey("REWIND")
                     QuickAccessPrefs.MiniAction.PLAY_PAUSE -> client.pressKey("PLAY")
-                    QuickAccessPrefs.MiniAction.NEXT_TRACK -> client.pressKey("FASTFORWARD")
+                    QuickAccessPrefs.MiniAction.STOP -> client.pressKey("STOP")
+                    QuickAccessPrefs.MiniAction.NEXT_TRACK,
+                    QuickAccessPrefs.MiniAction.FAST_FORWARD -> client.pressKey("FASTFORWARD")
                     QuickAccessPrefs.MiniAction.OK -> client.pressEnter()
                     QuickAccessPrefs.MiniAction.BACK -> client.pressKey("BACK")
                     QuickAccessPrefs.MiniAction.HOME -> client.pressKey("HOME")
@@ -81,7 +86,14 @@ object WebOsDriver : RemoteDriver {
                     QuickAccessPrefs.MiniAction.DOWN -> client.pressDown()
                     QuickAccessPrefs.MiniAction.LEFT -> client.pressLeft()
                     QuickAccessPrefs.MiniAction.RIGHT -> client.pressRight()
+                    QuickAccessPrefs.MiniAction.CAPTIONS -> client.pressKey("CC")
+                    QuickAccessPrefs.MiniAction.TV_GUIDE -> client.pressKey("GUIDE")
                     QuickAccessPrefs.MiniAction.POWER,
+                    QuickAccessPrefs.MiniAction.AMBIENT,
+                    QuickAccessPrefs.MiniAction.INSTANT_REPLAY,
+                    QuickAccessPrefs.MiniAction.FIND_REMOTE,
+                    QuickAccessPrefs.MiniAction.SEARCH,
+                    QuickAccessPrefs.MiniAction.DEVICE_SETTINGS,
                     QuickAccessPrefs.MiniAction.OPEN_PAD,
                     QuickAccessPrefs.MiniAction.KEYBOARD,
                     QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
@@ -110,7 +122,7 @@ object WebOsDriver : RemoteDriver {
             RemoteKey.OK -> client.pressEnter()
             RemoteKey.HOME -> client.pressKey("HOME")
             RemoteKey.BACK -> client.pressKey("BACK")
-            RemoteKey.BACK_LONG -> client.pressKey("EXIT")
+            RemoteKey.BACK_LONG, RemoteKey.EXIT -> client.pressKey("EXIT")
             RemoteKey.MENU -> client.pressKey("MENU")
             RemoteKey.MENU_LONG -> client.pressKey("HOME")
             RemoteKey.VOL_UP -> client.volumeUp()
@@ -125,9 +137,33 @@ object WebOsDriver : RemoteDriver {
             RemoteKey.REWIND -> client.pressKey("REWIND")
             RemoteKey.PLAY, RemoteKey.PLAY_PAUSE -> client.pressKey("PLAY")
             RemoteKey.PAUSE -> client.pressKey("PAUSE")
+            RemoteKey.STOP -> client.pressKey("STOP")
             RemoteKey.FAST_FORWARD -> client.pressKey("FASTFORWARD")
+            RemoteKey.CAPTIONS -> client.pressKey("CC")
+            RemoteKey.INFO -> client.pressKey("INFO")
+            RemoteKey.GUIDE -> client.pressKey("GUIDE")
+            RemoteKey.OSD, RemoteKey.AUDIO_TRACK, RemoteKey.AMBIENT,
+            RemoteKey.INSTANT_REPLAY, RemoteKey.FIND_REMOTE,
+            RemoteKey.SEARCH, RemoteKey.DEVICE_SETTINGS -> WebOsClient.Result.Success
         }
         return res.toCommandResult()
+    }
+
+    override fun sendText(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        text: String,
+    ): CommandResult {
+        val client = clientFor(context, prefs, target)
+        return when (val r = client.typeText(text)) {
+            WebOsClient.TypeResult.Typed -> CommandResult.Success
+            WebOsClient.TypeResult.NeedsPairing -> CommandResult.NeedsPairing
+            WebOsClient.TypeResult.Refused -> client.openInBrowser(
+                "https://www.google.com/search?q=${java.net.URLEncoder.encode(text, "UTF-8")}"
+            ).toCommandResult()
+            is WebOsClient.TypeResult.Failed -> CommandResult.Error(r.message)
+        }
     }
 
     override fun sendDigit(
@@ -195,15 +231,6 @@ object WebOsDriver : RemoteDriver {
 
     override fun probePorts(target: TvStore.Tv): IntArray = intArrayOf(WebOsClient.TV_PORT)
 
-    internal fun parseShortcutsJson(raw: String): List<DeviceApp> = runCatching {
-        val arr = JSONArray(raw)
-        (0 until arr.length()).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            val id = o.optString("id").trim()
-            val title = o.optString("title").trim()
-            if (id.isEmpty() || title.isEmpty()) return@mapNotNull null
-            val icon = o.optString("iconUrl").ifBlank { o.optString("icon") }.ifBlank { null }
-            DeviceApp(id, title, icon)
-        }
-    }.getOrDefault(emptyList())
+    internal fun parseShortcutsJson(raw: String): List<DeviceApp> =
+        com.nic.lgpower.core.DeviceShortcutCodec.parse(raw)
 }

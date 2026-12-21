@@ -6,7 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
-import com.nic.lgpower.devices.webos.scrubAddresses
+import com.nic.lgpower.core.network.scrubAddresses
 import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference
@@ -100,7 +100,6 @@ object TestLog {
         "input" to R.id.btn_input, "power" to R.id.btn_power, "keyboard" to R.id.btn_keyboard,
         "settings" to R.id.btn_settings, "app_settings" to R.id.btn_app_settings,
         "touchpad" to R.id.btn_touchpad, "vol_up" to R.id.btn_volume_up, "vol_down" to R.id.btn_volume_down,
-        "ch_up" to R.id.btn_np_ch_up, "ch_down" to R.id.btn_np_ch_down,
         "screen_off" to R.id.btn_screen_off, "numpad" to R.id.btn_numpad,
     )
 

@@ -4,11 +4,11 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.DeviceApp
+import com.nic.lgpower.core.DeviceShortcutCodec
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.WakeOnLan
+import com.nic.lgpower.core.network.macList
 import com.nic.lgpower.devices.RemoteDriver
-import com.nic.lgpower.devices.webos.WebOsDriver
-import com.nic.lgpower.devices.webos.macList
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.quickaccess.QuickActionExecutor
 
@@ -78,7 +78,7 @@ object WifiPcDriver : RemoteDriver {
     override fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> {
         val prefs = AppPrefs.get(context)
         val raw = prefs.getString(TvStore.shortcutsKeyFor(target.id), null) ?: return emptyList()
-        return WebOsDriver.parseShortcutsJson(raw)
+        return DeviceShortcutCodec.parse(raw)
     }
 
     override fun hasLiveSession(context: Context, target: TvStore.Tv): Boolean =

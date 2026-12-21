@@ -37,9 +37,14 @@ object SamsungDriver : RemoteDriver {
             QuickAccessPrefs.MiniAction.MUTE -> SamsungProto.KEY_MUTE
             QuickAccessPrefs.MiniAction.VOL_UP -> SamsungProto.KEY_VOLUP
             QuickAccessPrefs.MiniAction.VOL_DOWN -> SamsungProto.KEY_VOLDOWN
-            QuickAccessPrefs.MiniAction.PREV_TRACK -> SamsungProto.KEY_REWIND
+            QuickAccessPrefs.MiniAction.CH_UP -> SamsungProto.KEY_CHUP
+            QuickAccessPrefs.MiniAction.CH_DOWN -> SamsungProto.KEY_CHDOWN
+            QuickAccessPrefs.MiniAction.PREV_TRACK,
+            QuickAccessPrefs.MiniAction.REWIND -> SamsungProto.KEY_REWIND
             QuickAccessPrefs.MiniAction.PLAY_PAUSE -> SamsungProto.KEY_PLAY
-            QuickAccessPrefs.MiniAction.NEXT_TRACK -> SamsungProto.KEY_FF
+            QuickAccessPrefs.MiniAction.STOP -> SamsungProto.KEY_STOP
+            QuickAccessPrefs.MiniAction.NEXT_TRACK,
+            QuickAccessPrefs.MiniAction.FAST_FORWARD -> SamsungProto.KEY_FF
             QuickAccessPrefs.MiniAction.OK -> SamsungProto.KEY_ENTER
             QuickAccessPrefs.MiniAction.BACK -> SamsungProto.KEY_RETURN
             QuickAccessPrefs.MiniAction.HOME -> SamsungProto.KEY_HOME
@@ -49,6 +54,13 @@ object SamsungDriver : RemoteDriver {
             QuickAccessPrefs.MiniAction.DOWN -> SamsungProto.KEY_DOWN
             QuickAccessPrefs.MiniAction.LEFT -> SamsungProto.KEY_LEFT
             QuickAccessPrefs.MiniAction.RIGHT -> SamsungProto.KEY_RIGHT
+            QuickAccessPrefs.MiniAction.CAPTIONS -> SamsungProto.KEY_CAPTION
+            QuickAccessPrefs.MiniAction.AMBIENT -> SamsungProto.KEY_AMBIENT
+            QuickAccessPrefs.MiniAction.TV_GUIDE -> SamsungProto.KEY_GUIDE
+            QuickAccessPrefs.MiniAction.INSTANT_REPLAY,
+            QuickAccessPrefs.MiniAction.FIND_REMOTE,
+            QuickAccessPrefs.MiniAction.SEARCH,
+            QuickAccessPrefs.MiniAction.DEVICE_SETTINGS,
             QuickAccessPrefs.MiniAction.OPEN_PAD,
             QuickAccessPrefs.MiniAction.KEYBOARD,
             QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
@@ -92,7 +104,7 @@ object SamsungDriver : RemoteDriver {
             RemoteKey.OK -> SamsungProto.KEY_ENTER
             RemoteKey.HOME -> SamsungProto.KEY_HOME
             RemoteKey.BACK -> SamsungProto.KEY_RETURN
-            RemoteKey.BACK_LONG -> SamsungProto.KEY_EXIT
+            RemoteKey.BACK_LONG, RemoteKey.EXIT -> SamsungProto.KEY_EXIT
             RemoteKey.MENU -> SamsungProto.KEY_MENU
             RemoteKey.MENU_LONG -> SamsungProto.KEY_TOOLS
             RemoteKey.VOL_UP -> SamsungProto.KEY_VOLUP
@@ -107,10 +119,25 @@ object SamsungDriver : RemoteDriver {
             RemoteKey.REWIND -> SamsungProto.mapKey("REWIND")
             RemoteKey.PLAY, RemoteKey.PLAY_PAUSE -> SamsungProto.mapKey("PLAY")
             RemoteKey.PAUSE -> SamsungProto.mapKey("PAUSE")
+            RemoteKey.STOP -> SamsungProto.KEY_STOP
             RemoteKey.FAST_FORWARD -> SamsungProto.mapKey("FASTFORWARD")
+            RemoteKey.CAPTIONS -> SamsungProto.KEY_CAPTION
+            RemoteKey.INFO -> SamsungProto.KEY_INFO
+            RemoteKey.GUIDE -> SamsungProto.KEY_GUIDE
+            RemoteKey.AMBIENT -> SamsungProto.KEY_AMBIENT
+            RemoteKey.OSD, RemoteKey.AUDIO_TRACK,
+            RemoteKey.INSTANT_REPLAY, RemoteKey.FIND_REMOTE,
+            RemoteKey.SEARCH, RemoteKey.DEVICE_SETTINGS -> return CommandResult.Success
         }
         return clientFor(context, prefs, target).sendKey(code).toCommandResult()
     }
+
+    override fun sendText(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        text: String,
+    ): CommandResult = clientFor(context, prefs, target).sendText(text, finishInput = true).toCommandResult()
 
     override fun sendDigit(
         context: Context,

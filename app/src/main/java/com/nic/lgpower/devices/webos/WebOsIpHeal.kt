@@ -6,15 +6,10 @@ import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.LanNetwork
+import com.nic.lgpower.core.network.sameUdn
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-
-/** UDNs compare without the `uuid:` prefix and ignoring case; TVs and the SSDP reply don't always agree on either. */
-internal fun sameUdn(a: String?, b: String?): Boolean {
-    fun norm(s: String?) = s.orEmpty().trim().removePrefix("uuid:").removePrefix("UUID:").lowercase()
-    return norm(a).isNotEmpty() && norm(a) == norm(b)
-}
 
 /**
  * Where the saved TV now is, or null when it should stay put. Only a TV that carries the same

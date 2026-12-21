@@ -46,6 +46,10 @@ internal fun MainActivity.showPicturePicker() {
         "filmMaker"  to "Filmmaker Mode",
         "sports"     to "Sports",
     )
+    if (isDemoActive()) {
+        displayPicturePicker(modes, "cinema")
+        return
+    }
     val gen = switchGeneration
     AppExecutors.io {
         val current = client.getCurrentPictureMode()
@@ -61,7 +65,11 @@ internal fun MainActivity.showPicturePicker() {
 internal fun MainActivity.displayPicturePicker(modes: List<Pair<String, String>>, current: String?) {
     if (isFinishing || isDestroyed) return
     showPickerSheet("Picture Mode", modes.map { (id, label) -> Triple(id, label, id == current) }) { id ->
-        sendCommand { client.setPictureMode(id).toCommandResult() }
+        if (isDemoActive()) {
+            showDemoAction("Picture → $id")
+        } else {
+            sendCommand { client.setPictureMode(id).toCommandResult() }
+        }
     }
 }
 
@@ -75,6 +83,10 @@ internal fun MainActivity.showSoundPicker() {
         "news"        to "News",
         "aiSoundPlus" to "AI Sound+",
     )
+    if (isDemoActive()) {
+        displaySoundPicker(modes, "movie")
+        return
+    }
     val gen = switchGeneration
     AppExecutors.io {
         val current = client.getSoundMode()
@@ -89,7 +101,11 @@ internal fun MainActivity.showSoundPicker() {
 internal fun MainActivity.displaySoundPicker(modes: List<Pair<String, String>>, current: String?) {
     if (isFinishing || isDestroyed) return
     showPickerSheet("Sound Mode", modes.map { (id, label) -> Triple(id, label, id == current) }) { id ->
-        sendCommand { client.setSoundMode(id).toCommandResult() }
+        if (isDemoActive()) {
+            showDemoAction("Sound → $id")
+        } else {
+            sendCommand { client.setSoundMode(id).toCommandResult() }
+        }
     }
 }
 
@@ -157,11 +173,11 @@ internal fun MainActivity.showTextInputDialog() {
     var error: String? = null
     var syncedText = ""
     var focus = when {
-        pcMode || samsungMode || rokuMode -> KeyboardFocus.FIELD
+        !lgMode && !shieldMode -> KeyboardFocus.FIELD
         shieldMode -> if (shieldClient.hasActiveImeField()) KeyboardFocus.FIELD else KeyboardFocus.NO_FIELD
         else -> KeyboardFocus.UNKNOWN
     }
-    var searchOnly = !shieldMode && !pcMode && !samsungMode && !rokuMode && TypingSupport.isRefused(appPrefs)
+    var searchOnly = lgMode && TypingSupport.isRefused(appPrefs)
     if (pcMode && !pcSink().isConnected()) {
         error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
     }
@@ -188,7 +204,7 @@ internal fun MainActivity.showTextInputDialog() {
     if (error != null || searchOnly || (shieldMode && focus == KeyboardFocus.NO_FIELD)) showStatus()
     // A firmware update lifts the refusal; the version is read now, so the sheet leaves search
     // mode on its own when the TV reports a new one
-    if (!shieldMode && !pcMode && !samsungMode && !rokuMode) {
+    if (lgMode) {
         AppExecutors.io {
             client.refreshSoftwareVersion()
             if (searchOnly && !TypingSupport.isRefused(appPrefs)) runOnUiThread {
@@ -203,6 +219,12 @@ internal fun MainActivity.showTextInputDialog() {
         // The IME's Send action still fires while the button is disabled for a send in flight
         if (!sendBtn.isEnabled) return
         val text = editText.text.toString()
+        if (isDemoActive()) {
+            window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            showDemoAction(if (text.isBlank()) "Enter" else "Type \"$text\"")
+            dialog.dismiss()
+            return
+        }
         if (pcMode) {
             if (!pcSink().isConnected()) {
                 error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
@@ -281,6 +303,37 @@ internal fun MainActivity.showTextInputDialog() {
                             }
                         }
                         CommandResult.NeedsPairing -> dialog.dismiss()
+                    }
+                }
+            }
+            return
+        }
+        if (fireTvMode || sonyMode || kodiMode) {
+            if (text.isEmpty()) { dialog.dismiss(); return }
+            sendBtn.isEnabled = false
+            window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            AppExecutors.io {
+                val res = when {
+                    fireTvMode -> fireTvClient.sendText(text)
+                    sonyMode -> sonyClient.sendText(text)
+                    else -> kodiClient.sendText(text)
+                }
+                runOnUiThread {
+                    sendBtn.isEnabled = true
+                    when (res) {
+                        CommandResult.Success -> dialog.dismiss()
+                        is CommandResult.Error -> {
+                            if (dialog.isShowing) {
+                                error = res.message
+                                showStatus()
+                            }
+                        }
+                        CommandResult.NeedsPairing -> {
+                            if (dialog.isShowing) {
+                                error = "Device requires authentication — check settings"
+                                showStatus()
+                            }
+                        }
                     }
                 }
             }
@@ -390,7 +443,7 @@ internal fun MainActivity.showTextInputDialog() {
     }
 
     val stopFocusWatch: () -> Unit = when {
-        pcMode || samsungMode || rokuMode -> { {} }
+        !lgMode && !shieldMode -> { {} }
         shieldMode -> {
             shieldClient.onImeFocusChanged = { hasField ->
                 runOnUiThread {

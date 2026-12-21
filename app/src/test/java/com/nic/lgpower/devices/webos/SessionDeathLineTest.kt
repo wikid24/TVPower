@@ -1,5 +1,6 @@
 package com.nic.lgpower.devices.webos
 
+import com.nic.lgpower.core.network.scrubAddresses
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

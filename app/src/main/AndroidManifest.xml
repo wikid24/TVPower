@@ -63,20 +63,23 @@
             android:screenOrientation="portrait"
             android:name=".ui.settings.SettingsActivity"
             android:exported="false"
-            android:label="Settings" />
+            android:label="Settings"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <activity
             android:screenOrientation="portrait"
             android:name=".ui.settings.TvDetailActivity"
             android:exported="false"
-            android:label="TV" />
+            android:label="TV"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <!-- First-time setup / pairing -->
         <activity
             android:screenOrientation="portrait"
             android:name=".ui.setup.SetupActivity"
             android:exported="false"
-            android:label="Setup" />
+            android:label="Setup"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <!-- Unified Widget Config / Reconfigure screen -->
         <activity

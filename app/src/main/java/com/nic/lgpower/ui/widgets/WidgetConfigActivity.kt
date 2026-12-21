@@ -383,7 +383,7 @@ class WidgetConfigActivity : AppCompatActivity() {
         root.addView(footer)
 
         setContentView(root)
-        SystemBars.applyTo(this, root, theme.windowBg)
+        SystemBars.applyTo(this, root, theme.windowBg, includeIme = true)
         SystemBars.styleWindow(this, theme)
 
         renderAll(theme)
@@ -540,6 +540,7 @@ class WidgetConfigActivity : AppCompatActivity() {
                             openDevicePicker(
                                 theme = theme,
                                 clearAppOnChange = true,
+                                allowFollowActive = false,
                                 filter = { TvStore.isPc(it) },
                             )
                         })
@@ -552,19 +553,24 @@ class WidgetConfigActivity : AppCompatActivity() {
                     }
                     ActionCategory.APP -> {
                         val appDevices = controllable.filter { DeviceCapabilities.forDevice(it).supportsAppShortcuts }
-                        if (targetDeviceId.isNotBlank() && appDevices.none { it.id == targetDeviceId }) {
-                            targetDeviceId = appDevices.firstOrNull()?.id.orEmpty()
-                            qaAppId = ""
-                            qaAppTitle = ""
+                        if (targetDeviceId.isBlank() || appDevices.none { it.id == targetDeviceId }) {
+                            val defaultAppDev = TvStore.active(prefs)?.takeIf { DeviceCapabilities.forDevice(it).supportsAppShortcuts }
+                                ?: appDevices.firstOrNull()
+                            targetDeviceId = defaultAppDev?.id.orEmpty()
+                            if (appDevices.none { it.id == targetDeviceId }) {
+                                qaAppId = ""
+                                qaAppTitle = ""
+                            }
                         }
                         detailsCard.addView(pickerRow(
                             title = "Device",
-                            value = QuickAccessPrefs.targetDisplayLabel(prefs, targetDeviceId),
+                            value = appDevices.firstOrNull { it.id == targetDeviceId }?.name ?: "No supported device",
                             theme = theme,
                         ) {
                             openDevicePicker(
                                 theme = theme,
                                 clearAppOnChange = true,
+                                allowFollowActive = false,
                                 filter = { DeviceCapabilities.forDevice(it).supportsAppShortcuts },
                             )
                         })
@@ -598,7 +604,7 @@ class WidgetConfigActivity : AppCompatActivity() {
                             title = "Device to Open",
                             value = QuickAccessPrefs.targetDisplayLabel(prefs, targetDeviceId),
                             theme = theme,
-                        ) { openDevicePicker(theme) })
+                        ) { openDevicePicker(theme, includeSmartHome = true) })
                     }
                 }
                 contentContainer.addView(detailsCard)

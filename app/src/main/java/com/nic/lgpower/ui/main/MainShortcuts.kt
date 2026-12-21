@@ -15,12 +15,12 @@ import android.widget.TextView
 import android.widget.Toast
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.AppIconCache
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.PlayStoreMetadata
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
 import com.nic.lgpower.devices.roku.RokuProto
-import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.ui.theme.IconRenderer
 import com.nic.lgpower.ui.theme.ThemeManager
 
@@ -37,7 +37,7 @@ internal fun MainActivity.refreshShortcuts() {
         pcCouchMode -> if (wifiPcMode) appPrefs.getString(TvStore.shortcutsKey(appPrefs), "") else ""
         else -> appPrefs.getString(TvStore.shortcutsKey(appPrefs), null) ?: "_defaults"
     }
-    val contentSig = "$baseSig|$style|$pcCouchMode|$shieldMode|$samsungMode|$rokuMode|$rawShortcuts"
+    val contentSig = "$baseSig|$style|$pcCouchMode|$shieldMode|$samsungMode|$rokuMode|$fireTvMode|$vizioMode|$sonyMode|$kodiMode|$rawShortcuts"
 
     // Hide any other device's cached shortcut container without destroying its views
     for (i in 0 until outer.childCount) {
@@ -74,7 +74,7 @@ internal fun MainActivity.refreshShortcuts() {
         }
         activeDev != null -> {
             val loaded = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(activeDev)?.loadShortcuts(this, activeDev).orEmpty()
-            if (shieldMode) ShieldAdbClient.seedAppColors(appPrefs, loaded)
+            if (shieldMode || fireTvMode) ShieldAdbClient.seedAppColors(appPrefs, loaded)
             loaded
         }
         else -> client.loadShortcuts()
@@ -96,6 +96,10 @@ internal fun MainActivity.refreshShortcuts() {
     val useIcons = style == MainActivity.STYLE_ICONS
 
     fun launchShortcut(app: DeviceApp) {
+        if (isDemoActive()) {
+            showDemoAction("Launch ${app.title}")
+            return
+        }
         if (pcCouchMode) {
             if (!wifiPc.isConnected()) {
                 Toast.makeText(this, "PC not connected over Wi-Fi", Toast.LENGTH_SHORT).show()
@@ -136,6 +140,22 @@ internal fun MainActivity.refreshShortcuts() {
             sendCommand { rokuClient.launchApp(app.id) }
             return
         }
+        if (fireTvMode) {
+            sendCommand { fireTvClient.launchApp(app.id) }
+            return
+        }
+        if (vizioMode) {
+            sendCommand { vizioClient.launchApp(app.id) }
+            return
+        }
+        if (sonyMode) {
+            sendCommand { sonyClient.launchApp(app.id) }
+            return
+        }
+        if (kodiMode) {
+            sendCommand { kodiClient.launchAddon(app.id) }
+            return
+        }
         val gen = ++wakeHomeGen
         AppExecutors.io {
             if (tvIsOn()) client.launchApp(app.id) else wakeTv(gen) { client.launchApp(app.id) }
@@ -166,13 +186,13 @@ internal fun MainActivity.refreshShortcuts() {
             }
 
             chunk.forEachIndexed { colIndex, app ->
-                val pillColor = client.loadCachedColor(app.id) ?: theme.circleBtnBg
+                val pillColor = AppIconCache.loadCachedColor(this, app.id) ?: theme.circleBtnBg
                 val iv = ImageView(this).apply {
                     scaleType = ImageView.ScaleType.FIT_CENTER
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }
 
-                val cached = if (pcCouchMode) wifiPc.loadCachedAppIconMemoryOnly(app.id) else client.loadCachedIconMemoryOnly(app.id)
+                val cached = if (pcCouchMode) wifiPc.loadCachedAppIconMemoryOnly(app.id) else AppIconCache.loadCachedIconMemoryOnly(this, app.id)
                 if (cached != null) {
                     iv.setImageBitmap(
                         if (pcCouchMode) IconRenderer.toPcShortcutCircle(cached, pillColor, iconSize.coerceAtLeast(84), cacheKey = app.id)
@@ -286,7 +306,7 @@ internal fun MainActivity.refreshShortcuts() {
         }
 
         chunk.forEachIndexed { colIndex, app ->
-            val pillColor = client.loadCachedColor(app.id) ?: theme.circleBtnBg
+            val pillColor = AppIconCache.loadCachedColor(this, app.id) ?: theme.circleBtnBg
             val pillBg = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = (if (pcCouchMode) 12 else 16) * density
@@ -320,7 +340,7 @@ internal fun MainActivity.refreshShortcuts() {
             val label = TextView(this).apply {
                 text = app.title
                 textSize = if (pcCouchMode || perRow >= 3) 12.5f else 14f
-                setTextColor(0xFFFFFFFF.toInt())
+                setTextColor(com.nic.lgpower.ui.theme.ColorUtil.contrastText(pillColor))
                 setTypeface(null, Typeface.BOLD)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -393,7 +413,7 @@ internal fun MainActivity.loadMissingShortcutIcons(
             val stillMissing = ArrayList<Pair<DeviceApp, ImageView>>()
             snapshot.forEach { pair ->
                 val (app, iv) = pair
-                val diskBmp = client.loadCachedIcon(app.id)
+                val diskBmp = AppIconCache.loadCachedIcon(this, app.id)
                 if (diskBmp != null) {
                     val circle = IconRenderer.toCircle(diskBmp, cacheKey = app.id)
                     runOnUiThread {
@@ -409,7 +429,10 @@ internal fun MainActivity.loadMissingShortcutIcons(
             if (stillMissing.isEmpty() || isSamsung) return@io
 
             // 2. Try saved iconUrl first; if missing or stale (e.g. TV IP changed or backup restored),
-            //    refresh launch points from the TV once and retry with the fresh URL.
+            //    refresh launch points from the TV/Kodi once and retry with the fresh URL.
+            val isKodiNow = kodiMode
+            val kodiAuth = if (isKodiNow) kodiClient.authHeader() else null
+            val lgOrigin = if (lgMode) client.tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" } else null
             var freshTvIconUrls: Map<String, String?>? = null
             fun lookupFreshTvUrl(appId: String): String? {
                 if (freshTvIconUrls == null) {
@@ -418,18 +441,28 @@ internal fun MainActivity.loadMissingShortcutIcons(
                 }
                 return freshTvIconUrls?.get(appId)
             }
+            var freshKodiIconUrls: Map<String, String?>? = null
+            fun lookupFreshKodiUrl(appId: String): String? {
+                if (freshKodiIconUrls == null) {
+                    val (allAddons, _) = kodiClient.listAddons()
+                    freshKodiIconUrls = allAddons.associate { it.id to it.iconUrl }
+                }
+                return freshKodiIconUrls?.get(appId)
+            }
 
             stillMissing.forEach { pair ->
                 val (app, iv) = pair
-                var bmp = app.iconUrl?.takeIf { it.isNotBlank() }?.let { client.cacheIcon(app.id, it) }
+                var bmp = app.iconUrl?.takeIf { it.isNotBlank() }?.let { AppIconCache.cacheIcon(this, app.id, it, kodiAuth, lgOrigin) }
                 if (bmp == null) {
                     val freshUrl = when {
                         isRoku -> rokuClient.deviceIp.takeIf { it.isNotBlank() }?.let { RokuProto.iconUrl(it, app.id) }
-                        isShield -> PlayStoreMetadata.fetch(app.id)?.iconUrl
-                        else -> lookupFreshTvUrl(app.id)
+                        isShield || fireTvMode -> PlayStoreMetadata.fetch(app.id)?.iconUrl
+                        isKodiNow -> lookupFreshKodiUrl(app.id)
+                        lgMode -> lookupFreshTvUrl(app.id)
+                        else -> null
                     }
                     if (!freshUrl.isNullOrBlank() && freshUrl != app.iconUrl) {
-                        bmp = client.cacheIcon(app.id, freshUrl)
+                        bmp = AppIconCache.cacheIcon(this, app.id, freshUrl, kodiAuth, lgOrigin)
                     }
                 }
                 if (bmp != null) {

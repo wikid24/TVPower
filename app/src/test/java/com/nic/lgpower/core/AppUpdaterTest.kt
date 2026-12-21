@@ -1,7 +1,6 @@
 package com.nic.lgpower.core
 
 import com.nic.lgpower.core.network.LanHostValidator
-import com.nic.lgpower.devices.webos.WebOsClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -128,8 +127,8 @@ class AppUpdaterTest {
         assertFalse(LanHostValidator.isPrivateLanHost("evil.com"))
 
         val small = ByteArray(100) { it.toByte() }
-        assertEquals(100, WebOsClient.readBounded(small.inputStream(), 100)?.size)
-        assertNull(WebOsClient.readBounded(small.inputStream(), 99))
+        assertEquals(100, AppIconCache.readBounded(small.inputStream(), 100)?.size)
+        assertNull(AppIconCache.readBounded(small.inputStream(), 99))
     }
 
     @Test

@@ -13,7 +13,6 @@ import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
-import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.views.UiKit
@@ -133,12 +132,17 @@ internal fun WidgetConfigActivity.openBarAddButtonPicker(
 internal fun WidgetConfigActivity.openDevicePicker(
     theme: ThemeConfig,
     clearAppOnChange: Boolean = false,
+    allowFollowActive: Boolean = true,
+    includeSmartHome: Boolean = false,
     filter: (TvStore.Tv) -> Boolean = { true },
 ) {
-    val controllable = QuickAccessPrefs.controllableDevices(prefs).filter(filter)
+    val pool = if (includeSmartHome) TvStore.list(prefs) else QuickAccessPrefs.controllableDevices(prefs)
+    val candidates = pool.filter(filter)
     val items = buildList {
-        add(Triple("", "Follow active device", targetDeviceId.isBlank()))
-        controllable.forEach { dev ->
+        if (allowFollowActive) {
+            add(Triple("", "Follow active device", targetDeviceId.isBlank()))
+        }
+        candidates.forEach { dev ->
             add(Triple(dev.id, "${dev.name} (${TvStore.deviceTypeLabel(dev.type)})", dev.id == targetDeviceId))
         }
     }

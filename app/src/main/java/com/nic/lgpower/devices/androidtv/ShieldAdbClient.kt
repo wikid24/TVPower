@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
+import com.nic.lgpower.core.network.LanHostValidator
 import com.nic.lgpower.core.network.LanNetwork
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
@@ -68,6 +69,37 @@ internal class ShieldAdbClient(context: Context? = null) {
         }
     }
 
+    sealed class ProbeResult {
+        data class Connected(val rawProps: String) : ProbeResult()
+        data object PortClosed : ProbeResult()
+        data object AuthRejected : ProbeResult()
+        data class Error(val message: String) : ProbeResult()
+    }
+
+    fun probeDevice(
+        ip: String,
+        onAwaitingApproval: (() -> Unit)? = null,
+    ): ProbeResult {
+        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) {
+            return ProbeResult.Error("Invalid device IP")
+        }
+        val p = prefs ?: return ProbeResult.Error("Missing app context")
+        val id = ShieldCert.getOrCreate(p)
+        val pub = id.certificate.publicKey as? RSAPublicKey
+            ?: return ProbeResult.Error("Invalid RSA key")
+        val cmd = "getprop ro.product.model 2>/dev/null; echo '---'; getprop ro.product.manufacturer 2>/dev/null"
+        var captured = ""
+        return when (val res = runShell(ip, id.privateKey, pub, cmd, onAwaitingApproval) { out ->
+            captured = out
+            AppsResult.Success(emptyList())
+        }) {
+            is AppsResult.Success -> ProbeResult.Connected(captured)
+            is AppsResult.PortClosed -> ProbeResult.PortClosed
+            is AppsResult.AuthRejected -> ProbeResult.AuthRejected
+            is AppsResult.Error -> ProbeResult.Error(res.message)
+        }
+    }
+
     fun launchPackage(ip: String, packageName: String): CommandResult {
         val safePkg = packageName.replace(Regex("[^a-zA-Z0-9._]"), "")
         if (safePkg.isEmpty()) return CommandResult.Error("Invalid package name")
@@ -76,40 +108,110 @@ internal class ShieldAdbClient(context: Context? = null) {
         return runQuickCommand(ip, cmd)
     }
 
+    fun sendKeyEvent(ip: String, keyCode: Int): CommandResult {
+        if (keyCode <= 0) return CommandResult.Error("Invalid keycode")
+        return runQuickCommand(ip, "input keyevent $keyCode", reuseSession = true)
+    }
+
+    fun sendText(ip: String, escapedAdbText: String): CommandResult {
+        if (escapedAdbText.isEmpty()) return CommandResult.Success
+        return runQuickCommand(ip, "input text $escapedAdbText", reuseSession = true)
+    }
+
     fun openSettings(ip: String): CommandResult {
         val cmd = "am start -a android.settings.SETTINGS >/dev/null 2>&1 || " +
             "am start -n com.android.tv.settings/.MainSettings >/dev/null 2>&1"
-        return runQuickCommand(ip, cmd)
+        return runQuickCommand(ip, cmd, reuseSession = true)
     }
 
-    private fun runQuickCommand(ip: String, cmd: String): CommandResult {
+    private fun runQuickCommand(ip: String, cmd: String, reuseSession: Boolean = false): CommandResult {
+        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) {
+            return CommandResult.Error("No device IP configured")
+        }
         val p = prefs ?: return CommandResult.Error("Missing app context")
         val id = ShieldCert.getOrCreate(p)
         val pub = id.certificate.publicKey as? RSAPublicKey
             ?: return CommandResult.Error("Invalid RSA key")
+        if (reuseSession) {
+            return runPooledShell(ip, id.privateKey, pub, cmd)
+        }
         return when (val res = runShell(ip, id.privateKey, pub, cmd, null) { AppsResult.Success(emptyList()) }) {
             is AppsResult.Success -> CommandResult.Success
             is AppsResult.PortClosed -> CommandResult.Error("ADB port closed")
-            is AppsResult.AuthRejected -> CommandResult.Error("Accept debugging prompt on Shield")
+            is AppsResult.AuthRejected -> CommandResult.Error("Accept debugging prompt on TV")
             is AppsResult.Error -> CommandResult.Error(res.message)
         }
     }
 
-    private fun runShell(
+    /**
+     * Reuses a single authenticated ADB TCP socket per target IP so rapid D-pad / volume presses
+     * execute in ~15–25 ms without repeating the RSA-2048 handshake on every tap.
+     */
+    private fun runPooledShell(
         ip: String,
         privateKey: PrivateKey,
         publicKey: RSAPublicKey,
         shellCommand: String,
+    ): CommandResult = synchronized(sessionLock) {
+        repeat(2) { attempt ->
+            val current = pooledSession
+            val session = if (current != null && current.ip == ip && !current.socket.isClosed) {
+                current
+            } else {
+                closeSessionLocked()
+                when (val opened = openAuthenticatedSession(ip, privateKey, publicKey, null)) {
+                    is SessionOpenResult.Ready -> {
+                        pooledSession = opened.session
+                        opened.session
+                    }
+                    is SessionOpenResult.PortClosed ->
+                        return@synchronized CommandResult.Error("Enable ADB Debugging on TV (port 5555 closed)")
+                    is SessionOpenResult.AuthRejected ->
+                        return@synchronized CommandResult.NeedsPairing
+                    is SessionOpenResult.Error ->
+                        return@synchronized CommandResult.Error(opened.message)
+                }
+            }
+            try {
+                executeShellOnSession(session, shellCommand, readTimeoutMs = 4_000)
+                return@synchronized CommandResult.Success
+            } catch (e: Exception) {
+                closeSessionLocked()
+                if (attempt == 1) {
+                    return@synchronized CommandResult.Error(e.message ?: "ADB command failed")
+                }
+            }
+        }
+        CommandResult.Error("ADB command failed")
+    }
+
+    private class AdbSession(
+        val ip: String,
+        val socket: Socket,
+        val inp: InputStream,
+        val out: OutputStream,
+        var nextLocalId: Int = 1,
+    )
+
+    private sealed class SessionOpenResult {
+        data class Ready(val session: AdbSession) : SessionOpenResult()
+        data object PortClosed : SessionOpenResult()
+        data object AuthRejected : SessionOpenResult()
+        data class Error(val message: String) : SessionOpenResult()
+    }
+
+    private fun openAuthenticatedSession(
+        ip: String,
+        privateKey: PrivateKey,
+        publicKey: RSAPublicKey,
         onAwaitingApproval: (() -> Unit)?,
-        onSuccess: (String) -> AppsResult,
-    ): AppsResult {
+    ): SessionOpenResult {
         var socket: Socket? = null
         return try {
             socket = openSocket(ip)
             val inp = socket.getInputStream()
             val out = socket.getOutputStream()
 
-            // Initial handshake
             writePacket(out, CMD_CNXN, VERSION, MAX_DATA, "host::features=shell_v2,cmd\u0000".toByteArray(Charsets.UTF_8))
 
             var sentSig = false
@@ -122,7 +224,8 @@ internal class ShieldAdbClient(context: Context? = null) {
                     CMD_CNXN -> connected = true
                     CMD_AUTH -> {
                         if (pkt.arg0 != AUTH_TOKEN) {
-                            return AppsResult.Error("Unexpected ADB auth type ${pkt.arg0}")
+                            runCatching { socket.close() }
+                            return SessionOpenResult.Error("Unexpected ADB auth type ${pkt.arg0}")
                         }
                         if (!sentSig) {
                             sentSig = true
@@ -135,50 +238,95 @@ internal class ShieldAdbClient(context: Context? = null) {
                             val pubStr = "${Base64.getEncoder().encodeToString(encodeAdbPublicKey(publicKey))} tvpower@android\u0000"
                             writePacket(out, CMD_AUTH, AUTH_RSAPUBLICKEY, 0, pubStr.toByteArray(Charsets.UTF_8))
                         } else {
-                            return AppsResult.AuthRejected
+                            runCatching { socket.close() }
+                            return SessionOpenResult.AuthRejected
                         }
                     }
-                    else -> return AppsResult.Error("Unexpected ADB response")
+                    else -> {
+                        runCatching { socket.close() }
+                        return SessionOpenResult.Error("Unexpected ADB response")
+                    }
                 }
             }
+            SessionOpenResult.Ready(AdbSession(ip, socket, inp, out))
+        } catch (e: java.net.ConnectException) {
+            runCatching { socket?.close() }
+            SessionOpenResult.PortClosed
+        } catch (e: java.net.SocketTimeoutException) {
+            runCatching { socket?.close() }
+            SessionOpenResult.Error("Timed out waiting for debugging approval on TV")
+        } catch (e: EOFException) {
+            runCatching { socket?.close() }
+            SessionOpenResult.AuthRejected
+        } catch (e: Exception) {
+            runCatching { socket?.close() }
+            SessionOpenResult.Error(e.message ?: "ADB connection failed")
+        }
+    }
 
-            socket.soTimeout = 8_000
-            val localId = 1
-            writePacket(out, CMD_OPEN, localId, 0, "shell:$shellCommand\u0000".toByteArray(Charsets.UTF_8))
+    private fun executeShellOnSession(session: AdbSession, shellCommand: String, readTimeoutMs: Int): String {
+        session.socket.soTimeout = readTimeoutMs
+        val localId = session.nextLocalId++
+        writePacket(session.out, CMD_OPEN, localId, 0, "shell:$shellCommand\u0000".toByteArray(Charsets.UTF_8))
 
-            val output = ByteArrayOutputStream()
-            var remoteId = 0
-            while (true) {
-                val pkt = readPacket(inp)
-                when (pkt.command) {
-                    CMD_OKAY -> if (remoteId == 0) remoteId = pkt.arg0
-                    CMD_WRTE -> {
+        val output = ByteArrayOutputStream()
+        var remoteId = 0
+        while (true) {
+            val pkt = readPacket(session.inp)
+            when (pkt.command) {
+                CMD_OKAY -> if (pkt.arg1 == localId && remoteId == 0) remoteId = pkt.arg0
+                CMD_WRTE -> {
+                    if (pkt.arg1 == localId) {
                         if (pkt.data.isNotEmpty()) output.write(pkt.data)
                         val target = if (remoteId != 0) remoteId else pkt.arg0
-                        writePacket(out, CMD_OKAY, localId, target, ByteArray(0))
+                        writePacket(session.out, CMD_OKAY, localId, target, ByteArray(0))
                     }
-                    CMD_CLSE -> {
+                }
+                CMD_CLSE -> {
+                    if (pkt.arg1 == localId) {
                         val target = if (remoteId != 0) remoteId else pkt.arg0
-                        runCatching { writePacket(out, CMD_CLSE, localId, target, ByteArray(0)) }
+                        runCatching { writePacket(session.out, CMD_CLSE, localId, target, ByteArray(0)) }
                         break
                     }
                 }
             }
-            onSuccess(output.toString(Charsets.UTF_8.name()))
-        } catch (e: java.net.ConnectException) {
-            AppsResult.PortClosed
+        }
+        return output.toString(Charsets.UTF_8.name())
+    }
+
+    private fun runShell(
+        ip: String,
+        privateKey: PrivateKey,
+        publicKey: RSAPublicKey,
+        shellCommand: String,
+        onAwaitingApproval: (() -> Unit)?,
+        onSuccess: (String) -> AppsResult,
+    ): AppsResult {
+        val opened = openAuthenticatedSession(ip, privateKey, publicKey, onAwaitingApproval)
+        val session = when (opened) {
+            is SessionOpenResult.Ready -> opened.session
+            is SessionOpenResult.PortClosed -> return AppsResult.PortClosed
+            is SessionOpenResult.AuthRejected -> return AppsResult.AuthRejected
+            is SessionOpenResult.Error -> return AppsResult.Error(opened.message)
+        }
+        return try {
+            val out = executeShellOnSession(session, shellCommand, readTimeoutMs = 8_000)
+            onSuccess(out)
         } catch (e: java.net.SocketTimeoutException) {
-            AppsResult.Error("Timed out waiting for Shield debugging approval")
+            AppsResult.Error("Timed out reading ADB response")
         } catch (e: EOFException) {
             AppsResult.AuthRejected
         } catch (e: Exception) {
             AppsResult.Error(e.message ?: "ADB connection failed")
         } finally {
-            runCatching { socket?.close() }
+            runCatching { session.socket.close() }
         }
     }
 
     private fun openSocket(ip: String): Socket {
+        if (!LanHostValidator.isPrivateLanHost(ip)) {
+            throw IllegalArgumentException("Refusing non-LAN ADB target")
+        }
         val network = appContext?.let {
             if (LanNetwork.isTethered(it, ip)) null else LanNetwork.get(it)
         }
@@ -191,6 +339,25 @@ internal class ShieldAdbClient(context: Context? = null) {
 
     companion object {
         const val ADB_PORT = 5555
+
+        private val sessionLock = Any()
+        @Volatile private var pooledSession: AdbSession? = null
+
+        fun isConnectedTo(ip: String): Boolean {
+            if (ip.isBlank()) return false
+            val s = pooledSession ?: return false
+            return s.ip == ip && !s.socket.isClosed
+        }
+
+        fun closeSession() {
+            synchronized(sessionLock) { closeSessionLocked() }
+        }
+
+        private fun closeSessionLocked() {
+            val s = pooledSession
+            pooledSession = null
+            runCatching { s?.socket?.close() }
+        }
 
         private const val CMD_CNXN = 0x4E584E43
         private const val CMD_AUTH = 0x48545541

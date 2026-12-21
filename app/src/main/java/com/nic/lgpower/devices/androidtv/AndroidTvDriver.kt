@@ -6,10 +6,10 @@ import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.DeviceShortcutCodec
 import com.nic.lgpower.devices.NumpadKey
 import com.nic.lgpower.devices.RemoteDriver
 import com.nic.lgpower.devices.RemoteKey
-import com.nic.lgpower.devices.webos.WebOsDriver
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.quickaccess.QuickActionExecutor
 
@@ -35,18 +35,30 @@ object AndroidTvDriver : RemoteDriver {
             QuickAccessPrefs.MiniAction.MUTE -> ShieldProto.KEYCODE_VOLUME_MUTE
             QuickAccessPrefs.MiniAction.VOL_UP -> ShieldProto.KEYCODE_VOLUME_UP
             QuickAccessPrefs.MiniAction.VOL_DOWN -> ShieldProto.KEYCODE_VOLUME_DOWN
-            QuickAccessPrefs.MiniAction.PREV_TRACK -> ShieldProto.KEYCODE_MEDIA_REWIND
+            QuickAccessPrefs.MiniAction.CH_UP -> ShieldProto.KEYCODE_CHANNEL_UP
+            QuickAccessPrefs.MiniAction.CH_DOWN -> ShieldProto.KEYCODE_CHANNEL_DOWN
+            QuickAccessPrefs.MiniAction.PREV_TRACK,
+            QuickAccessPrefs.MiniAction.REWIND -> ShieldProto.KEYCODE_MEDIA_REWIND
             QuickAccessPrefs.MiniAction.PLAY_PAUSE -> ShieldProto.KEYCODE_MEDIA_PLAY_PAUSE
-            QuickAccessPrefs.MiniAction.NEXT_TRACK -> ShieldProto.KEYCODE_MEDIA_FAST_FORWARD
+            QuickAccessPrefs.MiniAction.STOP -> ShieldProto.KEYCODE_MEDIA_STOP
+            QuickAccessPrefs.MiniAction.NEXT_TRACK,
+            QuickAccessPrefs.MiniAction.FAST_FORWARD -> ShieldProto.KEYCODE_MEDIA_FAST_FORWARD
             QuickAccessPrefs.MiniAction.OK -> ShieldProto.KEYCODE_DPAD_CENTER
             QuickAccessPrefs.MiniAction.BACK -> ShieldProto.KEYCODE_BACK
             QuickAccessPrefs.MiniAction.HOME -> ShieldProto.KEYCODE_HOME
-            QuickAccessPrefs.MiniAction.MENU -> ShieldProto.KEYCODE_SETTINGS
+            QuickAccessPrefs.MiniAction.MENU,
+            QuickAccessPrefs.MiniAction.DEVICE_SETTINGS -> ShieldProto.KEYCODE_SETTINGS
             QuickAccessPrefs.MiniAction.INPUT -> ShieldProto.KEYCODE_TV_INPUT
             QuickAccessPrefs.MiniAction.UP -> ShieldProto.KEYCODE_DPAD_UP
             QuickAccessPrefs.MiniAction.DOWN -> ShieldProto.KEYCODE_DPAD_DOWN
             QuickAccessPrefs.MiniAction.LEFT -> ShieldProto.KEYCODE_DPAD_LEFT
             QuickAccessPrefs.MiniAction.RIGHT -> ShieldProto.KEYCODE_DPAD_RIGHT
+            QuickAccessPrefs.MiniAction.CAPTIONS -> ShieldProto.KEYCODE_CAPTIONS
+            QuickAccessPrefs.MiniAction.TV_GUIDE -> ShieldProto.KEYCODE_GUIDE
+            QuickAccessPrefs.MiniAction.SEARCH -> ShieldProto.KEYCODE_SEARCH
+            QuickAccessPrefs.MiniAction.AMBIENT,
+            QuickAccessPrefs.MiniAction.INSTANT_REPLAY,
+            QuickAccessPrefs.MiniAction.FIND_REMOTE,
             QuickAccessPrefs.MiniAction.OPEN_PAD,
             QuickAccessPrefs.MiniAction.KEYBOARD,
             QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
@@ -54,7 +66,7 @@ object AndroidTvDriver : RemoteDriver {
         }
         val isActive = target.id == TvStore.activeId(prefs)
         val shield = clientFor(context, prefs, target)
-        if (action == QuickAccessPrefs.MiniAction.MENU && TvStore.isShield(target)) {
+        if ((action == QuickAccessPrefs.MiniAction.MENU || action == QuickAccessPrefs.MiniAction.DEVICE_SETTINGS) && TvStore.isShield(target)) {
             val ok = if (isActive) {
                 shield.pressSettings() is CommandResult.Success || shield.openSettingsOnTarget(target)
             } else {
@@ -96,8 +108,8 @@ object AndroidTvDriver : RemoteDriver {
             RemoteKey.RIGHT -> shield.pressRight()
             RemoteKey.OK -> shield.pressOk()
             RemoteKey.HOME, RemoteKey.BACK_LONG -> shield.pressHome()
-            RemoteKey.BACK -> shield.pressBack()
-            RemoteKey.MENU -> shield.pressSettings()
+            RemoteKey.BACK, RemoteKey.EXIT -> shield.pressBack()
+            RemoteKey.MENU, RemoteKey.DEVICE_SETTINGS -> shield.pressSettings()
             RemoteKey.MENU_LONG -> shield.pressMenu()
             RemoteKey.VOL_UP -> shield.volumeUp()
             RemoteKey.VOL_DOWN -> shield.volumeDown()
@@ -112,8 +124,32 @@ object AndroidTvDriver : RemoteDriver {
             RemoteKey.PLAY -> shield.sendKey(ShieldProto.KEYCODE_MEDIA_PLAY)
             RemoteKey.PAUSE -> shield.sendKey(ShieldProto.KEYCODE_MEDIA_PAUSE)
             RemoteKey.PLAY_PAUSE -> shield.sendKey(ShieldProto.KEYCODE_MEDIA_PLAY_PAUSE)
+            RemoteKey.STOP -> shield.sendKey(ShieldProto.KEYCODE_MEDIA_STOP)
             RemoteKey.FAST_FORWARD -> shield.sendKey(ShieldProto.KEYCODE_MEDIA_FAST_FORWARD)
+            RemoteKey.CAPTIONS -> shield.sendKey(ShieldProto.KEYCODE_CAPTIONS)
+            RemoteKey.INFO -> shield.sendKey(ShieldProto.KEYCODE_INFO)
+            RemoteKey.GUIDE -> shield.sendKey(ShieldProto.KEYCODE_GUIDE)
+            RemoteKey.SEARCH -> shield.sendKey(ShieldProto.KEYCODE_SEARCH)
+            RemoteKey.OSD, RemoteKey.AUDIO_TRACK, RemoteKey.AMBIENT,
+            RemoteKey.INSTANT_REPLAY, RemoteKey.FIND_REMOTE -> CommandResult.Success
         }
+    }
+
+    override fun sendText(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        text: String,
+    ): CommandResult {
+        val shield = clientFor(context, prefs, target)
+        if (!shield.ensureReady(2_000L)) {
+            return CommandResult.Error("Could not reach ${target.name}")
+        }
+        val res = shield.sendText(text)
+        if (res is CommandResult.Success) {
+            shield.sendEnter()
+        }
+        return res
     }
 
     override fun sendDigit(
@@ -172,7 +208,7 @@ object AndroidTvDriver : RemoteDriver {
             return ShieldClient(context).loadShortcuts()
         }
         val raw = prefs.getString(TvStore.shortcutsKeyFor(target.id), null) ?: return emptyList()
-        return WebOsDriver.parseShortcutsJson(raw)
+        return DeviceShortcutCodec.parse(raw)
     }
 
     override fun hasLiveSession(context: Context, target: TvStore.Tv): Boolean =

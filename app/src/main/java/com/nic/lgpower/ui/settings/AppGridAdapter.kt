@@ -12,14 +12,13 @@ import android.widget.Toast
 import androidx.recyclerview.widget.RecyclerView
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.AppIconCache
 import com.nic.lgpower.core.DeviceApp
-import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.ui.theme.IconRenderer
 import com.nic.lgpower.ui.theme.ThemeManager
 
 class AppGridAdapter(
     private val context: Context,
-    private val client: WebOsClient,
     private val maxSelected: Int = 8,
     private val onChanged: (List<DeviceApp>) -> Unit = {}
 ) : RecyclerView.Adapter<AppGridAdapter.VH>() {
@@ -108,7 +107,7 @@ class AppGridAdapter(
         )
 
         AppExecutors.io {
-            val bmp = client.loadCachedIcon(app.id) ?: return@io
+            val bmp = AppIconCache.loadCachedIcon(context, app.id) ?: return@io
             val circle = IconRenderer.toCircle(bmp, cacheKey = app.id)
             uiHandler.post {
                 if (holder.bindingAdapterPosition == position) holder.icon.setImageBitmap(circle)

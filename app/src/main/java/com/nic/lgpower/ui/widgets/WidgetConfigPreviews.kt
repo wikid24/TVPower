@@ -15,9 +15,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.nic.lgpower.R
 import com.nic.lgpower.core.DeviceCapabilities
+import com.nic.lgpower.core.AppIconCache
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.WifiPcClient
-import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.IconRenderer
@@ -155,7 +155,7 @@ private fun WidgetConfigActivity.buildQuickActionPreview(theme: ThemeConfig): Vi
         val rawBmp = if (target != null && TvStore.isWifiPc(target)) {
             WifiPcClient.getInstance(this).loadCachedAppIcon(action.appId)
         } else {
-            WebOsClient(this).loadCachedIcon(action.appId)
+            AppIconCache.loadCachedIcon(this, action.appId)
         }
         if (rawBmp != null) {
             card.addView(ImageView(this).apply {

@@ -174,6 +174,24 @@ object PcExperimental {
                         is CommandResult.Error -> Triple(false, false, res.message)
                     }
                 }
+                TvStore.isVizio(linkedTv) -> {
+                    val res = com.nic.lgpower.devices.vizio.VizioClient(appCtx, pinnedTarget = linkedTv)
+                        .switchInputForLinkedTv(linkedTv.ip, linkedTv.clientKey, hdmiId)
+                    when (res) {
+                        is CommandResult.Success -> Triple(true, true, "Switched ${linkedTv.name} to ${hdmiLabel(hdmiId)}")
+                        is CommandResult.NeedsPairing -> Triple(false, false, "${linkedTv.name} needs PIN pairing")
+                        is CommandResult.Error -> Triple(false, false, res.message)
+                    }
+                }
+                TvStore.isSony(linkedTv) -> {
+                    val res = com.nic.lgpower.devices.sony.SonyClient(appCtx, pinnedTarget = linkedTv)
+                        .switchInputForLinkedTv(linkedTv.ip, linkedTv.clientKey, hdmiId)
+                    when (res) {
+                        is CommandResult.Success -> Triple(true, true, "Switched ${linkedTv.name} to ${hdmiLabel(hdmiId)}")
+                        is CommandResult.NeedsPairing -> Triple(false, false, "Check Pre-Shared Key on ${linkedTv.name}")
+                        is CommandResult.Error -> Triple(false, false, res.message)
+                    }
+                }
                 else -> Triple(false, false, "Auto-switch not supported on ${TvStore.deviceTypeLabel(linkedTv.type)}")
             }
             onDone?.invoke(ok, switched, msg)

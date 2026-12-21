@@ -18,8 +18,8 @@ import com.nic.lgpower.devices.smarthome.SmartDevice
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.devices.smarthome.YeelightDriver
+import com.nic.lgpower.core.network.macList
 import com.nic.lgpower.devices.webos.WebOsClient
-import com.nic.lgpower.devices.webos.macList
 import com.nic.lgpower.ui.widgets.WidgetConnectionStatus
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -63,6 +63,10 @@ object QuickActionExecutor {
         action: QuickAccessPrefs.MiniAction,
         deadlineMs: Long = 0L,
     ): ActionOutcome {
+        if (com.nic.lgpower.core.DemoMode.isDemoDevice(target)) {
+            WidgetConnectionStatus.recordResult(context.applicationContext, target.id, connected = true)
+            return ActionOutcome(true, target.name)
+        }
         val appCtx = context.applicationContext
         HeadlessIdleReaper.onBackgroundCommandStarted(appCtx)
         try {
@@ -250,11 +254,7 @@ object QuickActionExecutor {
             QuickAccessPrefs.MiniAction.DOWN -> sink.sendKeyTap(HidProtocol.KEY_DOWN)
             QuickAccessPrefs.MiniAction.LEFT -> sink.sendKeyTap(HidProtocol.KEY_LEFT)
             QuickAccessPrefs.MiniAction.RIGHT -> sink.sendKeyTap(HidProtocol.KEY_RIGHT)
-            QuickAccessPrefs.MiniAction.POWER,
-            QuickAccessPrefs.MiniAction.OPEN_PAD,
-            QuickAccessPrefs.MiniAction.KEYBOARD,
-            QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
-            QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> Unit
+            else -> Unit
         }
         return ActionOutcome(true, pcName)
     }
@@ -270,6 +270,10 @@ object QuickActionExecutor {
         appId: String,
         appTitle: String = "",
     ): ActionOutcome {
+        if (com.nic.lgpower.core.DemoMode.isDemoDevice(target)) {
+            WidgetConnectionStatus.recordResult(context.applicationContext, target.id, connected = true)
+            return ActionOutcome(true, target.name)
+        }
         val appCtx = context.applicationContext
         HeadlessIdleReaper.onBackgroundCommandStarted(appCtx)
         try {

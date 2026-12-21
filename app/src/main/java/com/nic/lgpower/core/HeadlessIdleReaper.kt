@@ -6,6 +6,7 @@ import android.os.Looper
 import com.nic.lgpower.core.network.AppHttp
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseClient
+import com.nic.lgpower.devices.firetv.FireTvClient
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.samsung.SamsungTvClient
@@ -140,6 +141,7 @@ object HeadlessIdleReaper {
         runCatching { SamsungTvClient.resetConnection() }
         runCatching { ShieldClient(appCtx).disconnect() }
         runCatching { ShieldMouseClient.getInstance(appCtx).disconnect() }
+        runCatching { FireTvClient.resetConnection() }
         runCatching { WifiPcClient.getInstance(appCtx).disconnect() }
         if (!BluetoothWidgetService.isHoldingConnection()) {
             runCatching { BluetoothHidClient.getInstance(appCtx).cancelPendingConnection() }

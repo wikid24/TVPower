@@ -42,34 +42,53 @@ enum class WidgetCommand(
     MUTE("mute", "Mute", "Mute", R.drawable.ic_android_mute),
     VOL_DOWN("vol_down", "Volume Down", "Vol −", R.drawable.ic_volume_down),
     VOL_UP("vol_up", "Volume Up", "Vol +", R.drawable.ic_volume_up),
+    CH_DOWN("ch_down", "Channel Down", "Ch −", R.drawable.ic_channel_down),
+    CH_UP("ch_up", "Channel Up", "Ch +", R.drawable.ic_channel_up),
     PREV_TRACK("prev_track", "Previous Track", "Prev", R.drawable.ic_skip_previous),
+    REWIND("rewind", "Rewind", "Rew", R.drawable.ic_rewind),
     PLAY_PAUSE("play_pause", "Play / Pause", "Play", R.drawable.ic_play_pause),
+    STOP("stop", "Stop", "Stop", R.drawable.ic_media_stop),
+    FAST_FORWARD("fast_forward", "Fast Forward", "FF", R.drawable.ic_fast_forward),
     NEXT_TRACK("next_track", "Next Track", "Next", R.drawable.ic_skip_next),
     OK("ok", "OK / Select", "OK", R.drawable.ic_ok),
     BACK("back", "Back", "Back", R.drawable.ic_android_back),
     HOME("home", "Home", "Home", R.drawable.ic_home),
-    MENU("menu", "Menu", "Menu", R.drawable.ic_settings),
+    MENU("menu", "Menu", "Menu", R.drawable.ic_menu),
     INPUT("input", "Input / Source", "Input", R.drawable.ic_input),
     UP("up", "D-Pad Up", "Up", R.drawable.ic_arrow_up),
     DOWN("down", "D-Pad Down", "Down", R.drawable.ic_arrow_down),
     LEFT("left", "D-Pad Left", "Left", R.drawable.ic_arrow_left),
     RIGHT("right", "D-Pad Right", "Right", R.drawable.ic_arrow_right),
     SCREEN_OFF("screen_off", "Screen Off (LG OLED)", "Screen", R.drawable.ic_screen_off),
+    CAPTIONS("captions", "Closed Captions (CC)", "CC", R.drawable.ic_captions),
+    AMBIENT("ambient", "Ambient / Art Mode", "Ambient", R.drawable.ic_picture),
+    TV_GUIDE("tv_guide", "TV Guide", "Guide", R.drawable.ic_guide),
+    INSTANT_REPLAY("instant_replay", "Instant Replay", "Replay", R.drawable.ic_replay),
+    FIND_REMOTE("find_remote", "Find Remote", "Find", R.drawable.ic_find_remote),
+    SEARCH("search", "Search", "Search", R.drawable.ic_search),
+    DEVICE_SETTINGS("device_settings", "Device Settings", "Settings", R.drawable.ic_settings),
     OPEN_PAD("open_pad", "Remote Pad (D-Pad / Swipe Pad / Trackpad)", "Pad", R.drawable.ic_touchpad),
     KEYBOARD("keyboard", "Keyboard", "Type", R.drawable.ic_android_keyboard),
     KEY_SHORTCUTS("key_shortcuts", "Key Shortcuts", "Keys", R.drawable.ic_tune),
-    APP_SHORTCUTS("app_shortcuts", "App Shortcuts", "Apps", R.drawable.ic_remote);
+    APP_SHORTCUTS("app_shortcuts", "App Shortcuts", "Apps", R.drawable.ic_apps);
 
     fun isSupportedBy(caps: DeviceCapabilities): Boolean = when (this) {
         POWER -> caps.supportsPower
+        CH_DOWN, CH_UP -> caps.supportsChannelPill
         OK, BACK, HOME, MENU, UP, DOWN, LEFT, RIGHT -> caps.supportsTvNav
-        INPUT -> caps.type == TvStore.TYPE_WEBOS ||
-            caps.type == TvStore.TYPE_SAMSUNG ||
-            caps.type == TvStore.TYPE_ROKU ||
-            caps.type == TvStore.TYPE_ANDROID_TV
+        INPUT -> caps.supportsInputSwitch
         SCREEN_OFF -> caps.supportsScreenOff
         PREV_TRACK, NEXT_TRACK -> caps.supportsMediaSkip
-        KEYBOARD, KEY_SHORTCUTS -> caps.isPc
+        REWIND, FAST_FORWARD -> caps.isTvOrStreamer
+        STOP -> caps.supportsStop
+        CAPTIONS -> caps.supportsCaptions
+        AMBIENT -> caps.type == TvStore.TYPE_SAMSUNG
+        TV_GUIDE -> caps.supportsGuide
+        INSTANT_REPLAY, FIND_REMOTE -> caps.type == TvStore.TYPE_ROKU
+        SEARCH -> caps.supportsSearch
+        DEVICE_SETTINGS -> caps.supportsDedicatedSettings
+        KEYBOARD -> caps.supportsKeyboard
+        KEY_SHORTCUTS -> caps.isPc
         APP_SHORTCUTS -> caps.supportsAppShortcuts
         MUTE, VOL_DOWN, VOL_UP, PLAY_PAUSE, OPEN_PAD -> true
     }
@@ -78,10 +97,20 @@ enum class WidgetCommand(
         if (caps == null) return label
         return when (this) {
             POWER -> if (caps.isPc) "Sleep / Wake" else label
-            MENU -> if (caps.type == TvStore.TYPE_ROKU) "Options (*)" else label
+            MENU -> when (caps.type) {
+                TvStore.TYPE_ROKU -> "Options (*)"
+                TvStore.TYPE_SONY -> "Options"
+                TvStore.TYPE_KODI -> "Context Menu"
+                else -> label
+            }
             INPUT -> if (caps.type == TvStore.TYPE_SAMSUNG) "Source" else "Input"
+            CAPTIONS -> if (caps.type == TvStore.TYPE_KODI) "Subtitles" else label
             OPEN_PAD -> caps.padActionLabel
-            APP_SHORTCUTS -> if (caps.isPc) "PC Apps & Games" else "App Shortcuts"
+            APP_SHORTCUTS -> when {
+                caps.isPc -> "PC Apps & Games"
+                caps.type == TvStore.TYPE_KODI -> "Kodi Add-ons"
+                else -> "App Shortcuts"
+            }
             else -> label
         }
     }
@@ -90,8 +119,12 @@ enum class WidgetCommand(
         if (caps == null) return shortLabel
         return when (this) {
             POWER -> if (caps.isPc) "Sleep" else shortLabel
-            MENU -> if (caps.type == TvStore.TYPE_ROKU) "Options" else shortLabel
+            MENU -> when (caps.type) {
+                TvStore.TYPE_ROKU, TvStore.TYPE_SONY -> "Options"
+                else -> shortLabel
+            }
             INPUT -> if (caps.type == TvStore.TYPE_SAMSUNG) "Source" else "Input"
+            CAPTIONS -> if (caps.type == TvStore.TYPE_KODI) "Subs" else shortLabel
             OPEN_PAD -> caps.padShortLabel
             else -> shortLabel
         }
@@ -100,6 +133,9 @@ enum class WidgetCommand(
     fun iconFor(caps: DeviceCapabilities?): Int {
         if (this == OPEN_PAD && caps != null && !caps.supportsPointerTouchpad && caps.supportsSwipePad) {
             return R.drawable.ic_swipe_pad
+        }
+        if (this == MENU && caps?.type == TvStore.TYPE_ROKU) {
+            return R.drawable.ic_roku_options
         }
         return iconRes
     }
@@ -111,8 +147,11 @@ enum class WidgetCommand(
         val DEFAULT_MINI_BUTTONS: List<WidgetCommand> = listOf(POWER, MUTE, VOL_DOWN, VOL_UP, PLAY_PAUSE)
         val DEFAULT_PC_BT_MINI_BUTTONS: List<WidgetCommand> = listOf(MUTE, VOL_DOWN, VOL_UP, PLAY_PAUSE, OPEN_PAD)
         val MINI_PICKER_OPTIONS: List<WidgetCommand> = listOf(
-            POWER, MUTE, VOL_DOWN, VOL_UP, PREV_TRACK, PLAY_PAUSE, NEXT_TRACK,
-            OK, BACK, HOME, MENU, INPUT, SCREEN_OFF, OPEN_PAD, KEYBOARD, KEY_SHORTCUTS, APP_SHORTCUTS,
+            POWER, MUTE, VOL_DOWN, VOL_UP, CH_DOWN, CH_UP,
+            PREV_TRACK, REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, NEXT_TRACK,
+            OK, BACK, HOME, MENU, INPUT, SCREEN_OFF,
+            CAPTIONS, AMBIENT, TV_GUIDE, INSTANT_REPLAY, FIND_REMOTE, SEARCH, DEVICE_SETTINGS,
+            OPEN_PAD, KEYBOARD, KEY_SHORTCUTS, APP_SHORTCUTS,
         )
         const val MAX_MINI_BUTTONS = 5
         const val DPAD_GRID_SIZE = 9
@@ -127,16 +166,11 @@ enum class WidgetCommand(
         /**
          * Default top-right corner command for the 3×3 D-Pad widget & floating D-Pad, matching the
          * in-app top row (`Home | Mute | Input/Source`):
-         * - All TVs (LG webOS, Samsung, Roku, Android TV / Google TV) -> `INPUT` (Input Source)
-         * - NVIDIA Shield (streaming box with no TV inputs) & PCs -> `MUTE`
+         * - TVs with input switching (LG, Samsung, Roku, Android TV, Vizio, Sony) -> `INPUT`
+         * - Streaming boxes without TV inputs (Shield, Fire TV, Kodi) & PCs -> `MUTE`
          */
-        fun dpadTopRightFor(target: TvStore.Tv?): WidgetCommand = when (target?.type) {
-            TvStore.TYPE_WEBOS,
-            TvStore.TYPE_SAMSUNG,
-            TvStore.TYPE_ROKU,
-            TvStore.TYPE_ANDROID_TV -> INPUT
-            else -> MUTE
-        }
+        fun dpadTopRightFor(target: TvStore.Tv?): WidgetCommand =
+            if (target != null && DeviceCapabilities.forDevice(target).supportsInputSwitch) INPUT else MUTE
 
         /** Default 3×3 grid for the D-Pad Remote widget, matching the in-app remote layout. */
         fun defaultDpadSlotsFor(target: TvStore.Tv?): List<WidgetCommand> {
@@ -202,7 +236,7 @@ enum class WidgetCommand(
             filterOptions(entries.toList(), target, fallbackDevices)
 
         fun requiresInputOverlay(cmd: WidgetCommand, target: TvStore.Tv?): Boolean =
-            cmd == INPUT && target != null && (target.type == TvStore.TYPE_WEBOS || target.type == TvStore.TYPE_ROKU)
+            cmd == INPUT && target != null && DeviceCapabilities.forDevice(target).supportsLiveInputPicker
 
         fun quickActionOptionsFor(target: TvStore.Tv?, fallbackDevices: List<TvStore.Tv> = emptyList()): List<WidgetCommand> =
             filterOptions(entries.toList(), target, fallbackDevices)

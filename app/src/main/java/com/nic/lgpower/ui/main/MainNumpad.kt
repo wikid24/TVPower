@@ -1,108 +1,293 @@
 package com.nic.lgpower.ui.main
 
+import android.app.Dialog
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
-import android.view.ViewStub
+import android.view.WindowManager
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import com.nic.lgpower.R
 import com.nic.lgpower.core.CommandResult
+import com.nic.lgpower.core.DemoMode
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.NumpadKey
 import com.nic.lgpower.devices.RemoteDriverRegistry
-import com.nic.lgpower.devices.androidtv.ShieldProto
+import com.nic.lgpower.ui.theme.ColorUtil
+import com.nic.lgpower.ui.theme.ThemeManager
 
 /**
- * Lazy-inflated Numpad overlay & channel/digit dispatch extracted from [MainActivity].
- * Routes all digit and utility keys polymorphically through [RemoteDriverRegistry].
+ * Compact bottom-sheet Numpad overlay for TVs supporting numeric channel entry.
+ *
+ * Keeps the dimmed remote visible above it so users never feel trapped in a separate screen:
+ * tap anywhere outside the sheet, tap the top-right Close button, or press Back to dismiss.
  */
-internal fun MainActivity.ensureNumpadInflated() {
-    if (findViewById<View>(R.id.numpad_scroll) != null) return
-    val root = findViewById<ViewStub>(R.id.stub_numpad)?.inflate() ?: return
-    // Apply press animations BEFORE setShieldHoldButton() so touch listeners are never overwritten
-    applyPressAnimations(root)
-    root.findViewById<View>(R.id.btn_numpad_close).setOnClickListener {
-        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-        setNumpadMode(false)
-    }
+internal fun MainActivity.showNumpadSheet() {
+    if (isFinishing || isDestroyed) return
+    if (numpadDialog?.isShowing == true) return
+
+    val activeDev = TvStore.active(appPrefs)
+    val theme = ThemeManager.getActiveTheme(this)
+    val accent = TvStore.effectiveAccent(activeDev) ?: theme.btnAccentBg
+    val d = resources.displayMetrics.density
+    fun dp(v: Int) = (v * d).toInt()
+    val ripple = rippleColor(theme)
 
     fun dispatchDigit(digit: Int): CommandResult {
+        if (isDemoActive()) {
+            showDemoAction("Digit $digit")
+            return CommandResult.Success
+        }
         val dev = TvStore.active(appPrefs) ?: return CommandResult.Error("No device configured")
         return RemoteDriverRegistry.forDevice(dev)?.sendDigit(this, appPrefs, dev, digit)
             ?: CommandResult.Success
     }
 
     fun dispatchNumpad(key: NumpadKey): CommandResult {
+        if (isDemoActive()) {
+            showDemoAction(DemoMode.numpadLabel(key))
+            return CommandResult.Success
+        }
         val dev = TvStore.active(appPrefs) ?: return CommandResult.Error("No device configured")
         return RemoteDriverRegistry.forDevice(dev)?.sendNumpadKey(this, appPrefs, dev, key)
             ?: CommandResult.Success
     }
 
-    listOf(
-        R.id.btn_num_0, R.id.btn_num_1, R.id.btn_num_2, R.id.btn_num_3,
-        R.id.btn_num_4, R.id.btn_num_5, R.id.btn_num_6, R.id.btn_num_7,
-        R.id.btn_num_8, R.id.btn_num_9,
-    ).forEachIndexed { digit, id ->
-        setShieldHoldButton(
-            root.findViewById(id),
-            ShieldProto.KEYCODE_0 + digit,
-            onBeforeDown = { echoReadout("$digit") },
-        ) {
-            echoReadout("$digit")
-            sendKeyCommand { dispatchDigit(digit) }
+    val dialog = Dialog(this)
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = GradientDrawable().apply {
+            setColor(theme.surfaceBg)
+            cornerRadii = floatArrayOf(22f * d, 22f * d, 22f * d, 22f * d, 0f, 0f, 0f, 0f)
+        }
+        setPadding(dp(18), dp(12), dp(18), dp(22))
+    }
+
+    // Drag handle pill
+    root.addView(View(this).apply {
+        background = GradientDrawable().apply {
+            setColor(ColorUtil.withAlpha(theme.secondaryText, 0x55))
+            cornerRadius = 3f * d
+        }
+        layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(10)
+        }
+    })
+
+    // Compact header: Title + inline digit echo + clear Close (X) button
+    val headerRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { bottomMargin = dp(12) }
+    }
+    headerRow.addView(TextView(this).apply {
+        text = "Numpad"
+        textSize = 17f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(theme.primaryText)
+    })
+
+    val readoutView = TextView(this).apply {
+        text = ""
+        textSize = 18f
+        setTypeface(null, Typeface.BOLD)
+        letterSpacing = 0.08f
+        setTextColor(accent)
+        gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(12)
+            marginEnd = dp(12)
         }
     }
-    root.findViewById<View>(R.id.btn_num_list).setOnClickListener {
-        sendKeyCommand { dispatchNumpad(NumpadKey.LIST) }
-    }
-    root.findViewById<View>(R.id.btn_num_dash).setOnClickListener {
-        echoReadout("–")
-        sendKeyCommand { dispatchNumpad(NumpadKey.DASH) }
-    }
-    setShieldHoldButton(root.findViewById(R.id.btn_np_ch_up), ShieldProto.KEYCODE_CHANNEL_UP) {
-        sendKeyCommand { dispatchNumpad(NumpadKey.CH_UP) }
-    }
-    setShieldHoldButton(root.findViewById(R.id.btn_np_ch_down), ShieldProto.KEYCODE_CHANNEL_DOWN) {
-        sendKeyCommand { dispatchNumpad(NumpadKey.CH_DOWN) }
-    }
-    setShieldHoldButton(root.findViewById(R.id.btn_np_guide), ShieldProto.KEYCODE_GUIDE) {
-        sendKeyCommand { dispatchNumpad(NumpadKey.GUIDE) }
-    }
-    setShieldHoldButton(root.findViewById(R.id.btn_np_info), ShieldProto.KEYCODE_INFO) {
-        sendKeyCommand { dispatchNumpad(NumpadKey.INFO) }
-    }
-    setShieldHoldButton(root.findViewById(R.id.btn_np_cc), ShieldProto.KEYCODE_CAPTIONS) {
-        sendKeyCommand { dispatchNumpad(NumpadKey.CC) }
-    }
-    root.findViewById<View>(R.id.btn_np_exit).setOnClickListener {
-        sendKeyCommand { dispatchNumpad(NumpadKey.EXIT) }
-    }
-    setShieldHoldButton(root.findViewById(R.id.btn_np_enter), ShieldProto.KEYCODE_DPAD_CENTER) {
-        sendKeyCommand { dispatchNumpad(NumpadKey.ENTER) }
-    }
-    root.findViewById<View>(R.id.btn_np_tv).setOnClickListener {
-        sendCommand { dispatchNumpad(NumpadKey.LIVE_TV) }
-    }
-    applyTheme()
-}
+    headerRow.addView(readoutView)
 
-internal fun MainActivity.setNumpadMode(open: Boolean) {
-    if (open) ensureNumpadInflated()
-    numpadOpen = open
-    findViewById<View>(R.id.numpad_scroll)?.visibility = if (open) View.VISIBLE else View.GONE
-    findViewById<View>(R.id.main_scroll).visibility = if (open) View.GONE else View.VISIBLE
-}
+    fun echoDigit(s: String) {
+        readoutHandler.removeCallbacksAndMessages(null)
+        readoutView.animate().cancel()
+        readoutView.alpha = 1f
+        val cur = if (readoutView.text.length >= 6) "" else readoutView.text.toString()
+        readoutView.text = cur + s
+        readoutHandler.postDelayed({
+            readoutView.animate().alpha(0f).setDuration(450).withEndAction {
+                readoutView.text = ""
+                readoutView.alpha = 1f
+            }.start()
+        }, 2_200L)
+    }
 
-internal fun MainActivity.echoReadout(s: String) {
-    val tv = findViewById<TextView>(R.id.tv_np_readout) ?: return
-    readoutHandler.removeCallbacksAndMessages(null)
-    tv.animate().cancel()
-    tv.alpha = 1f
-    val current = if (tv.text.length >= 4) "" else tv.text.toString()
-    tv.text = current + s
-    readoutHandler.postDelayed({
-        tv.animate().alpha(0f).setDuration(600).withEndAction {
-            tv.text = ""
-            tv.alpha = 1f
-        }.start()
-    }, 2000)
+    val closeBtn = ImageButton(this).apply {
+        setImageResource(R.drawable.ic_close)
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        setPadding(dp(8), dp(8), dp(8), dp(8))
+        imageTintList = ColorStateList.valueOf(theme.circleBtnIconTint)
+        contentDescription = "Close Numpad"
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(theme.circleBtnBg)
+        }
+        layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+        setRipple(this, ripple)
+        setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            dialog.dismiss()
+        }
+    }
+    headerRow.addView(closeBtn)
+    root.addView(headerRow)
+
+    val keyBgColor = theme.circleBtnBg
+    fun makeDialKey(
+        label: String,
+        contentDesc: String = label,
+        isAccent: Boolean = false,
+        textSizeSp: Float = 21f,
+        onClick: () -> Unit,
+    ): TextView = TextView(this).apply {
+        text = label
+        contentDescription = contentDesc
+        textSize = textSizeSp
+        setTypeface(null, if (isAccent) Typeface.BOLD else Typeface.NORMAL)
+        setTextColor(if (isAccent) ColorUtil.contrastText(accent) else theme.primaryText)
+        gravity = Gravity.CENTER
+        background = GradientDrawable().apply {
+            setColor(if (isAccent) accent else keyBgColor)
+            cornerRadius = 14f * d
+        }
+        setRipple(this, ripple, 14f)
+        setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            onClick()
+        }
+    }
+
+    // 3x4 thumb-friendly dialer: 1-9, Dash, 0, OK
+    val keyHeight = dp(52)
+    val keyGap = dp(8)
+    val digitRows = listOf(
+        listOf(1, 2, 3),
+        listOf(4, 5, 6),
+        listOf(7, 8, 9),
+    )
+    digitRows.forEachIndexed { rowIdx, digits ->
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                keyHeight,
+            ).apply { if (rowIdx > 0) topMargin = keyGap }
+        }
+        digits.forEachIndexed { colIdx, digit ->
+            val key = makeDialKey("$digit") {
+                echoDigit("$digit")
+                sendKeyCommand(haptic = false) { dispatchDigit(digit) }
+            }
+            key.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                if (colIdx > 0) marginStart = keyGap
+            }
+            row.addView(key)
+        }
+        root.addView(row)
+    }
+
+    // Bottom dialer row: Dash (–) | 0 | OK
+    val bottomDialRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            keyHeight,
+        ).apply { topMargin = keyGap }
+    }
+    bottomDialRow.addView(
+        makeDialKey("–", contentDesc = "Dash", textSizeSp = 22f) {
+            echoDigit("–")
+            sendKeyCommand(haptic = false) { dispatchNumpad(NumpadKey.DASH) }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+        }
+    )
+    bottomDialRow.addView(
+        makeDialKey("0") {
+            echoDigit("0")
+            sendKeyCommand(haptic = false) { dispatchDigit(0) }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                marginStart = keyGap
+            }
+        }
+    )
+    bottomDialRow.addView(
+        makeDialKey("OK", contentDesc = "Enter", isAccent = true, textSizeSp = 15.5f) {
+            sendKeyCommand(haptic = false) { dispatchNumpad(NumpadKey.ENTER) }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                marginStart = keyGap
+            }
+        }
+    )
+    root.addView(bottomDialRow)
+
+    // Compact TV channel utility strip (Ch −, Ch +, List, Live TV)
+    val utilityRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(42),
+        ).apply { topMargin = dp(12) }
+    }
+    val utilities = listOf(
+        Triple("Ch −", "Channel Down", NumpadKey.CH_DOWN),
+        Triple("Ch +", "Channel Up", NumpadKey.CH_UP),
+        Triple("List", "Channel List", NumpadKey.LIST),
+        Triple("Live TV", "Live TV", NumpadKey.LIVE_TV),
+    )
+    utilities.forEachIndexed { idx, (label, desc, key) ->
+        val chip = TextView(this).apply {
+            text = label
+            contentDescription = desc
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(theme.primaryText)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(theme.windowBg)
+                cornerRadius = 12f * d
+                setStroke((1f * d).toInt(), theme.divider)
+            }
+            setRipple(this, ripple, 12f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                if (idx > 0) marginStart = dp(6)
+            }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                sendKeyCommand(haptic = false) { dispatchNumpad(key) }
+            }
+        }
+        utilityRow.addView(chip)
+    }
+    root.addView(utilityRow)
+
+    dialog.setContentView(root)
+    dialog.setCanceledOnTouchOutside(true)
+    dialog.setOnDismissListener {
+        readoutHandler.removeCallbacksAndMessages(null)
+        if (numpadDialog === dialog) numpadDialog = null
+    }
+    dialog.window?.apply {
+        setBackgroundDrawableResource(android.R.color.transparent)
+        setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+        setGravity(Gravity.BOTTOM)
+        addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        setDimAmount(0.55f)
+    }
+    numpadDialog = dialog
+    dialog.show()
 }

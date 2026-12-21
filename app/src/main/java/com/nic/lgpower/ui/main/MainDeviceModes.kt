@@ -71,6 +71,13 @@ internal fun MainActivity.setStatus(status: MainActivity.TvStatus) {
         MainActivity.TvStatus.PAIRING      -> 0xFFFF9800.toInt()
         MainActivity.TvStatus.DISCONNECTED -> 0xFFF44336.toInt()
     }
+    dot.contentDescription = when (status) {
+        MainActivity.TvStatus.CHECKING     -> "Checking connection"
+        MainActivity.TvStatus.CONNECTED    -> "Connected"
+        MainActivity.TvStatus.SEARCHING    -> "Searching for device"
+        MainActivity.TvStatus.PAIRING      -> "Authentication or pairing required — tap to retry"
+        MainActivity.TvStatus.DISCONNECTED -> "Disconnected — tap to reconnect"
+    }
     dot.background = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(color)
@@ -81,6 +88,16 @@ internal fun MainActivity.startWatching() {
     stopWatching?.invoke()
     stopWatching = null
     val gen = switchGeneration
+    val activeDemo = TvStore.active(appPrefs)
+    if (com.nic.lgpower.core.DemoMode.isDemoDevice(activeDemo)) {
+        setStatus(MainActivity.TvStatus.CONNECTED)
+        if (activeDemo?.capabilities?.supportsExactVolumeSlider == true) {
+            setVolumeState(42, false)
+        }
+        if (lgMode) setBrightnessBar(65)
+        stopWatching = {}
+        return
+    }
     if (smartHomeMode) {
         setStatus(MainActivity.TvStatus.CHECKING)
         smartHomeController?.refreshAll { online, total ->
@@ -242,6 +259,64 @@ internal fun MainActivity.startWatching() {
         }
         return
     }
+    if (fireTvMode) {
+        startPeriodicStatusProbe(intervalMs = 5000L) {
+            if (com.nic.lgpower.devices.firetv.FireTvClient.isConnectedTo(fireTvClient.deviceIp)) {
+                return@startPeriodicStatusProbe MainActivity.TvStatus.CONNECTED
+            }
+            when (fireTvClient.probe()) {
+                is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.Connected -> MainActivity.TvStatus.CONNECTED
+                is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.AuthRejected -> MainActivity.TvStatus.PAIRING
+                else -> MainActivity.TvStatus.DISCONNECTED
+            }
+        }
+        return
+    }
+    if (vizioMode) {
+        startPeriodicDeviceProbe(intervalMs = 4000L) {
+            vizioClient.probePowerMode() == true
+        }
+        return
+    }
+    if (sonyMode) {
+        val targetId = TvStore.activeId(appPrefs)
+        startPeriodicDeviceProbe(intervalMs = 4000L) {
+            val on = sonyClient.getPowerStatus() == true
+            if (on && switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
+                sonyClient.getVolumeState()?.let { vs ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && switchGeneration == gen && sonyMode && !volumeDragging) {
+                            setVolumeState(vs.volume, vs.muted)
+                        }
+                    }
+                }
+            }
+            on
+        }
+        return
+    }
+    if (kodiMode) {
+        val targetId = TvStore.activeId(appPrefs)
+        startPeriodicStatusProbe(intervalMs = 4000L) {
+            when (kodiClient.ping()) {
+                is com.nic.lgpower.core.CommandResult.Success -> {
+                    if (switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
+                        kodiClient.getAudioState()?.let { audio ->
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed && switchGeneration == gen && kodiMode && !volumeDragging) {
+                                    setVolumeState(audio.volume, audio.muted)
+                                }
+                            }
+                        }
+                    }
+                    MainActivity.TvStatus.CONNECTED
+                }
+                is com.nic.lgpower.core.CommandResult.NeedsPairing -> MainActivity.TvStatus.PAIRING
+                else -> MainActivity.TvStatus.DISCONNECTED
+            }
+        }
+        return
+    }
     if (client.tvIp.isBlank()) {
         setStatus(MainActivity.TvStatus.SEARCHING)
         autoDiscover()
@@ -266,7 +341,7 @@ internal fun MainActivity.startWatching() {
 }
 
 internal fun MainActivity.applyPresence(p: WebOsClient.Presence) {
-    if (stopWatching == null || pcMode || shieldMode || samsungMode || rokuMode || smartHomeMode) return
+    if (stopWatching == null || !lgMode) return
     val wasOn = tvConnected
     when (p) {
         WebOsClient.Presence.Unknown      -> setStatus(MainActivity.TvStatus.CHECKING)
@@ -382,11 +457,15 @@ internal fun MainActivity.setupTitlePicker() {
                 TvStore.isAndroidTv(it) -> "${it.name} (Android TV)"
                 TvStore.isSamsung(it) -> "${it.name} (Samsung)"
                 TvStore.isRoku(it) -> "${it.name} (Roku)"
+                TvStore.isFireTv(it) -> "${it.name} (Fire TV)"
+                TvStore.isVizio(it) -> "${it.name} (Vizio)"
+                TvStore.isSony(it) -> "${it.name} (Sony)"
+                TvStore.isKodi(it) -> "${it.name} (Kodi)"
                 else -> it.name
             }
             val label = if (it.hiddenFromPills) "$baseLabel · hidden" else baseLabel
             Triple(it.id, label, it.id == activeId)
-        } + Triple("__add", "Add TV, Shield, PC, or Lights…", false)
+        } + Triple("__add", "Add TV, Streamer, Kodi, PC, or Lights…", false)
         showPickerSheet("Devices", items, onLongPress = { id -> if (id != "__add") showTvActions(id) }) { id ->
             when {
                 id == "__add" -> startActivity(android.content.Intent(this, SetupActivity::class.java)
@@ -477,12 +556,19 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     shortcutPromptDialog = null
     shieldCompanionPromptDialog?.dismiss()
     shieldCompanionPromptDialog = null
+    textInputDialog?.dismiss()
+    textInputDialog = null
+    wifiRepairDialog?.dismiss()
+    wifiRepairDialog = null
+    shieldMousePairDialog?.dismiss()
+    shieldMousePairDialog = null
     exitTouchpadFn?.invoke()
-    if (numpadOpen) setNumpadMode(false)
+    numpadDialog?.dismiss()
+    numpadDialog = null
     if (colorRowOpen) {
         colorRowOpen = false
         slideRow().visibility = View.GONE
-        findViewById<View>(R.id.normal_bottom_row).visibility = View.VISIBLE
+        restoreRestingBottomRow()
     }
 
     // 2. Persist the device switch when triggered from a pill / picker (in-memory SharedPrefs edit)
@@ -581,7 +667,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
         applyBrightnessVisibility()
         refreshShortcuts()
         setScreenOffButton(false)
-        if (!shieldMode && !samsungMode && !rokuMode) {
+        if (lgMode) {
             val cachedVolume = appPrefs.getInt("last_volume", -1)
             val cachedMuted = com.nic.lgpower.core.AppPrefs.getMuted(appPrefs, activeDev)
             if (cachedVolume >= 0) setVolumeState(cachedVolume, cachedMuted) else applyMuteUi(cachedMuted)
@@ -605,11 +691,11 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
         if (!smartHomeMode && !pcMode) {
             when {
                 shieldMode -> shieldClient.resumeConnection()
-                samsungMode || rokuMode -> Unit
-                else -> {
+                lgMode -> {
                     client.resumeConnection()
                     WebOsIpHeal.begin()
                 }
+                else -> Unit
             }
         }
         startWatching()
@@ -676,14 +762,14 @@ internal fun MainActivity.scheduleIdlePrewarm(checkUpdates: Boolean = false) {
                             }
                         }
                     }
-                    TvStore.isLgTv(dev) || TvStore.isAndroidTvFamily(dev) || TvStore.isSamsung(dev) || TvStore.isRoku(dev) -> {
+                    !TvStore.isPc(dev) && !TvStore.isSmartHome(dev) -> {
                         val raw = appPrefs.getString("app_shortcuts_${dev.id}", null) ?: return@forEach
                         runCatching {
                             val arr = org.json.JSONArray(raw)
                             for (i in 0 until arr.length()) {
                                 val appId = arr.getJSONObject(i).optString("id")
                                 if (appId.isNotBlank()) {
-                                    client.loadCachedIcon(appId)?.let { bmp ->
+                                    com.nic.lgpower.core.AppIconCache.loadCachedIcon(this, appId)?.let { bmp ->
                                         IconRenderer.toCircle(bmp, cacheKey = appId)
                                     }
                                 }
@@ -774,7 +860,12 @@ internal fun MainActivity.showPcCouchPowerSheet() {
                 PcExperimental.setCouchMode(appPrefs, activeId, false)
                 switchActiveDeviceInPlace(null)
             }
-            "wol" -> AppExecutors.io { client.sendWakeOnLan() }
+            "wol" -> {
+                val active = TvStore.active(appPrefs)
+                AppExecutors.io {
+                    com.nic.lgpower.core.network.WakeOnLan.send(this, active?.ip.orEmpty(), active?.mac.orEmpty())
+                }
+            }
             "lock" -> pcSink().sendSystemAction(WifiPcProto.SYS_LOCK)
             "sleep" -> pcSink().sendSystemAction(WifiPcProto.SYS_SLEEP)
             "screen_off" -> pcSink().sendSystemAction(WifiPcProto.SYS_MONITOR_OFF)
@@ -797,52 +888,70 @@ internal fun MainActivity.applyDeviceMode() {
         shieldMode -> "shield"
         samsungMode -> "samsung"
         rokuMode -> "roku"
+        fireTvMode -> "fire_tv"
+        vizioMode -> "vizio"
+        sonyMode -> "sony"
+        kodiMode -> "kodi"
         else -> "webos"
     }
     if (lastAppliedTvBodyModeKey == modeKey) {
+        renderRemoteExtrasBar()
         applyBrightnessVisibility()
         return
     }
     lastAppliedTvBodyModeKey = modeKey
 
+    val caps = activeMode.caps
     val normalRow = v<LinearLayout>(R.id.normal_bottom_row)
     val mediaRow = v<View>(R.id.media_buttons_row)
+    val btnPower = v<android.widget.ImageButton>(R.id.btn_power)
     val btnInput = v<android.widget.ImageButton>(R.id.btn_input)
     val btnHome = v<android.widget.ImageButton>(R.id.btn_home)
     val btnBack = v<android.widget.ImageButton>(R.id.btn_back)
     val btnSettings = v<android.widget.ImageButton>(R.id.btn_settings)
     val btnMute = v<android.widget.ImageButton>(R.id.btn_mute)
     val btnKeyboard = v<android.widget.ImageButton>(R.id.btn_keyboard)
-    // Use one consistent Android Material icon set across LG TV, NVIDIA Shield, Roku, and PC
+    // Strict capability-driven top row visibility (hide Power on Kodi, hide Keyboard on Vizio)
+    val showPower = pcCouchMode || caps.supportsPower
+    val showKeyboard = pcCouchMode || caps.supportsKeyboard
+    (btnPower.parent as? View)?.visibility = if (showPower) View.VISIBLE else View.GONE
+    v<View>(R.id.space_top_left).visibility = if (showPower) View.VISIBLE else View.GONE
+    (btnKeyboard.parent as? View)?.visibility = if (showKeyboard) View.VISIBLE else View.GONE
+    v<View>(R.id.space_top_right).visibility = if (showKeyboard) View.VISIBLE else View.GONE
+
+    // Use one consistent Android Material icon set across all remotes
     setImgRes(btnKeyboard, R.drawable.ic_android_keyboard)
     setImgRes(btnMute, R.drawable.ic_android_mute)
     setImgRes(btnBack, R.drawable.ic_android_back)
-    setImgRes(btnSettings, if (pcCouchMode) R.drawable.ic_more_actions else R.drawable.ic_settings)
+    setImgRes(
+        btnSettings,
+        when {
+            pcCouchMode -> R.drawable.ic_more_actions
+            rokuMode -> R.drawable.ic_roku_options
+            else -> R.drawable.ic_menu
+        }
+    )
     btnHome.contentDescription = "Home"
     btnBack.contentDescription = if (pcCouchMode) "Backspace" else "Back"
     btnSettings.contentDescription = when {
         pcCouchMode -> "More PC Actions"
         rokuMode -> "Options (*)"
-        else -> "Settings"
+        sonyMode -> "Options"
+        kodiMode -> "Context Menu"
+        else -> "Menu"
     }
     v<TextView>(R.id.tv_home_label).text = "Home"
     v<TextView>(R.id.tv_back_label).text = if (pcCouchMode) "Backspace" else "Back"
     v<TextView>(R.id.tv_settings_label).text = when {
         pcCouchMode -> "More"
-        rokuMode -> "Options"
+        rokuMode || sonyMode -> "Options"
         else -> "Menu"
     }
-
-    val btnPicture = v<android.widget.ImageButton>(R.id.btn_picture)
-    val btnSound = v<android.widget.ImageButton>(R.id.btn_sound)
-    val tvPictureLabel = v<TextView>(R.id.tv_picture_label)
-    val tvSoundLabel = v<TextView>(R.id.tv_sound_label)
 
     if (pcCouchMode) {
         // Shield-style Couch Remote for PCs: top app/Steam shortcuts, Power + Touchpad + Keyboard,
         // D-pad/in-place multi-touch PC trackpad with Left/Right click, Volume pill, and Media row.
         v<View>(R.id.col_media).visibility = View.INVISIBLE
-        v<View>(R.id.space_top_left).visibility = View.VISIBLE
         v<View>(R.id.brightness_col).visibility = View.INVISIBLE
         (btnInput.parent as? View)?.visibility = View.VISIBLE
         setImgRes(btnInput, R.drawable.ic_menu)
@@ -863,8 +972,6 @@ internal fun MainActivity.applyDeviceMode() {
     } else if (shieldMode) {
         v<View>(R.id.col_media).visibility = View.INVISIBLE
         if (androidTvMode) {
-            // Generic Android TV / Google TV has no pointer cursor, so the top button toggles D-pad <-> Swipe Pad
-            v<View>(R.id.space_top_left).visibility = View.VISIBLE
             v<View>(R.id.touchpad_col).visibility = View.VISIBLE
             v<View>(R.id.dpad_btn_col).visibility = View.GONE
             (btnInput.parent as? View)?.visibility = View.VISIBLE
@@ -873,7 +980,6 @@ internal fun MainActivity.applyDeviceMode() {
             v<TextView>(R.id.tv_input_label).text = "Input"
             v<View>(R.id.pad_mouse_buttons).visibility = View.GONE
         } else {
-            v<View>(R.id.space_top_left).visibility = View.VISIBLE
             v<View>(R.id.brightness_col).visibility = View.INVISIBLE
             (btnInput.parent as? View)?.visibility = View.INVISIBLE
             v<View>(R.id.pad_mouse_buttons).visibility =
@@ -882,16 +988,9 @@ internal fun MainActivity.applyDeviceMode() {
             vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.VISIBLE
         }
 
-        normalRow.visibility = View.GONE
-        v<View>(R.id.col_media_play).visibility = View.GONE
-        v<View>(R.id.col_media_pause).visibility = View.GONE
-        v<View>(R.id.col_media_play_pause).visibility = View.VISIBLE
-        (mediaRow as? LinearLayout)?.weightSum = 3f
-        mediaRow.visibility = View.VISIBLE
+        mediaRow.visibility = View.GONE
         colorRowOpen = false
     } else if (rokuMode) {
-        // Roku TV / Streaming device: D-pad <-> Swipe Pad, Input picker, Replay, Find Remote, Media row
-        v<View>(R.id.space_top_left).visibility = View.VISIBLE
         v<View>(R.id.touchpad_col).visibility = View.VISIBLE
         v<View>(R.id.dpad_btn_col).visibility = View.GONE
         v<View>(R.id.col_media).visibility = View.INVISIBLE
@@ -904,16 +1003,41 @@ internal fun MainActivity.applyDeviceMode() {
         vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Click"
         vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.GONE
 
-        normalRow.visibility = View.GONE
-        v<View>(R.id.col_media_play).visibility = View.GONE
-        v<View>(R.id.col_media_pause).visibility = View.GONE
-        v<View>(R.id.col_media_play_pause).visibility = View.VISIBLE
-        (mediaRow as? LinearLayout)?.weightSum = 3f
-        mediaRow.visibility = View.VISIBLE
+        mediaRow.visibility = View.GONE
+        colorRowOpen = false
+    } else if (fireTvMode || kodiMode) {
+        // Streaming box / media center: unified single bottom row (Rew / Play-Pause / FF + device extras)
+        v<View>(R.id.touchpad_col).visibility = View.VISIBLE
+        v<View>(R.id.dpad_btn_col).visibility = View.GONE
+        v<View>(R.id.col_media).visibility = View.INVISIBLE
+        (btnInput.parent as? View)?.visibility = View.INVISIBLE
+        v<View>(R.id.pad_mouse_buttons).visibility = View.GONE
+        vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Click"
+        vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.GONE
+
+        mediaRow.visibility = View.GONE
+        colorRowOpen = false
+    } else if (vizioMode || sonyMode) {
+        v<View>(R.id.touchpad_col).visibility = View.VISIBLE
+        v<View>(R.id.dpad_btn_col).visibility = View.GONE
+        v<View>(R.id.col_media).visibility = View.VISIBLE
+
+        (btnInput.parent as? View)?.visibility = View.VISIBLE
+        setImgRes(btnInput, R.drawable.ic_input)
+        btnInput.contentDescription = "Input Source"
+        v<TextView>(R.id.tv_input_label).text = "Input"
+        v<View>(R.id.pad_mouse_buttons).visibility = View.GONE
+        vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Click"
+        vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.GONE
+
+        v<View>(R.id.col_media_play).visibility = View.VISIBLE
+        v<View>(R.id.col_media_pause).visibility = View.VISIBLE
+        v<View>(R.id.col_media_play_pause).visibility = View.GONE
+        (mediaRow as? LinearLayout)?.weightSum = 4f
+        mediaRow.visibility = View.GONE
         colorRowOpen = false
     } else if (samsungMode) {
         // Samsung Tizen has no pointer cursor, so the top button toggles D-pad <-> Swipe Pad
-        v<View>(R.id.space_top_left).visibility = View.VISIBLE
         v<View>(R.id.touchpad_col).visibility = View.VISIBLE
         v<View>(R.id.dpad_btn_col).visibility = View.GONE
         v<View>(R.id.col_media).visibility = View.VISIBLE
@@ -926,27 +1050,12 @@ internal fun MainActivity.applyDeviceMode() {
         vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Click"
         vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.GONE
 
-        // Hide LG-only Screen Off & More Actions; repurpose Picture -> Ambient/Art Mode, Sound -> TV Guide
-        v<View>(R.id.col_screen_off).visibility = View.GONE
-        v<View>(R.id.col_more_actions).visibility = View.GONE
-        v<View>(R.id.col_picture).visibility = View.VISIBLE
-        v<View>(R.id.col_sound).visibility = View.VISIBLE
-        setImgRes(btnPicture, R.drawable.ic_picture)
-        btnPicture.contentDescription = "Ambient Mode"
-        tvPictureLabel.text = "Ambient"
-        setImgRes(btnSound, R.drawable.ic_guide)
-        btnSound.contentDescription = "TV Guide"
-        tvSoundLabel.text = "Guide"
-
-        normalRow.weightSum = 4f
-        normalRow.visibility = View.VISIBLE
         v<View>(R.id.col_media_play).visibility = View.VISIBLE
         v<View>(R.id.col_media_pause).visibility = View.VISIBLE
         v<View>(R.id.col_media_play_pause).visibility = View.GONE
         (mediaRow as? LinearLayout)?.weightSum = 4f
         mediaRow.visibility = View.GONE
     } else {
-        v<View>(R.id.space_top_left).visibility = View.VISIBLE
         v<View>(R.id.col_media).visibility = View.VISIBLE
 
         (btnInput.parent as? View)?.visibility = View.VISIBLE
@@ -957,25 +1066,13 @@ internal fun MainActivity.applyDeviceMode() {
         vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Click"
         vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.GONE
 
-        v<View>(R.id.col_screen_off).visibility = View.VISIBLE
-        v<View>(R.id.col_picture).visibility = View.VISIBLE
-        v<View>(R.id.col_sound).visibility = View.VISIBLE
-        v<View>(R.id.col_more_actions).visibility = View.VISIBLE
-        setImgRes(btnPicture, R.drawable.ic_picture)
-        btnPicture.contentDescription = "Picture Mode"
-        tvPictureLabel.text = "Picture"
-        setImgRes(btnSound, R.drawable.ic_sound)
-        btnSound.contentDescription = "Sound Mode"
-        tvSoundLabel.text = "Sound"
-
-        normalRow.weightSum = 6f
-        normalRow.visibility = View.VISIBLE
         v<View>(R.id.col_media_play).visibility = View.VISIBLE
         v<View>(R.id.col_media_pause).visibility = View.VISIBLE
         v<View>(R.id.col_media_play_pause).visibility = View.GONE
         (mediaRow as? LinearLayout)?.weightSum = 4f
         mediaRow.visibility = View.GONE
     }
+    renderRemoteExtrasBar(force = true)
     applyBrightnessVisibility()
 }
 
@@ -1067,9 +1164,7 @@ internal fun MainActivity.autoDiscover() {
         val found = WebOsDiscovery.discover(this)
         runOnUiThread {
             discovering = false
-            if (isFinishing || isDestroyed || switchGeneration != gen ||
-                pcMode || shieldMode || samsungMode || rokuMode || smartHomeMode
-            ) return@runOnUiThread
+            if (isFinishing || isDestroyed || switchGeneration != gen || !lgMode) return@runOnUiThread
             if (found.isNotEmpty()) {
                 client.saveTvIp(found[0])
                 startWatching()
@@ -1087,6 +1182,13 @@ internal fun MainActivity.autoDiscover() {
 private fun MainActivity.startPeriodicDeviceProbe(
     intervalMs: Long,
     probeIsOn: () -> Boolean,
+) = startPeriodicStatusProbe(intervalMs) {
+    if (probeIsOn()) MainActivity.TvStatus.CONNECTED else MainActivity.TvStatus.DISCONNECTED
+}
+
+private fun MainActivity.startPeriodicStatusProbe(
+    intervalMs: Long,
+    probeStatus: () -> MainActivity.TvStatus,
 ) {
     setStatus(MainActivity.TvStatus.CHECKING)
     val alive = AtomicBoolean(true)
@@ -1095,10 +1197,10 @@ private fun MainActivity.startPeriodicDeviceProbe(
         if (!alive.get()) return@Runnable
         AppExecutors.io {
             if (!alive.get()) return@io
-            val on = probeIsOn()
+            val status = probeStatus()
             runOnUiThread {
                 if (alive.get() && stopWatching != null) {
-                    setStatus(if (on) MainActivity.TvStatus.CONNECTED else MainActivity.TvStatus.DISCONNECTED)
+                    setStatus(status)
                     statusHandler.postDelayed(tick, intervalMs)
                 }
             }
