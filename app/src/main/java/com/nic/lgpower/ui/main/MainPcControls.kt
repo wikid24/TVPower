@@ -882,7 +882,11 @@ internal fun MainActivity.reconnectBluetoothPc(userTappedBanner: Boolean = false
     }
     if (userTappedBanner) btManualReconnectAttempt = true
     if (addr.isNotBlank()) {
-        btHid.connectAddress(addr)
+        if (userTappedBanner) {
+            btHid.forceReconnect(addr)
+        } else {
+            btHid.connectAddress(addr)
+        }
     } else {
         btHid.start()
     }

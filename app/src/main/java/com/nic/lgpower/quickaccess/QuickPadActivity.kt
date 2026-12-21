@@ -267,7 +267,7 @@ class QuickPadActivity : AppCompatActivity() {
         }
     }
 
-    private fun warmTargetConnection() {
+    private fun warmTargetConnection(forceReconnect: Boolean = false) {
         val dev = targetDevice
         detachPcStateListeners()
         when {
@@ -287,8 +287,13 @@ class QuickPadActivity : AppCompatActivity() {
                 wifi.onStateChanged = cb
                 applyWifiOverlayState(wifi.state())
                 AppExecutors.io {
-                    if (!wifi.isConnected() && dev.ip.isNotBlank() && dev.clientKey.isNotBlank()) {
-                        wifi.connect(dev.ip, dev.clientKey, dev.name)
+                    if (dev.ip.isNotBlank() && dev.clientKey.isNotBlank()) {
+                        if (forceReconnect) {
+                            wifi.connect(dev.ip, dev.clientKey, dev.name)
+                            wifi.reconnectNow()
+                        } else if (!wifi.isConnected()) {
+                            wifi.connect(dev.ip, dev.clientKey, dev.name)
+                        }
                     }
                 }
             }
@@ -305,7 +310,8 @@ class QuickPadActivity : AppCompatActivity() {
                 bt.setKeepActive(true)
                 bt.onStateChanged = cb
                 val cur = bt.state()
-                if (cur is BluetoothHidClient.State.Connected &&
+                if (!forceReconnect &&
+                    cur is BluetoothHidClient.State.Connected &&
                     (dev.ip.isBlank() || cur.address.equals(dev.ip, ignoreCase = true))
                 ) {
                     applyBtOverlayState(cur)
@@ -313,7 +319,11 @@ class QuickPadActivity : AppCompatActivity() {
                     setHeaderStatus("Connecting via Bluetooth…", 0xFF888888.toInt())
                     AppExecutors.io {
                         if (!isFinishing && TvStore.isBtPc(targetDevice) && dev.ip.isNotBlank()) {
-                            bt.start(dev.ip)
+                            if (forceReconnect) {
+                                bt.forceReconnect(dev.ip)
+                            } else {
+                                bt.start(dev.ip)
+                            }
                         }
                     }
                 }
@@ -380,7 +390,7 @@ class QuickPadActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             if (caps.isPc) {
-                setOnClickListener { warmTargetConnection() }
+                setOnClickListener { warmTargetConnection(forceReconnect = true) }
             }
         }
         val titleRow = LinearLayout(this).apply {

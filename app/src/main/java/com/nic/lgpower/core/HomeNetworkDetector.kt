@@ -317,7 +317,8 @@ object HomeNetworkDetector {
         // connected over BT, hide/mark away so it doesn't clutter the lock screen on the go.
         val savedFps = savedHomeFingerprints(prefs)
         if (savedFps.isEmpty()) {
-            return if (target.mac.isBlank() || bt.isHostBonded(target.mac)) {
+            val btAddr = target.ip.ifBlank { target.mac }
+            return if (btAddr.isBlank() || bt.isHostBonded(btAddr)) {
                 Reachability.AVAILABLE
             } else {
                 Reachability.BT_UNAVAILABLE

@@ -124,16 +124,14 @@ object QuickActionExecutor {
         val appCtx = context.applicationContext
         val bt = BluetoothHidClient.getInstance(appCtx)
         val addr = pc.ip
-        if (bt.isConnected()) {
-            val st = bt.state()
-            if (addr.isBlank() || (st is BluetoothHidClient.State.Connected && st.address.equals(addr, ignoreCase = true))) {
-                return bt
-            }
+        if (bt.isLiveConnectedTo(addr)) {
+            return bt
         }
         if (addr.isBlank() || !BluetoothHidClient.isSupported() || !BluetoothHidClient.hasConnectPermission(appCtx)) {
             return null
         }
         bt.start(addr)
+        var retriedWithReset = false
         val until = System.currentTimeMillis() + timeoutMs
         while (!bt.isConnected() && System.currentTimeMillis() < until) {
             when (bt.state()) {
@@ -141,6 +139,13 @@ object QuickActionExecutor {
                 BluetoothHidClient.State.NeedsPermission,
                 BluetoothHidClient.State.Unsupported,
                 is BluetoothHidClient.State.NotPaired -> return null
+                BluetoothHidClient.State.Disconnected -> {
+                    val remaining = until - System.currentTimeMillis()
+                    if (!retriedWithReset && remaining > 1_200L) {
+                        retriedWithReset = true
+                        bt.forceReconnect(addr)
+                    }
+                }
                 else -> Unit
             }
             runCatching { Thread.sleep(80) }

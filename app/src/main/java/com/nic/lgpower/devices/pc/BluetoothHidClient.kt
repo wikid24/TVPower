@@ -58,6 +58,11 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         // Keep-warm 0-delta heartbeat while the PC touchpad is active in foreground so Windows
         // Bluetooth stays in low-latency Active mode instead of sleeping in 300-500ms Sniff mode.
         private const val KEEP_ACTIVE_INTERVAL_NS = 150_000_000L
+        private const val PROXY_REQUEST_TIMEOUT_MS = 5_000L
+        private const val REGISTER_TIMEOUT_MS = 5_000L
+        private const val STALE_CONNECTING_TIMEOUT_MS = 4_000L
+
+        internal fun normalizeAddress(address: String): String = address.trim().uppercase()
 
         @Volatile private var instance: BluetoothHidClient? = null
 
@@ -191,6 +196,12 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
     @Volatile private var appRegistered = false
     @Volatile private var appRegistering = false
     @Volatile private var proxyRequested = false
+    @Volatile private var proxyRequestedAtMs = 0L
+    @Volatile private var registerStartedAtMs = 0L
+    @Volatile private var connectStartedAtMs = 0L
+    @Volatile private var connectedSinceLastConnect = false
+    @Volatile private var useNullQosFallback = false
+    @Volatile private var qosAutoRetryAttempted = false
     private val regGeneration = AtomicInteger(0)
     @Volatile private var targetAddress: String = ""
     @Volatile private var connectedDevice: BluetoothDevice? = null
@@ -283,13 +294,14 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
 
     @SuppressLint("MissingPermission")
     fun bondDevice(address: String): Boolean {
-        if (!isSupported() || !hasConnectPermission(appContext)) return false
+        val norm = normalizeAddress(address)
+        if (norm.isBlank() || !isSupported() || !hasConnectPermission(appContext)) return false
         val bt = adapter() ?: return false
         if (!bt.isEnabled) return false
         stopDiscoveryScan()
-        val dev = runCatching { bt.getRemoteDevice(address) }.getOrNull() ?: return false
+        val dev = runCatching { bt.getRemoteDevice(norm) }.getOrNull() ?: return false
         if (dev.bondState == BluetoothDevice.BOND_BONDED) {
-            connectAddress(address)
+            connectAddress(norm)
             return true
         }
         // Prefer Bluetooth Classic BR/EDR transport on dual-mode Windows PCs so Android doesn't
@@ -306,8 +318,9 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
     @SuppressLint("MissingPermission")
     fun diagnosticSummary(address: String = ""): String {
         val bt = adapter()
-        val dev = if (address.isNotBlank() && hasConnectPermission(appContext)) {
-            runCatching { bt?.getRemoteDevice(address) }.getOrNull()
+        val norm = normalizeAddress(address)
+        val dev = if (norm.isNotBlank() && hasConnectPermission(appContext)) {
+            runCatching { bt?.getRemoteDevice(norm) }.getOrNull()
         } else null
         val bondStr = when (runCatching { dev?.bondState }.getOrNull()) {
             BluetoothDevice.BOND_BONDED -> "BONDED"
@@ -338,13 +351,37 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
 
     override fun isConnected(): Boolean = connectedDevice != null && hidProxy != null && appRegistered
 
+    /**
+     * Verifies against Android's live [BluetoothHidDevice] proxy that the cached connection is
+     * still genuinely in `STATE_CONNECTED` (catching silent OS drops while backgrounded).
+     */
+    @SuppressLint("MissingPermission")
+    fun isLiveConnectedTo(address: String): Boolean {
+        val dev = connectedDevice ?: return false
+        val proxy = hidProxy ?: return false
+        if (!appRegistered || Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !hasConnectPermission(appContext)) {
+            return false
+        }
+        val norm = normalizeAddress(address)
+        if (norm.isNotBlank() && !dev.address.equals(norm, ignoreCase = true)) return false
+        val live = runCatching { proxy.getConnectionState(dev) }.getOrDefault(BluetoothProfile.STATE_DISCONNECTED) ==
+            BluetoothProfile.STATE_CONNECTED
+        if (!live) {
+            connectedDevice = null
+            heldModifiers = 0
+            buttonMask.set(0)
+        }
+        return live
+    }
+
     @SuppressLint("MissingPermission")
     fun isHostBonded(address: String): Boolean {
-        if (address.isBlank() || !isSupported() || !hasConnectPermission(appContext)) return false
+        val norm = normalizeAddress(address)
+        if (norm.isBlank() || !isSupported() || !hasConnectPermission(appContext)) return false
         val bt = adapter() ?: return false
         if (!bt.isEnabled) return false
         return runCatching {
-            val dev = bt.getRemoteDevice(address)
+            val dev = bt.getRemoteDevice(norm)
             dev.bondState == BluetoothDevice.BOND_BONDED && dev.type != BluetoothDevice.DEVICE_TYPE_LE
         }.getOrDefault(false)
     }
@@ -380,15 +417,16 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
      */
     @SuppressLint("MissingPermission")
     fun unpairDevice(address: String): Boolean {
-        if (address.isBlank() || !isSupported() || !hasConnectPermission(appContext)) return false
+        val norm = normalizeAddress(address)
+        if (norm.isBlank() || !isSupported() || !hasConnectPermission(appContext)) return false
         val bt = adapter() ?: return false
         if (!bt.isEnabled) return false
-        cancelPendingConnection(address)
-        if (connectedDevice?.address.equals(address, ignoreCase = true)) {
+        cancelPendingConnection(norm)
+        if (connectedDevice?.address.equals(norm, ignoreCase = true)) {
             disconnectHost()
         }
         return runCatching {
-            val dev = bt.getRemoteDevice(address)
+            val dev = bt.getRemoteDevice(norm)
             val method = BluetoothDevice::class.java.getMethod("removeBond")
             (method.invoke(dev) as? Boolean) == true
         }.getOrDefault(false)
@@ -414,9 +452,64 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
             return
         }
 
-        targetAddress = address
+        targetAddress = normalizeAddress(address)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            startApi28(bt)
+        }
+    }
+
+    /**
+     * Actively recovers a wedged Android HID Device profile registration or stuck `STATE_CONNECTING`
+     * link by cycling `disconnect` -> `unregisterApp` -> `registerApp` (with default OS L2CAP QoS)
+     * and reconnecting to [address], so the user never has to toggle system Bluetooth off and on.
+     */
+    @SuppressLint("MissingPermission")
+    fun forceReconnect(address: String) {
+        if (!isSupported()) {
+            publishState(State.Unsupported)
+            return
+        }
+        if (!hasConnectPermission(appContext)) {
+            publishState(State.NeedsPermission)
+            return
+        }
+        val bt = adapter()
+        if (bt == null || !bt.isEnabled) {
+            publishState(State.BluetoothOff)
+            return
+        }
+        val norm = normalizeAddress(address)
+        if (norm.isBlank()) {
+            start("")
+            return
+        }
+        if (!isHostBonded(norm)) {
+            publishState(State.NotPaired(norm))
+            return
+        }
+        targetAddress = norm
+        lastUnplugSeen = false
+        qosAutoRetryAttempted = false
+        useNullQosFallback = true
+        publishState(State.Connecting)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val needsStart = synchronized(lock) {
+            val proxy = hidProxy
+            if (proxy != null) {
+                appRegistered = false
+                appRegistering = false
+                connectedDevice = null
+                connectStartedAtMs = 0L
+                registerHidAppLocked(proxy, forceUnregister = true)
+                false
+            } else {
+                proxyRequested = false
+                proxyRequestedAtMs = 0L
+                true
+            }
+        }
+        if (needsStart) {
             startApi28(bt)
         }
     }
@@ -449,8 +542,9 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
      */
     @SuppressLint("MissingPermission")
     fun cancelPendingConnection(address: String = "") {
-        val addrToCancel = address.ifBlank { targetAddress }
+        val addrToCancel = normalizeAddress(address).ifBlank { targetAddress }
         targetAddress = ""
+        connectStartedAtMs = 0L
         stopDiscoveryScan()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         val proxy = hidProxy ?: return
@@ -484,7 +578,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
      */
     @SuppressLint("MissingPermission")
     fun stopAndUnregister(address: String = "") {
-        val addrToDrop = address.ifBlank { targetAddress }
+        val addrToDrop = normalizeAddress(address).ifBlank { targetAddress }
         targetAddress = ""
         keepActive = false
         pendingRegisteredCallbacks.clear()
@@ -493,6 +587,8 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         regGeneration.incrementAndGet()
         appRegistered = false
         appRegistering = false
+        registerStartedAtMs = 0L
+        connectStartedAtMs = 0L
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         val proxy = hidProxy
         val prevConnected = connectedDevice
@@ -526,30 +622,49 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
     @RequiresApi(Build.VERSION_CODES.P)
     @SuppressLint("MissingPermission")
     private fun startApi28(bt: BluetoothAdapter) {
+        val proxyNow = hidProxy
         val currentConnected = connectedDevice
-        if (appRegistered && hidProxy != null) {
+        if (appRegistered && proxyNow != null) {
+            val stillConnected = currentConnected != null &&
+                runCatching { proxyNow.getConnectionState(currentConnected) }.getOrDefault(BluetoothProfile.STATE_DISCONNECTED) ==
+                BluetoothProfile.STATE_CONNECTED
+            if (currentConnected != null && !stillConnected) {
+                connectedDevice = null
+                heldModifiers = 0
+                buttonMask.set(0)
+            }
+            val liveConnected = if (stillConnected) currentConnected else null
             if (targetAddress.isNotBlank()) {
-                if (currentConnected?.address.equals(targetAddress, ignoreCase = true)) {
-                    publishState(State.Connected(currentConnected!!.address, safeName(currentConnected)))
+                if (liveConnected?.address.equals(targetAddress, ignoreCase = true)) {
+                    publishState(State.Connected(liveConnected!!.address, safeName(liveConnected)))
                 } else {
                     connectAddress(targetAddress)
                 }
-            } else if (currentConnected != null) {
-                publishState(State.Connected(currentConnected.address, safeName(currentConnected)))
+            } else if (liveConnected != null) {
+                publishState(State.Connected(liveConnected.address, safeName(liveConnected)))
             } else {
                 publishState(State.Disconnected)
             }
             return
         }
 
+        val now = System.currentTimeMillis()
+        var needsProxyBind = false
         synchronized(lock) {
             val proxy = hidProxy
             if (proxy != null) {
-                registerHidAppLocked(proxy)
-                return
+                val stalledReg = appRegistering &&
+                    registerStartedAtMs > 0L &&
+                    (now - registerStartedAtMs) >= REGISTER_TIMEOUT_MS
+                if (stalledReg) {
+                    appRegistering = false
+                }
+                registerHidAppLocked(proxy, forceUnregister = stalledReg)
+            } else if (!proxyRequested || (now - proxyRequestedAtMs) >= PROXY_REQUEST_TIMEOUT_MS) {
+                proxyRequested = true
+                proxyRequestedAtMs = now
+                needsProxyBind = true
             }
-            if (proxyRequested) return
-            proxyRequested = true
         }
         if (targetAddress.isNotBlank()) {
             if (!isHostBonded(targetAddress)) {
@@ -558,13 +673,25 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
                 publishState(State.Connecting)
             }
         }
-        bt.getProfileProxy(appContext, profileListener, BluetoothProfile.HID_DEVICE)
+        if (needsProxyBind) {
+            val ok = runCatching {
+                bt.getProfileProxy(appContext, profileListener, BluetoothProfile.HID_DEVICE)
+            }.getOrDefault(false)
+            if (!ok) {
+                synchronized(lock) {
+                    proxyRequested = false
+                    proxyRequestedAtMs = 0L
+                }
+                publishState(State.Disconnected)
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
-    fun connectAddress(address: String) {
-        if (address.isBlank() || !isSupported() || !hasConnectPermission(appContext)) return
-        targetAddress = address
+    fun connectAddress(address: String, forceReset: Boolean = false) {
+        val norm = normalizeAddress(address)
+        if (norm.isBlank() || !isSupported() || !hasConnectPermission(appContext)) return
+        targetAddress = norm
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         val bt = adapter()
         if (bt == null || !bt.isEnabled) {
@@ -573,20 +700,23 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         }
         val proxy = hidProxy
         if (proxy == null || !appRegistered) {
-            start(address)
+            start(norm)
             return
         }
         val current = connectedDevice
-        if (current != null && current.address.equals(address, ignoreCase = true)) {
+        if (current != null && current.address.equals(norm, ignoreCase = true) &&
+            runCatching { proxy.getConnectionState(current) }.getOrDefault(BluetoothProfile.STATE_DISCONNECTED) ==
+            BluetoothProfile.STATE_CONNECTED
+        ) {
             markHostConnected(current)
             return
         }
-        val target = runCatching { bt.getRemoteDevice(address) }.getOrNull() ?: run {
-            publishState(State.NotPaired(address))
+        val target = runCatching { bt.getRemoteDevice(norm) }.getOrNull() ?: run {
+            publishState(State.NotPaired(norm))
             return
         }
         if (runCatching { target.bondState }.getOrDefault(BluetoothDevice.BOND_NONE) != BluetoothDevice.BOND_BONDED) {
-            publishState(State.NotPaired(address))
+            publishState(State.NotPaired(norm))
             return
         }
         publishState(State.Connecting)
@@ -597,24 +727,45 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
                         markHostConnected(target, wakeSender = true)
                         return@execute
                     }
-                    // Do not interrupt an in-flight HID connection attempt with a duplicate connect() call
-                    BluetoothProfile.STATE_CONNECTING -> return@execute
+                    BluetoothProfile.STATE_CONNECTING -> {
+                        val elapsed = System.currentTimeMillis() - connectStartedAtMs
+                        if (!forceReset && connectStartedAtMs > 0L && elapsed < STALE_CONNECTING_TIMEOUT_MS) {
+                            // Active handshake still in progress; avoid interrupting it.
+                            return@execute
+                        }
+                        // Stuck STATE_CONNECTING wedge in HidDeviceService — break it cleanly first.
+                        runCatching { proxy.disconnect(target) }
+                        sleepQuiet(250L)
+                    }
                     else -> {}
                 }
-                if (current != null && !current.address.equals(address, ignoreCase = true)) {
+                if (current != null && !current.address.equals(norm, ignoreCase = true)) {
                     proxy.disconnect(current)
                 }
-                val ok = proxy.connect(target)
+                connectStartedAtMs = System.currentTimeMillis()
+                connectedSinceLastConnect = false
+                var ok = proxy.connect(target)
+                if (!ok && forceReset) {
+                    runCatching { proxy.disconnect(target) }
+                    sleepQuiet(250L)
+                    ok = proxy.connect(target)
+                }
                 lastConnectResult = ok
                 if (!ok && connectedDevice == null) {
                     when (proxy.getConnectionState(target)) {
                         BluetoothProfile.STATE_CONNECTED -> markHostConnected(target, wakeSender = true)
                         BluetoothProfile.STATE_CONNECTING -> {} // Connection in progress; wait for callback
-                        else -> publishDisconnectedOrNotPaired(address)
+                        else -> {
+                            connectStartedAtMs = 0L
+                            publishDisconnectedOrNotPaired(norm)
+                        }
                     }
                 }
             }.onFailure {
-                if (connectedDevice == null) publishDisconnectedOrNotPaired(address)
+                if (connectedDevice == null) {
+                    connectStartedAtMs = 0L
+                    publishDisconnectedOrNotPaired(norm)
+                }
             }
         }
     }
@@ -917,6 +1068,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
             synchronized(lock) {
                 hidProxy = hid
                 proxyRequested = false
+                proxyRequestedAtMs = 0L
                 registerHidAppLocked(hid)
             }
         }
@@ -928,6 +1080,10 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
                 appRegistered = false
                 appRegistering = false
                 proxyRequested = false
+                proxyRequestedAtMs = 0L
+                registerStartedAtMs = 0L
+                connectStartedAtMs = 0L
+                qosAutoRetryAttempted = false
                 connectedDevice = null
             }
             publishState(State.Disconnected)
@@ -936,6 +1092,9 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
 
     private fun markHostConnected(device: BluetoothDevice, wakeSender: Boolean = true): BondedHost {
         connectedDevice = device
+        connectedSinceLastConnect = true
+        connectStartedAtMs = 0L
+        qosAutoRetryAttempted = false
         val name = safeName(device)
         publishState(State.Connected(device.address, name))
         onAnyHostConnected?.invoke(device.address, name)
@@ -969,9 +1128,10 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
 
     @RequiresApi(Build.VERSION_CODES.P)
     @SuppressLint("MissingPermission")
-    private fun registerHidAppLocked(hid: BluetoothHidDevice) {
-        if (appRegistered || appRegistering || !hasConnectPermission(appContext)) return
+    private fun registerHidAppLocked(hid: BluetoothHidDevice, forceUnregister: Boolean = false) {
+        if ((!forceUnregister && (appRegistered || appRegistering)) || !hasConnectPermission(appContext)) return
         appRegistering = true
+        registerStartedAtMs = System.currentTimeMillis()
         val gen = regGeneration.incrementAndGet()
         val sdpName = localDeviceName(appContext)
         val sdp = BluetoothHidDeviceAppSdpSettings(
@@ -981,39 +1141,42 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
             BluetoothHidDevice.SUBCLASS1_COMBO,
             HidProtocol.DESCRIPTOR,
         )
-        // Try guaranteed 7.5 ms (133 Hz) HID latency first so the L2CAP stack prioritizes the
-        // tightest BR/EDR poll slot, falling back cleanly if the chipset rejects guaranteed QoS.
-        val qosCandidates = listOf(
-            BluetoothHidDeviceAppQosSettings(
-                BluetoothHidDeviceAppQosSettings.SERVICE_GUARANTEED,
-                1200,
-                16,
-                0,
-                7500,
-                BluetoothHidDeviceAppQosSettings.MAX,
-            ),
-            BluetoothHidDeviceAppQosSettings(
-                BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
-                1200,
-                16,
-                0,
-                7500,
-                BluetoothHidDeviceAppQosSettings.MAX,
-            ),
-            BluetoothHidDeviceAppQosSettings(
-                BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
-                800,
-                9,
-                0,
-                11250,
-                BluetoothHidDeviceAppQosSettings.MAX,
-            ),
-            null,
-        )
+        // Never use SERVICE_GUARANTEED: registerApp() accepts it on IPC, then L2CAP/HCI QoS_Setup
+        // rejection by Windows/controllers can wedge Android's HidDeviceService until BT is toggled.
+        // Use spec-safe SERVICE_BEST_EFFORT (11.25 ms) by default, and null (pure OS default L2CAP)
+        // after any handshake rejection or forced reconnect.
+        val qosCandidates: List<BluetoothHidDeviceAppQosSettings?> = if (useNullQosFallback) {
+            listOf(null)
+        } else {
+            listOf(
+                BluetoothHidDeviceAppQosSettings(
+                    BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
+                    800,
+                    9,
+                    0,
+                    11250,
+                    BluetoothHidDeviceAppQosSettings.MAX,
+                ),
+                null,
+            )
+        }
         val cb = hidCallbackApi28(gen)
         // Run on callbackExecutor so any preceding stopAndUnregister() finishes unregisterApp() first.
         callbackExecutor.execute {
             if (gen != regGeneration.get()) return@execute
+            if (forceUnregister) {
+                runCatching {
+                    val live = hid.getDevicesMatchingConnectionStates(
+                        intArrayOf(BluetoothProfile.STATE_CONNECTED, BluetoothProfile.STATE_CONNECTING)
+                    )
+                    for (dev in live) {
+                        hid.disconnect(dev)
+                    }
+                }
+                runCatching { hid.unregisterApp() }
+                sleepQuiet(250L)
+                if (gen != regGeneration.get()) return@execute
+            }
             val started = tryRegisterApp(hid, sdp, qosCandidates, cb)
             lastRegisterResult = started
             if (!started) {
@@ -1025,6 +1188,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
                 lastRegisterResult = retryOk
                 if (!retryOk) {
                     appRegistering = false
+                    registerStartedAtMs = 0L
                     onRegistrationChanged?.invoke(false)
                     publishState(State.Disconnected)
                 }
@@ -1038,6 +1202,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
             if (generation != regGeneration.get()) return
             appRegistering = false
+            registerStartedAtMs = 0L
             appRegistered = registered
             onRegistrationChanged?.invoke(registered)
             if (!registered) {
@@ -1076,16 +1241,43 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
                     if (device != null) markHostConnected(device, wakeSender = true)
                 }
                 BluetoothProfile.STATE_CONNECTING -> {
+                    if (connectStartedAtMs == 0L) connectStartedAtMs = System.currentTimeMillis()
                     publishState(State.Connecting)
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     if (device == null || connectedDevice?.address == device.address ||
                         device.address.equals(targetAddress, ignoreCase = true)
                     ) {
+                        val failedDuringHandshake = !connectedSinceLastConnect &&
+                            !lastUnplugSeen &&
+                            !useNullQosFallback &&
+                            !qosAutoRetryAttempted &&
+                            connectStartedAtMs > 0L &&
+                            (System.currentTimeMillis() - connectStartedAtMs) < 4_000L
+                        val retryAddr = targetAddress
                         connectedDevice = null
                         heldModifiers = 0
                         buttonMask.set(0)
-                        publishDisconnectedOrNotPaired(device?.address ?: targetAddress)
+                        connectStartedAtMs = 0L
+                        if (failedDuringHandshake && retryAddr.isNotBlank() && isHostBonded(retryAddr)) {
+                            val triggered = synchronized(lock) {
+                                val proxy = hidProxy
+                                if (proxy != null) {
+                                    // Host may have rejected custom L2CAP QoS — fall back once to OS-default QoS (null).
+                                    qosAutoRetryAttempted = true
+                                    useNullQosFallback = true
+                                    appRegistered = false
+                                    appRegistering = false
+                                    registerHidAppLocked(proxy, forceUnregister = true)
+                                    true
+                                } else false
+                            }
+                            if (triggered) {
+                                publishState(State.Connecting)
+                                return
+                            }
+                        }
+                        publishDisconnectedOrNotPaired(device?.address ?: retryAddr)
                     }
                 }
             }

@@ -207,4 +207,10 @@ class HidProtocolTest {
         assertEquals("AA:BB:CC:11:22:33", result[0].address)
         assertEquals("11:22:33:44:55:66", result[1].address)
     }
+
+    @Test
+    fun normalizeBluetoothAddressTrimsAndUppercasesMac() {
+        assertEquals("AA:BB:CC:11:22:33", BluetoothHidClient.normalizeAddress("  aa:bb:cc:11:22:33 \n"))
+        assertEquals("", BluetoothHidClient.normalizeAddress("   "))
+    }
 }
