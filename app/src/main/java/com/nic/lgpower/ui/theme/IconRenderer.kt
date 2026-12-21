@@ -59,26 +59,31 @@ object IconRenderer {
         cache.put("file:$path", bitmap)
     }
 
-    /** Center-crops [src] into an anti-aliased circle, optionally cached under [cacheKey]. */
-    fun toCircle(src: Bitmap, cacheKey: String? = null): Bitmap {
-        if (cacheKey != null) {
-            cache.get("circle:$cacheKey")?.takeIf { !it.isRecycled }?.let { return it }
+    /**
+     * Center-crops [src] into an anti-aliased circle, optionally downscaling to [maxSizePx]
+     * (useful for RemoteViews/widgets to keep Binder payloads tiny) and caching under [cacheKey].
+     */
+    fun toCircle(src: Bitmap, cacheKey: String? = null, maxSizePx: Int = 0): Bitmap {
+        val fullKey = cacheKey?.let { if (maxSizePx > 0) "circle:$it:$maxSizePx" else "circle:$it" }
+        if (fullKey != null) {
+            cache.get(fullKey)?.takeIf { !it.isRecycled }?.let { return it }
         }
-        val size = minOf(src.width, src.height)
-        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val cropSize = minOf(src.width, src.height)
+        val outSize = if (maxSizePx > 0) minOf(cropSize, maxSizePx).coerceAtLeast(1) else cropSize
+        val out = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawCircle(outSize / 2f, outSize / 2f, outSize / 2f, paint)
         paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-        val sx = (src.width - size) / 2
-        val sy = (src.height - size) / 2
+        val sx = (src.width - cropSize) / 2
+        val sy = (src.height - cropSize) / 2
         canvas.drawBitmap(
             src,
-            Rect(sx, sy, sx + size, sy + size),
-            RectF(0f, 0f, size.toFloat(), size.toFloat()),
+            Rect(sx, sy, sx + cropSize, sy + cropSize),
+            RectF(0f, 0f, outSize.toFloat(), outSize.toFloat()),
             paint,
         )
-        if (cacheKey != null) cache.put("circle:$cacheKey", out)
+        if (fullKey != null) cache.put(fullKey, out)
         return out
     }
 

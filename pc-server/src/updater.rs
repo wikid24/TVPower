@@ -314,9 +314,28 @@ pub fn download_to_file(url: &str, dest: &Path) -> Result<usize, String> {
     if bytes.len() < 16 * 1024 {
         return Err("Downloaded file looks unexpectedly small".into());
     }
-    let mut f = File::create(dest).map_err(|e| format!("Failed creating {}: {}", dest.display(), e))?;
-    f.write_all(&bytes)
-        .map_err(|e| format!("Failed writing {}: {}", dest.display(), e))?;
+    let part_path = dest.with_extension("part");
+    let write_res = (|| -> Result<(), String> {
+        let mut f = File::create(&part_path)
+            .map_err(|e| format!("Failed creating {}: {}", part_path.display(), e))?;
+        f.write_all(&bytes)
+            .map_err(|e| format!("Failed writing {}: {}", part_path.display(), e))?;
+        f.sync_all()
+            .map_err(|e| format!("Failed syncing {}: {}", part_path.display(), e))?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(e);
+    }
+    #[cfg(windows)]
+    if dest.exists() {
+        let _ = std::fs::remove_file(dest);
+    }
+    if let Err(e) = std::fs::rename(&part_path, dest) {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(format!("Failed moving update into {}: {}", dest.display(), e));
+    }
     Ok(bytes.len())
 }
 
@@ -338,6 +357,7 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
     const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
     const WINHTTP_QUERY_STATUS_CODE: u32 = 19;
     const WINHTTP_QUERY_FLAG_NUMBER: u32 = 0x2000_0000;
+    const WINHTTP_OPTION_URL: u32 = 34;
     const WINHTTP_OPTION_REDIRECT_POLICY: u32 = 88;
     const WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP: u32 = 1;
 
@@ -370,6 +390,12 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
             dwOption: u32,
             lpBuffer: *const c_void,
             dwBufferLength: u32,
+        ) -> BOOL;
+        fn WinHttpQueryOption(
+            hInternet: HINTERNET,
+            dwOption: u32,
+            lpBuffer: *mut c_void,
+            lpdwBufferLength: *mut u32,
         ) -> BOOL;
         fn WinHttpAddRequestHeaders(
             hRequest: HINTERNET,
@@ -478,6 +504,29 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
             WinHttpCloseHandle(h_connect);
             WinHttpCloseHandle(h_session);
             return Err("Network request to GitHub failed — check internet connection".into());
+        }
+
+        // Verify the final post-redirect URL stayed on a trusted GitHub HTTPS domain.
+        let mut final_url_bytes: u32 = 0;
+        WinHttpQueryOption(h_req, WINHTTP_OPTION_URL, null_mut(), &mut final_url_bytes);
+        if final_url_bytes >= 2 {
+            let mut url_buf = vec![0u16; (final_url_bytes as usize) / 2 + 1];
+            if WinHttpQueryOption(
+                h_req,
+                WINHTTP_OPTION_URL,
+                url_buf.as_mut_ptr() as *mut c_void,
+                &mut final_url_bytes,
+            ) != 0
+            {
+                let nul = url_buf.iter().position(|&c| c == 0).unwrap_or(url_buf.len());
+                let final_url = String::from_utf16_lossy(&url_buf[..nul]);
+                if !is_trusted_github_url(&final_url) {
+                    WinHttpCloseHandle(h_req);
+                    WinHttpCloseHandle(h_connect);
+                    WinHttpCloseHandle(h_session);
+                    return Err("Refusing update redirect to untrusted domain".into());
+                }
+            }
         }
 
         let mut status: u32 = 0;

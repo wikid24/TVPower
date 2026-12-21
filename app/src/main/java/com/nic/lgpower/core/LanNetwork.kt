@@ -16,15 +16,27 @@ import java.net.NetworkInterface
  */
 object LanNetwork {
 
-    @Suppress("DEPRECATION") // allNetworks: fine for a one-shot lookup, no callback lifecycle needed
+    private fun isUsableLan(caps: NetworkCapabilities?): Boolean {
+        if (caps == null) return false
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return false
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P &&
+            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
+        ) {
+            return false
+        }
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    @Suppress("DEPRECATION") // allNetworks fallback needed when activeNetwork is cellular/VPN
     fun get(context: Context): Network? = try {
         val cm = context.applicationContext
             .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        cm.allNetworks.firstOrNull { n ->
-            cm.getNetworkCapabilities(n)?.let {
-                it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                    it.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-            } == true
+        val active = cm.activeNetwork
+        if (active != null && isUsableLan(cm.getNetworkCapabilities(active))) {
+            active
+        } else {
+            cm.allNetworks.firstOrNull { n -> isUsableLan(cm.getNetworkCapabilities(n)) }
         }
     } catch (_: Exception) {
         // Null falls back to unbound sockets (pre-bind behavior) — degraded, never fatal
@@ -38,7 +50,7 @@ object LanNetwork {
      * subnets for unbound sockets, so traffic to them must NOT be bound to [get].
      */
     @Suppress("DEPRECATION")
-    fun tetheredAddresses(context: Context): List<Inet4Address> = try {
+    fun tetheredSubnets(context: Context): List<Pair<Inet4Address, Int>> = try {
         val cm = context.applicationContext
             .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val owned = cm.allNetworks
@@ -46,15 +58,86 @@ object LanNetwork {
             .toSet()
         NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
             .filter { it.isUp && !it.isLoopback && !it.isPointToPoint }
-            .flatMap { it.inetAddresses.toList() }
-            .filterIsInstance<Inet4Address>()
-            .filter { it.isSiteLocalAddress && it !in owned }
+            .flatMap { it.interfaceAddresses }
+            .mapNotNull { ia ->
+                val addr = ia.address as? Inet4Address ?: return@mapNotNull null
+                if (addr.isSiteLocalAddress && addr !in owned) {
+                    addr to ia.networkPrefixLength.toInt().coerceIn(1, 32)
+                } else null
+            }
     } catch (_: Exception) {
         emptyList()
     }
 
-    fun isTethered(context: Context, ip: String): Boolean {
-        val prefix = ip.substringBeforeLast('.', "") + "."
-        return prefix.length > 1 && tetheredAddresses(context).any { it.hostAddress?.startsWith(prefix) == true }
+    fun tetheredAddresses(context: Context): List<Inet4Address> =
+        tetheredSubnets(context).map { it.first }
+
+    fun isTethered(context: Context, ip: String): Boolean =
+        isAnyTethered(context, listOf(ip))
+
+    fun isAnyTethered(context: Context, ips: Collection<String>): Boolean {
+        if (ips.isEmpty()) return false
+        val subnets = tetheredSubnets(context)
+        if (subnets.isEmpty()) return false
+        return ips.any { targetIp ->
+            subnets.any { (localAddr, prefix) ->
+                val localIp = localAddr.hostAddress ?: return@any false
+                HomeNetworkDetector.isSameSubnet(localIp, prefix, targetIp)
+            }
+        }
+    }
+
+    /** Returns the primary IPv4 address for [network] (or first up non-loopback interface). */
+    fun getLocalIpv4(context: Context, network: Network?, lanOnly: Boolean): Inet4Address? {
+        if (network != null) {
+            val cm = context.applicationContext
+                .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.getLinkProperties(network)?.linkAddresses
+                ?.map { it.address }
+                ?.filterIsInstance<Inet4Address>()
+                ?.firstOrNull()
+                ?.let { return it }
+        }
+        if (lanOnly) return null
+        return runCatching {
+            NetworkInterface.getNetworkInterfaces()?.asSequence()
+                ?.filter { it.isUp && !it.isLoopback }
+                ?.flatMap { it.inetAddresses.asSequence() }
+                ?.filterIsInstance<Inet4Address>()
+                ?.firstOrNull()
+        }.getOrNull()
+    }
+
+    /**
+     * Scans all hosts in [local]'s /24 subnet for an open TCP [port] using the shared bounded
+     * [AppExecutors.scan] pool, collecting responsive IPv4 strings into [out].
+     */
+    fun scanSubnetPort(
+        local: Inet4Address,
+        network: Network?,
+        port: Int,
+        connectTimeoutMs: Int,
+        budgetMs: Long,
+        out: MutableSet<String>,
+        skipSelf: Boolean = false,
+    ) {
+        val base = local.address
+        val myLast = base[3].toInt() and 0xFF
+        val hosts = (1..254).filter { !skipSelf || it != myLast }
+        val deadline = System.currentTimeMillis() + budgetMs
+        AppExecutors.runParallel(hosts, timeoutMs = budgetMs) { host ->
+            if (System.currentTimeMillis() >= deadline) return@runParallel
+            val hostBytes = byteArrayOf(base[0], base[1], base[2], host.toByte())
+            runCatching {
+                val socket = network?.socketFactory?.createSocket() ?: java.net.Socket()
+                socket.use {
+                    it.connect(
+                        java.net.InetSocketAddress(java.net.InetAddress.getByAddress(hostBytes), port),
+                        connectTimeoutMs,
+                    )
+                }
+                out.add(hostBytes.joinToString(".") { b -> (b.toInt() and 0xFF).toString() })
+            }
+        }
     }
 }

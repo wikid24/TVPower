@@ -1,6 +1,7 @@
 package com.nic.lgpower.ui.settings
 
 import android.content.res.ColorStateList
+import android.os.Bundle
 import android.view.View
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -55,7 +56,7 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
         }
     }
 
-    fun attach() {
+    fun attach(savedInstanceState: Bundle? = null) {
         activity.onBackPressedDispatcher.addCallback(activity, backCallback)
         activity.findViewById<View>(R.id.btn_settings_back).setOnClickListener {
             openPage(SettingsPage.HUB)
@@ -93,7 +94,25 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
         activity.findViewById<View>(R.id.hub_row_about).setOnClickListener {
             openPage(SettingsPage.ABOUT)
         }
-        openPage(SettingsPage.HUB, restoreScroll = false)
+        hubScrollY = savedInstanceState?.getInt(STATE_HUB_SCROLL_Y, 0) ?: 0
+        val savedPage = savedInstanceState?.getString(STATE_CURRENT_PAGE)?.let { name ->
+            SettingsPage.entries.firstOrNull { it.name == name }
+        } ?: SettingsPage.HUB
+        openPage(savedPage, restoreScroll = savedPage == SettingsPage.HUB && hubScrollY > 0)
+    }
+
+    fun saveState(outState: Bundle) {
+        val scroll = activity.findViewById<NestedScrollView>(R.id.settings_root)
+        if (currentPage == SettingsPage.HUB && scroll != null) {
+            hubScrollY = scroll.scrollY
+        }
+        outState.putString(STATE_CURRENT_PAGE, currentPage.name)
+        outState.putInt(STATE_HUB_SCROLL_Y, hubScrollY)
+    }
+
+    companion object {
+        private const val STATE_CURRENT_PAGE = "settings_hub_page"
+        private const val STATE_HUB_SCROLL_Y = "settings_hub_scroll_y"
     }
 
     fun openPage(page: SettingsPage, restoreScroll: Boolean = true) {

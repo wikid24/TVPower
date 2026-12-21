@@ -79,6 +79,33 @@ internal fun WidgetConfigActivity.buildTransportIconView(target: TvStore.Tv?, si
         imageTintList = ColorStateList.valueOf(tint)
         scaleType = ImageView.ScaleType.FIT_CENTER
         layoutParams = LinearLayout.LayoutParams((sizeDp * d).toInt(), (sizeDp * d).toInt()).apply {
+            marginEnd = (4 * d).toInt()
+        }
+    }
+}
+
+internal fun WidgetConfigActivity.buildConnectionDotView(target: TvStore.Tv?, sizeDp: Float): View {
+    val d = resources.displayMetrics.density
+    val reachability = com.nic.lgpower.core.HomeNetworkDetector.checkTargetReachability(
+        this,
+        prefs,
+        target,
+        allowQuickProbe = false,
+    )
+    val dotColor = WidgetConnectionStatus.resolveWidgetDotColor(
+        this,
+        prefs,
+        target,
+        reachability,
+        allowTcpProbe = false,
+        recordRendered = false,
+    )
+    return View(this).apply {
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(dotColor)
+        }
+        layoutParams = LinearLayout.LayoutParams((sizeDp * d).toInt(), (sizeDp * d).toInt()).apply {
             marginEnd = (5 * d).toInt()
         }
     }
@@ -183,6 +210,7 @@ private fun WidgetConfigActivity.buildQuickActionPreview(theme: ThemeConfig): Vi
             setPadding(0, dp(2), 0, 0)
         }
         subRow.addView(buildTransportIconView(target, sizeDp = 11))
+        if (target != null) subRow.addView(buildConnectionDotView(target, sizeDp = 6f))
         subRow.addView(TextView(this).apply {
             text = subtitle
             textSize = 11f
@@ -224,6 +252,7 @@ private fun WidgetConfigActivity.buildMiniRemotePreview(theme: ThemeConfig): Vie
         setPadding(dp(2), 0, dp(2), dp(8))
     }
     headerRow.addView(buildTransportIconView(target, sizeDp = 12))
+    if (target != null) headerRow.addView(buildConnectionDotView(target, sizeDp = 6.5f))
     headerRow.addView(TextView(this).apply {
         text = headerTitle
         textSize = 12f
@@ -298,6 +327,7 @@ private fun WidgetConfigActivity.buildDpadRemotePreview(theme: ThemeConfig): Vie
         setPadding(dp(2), 0, dp(2), dp(10))
     }
     headerRow.addView(buildTransportIconView(target, sizeDp = 13))
+    if (target != null) headerRow.addView(buildConnectionDotView(target, sizeDp = 7f))
     headerRow.addView(TextView(this).apply {
         text = headerTitle
         textSize = 12.5f

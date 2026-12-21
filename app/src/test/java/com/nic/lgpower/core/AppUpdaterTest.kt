@@ -130,4 +130,45 @@ class AppUpdaterTest {
         assertEquals(100, WebOsClient.readBounded(small.inputStream(), 100)?.size)
         assertNull(WebOsClient.readBounded(small.inputStream(), 99))
     }
+
+    @Test
+    fun shouldAutoCheck_respects24HourCooldownAndSkippedVersion() {
+        val dayMs = 24L * 60L * 60L * 1000L
+        assertTrue(
+            AppUpdater.shouldAutoCheck(
+                nowMs = 1_000_000L + dayMs,
+                lastCheckMs = 1_000_000L,
+                skippedVersion = null,
+                remoteVersion = "1.57.0",
+                installedVersion = "1.56.5",
+            )
+        )
+        assertFalse(
+            AppUpdater.shouldAutoCheck(
+                nowMs = 1_000_000L + dayMs - 1L,
+                lastCheckMs = 1_000_000L,
+                skippedVersion = null,
+                remoteVersion = "1.57.0",
+                installedVersion = "1.56.5",
+            )
+        )
+        assertFalse(
+            AppUpdater.shouldAutoCheck(
+                nowMs = 1_000_000L + dayMs,
+                lastCheckMs = 1_000_000L,
+                skippedVersion = "1.57.0",
+                remoteVersion = "1.57.0",
+                installedVersion = "1.56.5",
+            )
+        )
+        assertFalse(
+            AppUpdater.shouldAutoCheck(
+                nowMs = 1_000_000L + dayMs,
+                lastCheckMs = 1_000_000L,
+                skippedVersion = null,
+                remoteVersion = "1.56.5",
+                installedVersion = "1.56.5",
+            )
+        )
+    }
 }

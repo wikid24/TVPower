@@ -97,6 +97,6 @@ fun android.app.Activity.showWarningSheet(
         attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
     }
     dialog.setOnCancelListener { onCancel?.invoke(); if (cancelClosesScreen) finish() }
-    dialog.show()
+    if (isAlive()) dialog.show()
     return dialog
 }

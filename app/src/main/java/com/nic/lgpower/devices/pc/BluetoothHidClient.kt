@@ -184,6 +184,11 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         data class Text(val text: String) : Action()
         data class ConsumerTap(val usage: Int) : Action()
         data object ReleaseAll : Action()
+        data object ResetSendStatus : Action()
+        data class Fence(
+            val latch: java.util.concurrent.CountDownLatch,
+            val failed: AtomicBoolean,
+        ) : Action()
     }
 
     private val appContext = context.applicationContext
@@ -205,6 +210,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
     private val regGeneration = AtomicInteger(0)
     @Volatile private var targetAddress: String = ""
     @Volatile private var connectedDevice: BluetoothDevice? = null
+    @Volatile private var connectedAtMs: Long = 0L
     @Volatile private var currentState: State = State.Disconnected
     @Volatile private var lastRegisterResult: Boolean? = null
     @Volatile private var lastConnectResult: Boolean? = null
@@ -221,6 +227,8 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
     @Volatile private var heldModifiers = 0
     @Volatile private var lastReportNs = 0L
     @Volatile private var keepActive = false
+    // Accessed exclusively on senderThread to detect dropped sendReport() IPC calls across a batch
+    private var sendFailureSinceReset = false
 
     // Pre-allocated report buffers used exclusively on senderThread
     private val mouseBuf = ByteArray(5)
@@ -230,10 +238,18 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
     private val zeroMouseBuf = ByteArray(5)
     private val zeroConsumerBuf = ByteArray(2)
 
-    @Volatile var onStateChanged: ((State) -> Unit)? = null
+    private val stateListeners = java.util.concurrent.CopyOnWriteArraySet<(State) -> Unit>()
     @Volatile var onAnyHostConnected: ((address: String, name: String) -> Unit)? = null
     @Volatile var onLedStateChanged: ((Int) -> Unit)? = null
     @Volatile private var ledMask: Int = 0
+
+    fun addStateListener(listener: (State) -> Unit) {
+        stateListeners.add(listener)
+    }
+
+    fun removeStateListener(listener: (State) -> Unit) {
+        stateListeners.remove(listener)
+    }
 
     override fun currentLedMask(): Int = ledMask
     @Volatile var onRegistrationChanged: ((Boolean) -> Unit)? = null
@@ -357,21 +373,33 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
      */
     @SuppressLint("MissingPermission")
     fun isLiveConnectedTo(address: String): Boolean {
-        val dev = connectedDevice ?: return false
         val proxy = hidProxy ?: return false
         if (!appRegistered || Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !hasConnectPermission(appContext)) {
             return false
         }
         val norm = normalizeAddress(address)
-        if (norm.isNotBlank() && !dev.address.equals(norm, ignoreCase = true)) return false
-        val live = runCatching { proxy.getConnectionState(dev) }.getOrDefault(BluetoothProfile.STATE_DISCONNECTED) ==
-            BluetoothProfile.STATE_CONNECTED
-        if (!live) {
-            connectedDevice = null
-            heldModifiers = 0
-            buttonMask.set(0)
+        val cached = connectedDevice
+        if (cached != null) {
+            if (norm.isBlank() || cached.address.equals(norm, ignoreCase = true)) {
+                val live = runCatching { proxy.getConnectionState(cached) }
+                    .getOrDefault(BluetoothProfile.STATE_DISCONNECTED) == BluetoothProfile.STATE_CONNECTED
+                if (live) return true
+                connectedDevice = null
+                heldModifiers = 0
+                buttonMask.set(0)
+            }
         }
-        return live
+        // Fallback to live proxy.connectedDevices in case connectedDevice wasn't cached yet
+        // or the user switched between apps / launcher pages right after HID registration.
+        val liveMatch = runCatching { proxy.connectedDevices }.getOrDefault(emptyList()).firstOrNull { dev ->
+            norm.isBlank() || dev.address.equals(norm, ignoreCase = true)
+        }
+        if (liveMatch != null) {
+            connectedDevice = liveMatch
+            if (connectedAtMs == 0L) connectedAtMs = System.currentTimeMillis()
+            return true
+        }
+        return false
     }
 
     @SuppressLint("MissingPermission")
@@ -870,6 +898,39 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         enqueue(Action.ReleaseAll)
     }
 
+    /**
+     * Marks the start of a discrete headless command batch so [flushPendingActions] can verify
+     * whether every HID report in the batch was accepted by Android's BluetoothHidDevice stack.
+     */
+    fun beginSendBatch() = enqueue(Action.ResetSendStatus)
+
+    /**
+     * Blocks until [senderThread] has finished transmitting every previously enqueued HID report
+     * (including key-down + hold + key-up). Returns `true` only if the fence completed within
+     * [timeoutMs] AND every `sendReport()` call since [beginSendBatch] succeeded.
+     */
+    fun flushPendingActions(timeoutMs: Long = 700L): Boolean {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val failed = AtomicBoolean(false)
+        enqueue(Action.Fence(latch, failed))
+        val completed = runCatching {
+            latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }.getOrDefault(false)
+        return completed && !failed.get()
+    }
+
+    /**
+     * Brief settle wait only when a headless widget just established a brand-new L2CAP HID link:
+     * Windows `hidbth.sys` + `hidserv` silently drop consumer/media reports sent right after
+     * `STATE_CONNECTED` while HID collections finish binding. Zero delay once connected > [settleMs].
+     */
+    fun awaitHostSettleIfJustConnected(settleMs: Long = 320L) {
+        val since = System.currentTimeMillis() - connectedAtMs
+        if (connectedAtMs > 0L && since in 0 until settleMs) {
+            sleepQuiet(settleMs - since)
+        }
+    }
+
     // ── Dedicated urgent sender loop ──────────────────────────────────────────
 
     private fun runSenderLoop() {
@@ -1019,25 +1080,43 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
                 sendReport(HidProtocol.REPORT_ID_KEYBOARD, zeroKeyBuf)
                 sendReport(HidProtocol.REPORT_ID_CONSUMER, zeroConsumerBuf)
             }
+            Action.ResetSendStatus -> {
+                sendFailureSinceReset = false
+            }
+            is Action.Fence -> {
+                action.failed.set(sendFailureSinceReset)
+                sendFailureSinceReset = false
+                action.latch.countDown()
+            }
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun sendReport(reportId: Int, data: ByteArray) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-        val proxy = hidProxy ?: return
-        val host = connectedDevice ?: return
-        if (!appRegistered) return
-        val sent = runCatching { proxy.sendReport(host, reportId, data) }.getOrDefault(false)
-        if (!sent) {
-            val st = runCatching { proxy.getConnectionState(host) }.getOrDefault(BluetoothProfile.STATE_DISCONNECTED)
-            if (st != BluetoothProfile.STATE_CONNECTED) {
-                connectedDevice = null
-                heldModifiers = 0
-                buttonMask.set(0)
-                publishState(State.Disconnected)
-            }
+    private fun sendReport(reportId: Int, data: ByteArray): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            sendFailureSinceReset = true
+            return false
         }
+        val proxy = hidProxy
+        val host = connectedDevice
+        if (proxy == null || host == null || !appRegistered) {
+            sendFailureSinceReset = true
+            return false
+        }
+        val sent = runCatching { proxy.sendReport(host, reportId, data) }.getOrDefault(false)
+        if (sent) {
+            lastReportNs = System.nanoTime()
+            return true
+        }
+        sendFailureSinceReset = true
+        val st = runCatching { proxy.getConnectionState(host) }.getOrDefault(BluetoothProfile.STATE_DISCONNECTED)
+        if (st != BluetoothProfile.STATE_CONNECTED) {
+            connectedDevice = null
+            heldModifiers = 0
+            buttonMask.set(0)
+            publishState(State.Disconnected)
+        }
+        return false
     }
 
     private fun sleepQuiet(ms: Long) {
@@ -1049,7 +1128,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         if (state !is State.Connected) {
             publishLedMask(0)
         }
-        onStateChanged?.invoke(state)
+        stateListeners.forEach { it(state) }
     }
 
     private fun publishLedMask(mask: Int) {
@@ -1096,7 +1175,9 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
     }
 
     private fun markHostConnected(device: BluetoothDevice, wakeSender: Boolean = true): BondedHost {
+        val newlyConnected = connectedDevice?.address?.equals(device.address, ignoreCase = true) != true
         connectedDevice = device
+        if (newlyConnected) connectedAtMs = System.currentTimeMillis()
         connectedSinceLastConnect = true
         connectStartedAtMs = 0L
         qosAutoRetryAttempted = false

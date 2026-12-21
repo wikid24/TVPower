@@ -177,31 +177,5 @@ class QuickAccessPrefsTest {
         assertEquals("D-Pad", QuickAccessPrefs.padModeShortLabel(QuickAccessPrefs.PadStartMode.DPAD, DeviceCapabilities.SHIELD))
     }
 
-    private fun fakePrefs(): SharedPreferences {
-        val map = LinkedHashMap<String, Any?>()
-        return object : SharedPreferences {
-            override fun getAll(): MutableMap<String, *> = map
-            override fun getString(key: String?, defValue: String?): String? = map[key] as? String ?: defValue
-            override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? = defValues
-            override fun getInt(key: String?, defValue: Int): Int = map[key] as? Int ?: defValue
-            override fun getLong(key: String?, defValue: Long): Long = map[key] as? Long ?: defValue
-            override fun getFloat(key: String?, defValue: Float): Float = map[key] as? Float ?: defValue
-            override fun getBoolean(key: String?, defValue: Boolean): Boolean = map[key] as? Boolean ?: defValue
-            override fun contains(key: String?): Boolean = map.containsKey(key)
-            override fun registerOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
-            override fun unregisterOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
-            override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
-                override fun putString(k: String?, v: String?) = apply { if (k != null) map[k] = v }
-                override fun putStringSet(k: String?, v: MutableSet<String>?) = apply { if (k != null) map[k] = v }
-                override fun putInt(k: String?, v: Int) = apply { if (k != null) map[k] = v }
-                override fun putLong(k: String?, v: Long) = apply { if (k != null) map[k] = v }
-                override fun putFloat(k: String?, v: Float) = apply { if (k != null) map[k] = v }
-                override fun putBoolean(k: String?, v: Boolean) = apply { if (k != null) map[k] = v }
-                override fun remove(k: String?) = apply { if (k != null) map.remove(k) }
-                override fun clear() = apply { map.clear() }
-                override fun commit(): Boolean = true
-                override fun apply() {}
-            }
-        }
-    }
+    private fun fakePrefs(): SharedPreferences = com.nic.lgpower.testutil.InMemorySharedPreferences()
 }

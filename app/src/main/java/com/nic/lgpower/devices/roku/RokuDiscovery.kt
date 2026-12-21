@@ -74,19 +74,9 @@ internal object RokuDiscovery {
 
         if (candidateIps.isEmpty()) return emptyList()
         val found = Collections.synchronizedList(mutableListOf<FoundRoku>())
-        val probeLatch = CountDownLatch(candidateIps.size)
-        val pool = Executors.newFixedThreadPool(minOf(12, candidateIps.size))
-        for (ip in candidateIps) {
-            pool.submit {
-                try {
-                    probe(context, ip)?.let { found.add(it) }
-                } finally {
-                    probeLatch.countDown()
-                }
-            }
+        AppExecutors.runParallel(candidateIps, timeoutMs = 3_000L) { ip ->
+            probe(context, ip)?.let { found.add(it) }
         }
-        probeLatch.await(3000L, TimeUnit.MILLISECONDS)
-        pool.shutdownNow()
         return found.distinctBy { it.udn.ifBlank { it.ip } }.sortedBy { it.name.lowercase() }
     }
 
@@ -153,44 +143,17 @@ internal object RokuDiscovery {
     }
 
     private fun portScan(local: Inet4Address, network: Network?, out: MutableSet<String>) {
-        val b = local.address
-        val prefix = "${b[0].toInt() and 0xFF}.${b[1].toInt() and 0xFF}.${b[2].toInt() and 0xFF}"
-        val myLast = b[3].toInt() and 0xFF
-        val pool = Executors.newFixedThreadPool(48)
-        val latch = CountDownLatch(253)
-        for (i in 1..254) {
-            if (i == myLast) continue
-            val ip = "$prefix.$i"
-            pool.submit {
-                try {
-                    val sock = network?.socketFactory?.createSocket() ?: Socket()
-                    sock.use { it.connect(InetSocketAddress(ip, RokuProto.ECP_PORT), 280) }
-                    out.add(ip)
-                } catch (_: Exception) {
-                } finally {
-                    latch.countDown()
-                }
-            }
-        }
-        latch.await(SCAN_MS, TimeUnit.MILLISECONDS)
-        pool.shutdownNow()
+        LanNetwork.scanSubnetPort(
+            local = local,
+            network = network,
+            port = RokuProto.ECP_PORT,
+            connectTimeoutMs = 280,
+            budgetMs = SCAN_MS,
+            out = out,
+            skipSelf = true,
+        )
     }
 
-    private fun getLocalIp(context: Context, network: Network?, lanOnly: Boolean): Inet4Address? {
-        if (network != null) {
-            val cm = context.applicationContext
-                .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            cm.getLinkProperties(network)?.linkAddresses
-                ?.map { it.address }
-                ?.filterIsInstance<Inet4Address>()
-                ?.firstOrNull()
-                ?.let { return it }
-        }
-        if (lanOnly) return null
-        return NetworkInterface.getNetworkInterfaces()?.asSequence()
-            ?.filter { it.isUp && !it.isLoopback }
-            ?.flatMap { it.inetAddresses.asSequence() }
-            ?.filterIsInstance<Inet4Address>()
-            ?.firstOrNull()
-    }
+    private fun getLocalIp(context: Context, network: Network?, lanOnly: Boolean): Inet4Address? =
+        LanNetwork.getLocalIpv4(context, network, lanOnly)
 }

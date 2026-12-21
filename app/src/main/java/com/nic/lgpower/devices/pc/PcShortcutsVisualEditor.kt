@@ -34,6 +34,7 @@ import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.WrapLayout
+import com.nic.lgpower.ui.views.createDraggableBottomSheet
 import com.nic.lgpower.ui.views.showPickerSheet
 import kotlin.math.hypot
 
@@ -229,6 +230,13 @@ object PcShortcutsVisualEditor {
                 onLongPressEdit()
             }
         }
+
+        chip.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                mainHandler.removeCallbacks(longPressRunnable)
+            }
+        })
 
         chip.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {

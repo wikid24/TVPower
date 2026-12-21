@@ -9,9 +9,11 @@ import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import com.nic.lgpower.devices.pc.BluetoothHidClient
+import com.nic.lgpower.devices.pc.BluetoothWidgetService
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
+import com.nic.lgpower.ui.widgets.WidgetConnectionStatus
 import com.nic.lgpower.ui.widgets.WidgetRenderer
 import java.net.Inet4Address
 import java.net.InetSocketAddress
@@ -67,10 +69,11 @@ object HomeNetworkDetector {
     @Volatile private var cachedProbeResult: Boolean = false
     @Volatile private var cachedProbeTimeMs: Long = 0L
 
+    private val monitorLock = Any()
     private val monitorRegistered = AtomicBoolean(false)
-    private var activeCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var activeCallback: ConnectivityManager.NetworkCallback? = null
     private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
-    private var pendingRefreshRunnable: Runnable? = null
+    @Volatile private var pendingRefreshRunnable: Runnable? = null
     @Volatile private var lastMonitorNetKey: String? = null
     @Volatile private var lastMonitorTransportKey: String? = null
 
@@ -204,6 +207,7 @@ object HomeNetworkDetector {
             cachedProbeResult = false
             cachedProbeTimeMs = 0L
         }
+        WidgetConnectionStatus.clearCache()
     }
 
     // ── Device reachability checks ──────────────────────────────────────────
@@ -232,7 +236,7 @@ object HomeNetworkDetector {
         }
 
         val targetIps = collectTargetLanIps(prefs, target)
-        val tethered = targetIps.any { LanNetwork.isTethered(appCtx, it) }
+        val tethered = LanNetwork.isAnyTethered(appCtx, targetIps)
         val snap = readWifiSnapshot(appCtx)
         val savedFps = savedHomeFingerprints(prefs)
 
@@ -495,9 +499,11 @@ object HomeNetworkDetector {
             override fun onLost(network: Network) = scheduleRefreshIfChanged(appCtx, force = true)
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 // Zero-IPC fast path: Wi-Fi RSSI / cellular signal ticks fire frequently on the same
-                // network. Normalize non-Wi-Fi transports to "0:false" to match computeMonitorNetworkKey.
-                val hasWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                val transportKey = if (hasWifi) "${network.networkHandle}:true" else "0:false"
+                // network. Include Ethernet alongside Wi-Fi and normalize non-LAN transports to "0:false".
+                val hasLan = !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+                val transportKey = if (hasLan) "${network.networkHandle}:true" else "0:false"
                 if (transportKey != lastMonitorTransportKey) {
                     lastMonitorTransportKey = transportKey
                     scheduleRefreshIfChanged(appCtx)
@@ -524,23 +530,30 @@ object HomeNetworkDetector {
                 }
             }
         }
-        activeCallback = callback
+        synchronized(monitorLock) {
+            activeCallback = callback
+        }
         try {
             cm.registerDefaultNetworkCallback(callback)
         } catch (_: Exception) {
-            activeCallback = null
+            synchronized(monitorLock) {
+                if (activeCallback === callback) activeCallback = null
+            }
             monitorRegistered.set(false)
         }
     }
 
     fun unregisterNetworkMonitor(context: Context) {
         if (!monitorRegistered.compareAndSet(true, false)) return
-        val cb = activeCallback
-        activeCallback = null
-        lastMonitorNetKey = null
-        lastMonitorTransportKey = null
-        pendingRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
-        pendingRefreshRunnable = null
+        val cb: ConnectivityManager.NetworkCallback?
+        synchronized(monitorLock) {
+            cb = activeCallback
+            activeCallback = null
+            lastMonitorNetKey = null
+            lastMonitorTransportKey = null
+            pendingRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+            pendingRefreshRunnable = null
+        }
         if (cb != null) {
             val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             runCatching { cm?.unregisterNetworkCallback(cb) }
@@ -563,28 +576,39 @@ object HomeNetworkDetector {
     }
 
     private fun scheduleRefresh(appCtx: Context) {
-        pendingRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
-        val task = Runnable {
-            pendingRefreshRunnable = null
-            AppExecutors.io {
-                val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
-                // If Wi-Fi dropped completely, clear stale probe cache & reap idle LAN sockets
-                if (LanNetwork.get(appCtx) == null) {
-                    clearProbeCache()
-                    HeadlessIdleReaper.touchBackgroundActivity(appCtx)
-                } else if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs)) {
-                    // When Lock Screen Remote is off, still run a single quick probe if router/DNS
-                    // changed on a matching subnet so widgets don't stay permanently stuck on "Away".
-                    val probeTarget = QuickAccessPrefs.resolveControllableDevice(prefs, "")
-                    if (needsAsyncProbe(appCtx, prefs, probeTarget)) {
-                        checkTargetReachability(appCtx, prefs, probeTarget, allowQuickProbe = true)
+        synchronized(monitorLock) {
+            if (!monitorRegistered.get()) return
+            pendingRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+            val task = Runnable {
+                synchronized(monitorLock) { pendingRefreshRunnable = null }
+                if (!monitorRegistered.get()) return@Runnable
+                AppExecutors.io {
+                    val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+                    // Always invalidate per-device widget status cache on network transitions
+                    WidgetConnectionStatus.clearCache()
+                    // If Wi-Fi dropped completely, clear stale probe cache & reap idle LAN sockets
+                    if (LanNetwork.get(appCtx) == null) {
+                        clearProbeCache()
+                        if (QuickAccessPrefs.isAutoHideWhenAway(prefs) &&
+                            !BluetoothHidClient.getInstance(appCtx).isConnected()
+                        ) {
+                            BluetoothWidgetService.stopIfRunning(appCtx)
+                        }
+                        HeadlessIdleReaper.touchBackgroundActivity(appCtx)
+                    } else if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs)) {
+                        // When Lock Screen Remote is off, still run a single quick probe if router/DNS
+                        // changed on a matching subnet so widgets don't stay permanently stuck on "Away".
+                        val probeTarget = QuickAccessPrefs.resolveControllableDevice(prefs, "")
+                        if (needsAsyncProbe(appCtx, prefs, probeTarget)) {
+                            checkTargetReachability(appCtx, prefs, probeTarget, allowQuickProbe = true)
+                        }
                     }
+                    NotificationMiniRemote.sync(appCtx, prefs, allowQuickProbe = true)
+                    WidgetRenderer.refreshAll(appCtx)
                 }
-                NotificationMiniRemote.sync(appCtx, prefs, allowQuickProbe = true)
-                WidgetRenderer.refreshAll(appCtx)
             }
+            pendingRefreshRunnable = task
+            mainHandler.postDelayed(task, MONITOR_DEBOUNCE_MS)
         }
-        pendingRefreshRunnable = task
-        mainHandler.postDelayed(task, MONITOR_DEBOUNCE_MS)
     }
 }

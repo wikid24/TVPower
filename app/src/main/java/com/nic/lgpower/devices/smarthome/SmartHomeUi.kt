@@ -1309,6 +1309,27 @@ object SmartHomeUi {
             view.startDragAndDrop(clip, shadow, payload, 0)
         }
 
+        private fun updateRoundedBg(
+            view: View,
+            radiusPx: Float,
+            fillColor: Int,
+            strokeWidthPx: Int = 0,
+            strokeColor: Int = 0,
+        ) {
+            val gd = (view.background as? GradientDrawable)?.mutate() as? GradientDrawable
+                ?: GradientDrawable().also { view.background = it }
+            gd.cornerRadius = radiusPx
+            gd.setColor(fillColor)
+            if (strokeWidthPx > 0) gd.setStroke(strokeWidthPx, strokeColor)
+        }
+
+        private fun updateOvalBg(view: View, fillColor: Int) {
+            val gd = (view.background as? GradientDrawable)?.mutate() as? GradientDrawable
+                ?: GradientDrawable().apply { shape = GradientDrawable.OVAL }.also { view.background = it }
+            gd.shape = GradientDrawable.OVAL
+            gd.setColor(fillColor)
+        }
+
         private fun updateLiveStates(devices: List<SmartDevice>) {
             val theme = ThemeManager.getActiveTheme(activity)
             val trackColor = mutedTrackColor(activity, theme)
@@ -1319,42 +1340,28 @@ object SmartHomeUi {
 
             val anyOn = devices.any { states[it.id]?.isOn == true }
             val onBorder = theme.btnGhostBorderPressed
+            val stroke1 = dp(1f)
 
             // Calm, clean All On / All Off styling (OLED-friendly, matching ic_power icon)
             val allOnTint = if (anyOn) theme.pillLabelText else theme.secondaryText
             allOnBtn?.apply {
                 setTextColor(allOnTint)
                 attachLeadingIcon(this, R.drawable.ic_power, dp(16f), allOnTint, dp(6f))
-                background = GradientDrawable().apply {
-                    cornerRadius = 12f * d
-                    setColor(theme.surfaceBg)
-                    setStroke(dp(1f), if (anyOn) onBorder else theme.btnGhostBorder)
-                }
+                updateRoundedBg(this, 12f * d, theme.surfaceBg, stroke1, if (anyOn) onBorder else theme.btnGhostBorder)
             }
             val allOffTint = if (!anyOn && devices.isNotEmpty()) theme.pillLabelText else theme.secondaryText
             allOffBtn?.apply {
                 setTextColor(allOffTint)
                 attachLeadingIcon(this, R.drawable.ic_power, dp(16f), ColorUtil.withAlpha(allOffTint, 0x99), dp(6f))
-                background = GradientDrawable().apply {
-                    cornerRadius = 12f * d
-                    setColor(theme.surfaceBg)
-                    setStroke(dp(1f), theme.btnGhostBorder)
-                }
+                updateRoundedBg(this, 12f * d, theme.surfaceBg, stroke1, theme.btnGhostBorder)
             }
 
-            // Update group cards in place with calm OLED-friendly contrast
+            // Update group cards in place without allocating fresh drawables per poll tick
             for (ref in groupCards) {
                 val summary = SmartHomeStore.computeGroupSummary(ref.group, byId, states)
                 val isOn = summary.anyOn
-                ref.card.background = GradientDrawable().apply {
-                    cornerRadius = 14f * d
-                    setColor(theme.surfaceBg)
-                    setStroke(dp(1f), if (isOn) onBorder else theme.btnGhostBorder)
-                }
-                ref.dot.background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(if (isOn) SOFT_BULB_WARM else ColorUtil.withAlpha(theme.secondaryText, 0x55))
-                }
+                updateRoundedBg(ref.card, 14f * d, theme.surfaceBg, stroke1, if (isOn) onBorder else theme.btnGhostBorder)
+                updateOvalBg(ref.dot, if (isOn) SOFT_BULB_WARM else ColorUtil.withAlpha(theme.secondaryText, 0x55))
                 ref.status.text = when {
                     summary.totalCount == 0 -> "Empty · drop lights here"
                     isOn && summary.onCount == summary.totalCount -> "All on · ${summary.avgBrightness}%"
@@ -1389,14 +1396,11 @@ object SmartHomeUi {
 
                 for ((devId, mDot) in ref.memberDots) {
                     val mOn = states[devId]?.isOn == true
-                    mDot.background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(if (mOn) SOFT_BULB_WARM else ColorUtil.withAlpha(theme.secondaryText, 0x55))
-                    }
+                    updateOvalBg(mDot, if (mOn) SOFT_BULB_WARM else ColorUtil.withAlpha(theme.secondaryText, 0x55))
                 }
             }
 
-            // Update device cards in place with calm OLED-friendly contrast
+            // Update device cards in place without allocating fresh drawables per poll tick
             for (ref in deviceCards) {
                 val st = states[ref.device.id]
                 val isOn = st?.isOn == true
@@ -1417,16 +1421,9 @@ object SmartHomeUi {
                     else -> thumbColor
                 }
 
-                ref.card.background = GradientDrawable().apply {
-                    cornerRadius = 14f * d
-                    setColor(theme.surfaceBg)
-                    setStroke(dp(1f), if (isOn) onBorder else theme.btnGhostBorder)
-                }
+                updateRoundedBg(ref.card, 14f * d, theme.surfaceBg, stroke1, if (isOn) onBorder else theme.btnGhostBorder)
                 ref.iconBg.imageTintList = ColorStateList.valueOf(iconTint)
-                ref.iconBg.background = GradientDrawable().apply {
-                    cornerRadius = 10f * d
-                    setColor(ColorUtil.withAlpha(iconTint, if (isOn) 0x20 else 0x12))
-                }
+                updateRoundedBg(ref.iconBg, 10f * d, ColorUtil.withAlpha(iconTint, if (isOn) 0x20 else 0x12))
                 ref.status.text = when {
                     st == null -> "Checking · ${ref.device.host}"
                     !online -> "Offline · ${ref.device.host}"

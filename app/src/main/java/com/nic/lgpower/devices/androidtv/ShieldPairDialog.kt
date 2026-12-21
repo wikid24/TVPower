@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import com.nic.lgpower.R
 import com.nic.lgpower.ui.theme.ThemeManager
+import com.nic.lgpower.ui.views.isAlive
 
 internal fun Activity.showShieldServicePairDialog(
     shieldMouseClient: ShieldMouseClient,
@@ -23,7 +24,7 @@ internal fun Activity.showShieldServicePairDialog(
     onDialogShown: (AlertDialog) -> Unit = {},
     onPaired: () -> Unit = {},
 ) {
-    if (ip.isBlank() || existingDialog?.isShowing == true) return
+    if (!isAlive() || ip.isBlank() || existingDialog?.isShowing == true) return
     val theme = ThemeManager.getActiveTheme(this)
     val d = resources.displayMetrics.density
     val statusTv = TextView(this).apply {
@@ -59,6 +60,7 @@ internal fun Activity.showShieldServicePairDialog(
         .setPositiveButton("Pair", null)
         .setNegativeButton("Cancel") { _, _ -> shieldMouseClient.disconnect() }
         .create()
+    dialog.setOnCancelListener { shieldMouseClient.disconnect() }
     dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
         setColor(theme.surfaceBg); cornerRadius = 16 * d
     })
@@ -75,7 +77,7 @@ internal fun Activity.showShieldServicePairDialog(
         ip = ip,
         onPinShown = {
             runOnUiThread {
-                if (!dialog.isShowing) return@runOnUiThread
+                if (!isAlive() || !dialog.isShowing) return@runOnUiThread
                 statusTv.text = pinPromptText
                 pinField.visibility = View.VISIBLE
                 pinField.requestFocus()
@@ -85,6 +87,7 @@ internal fun Activity.showShieldServicePairDialog(
         },
         onPaired = {
             runOnUiThread {
+                if (!isAlive()) return@runOnUiThread
                 if (dialog.isShowing) dialog.dismiss()
                 Toast.makeText(this, successToast, Toast.LENGTH_SHORT).show()
                 onPaired()
@@ -92,7 +95,7 @@ internal fun Activity.showShieldServicePairDialog(
         },
         onFailed = { msg ->
             runOnUiThread {
-                if (!dialog.isShowing) return@runOnUiThread
+                if (!isAlive() || !dialog.isShowing) return@runOnUiThread
                 statusTv.text = msg
                 pairBtn.isEnabled = false
             }
@@ -108,6 +111,7 @@ internal fun Activity.showShieldServicePairDialog(
             pinCode = code,
             onSuccess = {
                 runOnUiThread {
+                    if (!isAlive()) return@runOnUiThread
                     if (dialog.isShowing) dialog.dismiss()
                     Toast.makeText(this, successToast, Toast.LENGTH_SHORT).show()
                     onPaired()
@@ -115,7 +119,7 @@ internal fun Activity.showShieldServicePairDialog(
             },
             onFailed = { msg ->
                 runOnUiThread {
-                    if (!dialog.isShowing) return@runOnUiThread
+                    if (!isAlive() || !dialog.isShowing) return@runOnUiThread
                     statusTv.text = msg
                     pairBtn.isEnabled = true
                 }

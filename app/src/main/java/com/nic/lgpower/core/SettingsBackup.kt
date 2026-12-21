@@ -368,6 +368,12 @@ object SettingsBackup {
 
         val ok = applyPrefs(prefs, backup.prefs, currentVersionCode)
         if (ok) {
+            TvStore.invalidateCache()
+            // Repair active_tv <-> live prefs consistency immediately after bulk restore
+            val active = TvStore.active(prefs) ?: TvStore.list(prefs).firstOrNull()
+            if (active != null) {
+                TvStore.switchTo(prefs, active.id)
+            }
             runCatching { HomeNetworkDetector.clearProbeCache() }
             runCatching { HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs) }
             runCatching { NotificationMiniRemote.sync(appCtx, prefs) }
@@ -382,13 +388,21 @@ object SettingsBackup {
         entries: Map<String, PrefValue>,
         currentVersionCode: Int,
     ): Boolean {
-        // Preserve this phone's existing home-screen widget configs when restoring on the same device
-        val preservedLocalWidgets = prefs.all.filterKeys { key ->
-            EXCLUDED_PREF_PREFIXES.any { key.startsWith(it) }
-        }
+        // Preserve this phone's local excluded prefs (widgets, update cooldowns) on same-device restore
+        val preservedLocal = prefs.all.filterKeys { key -> isExcludedKey(key) }
         val ed = prefs.edit().clear()
-        for ((key, rawVal) in preservedLocalWidgets) {
-            if (rawVal is String) ed.putString(key, rawVal)
+        for ((key, rawVal) in preservedLocal) {
+            when (rawVal) {
+                is String -> ed.putString(key, rawVal)
+                is Boolean -> ed.putBoolean(key, rawVal)
+                is Int -> ed.putInt(key, rawVal)
+                is Long -> ed.putLong(key, rawVal)
+                is Float -> ed.putFloat(key, rawVal)
+                is Set<*> -> {
+                    val strSet = rawVal.filterIsInstance<String>().toSet()
+                    ed.putStringSet(key, strSet)
+                }
+            }
         }
         for ((key, value) in entries) {
             if (isExcludedKey(key) || !isSafePrefKey(key)) continue
@@ -412,7 +426,9 @@ object SettingsBackup {
         ed.putInt("last_seen_version", currentVersionCode)
         ed.putBoolean("tour_pending", false)
         ed.putBoolean("tour_settings_pending", false)
-        return ed.commit()
+        val committed = ed.commit()
+        if (committed) TvStore.invalidateCache()
+        return committed
     }
 
     /** Writes a temporary `.tvpower` file inside `cacheDir/backups` for Android's Share Sheet. */

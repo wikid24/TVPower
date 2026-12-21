@@ -158,13 +158,11 @@ internal class TvIpHealer {
     private fun withUdns(env: HealEnv, found: List<TvDiscovery.Found>): List<TvDiscovery.Found> {
         val missing = found.filter { it.udn == null }.take(MAX_ASKED)
         if (missing.isEmpty()) return found
-        val pool = Executors.newFixedThreadPool(missing.size)
-        try {
-            val asked = missing.associate { f -> f.ip to pool.submit<String?> { env.fingerprint(f.ip) } }
-            return found.map { f -> asked[f.ip]?.let { TvDiscovery.Found(f.ip, it.get()) } ?: f }
-        } finally {
-            pool.shutdown()
+        val asked = java.util.concurrent.ConcurrentHashMap<String, String>()
+        com.nic.lgpower.core.AppExecutors.runParallel(missing, timeoutMs = 4_000L) { f ->
+            env.fingerprint(f.ip)?.let { asked[f.ip] = it }
         }
+        return found.map { f -> asked[f.ip]?.let { TvDiscovery.Found(f.ip, it) } ?: f }
     }
 
     /** A TV saved without a fingerprint gets one once a registered connection proves which device is at its address. */

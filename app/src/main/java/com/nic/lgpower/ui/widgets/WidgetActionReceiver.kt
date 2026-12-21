@@ -10,11 +10,15 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.HeadlessIdleReaper
 import com.nic.lgpower.core.HomeNetworkDetector
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.ShieldClient
+import com.nic.lgpower.devices.pc.BluetoothHidClient
+import com.nic.lgpower.devices.pc.BluetoothWidgetService
+import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.samsung.SamsungProto
 import com.nic.lgpower.devices.samsung.SamsungTvClient
@@ -58,6 +62,13 @@ class WidgetActionReceiver : BroadcastReceiver() {
             return
         }
 
+        // Dynamic "Follow active device" widgets may switch to a Bluetooth PC before re-rendering.
+        // Forward Bluetooth PC commands to BluetoothWidgetService so AOSP HidDeviceService sees
+        // foreground-service importance and allows registerApp() / sendReport().
+        if (tryForwardBluetoothToService(appCtx, prefs, action, intent)) {
+            return
+        }
+
         val pending = goAsync()
         val finished = AtomicBoolean(false)
         val finishBroadcast = Runnable {
@@ -67,15 +78,22 @@ class WidgetActionReceiver : BroadcastReceiver() {
         }
         // Never let a stalled LAN socket hold Android's BroadcastQueue open past 4.5s
         // (which causes Android 14+ to queue/freeze subsequent widget taps until app focus).
+        val deadlineMs = System.currentTimeMillis() + 4_000L
         mainHandler.postDelayed(finishBroadcast, 4_500L)
-        AppExecutors.io {
+        val queueKey = when (action) {
+            ACTION_LIGHTS_POWER, ACTION_LIGHTS_SCENE ->
+                "lights:${intent.getStringExtra(EXTRA_PROFILE_ID).orEmpty()}"
+            else ->
+                intent.getStringExtra(EXTRA_TARGET_ID).orEmpty().ifBlank { TvStore.activeId(prefs).orEmpty() }
+        }
+        AppExecutors.forDevice(queueKey) {
             HeadlessIdleReaper.onBackgroundCommandStarted(appCtx)
             try {
                 val errorMsg: String? = when (action) {
                     ACTION_DEVICE_CMD -> {
                         val targetId = intent.getStringExtra(EXTRA_TARGET_ID).orEmpty()
                         val cmd = WidgetCommand.fromId(intent.getStringExtra(EXTRA_CMD_ID))
-                        if (cmd != null) executeDeviceCommand(appCtx, prefs, targetId, cmd) else null
+                        if (cmd != null) executeDeviceCommand(appCtx, prefs, targetId, cmd, deadlineMs) else null
                     }
                     ACTION_LAUNCH_APP -> {
                         val targetId = intent.getStringExtra(EXTRA_TARGET_ID).orEmpty()
@@ -124,30 +142,9 @@ class WidgetActionReceiver : BroadcastReceiver() {
         prefs: SharedPreferences,
         targetId: String,
         cmd: WidgetCommand,
+        deadlineMs: Long = 0L,
     ): String? {
-        val mappedMini: QuickAccessPrefs.MiniAction? = when (cmd) {
-            WidgetCommand.POWER -> QuickAccessPrefs.MiniAction.POWER
-            WidgetCommand.MUTE -> QuickAccessPrefs.MiniAction.MUTE
-            WidgetCommand.VOL_DOWN -> QuickAccessPrefs.MiniAction.VOL_DOWN
-            WidgetCommand.VOL_UP -> QuickAccessPrefs.MiniAction.VOL_UP
-            WidgetCommand.PREV_TRACK -> QuickAccessPrefs.MiniAction.PREV_TRACK
-            WidgetCommand.PLAY_PAUSE -> QuickAccessPrefs.MiniAction.PLAY_PAUSE
-            WidgetCommand.NEXT_TRACK -> QuickAccessPrefs.MiniAction.NEXT_TRACK
-            WidgetCommand.BACK -> QuickAccessPrefs.MiniAction.BACK
-            WidgetCommand.HOME -> QuickAccessPrefs.MiniAction.HOME
-            WidgetCommand.MENU -> QuickAccessPrefs.MiniAction.MENU
-            WidgetCommand.INPUT -> QuickAccessPrefs.MiniAction.INPUT
-            WidgetCommand.UP -> QuickAccessPrefs.MiniAction.UP
-            WidgetCommand.DOWN -> QuickAccessPrefs.MiniAction.DOWN
-            WidgetCommand.LEFT -> QuickAccessPrefs.MiniAction.LEFT
-            WidgetCommand.RIGHT -> QuickAccessPrefs.MiniAction.RIGHT
-            WidgetCommand.OK -> QuickAccessPrefs.MiniAction.OK
-            WidgetCommand.SCREEN_OFF,
-            WidgetCommand.OPEN_PAD,
-            WidgetCommand.KEYBOARD,
-            WidgetCommand.KEY_SHORTCUTS,
-            WidgetCommand.APP_SHORTCUTS -> null
-        }
+        val mappedMini = toMiniAction(cmd)
 
         if (cmd.opensQuickPad) {
             val mode = when (cmd) {
@@ -165,7 +162,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
         val isActive = target.id == TvStore.activeId(prefs)
 
         if (mappedMini != null) {
-            val outcome = QuickActionExecutor.executeAction(context, prefs, targetId, mappedMini)
+            val outcome = QuickActionExecutor.executeAction(context, prefs, targetId, mappedMini, deadlineMs)
             if (outcome.ok) return null
             if (cmd == WidgetCommand.POWER && tryIrPowerFallback(context, target)) return null
             if (cmd == WidgetCommand.OK && TvStore.isLgTv(target) && tryIrOkFallback(context)) return null
@@ -174,15 +171,44 @@ class WidgetActionReceiver : BroadcastReceiver() {
 
         if (cmd == WidgetCommand.SCREEN_OFF) {
             if (!TvStore.isLgTv(target)) return "Screen Off is supported on LG webOS TVs"
-            val client = WebOsClient(context)
-            val res = if (isActive && target.ip == client.tvIp) {
-                QuickActionExecutor.runActiveLgWithRetry(client) { client.turnOffScreen() }
-            } else {
-                client.sendQuickActionToTarget(ip = target.ip, macStr = target.mac, clientKey = target.clientKey, action = "screen_off")
-            }
+            val client = if (isActive) WebOsClient(context) else WebOsClient(context, pinnedTarget = target)
+            val res = QuickActionExecutor.runActiveLgWithRetry(client) { client.turnOffScreen() }
+            WidgetConnectionStatus.recordResult(context, target.id, connected = (res is WebOsClient.Result.Success))
             return webOsError(res, target.name)
         }
         return null
+    }
+
+    private fun tryForwardBluetoothToService(
+        appCtx: Context,
+        prefs: SharedPreferences,
+        action: String,
+        intent: Intent,
+    ): Boolean {
+        if (!BluetoothHidClient.hasConnectPermission(appCtx)) return false
+        val targetId = intent.getStringExtra(EXTRA_TARGET_ID).orEmpty()
+        val target = QuickAccessPrefs.resolveControllableDevice(prefs, targetId) ?: return false
+        if (!TvStore.isBtPc(target)) return false
+        val svcIntent = when (action) {
+            ACTION_DEVICE_CMD -> {
+                val cmd = WidgetCommand.fromId(intent.getStringExtra(EXTRA_CMD_ID)) ?: return false
+                if (cmd.opensQuickPad || toMiniAction(cmd) == null) return false
+                BluetoothWidgetService.createDeviceCmdIntent(appCtx, targetId, cmd, vibrate = false)
+            }
+            ACTION_PC_KEY_SHORTCUT -> {
+                val spec = intent.getStringExtra(EXTRA_SHORTCUT_SPEC).orEmpty()
+                val label = intent.getStringExtra(EXTRA_SHORTCUT_LABEL).orEmpty()
+                if (spec.isBlank() || PcShortcutStore.SystemAction.fromSpec(spec) == PcShortcutStore.SystemAction.WAKE_ON_LAN) {
+                    return false
+                }
+                BluetoothWidgetService.createPcShortcutIntent(appCtx, targetId, spec, label, vibrate = false)
+            }
+            else -> return false
+        }
+        return runCatching {
+            ContextCompat.startForegroundService(appCtx, svcIntent)
+            true
+        }.getOrDefault(false)
     }
 
     private fun executeLaunchApp(
@@ -194,49 +220,8 @@ class WidgetActionReceiver : BroadcastReceiver() {
     ): String? {
         val target = QuickAccessPrefs.resolveControllableDevice(prefs, targetId)
             ?: return "No controllable device saved"
-        val isActive = target.id == TvStore.activeId(prefs)
-        val label = appTitle.ifBlank { appId }
-
-        val err = when {
-            TvStore.isRoku(target) -> webOsError(RokuClient(context).launchApp(appId, target.ip), label)
-            TvStore.isSamsung(target) -> {
-                val samsung = SamsungTvClient(context)
-                val res = if (isActive && target.ip == samsung.tvIp) {
-                    samsung.launchApp(appId)
-                } else {
-                    samsung.launchAppOnTarget(target.ip, target.clientKey, appId)
-                }
-                if (res is SamsungTvClient.Result.Error) "Error launching $label: ${res.message}" else null
-            }
-            TvStore.isAndroidTvFamily(target) -> {
-                val shield = ShieldClient(context)
-                val res = if (isActive && target.ip == shield.deviceIp) {
-                    shield.launchApp(appId)
-                } else {
-                    shield.launchAppOnTarget(target, appId)
-                }
-                webOsError(res, label)
-            }
-            TvStore.isWifiPc(target) -> {
-                val wifi = QuickActionExecutor.ensureWifiPcConnected(context, target)
-                if (wifi != null) { wifi.launchApp(appId); null }
-                else "${target.name} is not connected"
-            }
-            TvStore.isLgTv(target) -> {
-                val client = WebOsClient(context)
-                val res = if (isActive && target.ip == client.tvIp) {
-                    QuickActionExecutor.runActiveLgWithRetry(client) { client.launchApp(appId) }
-                } else {
-                    client.sendQuickActionToTarget(ip = target.ip, macStr = target.mac, clientKey = target.clientKey, action = "launch:$appId")
-                }
-                webOsError(res, label)
-            }
-            else -> "App launching isn't supported on ${target.name}"
-        }
-        if (err == null && !TvStore.isBtPc(target)) {
-            HomeNetworkDetector.recordHomeNetwork(context, prefs)
-        }
-        return err
+        val outcome = QuickActionExecutor.executeLaunchApp(context, prefs, target, appId, appTitle)
+        return if (outcome.ok) null else outcome.message
     }
 
     private fun executeLightsPower(
@@ -253,7 +238,14 @@ class WidgetActionReceiver : BroadcastReceiver() {
             LightsPowerMode.OFF -> false
             LightsPowerMode.TOGGLE -> !(QuickActionExecutor.queryBulbsAnyOn(context, bulbs, timeoutMs = 1_400L) ?: false)
         }
-        return if (QuickActionExecutor.broadcastSmartCommand(context, bulbs, SmartCommand.SetPower(turnOn))) {
+        val ok = QuickActionExecutor.broadcastSmartCommand(context, bulbs, SmartCommand.SetPower(turnOn))
+        val effectiveProfileId = profileId.ifBlank {
+            TvStore.list(prefs).firstOrNull { TvStore.isSmartHome(it) }?.id.orEmpty()
+        }
+        if (effectiveProfileId.isNotBlank()) {
+            WidgetConnectionStatus.recordResult(context, effectiveProfileId, connected = ok)
+        }
+        return if (ok) {
             HomeNetworkDetector.recordHomeNetwork(context, prefs)
             null
         } else {
@@ -275,7 +267,9 @@ class WidgetActionReceiver : BroadcastReceiver() {
         if (bulbs.isEmpty()) return "No Smart Lights found"
         val scene = SmartHomeStore.loadScenes(prefs, profile.id).firstOrNull { it.id == sceneId }
             ?: return "Scene no longer exists"
-        return if (QuickActionExecutor.broadcastSmartCommand(context, bulbs, SmartCommand.ApplyScene(scene))) {
+        val ok = QuickActionExecutor.broadcastSmartCommand(context, bulbs, SmartCommand.ApplyScene(scene))
+        WidgetConnectionStatus.recordResult(context, profile.id, connected = ok)
+        return if (ok) {
             HomeNetworkDetector.recordHomeNetwork(context, prefs)
             null
         } else {
@@ -307,7 +301,31 @@ class WidgetActionReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        private val mainHandler = Handler(Looper.getMainLooper())
+        private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+        internal fun toMiniAction(cmd: WidgetCommand): QuickAccessPrefs.MiniAction? = when (cmd) {
+            WidgetCommand.POWER -> QuickAccessPrefs.MiniAction.POWER
+            WidgetCommand.MUTE -> QuickAccessPrefs.MiniAction.MUTE
+            WidgetCommand.VOL_DOWN -> QuickAccessPrefs.MiniAction.VOL_DOWN
+            WidgetCommand.VOL_UP -> QuickAccessPrefs.MiniAction.VOL_UP
+            WidgetCommand.PREV_TRACK -> QuickAccessPrefs.MiniAction.PREV_TRACK
+            WidgetCommand.PLAY_PAUSE -> QuickAccessPrefs.MiniAction.PLAY_PAUSE
+            WidgetCommand.NEXT_TRACK -> QuickAccessPrefs.MiniAction.NEXT_TRACK
+            WidgetCommand.BACK -> QuickAccessPrefs.MiniAction.BACK
+            WidgetCommand.HOME -> QuickAccessPrefs.MiniAction.HOME
+            WidgetCommand.MENU -> QuickAccessPrefs.MiniAction.MENU
+            WidgetCommand.INPUT -> QuickAccessPrefs.MiniAction.INPUT
+            WidgetCommand.UP -> QuickAccessPrefs.MiniAction.UP
+            WidgetCommand.DOWN -> QuickAccessPrefs.MiniAction.DOWN
+            WidgetCommand.LEFT -> QuickAccessPrefs.MiniAction.LEFT
+            WidgetCommand.RIGHT -> QuickAccessPrefs.MiniAction.RIGHT
+            WidgetCommand.OK -> QuickAccessPrefs.MiniAction.OK
+            WidgetCommand.SCREEN_OFF,
+            WidgetCommand.OPEN_PAD,
+            WidgetCommand.KEYBOARD,
+            WidgetCommand.KEY_SHORTCUTS,
+            WidgetCommand.APP_SHORTCUTS -> null
+        }
 
         const val ACTION_DEVICE_CMD = "com.nic.lgpower.WIDGET_DEVICE_CMD"
         const val ACTION_LAUNCH_APP = "com.nic.lgpower.WIDGET_LAUNCH_APP"

@@ -45,17 +45,9 @@ object TvStore {
         "Gold"        to 0xFFEAB308.toInt(),
     )
 
-    /** Suggested brand accent color per device type (opt-in; accents are off by default). */
-    fun defaultAccentForType(type: String): Int = when (type) {
-        TYPE_SHIELD     -> 0xFF76B900.toInt()
-        TYPE_SAMSUNG    -> 0xFF2979FF.toInt()
-        TYPE_ANDROID_TV -> 0xFF00BFA5.toInt()
-        TYPE_ROKU       -> 0xFF7C4DFF.toInt()
-        TYPE_WIFI_PC    -> 0xFF7C4DFF.toInt()
-        TYPE_BT_PC      -> 0xFF38BDF8.toInt()
-        TYPE_SMART_HOME -> 0xFFF59E0B.toInt()
-        else            -> 0xFFE63946.toInt() // LG webOS
-    }
+    /** Suggested brand accent color per device type (single source of truth in [DeviceCapabilities]). */
+    fun defaultAccentForType(type: String): Int =
+        DeviceCapabilities.forType(type).defaultAccentColor ?: 0xFFE63946.toInt()
 
     /**
      * Effective accent color for [tv], or null when disabled.
@@ -97,8 +89,13 @@ object TvStore {
     private const val ACTIVE = "active_tv"
     private const val SHORTCUTS = "app_shortcuts"
 
-    @Volatile private var cachedRawJson: String? = null
-    @Volatile private var cachedTvList: List<Tv>? = null
+    // Single immutable Pair guarantees atomic cache reads without torn (rawJson, parsedList) pairs.
+    @Volatile private var cachedList: Pair<String, List<Tv>>? = null
+
+    /** Clears the in-memory parsed device cache (call after bulk SharedPreferences restore). */
+    fun invalidateCache() {
+        cachedList = null
+    }
 
     /** Shortcuts are saved per TV; the pre-1.35 single list belongs to whichever TV was migrated. */
     fun shortcutsKey(prefs: SharedPreferences): String =
@@ -426,7 +423,7 @@ object TvStore {
     }
 
     // Installs from before saved TVs existed have only the flat prefs
-    private fun migrate(prefs: SharedPreferences) {
+    @Synchronized private fun migrate(prefs: SharedPreferences) {
         if (prefs.contains(LIST)) return
         val ip = prefs.getString("tv_ip", "") ?: ""
         if (ip.isBlank()) { write(prefs, emptyList()); return }
@@ -439,9 +436,8 @@ object TvStore {
 
     private fun read(prefs: SharedPreferences): List<Tv> {
         val raw = prefs.getString(LIST, "[]") ?: "[]"
-        val prevRaw = cachedRawJson
-        val prevList = cachedTvList
-        if (prevRaw == raw && prevList != null) return prevList
+        val snap = cachedList
+        if (snap != null && snap.first == raw) return snap.second
         val parsed = runCatching {
             val arr = JSONArray(raw)
             (0 until arr.length()).map { i ->
@@ -468,8 +464,7 @@ object TvStore {
                 )
             }
         }.getOrDefault(emptyList())
-        cachedRawJson = raw
-        cachedTvList = parsed
+        cachedList = raw to parsed
         return parsed
     }
 
@@ -492,8 +487,7 @@ object TvStore {
             arr.put(obj)
         }
         val json = arr.toString()
-        cachedRawJson = json
-        cachedTvList = tvs
+        cachedList = json to tvs
         prefs.edit().putString(LIST, json).apply()
     }
 }

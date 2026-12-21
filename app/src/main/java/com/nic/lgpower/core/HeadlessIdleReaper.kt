@@ -5,6 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseClient
+import com.nic.lgpower.devices.pc.BluetoothHidClient
+import com.nic.lgpower.devices.pc.BluetoothWidgetService
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.samsung.SamsungTvClient
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
@@ -75,7 +77,7 @@ internal class IdleReaperCoordinator(
     }
 
     companion object {
-        const val DEFAULT_IDLE_DELAY_MS = 8_000L
+        const val DEFAULT_IDLE_DELAY_MS = 25_000L
     }
 }
 
@@ -136,6 +138,9 @@ object HeadlessIdleReaper {
         runCatching { ShieldClient(appCtx).disconnect() }
         runCatching { ShieldMouseClient.getInstance(appCtx).disconnect() }
         runCatching { WifiPcClient.getInstance(appCtx).disconnect() }
+        if (!BluetoothWidgetService.isHoldingConnection()) {
+            runCatching { BluetoothHidClient.getInstance(appCtx).cancelPendingConnection() }
+        }
         runCatching { SmartDriverRegistry.closeAll() }
         runCatching { AppHttp.base.connectionPool.evictAll() }
     }

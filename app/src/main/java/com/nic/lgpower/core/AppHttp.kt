@@ -1,18 +1,23 @@
 package com.nic.lgpower.core
 
+import android.content.Context
+import android.net.Network
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
+import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
 /**
- * Shared base [OkHttpClient] so every HTTP/WebSocket client in the app shares a single
- * dispatcher thread pool and connection pool instead of spinning up separate pools per client.
+ * Shared base [OkHttpClient] and cached LAN-bound client factory so every HTTP/WebSocket client
+ * in the app shares a single dispatcher thread pool and connection pool instead of spinning up
+ * separate pools or allocating a fresh `NoDelaySocketFactory` client on every request.
  */
 internal object AppHttp {
 
@@ -20,6 +25,54 @@ internal object AppHttp {
 
     /** Standard verified-TLS builder sharing [base]'s dispatcher and connection pool. */
     fun newBuilder(): OkHttpClient.Builder = base.newBuilder()
+
+    private data class LanClientKey(
+        val networkHandle: Long,
+        val trustAll: Boolean,
+        val connectTimeoutMs: Long,
+        val readTimeoutMs: Long,
+        val pingIntervalSecs: Long,
+    )
+
+    private val lanCacheLock = Any()
+    private val lanClientCache = LinkedHashMap<LanClientKey, OkHttpClient>(8, 0.75f, true)
+    private const val MAX_CACHED_LAN_CLIENTS = 8
+
+    /**
+     * Returns a cached [OkHttpClient] bound to the current active LAN [Network] (or default
+     * routing when [targetIp] is on a USB/Wi-Fi tethered interface) with `TCP_NODELAY` enabled.
+     */
+    fun lanClientFor(
+        context: Context,
+        targetIp: String,
+        trustAll: Boolean = false,
+        connectTimeoutMs: Long = 3_000L,
+        readTimeoutMs: Long = 5_000L,
+        pingIntervalSecs: Long = 0L,
+    ): OkHttpClient {
+        val net: Network? = if (LanNetwork.isTethered(context, targetIp)) null else LanNetwork.get(context)
+        val handle = net?.networkHandle ?: 0L
+        val key = LanClientKey(handle, trustAll, connectTimeoutMs, readTimeoutMs, pingIntervalSecs)
+        synchronized(lanCacheLock) {
+            lanClientCache[key]?.let { return it }
+            val builder = if (trustAll) newLanTrustAllBuilder() else newBuilder()
+            val sf = NoDelaySocketFactory(net?.socketFactory ?: SocketFactory.getDefault())
+            val built = builder
+                .socketFactory(sf)
+                .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
+                .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+                .apply {
+                    if (pingIntervalSecs > 0L) pingInterval(pingIntervalSecs, TimeUnit.SECONDS)
+                }
+                .build()
+            lanClientCache[key] = built
+            while (lanClientCache.size > MAX_CACHED_LAN_CLIENTS) {
+                val eldest = lanClientCache.entries.iterator().next().key
+                lanClientCache.remove(eldest)
+            }
+            return built
+        }
+    }
 
     /**
      * Reads at most [maxBytes] from [body] into a UTF-8 string to prevent OOM crashes from

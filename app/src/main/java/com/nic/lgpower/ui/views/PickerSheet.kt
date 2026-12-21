@@ -17,6 +17,7 @@ fun Activity.showPickerSheet(
     onLongPress: ((String) -> Unit)? = null,
     onSelect: (String) -> Unit
 ) {
+    if (!isAlive()) return
     val dialog = Dialog(this)
     dialog.setContentView(R.layout.dialog_input_picker)
     val theme = ThemeManager.getActiveTheme(this)

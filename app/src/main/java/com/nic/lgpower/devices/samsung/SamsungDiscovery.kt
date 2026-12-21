@@ -66,19 +66,9 @@ object SamsungDiscovery {
 
         if (candidateIps.isEmpty()) return emptyList()
         val found = Collections.synchronizedList(mutableListOf<FoundSamsung>())
-        val probeLatch = CountDownLatch(candidateIps.size)
-        val pool = Executors.newFixedThreadPool(minOf(12, candidateIps.size))
-        for (ip in candidateIps) {
-            pool.submit {
-                try {
-                    probe(context, ip)?.let { found.add(it) }
-                } finally {
-                    probeLatch.countDown()
-                }
-            }
+        AppExecutors.runParallel(candidateIps, timeoutMs = 2_000L) { ip ->
+            probe(context, ip)?.let { found.add(it) }
         }
-        probeLatch.await(2000, TimeUnit.MILLISECONDS)
-        pool.shutdownNow()
         return found.sortedBy { it.info.name.lowercase() }
     }
 
@@ -134,43 +124,9 @@ object SamsungDiscovery {
     }
 
     private fun portScan(local: Inet4Address, network: Network?, out: MutableSet<String>) {
-        val base = local.address
-        val executor = Executors.newFixedThreadPool(50)
-        val latch = CountDownLatch(254)
-        for (i in 1..254) {
-            val hostBytes = byteArrayOf(base[0], base[1], base[2], i.toByte())
-            executor.submit {
-                try {
-                    val socket = network?.socketFactory?.createSocket() ?: Socket()
-                    socket.use {
-                        it.connect(InetSocketAddress(InetAddress.getByAddress(hostBytes), SamsungProto.PORT_WS), 300)
-                    }
-                    out.add(hostBytes.joinToString(".") { b -> (b.toInt() and 0xFF).toString() })
-                } catch (_: Exception) {
-                } finally {
-                    latch.countDown()
-                }
-            }
-        }
-        latch.await(SCAN_MS, TimeUnit.MILLISECONDS)
-        executor.shutdownNow()
+        LanNetwork.scanSubnetPort(local, network, SamsungProto.PORT_WS, connectTimeoutMs = 300, budgetMs = SCAN_MS, out = out)
     }
 
-    private fun getLocalIp(context: Context, network: Network?, lanOnly: Boolean): Inet4Address? {
-        if (network != null) {
-            val cm = context.applicationContext
-                .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            cm.getLinkProperties(network)?.linkAddresses
-                ?.map { it.address }
-                ?.filterIsInstance<Inet4Address>()
-                ?.firstOrNull()
-                ?.let { return it }
-        }
-        if (lanOnly) return null
-        return NetworkInterface.getNetworkInterfaces()?.asSequence()
-            ?.filter { it.isUp && !it.isLoopback }
-            ?.flatMap { it.inetAddresses.asSequence() }
-            ?.filterIsInstance<Inet4Address>()
-            ?.firstOrNull()
-    }
+    private fun getLocalIp(context: Context, network: Network?, lanOnly: Boolean): Inet4Address? =
+        LanNetwork.getLocalIpv4(context, network, lanOnly)
 }

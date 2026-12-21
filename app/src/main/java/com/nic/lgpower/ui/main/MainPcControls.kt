@@ -46,7 +46,7 @@ import com.nic.lgpower.devices.pc.PcTouchpadGesture
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.pc.WifiPcDiscovery
 import com.nic.lgpower.devices.pc.applyPcShortcutMediaIcon
-import com.nic.lgpower.devices.pc.createDraggableBottomSheet
+import com.nic.lgpower.ui.views.createDraggableBottomSheet
 import com.nic.lgpower.devices.pc.showPcShortcutDialog
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.ui.setup.SetupActivity

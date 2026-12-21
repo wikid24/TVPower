@@ -2,16 +2,52 @@ package com.nic.lgpower.ui.views
 
 import android.app.Activity
 import android.app.Dialog
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.LinearLayout
-import com.nic.lgpower.R
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.nic.lgpower.ui.theme.ThemeConfig
+
+/** Converts dp to integer pixels using this Context's display density. */
+internal fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+/** Converts dp to float pixels using this Context's display density. */
+internal fun Context.dpf(value: Float): Float = value * resources.displayMetrics.density
+
+/** True when this Activity is still safe to host dialogs or UI updates. */
+internal fun Activity.isAlive(): Boolean = !isFinishing && !isDestroyed
 
 /**
- * Shared programmatic drawable & bottom-sheet helpers used across dialogs and settings screens
- * to avoid duplicating GradientDrawable and Dialog window boilerplate.
+ * Shows [dialog] only if this Activity is alive and binds an `ON_DESTROY` observer so the window
+ * is always dismissed before teardown (preventing `WindowLeaked` crashes).
+ */
+internal fun AppCompatActivity.showManagedDialog(dialog: Dialog): Boolean {
+    if (!isAlive()) return false
+    val observer = LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_DESTROY && dialog.isShowing) {
+            runCatching { dialog.dismiss() }
+        }
+    }
+    lifecycle.addObserver(observer)
+    dialog.setOnDismissListener {
+        lifecycle.removeObserver(observer)
+    }
+    dialog.show()
+    return true
+}
+
+/**
+ * Shared programmatic drawable, dialog & bottom-sheet helpers used across dialogs and settings
+ * screens to avoid duplicating GradientDrawable, AlertDialog styling, and Dialog window boilerplate.
  */
 internal object UiKit {
 
@@ -42,12 +78,44 @@ internal object UiKit {
         }
     }
 
+    fun themedEditText(
+        context: Context,
+        theme: ThemeConfig,
+        hintText: String = "",
+        initialText: String = "",
+    ): EditText = EditText(context).apply {
+        if (hintText.isNotEmpty()) hint = hintText
+        if (initialText.isNotEmpty()) setText(initialText)
+        setSingleLine()
+        setTextColor(theme.primaryText)
+        setHintTextColor(theme.secondaryText)
+        background = roundedBg(
+            fillColor = theme.windowBg,
+            radiusPx = context.dpf(10f),
+            strokeWidthPx = context.dp(1),
+            strokeColor = theme.btnGhostBorder,
+        )
+        setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
+    }
+
+    fun styleAlertDialog(dialog: AlertDialog, theme: ThemeConfig) {
+        val ctx = dialog.context
+        dialog.window?.setBackgroundDrawable(roundedBg(theme.surfaceBg, ctx.dpf(16f)))
+        dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
+        dialog.findViewById<TextView>(android.R.id.message)?.setTextColor(theme.secondaryText)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(theme.btnAccentBg)
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(theme.secondaryText)
+    }
+
     fun showBottomSheetDialog(
         dialog: Dialog,
         content: View,
         heightPx: Int = WindowManager.LayoutParams.WRAP_CONTENT,
         softInputAdjust: Boolean = false,
     ) {
+        val hostActivity = unwrapActivity(dialog.context)
+        if (hostActivity != null && !hostActivity.isAlive()) return
         dialog.setContentView(content)
         dialog.window?.apply {
             setBackgroundDrawableResource(android.R.color.transparent)
@@ -62,5 +130,14 @@ internal object UiKit {
             attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
         }
         dialog.show()
+    }
+
+    private fun unwrapActivity(context: Context): Activity? {
+        var cur: Context? = context
+        while (cur is ContextWrapper) {
+            if (cur is Activity) return cur
+            cur = cur.baseContext
+        }
+        return null
     }
 }

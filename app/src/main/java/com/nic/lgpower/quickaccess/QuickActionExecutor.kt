@@ -24,6 +24,7 @@ import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.devices.smarthome.YeelightDriver
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.devices.webos.macList
+import com.nic.lgpower.ui.widgets.WidgetConnectionStatus
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -50,27 +51,45 @@ object QuickActionExecutor {
         prefs: SharedPreferences,
         configuredTargetId: String,
         action: QuickAccessPrefs.MiniAction,
+        deadlineMs: Long = 0L,
+    ): ActionOutcome {
+        val target = QuickAccessPrefs.resolveControllableDevice(prefs, configuredTargetId)
+            ?: return ActionOutcome(false, message = "No controllable device saved")
+        val driver = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(target)
+        return driver?.executeAction(context, prefs, target, action, deadlineMs)
+            ?: executeActionForTarget(context, prefs, target, action, deadlineMs)
+    }
+
+    internal fun executeActionForTarget(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        action: QuickAccessPrefs.MiniAction,
+        deadlineMs: Long = 0L,
     ): ActionOutcome {
         val appCtx = context.applicationContext
         HeadlessIdleReaper.onBackgroundCommandStarted(appCtx)
         try {
-            val target = QuickAccessPrefs.resolveControllableDevice(prefs, configuredTargetId)
-                ?: return ActionOutcome(false, message = "No controllable device saved")
-
             val activeId = TvStore.activeId(prefs)
             val isActive = target.id == activeId
+            val budgetMs = if (deadlineMs > 0L) {
+                (deadlineMs - System.currentTimeMillis()).coerceIn(800L, 4_000L)
+            } else {
+                0L
+            }
 
             val outcome = when {
                 TvStore.isRoku(target) -> executeRoku(appCtx, target, action)
                 TvStore.isSamsung(target) -> executeSamsung(appCtx, target, isActive, action)
                 TvStore.isAndroidTvFamily(target) -> executeAndroidTv(appCtx, target, isActive, action)
-                TvStore.isWifiPc(target) -> executeWifiPc(appCtx, target, action)
-                TvStore.isBtPc(target) -> executeBtPc(appCtx, target, action)
+                TvStore.isWifiPc(target) -> executeWifiPc(appCtx, target, action, budgetMs)
+                TvStore.isBtPc(target) -> executeBtPc(appCtx, target, action, budgetMs)
                 else -> executeLgWebOs(appCtx, target, isActive, action)
             }
             if (outcome.ok && !TvStore.isBtPc(target)) {
                 HomeNetworkDetector.recordHomeNetwork(appCtx, prefs)
             }
+            WidgetConnectionStatus.recordResult(appCtx, target.id, connected = outcome.ok)
             return outcome
         } finally {
             HeadlessIdleReaper.onBackgroundCommandFinished(appCtx)
@@ -78,14 +97,13 @@ object QuickActionExecutor {
     }
 
     /**
-     * Runs an active-TV LG webOS command with stale-socket reset before the attempt and one
-     * automatic `forceResetConnection()` retry if the first call fails.
+     * Runs an LG webOS command on the existing warm socket first for instant response (~15 ms),
+     * falling back to one automatic `forceResetConnection()` retry if the socket went stale.
      */
     internal fun runActiveLgWithRetry(
         client: WebOsClient,
         send: () -> WebOsClient.Result,
     ): WebOsClient.Result {
-        client.resetConnection()
         val first = send()
         if (first !is WebOsClient.Result.Error) return first
         client.forceResetConnection()
@@ -94,7 +112,8 @@ object QuickActionExecutor {
 
     /**
      * Ensures [WifiPcClient] is connected to [pc] for a headless command, returning the client
-     * if connected within [timeoutMs], or null if unreachable.
+     * if connected within [timeoutMs], or null if unreachable. Uses an event-driven listener latch
+     * instead of busy-polling.
      */
     internal fun ensureWifiPcConnected(
         context: Context,
@@ -102,12 +121,24 @@ object QuickActionExecutor {
         timeoutMs: Long = 2_200L,
     ): WifiPcClient? {
         val wifi = WifiPcClient.getInstance(context.applicationContext)
-        if (!wifi.isConnectedTo(pc.ip) && pc.ip.isNotBlank() && pc.clientKey.isNotBlank()) {
-            wifi.connect(pc.ip, pc.clientKey, pc.name)
-            val until = System.currentTimeMillis() + timeoutMs
-            while (!wifi.isConnectedTo(pc.ip) && System.currentTimeMillis() < until) {
-                runCatching { Thread.sleep(60) }
+        if (wifi.isConnectedTo(pc.ip)) return wifi
+        if (pc.ip.isBlank() || pc.clientKey.isBlank()) return null
+        val latch = CountDownLatch(1)
+        val listener: (WifiPcClient.State) -> Unit = { st ->
+            if ((st is WifiPcClient.State.Connected && st.ip.equals(pc.ip, ignoreCase = true)) ||
+                st is WifiPcClient.State.NeedsPairing
+            ) {
+                latch.countDown()
             }
+        }
+        wifi.addStateListener(listener)
+        try {
+            wifi.connect(pc.ip, pc.clientKey, pc.name)
+            if (!wifi.isConnectedTo(pc.ip)) {
+                runCatching { latch.await(timeoutMs, TimeUnit.MILLISECONDS) }
+            }
+        } finally {
+            wifi.removeStateListener(listener)
         }
         return if (wifi.isConnectedTo(pc.ip)) wifi else null
     }
@@ -120,38 +151,56 @@ object QuickActionExecutor {
     internal fun ensureBluetoothPcConnected(
         context: Context,
         pc: TvStore.Tv,
-        timeoutMs: Long = 3_500L,
+        timeoutMs: Long = 5_000L,
     ): BluetoothHidClient? {
         val appCtx = context.applicationContext
         val bt = BluetoothHidClient.getInstance(appCtx)
         val addr = pc.ip
-        if (bt.isLiveConnectedTo(addr)) {
-            return bt
-        }
+        if (bt.isLiveConnectedTo(addr)) return bt
         if (addr.isBlank() || !BluetoothHidClient.isSupported() || !BluetoothHidClient.hasConnectPermission(appCtx)) {
             return null
         }
-        bt.start(addr)
-        var retriedWithReset = false
         val until = System.currentTimeMillis() + timeoutMs
-        while (!bt.isConnected() && System.currentTimeMillis() < until) {
-            when (bt.state()) {
+        val retriedWithReset = AtomicBoolean(false)
+        val latch = CountDownLatch(1)
+        val listener: (BluetoothHidClient.State) -> Unit = { st ->
+            when (st) {
+                is BluetoothHidClient.State.Connected -> {
+                    if (addr.isBlank() || st.address.equals(addr, ignoreCase = true)) {
+                        latch.countDown()
+                    }
+                }
                 BluetoothHidClient.State.BluetoothOff,
                 BluetoothHidClient.State.NeedsPermission,
                 BluetoothHidClient.State.Unsupported,
-                is BluetoothHidClient.State.NotPaired -> return null
+                is BluetoothHidClient.State.NotPaired -> latch.countDown()
                 BluetoothHidClient.State.Disconnected -> {
                     val remaining = until - System.currentTimeMillis()
-                    if (!retriedWithReset && remaining > 1_200L) {
-                        retriedWithReset = true
-                        bt.forceReconnect(addr)
+                    if (remaining > 1_200L && retriedWithReset.compareAndSet(false, true)) {
+                        AppExecutors.io { bt.forceReconnect(addr) }
                     }
                 }
                 else -> Unit
             }
-            runCatching { Thread.sleep(80) }
         }
-        return if (bt.isConnected()) bt else null
+        bt.addStateListener(listener)
+        try {
+            bt.start(addr)
+            if (!bt.isLiveConnectedTo(addr)) {
+                val cur = bt.state()
+                if (cur is BluetoothHidClient.State.Disconnected &&
+                    (until - System.currentTimeMillis()) > 1_200L &&
+                    retriedWithReset.compareAndSet(false, true)
+                ) {
+                    bt.forceReconnect(addr)
+                }
+                val waitMs = (until - System.currentTimeMillis()).coerceAtLeast(1L)
+                runCatching { latch.await(waitMs, TimeUnit.MILLISECONDS) }
+            }
+        } finally {
+            bt.removeStateListener(listener)
+        }
+        return if (bt.isLiveConnectedTo(addr)) bt else null
     }
 
     private fun executeLgWebOs(
@@ -160,57 +209,54 @@ object QuickActionExecutor {
         isActive: Boolean,
         action: QuickAccessPrefs.MiniAction,
     ): ActionOutcome {
-        val client = WebOsClient(context)
-        val res = if (isActive && tv.ip == client.tvIp) {
-            if (action == QuickAccessPrefs.MiniAction.POWER) {
-                client.resetConnection()
-                val presence = run {
-                    val stop = client.watchPower { }
-                    try { client.awaitPresence(2_500, whileConnectingMs = 6_000) } finally { stop() }
-                }
-                when {
-                    presence is WebOsClient.Presence.Reported && presence.isOn -> client.turnOff()
-                    presence is WebOsClient.Presence.Unknown && client.commandMaybeUp() -> {
-                        val off = client.turnOff()
-                        if (off is WebOsClient.Result.Error && macList(tv.mac).isNotEmpty()) {
-                            client.sendWakeOnLanTo(tv.ip, tv.mac)
-                            WebOsClient.Result.Success
-                        } else off
-                    }
-                    macList(tv.mac).isNotEmpty() -> {
+        // Reuse the warm shared command + pointer sessions for BOTH active and pinned LG TVs
+        // without mutating active prefs (WebOsClient pinnedTarget avoids 2x cold TLS per tap).
+        val client = if (isActive) WebOsClient(context) else WebOsClient(context, pinnedTarget = tv)
+        val res = if (action == QuickAccessPrefs.MiniAction.POWER) {
+            val presence = run {
+                val stop = client.watchPower { }
+                try { client.awaitPresence(2_000, whileConnectingMs = 4_000) } finally { stop() }
+            }
+            when {
+                presence is WebOsClient.Presence.Reported && presence.isOn -> client.turnOff()
+                presence is WebOsClient.Presence.Unknown && client.commandMaybeUp() -> {
+                    val off = client.turnOff()
+                    if (off is WebOsClient.Result.Error && macList(tv.mac).isNotEmpty()) {
                         client.sendWakeOnLanTo(tv.ip, tv.mac)
                         WebOsClient.Result.Success
-                    }
-                    else -> WebOsClient.Result.Error("Can't reach ${tv.name}")
+                    } else off
                 }
-            } else {
-                runActiveLgWithRetry(client) {
-                    when (action) {
-                        QuickAccessPrefs.MiniAction.MUTE -> client.muteToggle()
-                        QuickAccessPrefs.MiniAction.VOL_UP -> client.volumeUp()
-                        QuickAccessPrefs.MiniAction.VOL_DOWN -> client.volumeDown()
-                        QuickAccessPrefs.MiniAction.PREV_TRACK -> client.pressKey("REWIND")
-                        QuickAccessPrefs.MiniAction.PLAY_PAUSE -> client.pressKey("PLAY")
-                        QuickAccessPrefs.MiniAction.NEXT_TRACK -> client.pressKey("FASTFORWARD")
-                        QuickAccessPrefs.MiniAction.OK -> client.pressEnter()
-                        QuickAccessPrefs.MiniAction.BACK -> client.pressKey("BACK")
-                        QuickAccessPrefs.MiniAction.HOME -> client.pressKey("HOME")
-                        QuickAccessPrefs.MiniAction.MENU -> client.pressKey("MENU")
-                        QuickAccessPrefs.MiniAction.INPUT -> client.pressKey("HOME")
-                        QuickAccessPrefs.MiniAction.UP -> client.pressUp()
-                        QuickAccessPrefs.MiniAction.DOWN -> client.pressDown()
-                        QuickAccessPrefs.MiniAction.LEFT -> client.pressLeft()
-                        QuickAccessPrefs.MiniAction.RIGHT -> client.pressRight()
-                        QuickAccessPrefs.MiniAction.POWER,
-                        QuickAccessPrefs.MiniAction.OPEN_PAD,
-                        QuickAccessPrefs.MiniAction.KEYBOARD,
-                        QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
-                        QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> WebOsClient.Result.Success
-                    }
+                macList(tv.mac).isNotEmpty() -> {
+                    client.sendWakeOnLanTo(tv.ip, tv.mac)
+                    WebOsClient.Result.Success
                 }
+                else -> WebOsClient.Result.Error("Can't reach ${tv.name}")
             }
         } else {
-            client.sendQuickActionToTarget(ip = tv.ip, macStr = tv.mac, clientKey = tv.clientKey, action = action.id)
+            runActiveLgWithRetry(client) {
+                when (action) {
+                    QuickAccessPrefs.MiniAction.MUTE -> client.muteToggle()
+                    QuickAccessPrefs.MiniAction.VOL_UP -> client.volumeUp()
+                    QuickAccessPrefs.MiniAction.VOL_DOWN -> client.volumeDown()
+                    QuickAccessPrefs.MiniAction.PREV_TRACK -> client.pressKey("REWIND")
+                    QuickAccessPrefs.MiniAction.PLAY_PAUSE -> client.pressKey("PLAY")
+                    QuickAccessPrefs.MiniAction.NEXT_TRACK -> client.pressKey("FASTFORWARD")
+                    QuickAccessPrefs.MiniAction.OK -> client.pressEnter()
+                    QuickAccessPrefs.MiniAction.BACK -> client.pressKey("BACK")
+                    QuickAccessPrefs.MiniAction.HOME -> client.pressKey("HOME")
+                    QuickAccessPrefs.MiniAction.MENU -> client.pressKey("MENU")
+                    QuickAccessPrefs.MiniAction.INPUT -> client.pressKey("HOME")
+                    QuickAccessPrefs.MiniAction.UP -> client.pressUp()
+                    QuickAccessPrefs.MiniAction.DOWN -> client.pressDown()
+                    QuickAccessPrefs.MiniAction.LEFT -> client.pressLeft()
+                    QuickAccessPrefs.MiniAction.RIGHT -> client.pressRight()
+                    QuickAccessPrefs.MiniAction.POWER,
+                    QuickAccessPrefs.MiniAction.OPEN_PAD,
+                    QuickAccessPrefs.MiniAction.KEYBOARD,
+                    QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
+                    QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> WebOsClient.Result.Success
+                }
+            }
         }
         return when (res) {
             is WebOsClient.Result.Success -> ActionOutcome(true, tv.name)
@@ -225,7 +271,7 @@ object QuickActionExecutor {
         isActive: Boolean,
         action: QuickAccessPrefs.MiniAction,
     ): ActionOutcome {
-        val samsung = SamsungTvClient(context)
+        val samsung = if (isActive) SamsungTvClient(context) else SamsungTvClient(context, pinnedTarget = tv)
         val key = when (action) {
             QuickAccessPrefs.MiniAction.POWER -> SamsungProto.KEY_POWER
             QuickAccessPrefs.MiniAction.MUTE -> SamsungProto.KEY_MUTE
@@ -248,28 +294,24 @@ object QuickActionExecutor {
             QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
             QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> return ActionOutcome(true, tv.name)
         }
-        if (isActive && tv.ip == samsung.tvIp) {
-            fun sendOnce(): SamsungTvClient.Result =
-                if (action == QuickAccessPrefs.MiniAction.POWER) samsung.togglePower(fullPowerOff = false)
-                else samsung.sendKey(key)
-            val first = sendOnce()
-            val res = if (first is SamsungTvClient.Result.Error && action != QuickAccessPrefs.MiniAction.POWER) {
-                SamsungTvClient.resetConnection()
-                sendOnce()
-            } else first
+        if (action == QuickAccessPrefs.MiniAction.POWER) {
+            val res = if (isActive) samsung.togglePower(fullPowerOff = false)
+            else samsung.togglePowerOnTarget(tv.ip, tv.clientKey, tv.mac)
             return when (res) {
                 is SamsungTvClient.Result.Success -> ActionOutcome(true, tv.name)
                 is SamsungTvClient.Result.Error -> ActionOutcome(false, tv.name, res.message)
             }
         }
-        if (action == QuickAccessPrefs.MiniAction.POWER) {
-            return when (val res = samsung.togglePowerOnTarget(tv.ip, tv.clientKey, tv.mac)) {
-                is SamsungTvClient.Result.Success -> ActionOutcome(true, tv.name)
-                is SamsungTvClient.Result.Error -> ActionOutcome(false, tv.name, res.message)
-            }
+        // Reuse the warm persistent WebSocket for both active and pinned Samsung TVs
+        val first = samsung.sendKey(key)
+        val res = if (first is SamsungTvClient.Result.Error) {
+            SamsungTvClient.resetConnection()
+            samsung.sendKey(key)
+        } else first
+        return when (res) {
+            is SamsungTvClient.Result.Success -> ActionOutcome(true, tv.name)
+            is SamsungTvClient.Result.Error -> ActionOutcome(false, tv.name, res.message)
         }
-        val ok = samsung.sendKeyToTarget(tv.ip, tv.clientKey, key)
-        return if (ok) ActionOutcome(true, tv.name) else ActionOutcome(false, tv.name, "Could not reach ${tv.name}")
     }
 
     private fun executeAndroidTv(
@@ -300,38 +342,31 @@ object QuickActionExecutor {
             QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
             QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> return ActionOutcome(true, tv.name)
         }
-        val shield = ShieldClient(context)
+        // Reuse the warm persistent mTLS session for both active and pinned Shield/Android TVs
+        val shield = if (isActive) ShieldClient(context) else ShieldClient(context, pinnedTarget = tv)
         if (action == QuickAccessPrefs.MiniAction.MENU && TvStore.isShield(tv)) {
-            val ok = if (isActive && tv.ip == shield.deviceIp) {
-                shield.pressSettings() is WebOsClient.Result.Success
-            } else {
-                shield.openSettingsOnTarget(tv)
-            }
+            val ok = shield.pressSettings() is WebOsClient.Result.Success || shield.openSettingsOnTarget(tv)
             return if (ok) ActionOutcome(true, tv.name) else ActionOutcome(false, tv.name, "Could not reach ${tv.name}")
         }
         val isPower = action == QuickAccessPrefs.MiniAction.POWER
-        if (isActive && tv.ip == shield.deviceIp) {
-            if (isPower && tv.mac.isNotBlank()) {
-                runCatching { com.nic.lgpower.core.WakeOnLan.send(context, tv.ip, tv.mac) }
-            }
-            val first = shield.sendKey(keyCode)
-            if (first is WebOsClient.Result.Success) return ActionOutcome(true, tv.name)
-            if (first is WebOsClient.Result.NeedsPairing) {
-                return ActionOutcome(false, tv.name, "Re-pair ${tv.name} in app")
-            }
-            // Fall back to retry-enabled one-shot TLS (also handles sleeping/waking Shield)
-            val fallbackOk = shield.sendKeyToTarget(
-                tv.ip,
-                keyCode,
-                timeoutMs = if (isPower) 5_000 else 3_000,
-                mac = tv.mac,
-                isPower = isPower,
-            )
-            return if (fallbackOk) ActionOutcome(true, tv.name)
-            else ActionOutcome(false, tv.name, "Could not reach ${tv.name}")
+        if (isPower && tv.mac.isNotBlank()) {
+            runCatching { com.nic.lgpower.core.WakeOnLan.send(context, tv.ip, tv.mac) }
         }
-        val ok = shield.sendKeyToTarget(tv.ip, keyCode, mac = tv.mac, isPower = isPower)
-        return if (ok) ActionOutcome(true, tv.name) else ActionOutcome(false, tv.name, "Could not reach ${tv.name}")
+        val first = shield.sendKey(keyCode)
+        if (first is WebOsClient.Result.Success) return ActionOutcome(true, tv.name)
+        if (first is WebOsClient.Result.NeedsPairing) {
+            return ActionOutcome(false, tv.name, "Re-pair ${tv.name} in app")
+        }
+        // Fall back to retry-enabled one-shot TLS (handles sleeping/waking Shield cleanly)
+        val fallbackOk = shield.sendKeyToTarget(
+            tv.ip,
+            keyCode,
+            timeoutMs = if (isPower) 4_000 else 2_800,
+            mac = tv.mac,
+            isPower = isPower,
+        )
+        return if (fallbackOk) ActionOutcome(true, tv.name)
+        else ActionOutcome(false, tv.name, "Could not reach ${tv.name}")
     }
 
     private fun executeRoku(
@@ -373,13 +408,15 @@ object QuickActionExecutor {
         context: Context,
         pc: TvStore.Tv,
         action: QuickAccessPrefs.MiniAction,
+        budgetMs: Long = 0L,
     ): ActionOutcome {
+        val connectTimeout = if (budgetMs > 0L) minOf(2_200L, budgetMs) else 2_200L
         if (action == QuickAccessPrefs.MiniAction.POWER) {
-            // Try a quick connect first so an awake PC sleeps even after HeadlessIdleReaper
-            // closed the idle socket; if unreachable and a MAC is saved, wake it via WoL.
-            val wifi = ensureWifiPcConnected(context, pc, timeoutMs = 1_500L)
+            val powerTimeout = if (budgetMs > 0L) minOf(1_500L, budgetMs) else 1_500L
+            val wifi = ensureWifiPcConnected(context, pc, timeoutMs = powerTimeout)
             if (wifi != null) {
                 wifi.sendSystemAction(WifiPcProto.SYS_SLEEP)
+                wifi.flushPendingActions(600L)
                 return ActionOutcome(true, pc.name)
             }
             if (macList(pc.mac).isNotEmpty()) {
@@ -388,76 +425,164 @@ object QuickActionExecutor {
             }
             return ActionOutcome(false, pc.name, "${pc.name} is not connected")
         }
-        val wifi = ensureWifiPcConnected(context, pc)
+        val wifi = ensureWifiPcConnected(context, pc, timeoutMs = connectTimeout)
             ?: return ActionOutcome(false, pc.name, "${pc.name} is not connected")
-        when (action) {
-            QuickAccessPrefs.MiniAction.POWER -> Unit
-            QuickAccessPrefs.MiniAction.MUTE ->
-                wifi.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_MUTE))
-            QuickAccessPrefs.MiniAction.VOL_UP ->
-                wifi.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_UP))
-            QuickAccessPrefs.MiniAction.VOL_DOWN ->
-                wifi.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_DOWN))
-            QuickAccessPrefs.MiniAction.PREV_TRACK ->
-                wifi.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_PREV_TRACK))
-            QuickAccessPrefs.MiniAction.PLAY_PAUSE ->
-                wifi.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_PLAY_PAUSE))
-            QuickAccessPrefs.MiniAction.NEXT_TRACK ->
-                wifi.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_NEXT_TRACK))
-            QuickAccessPrefs.MiniAction.OK -> wifi.sendKeyTap(HidProtocol.KEY_ENTER)
-            QuickAccessPrefs.MiniAction.BACK -> wifi.sendKeyTap(HidProtocol.KEY_ESC)
-            QuickAccessPrefs.MiniAction.HOME -> wifi.sendKeyTap(HidProtocol.KEY_HOME)
-            QuickAccessPrefs.MiniAction.MENU,
-            QuickAccessPrefs.MiniAction.INPUT -> wifi.sendKeyTap(HidProtocol.KEY_MENU)
-            QuickAccessPrefs.MiniAction.UP -> wifi.sendKeyTap(HidProtocol.KEY_UP)
-            QuickAccessPrefs.MiniAction.DOWN -> wifi.sendKeyTap(HidProtocol.KEY_DOWN)
-            QuickAccessPrefs.MiniAction.LEFT -> wifi.sendKeyTap(HidProtocol.KEY_LEFT)
-            QuickAccessPrefs.MiniAction.RIGHT -> wifi.sendKeyTap(HidProtocol.KEY_RIGHT)
-            QuickAccessPrefs.MiniAction.OPEN_PAD,
-            QuickAccessPrefs.MiniAction.KEYBOARD,
-            QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
-            QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> {}
+        val out = executePcSinkAction(wifi, pc.name, action)
+        wifi.flushPendingActions(600L)
+        return out
+    }
+
+    private fun btFailureMessage(context: Context, pc: TvStore.Tv): String {
+        val bt = BluetoothHidClient.getInstance(context.applicationContext)
+        return when (bt.state()) {
+            BluetoothHidClient.State.BluetoothOff -> "Bluetooth is off"
+            BluetoothHidClient.State.NeedsPermission -> "Bluetooth permission required — open TV Power"
+            is BluetoothHidClient.State.NotPaired -> "${pc.name} is not paired over Bluetooth"
+            else -> "${pc.name} Bluetooth not connected"
         }
-        return ActionOutcome(true, pc.name)
+    }
+
+    private fun runVerifiedBtSend(
+        context: Context,
+        pc: TvStore.Tv,
+        connectTimeoutMs: Long,
+        dispatch: (BluetoothHidClient) -> Unit,
+    ): ActionOutcome {
+        repeat(2) { attempt ->
+            val timeout = if (attempt == 0) connectTimeoutMs else 2_500L
+            val bt = ensureBluetoothPcConnected(context, pc, timeoutMs = timeout)
+                ?: return ActionOutcome(false, pc.name, btFailureMessage(context, pc))
+            bt.awaitHostSettleIfJustConnected(420L)
+            bt.wakeLink()
+            bt.beginSendBatch()
+            dispatch(bt)
+            if (bt.flushPendingActions(700L)) {
+                return ActionOutcome(true, pc.name)
+            }
+            if (attempt == 0) {
+                bt.forceReconnect(pc.ip)
+            }
+        }
+        return ActionOutcome(false, pc.name, "Could not send command to ${pc.name}")
     }
 
     private fun executeBtPc(
         context: Context,
         pc: TvStore.Tv,
         action: QuickAccessPrefs.MiniAction,
+        budgetMs: Long = 0L,
     ): ActionOutcome {
-        val bt = ensureBluetoothPcConnected(context, pc)
-            ?: return ActionOutcome(false, pc.name, "${pc.name} Bluetooth not connected")
+        if (action == QuickAccessPrefs.MiniAction.POWER) {
+            return ActionOutcome(false, pc.name, "${pc.name} does not support Power over Bluetooth")
+        }
+        val connectTimeout = if (budgetMs > 0L) minOf(4_500L, budgetMs) else 5_000L
+        return runVerifiedBtSend(context, pc, connectTimeout) { bt ->
+            executePcSinkAction(bt, pc.name, action)
+        }
+    }
+
+    private fun executePcSinkAction(
+        sink: com.nic.lgpower.devices.pc.PcInputSink,
+        pcName: String,
+        action: QuickAccessPrefs.MiniAction,
+    ): ActionOutcome {
         when (action) {
-            QuickAccessPrefs.MiniAction.POWER ->
-                return ActionOutcome(false, pc.name, "${pc.name} does not support Power over Bluetooth")
             QuickAccessPrefs.MiniAction.MUTE ->
-                bt.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_MUTE))
+                sink.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_MUTE))
             QuickAccessPrefs.MiniAction.VOL_UP ->
-                bt.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_UP))
+                sink.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_UP))
             QuickAccessPrefs.MiniAction.VOL_DOWN ->
-                bt.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_DOWN))
+                sink.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_DOWN))
             QuickAccessPrefs.MiniAction.PREV_TRACK ->
-                bt.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_PREV_TRACK))
+                sink.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_PREV_TRACK))
             QuickAccessPrefs.MiniAction.PLAY_PAUSE ->
-                bt.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_PLAY_PAUSE))
+                sink.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_PLAY_PAUSE))
             QuickAccessPrefs.MiniAction.NEXT_TRACK ->
-                bt.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_NEXT_TRACK))
-            QuickAccessPrefs.MiniAction.OK -> bt.sendKeyTap(HidProtocol.KEY_ENTER)
-            QuickAccessPrefs.MiniAction.BACK -> bt.sendKeyTap(HidProtocol.KEY_ESC)
-            QuickAccessPrefs.MiniAction.HOME -> bt.sendKeyTap(HidProtocol.KEY_HOME)
+                sink.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_NEXT_TRACK))
+            QuickAccessPrefs.MiniAction.OK -> sink.sendKeyTap(HidProtocol.KEY_ENTER)
+            QuickAccessPrefs.MiniAction.BACK -> sink.sendKeyTap(HidProtocol.KEY_ESC)
+            QuickAccessPrefs.MiniAction.HOME -> sink.sendKeyTap(HidProtocol.KEY_HOME)
             QuickAccessPrefs.MiniAction.MENU,
-            QuickAccessPrefs.MiniAction.INPUT -> bt.sendKeyTap(HidProtocol.KEY_MENU)
-            QuickAccessPrefs.MiniAction.UP -> bt.sendKeyTap(HidProtocol.KEY_UP)
-            QuickAccessPrefs.MiniAction.DOWN -> bt.sendKeyTap(HidProtocol.KEY_DOWN)
-            QuickAccessPrefs.MiniAction.LEFT -> bt.sendKeyTap(HidProtocol.KEY_LEFT)
-            QuickAccessPrefs.MiniAction.RIGHT -> bt.sendKeyTap(HidProtocol.KEY_RIGHT)
+            QuickAccessPrefs.MiniAction.INPUT -> sink.sendKeyTap(HidProtocol.KEY_MENU)
+            QuickAccessPrefs.MiniAction.UP -> sink.sendKeyTap(HidProtocol.KEY_UP)
+            QuickAccessPrefs.MiniAction.DOWN -> sink.sendKeyTap(HidProtocol.KEY_DOWN)
+            QuickAccessPrefs.MiniAction.LEFT -> sink.sendKeyTap(HidProtocol.KEY_LEFT)
+            QuickAccessPrefs.MiniAction.RIGHT -> sink.sendKeyTap(HidProtocol.KEY_RIGHT)
+            QuickAccessPrefs.MiniAction.POWER,
             QuickAccessPrefs.MiniAction.OPEN_PAD,
             QuickAccessPrefs.MiniAction.KEYBOARD,
             QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
-            QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> {}
+            QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> Unit
         }
-        return ActionOutcome(true, pc.name)
+        return ActionOutcome(true, pcName)
+    }
+
+    /**
+     * Unified headless app launcher shared by home-screen widgets and [QuickPadActivity].
+     * Never mutates active device prefs when targeting a pinned device.
+     */
+    fun executeLaunchApp(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        appId: String,
+        appTitle: String = "",
+    ): ActionOutcome {
+        val appCtx = context.applicationContext
+        HeadlessIdleReaper.onBackgroundCommandStarted(appCtx)
+        try {
+            val isActive = target.id == TvStore.activeId(prefs)
+            val label = appTitle.ifBlank { appId }
+            val err: String? = when {
+                TvStore.isWifiPc(target) -> {
+                    val wifi = ensureWifiPcConnected(appCtx, target)
+                    if (wifi != null) {
+                        wifi.launchApp(appId)
+                        wifi.flushPendingActions(600L)
+                        null
+                    } else "${target.name} is not connected"
+                }
+                TvStore.isRoku(target) -> {
+                    val res = RokuClient(appCtx).launchApp(appId, target.ip)
+                    when (res) {
+                        WebOsClient.Result.Success -> null
+                        WebOsClient.Result.NeedsPairing -> "Accept pairing on ${target.name}"
+                        is WebOsClient.Result.Error -> res.message.ifBlank { "Could not launch $label" }
+                    }
+                }
+                TvStore.isSamsung(target) -> {
+                    val samsung = if (isActive) SamsungTvClient(appCtx) else SamsungTvClient(appCtx, pinnedTarget = target)
+                    val res = samsung.launchApp(appId)
+                    if (res is SamsungTvClient.Result.Error) "Error launching $label: ${res.message}" else null
+                }
+                TvStore.isAndroidTvFamily(target) -> {
+                    val shield = if (isActive) ShieldClient(appCtx) else ShieldClient(appCtx, pinnedTarget = target)
+                    val res = shield.launchApp(appId)
+                    when (res) {
+                        WebOsClient.Result.Success -> null
+                        WebOsClient.Result.NeedsPairing -> "Pair ${target.name} in the app"
+                        is WebOsClient.Result.Error -> res.message.ifBlank { "Could not launch $label" }
+                    }
+                }
+                TvStore.isLgTv(target) -> {
+                    val client = if (isActive) WebOsClient(appCtx) else WebOsClient(appCtx, pinnedTarget = target)
+                    val res = runActiveLgWithRetry(client) { client.launchApp(appId) }
+                    when (res) {
+                        WebOsClient.Result.Success -> null
+                        WebOsClient.Result.NeedsPairing -> "Accept pairing on ${target.name}"
+                        is WebOsClient.Result.Error -> res.message.ifBlank { "Could not launch $label" }
+                    }
+                }
+                else -> "App launching isn't supported on ${target.name}"
+            }
+            if (err == null && !TvStore.isBtPc(target)) {
+                HomeNetworkDetector.recordHomeNetwork(appCtx, prefs)
+            }
+            WidgetConnectionStatus.recordResult(appCtx, target.id, connected = (err == null))
+            return ActionOutcome(err == null, target.name, err)
+        } finally {
+            HeadlessIdleReaper.onBackgroundCommandFinished(appCtx)
+        }
     }
 
     /**
@@ -488,32 +613,50 @@ object QuickActionExecutor {
                 return ActionOutcome(true, target.name)
             }
             val isWifi = TvStore.isWifiPc(target)
-            val sink = if (isWifi) {
-                ensureWifiPcConnected(appCtx, target)
-                    ?: return ActionOutcome(false, target.name, "${target.name} is not connected")
-            } else {
-                ensureBluetoothPcConnected(appCtx, target)
-                    ?: return ActionOutcome(false, target.name, "${target.name} Bluetooth not connected")
-            }
-            if (sys != null) {
-                val wireId = sys.wireId
-                val handled = wireId != null && sink.sendSystemAction(wireId)
-                if (!handled) {
-                    val fb = sys.btFallbackSpec?.let { HidProtocol.parseShortcut(it) }
-                    if (fb != null) {
-                        sink.sendShortcut(fb)
-                    } else {
-                        return ActionOutcome(false, target.name, "${sys.label} requires Wi-Fi PC Server")
-                    }
+            if (isWifi) {
+                val wifi = ensureWifiPcConnected(appCtx, target)
+                if (wifi == null) {
+                    WidgetConnectionStatus.recordResult(appCtx, target.id, connected = false)
+                    return ActionOutcome(false, target.name, "${target.name} is not connected")
                 }
-                if (isWifi) HomeNetworkDetector.recordHomeNetwork(appCtx, prefs)
+                if (sys != null) {
+                    val wireId = sys.wireId
+                    val handled = wireId != null && wifi.sendSystemAction(wireId)
+                    if (!handled) {
+                        val fb = sys.btFallbackSpec?.let { HidProtocol.parseShortcut(it) }
+                        if (fb != null) {
+                            wifi.sendShortcut(fb)
+                        } else {
+                            return ActionOutcome(false, target.name, "${sys.label} requires Wi-Fi PC Server")
+                        }
+                    }
+                    wifi.flushPendingActions(600L)
+                    HomeNetworkDetector.recordHomeNetwork(appCtx, prefs)
+                    WidgetConnectionStatus.recordResult(appCtx, target.id, connected = true)
+                    return ActionOutcome(true, target.name)
+                }
+                val parsed = HidProtocol.parseShortcut(spec)
+                    ?: return ActionOutcome(false, target.name, "Invalid shortcut ${shortcutLabel.ifBlank { spec }}")
+                wifi.sendShortcut(parsed)
+                wifi.flushPendingActions(600L)
+                HomeNetworkDetector.recordHomeNetwork(appCtx, prefs)
+                WidgetConnectionStatus.recordResult(appCtx, target.id, connected = true)
                 return ActionOutcome(true, target.name)
             }
-            val parsed = HidProtocol.parseShortcut(spec)
-                ?: return ActionOutcome(false, target.name, "Invalid shortcut ${shortcutLabel.ifBlank { spec }}")
-            sink.sendShortcut(parsed)
-            if (isWifi) HomeNetworkDetector.recordHomeNetwork(appCtx, prefs)
-            return ActionOutcome(true, target.name)
+
+            // Bluetooth PC path: validate shortcut before connecting and verify HID report delivery
+            val btShortcut: HidProtocol.ParsedShortcut = if (sys != null) {
+                sys.btFallbackSpec?.let { HidProtocol.parseShortcut(it) }
+                    ?: return ActionOutcome(false, target.name, "${sys.label} requires Wi-Fi PC Server")
+            } else {
+                HidProtocol.parseShortcut(spec)
+                    ?: return ActionOutcome(false, target.name, "Invalid shortcut ${shortcutLabel.ifBlank { spec }}")
+            }
+            val outcome = runVerifiedBtSend(appCtx, target, connectTimeoutMs = 5_000L) { bt ->
+                bt.sendShortcut(btShortcut)
+            }
+            WidgetConnectionStatus.recordResult(appCtx, target.id, connected = outcome.ok)
+            return outcome
         } finally {
             HeadlessIdleReaper.onBackgroundCommandFinished(appCtx)
         }

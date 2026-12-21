@@ -24,9 +24,7 @@ class SmartHomeController(
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val executor = Executors.newFixedThreadPool(6) { r ->
-        Thread(r, "tvpower-smarthome").apply { isDaemon = true }
-    }
+    private val executor = com.nic.lgpower.core.AppExecutors.scan
 
     private val states = ConcurrentHashMap<String, SmartDeviceState>()
     private val pendingSliderJobs = ConcurrentHashMap<String, Runnable>()
@@ -312,7 +310,6 @@ class SmartHomeController(
         closed = true
         pendingSliderJobs.values.forEach { mainHandler.removeCallbacks(it) }
         pendingSliderJobs.clear()
-        executor.shutdownNow()
         if (closeSockets) {
             SmartDriverRegistry.closeAll()
         }

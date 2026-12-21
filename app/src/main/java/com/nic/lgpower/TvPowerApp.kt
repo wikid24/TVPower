@@ -1,0 +1,72 @@
+package com.nic.lgpower
+
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
+import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.HeadlessIdleReaper
+import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.pc.BluetoothHidClient
+import com.nic.lgpower.ui.widgets.WidgetConnectionStatus
+
+/**
+ * Application entry point providing uniform foreground/background tracking across every Activity
+ * (including Settings, TvDetail, Setup, WidgetConfig, and QuickPad) so [HeadlessIdleReaper]
+ * always keeps sockets warm while any screen is visible and reaps them after leaving the app.
+ *
+ * Also observes process-wide [BluetoothHidClient] state transitions so Bluetooth PC home-screen
+ * widget connection dots stay accurate across app switches and launcher pages.
+ */
+class TvPowerApp : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) {
+                HeadlessIdleReaper.onUiStarted(activity)
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                HeadlessIdleReaper.onUiStopped(activity)
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+
+        val appCtx = applicationContext
+        BluetoothHidClient.getInstance(appCtx).addStateListener { state ->
+            when (state) {
+                is BluetoothHidClient.State.Connected -> {
+                    AppExecutors.io {
+                        val prefs = appCtx.getSharedPreferences("webos", MODE_PRIVATE)
+                        TvStore.list(prefs)
+                            .filter { TvStore.isBtPc(it) }
+                            .forEach { dev ->
+                                val matches = dev.ip.isBlank() || dev.ip.equals(state.address, ignoreCase = true)
+                                WidgetConnectionStatus.recordResult(appCtx, dev.id, connected = matches)
+                            }
+                    }
+                }
+                BluetoothHidClient.State.Disconnected,
+                BluetoothHidClient.State.BluetoothOff,
+                BluetoothHidClient.State.NeedsPermission,
+                BluetoothHidClient.State.Unsupported,
+                is BluetoothHidClient.State.NotPaired -> {
+                    AppExecutors.io {
+                        val prefs = appCtx.getSharedPreferences("webos", MODE_PRIVATE)
+                        TvStore.list(prefs)
+                            .filter { TvStore.isBtPc(it) }
+                            .forEach { dev ->
+                                WidgetConnectionStatus.recordResult(appCtx, dev.id, connected = false)
+                            }
+                    }
+                }
+                BluetoothHidClient.State.Connecting -> Unit
+            }
+        }
+    }
+}

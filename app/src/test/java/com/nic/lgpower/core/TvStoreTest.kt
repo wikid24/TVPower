@@ -202,36 +202,57 @@ class TvStoreTest {
         assertEquals(3, TvStore.visibleInPills(TvStore.list(prefs)).size)
     }
 
-    private fun testPrefs(): SharedPreferences = object : SharedPreferences {
-        val map = HashMap<String, Any?>()
-        override fun getAll(): MutableMap<String, *> = map
-        override fun getString(key: String, defValue: String?) = map[key] as? String ?: defValue
-        @Suppress("UNCHECKED_CAST")
-        override fun getStringSet(key: String, defValues: MutableSet<String>?) =
-            (map[key] as? MutableSet<String>) ?: defValues
-        override fun getInt(key: String, defValue: Int) = map[key] as? Int ?: defValue
-        override fun getLong(key: String, defValue: Long) = map[key] as? Long ?: defValue
-        override fun getFloat(key: String, defValue: Float) = map[key] as? Float ?: defValue
-        override fun getBoolean(key: String, defValue: Boolean) = map[key] as? Boolean ?: defValue
-        override fun contains(key: String) = map.containsKey(key)
-        override fun registerOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
-        override fun unregisterOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
-        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
-            val pending = HashMap<String, Any?>()
-            val removed = HashSet<String>()
-            override fun putString(key: String, value: String?) = apply { pending[key] = value }
-            override fun putStringSet(key: String, values: MutableSet<String>?) = apply { pending[key] = values }
-            override fun putInt(key: String, value: Int) = apply { pending[key] = value }
-            override fun putLong(key: String, value: Long) = apply { pending[key] = value }
-            override fun putFloat(key: String, value: Float) = apply { pending[key] = value }
-            override fun putBoolean(key: String, value: Boolean) = apply { pending[key] = value }
-            override fun remove(key: String) = apply { removed.add(key) }
-            override fun clear() = apply { map.clear() }
-            override fun commit(): Boolean { apply(); return true }
-            override fun apply() {
-                removed.forEach { map.remove(it) }
-                pending.forEach { (k, v) -> if (v == null) map.remove(k) else map[k] = v }
-            }
-        }
+    @Test
+    fun fullLifecycle_migrateSyncSwitchBeginCancelAddHealAndRemove() {
+        val prefs = testPrefs()
+        // Legacy pre-multi-TV install migrates flat prefs into a single LG TV
+        prefs.edit()
+            .putString("tv_ip", "192.168.1.10")
+            .putString("tv_mac", "AA:BB:CC:DD:EE:FF")
+            .putString("client_key", "key-lg-1")
+            .apply()
+        val migrated = TvStore.list(prefs)
+        assertEquals(1, migrated.size)
+        val lg = migrated.first()
+        assertEquals("192.168.1.10", lg.ip)
+        assertEquals("key-lg-1", lg.clientKey)
+        assertEquals(lg.id, TvStore.activeId(prefs))
+
+        // beginAdd clears live prefs, cancelAdd restores active TV live prefs cleanly
+        TvStore.beginAdd(prefs)
+        assertEquals("", prefs.getString("tv_ip", ""))
+        TvStore.cancelAdd(prefs)
+        assertEquals("192.168.1.10", prefs.getString("tv_ip", ""))
+        assertEquals("key-lg-1", prefs.getString("client_key", ""))
+
+        // Add second TV, verify switchTo syncs live changes back to previous TV
+        TvStore.beginAdd(prefs)
+        prefs.edit().putString("tv_ip", "192.168.1.25").putString("client_key", "tok-sam").apply()
+        val sam = TvStore.addFromLive(prefs, "Bedroom Samsung", type = TvStore.TYPE_SAMSUNG)
+        assertEquals(sam.id, TvStore.activeId(prefs))
+
+        // Mutate live client_key on Samsung, then switch back to LG; Samsung retains updated key
+        prefs.edit().putString("client_key", "tok-sam-v2").apply()
+        TvStore.switchTo(prefs, lg.id)
+        assertEquals("192.168.1.10", prefs.getString("tv_ip", ""))
+        assertEquals("tok-sam-v2", TvStore.list(prefs).first { it.id == sam.id }.clientKey)
+
+        // healIp updates inactive Samsung without changing active LG's live tv_ip
+        assertEquals(true, TvStore.healIp(prefs, sam.id, "192.168.1.25", "192.168.1.99"))
+        assertEquals("192.168.1.10", prefs.getString("tv_ip", ""))
+        assertEquals("192.168.1.99", TvStore.list(prefs).first { it.id == sam.id }.ip)
+
+        // Removing active LG promotes remaining Samsung as active
+        TvStore.remove(prefs, lg.id)
+        assertEquals(sam.id, TvStore.activeId(prefs))
+        assertEquals("192.168.1.99", prefs.getString("tv_ip", ""))
+
+        // Removing last TV clears active & live prefs
+        TvStore.remove(prefs, sam.id)
+        assertNull(TvStore.activeId(prefs))
+        assertEquals(0, TvStore.list(prefs).size)
+        assertNull(prefs.getString("tv_ip", null))
     }
+
+    private fun testPrefs(): SharedPreferences = com.nic.lgpower.testutil.InMemorySharedPreferences()
 }

@@ -198,34 +198,5 @@ class SmartHomeStoreTest {
         assertEquals(3000, offSummary.avgColorTemp)
     }
 
-    private fun fakePrefs(): SharedPreferences {
-        val map = LinkedHashMap<String, Any?>()
-        return object : SharedPreferences {
-            override fun getAll(): MutableMap<String, *> = HashMap(map)
-            override fun getString(key: String?, defValue: String?): String? = map[key] as? String ?: defValue
-            @Suppress("UNCHECKED_CAST")
-            override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
-                map[key] as? MutableSet<String> ?: defValues
-            override fun getInt(key: String?, defValue: Int): Int = map[key] as? Int ?: defValue
-            override fun getLong(key: String?, defValue: Long): Long = map[key] as? Long ?: defValue
-            override fun getFloat(key: String?, defValue: Float): Float = map[key] as? Float ?: defValue
-            override fun getBoolean(key: String?, defValue: Boolean): Boolean = map[key] as? Boolean ?: defValue
-            override fun contains(key: String?): Boolean = map.containsKey(key)
-            override fun registerOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
-            override fun unregisterOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
-            override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
-                private val ops = ArrayList<() -> Unit>()
-                override fun putString(k: String?, v: String?) = apply { ops += { if (k != null) map[k] = v } }
-                override fun putStringSet(k: String?, v: MutableSet<String>?) = apply { ops += { if (k != null) map[k] = v } }
-                override fun putInt(k: String?, v: Int) = apply { ops += { if (k != null) map[k] = v } }
-                override fun putLong(k: String?, v: Long) = apply { ops += { if (k != null) map[k] = v } }
-                override fun putFloat(k: String?, v: Float) = apply { ops += { if (k != null) map[k] = v } }
-                override fun putBoolean(k: String?, v: Boolean) = apply { ops += { if (k != null) map[k] = v } }
-                override fun remove(k: String?) = apply { ops += { map.remove(k) } }
-                override fun clear() = apply { ops += { map.clear() } }
-                override fun commit(): Boolean { ops.forEach { it() }; return true }
-                override fun apply() { ops.forEach { it() } }
-            }
-        }
-    }
+    private fun fakePrefs(): SharedPreferences = com.nic.lgpower.testutil.InMemorySharedPreferences()
 }

@@ -19,12 +19,30 @@ import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.HomeNetworkDetector
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.pc.BluetoothHidClient
+import com.nic.lgpower.devices.pc.BluetoothWidgetService
+import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.quickaccess.QuickPadActivity
 import com.nic.lgpower.ui.theme.IconRenderer
+
+private fun AppWidgetProvider.runWidgetAsync(block: () -> Unit) {
+    val pending = runCatching { goAsync() }.getOrNull()
+    if (pending == null) {
+        block()
+        return
+    }
+    AppExecutors.io {
+        try {
+            block()
+        } finally {
+            runCatching { pending.finish() }
+        }
+    }
+}
 
 /**
  * 1×1 / 2×1 reconfigurable single-tap action widget (Device command, App shortcut,
@@ -33,9 +51,13 @@ import com.nic.lgpower.ui.theme.IconRenderer
 class QuickActionWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val prefs = context.getSharedPreferences("webos", Context.MODE_PRIVATE)
-        HomeNetworkDetector.syncNetworkMonitor(context, prefs)
-        appWidgetIds.forEach { WidgetRenderer.updateQuickAction(context, appWidgetManager, it) }
+        val appCtx = context.applicationContext
+        val ids = appWidgetIds.copyOf()
+        runWidgetAsync {
+            val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+            HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs)
+            ids.forEach { WidgetRenderer.updateQuickAction(appCtx, appWidgetManager, it) }
+        }
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -44,7 +66,11 @@ class QuickActionWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
-        WidgetRenderer.updateQuickAction(context, appWidgetManager, appWidgetId, newOptions)
+        val appCtx = context.applicationContext
+        val optsCopy = Bundle(newOptions)
+        runWidgetAsync {
+            WidgetRenderer.updateQuickAction(appCtx, appWidgetManager, appWidgetId, optsCopy)
+        }
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
@@ -60,9 +86,13 @@ class QuickActionWidgetProvider : AppWidgetProvider() {
 class MiniRemoteWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val prefs = context.getSharedPreferences("webos", Context.MODE_PRIVATE)
-        HomeNetworkDetector.syncNetworkMonitor(context, prefs)
-        appWidgetIds.forEach { WidgetRenderer.updateMiniRemote(context, appWidgetManager, it) }
+        val appCtx = context.applicationContext
+        val ids = appWidgetIds.copyOf()
+        runWidgetAsync {
+            val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+            HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs)
+            ids.forEach { WidgetRenderer.updateMiniRemote(appCtx, appWidgetManager, it) }
+        }
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -71,7 +101,11 @@ class MiniRemoteWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
-        WidgetRenderer.updateMiniRemote(context, appWidgetManager, appWidgetId, newOptions)
+        val appCtx = context.applicationContext
+        val optsCopy = Bundle(newOptions)
+        runWidgetAsync {
+            WidgetRenderer.updateMiniRemote(appCtx, appWidgetManager, appWidgetId, optsCopy)
+        }
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
@@ -88,9 +122,13 @@ class MiniRemoteWidgetProvider : AppWidgetProvider() {
 class DpadRemoteWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val prefs = context.getSharedPreferences("webos", Context.MODE_PRIVATE)
-        HomeNetworkDetector.syncNetworkMonitor(context, prefs)
-        appWidgetIds.forEach { WidgetRenderer.updateDpadRemote(context, appWidgetManager, it) }
+        val appCtx = context.applicationContext
+        val ids = appWidgetIds.copyOf()
+        runWidgetAsync {
+            val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+            HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs)
+            ids.forEach { WidgetRenderer.updateDpadRemote(appCtx, appWidgetManager, it) }
+        }
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -99,7 +137,11 @@ class DpadRemoteWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
-        WidgetRenderer.updateDpadRemote(context, appWidgetManager, appWidgetId, newOptions)
+        val appCtx = context.applicationContext
+        val optsCopy = Bundle(newOptions)
+        runWidgetAsync {
+            WidgetRenderer.updateDpadRemote(appCtx, appWidgetManager, appWidgetId, optsCopy)
+        }
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
@@ -242,6 +284,7 @@ object WidgetRenderer {
         val title = cfg.customLabel.ifBlank { autoTitle }
 
         val reachability = HomeNetworkDetector.checkTargetReachability(appCtx, prefs, target)
+        val statusDotColor = WidgetConnectionStatus.resolveWidgetDotColor(appCtx, prefs, target, reachability)
         val baseSubtitle = resolveQuickActionSubtitle(prefs, cfg)
         val displaySubtitle = when {
             !reachability.isAvailable && target != null -> reachability.shortStatus
@@ -257,7 +300,7 @@ object WidgetRenderer {
             } else {
                 WebOsClient(appCtx).loadCachedIcon(action.appId)
             }
-            rawBmp?.let { IconRenderer.toCircle(it, cacheKey = "widget_${action.appId}") }
+            rawBmp?.let { IconRenderer.toCircle(it, cacheKey = "widget_${action.appId}", maxSizePx = 144) }
         } else {
             null
         }
@@ -290,6 +333,7 @@ object WidgetRenderer {
                 views.setViewVisibility(R.id.widget_qa_device_row, if (fit.showSubtitle) View.VISIBLE else View.GONE)
                 if (fit.showSubtitle) {
                     applyTransportIcon(views, R.id.widget_qa_transport_icon, target, reachability.isAvailable)
+                    applyStatusDot(views, R.id.widget_qa_status_dot, target, statusDotColor)
                     views.setTextViewText(R.id.widget_qa_subtitle, displaySubtitle)
                 }
 
@@ -324,6 +368,7 @@ object WidgetRenderer {
 
         val target = QuickAccessPrefs.resolveControllableDevice(prefs, cfg.targetDeviceId)
         val reachability = HomeNetworkDetector.checkTargetReachability(appCtx, prefs, target)
+        val statusDotColor = WidgetConnectionStatus.resolveWidgetDotColor(appCtx, prefs, target, reachability)
         val headerTitle = cfg.customLabel.ifBlank { target?.name ?: "TV Power" }
         val rightBadge = when {
             target == null -> "Tap to setup"
@@ -341,6 +386,7 @@ object WidgetRenderer {
             RemoteViews(appCtx.packageName, R.layout.widget_mini_remote).also { views ->
                 views.setViewVisibility(R.id.widget_mini_header, View.VISIBLE)
                 applyTransportIcon(views, R.id.widget_mini_transport_icon, target, reachability.isAvailable)
+                applyStatusDot(views, R.id.widget_mini_status_dot, target, statusDotColor)
                 views.setTextViewText(R.id.widget_mini_title, headerTitle)
                 views.setTextViewText(R.id.widget_mini_type, rightBadge)
                 if (target == null) {
@@ -395,12 +441,19 @@ object WidgetRenderer {
         val opts = options ?: runCatching { mgr.getAppWidgetOptions(widgetId) }.getOrNull()
         val fontScale = appCtx.resources.configuration.fontScale.coerceAtLeast(1f)
 
-        // For "Follow active device", prefer a TV/streamer so switching active device to a PC
-        // doesn't leave a TV D-Pad pointing at a PC without Home/Back buttons.
+        // For "Follow active device", keep targetId blank when the active device is already a TV
+        // so switching devices takes effect instantly; only pin the resolved TV fallback when the
+        // active device is a PC/Lights profile without D-Pad TV nav.
         val target = resolveDpadTarget(prefs, cfg.targetDeviceId)
-        val effectiveTargetId = target?.id ?: cfg.targetDeviceId
+        val activeDev = TvStore.active(prefs)
+        val effectiveTargetId = when {
+            cfg.targetDeviceId.isNotBlank() -> cfg.targetDeviceId
+            activeDev != null && DeviceCapabilities.forDevice(activeDev).supportsTvNav -> ""
+            else -> target?.id.orEmpty()
+        }
         val caps = DeviceCapabilities.forDevice(target)
         val reachability = HomeNetworkDetector.checkTargetReachability(appCtx, prefs, target)
+        val statusDotColor = WidgetConnectionStatus.resolveWidgetDotColor(appCtx, prefs, target, reachability)
         val headerTitle = when {
             cfg.customLabel.isNotBlank() ->
                 if (!reachability.isAvailable && target != null) "${cfg.customLabel} · ${reachability.shortStatus}" else cfg.customLabel
@@ -430,6 +483,7 @@ object WidgetRenderer {
             val fit = WidgetLayoutFit.forDpadRemote(wDp, hDp, bottomButtons.size, fontScale)
             RemoteViews(appCtx.packageName, R.layout.widget_dpad_remote).also { views ->
                 applyTransportIcon(views, R.id.widget_dpad_transport_icon, target, reachability.isAvailable)
+                applyStatusDot(views, R.id.widget_dpad_status_dot, target, statusDotColor)
                 views.setTextViewText(R.id.widget_dpad_title, headerTitle)
                 if (target == null) {
                     views.setOnClickPendingIntent(
@@ -638,6 +692,21 @@ object WidgetRenderer {
         views.setInt(viewId, "setColorFilter", tint)
     }
 
+    private fun applyStatusDot(
+        views: RemoteViews,
+        viewId: Int,
+        target: TvStore.Tv?,
+        color: Int,
+    ) {
+        if (target == null) {
+            views.setViewVisibility(viewId, View.GONE)
+            return
+        }
+        views.setViewVisibility(viewId, View.VISIBLE)
+        views.setImageViewResource(viewId, R.drawable.ic_status_dot)
+        views.setInt(viewId, "setColorFilter", color)
+    }
+
     private fun resolveQuickActionTarget(prefs: android.content.SharedPreferences, cfg: WidgetConfig): TvStore.Tv? {
         return when (val a = cfg.action) {
             is WidgetAction.LightsPower -> resolveLightsProfile(prefs, a.profileId)
@@ -690,6 +759,18 @@ object WidgetRenderer {
                 requestCode,
                 targetDeviceId,
                 QuickAccessPrefs.PadStartMode.INPUTS,
+            )
+        }
+        // Bluetooth HID requires foreground importance (AOSP HidDeviceService.registerApp rejects
+        // background BroadcastReceivers). Direct getForegroundService() from an AppWidget tap is
+        // zero-hop and permanently exempted on Android 12–16 / GrapheneOS.
+        if (resolvedTarget != null && TvStore.isBtPc(resolvedTarget) && BluetoothHidClient.hasConnectPermission(context)) {
+            val svcIntent = BluetoothWidgetService.createDeviceCmdIntent(context, targetDeviceId, cmd)
+            return PendingIntent.getForegroundService(
+                context,
+                requestCode,
+                svcIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
         val intent = Intent(context, WidgetActionReceiver::class.java).apply {
@@ -764,6 +845,34 @@ object WidgetRenderer {
                     QuickAccessPrefs.PadStartMode.INPUTS,
                 )
             }
+            if (resolvedTarget != null && TvStore.isBtPc(resolvedTarget) && BluetoothHidClient.hasConnectPermission(context)) {
+                val svcIntent = BluetoothWidgetService.createDeviceCmdIntent(context, targetDeviceId, action.command)
+                return PendingIntent.getForegroundService(
+                    context,
+                    widgetId * 64 + 61,
+                    svcIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            }
+        }
+        if (action is WidgetAction.PcKeyShortcut &&
+            resolvedTarget != null &&
+            TvStore.isBtPc(resolvedTarget) &&
+            BluetoothHidClient.hasConnectPermission(context) &&
+            PcShortcutStore.SystemAction.fromSpec(action.spec) != PcShortcutStore.SystemAction.WAKE_ON_LAN
+        ) {
+            val svcIntent = BluetoothWidgetService.createPcShortcutIntent(
+                context,
+                targetDeviceId,
+                action.spec,
+                action.shortcutLabel,
+            )
+            return PendingIntent.getForegroundService(
+                context,
+                widgetId * 64 + 61,
+                svcIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
         }
         val intent = Intent(context, WidgetActionReceiver::class.java).apply {
             addFlags(Intent.FLAG_RECEIVER_FOREGROUND)

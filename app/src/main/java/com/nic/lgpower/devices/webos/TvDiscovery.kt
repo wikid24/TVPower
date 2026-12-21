@@ -190,45 +190,9 @@ object TvDiscovery {
     // With 50 threads and 300ms timeout this takes ~2s for 254 hosts.
 
     private fun portScan(local: Inet4Address, network: Network?, out: MutableSet<String>) {
-        val base = local.address  // 4 bytes, e.g. [192, 168, 1, x]
-
-        val executor = Executors.newFixedThreadPool(50)
-        val latch    = CountDownLatch(254)
-
-        for (i in 1..254) {
-            val hostBytes = byteArrayOf(base[0], base[1], base[2], i.toByte())
-            executor.submit {
-                try {
-                    val socket = network?.socketFactory?.createSocket() ?: Socket()
-                    socket.use { it.connect(InetSocketAddress(InetAddress.getByAddress(hostBytes), WEBOS_PORT), 300) }
-                    out.add(hostBytes.joinToString(".") { b -> (b.toInt() and 0xFF).toString() })
-                } catch (_: Exception) {
-                } finally {
-                    latch.countDown()
-                }
-            }
-        }
-
-        latch.await(SCAN_MS, TimeUnit.MILLISECONDS)
-        executor.shutdownNow()
+        LanNetwork.scanSubnetPort(local, network, WEBOS_PORT, connectTimeoutMs = 300, budgetMs = SCAN_MS, out = out)
     }
 
-    private fun getLocalIp(context: Context, network: Network?, lanOnly: Boolean): Inet4Address? {
-        if (network != null) {
-            val cm = context.applicationContext
-                .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            cm.getLinkProperties(network)?.linkAddresses
-                ?.map { it.address }
-                ?.filterIsInstance<Inet4Address>()
-                ?.firstOrNull()
-                ?.let { return it }
-        }
-        if (lanOnly) return null
-        // Fallback: first non-loopback interface (can be cellular — LAN network preferred above)
-        return NetworkInterface.getNetworkInterfaces()?.asSequence()
-            ?.filter { it.isUp && !it.isLoopback }
-            ?.flatMap { it.inetAddresses.asSequence() }
-            ?.filterIsInstance<Inet4Address>()
-            ?.firstOrNull()
-    }
+    private fun getLocalIp(context: Context, network: Network?, lanOnly: Boolean): Inet4Address? =
+        LanNetwork.getLocalIpv4(context, network, lanOnly)
 }

@@ -36,6 +36,7 @@ internal class TouchpadGesture(
     fun onTouch(v: View, event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                v.parent?.requestDisallowInterceptTouchEvent(true)
                 lastTouchX = event.rawX
                 lastTouchY = event.rawY
                 moveAccumulator = 0f
@@ -107,11 +108,18 @@ internal class TouchpadGesture(
                 lastTouchY = event.getY(remaining) + (event.rawY - event.getY(0))
             }
             MotionEvent.ACTION_UP -> {
+                v.parent?.requestDisallowInterceptTouchEvent(false)
                 if (!dragging && !hadSecondFinger) {
                     if (hapticEnabled()) v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     client.pointerClick()
                 }
                 scrolling = false
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                v.parent?.requestDisallowInterceptTouchEvent(false)
+                scrolling = false
+                dragging = false
+                hadSecondFinger = false
             }
         }
         return true
@@ -150,6 +158,7 @@ internal class ShieldTouchpadGesture(
     fun onTouch(v: View, event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                v.parent?.requestDisallowInterceptTouchEvent(true)
                 lastTouchX = event.rawX
                 lastTouchY = event.rawY
                 moveAccumulator = 0f
@@ -232,10 +241,17 @@ internal class ShieldTouchpadGesture(
                 }
             }
             MotionEvent.ACTION_UP -> {
+                v.parent?.requestDisallowInterceptTouchEvent(false)
                 if (!dragging && !multiTouch) {
                     if (hapticEnabled()) v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     mouse.click(ShieldMouseProto.BTN_LEFT)
                 }
+                multiTouch = false
+                twoFingerScrolled = false
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                v.parent?.requestDisallowInterceptTouchEvent(false)
+                dragging = false
                 multiTouch = false
                 twoFingerScrolled = false
             }

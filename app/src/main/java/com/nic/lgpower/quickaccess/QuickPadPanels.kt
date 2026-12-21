@@ -364,55 +364,10 @@ internal fun QuickPadActivity.loadSavedAppsForTarget(): List<WebOsClient.TvApp> 
 internal fun QuickPadActivity.launchSavedApp(app: WebOsClient.TvApp) {
     val dev = targetDevice
     AppExecutors.io {
-        val isActive = dev.id == TvStore.activeId(prefs)
-        val err: String? = when {
-            TvStore.isWifiPc(dev) -> {
-                val wifi = QuickActionExecutor.ensureWifiPcConnected(this, dev)
-                if (wifi != null) {
-                    wifi.launchApp(app.id)
-                    HomeNetworkDetector.recordHomeNetwork(this, prefs)
-                    null
-                } else "${dev.name} is not connected"
-            }
-            TvStore.isRoku(dev) -> {
-                val res = RokuClient(this).launchApp(app.id, dev.ip)
-                if (res is WebOsClient.Result.Success) {
-                    HomeNetworkDetector.recordHomeNetwork(this, prefs); null
-                } else (res as? WebOsClient.Result.Error)?.message ?: "Could not launch ${app.title}"
-            }
-            TvStore.isSamsung(dev) -> {
-                val samsung = SamsungTvClient(this)
-                val res = if (isActive && dev.ip == samsung.tvIp) {
-                    samsung.launchApp(app.id)
-                } else {
-                    samsung.launchAppOnTarget(dev.ip, dev.clientKey, app.id)
-                }
-                if (res is SamsungTvClient.Result.Error) res.message else null
-            }
-            TvStore.isAndroidTvFamily(dev) -> {
-                val shield = ShieldClient(this)
-                val res = if (isActive && dev.ip == shield.deviceIp) {
-                    shield.launchApp(app.id)
-                } else {
-                    shield.launchAppOnTarget(dev, app.id)
-                }
-                if (res is WebOsClient.Result.Error) res.message else null
-            }
-            TvStore.isLgTv(dev) -> {
-                val client = WebOsClient(this)
-                val res = if (isActive && dev.ip == client.tvIp) {
-                    QuickActionExecutor.runActiveLgWithRetry(client) { client.launchApp(app.id) }
-                } else {
-                    client.sendQuickActionToTarget(ip = dev.ip, macStr = dev.mac, clientKey = dev.clientKey, action = "launch:${app.id}")
-                }
-                if (res is WebOsClient.Result.Success) {
-                    HomeNetworkDetector.recordHomeNetwork(this, prefs); null
-                } else (res as? WebOsClient.Result.Error)?.message ?: "Accept pairing on ${dev.name}"
-            }
-            else -> "App launching not supported on ${dev.name}"
-        }
+        val outcome = QuickActionExecutor.executeLaunchApp(this, prefs, dev, app.id, app.title)
+        val err = if (outcome.ok) null else outcome.message
         runOnUiThread {
-            if (isFinishing) return@runOnUiThread
+            if (isFinishing || isDestroyed) return@runOnUiThread
             val msg = err ?: "Launching ${app.title}"
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }

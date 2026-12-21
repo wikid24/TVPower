@@ -189,48 +189,20 @@ class SettingsBackupTest {
         assertFalse("Legacy widget IDs must not be exported", "shortcut_widget_7_id" in backup.prefs)
 
         // Restoring onto a phone that already has its own local widget preserves that local widget
-        val targetPrefs = memoryPrefs(mutableMapOf("widget_cfg_v2_99" to """{"kind":"mini_remote"}"""))
+        val targetPrefs = memoryPrefs(
+            mutableMapOf(
+                "widget_cfg_v2_99" to """{"kind":"mini_remote"}""",
+                "update_last_check_ms" to 123456789L,
+                "shortcut_widget_flag" to true,
+            )
+        )
         assertTrue(SettingsBackup.applyPrefs(targetPrefs, backup.prefs, currentVersionCode = 87))
         assertEquals("""{"kind":"mini_remote"}""", targetPrefs.getString("widget_cfg_v2_99", null))
+        assertEquals(123456789L, targetPrefs.getLong("update_last_check_ms", 0L))
+        assertEquals(true, targetPrefs.getBoolean("shortcut_widget_flag", false))
         assertEquals("power,mute,vol_down,vol_up", targetPrefs.getString("mini_remote_buttons", null))
     }
 
-    private fun memoryPrefs(initial: MutableMap<String, Any?> = LinkedHashMap()): SharedPreferences {
-        return object : SharedPreferences {
-            override fun getAll(): MutableMap<String, *> = LinkedHashMap(initial)
-            override fun getString(key: String?, defValue: String?): String? = initial[key] as? String ?: defValue
-            @Suppress("UNCHECKED_CAST")
-            override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
-                (initial[key] as? Set<String>)?.toMutableSet() ?: defValues
-            override fun getInt(key: String?, defValue: Int): Int = initial[key] as? Int ?: defValue
-            override fun getLong(key: String?, defValue: Long): Long = initial[key] as? Long ?: defValue
-            override fun getFloat(key: String?, defValue: Float): Float = initial[key] as? Float ?: defValue
-            override fun getBoolean(key: String?, defValue: Boolean): Boolean = initial[key] as? Boolean ?: defValue
-            override fun contains(key: String?): Boolean = initial.containsKey(key)
-            override fun registerOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
-            override fun unregisterOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
-            override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
-                private var cleared = false
-                private val removed = HashSet<String>()
-                private val updates = LinkedHashMap<String, Any?>()
-                override fun putString(k: String?, v: String?) = apply { if (k != null) updates[k] = v }
-                override fun putStringSet(k: String?, v: MutableSet<String>?) = apply { if (k != null) updates[k] = v?.toSet() }
-                override fun putInt(k: String?, v: Int) = apply { if (k != null) updates[k] = v }
-                override fun putLong(k: String?, v: Long) = apply { if (k != null) updates[k] = v }
-                override fun putFloat(k: String?, v: Float) = apply { if (k != null) updates[k] = v }
-                override fun putBoolean(k: String?, v: Boolean) = apply { if (k != null) updates[k] = v }
-                override fun remove(k: String?) = apply { if (k != null) removed.add(k) }
-                override fun clear() = apply { cleared = true; updates.clear(); removed.clear() }
-                override fun commit(): Boolean {
-                    if (cleared) initial.clear()
-                    removed.forEach { initial.remove(it) }
-                    for ((k, v) in updates) {
-                        if (v == null) initial.remove(k) else initial[k] = v
-                    }
-                    return true
-                }
-                override fun apply() { commit() }
-            }
-        }
-    }
+    private fun memoryPrefs(initial: MutableMap<String, Any?> = LinkedHashMap()): SharedPreferences =
+        com.nic.lgpower.testutil.InMemorySharedPreferences(initial)
 }

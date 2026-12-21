@@ -67,22 +67,12 @@ internal object ShieldDiscovery {
         val ipList = ips.toList()
         val shieldFlags = ConcurrentHashMap<String, Boolean>()
         if (ipList.isNotEmpty()) {
-            val probeLatch = CountDownLatch(ipList.size)
-            val pool = Executors.newFixedThreadPool(minOf(ipList.size, 8))
-            for (ip in ipList) {
-                pool.submit {
-                    try {
-                        val info = names[ip]
-                        val nameLooksShield = classifyAsShield(info?.first, info?.second, false)
-                        val portOpen = if (nameLooksShield) true else isPortOpen(context, ip, SHIELD_COMPANION_PORT, 800)
-                        shieldFlags[ip] = classifyAsShield(info?.first, info?.second, portOpen)
-                    } finally {
-                        probeLatch.countDown()
-                    }
-                }
+            AppExecutors.runParallel(ipList, timeoutMs = 1_200L) { ip ->
+                val info = names[ip]
+                val nameLooksShield = classifyAsShield(info?.first, info?.second, false)
+                val portOpen = if (nameLooksShield) true else isPortOpen(context, ip, SHIELD_COMPANION_PORT, 800)
+                shieldFlags[ip] = classifyAsShield(info?.first, info?.second, portOpen)
             }
-            probeLatch.await(1200L, TimeUnit.MILLISECONDS)
-            pool.shutdownNow()
         }
 
         return ipList.map { ip ->
@@ -162,40 +152,9 @@ internal object ShieldDiscovery {
     }
 
     private fun portScan(local: Inet4Address, network: Network?, out: MutableSet<String>) {
-        val base = local.address
-        val executor = Executors.newFixedThreadPool(50)
-        val latch = CountDownLatch(254)
-        for (i in 1..254) {
-            val hostBytes = byteArrayOf(base[0], base[1], base[2], i.toByte())
-            executor.submit {
-                try {
-                    val socket = network?.socketFactory?.createSocket() ?: Socket()
-                    socket.use { it.connect(InetSocketAddress(InetAddress.getByAddress(hostBytes), REMOTE_PORT), 300) }
-                    out.add(hostBytes.joinToString(".") { b -> (b.toInt() and 0xFF).toString() })
-                } catch (_: Exception) {
-                } finally {
-                    latch.countDown()
-                }
-            }
-        }
-        latch.await(SCAN_MS, TimeUnit.MILLISECONDS)
-        executor.shutdownNow()
+        LanNetwork.scanSubnetPort(local, network, REMOTE_PORT, connectTimeoutMs = 300, budgetMs = SCAN_MS, out = out)
     }
 
-    private fun getLocalIp(context: Context, network: Network?, lanOnly: Boolean): Inet4Address? {
-        if (network != null) {
-            val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            cm.getLinkProperties(network)?.linkAddresses
-                ?.map { it.address }
-                ?.filterIsInstance<Inet4Address>()
-                ?.firstOrNull()
-                ?.let { return it }
-        }
-        if (lanOnly) return null
-        return NetworkInterface.getNetworkInterfaces()?.asSequence()
-            ?.filter { it.isUp && !it.isLoopback }
-            ?.flatMap { it.inetAddresses.asSequence() }
-            ?.filterIsInstance<Inet4Address>()
-            ?.firstOrNull()
-    }
+    private fun getLocalIp(context: Context, network: Network?, lanOnly: Boolean): Inet4Address? =
+        LanNetwork.getLocalIpv4(context, network, lanOnly)
 }

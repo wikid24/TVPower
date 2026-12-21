@@ -1,5 +1,10 @@
 # TV Power PC Server Changelog
 
+## v2.2.2 (2026-12-21)
+- Replaced blocking TCP frame reads with a timeout-safe incremental `FrameReader` so partial frames across read timeouts never desynchronize the stream and pipelined commands are handled cleanly.
+- Fixed multi-client tracking (`ConnectedClients`) so disconnecting one phone no longer drops LED/input state for another connected phone, joined client worker threads cleanly on shutdown, and made `ipconfig` MAC parsing locale-independent.
+- Hardened Windows self-updater with WinHTTP final redirect URL validation (`WINHTTP_OPTION_URL`) and atomic `.part` download staging.
+
 ## v2.2.1 (2026-12-18)
 - Reduced Windows and Linux release binary size (~16 KB smaller on Windows) by switching ASCII comparisons off Unicode case-folding tables, adding linker ICF/GC flags, and trimming redundant string formatting.
 - Experimental (opt-in): added Microsoft Store / MSIX / UWP app discovery (such as Spotify) via Windows AppModel Registry + `AppxManifest.xml` with native PNG icons and `shell:AppsFolder` launching in both User Mode and Windows Service Mode, and raised the discovered app catalog cap to 500 entries.

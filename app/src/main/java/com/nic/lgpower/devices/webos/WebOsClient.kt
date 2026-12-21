@@ -43,18 +43,28 @@ import com.nic.lgpower.ui.theme.IconRenderer
 /** The `tv_mac` pref is a list; older installs hold a single address. Newlines count as separators because the detail screen's field wraps. */
 fun macList(s: String): List<String> = s.split(Regex("[,;\\s]+")).filter { it.isNotEmpty() }
 
-class WebOsClient(appContext: Context) {
+class WebOsClient(
+    appContext: Context,
+    private val pinnedTarget: TvStore.Tv? = null,
+) {
 
     // Sessions outlive the Activity that opened them, so nothing here may hold an Activity
     internal val context: Context = appContext.applicationContext
 
     internal val prefs = context.getSharedPreferences("webos", Context.MODE_PRIVATE)
 
-    val tvIp: String get() = prefs.getString("tv_ip", DEFAULT_TV_IP) ?: DEFAULT_TV_IP
-    val tvMac: String get() = prefs.getString("tv_mac", "") ?: ""
+    val tvIp: String get() = pinnedTarget?.ip ?: (prefs.getString("tv_ip", DEFAULT_TV_IP) ?: DEFAULT_TV_IP)
+    val tvMac: String get() = pinnedTarget?.mac ?: (prefs.getString("tv_mac", "") ?: "")
+    internal fun savedClientKey(): String? =
+        if (pinnedTarget != null) pinnedTarget.clientKey.ifBlank { null }
+        else prefs.getString("client_key", null)
 
-    fun saveTvIp(ip: String) { prefs.edit().putString("tv_ip", ip).apply() }
-    fun saveTvMac(mac: String) { prefs.edit().putString("tv_mac", mac).apply() }
+    fun saveTvIp(ip: String) {
+        if (pinnedTarget == null) prefs.edit().putString("tv_ip", ip).apply()
+    }
+    fun saveTvMac(mac: String) {
+        if (pinnedTarget == null) prefs.edit().putString("tv_mac", mac).apply()
+    }
 
     fun getMacFromDevice(): String? {
         if (buildWsRequest() == null) return null
@@ -74,9 +84,13 @@ class WebOsClient(appContext: Context) {
 
     /** Adds what the TV reports to the saved MACs without dropping one typed in by hand. */
     internal fun mergeMacs(found: List<String>) {
+        if (pinnedTarget != null) return
         val saved = macList(tvMac)
         val merged = (saved + found).distinctBy { it.uppercase() }
-        if (merged != saved) prefs.edit().putString("tv_mac", merged.joinToString(", ")).apply()
+        if (merged != saved) {
+            prefs.edit().putString("tv_mac", merged.joinToString(", ")).apply()
+            TvStore.syncFromLive(prefs)
+        }
     }
 
     fun sendWakeOnLan() = sendWakeOnLanTo(tvIp, tvMac)
@@ -91,19 +105,15 @@ class WebOsClient(appContext: Context) {
         data class Error(val message: String) : Result()
     }
 
-    internal fun buildClient(pingIntervalSecs: Long = 0, targetHost: String = tvIp): OkHttpClient {
-        return AppHttp.newLanTrustAllBuilder()
-            .socketFactory(NoDelaySocketFactory(
-                (if (LanNetwork.isTethered(context, targetHost)) null else LanNetwork.get(context))
-                    ?.socketFactory ?: SocketFactory.getDefault()
-            ))
-            // Read timeout bounds the TLS/upgrade handshake only; OkHttp lifts it once a
-            // WebSocket is established. A booting TV can hang the handshake for 10 s+.
-            .connectTimeout(3, TimeUnit.SECONDS)
-            .readTimeout(3, TimeUnit.SECONDS)
-            .pingInterval(pingIntervalSecs, TimeUnit.SECONDS)
-            .build()
-    }
+    internal fun buildClient(pingIntervalSecs: Long = 0, targetHost: String = tvIp): OkHttpClient =
+        AppHttp.lanClientFor(
+            context = context,
+            targetIp = targetHost,
+            trustAll = true,
+            connectTimeoutMs = 3_000L,
+            readTimeoutMs = 3_000L,
+            pingIntervalSecs = pingIntervalSecs,
+        )
 
     // webOS 25/26 firmware silently drops registrations carrying the legacy
     // com.lge.test signed manifest (no prompt, no reply). A flat merged
@@ -168,6 +178,8 @@ class WebOsClient(appContext: Context) {
         @Volatile private var socket: WebSocket? = null
         @Volatile var state = CmdState.CONNECTING
             private set
+        @Volatile var diedAt = 0L
+            private set
         @Volatile private var deadReason: String? = null
         val createdAt = System.currentTimeMillis()
         @Volatile private var lastActiveAt = createdAt
@@ -210,7 +222,7 @@ class WebOsClient(appContext: Context) {
             if (req == null) {
                 state = CmdState.DEAD; readyLatch.countDown()
             } else {
-                val savedKey = prefs.getString("client_key", null)
+                val savedKey = savedClientKey()
                 // Pings surface a dead TV (unplugged, Wi-Fi dropped) within a couple of intervals
                 // instead of leaving a silent socket that only fails once a command times out
                 val client = buildClient(pingIntervalSecs = 15)
@@ -239,7 +251,10 @@ class WebOsClient(appContext: Context) {
                                 // not overwrite the new one's key or MACs
                                 val current = ip == tvIp
                                 val key = json.optJSONObject("payload")?.optString("client-key")
-                                if (current && !key.isNullOrEmpty()) prefs.edit().putString("client_key", key).apply()
+                                if (pinnedTarget == null && current && !key.isNullOrEmpty()) {
+                                    prefs.edit().putString("client_key", key).apply()
+                                    TvStore.syncFromLive(prefs)
+                                }
                                 // The TV can hand back the key the pointer already failed with
                                 if (current) sharedPointerSession?.pairingDone()
                                 // Fewer than two means a pairing from before both MACs were kept
@@ -315,6 +330,7 @@ class WebOsClient(appContext: Context) {
         }
 
         private fun die(reply: CmdReply, cause: String) {
+            if (state != CmdState.DEAD) diedAt = System.currentTimeMillis()
             state = CmdState.DEAD; ws = null
             readyLatch.countDown(); deathLatch.countDown()
             failAll(reply)
@@ -427,21 +443,24 @@ class WebOsClient(appContext: Context) {
 
         // A session mid-handshake is shared rather than replaced: concurrent callers
         // (slider send loops, the power watcher, value refreshes) used to each open a new
-        // socket and kill the previous one, so under load nothing ever finished connecting
-        val isUsable get() = when (state) {
+        // socket and kill the previous one, so under load nothing ever finished connecting.
+        // Always compare against the caller's target IP rather than this session creator's live
+        // prefs so pinned widgets & QuickPad reuse live sessions seamlessly after switching devices.
+        fun isUsableFor(wantIp: String): Boolean = when (state) {
             CmdState.READY, CmdState.NEEDS_PAIRING -> ws != null
             CmdState.CONNECTING -> System.currentTimeMillis() - createdAt < CONNECT_GRACE_MS
             CmdState.DEAD -> false
-        } && ip == tvIp
+        } && ip == wantIp
 
         /** The TV is showing its pairing prompt for this session. */
-        val pairingPromptShowing get() = state == CmdState.NEEDS_PAIRING && ip == tvIp
+        fun pairingPromptShowingFor(wantIp: String) = state == CmdState.NEEDS_PAIRING && ip == wantIp
 
         /** Connecting or registered: the TV is at least answering. */
-        val maybeUp get() = (state == CmdState.READY || (state == CmdState.CONNECTING && isUsable)) && ip == tvIp
+        fun maybeUpFor(wantIp: String) =
+            (state == CmdState.READY || (state == CmdState.CONNECTING && isUsableFor(wantIp))) && ip == wantIp
 
         /** Recent traffic or a request in flight: replacing it now would abort live work. */
-        fun inUse() = state != CmdState.DEAD && ip == tvIp &&
+        fun inUse() = state != CmdState.DEAD &&
             (pending.isNotEmpty() || System.currentTimeMillis() - lastActiveAt < RESET_KEEP_MS)
 
         /** Waits for the handshake to settle, for as long as the session may still count as connecting. */
@@ -462,14 +481,15 @@ class WebOsClient(appContext: Context) {
     internal fun commandSession(): CommandSession {
         val fresh: CommandSession
         val old: CommandSession?
+        val wantIp = tvIp
         synchronized(stateLock) {
             val ex = sharedCommandSession
-            if (ex != null && ex.isUsable) return ex
+            if (ex != null && ex.isUsableFor(wantIp)) return ex
             old = ex
             fresh = CommandSession()
             sharedCommandSession = fresh
         }
-        if (old != null) { old.close("replaced"); dropPointerSession { it.shouldRetire } }
+        if (old != null) { old.close("replaced"); dropPointerSession { it.ip != wantIp || it.shouldRetire } }
         fresh.connect()
         return fresh
     }
@@ -539,22 +559,24 @@ class WebOsClient(appContext: Context) {
         private val queue = PointerQueue(System::currentTimeMillis, MAX_QUEUED_FRAMES, STALE_FRAME_MS)
 
         // Same sharing rule as the command session: a session that is still connecting
-        // is kept, not replaced, so a held key can't keep killing every attempt
-        val isUsable get() = when (state) {
+        // is kept, not replaced, so a held key can't keep killing every attempt.
+        fun isUsableFor(wantIp: String): Boolean = when (state) {
             PtrState.READY -> pointerWs != null
             PtrState.CONNECTING -> System.currentTimeMillis() < connectDeadline
             PtrState.DEAD -> false
-        } && ip == tvIp
+        } && ip == wantIp
+
+        val isUsable get() = isUsableFor(tvIp)
 
         val isDead get() = state == PtrState.DEAD
         val isConnecting get() = state == PtrState.CONNECTING &&
-            System.currentTimeMillis() < connectDeadline && ip == tvIp
+            System.currentTimeMillis() < connectDeadline
         val shouldRetire get() = ip != tvIp || (state != PtrState.DEAD && !isUsable)
 
         val idleMs get() = System.currentTimeMillis() - lastActiveAt
 
         /** Recent traffic or a key waiting on it: replacing it now would abort live work. */
-        fun inUse() = state != PtrState.DEAD && ip == tvIp &&
+        fun inUse() = state != PtrState.DEAD &&
             (waiters.get() > 0 || System.currentTimeMillis() - lastActiveAt < RESET_KEEP_MS)
 
         fun pairingDone() { needsPairing = false }
@@ -564,7 +586,7 @@ class WebOsClient(appContext: Context) {
         /** True while a retry would only ask the TV for pairing again. The block lapses so a lost reply can't pin it. */
         fun pairingStillMissing() = needsPairing &&
             System.currentTimeMillis() - pairingAt < PAIRING_BLOCK_MS &&
-            prefs.getString("client_key", null).orEmpty() == keyUsed.orEmpty()
+            savedClientKey().orEmpty() == keyUsed.orEmpty()
 
         fun connect() {
             TestLog.sock("ptr", sid, "connect")
@@ -591,7 +613,7 @@ class WebOsClient(appContext: Context) {
             if (state == PtrState.DEAD) return
             val req = buildWsRequest()
             if (req == null) { fail(); return }
-            val savedKey = prefs.getString("client_key", null)
+            val savedKey = savedClientKey()
             keyUsed = savedKey
             if (savedKey.isNullOrEmpty()) { markPairingMissing(); fail(); return }
             val client = buildClient()
@@ -618,7 +640,10 @@ class WebOsClient(appContext: Context) {
                             "registered" -> {
                                 TestLog.sock("reg", sid, "registered")
                                 val key = json.optJSONObject("payload")?.optString("client-key")
-                                if (ip == tvIp && !key.isNullOrEmpty()) prefs.edit().putString("client_key", key).apply()
+                                if (pinnedTarget == null && ip == tvIp && !key.isNullOrEmpty()) {
+                                    prefs.edit().putString("client_key", key).apply()
+                                    TvStore.syncFromLive(prefs)
+                                }
                                 ws.send(JSONObject().apply {
                                     put("id", "ptr_req")
                                     put("type", "request")
@@ -677,7 +702,7 @@ class WebOsClient(appContext: Context) {
             if (!isConnecting) { ws.close(1000, null); fail(); return }
             when (verdict) {
                 CmdState.READY -> {
-                    val key = prefs.getString("client_key", null)
+                    val key = savedClientKey()
                     // Registering without a key is a pairing request
                     if (key.isNullOrEmpty()) { ws.close(1000, null); fail(); return }
                     keyUsed = key
@@ -808,18 +833,19 @@ class WebOsClient(appContext: Context) {
 
     // Null while the TV is showing a pairing prompt for the command session: registering a
     // second time with the same stale key could replace that prompt
-    private fun pointerSession(): PointerSession? {
+    private fun pointerSession(forceRecoverDead: Boolean = false): PointerSession? {
         val fresh: PointerSession
         val old: PointerSession?
+        val wantIp = tvIp
         synchronized(stateLock) {
             val ex = sharedPointerSession
-            if (ex != null && ex.isUsable) return ex
-            if (sharedCommandSession?.pairingPromptShowing == true) return null
+            if (ex != null && ex.isUsableFor(wantIp)) return ex
+            if (sharedCommandSession?.pairingPromptShowingFor(wantIp) == true) return null
             // A TV in standby closes every socket it accepts; without this pause each
             // touchpad frame would open another connection
-            if (ex != null && ex.ip == tvIp) {
+            if (ex != null && ex.ip == wantIp) {
                 if (ex.pairingStillMissing()) return ex
-                if (System.currentTimeMillis() - ex.failedAt < POINTER_RETRY_MS) return ex
+                if (!forceRecoverDead && System.currentTimeMillis() - ex.failedAt < POINTER_RETRY_MS) return ex
             }
             old = ex
             fresh = PointerSession()
@@ -839,16 +865,18 @@ class WebOsClient(appContext: Context) {
         while (pointer.isConnecting) {
             val shared = sharedCommandSession
             val mine = shared != null && shared.ip == pointer.ip
+            val recentlyClosedByStandby = shared != null &&
+                shared.opened &&
+                (System.currentTimeMillis() - shared.diedAt) < POINTER_RETRY_MS
             val session = when {
                 shared != null && mine && shared.state == CmdState.NEEDS_PAIRING -> return CmdState.NEEDS_PAIRING
-                // A session that opened and then died (a TV in standby accepts the upgrade and closes)
-                // is the power watcher's to retry at its own pace: a connect from here would add one
-                // per key press. One that never opened stalled in connect/TLS, so it falls through to
-                // the single replacement below
+                // A session that opened and just died (a TV in standby accepts the upgrade and closes)
+                // is the power watcher's to retry at its own pace; an older idle close from minutes
+                // ago falls through so opening Touchpad from a widget reconnects immediately.
                 shared != null && mine && shared.state == CmdState.DEAD &&
-                    (shared.opened || shared.pairingRejected) -> return CmdState.DEAD
-                shared != null && mine && shared.isUsable -> shared
-                // None yet, or one stuck past its connect grace
+                    (shared.pairingRejected || recentlyClosedByStandby) -> return CmdState.DEAD
+                shared != null && mine && shared.isUsableFor(pointer.ip) -> shared
+                // None yet, or one stuck past its connect grace / stale idle close
                 !connected -> { connected = true; commandSession() }
                 else -> return CmdState.DEAD
             }
@@ -872,7 +900,18 @@ class WebOsClient(appContext: Context) {
     fun warmPointerSession() {
         // Without a key the first registration is the pairing itself, and that belongs to the
         // command session
-        if (tvIp.isNotBlank() && !prefs.getString("client_key", null).isNullOrEmpty()) pointerSession()
+        if (tvIp.isNotBlank() && !savedClientKey().isNullOrEmpty()) pointerSession()
+    }
+
+    /**
+     * Warms BOTH the command session and pointer socket in parallel without killing an already
+     * usable session, clearing any stale dead-pointer retry backoff so LG Touchpad overlays
+     * respond immediately upon opening.
+     */
+    fun warmCommandAndPointer() {
+        if (tvIp.isBlank() || savedClientKey().isNullOrEmpty()) return
+        commandSession()
+        pointerSession(forceRecoverDead = true)
     }
 
     // A key press, unlike touchpad frames, is worth waiting out the retry pause for: the pause
@@ -1065,7 +1104,7 @@ class WebOsClient(appContext: Context) {
     }
 
     /** The TV is registered or still registering on the shared command session. */
-    fun commandMaybeUp() = sharedCommandSession?.maybeUp == true
+    fun commandMaybeUp() = sharedCommandSession?.maybeUpFor(tvIp) == true
 
     /**
      * Keeps the shared command session open and subscribed to the TV's power state,
@@ -1350,6 +1389,11 @@ class WebOsClient(appContext: Context) {
         private val stateLock = Any()
         @Volatile internal var sharedCommandSession: WebOsClient.CommandSession? = null
         @Volatile private var sharedPointerSession: WebOsClient.PointerSession? = null
+
+        fun isLiveConnectedTo(ip: String): Boolean {
+            if (ip.isBlank()) return false
+            return sharedCommandSession?.let { it.ip == ip && it.state == CmdState.READY } == true
+        }
         internal val resumeGate = ResumeGate()
         const val FACTORY_APP_ID = "com.webos.app.factorywin"
 

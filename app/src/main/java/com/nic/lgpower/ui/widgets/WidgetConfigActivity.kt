@@ -173,7 +173,66 @@ class WidgetConfigActivity : AppCompatActivity() {
             qaLightsProfileId = TvStore.list(prefs).firstOrNull { TvStore.isSmartHome(it) }?.id.orEmpty()
         }
 
+        if (savedInstanceState != null) {
+            restoreDraftState(savedInstanceState)
+        }
+
         buildUi()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("w_target", targetDeviceId)
+        outState.putString("w_label", customLabelText)
+        outState.putString("w_qa_cat", qaCategory.name)
+        outState.putString("w_qa_cmd", qaCommand.id)
+        outState.putString("w_qa_spec", qaShortcutSpec)
+        outState.putString("w_qa_slabel", qaShortcutLabel)
+        outState.putString("w_qa_app_id", qaAppId)
+        outState.putString("w_qa_app_title", qaAppTitle)
+        outState.putString("w_qa_lprof", qaLightsProfileId)
+        outState.putString("w_qa_lgrp", qaLightsGroupId)
+        outState.putString("w_qa_lmode", qaLightsMode.id)
+        outState.putString("w_qa_lscene_id", qaLightsSceneId)
+        outState.putString("w_qa_lscene_name", qaLightsSceneName)
+        outState.putStringArrayList("w_mini", ArrayList(miniButtons.map { it.id }))
+        outState.putStringArrayList("w_dpad_slots", ArrayList(dpadSlots.map { it.id }))
+        outState.putStringArrayList("w_dpad_bottom", ArrayList(dpadBottomButtons.map { it.id }))
+        outState.putBoolean("w_dpad_custom", dpadCustomized)
+    }
+
+    private fun restoreDraftState(b: Bundle) {
+        b.getString("w_target")?.let { targetDeviceId = it }
+        b.getString("w_label")?.let { customLabelText = it }
+        b.getString("w_qa_cat")?.let { name ->
+            ActionCategory.entries.firstOrNull { it.name == name }?.let { qaCategory = it }
+        }
+        b.getString("w_qa_cmd")?.let { WidgetCommand.fromId(it)?.let { c -> qaCommand = c } }
+        b.getString("w_qa_spec")?.let { qaShortcutSpec = it }
+        b.getString("w_qa_slabel")?.let { qaShortcutLabel = it }
+        b.getString("w_qa_app_id")?.let { qaAppId = it }
+        b.getString("w_qa_app_title")?.let { qaAppTitle = it }
+        b.getString("w_qa_lprof")?.let { qaLightsProfileId = it }
+        b.getString("w_qa_lgrp")?.let { qaLightsGroupId = it }
+        b.getString("w_qa_lmode")?.let { qaLightsMode = LightsPowerMode.fromId(it) }
+        b.getString("w_qa_lscene_id")?.let { qaLightsSceneId = it }
+        b.getString("w_qa_lscene_name")?.let { qaLightsSceneName = it }
+        b.getStringArrayList("w_mini")?.let { ids ->
+            miniButtons.clear()
+            miniButtons.addAll(ids.mapNotNull { WidgetCommand.fromId(it) })
+        }
+        b.getStringArrayList("w_dpad_slots")?.let { ids ->
+            val mapped = ids.mapNotNull { WidgetCommand.fromId(it) }
+            if (mapped.size == WidgetCommand.DPAD_GRID_SIZE) {
+                dpadSlots.clear()
+                dpadSlots.addAll(mapped)
+            }
+        }
+        b.getStringArrayList("w_dpad_bottom")?.let { ids ->
+            dpadBottomButtons.clear()
+            dpadBottomButtons.addAll(ids.mapNotNull { WidgetCommand.fromId(it) })
+        }
+        dpadCustomized = b.getBoolean("w_dpad_custom", dpadCustomized)
     }
 
     internal fun resolveEffectiveTarget(): TvStore.Tv? {

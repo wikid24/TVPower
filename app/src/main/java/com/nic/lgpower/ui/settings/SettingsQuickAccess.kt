@@ -79,9 +79,19 @@ internal fun SettingsActivity.setupQuickAccessControls() {
         WidgetRenderer.refreshAllAsync(this)
     }
 
+    val swKeepBtConnected = findViewById<Switch>(R.id.switch_bt_widget_keep_connected)
+    swKeepBtConnected.setOnCheckedChangeListener { _, checked ->
+        if (QuickAccessPrefs.isKeepBtWidgetConnected(prefs) == checked) return@setOnCheckedChangeListener
+        QuickAccessPrefs.setKeepBtWidgetConnected(prefs, checked)
+        if (!checked) {
+            com.nic.lgpower.devices.pc.BluetoothWidgetService.stopIfRunning(this)
+        }
+    }
+
     findViewById<View>(R.id.row_mini_remote_enabled).setOnClickListener { swMiniEnabled.toggle() }
     findViewById<View>(R.id.row_mini_remote_dpad).setOnClickListener { swMiniDpad.toggle() }
     findViewById<View>(R.id.row_qa_auto_hide_away).setOnClickListener { swAutoHideAway.toggle() }
+    findViewById<View>(R.id.row_bt_widget_keep_connected).setOnClickListener { swKeepBtConnected.toggle() }
 
     refreshQuickAccessUi()
 }
@@ -117,6 +127,14 @@ internal fun SettingsActivity.refreshQuickAccessUi() {
     val swAutoHide = findViewById<Switch>(R.id.switch_qa_auto_hide_away)
     val autoHideVal = QuickAccessPrefs.isAutoHideWhenAway(prefs)
     if (swAutoHide.isChecked != autoHideVal) swAutoHide.isChecked = autoHideVal
+
+    val hasBtPc = TvStore.list(prefs).any { TvStore.isBtPc(it) }
+    findViewById<View>(R.id.row_bt_widget_keep_connected).visibility =
+        if (hasBtPc) View.VISIBLE else View.GONE
+    val swKeepBt = findViewById<Switch>(R.id.switch_bt_widget_keep_connected)
+    val keepBtVal = QuickAccessPrefs.isKeepBtWidgetConnected(prefs)
+    if (swKeepBt.isChecked != keepBtVal) swKeepBt.isChecked = keepBtVal
+    syncCardDividers(findViewById(R.id.group_quick_access_home))
 }
 
 private fun SettingsActivity.openControllableTargetPicker(

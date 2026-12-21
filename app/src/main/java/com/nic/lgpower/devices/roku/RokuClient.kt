@@ -34,19 +34,6 @@ class RokuClient(context: Context) {
         private const val MAX_ECP_XML_BYTES = 256 * 1024
         private val EMPTY_BODY = ByteArray(0).toRequestBody("text/plain".toMediaType())
 
-        private val baseHttp: OkHttpClient by lazy {
-            AppHttp.newBuilder()
-                .connectTimeout(2500, TimeUnit.MILLISECONDS)
-                .readTimeout(3000, TimeUnit.MILLISECONDS)
-                .build()
-        }
-
-        // Cache the Wi-Fi-bound OkHttpClient keyed by Network so rapid keypresses & text typing
-        // don't allocate a new OkHttpClient + NoDelaySocketFactory wrapper on every keystroke.
-        private val lanClientLock = Any()
-        @Volatile private var cachedLanNet: Network? = null
-        @Volatile private var cachedLanHttp: OkHttpClient? = null
-
         private val DEFAULT_SHORTCUTS = listOf(
             WebOsClient.TvApp("12", "Netflix"),
             WebOsClient.TvApp("837", "YouTube"),
@@ -55,23 +42,14 @@ class RokuClient(context: Context) {
         )
     }
 
-    private fun lanClientFor(ip: String): OkHttpClient {
-        val net = if (LanNetwork.isTethered(appContext, ip)) null else LanNetwork.get(appContext)
-        if (net == null) return baseHttp
-        val cached = cachedLanHttp
-        if (cached != null && cachedLanNet == net) return cached
-        return synchronized(lanClientLock) {
-            val again = cachedLanHttp
-            if (again != null && cachedLanNet == net) {
-                again
-            } else {
-                val built = baseHttp.newBuilder().socketFactory(NoDelaySocketFactory(net.socketFactory)).build()
-                cachedLanNet = net
-                cachedLanHttp = built
-                built
-            }
-        }
-    }
+    private fun lanClientFor(ip: String): OkHttpClient =
+        AppHttp.lanClientFor(
+            context = appContext,
+            targetIp = ip,
+            trustAll = false,
+            connectTimeoutMs = 2_500L,
+            readTimeoutMs = 3_000L,
+        )
 
     fun probeInfo(ip: String = deviceIp): RokuProto.DeviceInfo? {
         if (ip.isBlank() || !WebOsClient.isPrivateLanHost(ip)) return null

@@ -184,6 +184,9 @@ object QuickAccessPrefs {
     // Shared home-network auto-hide preference (ON by default for zero clutter & battery savings)
     const val KEY_AUTO_HIDE_AWAY = "qa_auto_hide_away"
 
+    // Persistent Bluetooth HID widget bridge (ON by default when using Bluetooth PC widgets for ~10ms taps)
+    const val KEY_KEEP_BT_WIDGET_CONNECTED = "bt_widget_keep_connected"
+
     // Per-device default in-app navigation pad ("dpad", "touchpad", "swipe") synced across app + widgets
     const val PREF_DEFAULT_NAV_PAD = "default_nav_pad"
     private const val LEGACY_PREF_PAD_INSTEAD_OF_DPAD = "touchpad_instead_of_dpad"
@@ -193,6 +196,13 @@ object QuickAccessPrefs {
 
     fun setAutoHideWhenAway(prefs: SharedPreferences, enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_HIDE_AWAY, enabled).apply()
+    }
+
+    fun isKeepBtWidgetConnected(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(KEY_KEEP_BT_WIDGET_CONNECTED, true)
+
+    fun setKeepBtWidgetConnected(prefs: SharedPreferences, enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_KEEP_BT_WIDGET_CONNECTED, enabled).apply()
     }
 
     /**

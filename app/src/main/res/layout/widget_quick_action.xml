@@ -59,6 +59,15 @@
             android:scaleType="fitCenter"
             android:src="@drawable/ic_transport_wifi" />
 
+        <ImageView
+            android:id="@+id/widget_qa_status_dot"
+            android:layout_width="6dp"
+            android:layout_height="6dp"
+            android:layout_marginEnd="4dp"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_status_dot" />
+
         <TextView
             android:id="@+id/widget_qa_subtitle"
             android:layout_width="wrap_content"

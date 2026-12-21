@@ -93,6 +93,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         data class SystemAction(val actionId: Int) : Action()
         data class LaunchApp(val appId: String) : Action()
         data object ReleaseAll : Action()
+        data class Fence(val latch: java.util.concurrent.CountDownLatch) : Action()
     }
 
     private val appContext = context.applicationContext
@@ -124,10 +125,18 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     private val udpBuf = ByteArray(WifiPcProto.UDP_PACKET_LEN)
     private val udpPacket = DatagramPacket(udpBuf, WifiPcProto.UDP_PACKET_LEN)
 
-    @Volatile var onStateChanged: ((State) -> Unit)? = null
+    private val stateListeners = java.util.concurrent.CopyOnWriteArraySet<(State) -> Unit>()
     @Volatile var onLedStateChanged: ((Int) -> Unit)? = null
     @Volatile var onLaunchResult: ((Boolean, String) -> Unit)? = null
     @Volatile private var ledMask: Int = 0
+
+    fun addStateListener(listener: (State) -> Unit) {
+        stateListeners.add(listener)
+    }
+
+    fun removeStateListener(listener: (State) -> Unit) {
+        stateListeners.remove(listener)
+    }
 
     private val appListLock = Any()
     private var appListBuffer = java.io.ByteArrayOutputStream()
@@ -147,13 +156,20 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     /** Queries installed PC apps & Steam games from `pc-server` (blocking; call on worker thread). */
     fun fetchApps(timeoutMs: Long = 6000L): Result<List<WebOsClient.TvApp>> {
         if (!isConnected() && targetIp.isNotBlank() && targetToken.isNotBlank()) {
-            if (currentState !is State.Connecting) {
-                reconnectNow()
+            val latch = java.util.concurrent.CountDownLatch(1)
+            val listener: (State) -> Unit = { st ->
+                if (st is State.Connected || st is State.NeedsPairing) latch.countDown()
             }
-            val deadline = System.currentTimeMillis() + 3000L
-            while (!isConnected() && System.currentTimeMillis() < deadline) {
-                if (currentState is State.NeedsPairing) break
-                runCatching { Thread.sleep(80L) }
+            addStateListener(listener)
+            try {
+                if (currentState !is State.Connecting && currentState !is State.Connected) {
+                    reconnectNow()
+                }
+                if (!isConnected() && currentState !is State.NeedsPairing) {
+                    runCatching { latch.await(3_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                }
+            } finally {
+                removeStateListener(listener)
             }
         }
         if (!isConnected()) {
@@ -426,6 +442,18 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         pendingWheel.set(0)
         pendingPan.set(0)
         enqueue(Action.ReleaseAll)
+    }
+
+    /**
+     * Blocks until [senderThread] has flushed all previously enqueued TCP actions onto the socket
+     * so headless widget taps finish transmitting before Android freezes the background process.
+     */
+    fun flushPendingActions(timeoutMs: Long = 600L): Boolean {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        enqueue(Action.Fence(latch))
+        return runCatching {
+            latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }.getOrDefault(false)
     }
 
     // ── Connection & reader loop ──────────────────────────────────────────────
@@ -704,6 +732,8 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 sendTcpSafe(WifiPcProto.OP_LAUNCH_APP, WifiPcProto.launchAppPayload(action.appId))
             Action.ReleaseAll ->
                 sendTcpSafe(WifiPcProto.OP_RELEASE_ALL, WifiPcProto.EMPTY)
+            is Action.Fence ->
+                action.latch.countDown()
         }
     }
 
@@ -727,7 +757,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         if (state !is State.Connected) {
             publishLedMask(0)
         }
-        onStateChanged?.invoke(state)
+        stateListeners.forEach { it(state) }
     }
 
     private fun publishLedMask(mask: Int) {

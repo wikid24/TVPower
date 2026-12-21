@@ -37,24 +37,29 @@ import com.nic.lgpower.devices.webos.macList
  * - Supports native `Click`, `Press`, and `Release` remote key commands for smooth D-pad/volume
  *   holds, Base64 `SendInputString` typing, hybrid installed-app discovery, and Wake-on-LAN.
  */
-class SamsungTvClient(context: Context) {
+class SamsungTvClient(
+    context: Context,
+    private val pinnedTarget: TvStore.Tv? = null,
+) {
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("webos", Context.MODE_PRIVATE)
 
-    val tvIp: String get() = prefs.getString("tv_ip", "") ?: ""
-    val tvMac: String get() = prefs.getString("tv_mac", "") ?: ""
+    val tvIp: String get() = pinnedTarget?.ip ?: (prefs.getString("tv_ip", "") ?: "")
+    val tvMac: String get() = pinnedTarget?.mac ?: (prefs.getString("tv_mac", "") ?: "")
     var token: String
-        get() = prefs.getString("client_key", "") ?: ""
+        get() = pinnedTarget?.clientKey ?: (prefs.getString("client_key", "") ?: "")
         set(value) {
-            prefs.edit().putString("client_key", value).apply()
-            TvStore.syncFromLive(prefs)
+            if (pinnedTarget == null) {
+                prefs.edit().putString("client_key", value).apply()
+                TvStore.syncFromLive(prefs)
+            }
         }
 
     var isFrameTv: Boolean
-        get() = prefs.getBoolean("samsung_frame_${TvStore.activeId(prefs).orEmpty()}", false)
+        get() = prefs.getBoolean("samsung_frame_${pinnedTarget?.id ?: TvStore.activeId(prefs).orEmpty()}", false)
         set(value) {
-            prefs.edit().putBoolean("samsung_frame_${TvStore.activeId(prefs).orEmpty()}", value).apply()
+            prefs.edit().putBoolean("samsung_frame_${pinnedTarget?.id ?: TvStore.activeId(prefs).orEmpty()}", value).apply()
         }
 
     sealed class Result {
@@ -69,18 +74,9 @@ class SamsungTvClient(context: Context) {
     }
 
     companion object {
-        // LAN-only OkHttpClient accepting Samsung Tizen's local self-signed port-8002 certificate
-        private val wsClient: OkHttpClient by lazy {
-            AppHttp.newLanTrustAllBuilder()
-                .socketFactory(NoDelaySocketFactory(javax.net.SocketFactory.getDefault()))
-                .connectTimeout(5, TimeUnit.SECONDS)
-                .readTimeout(0, TimeUnit.MILLISECONDS)
-                .pingInterval(15, TimeUnit.SECONDS)
-                .build()
-        }
-
         private val lock = Any()
         private val connectLock = Any()
+        private val appsQueryLock = Any()
         private val tokenAuthSupportByIp = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
         @Volatile private var activeWs: WebSocket? = null
         @Volatile private var pendingWs: WebSocket? = null
@@ -88,6 +84,11 @@ class SamsungTvClient(context: Context) {
         @Volatile private var activeReady: Boolean = false
         @Volatile private var pendingAppsLatch: CountDownLatch? = null
         @Volatile private var pendingAppsRef = AtomicReference<List<SamsungProto.InstalledApp>?>(null)
+
+        fun isConnectedTo(ip: String): Boolean {
+            if (ip.isBlank()) return false
+            return synchronized(lock) { activeReady && activeIp == ip && activeWs != null }
+        }
 
         fun resetConnection() {
             val ws: WebSocket?
@@ -111,14 +112,15 @@ class SamsungTvClient(context: Context) {
         }
     }
 
-    private fun lanClientFor(ip: String): OkHttpClient {
-        val net = if (LanNetwork.isTethered(appContext, ip)) null else LanNetwork.get(appContext)
-        return if (net != null) {
-            wsClient.newBuilder().socketFactory(NoDelaySocketFactory(net.socketFactory)).build()
-        } else {
-            wsClient
-        }
-    }
+    private fun lanClientFor(ip: String): OkHttpClient =
+        AppHttp.lanClientFor(
+            context = appContext,
+            targetIp = ip,
+            trustAll = true,
+            connectTimeoutMs = 5_000L,
+            readTimeoutMs = 0L,
+            pingIntervalSecs = 15L,
+        )
 
     /** Standalone key send to a specific Samsung TV IP without disturbing active device prefs. */
     fun sendKeyToTarget(ip: String, savedToken: String, key: String): Boolean =
@@ -452,7 +454,7 @@ class SamsungTvClient(context: Context) {
         return chosen.map { WebOsClient.TvApp(it.id, it.title) }
     }
 
-    private fun queryAppsViaWebSocket(): List<SamsungProto.InstalledApp> {
+    private fun queryAppsViaWebSocket(): List<SamsungProto.InstalledApp> = synchronized(appsQueryLock) {
         val latch = CountDownLatch(1)
         pendingAppsRef.set(null)
         pendingAppsLatch = latch
@@ -462,7 +464,7 @@ class SamsungTvClient(context: Context) {
         }
         latch.await(2200, TimeUnit.MILLISECONDS)
         pendingAppsLatch = null
-        return pendingAppsRef.getAndSet(null).orEmpty()
+        pendingAppsRef.getAndSet(null).orEmpty()
     }
 
     private fun probePopularAppsViaRest(): List<SamsungProto.InstalledApp> {
@@ -470,28 +472,19 @@ class SamsungTvClient(context: Context) {
         if (ip.isBlank()) return emptyList()
         val installed = Collections.synchronizedList(mutableListOf<SamsungProto.InstalledApp>())
         val catalog = SamsungProto.POPULAR_TIZEN_APPS
-        val latch = CountDownLatch(catalog.size)
-        val pool = Executors.newFixedThreadPool(10)
         val lan = if (LanNetwork.isTethered(appContext, ip)) null else LanNetwork.get(appContext)
-        for (app in catalog) {
-            pool.submit {
-                try {
-                    val url = URL("http://$ip:${SamsungProto.PORT_WS}/api/v2/applications/${app.id}")
-                    val conn = (lan?.openConnection(url) ?: url.openConnection()) as java.net.HttpURLConnection
-                    conn.requestMethod = "GET"
-                    conn.connectTimeout = 450
-                    conn.readTimeout = 450
-                    val code = conn.responseCode
-                    conn.disconnect()
-                    if (code in 200..299) installed.add(app)
-                } catch (_: Exception) {
-                } finally {
-                    latch.countDown()
-                }
+        AppExecutors.runParallel(catalog, timeoutMs = 2_500L) { app ->
+            runCatching {
+                val url = URL("http://$ip:${SamsungProto.PORT_WS}/api/v2/applications/${app.id}")
+                val conn = (lan?.openConnection(url) ?: url.openConnection()) as java.net.HttpURLConnection
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 450
+                conn.readTimeout = 450
+                val code = conn.responseCode
+                conn.disconnect()
+                if (code in 200..299) installed.add(app)
             }
         }
-        latch.await(2500, TimeUnit.MILLISECONDS)
-        pool.shutdownNow()
         return installed.sortedBy { it.title.lowercase() }
     }
 

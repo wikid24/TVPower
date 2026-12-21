@@ -25,7 +25,10 @@ import com.nic.lgpower.devices.webos.WebOsClient
  * - Pairing over mutual TLS on TCP port 6467 (6-hex-character PIN displayed on TV)
  * - Remote control over mutual TLS on TCP port 6466 (protobuf key injection, IME text, app links)
  */
-class ShieldClient(context: Context) {
+class ShieldClient(
+    context: Context,
+    private val pinnedTarget: TvStore.Tv? = null,
+) {
 
     companion object {
         const val PAIRING_PORT = 6467
@@ -66,6 +69,13 @@ class ShieldClient(context: Context) {
         @Volatile private var sharedImeFocusChanged: ((hasField: Boolean) -> Unit)? = null
         @Volatile private var sharedVoiceEndedRemotely: ((sessionId: Int) -> Unit)? = null
 
+        fun isConnectedTo(ip: String): Boolean =
+            ip.isNotBlank() &&
+                handshakeReady &&
+                remoteOut != null &&
+                connectedIp == ip &&
+                remoteSocket?.isClosed == false
+
         fun pickDefaultShortcuts(installed: List<WebOsClient.TvApp>): List<WebOsClient.TvApp> {
             val preferred = listOf(
                 "com.google.android.youtube.tv",
@@ -91,14 +101,17 @@ class ShieldClient(context: Context) {
     private val prefs = appContext.getSharedPreferences("webos", Context.MODE_PRIVATE)
     private val shieldService by lazy { ShieldMouseClient.getInstance(appContext) }
 
-    val deviceIp: String get() = prefs.getString("tv_ip", "") ?: ""
+    val deviceIp: String get() = pinnedTarget?.ip ?: (prefs.getString("tv_ip", "") ?: "")
 
-    val isGenericAndroidTv: Boolean get() = TvStore.activeIsAndroidTv(prefs)
+    val isGenericAndroidTv: Boolean
+        get() = pinnedTarget?.let { TvStore.isAndroidTv(it) } ?: TvStore.activeIsAndroidTv(prefs)
 
     private val deviceLabel: String get() = if (isGenericAndroidTv) "Android TV" else "Shield"
 
     private val useShieldCompanion: Boolean
-        get() = TvStore.activeIsShield(prefs) && deviceIp.isNotBlank() && shieldService.isPaired(deviceIp)
+        get() = (pinnedTarget?.let { TvStore.isShield(it) } ?: TvStore.activeIsShield(prefs)) &&
+            deviceIp.isNotBlank() &&
+            shieldService.isPaired(deviceIp)
 
     fun isServicePaired(): Boolean = useShieldCompanion
 
@@ -710,7 +723,7 @@ class ShieldClient(context: Context) {
         return false
     }
 
-    private fun ensureReady(timeoutMs: Long = 3_000L): Boolean {
+    internal fun ensureReady(timeoutMs: Long = 3_000L): Boolean {
         if (handshakeReady && remoteOut != null && connectedIp == deviceIp && remoteSocket?.isClosed == false) {
             return true
         }
@@ -895,22 +908,17 @@ class ShieldClient(context: Context) {
         preserveExistingTitles: Boolean = false,
     ): List<WebOsClient.TvApp> {
         if (apps.isEmpty()) return emptyList()
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
         val out = java.util.concurrent.ConcurrentHashMap<String, WebOsClient.TvApp>()
-        apps.forEach { app ->
-            pool.submit {
-                val meta = PlayStoreMetadata.fetch(app.id)
-                val title = if (preserveExistingTitles && app.title.isNotBlank()) {
-                    app.title
-                } else {
-                    meta?.title ?: ShieldAdbClient.KNOWN_APPS[app.id]?.first ?: app.title
-                }
-                val iconUrl = meta?.iconUrl ?: app.iconUrl
-                out[app.id] = WebOsClient.TvApp(app.id, title, iconUrl)
+        AppExecutors.runParallel(apps, timeoutMs = 6_000L) { app ->
+            val meta = PlayStoreMetadata.fetch(app.id)
+            val title = if (preserveExistingTitles && app.title.isNotBlank()) {
+                app.title
+            } else {
+                meta?.title ?: ShieldAdbClient.KNOWN_APPS[app.id]?.first ?: app.title
             }
+            val iconUrl = meta?.iconUrl ?: app.iconUrl
+            out[app.id] = WebOsClient.TvApp(app.id, title, iconUrl)
         }
-        pool.shutdown()
-        pool.awaitTermination(6, java.util.concurrent.TimeUnit.SECONDS)
         return apps.map { out[it.id] ?: it }
     }
 

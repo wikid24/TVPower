@@ -11,6 +11,13 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(96, "1.57.0", "2026-12-21", listOf(
+            "Fixed Bluetooth PC widgets failing in the background on Android 12–16 by adding a connectedDevice bridge service with a toggleable Keep Bluetooth Connected mode for ~10 ms taps, seamless app-to-home handoff, and verified HID delivery with retry",
+            "Added live green/red connection status dots next to the device name on all home-screen widgets, widget live previews, and the floating widget popup overlay across every device type",
+            "Fixed LG TV Touchpad and pinned-device widget switching by isolating pinned client keys, reusing live command/pointer sessions across device switches, recovering stale dead pointers immediately, and preventing parent scroll interception",
+            "Added per-device FIFO command queues, warm pinned-session reuse across LG, Samsung, and Shield widgets, and verified action flushing so rapid widget taps stay instant and in order",
+            "Refactored core architecture (unified AppPrefs, LanHostValidator, RemoteDriver registry, ActiveDeviceMode, and modular Smart Lights sheets) and hardened concurrency, TLS/LAN validation, and backup/restore coverage",
+        )),
         Release(95, "1.56.5", "2026-12-20", listOf(
             "Fixed pinned LG webOS widgets and Wake-on-LAN passing swapped client-key/MAC arguments, plus Wi-Fi PC App Shortcuts failing to load in floating pads and widgets",
             "Fixed adding a second Samsung TV overwriting the active device's pairing key, leaked Samsung/LG WebSockets, Shield TLS socket leaks, and Roku Wake-on-LAN error toasts",

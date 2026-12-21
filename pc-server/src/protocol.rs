@@ -118,6 +118,7 @@ pub fn parse_udp_motion(buf: &[u8]) -> Option<UdpMotionPacket> {
     Some(UdpMotionPacket { udp_key, seq, dx, dy, wheel, pan })
 }
 
+#[allow(dead_code)]
 pub fn read_frame<R: Read>(r: &mut R) -> io::Result<(u8, Vec<u8>)> {
     let mut hdr = [0u8; 2];
     r.read_exact(&mut hdr)?;
@@ -130,6 +131,78 @@ pub fn read_frame<R: Read>(r: &mut R) -> io::Result<(u8, Vec<u8>)> {
     let op = body[0];
     let payload = body[1..].to_vec();
     Ok((op, payload))
+}
+
+/// Incremental, timeout-safe TCP frame reader.
+///
+/// Unlike `read_frame` (which uses `read_exact` and can lose partial bytes if a 200 ms read
+/// timeout fires mid-frame), `FrameReader` buffers partial reads across `WouldBlock`/`TimedOut`
+/// boundaries and returns `Ok(None)` until a full frame is assembled.
+pub struct FrameReader {
+    buf: Vec<u8>,
+}
+
+impl FrameReader {
+    pub fn new() -> Self {
+        Self {
+            buf: Vec::with_capacity(512),
+        }
+    }
+
+    /// Reads the next complete `(op, payload)` frame.
+    /// - Returns `Ok(Some((op, payload)))` when a full frame is available.
+    /// - Returns `Ok(None)` when the underlying stream timed out / would block before a full
+    ///   frame arrived; buffered partial bytes are preserved for the next call.
+    /// - Returns `Err(...)` on EOF (`UnexpectedEof`), invalid frame length (`InvalidData`),
+    ///   or fatal socket I/O errors.
+    pub fn next_frame<R: Read>(&mut self, r: &mut R) -> io::Result<Option<(u8, Vec<u8>)>> {
+        let mut tmp = [0u8; 1024];
+        loop {
+            if let Some(frame) = self.try_pop_frame()? {
+                return Ok(Some(frame));
+            }
+            match r.read(&mut tmp) {
+                Ok(0) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "connection closed",
+                    ));
+                }
+                Ok(n) => {
+                    self.buf.extend_from_slice(&tmp[..n]);
+                }
+                Err(e)
+                    if e.kind() == io::ErrorKind::WouldBlock
+                        || e.kind() == io::ErrorKind::TimedOut =>
+                {
+                    return Ok(None);
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    fn try_pop_frame(&mut self) -> io::Result<Option<(u8, Vec<u8>)>> {
+        if self.buf.len() < 2 {
+            return Ok(None);
+        }
+        let len = u16::from_be_bytes([self.buf[0], self.buf[1]]) as usize;
+        if len == 0 || len > MAX_FRAME_LEN {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid frame length",
+            ));
+        }
+        let needed = 2 + len;
+        if self.buf.len() < needed {
+            return Ok(None);
+        }
+        let op = self.buf[2];
+        let payload = self.buf[3..needed].to_vec();
+        self.buf.drain(..needed);
+        Ok(Some((op, payload)))
+    }
 }
 
 pub fn write_frame<W: Write>(w: &mut W, op: u8, payload: &[u8]) -> io::Result<()> {
@@ -297,5 +370,85 @@ mod tests {
             assert_eq!(op, op2);
             assert_eq!(decode_input_event(op2, &payload2), Some(ev));
         }
+    }
+
+    #[test]
+    fn frame_reader_preserves_partial_bytes_across_timeouts_and_handles_pipelined_frames() {
+        struct ChunkedTimeoutReader {
+            chunks: Vec<io::Result<Vec<u8>>>,
+            idx: usize,
+        }
+        impl Read for ChunkedTimeoutReader {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                if self.idx >= self.chunks.len() {
+                    return Ok(0);
+                }
+                let item = std::mem::replace(&mut self.chunks[self.idx], Ok(Vec::new()));
+                self.idx += 1;
+                match item {
+                    Ok(bytes) => {
+                        let n = bytes.len().min(buf.len());
+                        buf[..n].copy_from_slice(&bytes[..n]);
+                        Ok(n)
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+        }
+
+        let mut wire1 = Vec::new();
+        write_frame(&mut wire1, OP_TEXT_UTF8, b"Hello split!").unwrap();
+        let mut wire2 = Vec::new();
+        write_frame(&mut wire2, OP_PING, b"42").unwrap();
+
+        // Split frame 1 across 1-byte header, TimedOut, 2nd header byte + partial body, WouldBlock, rest + frame 2
+        let mut rest_and_two = wire1[5..].to_vec();
+        rest_and_two.extend_from_slice(&wire2);
+
+        let mut src = ChunkedTimeoutReader {
+            chunks: vec![
+                Ok(wire1[..1].to_vec()),
+                Err(io::Error::new(io::ErrorKind::TimedOut, "timeout 1")),
+                Ok(wire1[1..5].to_vec()),
+                Err(io::Error::new(io::ErrorKind::WouldBlock, "would block")),
+                Ok(rest_and_two),
+            ],
+            idx: 0,
+        };
+
+        let mut reader = FrameReader::new();
+        assert_eq!(reader.next_frame(&mut src).unwrap(), None);
+        assert_eq!(reader.next_frame(&mut src).unwrap(), None);
+        assert_eq!(
+            reader.next_frame(&mut src).unwrap(),
+            Some((OP_TEXT_UTF8, b"Hello split!".to_vec()))
+        );
+        // Frame 2 is already buffered in FrameReader and pops immediately without reading EOF
+        assert_eq!(
+            reader.next_frame(&mut src).unwrap(),
+            Some((OP_PING, b"42".to_vec()))
+        );
+        assert_eq!(
+            reader.next_frame(&mut src).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+    }
+
+    #[test]
+    fn frame_reader_rejects_zero_and_oversized_lengths() {
+        let mut reader = FrameReader::new();
+        let mut bad_zero = std::io::Cursor::new(vec![0x00, 0x00]);
+        assert_eq!(
+            reader.next_frame(&mut bad_zero).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let mut reader2 = FrameReader::new();
+        let too_big = ((MAX_FRAME_LEN + 1) as u16).to_be_bytes();
+        let mut bad_big = std::io::Cursor::new(too_big.to_vec());
+        assert_eq!(
+            reader2.next_frame(&mut bad_big).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 }

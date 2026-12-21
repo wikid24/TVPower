@@ -26,7 +26,11 @@ import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.HomeNetworkDetector
+import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.pc.BluetoothHidClient
+import com.nic.lgpower.devices.pc.BluetoothWidgetService
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Optional Lock Screen Remote (OFF by default).
@@ -51,6 +55,8 @@ object NotificationMiniRemote {
     // Starts true so the first cancel() after process start clears any stale notification;
     // subsequent cancel() calls while unlocked become 0-IPC no-ops.
     private val maybePosted = AtomicBoolean(true)
+    private val notifyLock = Any()
+    private val cancelGen = AtomicLong(0L)
 
     private val BTN_CONTAINER_IDS = intArrayOf(
         R.id.mini_btn_0, R.id.mini_btn_1, R.id.mini_btn_2, R.id.mini_btn_3, R.id.mini_btn_4,
@@ -146,6 +152,7 @@ object NotificationMiniRemote {
         allowQuickProbe: Boolean = false,
         forceShowForLock: Boolean = false,
     ) {
+        val startGen = cancelGen.get()
         val appCtx = context.applicationContext
         syncLockScreenMonitor(appCtx, prefs)
         if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs) || !hasNotificationPermission(appCtx)) {
@@ -225,7 +232,7 @@ object NotificationMiniRemote {
         for (slot in BTN_CONTAINER_IDS.indices) {
             if (slot < buttons.size) {
                 val action = buttons[slot]
-                val pi = buildActionPendingIntent(appCtx, action, slot, targetId)
+                val pi = buildActionPendingIntent(appCtx, action, slot, targetId, target)
                 val isOpenPad = action == QuickAccessPrefs.MiniAction.OPEN_PAD
                 val iconRes = if (isOpenPad) QuickAccessPrefs.padModeIcon(preferredPad) else action.iconFor(caps)
                 val actionLabel = if (isOpenPad) QuickAccessPrefs.padModeFullLabel(preferredPad, caps) else action.labelFor(caps)
@@ -267,13 +274,13 @@ object NotificationMiniRemote {
                     expandedViews.setContentDescription(viewId, QuickAccessPrefs.padModeFullLabel(overlayPad, caps))
                     expandedViews.setOnClickPendingIntent(
                         viewId,
-                        buildActionPendingIntent(appCtx, act, 20 + idx, targetId, overrideStartMode = overlayPad),
+                        buildActionPendingIntent(appCtx, act, 20 + idx, targetId, target, overrideStartMode = overlayPad),
                     )
                 } else {
                     expandedViews.setContentDescription(viewId, act.label)
                     expandedViews.setOnClickPendingIntent(
                         viewId,
-                        buildActionPendingIntent(appCtx, act, 20 + idx, targetId),
+                        buildActionPendingIntent(appCtx, act, 20 + idx, targetId, target),
                     )
                 }
             }
@@ -314,8 +321,13 @@ object NotificationMiniRemote {
                 ContextCompat.checkSelfPermission(appCtx, Manifest.permission.POST_NOTIFICATIONS) ==
                 PackageManager.PERMISSION_GRANTED
             ) {
-                NotificationManagerCompat.from(appCtx).notify(NOTIFICATION_ID, notification)
-                maybePosted.set(true)
+                synchronized(notifyLock) {
+                    // Abort if cancel() ran while we were probing/rendering, or if phone is now unlocked
+                    if (cancelGen.get() != startGen) return
+                    if (!forceShowForLock && !isPhoneLocked(appCtx)) return
+                    NotificationManagerCompat.from(appCtx).notify(NOTIFICATION_ID, notification)
+                    maybePosted.set(true)
+                }
             }
         } catch (_: SecurityException) {
             // Permission revoked concurrently
@@ -324,9 +336,12 @@ object NotificationMiniRemote {
 
     /** Cancels the Lock Screen Remote notification if currently displayed (0-IPC no-op otherwise). */
     fun cancel(context: Context) {
-        if (!maybePosted.compareAndSet(true, false)) return
-        runCatching {
-            NotificationManagerCompat.from(context.applicationContext).cancel(NOTIFICATION_ID)
+        synchronized(notifyLock) {
+            cancelGen.incrementAndGet()
+            if (!maybePosted.compareAndSet(true, false)) return
+            runCatching {
+                NotificationManagerCompat.from(context.applicationContext).cancel(NOTIFICATION_ID)
+            }
         }
     }
 
@@ -353,6 +368,7 @@ object NotificationMiniRemote {
         action: QuickAccessPrefs.MiniAction,
         requestCode: Int,
         targetDeviceId: String,
+        resolvedTarget: TvStore.Tv? = null,
         overrideStartMode: QuickAccessPrefs.PadStartMode? = null,
     ): PendingIntent {
         if (action.opensQuickPad) {
@@ -367,6 +383,15 @@ object NotificationMiniRemote {
                 context,
                 4250 + requestCode,
                 padIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+        if (resolvedTarget != null && TvStore.isBtPc(resolvedTarget) && BluetoothHidClient.hasConnectPermission(context)) {
+            val svcIntent = BluetoothWidgetService.createMiniActionIntent(context, targetDeviceId, action)
+            return PendingIntent.getForegroundService(
+                context,
+                4210 + requestCode,
+                svcIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
@@ -419,6 +444,19 @@ class MiniRemoteActionReceiver : BroadcastReceiver() {
         if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs)) return
         // Re-register lock/unlock receiver if the app process was restarted while locked
         NotificationMiniRemote.syncLockScreenMonitor(appCtx, prefs)
+
+        val targetId = QuickAccessPrefs.getMiniRemoteTargetId(prefs)
+        val resolved = QuickAccessPrefs.resolveControllableDevice(prefs, targetId)
+        if (resolved != null && TvStore.isBtPc(resolved) && BluetoothHidClient.hasConnectPermission(appCtx)) {
+            val forwarded = runCatching {
+                ContextCompat.startForegroundService(
+                    appCtx,
+                    BluetoothWidgetService.createMiniActionIntent(appCtx, targetId, miniAction),
+                )
+                true
+            }.getOrDefault(false)
+            if (forwarded) return
+        }
 
         val pending = goAsync()
         val finished = AtomicBoolean(false)

@@ -22,10 +22,19 @@
             android:id="@+id/widget_dpad_transport_icon"
             android:layout_width="13dp"
             android:layout_height="13dp"
-            android:layout_marginEnd="5dp"
+            android:layout_marginEnd="4dp"
             android:contentDescription="@null"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_transport_wifi" />
+
+        <ImageView
+            android:id="@+id/widget_dpad_status_dot"
+            android:layout_width="7dp"
+            android:layout_height="7dp"
+            android:layout_marginEnd="5dp"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_status_dot" />
 
         <TextView
             android:id="@+id/widget_dpad_title"

@@ -183,13 +183,30 @@ object AppUpdater {
         }
     }
 
+    private val checkInFlight = AtomicBoolean(false)
+    private val downloadInFlight = AtomicBoolean(false)
+
+    internal fun shouldAutoCheck(
+        nowMs: Long,
+        lastCheckMs: Long,
+        skippedVersion: String?,
+        remoteVersion: String,
+        installedVersion: String,
+    ): Boolean {
+        if (nowMs - lastCheckMs < AUTO_CHECK_INTERVAL_MS) return false
+        if (!isNewer(remoteVersion, installedVersion)) return false
+        return skippedVersion != remoteVersion
+    }
+
     fun downloadApk(
         context: Context,
         url: String,
         onProgress: (downloaded: Long, total: Long) -> Unit,
         isCancelled: () -> Boolean,
+        activeCallRef: java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>? = null,
+        allowLoopbackForTest: Boolean = false,
     ): Result<File> = runCatching {
-        if (!isTrustedGitHubUrl(url)) error("Untrusted update download URL")
+        if (!allowLoopbackForTest && !isTrustedGitHubUrl(url)) error("Untrusted update download URL")
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         // Remove any stale cached APK artifacts before downloading a fresh release
         dir.listFiles()?.forEach { it.delete() }
@@ -200,43 +217,60 @@ object AppUpdater {
             .url(url)
             .header("User-Agent", "TVPower-Android/${BuildConfig.VERSION_NAME}")
             .build()
-        http.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) error("Download failed (HTTP ${resp.code})")
-            val finalUrl = resp.request.url.toString()
-            if (!isTrustedGitHubUrl(finalUrl)) error("Redirected to untrusted host")
-            val body = resp.body ?: error("Empty APK response")
-            val total = body.contentLength()
-            if (total > MAX_APK_BYTES) error("APK exceeds maximum allowed size")
-            body.byteStream().use { input ->
-                FileOutputStream(tmp).use { fos ->
-                    val buf = ByteArray(16 * 1024)
-                    var downloaded = 0L
-                    var headerChecked = false
-                    while (true) {
-                        if (isCancelled()) {
-                            tmp.delete()
-                            error("Cancelled")
-                        }
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        if (!headerChecked) {
-                            if (n < 4 || buf[0] != 0x50.toByte() || buf[1] != 0x4B.toByte()) {
+        val call = http.newCall(req)
+        activeCallRef?.set(call)
+        try {
+            call.execute().use { resp ->
+                if (!resp.isSuccessful) error("Download failed (HTTP ${resp.code})")
+                val finalUrl = resp.request.url.toString()
+                if (!allowLoopbackForTest && !isTrustedGitHubUrl(finalUrl)) error("Redirected to untrusted host")
+                val body = resp.body ?: error("Empty APK response")
+                val total = body.contentLength()
+                if (total > MAX_APK_BYTES) error("APK exceeds maximum allowed size")
+                body.byteStream().use { input ->
+                    FileOutputStream(tmp).use { fos ->
+                        val buf = ByteArray(16 * 1024)
+                        val magic = ByteArray(4)
+                        var magicCount = 0
+                        var downloaded = 0L
+                        var headerChecked = false
+                        while (true) {
+                            if (isCancelled()) {
                                 tmp.delete()
-                                error("Downloaded file is not a valid APK archive")
+                                error("Cancelled")
                             }
-                            headerChecked = true
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            if (!headerChecked) {
+                                val take = (4 - magicCount).coerceAtMost(n)
+                                System.arraycopy(buf, 0, magic, magicCount, take)
+                                magicCount += take
+                                if (magicCount >= 4) {
+                                    if (magic[0] != 0x50.toByte() || magic[1] != 0x4B.toByte()) {
+                                        tmp.delete()
+                                        error("Downloaded file is not a valid APK archive")
+                                    }
+                                    headerChecked = true
+                                }
+                            }
+                            downloaded += n
+                            if (downloaded > MAX_APK_BYTES) {
+                                tmp.delete()
+                                error("APK exceeds maximum allowed size")
+                            }
+                            fos.write(buf, 0, n)
+                            onProgress(downloaded, total)
                         }
-                        downloaded += n
-                        if (downloaded > MAX_APK_BYTES) {
+                        if (!headerChecked) {
                             tmp.delete()
-                            error("APK exceeds maximum allowed size")
+                            error("Downloaded file is not a valid APK archive")
                         }
-                        fos.write(buf, 0, n)
-                        onProgress(downloaded, total)
+                        fos.flush()
                     }
-                    fos.flush()
                 }
             }
+        } finally {
+            activeCallRef?.compareAndSet(call, null)
         }
         if (out.exists()) out.delete()
         if (!tmp.renameTo(out)) {
@@ -252,28 +286,38 @@ object AppUpdater {
         prefs: SharedPreferences,
         onDone: (() -> Unit)? = null,
     ) {
+        if (!checkInFlight.compareAndSet(false, true)) {
+            onDone?.invoke()
+            return
+        }
         Toast.makeText(activity, "Checking for updates…", Toast.LENGTH_SHORT).show()
         AppExecutors.io {
-            val res = fetchLatest()
-            prefs.edit().putLong(PREF_LAST_CHECK_MS, System.currentTimeMillis()).apply()
-            activity.runOnUiThread {
-                onDone?.invoke()
-                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                val info = res.getOrNull()
-                if (info == null) {
-                    val err = res.exceptionOrNull()?.message ?: "Could not reach GitHub"
-                    Toast.makeText(activity, "Update check failed: $err", Toast.LENGTH_LONG).show()
-                    return@runOnUiThread
+            try {
+                val res = fetchLatest()
+                if (res.isSuccess) {
+                    prefs.edit().putLong(PREF_LAST_CHECK_MS, System.currentTimeMillis()).apply()
                 }
-                if (isNewer(info.version, BuildConfig.VERSION_NAME)) {
-                    showUpdateDialog(activity, prefs, info, allowSkip = false)
-                } else {
-                    Toast.makeText(
-                        activity,
-                        "TV Power v${BuildConfig.VERSION_NAME} is up to date",
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                activity.runOnUiThread {
+                    onDone?.invoke()
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    val info = res.getOrNull()
+                    if (info == null) {
+                        val err = res.exceptionOrNull()?.message ?: "Could not reach GitHub"
+                        Toast.makeText(activity, "Update check failed: $err", Toast.LENGTH_LONG).show()
+                        return@runOnUiThread
+                    }
+                    if (isNewer(info.version, BuildConfig.VERSION_NAME)) {
+                        showUpdateDialog(activity, prefs, info, allowSkip = false)
+                    } else {
+                        Toast.makeText(
+                            activity,
+                            "TV Power v${BuildConfig.VERSION_NAME} is up to date",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                 }
+            } finally {
+                checkInFlight.set(false)
             }
         }
     }
@@ -283,16 +327,27 @@ object AppUpdater {
         val now = System.currentTimeMillis()
         val last = prefs.getLong(PREF_LAST_CHECK_MS, 0L)
         if (now - last < AUTO_CHECK_INTERVAL_MS) return
-        prefs.edit().putLong(PREF_LAST_CHECK_MS, now).apply()
+        if (!checkInFlight.compareAndSet(false, true)) return
 
         AppExecutors.io {
-            val info = fetchLatest().getOrNull() ?: return@io
-            if (!isNewer(info.version, BuildConfig.VERSION_NAME)) return@io
-            val skipped = prefs.getString(PREF_SKIPPED_VERSION, null)
-            if (skipped == info.version) return@io
-            activity.runOnUiThread {
-                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                showUpdateDialog(activity, prefs, info, allowSkip = true)
+            try {
+                val info = fetchLatest().getOrNull() ?: return@io
+                // Stamp last-check timestamp only after a successful fetch so offline launches retry later
+                prefs.edit().putLong(PREF_LAST_CHECK_MS, System.currentTimeMillis()).apply()
+                if (!shouldAutoCheck(
+                        nowMs = now,
+                        lastCheckMs = last,
+                        skippedVersion = prefs.getString(PREF_SKIPPED_VERSION, null),
+                        remoteVersion = info.version,
+                        installedVersion = BuildConfig.VERSION_NAME,
+                    )
+                ) return@io
+                activity.runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    showUpdateDialog(activity, prefs, info, allowSkip = true)
+                }
+            } finally {
+                checkInFlight.set(false)
             }
         }
     }
@@ -351,6 +406,10 @@ object AppUpdater {
             openUrl(activity, info.htmlUrl)
             return
         }
+        if (!downloadInFlight.compareAndSet(false, true)) {
+            Toast.makeText(activity, "Download already in progress…", Toast.LENGTH_SHORT).show()
+            return
+        }
         val d = activity.resources.displayMetrics.density
         val bar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -369,48 +428,64 @@ object AppUpdater {
         }
 
         val cancelled = AtomicBoolean(false)
+        val activeCallRef = java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>(null)
         val dialog = AlertDialog.Builder(activity)
             .setTitle("Downloading TV Power v${info.version}")
             .setView(content)
             .setCancelable(false)
-            .setNegativeButton("Cancel") { _, _ -> cancelled.set(true) }
+            .setNegativeButton("Cancel") { _, _ ->
+                cancelled.set(true)
+                runCatching { activeCallRef.get()?.cancel() }
+            }
             .show()
 
+        var lastUiUpdateMs = 0L
+        var lastPct = -1
         AppExecutors.io {
-            val res = downloadApk(
-                context = activity,
-                url = apkUrl,
-                onProgress = { dl, total ->
-                    activity.runOnUiThread {
-                        if (!dialog.isShowing) return@runOnUiThread
+            try {
+                val res = downloadApk(
+                    context = activity,
+                    url = apkUrl,
+                    onProgress = { dl, total ->
+                        val now = System.currentTimeMillis()
                         val effTotal = if (total > 0) total else info.apkSizeBytes
-                        if (effTotal > 0) {
-                            bar.isIndeterminate = false
-                            bar.progress = ((dl * 100L) / effTotal).toInt().coerceIn(0, 100)
-                            val dlMb = dl / (1024.0 * 1024.0)
-                            val totMb = effTotal / (1024.0 * 1024.0)
-                            status.text = String.format(java.util.Locale.US, "%.1f / %.1f MB", dlMb, totMb)
-                        } else {
-                            val dlMb = dl / (1024.0 * 1024.0)
-                            status.text = String.format(java.util.Locale.US, "Downloaded %.1f MB…", dlMb)
+                        val pct = if (effTotal > 0) ((dl * 100L) / effTotal).toInt().coerceIn(0, 100) else -1
+                        if (now - lastUiUpdateMs < 100L && pct == lastPct && pct < 100) return@downloadApk
+                        lastUiUpdateMs = now
+                        lastPct = pct
+                        activity.runOnUiThread {
+                            if (!dialog.isShowing) return@runOnUiThread
+                            if (effTotal > 0) {
+                                bar.isIndeterminate = false
+                                bar.progress = pct
+                                val dlMb = dl / (1024.0 * 1024.0)
+                                val totMb = effTotal / (1024.0 * 1024.0)
+                                status.text = String.format(java.util.Locale.US, "%.1f / %.1f MB", dlMb, totMb)
+                            } else {
+                                val dlMb = dl / (1024.0 * 1024.0)
+                                status.text = String.format(java.util.Locale.US, "Downloaded %.1f MB…", dlMb)
+                            }
                         }
+                    },
+                    isCancelled = { cancelled.get() },
+                    activeCallRef = activeCallRef,
+                )
+                activity.runOnUiThread {
+                    if (dialog.isShowing) dialog.dismiss()
+                    if (cancelled.get() || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    val file = res.getOrNull()
+                    if (file == null) {
+                        Toast.makeText(
+                            activity,
+                            "Download failed: ${res.exceptionOrNull()?.message ?: "unknown error"}",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        return@runOnUiThread
                     }
-                },
-                isCancelled = { cancelled.get() },
-            )
-            activity.runOnUiThread {
-                if (dialog.isShowing) dialog.dismiss()
-                if (cancelled.get() || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                val file = res.getOrNull()
-                if (file == null) {
-                    Toast.makeText(
-                        activity,
-                        "Download failed: ${res.exceptionOrNull()?.message ?: "unknown error"}",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                    return@runOnUiThread
+                    launchApkInstaller(activity, file)
                 }
-                launchApkInstaller(activity, file)
+            } finally {
+                downloadInFlight.set(false)
             }
         }
     }

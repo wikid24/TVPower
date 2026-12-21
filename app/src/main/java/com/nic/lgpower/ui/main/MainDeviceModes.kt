@@ -1,98 +1,68 @@
 package com.nic.lgpower.ui.main
 
-import android.animation.ValueAnimator
 import android.app.ActivityManager
+import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.hardware.ConsumerIrManager
-import android.os.Build
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.view.HapticFeedbackConstants
-import android.view.KeyEvent
-import android.view.MotionEvent
-import android.view.View
-import android.view.animation.LinearInterpolator
-import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
-import androidx.appcompat.content.res.AppCompatResources
-import android.content.Context
 import android.graphics.drawable.GradientDrawable
+import android.hardware.ConsumerIrManager
+import android.os.Looper
+import android.view.View
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.widget.doAfterTextChanged
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
+import androidx.appcompat.content.res.AppCompatResources
+import com.nic.lgpower.R
+import com.nic.lgpower.TestLog
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppUpdater
-import com.nic.lgpower.core.HeadlessIdleReaper
-import com.nic.lgpower.core.HoldTracker
 import com.nic.lgpower.core.HomeNetworkDetector
-import com.nic.lgpower.core.KeyFailGate
-import com.nic.lgpower.core.LowLatencyWifi
-import com.nic.lgpower.core.ReleaseNotes
-import com.nic.lgpower.core.RightPill
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.androidtv.ShieldAdbClient
 import com.nic.lgpower.devices.androidtv.ShieldClient
-import com.nic.lgpower.devices.androidtv.ShieldMouseClient
-import com.nic.lgpower.devices.androidtv.ShieldMouseProto
-import com.nic.lgpower.devices.androidtv.ShieldProto
-import com.nic.lgpower.devices.androidtv.ShieldSwipePadGesture
 import com.nic.lgpower.devices.pc.BluetoothHidClient
-import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.pc.PcExperimental
-import com.nic.lgpower.devices.pc.PcInputSink
 import com.nic.lgpower.devices.pc.PcTouchpadGesture
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.pc.WifiPcProto
-import com.nic.lgpower.devices.roku.RokuClient
-import com.nic.lgpower.devices.roku.RokuProto
-import com.nic.lgpower.devices.samsung.SamsungProto
-import com.nic.lgpower.devices.samsung.SamsungTvClient
-import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeController
 import com.nic.lgpower.devices.smarthome.SmartHomeUi
+import com.nic.lgpower.devices.webos.LgIrCodes
 import com.nic.lgpower.devices.webos.TvDiscovery
 import com.nic.lgpower.devices.webos.TvIpHeal
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
-import com.nic.lgpower.ui.settings.SettingsActivity
-import com.nic.lgpower.ui.settings.SettingsBackupUi
-import com.nic.lgpower.ui.settings.showReleaseNotesDialog
 import com.nic.lgpower.ui.setup.SetupActivity
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.IconRenderer
 import com.nic.lgpower.ui.theme.SystemBars
-import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
-import com.nic.lgpower.ui.views.LockRevealView
-import com.nic.lgpower.ui.views.ShieldTouchpadGesture
-import com.nic.lgpower.ui.views.TouchpadGesture
 import com.nic.lgpower.ui.views.showPickerSheet
 import com.nic.lgpower.ui.views.showWarningSheet
 import com.nic.lgpower.ui.widgets.WidgetRenderer
-import com.nic.lgpower.BuildConfig
-import com.nic.lgpower.R
-import com.nic.lgpower.TestLog
-import com.nic.lgpower.devices.webos.LgIrCodes
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal fun MainActivity.setStatus(status: MainActivity.TvStatus) {
     tvConnected = (status == MainActivity.TvStatus.CONNECTED)
     if (status == MainActivity.TvStatus.CONNECTED && !(pcMode && !wifiPcMode)) {
         HomeNetworkDetector.recordHomeNetwork(this, appPrefs)
         NotificationMiniRemote.sync(this, appPrefs)
+    }
+    val activeId = TvStore.activeId(appPrefs).orEmpty()
+    if (activeId.isNotBlank() &&
+        (status == MainActivity.TvStatus.CONNECTED || status == MainActivity.TvStatus.DISCONNECTED)
+    ) {
+        com.nic.lgpower.ui.widgets.WidgetConnectionStatus.recordResult(
+            this,
+            activeId,
+            connected = (status == MainActivity.TvStatus.CONNECTED),
+        )
     }
     val dot = v<View>(R.id.status_dot)
     val color = when (status) {
@@ -127,11 +97,12 @@ internal fun MainActivity.startWatching() {
             val ip = active?.ip.orEmpty()
             val token = active?.clientKey.orEmpty()
             val name = active?.name ?: "PC"
-            wifiPc.onStateChanged = { st ->
+            val wifiListener: (WifiPcClient.State) -> Unit = { st ->
                 runOnUiThread {
                     if (stopWatching != null) applyWifiPcState(st)
                 }
             }
+            wifiPc.addStateListener(wifiListener)
             wifiPc.onLedStateChanged = { mask ->
                 runOnUiThread {
                     if (stopWatching != null) applyPcLedMask(mask)
@@ -139,14 +110,14 @@ internal fun MainActivity.startWatching() {
             }
             wifiPc.onLaunchResult = { ok, msg ->
                 runOnUiThread {
-                    if (!isFinishing) {
+                    if (!isFinishing && !isDestroyed) {
                         val text = if (ok) "Launching $msg…" else msg.ifBlank { "Could not launch app" }
                         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
                     }
                 }
             }
             stopWatching = {
-                wifiPc.onStateChanged = null
+                wifiPc.removeStateListener(wifiListener)
                 wifiPc.onLedStateChanged = null
                 wifiPc.onLaunchResult = null
                 wifiPc.releaseAll()
@@ -160,11 +131,12 @@ internal fun MainActivity.startWatching() {
         btManualReconnectAttempt = false
         btReconnectFailedOnce = false
         btHid.setKeepActive(true)
-        btHid.onStateChanged = { st ->
+        val btListener: (BluetoothHidClient.State) -> Unit = { st ->
             runOnUiThread {
                 if (stopWatching != null) applyBluetoothPcState(st)
             }
         }
+        btHid.addStateListener(btListener)
         btHid.onLedStateChanged = { mask ->
             runOnUiThread {
                 if (stopWatching != null) applyPcLedMask(mask)
@@ -172,7 +144,7 @@ internal fun MainActivity.startWatching() {
         }
         stopWatching = {
             btHid.setKeepActive(false)
-            btHid.onStateChanged = null
+            btHid.removeStateListener(btListener)
             btHid.onLedStateChanged = null
             btHid.releaseAll()
         }
@@ -180,7 +152,7 @@ internal fun MainActivity.startWatching() {
         applyPcLedMask(btHid.currentLedMask())
         // Run Bluetooth adapter/bond/HID proxy checks off the UI thread so Binder IPCs never stall taps
         AppExecutors.io {
-            if (!isFinishing && pcMode && !wifiPcMode && stopWatching != null) {
+            if (!isFinishing && !isDestroyed && pcMode && !wifiPcMode && stopWatching != null) {
                 btHid.start(addr)
             }
         }
@@ -195,7 +167,7 @@ internal fun MainActivity.startWatching() {
         val watchAlive = AtomicBoolean(true)
         var lastRemoteStatus: ShieldClient.Status = ShieldClient.Status.Connecting
         fun updateShieldStatusDot() {
-            if (!watchAlive.get() || isFinishing || !shieldMode) return
+            if (!watchAlive.get() || isFinishing || isDestroyed || !shieldMode) return
             val companionConnected = !androidTvMode && shieldMouseClient.isReadyFor(targetIp)
             val dotStatus = when {
                 lastRemoteStatus == ShieldClient.Status.Connected || companionConnected -> MainActivity.TvStatus.CONNECTED
@@ -205,12 +177,12 @@ internal fun MainActivity.startWatching() {
             setStatus(dotStatus)
         }
 
-        if (!androidTvMode) {
-            shieldMouseClient.onConnectionChanged = {
-                runOnUiThread { updateShieldStatusDot() }
-            }
+        val shieldMouseListener: ((Boolean) -> Unit)? = if (!androidTvMode) {
+            val cb: (Boolean) -> Unit = { runOnUiThread { updateShieldStatusDot() } }
+            shieldMouseClient.addConnectionListener(cb)
             shieldMouseClient.connectIfPaired(targetIp)
-        }
+            cb
+        } else null
         shieldClient.onVolumeChanged = { info ->
             runOnUiThread {
                 if (!watchAlive.get()) return@runOnUiThread
@@ -227,7 +199,7 @@ internal fun MainActivity.startWatching() {
         stopWatching = {
             watchAlive.set(false)
             shieldClient.onVolumeChanged = null
-            shieldMouseClient.onConnectionChanged = null
+            shieldMouseListener?.let { shieldMouseClient.removeConnectionListener(it) }
             stopShield()
         }
         updateShieldStatusDot()
@@ -347,7 +319,7 @@ internal fun MainActivity.wakeTv(gen: Int, action: () -> WebOsClient.Result) {
 // settings. The hint waits a little longer each time it has been shown, so a TV that
 // is merely slow to boot doesn't keep triggering it.
 internal fun MainActivity.showWakeHint() {
-    if (isFinishing || wakeHint?.isShowing == true) return
+    if (isFinishing || isDestroyed || wakeHint?.isShowing == true) return
     val shownAfter = appPrefs.getInt("wake_hint_after_s", WAKE_HINT_FIRST_S)
     appPrefs.edit().putInt("wake_hint_after_s", minOf(shownAfter + WAKE_HINT_STEP_S, WAKE_HINT_MAX_S)).apply()
     val hasIr = (getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager)?.hasIrEmitter() == true
@@ -501,14 +473,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     // 3. Recompute active device flags & reset ephemeral per-session state
     val activeDev = TvStore.active(appPrefs)
     lastActiveDeviceId = activeDev?.id
-    samsungMode = TvStore.isSamsung(activeDev)
-    rokuMode = TvStore.isRoku(activeDev)
-    shieldMode = TvStore.isAndroidTvFamily(activeDev)
-    androidTvMode = TvStore.isAndroidTv(activeDev)
-    pcMode = TvStore.isPc(activeDev)
-    wifiPcMode = TvStore.isWifiPc(activeDev)
-    pcCouchMode = pcMode && PcExperimental.isCouchMode(appPrefs)
-    smartHomeMode = TvStore.isSmartHome(activeDev)
+    refreshActiveMode(activeDev)
     // Stop background keepalive pings/reconnects when switching away from Wi-Fi PC or Shield
     if (wasWifiPc && !wifiPcMode) wifiPc.disconnect()
     if (wasShield && !shieldMode) shieldMouseClient.disconnect()
@@ -518,11 +483,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     currentScreenOff = false
     lastPadDefaultMode = null
     pcShortcutsEditMode = false
-    btManualReconnectAttempt = false
-    btReconnectFailedOnce = false
-    pcOneShotMods = 0
-    pcLockedMods = 0
-    pcLedMask = 0
+    pcState.resetSession()
     if (!pcMode) MainActivity.lastAutoHdmiPcId = null
     refreshAutoSwitchHdmiFlag()
 
@@ -1080,6 +1041,7 @@ internal fun MainActivity.autoDiscover() {
         val found = TvDiscovery.discover(this)
         runOnUiThread {
             discovering = false
+            if (isFinishing || isDestroyed) return@runOnUiThread
             if (found.isNotEmpty()) {
                 client.saveTvIp(found[0])
                 startWatching()

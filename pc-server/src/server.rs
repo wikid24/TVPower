@@ -6,7 +6,7 @@
 use crate::apps::{encode_apps_json, AppCatalog};
 use crate::auth::{generate_udp_key, AuthStore};
 use crate::protocol::{
-    decode_input_event, format_discovery_reply, parse_udp_motion, read_frame, write_frame,
+    decode_input_event, format_discovery_reply, parse_udp_motion, write_frame, FrameReader,
     InputEvent, CAP_APP_LAUNCHER, CAP_KEY_REPEAT, DISCOVERY_MAGIC, DISCOVERY_PORT,
     OP_APP_ICON_CHUNK, OP_APP_LIST_CHUNK, OP_AUTH, OP_AUTH_ERR, OP_AUTH_OK, OP_GET_APP_ICON,
     OP_LAUNCH_APP, OP_LAUNCH_RESULT, OP_LED_STATE, OP_LIST_APPS, OP_PAIR_CHALLENGE, OP_PAIR_OK,
@@ -14,7 +14,7 @@ use crate::protocol::{
 };
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -67,7 +67,7 @@ impl LogBuffer {
         let m = (tod % 3600) / 60;
         let s = tod % 60;
         let line = format!("[{:02}:{:02}:{:02} UTC] {}", h, m, s, msg.as_ref());
-        let mut guard = self.entries.lock().unwrap();
+        let mut guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         if guard.len() >= self.max_entries {
             guard.pop_front();
         }
@@ -75,7 +75,7 @@ impl LogBuffer {
     }
 
     pub fn dump_crlf(&self) -> String {
-        let guard = self.entries.lock().unwrap();
+        let guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_empty() {
             return "(No connection events logged yet)".to_string();
         }
@@ -90,11 +90,19 @@ impl LogBuffer {
     }
 
     pub fn lines(&self) -> Vec<String> {
-        self.entries.lock().unwrap().iter().cloned().collect()
+        self.entries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .cloned()
+            .collect()
     }
 
     pub fn clear(&self) {
-        self.entries.lock().unwrap().clear();
+        self.entries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 }
 
@@ -102,6 +110,33 @@ struct UdpSession {
     peer_ip: IpAddr,
     last_seq: u32,
     logged_first_packet: bool,
+}
+
+/// Tracks all concurrently authenticated TCP clients so one client disconnecting never
+/// prematurely fires `ReleaseAll` or clears the connected state while another client is active.
+#[derive(Default)]
+struct ConnectedClients {
+    entries: Vec<(u64, String)>,
+}
+
+impl ConnectedClients {
+    fn register(&mut self, id: u64, name: String) {
+        self.entries.retain(|(existing_id, _)| *existing_id != id);
+        self.entries.push((id, name));
+    }
+
+    /// Removes `id` and returns `(remaining_last_client_name, became_empty)`.
+    fn unregister(&mut self, id: u64) -> (Option<String>, bool) {
+        let before = self.entries.len();
+        self.entries.retain(|(existing_id, _)| *existing_id != id);
+        let remaining = self.entries.last().map(|(_, n)| n.clone());
+        let became_empty = before > 0 && self.entries.is_empty();
+        (remaining, became_empty)
+    }
+
+    fn current_name(&self) -> Option<String> {
+        self.entries.last().map(|(_, n)| n.clone())
+    }
 }
 
 struct ActiveClientGuard(Arc<AtomicUsize>);
@@ -117,8 +152,9 @@ pub struct ServerHandle {
     pub auth: Arc<AuthStore>,
     #[allow(dead_code)]
     pub log: Arc<LogBuffer>,
-    connected_client: Arc<Mutex<Option<String>>>,
+    connected_clients: Arc<Mutex<ConnectedClients>>,
     threads: Mutex<Vec<JoinHandle<()>>>,
+    client_threads: Arc<Mutex<Vec<JoinHandle<()>>>>,
 }
 
 impl ServerHandle {
@@ -128,17 +164,27 @@ impl ServerHandle {
         }
         self.log.push("Server stopping — releasing network ports...");
         let handles: Vec<JoinHandle<()>> = {
-            let mut g = self.threads.lock().unwrap();
+            let mut g = self.threads.lock().unwrap_or_else(|e| e.into_inner());
             std::mem::take(&mut *g)
         };
         for h in handles {
+            let _ = h.join();
+        }
+        let client_handles: Vec<JoinHandle<()>> = {
+            let mut g = self.client_threads.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut *g)
+        };
+        for h in client_handles {
             let _ = h.join();
         }
         self.log.push("Server stopped.");
     }
 
     pub fn connected_name(&self) -> Option<String> {
-        self.connected_client.lock().unwrap().clone()
+        self.connected_clients
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .current_name()
     }
 }
 
@@ -152,8 +198,11 @@ pub fn start_server(
 ) -> std::io::Result<ServerHandle> {
     let running = Arc::new(AtomicBool::new(true));
     let active_clients = Arc::new(AtomicUsize::new(0));
+    let next_client_id = Arc::new(AtomicU64::new(1));
     let sessions: Arc<Mutex<HashMap<[u8; 8], UdpSession>>> = Arc::new(Mutex::new(HashMap::new()));
-    let connected_client: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let connected_clients: Arc<Mutex<ConnectedClients>> =
+        Arc::new(Mutex::new(ConnectedClients::default()));
+    let client_threads: Arc<Mutex<Vec<JoinHandle<()>>>> = Arc::new(Mutex::new(Vec::new()));
     let mut threads = Vec::new();
 
     // Bind TCP first so we fail fast if another instance (e.g. Windows Service) owns the port
@@ -183,19 +232,37 @@ pub fn start_server(
         if udp_disc.is_some() { "47890" } else { "unavailable" }
     ));
 
-    // 1. Discovery responder thread
+    // 1. Discovery responder thread (periodically refreshes MAC if network adapter changes)
     if let Some(disc_sock) = udp_disc {
         let running_d = running.clone();
         let log_d = log.clone();
-        let reply_str = format_discovery_reply(&hostname, os_name, lan_mac.as_deref());
+        let host_d = hostname.clone();
+        let initial_ip = lan_ip.clone();
+        let initial_reply = format_discovery_reply(&host_d, os_name, lan_mac.as_deref());
         let h = thread::Builder::new()
             .name("tvp-discover".into())
             .spawn(move || {
                 let mut buf = [0u8; 256];
+                let mut cached_ip = initial_ip;
+                let mut reply_str = initial_reply;
+                let mut last_refresh = Instant::now();
                 while running_d.load(Ordering::Relaxed) {
                     if let Ok((n, src)) = disc_sock.recv_from(&mut buf) {
                         if let Ok(msg) = std::str::from_utf8(&buf[..n]) {
                             if msg.trim() == DISCOVERY_MAGIC {
+                                if last_refresh.elapsed() >= Duration::from_secs(30) {
+                                    last_refresh = Instant::now();
+                                    let now_ip = local_lan_ip();
+                                    if now_ip != cached_ip || !reply_str.contains(':') {
+                                        cached_ip = now_ip;
+                                        let now_mac = local_lan_mac(&cached_ip);
+                                        reply_str = format_discovery_reply(
+                                            &host_d,
+                                            os_name,
+                                            now_mac.as_deref(),
+                                        );
+                                    }
+                                }
                                 let _ = disc_sock.send_to(reply_str.as_bytes(), src);
                                 log_d.push(format!("Discovery probe from {} -> replied", src.ip()));
                             }
@@ -229,7 +296,7 @@ pub fn start_server(
                     };
                     let mut first_pkt = false;
                     let accept = {
-                        let mut guard = sessions_u.lock().unwrap();
+                        let mut guard = sessions_u.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(sess) = guard.get_mut(&pkt.udp_key) {
                             let diff = pkt.seq.wrapping_sub(sess.last_seq);
                             if sess.peer_ip == src.ip() && diff > 0 && diff < 0x8000_0000 {
@@ -267,10 +334,12 @@ pub fn start_server(
     {
         let running_t = running.clone();
         let active_t = active_clients.clone();
+        let next_id_t = next_client_id.clone();
         let auth_t = auth.clone();
         let backend_t = backend.clone();
         let sessions_t = sessions.clone();
-        let connected_t = connected_client.clone();
+        let connected_t = connected_clients.clone();
+        let client_threads_t = client_threads.clone();
         let log_t = log.clone();
         let notice_t = on_notice.clone();
         let catalog_t = app_catalog.clone();
@@ -290,6 +359,7 @@ pub fn start_server(
                                 drop(stream);
                                 continue;
                             }
+                            let client_id = next_id_t.fetch_add(1, Ordering::Relaxed);
                             let guard = ActiveClientGuard(active_t.clone());
                             log_t.push(format!("TCP connection from {}", addr));
                             let r = running_t.clone();
@@ -304,10 +374,15 @@ pub fn start_server(
                                 .name(format!("tvp-client-{}", addr.port()))
                                 .spawn(move || {
                                     let _client_guard = guard;
-                                    handle_tcp_client(stream, addr, r, a, b, s, c, l, n, cat);
+                                    handle_tcp_client(
+                                        client_id, stream, addr, r, a, b, s, c, l, n, cat,
+                                    );
                                 });
-                            if spawn_res.is_err() {
-                                // guard dropped automatically on spawn error
+                            if let Ok(handle) = spawn_res {
+                                let mut g =
+                                    client_threads_t.lock().unwrap_or_else(|e| e.into_inner());
+                                g.retain(|h| !h.is_finished());
+                                g.push(handle);
                             }
                         }
                         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -326,20 +401,22 @@ pub fn start_server(
         running,
         auth,
         log,
-        connected_client,
+        connected_clients,
         threads: Mutex::new(threads),
+        client_threads,
     })
 }
 
 #[allow(clippy::too_many_arguments)]
 fn handle_tcp_client(
+    client_id: u64,
     mut stream: TcpStream,
     addr: SocketAddr,
     running: Arc<AtomicBool>,
     auth: Arc<AuthStore>,
     backend: Arc<dyn InputBackend>,
     sessions: Arc<Mutex<HashMap<[u8; 8], UdpSession>>>,
-    connected_client: Arc<Mutex<Option<String>>>,
+    connected_clients: Arc<Mutex<ConnectedClients>>,
     log: Arc<LogBuffer>,
     on_notice: NoticeCallback,
     app_catalog: Arc<AppCatalog>,
@@ -348,6 +425,7 @@ fn handle_tcp_client(
     let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
 
+    let mut frame_reader = FrameReader::new();
     let mut authenticated = false;
     let mut pairing_in_progress = false;
     let connected_at = Instant::now();
@@ -381,12 +459,9 @@ fn handle_tcp_client(
                 break;
             }
         }
-        let (op, payload) = match read_frame(&mut stream) {
-            Ok(f) => f,
-            Err(e)
-                if e.kind() == std::io::ErrorKind::WouldBlock
-                    || e.kind() == std::io::ErrorKind::TimedOut =>
-            {
+        let (op, payload) = match frame_reader.next_frame(&mut stream) {
+            Ok(Some(f)) => f,
+            Ok(None) => {
                 if authenticated && !push_leds_if_changed(&mut stream, &backend, &mut last_led_mask)
                 {
                     break;
@@ -456,7 +531,7 @@ fn handle_tcp_client(
                     }
                     if let Some(token) = auth.verify_pin_and_issue_token(pin_str) {
                         let udp_key = generate_udp_key();
-                        sessions.lock().unwrap().insert(
+                        sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(
                             udp_key,
                             UdpSession {
                                 peer_ip: addr.ip(),
@@ -466,7 +541,10 @@ fn handle_tcp_client(
                         );
                         active_udp_key = Some(udp_key);
                         authenticated = true;
-                        *connected_client.lock().unwrap() = Some(client_name.clone());
+                        connected_clients
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .register(client_id, client_name.clone());
                         log.push(format!("Paired & connected: '{}' ({})", client_name, addr.ip()));
                         on_notice(ServerNotice::ClientConnected {
                             client_name: client_name.clone(),
@@ -490,7 +568,7 @@ fn handle_tcp_client(
                     let token = std::str::from_utf8(&payload).unwrap_or("").trim();
                     if auth.is_valid_token(token) {
                         let udp_key = generate_udp_key();
-                        sessions.lock().unwrap().insert(
+                        sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(
                             udp_key,
                             UdpSession {
                                 peer_ip: addr.ip(),
@@ -500,7 +578,10 @@ fn handle_tcp_client(
                         );
                         active_udp_key = Some(udp_key);
                         authenticated = true;
-                        *connected_client.lock().unwrap() = Some(client_name.clone());
+                        connected_clients
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .register(client_id, client_name.clone());
                         log.push(format!("Authenticated via token: {}", addr.ip()));
                         on_notice(ServerNotice::ClientConnected {
                             client_name: client_name.clone(),
@@ -643,13 +724,22 @@ fn handle_tcp_client(
     }
 
     if let Some(key) = active_udp_key {
-        sessions.lock().unwrap().remove(&key);
+        sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
     }
     if authenticated {
-        backend.inject(&InputEvent::ReleaseAll);
-        *connected_client.lock().unwrap() = None;
+        let (remaining, became_empty) = connected_clients
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .unregister(client_id);
         log.push(format!("Disconnected: '{}' ({})", client_name, addr.ip()));
-        on_notice(ServerNotice::ClientDisconnected);
+        if became_empty {
+            backend.inject(&InputEvent::ReleaseAll);
+            on_notice(ServerNotice::ClientDisconnected);
+        } else if let Some(other_name) = remaining {
+            on_notice(ServerNotice::ClientConnected {
+                client_name: other_name,
+            });
+        }
     } else {
         log.push(format!("TCP closed (unauthenticated): {}", addr));
     }
@@ -692,6 +782,60 @@ pub fn local_lan_ip() -> String {
     "127.0.0.1".into()
 }
 
+/// Locale-independent parser for `ipconfig /all` output: matches any 6-octet hex MAC
+/// (`AA-BB-CC-DD-EE-FF` or `AA:BB:CC:DD:EE:FF`) within the adapter block containing `lan_ip`.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn parse_mac_from_ipconfig(text: &str, lan_ip: &str) -> Option<String> {
+    let mut current_mac: Option<String> = None;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if !line.starts_with(' ') && !line.starts_with('\t') && trimmed.ends_with(':') {
+            current_mac = None;
+            continue;
+        }
+        if let Some((_, rhs)) = trimmed.split_once(':') {
+            let val = rhs.trim();
+            if let Some(mac) = parse_strict_mac(val) {
+                current_mac = Some(mac);
+                continue;
+            }
+        }
+        if !lan_ip.is_empty() && trimmed.contains(lan_ip) {
+            if let Some(ref m) = current_mac {
+                return Some(m.clone());
+            }
+        }
+    }
+    None
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn parse_strict_mac(candidate: &str) -> Option<String> {
+    let bytes = candidate.as_bytes();
+    if bytes.len() != 17 {
+        return None;
+    }
+    let sep = bytes[2];
+    if sep != b'-' && sep != b':' {
+        return None;
+    }
+    for (i, &b) in bytes.iter().enumerate() {
+        if i % 3 == 2 {
+            if b != sep {
+                return None;
+            }
+        } else if !b.is_ascii_hexdigit() {
+            return None;
+        }
+    }
+    let normalized = candidate.replace('-', ":").to_ascii_uppercase();
+    if normalized == "00:00:00:00:00:00" {
+        None
+    } else {
+        Some(normalized)
+    }
+}
+
 /// Best-effort lookup of the LAN adapter's MAC address matching `lan_ip` (for Wake-on-LAN).
 pub fn local_lan_mac(lan_ip: &str) -> Option<String> {
     #[cfg(windows)]
@@ -704,27 +848,7 @@ pub fn local_lan_mac(lan_ip: &str) -> Option<String> {
             .output()
             .ok()?;
         let text = String::from_utf8_lossy(&out.stdout);
-        let mut current_mac: Option<String> = None;
-        for line in text.lines() {
-            let trimmed = line.trim();
-            if !line.starts_with(' ') && trimmed.ends_with(':') {
-                current_mac = None;
-                continue;
-            }
-            if trimmed.contains("Physical Address") {
-                if let Some((_, rhs)) = trimmed.split_once(':') {
-                    let raw = rhs.trim().replace('-', ":").to_ascii_uppercase();
-                    if raw.len() == 17 && raw.split(':').count() == 6 {
-                        current_mac = Some(raw);
-                    }
-                }
-            } else if trimmed.contains(lan_ip) {
-                if let Some(ref m) = current_mac {
-                    return Some(m.clone());
-                }
-            }
-        }
-        None
+        parse_mac_from_ipconfig(&text, lan_ip)
     }
     #[cfg(target_os = "linux")]
     {
@@ -751,5 +875,53 @@ pub fn local_lan_mac(lan_ip: &str) -> Option<String> {
     {
         let _ = lan_ip;
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connected_clients_only_signals_empty_when_last_client_disconnects() {
+        let mut cc = ConnectedClients::default();
+        cc.register(1, "Pixel 8".into());
+        cc.register(2, "Tablet".into());
+        assert_eq!(cc.current_name().as_deref(), Some("Tablet"));
+
+        let (remaining, became_empty) = cc.unregister(2);
+        assert!(!became_empty);
+        assert_eq!(remaining.as_deref(), Some("Pixel 8"));
+        assert_eq!(cc.current_name().as_deref(), Some("Pixel 8"));
+
+        let (remaining2, became_empty2) = cc.unregister(1);
+        assert!(became_empty2);
+        assert_eq!(remaining2, None);
+        assert_eq!(cc.current_name(), None);
+    }
+
+    #[test]
+    fn parse_mac_from_ipconfig_is_locale_independent() {
+        let german = "\
+Ethernet-Adapter Ethernet:
+
+   Verbindungsspezifisches DNS-Suffix: home.arpa
+   Physische Adresse . . . . . . . . : 11-22-33-44-55-66
+   IPv4-Adresse  . . . . . . . . . . : 192.168.1.42(Bevorzugt)
+
+Drahtlos-LAN-Adapter WLAN:
+
+   Physische Adresse . . . . . . . . : AA-BB-CC-DD-EE-FF
+   IPv4-Adresse  . . . . . . . . . . : 10.0.0.5(Bevorzugt)
+";
+        assert_eq!(
+            parse_mac_from_ipconfig(german, "192.168.1.42").as_deref(),
+            Some("11:22:33:44:55:66")
+        );
+        assert_eq!(
+            parse_mac_from_ipconfig(german, "10.0.0.5").as_deref(),
+            Some("AA:BB:CC:DD:EE:FF")
+        );
+        assert_eq!(parse_mac_from_ipconfig(german, "172.16.0.9"), None);
     }
 }

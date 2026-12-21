@@ -80,6 +80,7 @@ import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.LockRevealView
 import com.nic.lgpower.ui.views.ShieldTouchpadGesture
 import com.nic.lgpower.ui.views.TouchpadGesture
+import com.nic.lgpower.ui.views.UiKit
 import com.nic.lgpower.ui.views.showPickerSheet
 import com.nic.lgpower.ui.views.showWarningSheet
 import com.nic.lgpower.ui.widgets.WidgetRenderer
@@ -97,16 +98,29 @@ class MainActivity : AppCompatActivity() {
     internal val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
     internal val btHid by lazy { BluetoothHidClient.getInstance(this) }
     internal val wifiPc by lazy { WifiPcClient.getInstance(this) }
-    internal var samsungMode = false
-    internal var rokuMode = false
-    internal var shieldMode = false
-    internal var androidTvMode = false
-    internal var pcMode = false
-    internal var wifiPcMode = false
-    internal var pcCouchMode = false
-    internal var smartHomeMode = false
-    internal var btManualReconnectAttempt = false
-    internal var btReconnectFailedOnce = false
+    internal var activeMode: ActiveDeviceMode = ActiveDeviceMode.EMPTY
+    internal val samsungMode: Boolean get() = activeMode.isSamsung
+    internal val rokuMode: Boolean get() = activeMode.isRoku
+    internal val shieldMode: Boolean get() = activeMode.isShieldFamily
+    internal val androidTvMode: Boolean get() = activeMode.isAndroidTv
+    internal val pcMode: Boolean get() = activeMode.isPc
+    internal val wifiPcMode: Boolean get() = activeMode.isWifiPc
+    internal val pcCouchMode: Boolean get() = activeMode.isCouchMode
+    internal val smartHomeMode: Boolean get() = activeMode.isSmartHome
+
+    internal fun refreshActiveMode(device: TvStore.Tv? = TvStore.active(appPrefs)): ActiveDeviceMode {
+        val next = ActiveDeviceMode.from(appPrefs, device)
+        activeMode = next
+        return next
+    }
+
+    internal val pcState by lazy { PcModeState { updateBackCallback() } }
+    internal var btManualReconnectAttempt: Boolean
+        get() = pcState.btManualReconnectAttempt
+        set(value) { pcState.btManualReconnectAttempt = value }
+    internal var btReconnectFailedOnce: Boolean
+        get() = pcState.btReconnectFailedOnce
+        set(value) { pcState.btReconnectFailedOnce = value }
     internal var smartHomeProfileId: String? = null
     internal var smartHomeController: SmartHomeController? = null
     internal var smartHomePanel: SmartHomeUi.Panel? = null
@@ -190,22 +204,51 @@ class MainActivity : AppCompatActivity() {
             SamsungTvClient.Result.Success -> WebOsClient.Result.Success
             is SamsungTvClient.Result.Error -> WebOsClient.Result.Error(r.message)
         }
-    internal var pcTouchpadGesture: PcTouchpadGesture? = null
-    internal var pcCouchOverlayGesture: PcTouchpadGesture? = null
-    internal var pcCouchPadGesture: PcTouchpadGesture? = null
-    internal var pcControlsInitialized = false
-    internal var pcInputFocused = false
-        set(value) { field = value; updateBackCallback() }
-    internal var pcOneShotMods = 0
-    internal var pcLockedMods = 0
-    internal var pcLedMask = 0
-    internal var pcResettingInput = false
-    internal var pcLastSentText = ""
-    internal var pcCursorPos = 0
-    internal var pcPendingEditRunnable: Runnable? = null
-    internal var pcFnDrawerOpen = false
-    internal var pcKeyRepeatRunnable: Runnable? = null
-    internal var pcBannerRevealRunnable: Runnable? = null
+    internal var pcTouchpadGesture: PcTouchpadGesture?
+        get() = pcState.touchpadGesture
+        set(value) { pcState.touchpadGesture = value }
+    internal var pcCouchOverlayGesture: PcTouchpadGesture?
+        get() = pcState.couchOverlayGesture
+        set(value) { pcState.couchOverlayGesture = value }
+    internal var pcCouchPadGesture: PcTouchpadGesture?
+        get() = pcState.couchPadGesture
+        set(value) { pcState.couchPadGesture = value }
+    internal var pcControlsInitialized: Boolean
+        get() = pcState.controlsInitialized
+        set(value) { pcState.controlsInitialized = value }
+    internal var pcInputFocused: Boolean
+        get() = pcState.inputFocused
+        set(value) { pcState.inputFocused = value }
+    internal var pcOneShotMods: Int
+        get() = pcState.oneShotMods
+        set(value) { pcState.oneShotMods = value }
+    internal var pcLockedMods: Int
+        get() = pcState.lockedMods
+        set(value) { pcState.lockedMods = value }
+    internal var pcLedMask: Int
+        get() = pcState.ledMask
+        set(value) { pcState.ledMask = value }
+    internal var pcResettingInput: Boolean
+        get() = pcState.resettingInput
+        set(value) { pcState.resettingInput = value }
+    internal var pcLastSentText: String
+        get() = pcState.lastSentText
+        set(value) { pcState.lastSentText = value }
+    internal var pcCursorPos: Int
+        get() = pcState.cursorPos
+        set(value) { pcState.cursorPos = value }
+    internal var pcPendingEditRunnable: Runnable?
+        get() = pcState.pendingEditRunnable
+        set(value) { pcState.pendingEditRunnable = value }
+    internal var pcFnDrawerOpen: Boolean
+        get() = pcState.fnDrawerOpen
+        set(value) { pcState.fnDrawerOpen = value }
+    internal var pcKeyRepeatRunnable: Runnable?
+        get() = pcState.keyRepeatRunnable
+        set(value) { pcState.keyRepeatRunnable = value }
+    internal var pcBannerRevealRunnable: Runnable?
+        get() = pcState.bannerRevealRunnable
+        set(value) { pcState.bannerRevealRunnable = value }
 
     companion object {
         @Volatile internal var lastAutoHdmiPcId: String? = null
@@ -255,7 +298,9 @@ class MainActivity : AppCompatActivity() {
     internal val cachedShortcutGroups = LinkedHashMap<String, Pair<String, LinearLayout>>()
     internal val pendingShortcutIcons = HashMap<String, MutableList<Pair<WebOsClient.TvApp, android.widget.ImageView>>>()
     internal val shortcutIconLoadInFlight = java.util.Collections.synchronizedSet(HashSet<String>())
-    internal var lastPcShortcutsSig = ""
+    internal var lastPcShortcutsSig: String
+        get() = pcState.lastShortcutsSig
+        set(value) { pcState.lastShortcutsSig = value }
     internal val hotViewCache = android.util.SparseArray<View>(64)
     internal val lastIconResByViewId = android.util.SparseIntArray(16)
     internal var lastAppliedTvBodyModeKey = ""
@@ -317,7 +362,7 @@ class MainActivity : AppCompatActivity() {
     internal var navPadMode: NavPadMode = NavPadMode.DPAD
         set(value) { field = value; updateBackCallback() }
     internal var lastPadDefaultMode: NavPadMode? = null
-    internal fun hasPointerTouchpad(): Boolean = !samsungMode && !androidTvMode && !rokuMode
+    internal fun hasPointerTouchpad(): Boolean = activeMode.hasPointerTouchpad
     internal fun defaultNavPadMode(): NavPadMode {
         val activeDev = TvStore.active(appPrefs)
         return when (QuickAccessPrefs.getInAppPreferredPadMode(appPrefs, activeDev)) {
@@ -423,14 +468,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         onBackPressedDispatcher.addCallback(this, backCallback)
         lastActiveDeviceId = TvStore.activeId(appPrefs)
-        samsungMode = TvStore.activeIsSamsung(appPrefs)
-        rokuMode = TvStore.activeIsRoku(appPrefs)
-        shieldMode = TvStore.activeIsAndroidTvFamily(appPrefs)
-        androidTvMode = TvStore.activeIsAndroidTv(appPrefs)
-        pcMode = TvStore.activeIsPc(appPrefs)
-        wifiPcMode = TvStore.activeIsWifiPc(appPrefs)
-        pcCouchMode = pcMode && PcExperimental.isCouchMode(appPrefs)
-        smartHomeMode = TvStore.activeIsSmartHome(appPrefs)
+        refreshActiveMode()
         val usePcTrackpadLayout = pcMode && !pcCouchMode
         if (usePcTrackpadLayout) {
             findViewById<android.view.ViewStub>(R.id.stub_pc_remote_body)?.inflate()
@@ -1510,9 +1548,8 @@ class MainActivity : AppCompatActivity() {
         if (shortcuts.isEmpty()) return
 
         findViewById<View>(R.id.main_root).postDelayed({
-            if (isFinishing || appPrefs.contains(PREF_SHORTCUT_STYLE) || shortcutPromptDialog?.isShowing == true) return@postDelayed
+            if (isFinishing || isDestroyed || appPrefs.contains(PREF_SHORTCUT_STYLE) || shortcutPromptDialog?.isShowing == true) return@postDelayed
             val theme = ThemeManager.getActiveTheme(this)
-            val d = resources.displayMetrics.density
             val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("App Shortcut Style")
                 .setMessage("Choose how app shortcuts appear on the remote. You can change this anytime in Settings.")
@@ -1526,15 +1563,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 .setCancelable(true)
                 .create()
-            dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
-                setColor(theme.surfaceBg); cornerRadius = 16 * d
-            })
             shortcutPromptDialog = dialog
             dialog.show()
-            dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
-            dialog.findViewById<TextView>(android.R.id.message)?.setTextColor(theme.secondaryText)
-            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(theme.btnAccentBg)
-            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)
+            UiKit.styleAlertDialog(dialog, theme)
         }, 350)
     }
 
@@ -1550,7 +1581,7 @@ class MainActivity : AppCompatActivity() {
         ) return
 
         findViewById<View>(R.id.main_root).postDelayed({
-            if (isFinishing || !shieldMode || shieldClient.deviceIp != ip || shieldClient.isServicePaired()) return@postDelayed
+            if (isFinishing || isDestroyed || !shieldMode || shieldClient.deviceIp != ip || shieldClient.isServicePaired()) return@postDelayed
             if (appPrefs.getBoolean(promptKey, false) ||
                 shortcutPromptDialog?.isShowing == true ||
                 shieldCompanionPromptDialog?.isShowing == true ||
@@ -1558,7 +1589,6 @@ class MainActivity : AppCompatActivity() {
             ) return@postDelayed
             appPrefs.edit().putBoolean(promptKey, true).apply()
             val theme = ThemeManager.getActiveTheme(this)
-            val d = resources.displayMetrics.density
             val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("Enable Native Shield Controls")
                 .setMessage("Pair Shield Companion Control once so OK long-press, Back, Settings, Trackpad, and installed apps work identically to the official Shield app.")
@@ -1568,19 +1598,15 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton("Not Now", null)
                 .setCancelable(true)
                 .create()
-            dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
-                setColor(theme.surfaceBg); cornerRadius = 16 * d
-            })
             shieldCompanionPromptDialog = dialog
             dialog.show()
-            dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
-            dialog.findViewById<TextView>(android.R.id.message)?.setTextColor(theme.secondaryText)
-            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(theme.btnAccentBg)
-            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)
+            UiKit.styleAlertDialog(dialog, theme)
         }, 500)
     }
 
     override fun onDestroy() {
+        lockAnimator?.cancel()
+        lockAnimator = null
         wakeHint?.dismiss()
         wakeHint = null
         textInputDialog?.dismiss()
@@ -1648,6 +1674,13 @@ class MainActivity : AppCompatActivity() {
         releaseAllActiveHolds()
         LowLatencyWifi.release()
         demoReceiver?.let { runCatching { unregisterReceiver(it) }; demoReceiver = null }
+        if (!isChangingConfigurations && pcMode && !wifiPcMode) {
+            com.nic.lgpower.devices.pc.BluetoothWidgetService.handoffFromForegroundIfConnected(
+                this,
+                appPrefs,
+                TvStore.active(appPrefs),
+            )
+        }
         super.onPause()
         ++switchGeneration
         ++wakeHomeGen
@@ -1660,21 +1693,17 @@ class MainActivity : AppCompatActivity() {
         SamsungTvClient.resetConnection()
         wifiPc.disconnect()
         SmartDriverRegistry.closeAll()
+        lockAnimator?.cancel()
+        lockAnimator = null
         statusHandler.removeCallbacksAndMessages(null)
         lockHandler.removeCallbacksAndMessages(null)
         readoutHandler.removeCallbacksAndMessages(null)
         brightnessSendRunnable = null
     }
 
-    override fun onStart() {
-        super.onStart()
-        HeadlessIdleReaper.onUiStarted(this)
-    }
-
     override fun onStop() {
         super.onStop()
         NotificationMiniRemote.onAppBackgrounded(this, appPrefs)
-        HeadlessIdleReaper.onUiStopped(this)
     }
 
 
