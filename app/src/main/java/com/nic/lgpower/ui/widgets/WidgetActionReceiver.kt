@@ -15,10 +15,7 @@ import com.nic.lgpower.core.HeadlessIdleReaper
 import com.nic.lgpower.core.HomeNetworkDetector
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.ShieldClient
-import com.nic.lgpower.devices.androidtv.ShieldProto
-import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.roku.RokuClient
-import com.nic.lgpower.devices.roku.RokuProto
 import com.nic.lgpower.devices.samsung.SamsungProto
 import com.nic.lgpower.devices.samsung.SamsungTvClient
 import com.nic.lgpower.devices.smarthome.SmartCommand
@@ -28,6 +25,7 @@ import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.quickaccess.QuickActionExecutor
 import com.nic.lgpower.ui.main.MainActivity
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Single non-exported headless [BroadcastReceiver] that executes every home-screen widget tap
@@ -61,6 +59,15 @@ class WidgetActionReceiver : BroadcastReceiver() {
         }
 
         val pending = goAsync()
+        val finished = AtomicBoolean(false)
+        val finishBroadcast = Runnable {
+            if (finished.compareAndSet(false, true)) {
+                runCatching { pending.finish() }
+            }
+        }
+        // Never let a stalled LAN socket hold Android's BroadcastQueue open past 4.5s
+        // (which causes Android 14+ to queue/freeze subsequent widget taps until app focus).
+        mainHandler.postDelayed(finishBroadcast, 4_500L)
         AppExecutors.io {
             try {
                 val errorMsg: String? = when (action) {
@@ -105,7 +112,8 @@ class WidgetActionReceiver : BroadcastReceiver() {
                 }
             } finally {
                 HeadlessIdleReaper.touchBackgroundActivity(appCtx)
-                pending.finish()
+                mainHandler.removeCallbacks(finishBroadcast)
+                finishBroadcast.run()
             }
         }
     }
@@ -132,7 +140,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
             WidgetCommand.DOWN -> QuickAccessPrefs.MiniAction.DOWN
             WidgetCommand.LEFT -> QuickAccessPrefs.MiniAction.LEFT
             WidgetCommand.RIGHT -> QuickAccessPrefs.MiniAction.RIGHT
-            WidgetCommand.OK,
+            WidgetCommand.OK -> QuickAccessPrefs.MiniAction.OK
             WidgetCommand.SCREEN_OFF,
             WidgetCommand.OPEN_PAD,
             WidgetCommand.KEYBOARD,
@@ -159,6 +167,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
             val outcome = QuickActionExecutor.executeAction(context, prefs, targetId, mappedMini)
             if (outcome.ok) return null
             if (cmd == WidgetCommand.POWER && tryIrPowerFallback(context, target)) return null
+            if (cmd == WidgetCommand.OK && TvStore.isLgTv(target) && tryIrOkFallback(context)) return null
             return outcome.message
         }
 
@@ -172,40 +181,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
             }
             return webOsError(res, target.name)
         }
-
-        // OK / Select across every supported ecosystem
-        return when {
-            TvStore.isRoku(target) -> webOsError(RokuClient(context).pressKey(RokuProto.KEY_SELECT, target.ip), target.name)
-            TvStore.isSamsung(target) -> {
-                val ok = SamsungTvClient(context).sendKeyToTarget(target.ip, target.clientKey, SamsungProto.KEY_ENTER)
-                if (ok) null else "Could not reach ${target.name}"
-            }
-            TvStore.isAndroidTvFamily(target) -> {
-                val ok = ShieldClient(context).sendKeyToTarget(target.ip, ShieldProto.KEYCODE_DPAD_CENTER, mac = target.mac)
-                if (ok) null else "Could not reach ${target.name}"
-            }
-            TvStore.isWifiPc(target) -> {
-                val wifi = QuickActionExecutor.ensureWifiPcConnected(context, target, timeoutMs = 2_000L)
-                if (wifi != null) { wifi.sendKeyTap(HidProtocol.KEY_ENTER); null }
-                else "${target.name} is not connected"
-            }
-            TvStore.isBtPc(target) -> {
-                val bt = QuickActionExecutor.ensureBluetoothPcConnected(context, target)
-                if (bt != null) { bt.sendKeyTap(HidProtocol.KEY_ENTER); null }
-                else "${target.name} Bluetooth not connected"
-            }
-            else -> {
-                val client = WebOsClient(context)
-                val res = if (isActive && target.ip == client.tvIp) {
-                    QuickActionExecutor.runActiveLgWithRetry(client) { client.pressEnter() }
-                } else {
-                    client.sendQuickActionToTarget(ip = target.ip, macStr = target.mac, clientKey = target.clientKey, action = "ok")
-                }
-                if (res is WebOsClient.Result.Success) null
-                else if (tryIrOkFallback(context)) null
-                else webOsError(res, target.name)
-            }
-        }
+        return null
     }
 
     private fun executeLaunchApp(

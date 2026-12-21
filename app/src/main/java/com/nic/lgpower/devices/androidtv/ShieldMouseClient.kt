@@ -509,10 +509,9 @@ class ShieldMouseClient(context: Context) {
             val raw = openBoundSocket(ip, port, timeoutMs = 4_000)
             sock = (ctx.socketFactory.createSocket(raw, ip, port, true) as SSLSocket).apply {
                 tcpNoDelay = true
-                soTimeout = 10_000
+                soTimeout = 4_000
                 useClientMode = true
                 startHandshake()
-                soTimeout = 0
             }
             val serverCert = (serverCertRef.get()
                 ?: sock.session.peerCertificates.firstOrNull() as? X509Certificate)
@@ -530,6 +529,7 @@ class ShieldMouseClient(context: Context) {
             val inp = sock.inputStream
             ShieldMouseProto.writePacket(out, ShieldMouseProto.helloPacket())
             val accessDetail = waitForAuth(inp, ShieldMouseProto.AUTH_ACCESS)
+            sock.soTimeout = 0
             val level = ShieldMouseProto.parseAccessLevel(accessDetail)
             if (level != ShieldMouseProto.ACCESS_GRANTED) {
                 prefs.edit()

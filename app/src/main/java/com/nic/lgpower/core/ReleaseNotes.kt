@@ -11,6 +11,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(93, "1.56.3", "2026-12-20", listOf(
+            "Fixed NVIDIA Shield D-Pad widget OK button not working and queuing subsequent widget taps until opening the app by routing OK through Shield Companion (port 8987)",
+            "Added FLAG_RECEIVER_FOREGROUND and a 4.5 s goAsync watchdog to widget and Lock Screen Remote broadcasts so a slow network call can never stall Android's broadcast queue",
+            "Updated pinned Shield widgets to use paired Shield Companion (port 8987) first for instant navigation/media keys and fixed the Shield D-Pad Menu/Settings button",
+            "Strictly bounded Shield port 6466 per-frame timeouts and port 8987 auth handshake timeouts, and verified target IP matching across multi-Shield setups",
+        )),
         Release(92, "1.56.2", "2026-12-20", listOf(
             "Fixed Bluetooth PC connection wedging at the OS level by replacing SERVICE_GUARANTEED L2CAP QoS with spec-safe SERVICE_BEST_EFFORT and automatic OS-default QoS fallback",
             "Added self-healing Bluetooth HID profile reset on manual reconnect, floating pad retry, and widget taps so stuck connections recover automatically without toggling system Bluetooth",

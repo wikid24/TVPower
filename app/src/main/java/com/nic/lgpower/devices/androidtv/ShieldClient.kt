@@ -543,39 +543,62 @@ class ShieldClient(context: Context) {
 
     /**
      * Standalone key send to a specific Android TV / NVIDIA Shield IP without disturbing active
-     * device prefs. Reuses the warm shared session if already connected to [targetIp]; otherwise
-     * runs up to 2 mutual-TLS attempts within [timeoutMs] (with optional Wake-on-LAN nudge for
-     * sleeping devices and a brief flush drain before closing the one-shot socket).
+     * device prefs. Uses paired Shield Companion (port 8987) first for supported navigation/media
+     * keys (instant, ~35 ms), then reuses the warm shared port-6466 session if already connected
+     * to [targetIp], and finally falls back to a strictly deadline-bounded mutual-TLS attempt.
      */
     fun sendKeyToTarget(
         targetIp: String,
         keyCode: Int,
-        timeoutMs: Int = 7_500,
+        timeoutMs: Int = 4_500,
         mac: String = "",
         isPower: Boolean = false,
-    ): Boolean = sendPayloadToTarget(
-        targetIp = targetIp,
-        payload = ShieldProto.remoteKeyInject(keyCode, ShieldProto.DIR_SHORT),
-        timeoutMs = timeoutMs,
-        mac = mac,
-        isPower = isPower,
-    )
+    ): Boolean {
+        if (targetIp.isBlank() || !WebOsClient.isPrivateLanHost(targetIp)) return false
+        val evdev = ShieldMouseProto.evdevForAndroidKeyCode(keyCode)
+        if (evdev != null && shieldService.isPaired(targetIp) && shieldService.sendKeyTap(targetIp, evdev)) {
+            return true
+        }
+        return sendPayloadToTarget(
+            targetIp = targetIp,
+            payload = ShieldProto.remoteKeyInject(keyCode, ShieldProto.DIR_SHORT),
+            timeoutMs = if (isPower) timeoutMs.coerceAtLeast(6_000) else timeoutMs,
+            mac = mac,
+            isPower = isPower,
+        )
+    }
+
+    /**
+     * Opens Settings on a specific Shield / Android TV target. NVIDIA Shield ignores raw
+     * `KEYCODE_SETTINGS` over port 6466, so launch the Settings package over port 8987 first.
+     */
+    fun openSettingsOnTarget(target: TvStore.Tv): Boolean {
+        if (target.ip.isBlank() || !WebOsClient.isPrivateLanHost(target.ip)) return false
+        if (TvStore.isShield(target) && shieldService.isPaired(target.ip)) {
+            if (shieldService.launchApp(target.ip, "com.android.tv.settings") == true) return true
+            if (shieldService.launchApp(target.ip, "com.android.settings") == true) return true
+        }
+        return sendKeyToTarget(target.ip, ShieldProto.KEYCODE_SETTINGS, mac = target.mac)
+    }
 
     private fun sendPayloadToTarget(
         targetIp: String,
         payload: ByteArray,
-        timeoutMs: Int = 7_500,
+        timeoutMs: Int = 4_500,
         mac: String = "",
         isPower: Boolean = false,
     ): Boolean {
         if (targetIp.isBlank() || !WebOsClient.isPrivateLanHost(targetIp)) return false
 
         // Fast path: reuse warm shared session if it is already connected to this exact Shield IP
-        if (connectedIp == targetIp && handshakeReady && remoteOut != null) {
+        if (connectedIp == targetIp && handshakeReady && remoteOut != null && remoteSocket?.isClosed == false) {
             val sentWarm = runCatching {
                 writeFrameRaw(payload)
                 true
-            }.getOrDefault(false)
+            }.getOrElse {
+                synchronized(sessionLock) { closeSocketLocked() }
+                false
+            }
             if (sentWarm) return true
         }
 
@@ -594,22 +617,26 @@ class ShieldClient(context: Context) {
 
         repeat(2) { attempt ->
             val remaining = (overallDeadline - System.currentTimeMillis()).toInt()
-            if (remaining < 800) return false
-            val attemptTimeout = remaining.coerceAtMost(4_500)
+            if (remaining < 600) return false
+            val attemptDeadline = System.currentTimeMillis() + remaining.coerceAtMost(3_200)
             var sock: SSLSocket? = null
             try {
-                val raw = openBoundSocket(targetIp, REMOTE_PORT, timeoutMs = attemptTimeout.coerceAtMost(3_500))
+                val connectTimeout = (attemptDeadline - System.currentTimeMillis()).toInt().coerceIn(500, 2_200)
+                val raw = openBoundSocket(targetIp, REMOTE_PORT, timeoutMs = connectTimeout)
+                val hsTimeout = (attemptDeadline - System.currentTimeMillis()).toInt().coerceIn(500, 2_500)
                 sock = (ctx.socketFactory.createSocket(raw, targetIp, REMOTE_PORT, true) as SSLSocket).apply {
                     tcpNoDelay = true
-                    soTimeout = attemptTimeout
+                    soTimeout = hsTimeout
                     useClientMode = true
                     startHandshake()
                 }
                 val inp = sock.inputStream
                 val out = sock.outputStream
                 var features = ShieldProto.FEATURES_ALL
-                val attemptDeadline = System.currentTimeMillis() + attemptTimeout
                 while (System.currentTimeMillis() < attemptDeadline) {
+                    val readRem = (attemptDeadline - System.currentTimeMillis()).toInt()
+                    if (readRem < 250) break
+                    sock.soTimeout = readRem.coerceAtMost(2_000)
                     val frame = ShieldProto.readFrame(inp)
                     when (val msg = ShieldProto.parseRemote(frame)) {
                         is ShieldProto.IncomingRemote.Configure -> {
@@ -651,20 +678,22 @@ class ShieldClient(context: Context) {
                     runCatching { WakeOnLan.send(appContext, targetIp, mac) }
                     wolSent = true
                 }
-                if (overallDeadline - System.currentTimeMillis() > 1_000L) {
-                    runCatching { Thread.sleep(300L) }
+                if (overallDeadline - System.currentTimeMillis() > 800L) {
+                    runCatching { Thread.sleep(250L) }
                 }
             }
         }
         return false
     }
 
-    private fun ensureReady(timeoutMs: Long = 4_500L): Boolean {
-        if (handshakeReady && remoteOut != null) return true
+    private fun ensureReady(timeoutMs: Long = 3_000L): Boolean {
+        if (handshakeReady && remoteOut != null && connectedIp == deviceIp && remoteSocket?.isClosed == false) {
+            return true
+        }
         resumeConnection(forceStart = true)
         val latch = readyLatch
         latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-        return handshakeReady && remoteOut != null
+        return handshakeReady && remoteOut != null && connectedIp == deviceIp
     }
 
     private fun sendPayload(payload: ByteArray): WebOsClient.Result {

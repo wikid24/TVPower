@@ -363,6 +363,7 @@ object NotificationMiniRemote {
         }
         val intent = Intent(context, MiniRemoteActionReceiver::class.java).apply {
             this.action = ACTION_MINI_COMMAND
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             putExtra(EXTRA_ACTION_ID, action.id)
         }
         return PendingIntent.getBroadcast(
@@ -409,17 +410,26 @@ class MiniRemoteActionReceiver : BroadcastReceiver() {
         if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs)) return
 
         val pending = goAsync()
+        val finished = AtomicBoolean(false)
+        val mainHandler = Handler(Looper.getMainLooper())
+        val finishBroadcast = Runnable {
+            if (finished.compareAndSet(false, true)) {
+                runCatching { pending.finish() }
+            }
+        }
+        mainHandler.postDelayed(finishBroadcast, 4_500L)
         AppExecutors.io {
             try {
                 val targetId = QuickAccessPrefs.getMiniRemoteTargetId(prefs)
                 val outcome = QuickActionExecutor.executeAction(appCtx, prefs, targetId, miniAction)
                 if (!outcome.ok && outcome.message != null) {
-                    Handler(Looper.getMainLooper()).post {
+                    mainHandler.post {
                         Toast.makeText(appCtx, outcome.message, Toast.LENGTH_SHORT).show()
                     }
                 }
             } finally {
-                pending.finish()
+                mainHandler.removeCallbacks(finishBroadcast)
+                finishBroadcast.run()
             }
         }
     }

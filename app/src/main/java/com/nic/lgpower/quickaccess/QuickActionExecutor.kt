@@ -298,6 +298,14 @@ object QuickActionExecutor {
             QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> return ActionOutcome(true, tv.name)
         }
         val shield = ShieldClient(context)
+        if (action == QuickAccessPrefs.MiniAction.MENU && TvStore.isShield(tv)) {
+            val ok = if (isActive && tv.ip == shield.deviceIp) {
+                shield.pressSettings() is WebOsClient.Result.Success
+            } else {
+                shield.openSettingsOnTarget(tv)
+            }
+            return if (ok) ActionOutcome(true, tv.name) else ActionOutcome(false, tv.name, "Could not reach ${tv.name}")
+        }
         val isPower = action == QuickAccessPrefs.MiniAction.POWER
         if (isActive && tv.ip == shield.deviceIp) {
             if (isPower && tv.mac.isNotBlank()) {
@@ -309,7 +317,13 @@ object QuickActionExecutor {
                 return ActionOutcome(false, tv.name, "Re-pair ${tv.name} in app")
             }
             // Fall back to retry-enabled one-shot TLS (also handles sleeping/waking Shield)
-            val fallbackOk = shield.sendKeyToTarget(tv.ip, keyCode, mac = tv.mac, isPower = isPower)
+            val fallbackOk = shield.sendKeyToTarget(
+                tv.ip,
+                keyCode,
+                timeoutMs = if (isPower) 5_000 else 3_000,
+                mac = tv.mac,
+                isPower = isPower,
+            )
             return if (fallbackOk) ActionOutcome(true, tv.name)
             else ActionOutcome(false, tv.name, "Could not reach ${tv.name}")
         }

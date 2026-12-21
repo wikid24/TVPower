@@ -688,6 +688,7 @@ object WidgetRenderer {
         }
         val intent = Intent(context, WidgetActionReceiver::class.java).apply {
             action = WidgetActionReceiver.ACTION_DEVICE_CMD
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             putExtra(WidgetActionReceiver.EXTRA_TARGET_ID, targetDeviceId)
             putExtra(WidgetActionReceiver.EXTRA_CMD_ID, cmd.id)
         }
@@ -721,6 +722,7 @@ object WidgetRenderer {
     ): PendingIntent {
         val intent = Intent(context, WidgetActionReceiver::class.java).apply {
             action = WidgetActionReceiver.ACTION_OPEN_REMOTE
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             putExtra(WidgetActionReceiver.EXTRA_TARGET_ID, targetDeviceId)
         }
         return PendingIntent.getBroadcast(
@@ -752,6 +754,7 @@ object WidgetRenderer {
             }
         }
         val intent = Intent(context, WidgetActionReceiver::class.java).apply {
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             when (action) {
                 is WidgetAction.DeviceCmd -> {
                     this.action = WidgetActionReceiver.ACTION_DEVICE_CMD
