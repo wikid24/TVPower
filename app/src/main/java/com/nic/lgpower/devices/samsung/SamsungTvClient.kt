@@ -111,28 +111,47 @@ class SamsungTvClient(context: Context) {
         }
     }
 
-    /** Standalone one-shot key send to a linked Samsung TV without disturbing active device prefs. */
-    fun sendKeyToTarget(ip: String, savedToken: String, key: String): Boolean {
+    /** Standalone key send to a specific Samsung TV IP without disturbing active device prefs. */
+    fun sendKeyToTarget(ip: String, savedToken: String, key: String): Boolean =
+        sendJsonToTarget(ip, savedToken, SamsungProto.sendKeyJson(key))
+
+    private fun sendJsonToTarget(ip: String, savedToken: String, json: String): Boolean {
         if (ip.isBlank() || !WebOsClient.isPrivateLanHost(ip)) return false
-        val latch = CountDownLatch(1)
-        val okRef = java.util.concurrent.atomic.AtomicBoolean(false)
-        val url = SamsungProto.remoteUrl(ip, token = savedToken, secure = true)
-        val req = Request.Builder().url(url).build()
-        val ws = lanClientFor(ip).newWebSocket(req, object : WebSocketListener() {
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                if (SamsungProto.parseIncomingEvent(text) is SamsungProto.IncomingEvent.Connected) {
-                    webSocket.send(SamsungProto.sendKeyJson(key))
-                    okRef.set(true)
+
+        // Fast path: reuse warm shared WebSocket if already connected to this exact Samsung TV
+        val warmWs = synchronized(lock) { if (activeReady && activeIp == ip) activeWs else null }
+        if (warmWs != null && warmWs.send(json)) return true
+
+        fun tryOnce(secure: Boolean): Boolean {
+            val latch = CountDownLatch(1)
+            val okRef = java.util.concurrent.atomic.AtomicBoolean(false)
+            val url = SamsungProto.remoteUrl(ip, token = savedToken, secure = secure)
+            val req = Request.Builder().url(url).build()
+            val ws = lanClientFor(ip).newWebSocket(req, object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (SamsungProto.parseIncomingEvent(text) is SamsungProto.IncomingEvent.Connected) {
+                        if (webSocket.send(json)) okRef.set(true)
+                        latch.countDown()
+                    }
+                }
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     latch.countDown()
                 }
+            })
+            latch.await(4_000L, TimeUnit.MILLISECONDS)
+            if (okRef.get()) {
+                // Brief drain so the Samsung TV processes the WebSocket frame before TCP FIN
+                runCatching { Thread.sleep(150L) }
             }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                latch.countDown()
-            }
-        })
-        latch.await(3500L, TimeUnit.MILLISECONDS)
-        runCatching { ws.close(1000, "done") }
-        return okRef.get()
+            runCatching { ws.close(1000, "done") }
+            return okRef.get()
+        }
+
+        if (tryOnce(secure = true)) return true
+        // Fallback to ws://8001 for 2016–2017 Tizen TVs without token auth, or single retry on wss://8002
+        if (savedToken.isBlank() && tryOnce(secure = false)) return true
+        runCatching { Thread.sleep(250L) }
+        return tryOnce(secure = true)
     }
 
     /**
@@ -392,15 +411,26 @@ class SamsungTvClient(context: Context) {
     }
 
     /** Launches an installed Samsung Tizen app via WebSocket `ed.apps.launch` with REST POST fallback. */
-    fun launchApp(appId: String): Result {
+    fun launchApp(appId: String): Result = launchAppOnTarget(tvIp, token, appId, useActiveSession = true)
+
+    /** Launches an installed Samsung Tizen app on a specific pinned TV IP without disturbing active prefs. */
+    fun launchAppOnTarget(
+        ip: String,
+        savedToken: String,
+        appId: String,
+        useActiveSession: Boolean = false,
+    ): Result {
+        if (ip.isBlank() || !WebOsClient.isPrivateLanHost(ip)) return Result.Error("No Samsung TV IP configured")
         val known = SamsungProto.POPULAR_TIZEN_APPS.firstOrNull { it.id == appId }
         val actionType = known?.actionType
             ?: if (appId.startsWith("org.tizen.")) "NATIVE_LAUNCH" else "DEEP_LINK"
-        val wsRes = sendRaw(SamsungProto.launchAppJson(appId, actionType))
-        if (wsRes is Result.Success) return Result.Success
+        val wsOk = if (useActiveSession) {
+            sendRaw(SamsungProto.launchAppJson(appId, actionType)) is Result.Success
+        } else {
+            sendJsonToTarget(ip, savedToken, SamsungProto.launchAppJson(appId, actionType))
+        }
+        if (wsOk) return Result.Success
         // REST fallback: POST http://<ip>:8001/api/v2/applications/<appId>
-        val ip = tvIp
-        if (ip.isBlank()) return wsRes
         return runCatching {
             val req = Request.Builder()
                 .url("http://$ip:${SamsungProto.PORT_WS}/api/v2/applications/$appId")

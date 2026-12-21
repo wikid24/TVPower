@@ -16,7 +16,6 @@ import com.nic.lgpower.core.HomeNetworkDetector
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldProto
-import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.roku.RokuProto
@@ -169,7 +168,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
             val res = if (isActive && target.ip == client.tvIp) {
                 QuickActionExecutor.runActiveLgWithRetry(client) { client.turnOffScreen() }
             } else {
-                client.sendQuickActionToTarget(target.ip, target.clientKey, target.mac, "screen_off")
+                client.sendQuickActionToTarget(ip = target.ip, macStr = target.mac, clientKey = target.clientKey, action = "screen_off")
             }
             return webOsError(res, target.name)
         }
@@ -182,7 +181,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
                 if (ok) null else "Could not reach ${target.name}"
             }
             TvStore.isAndroidTvFamily(target) -> {
-                val ok = ShieldClient(context).sendKeyToTarget(target.ip, ShieldProto.KEYCODE_DPAD_CENTER)
+                val ok = ShieldClient(context).sendKeyToTarget(target.ip, ShieldProto.KEYCODE_DPAD_CENTER, mac = target.mac)
                 if (ok) null else "Could not reach ${target.name}"
             }
             TvStore.isWifiPc(target) -> {
@@ -191,8 +190,8 @@ class WidgetActionReceiver : BroadcastReceiver() {
                 else "${target.name} is not connected"
             }
             TvStore.isBtPc(target) -> {
-                val bt = BluetoothHidClient.getInstance(context)
-                if (bt.isConnected()) { bt.sendKeyTap(HidProtocol.KEY_ENTER); null }
+                val bt = QuickActionExecutor.ensureBluetoothPcConnected(context, target)
+                if (bt != null) { bt.sendKeyTap(HidProtocol.KEY_ENTER); null }
                 else "${target.name} Bluetooth not connected"
             }
             else -> {
@@ -200,7 +199,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
                 val res = if (isActive && target.ip == client.tvIp) {
                     QuickActionExecutor.runActiveLgWithRetry(client) { client.pressEnter() }
                 } else {
-                    client.sendQuickActionToTarget(target.ip, target.clientKey, target.mac, "ok")
+                    client.sendQuickActionToTarget(ip = target.ip, macStr = target.mac, clientKey = target.clientKey, action = "ok")
                 }
                 if (res is WebOsClient.Result.Success) null
                 else if (tryIrOkFallback(context)) null
@@ -224,10 +223,23 @@ class WidgetActionReceiver : BroadcastReceiver() {
         val err = when {
             TvStore.isRoku(target) -> webOsError(RokuClient(context).launchApp(appId, target.ip), label)
             TvStore.isSamsung(target) -> {
-                val res = SamsungTvClient(context).launchApp(appId)
+                val samsung = SamsungTvClient(context)
+                val res = if (isActive && target.ip == samsung.tvIp) {
+                    samsung.launchApp(appId)
+                } else {
+                    samsung.launchAppOnTarget(target.ip, target.clientKey, appId)
+                }
                 if (res is SamsungTvClient.Result.Error) "Error launching $label: ${res.message}" else null
             }
-            TvStore.isAndroidTvFamily(target) -> webOsError(ShieldClient(context).launchApp(appId), label)
+            TvStore.isAndroidTvFamily(target) -> {
+                val shield = ShieldClient(context)
+                val res = if (isActive && target.ip == shield.deviceIp) {
+                    shield.launchApp(appId)
+                } else {
+                    shield.launchAppOnTarget(target, appId)
+                }
+                webOsError(res, label)
+            }
             TvStore.isWifiPc(target) -> {
                 val wifi = QuickActionExecutor.ensureWifiPcConnected(context, target)
                 if (wifi != null) { wifi.launchApp(appId); null }
@@ -238,7 +250,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
                 val res = if (isActive && target.ip == client.tvIp) {
                     QuickActionExecutor.runActiveLgWithRetry(client) { client.launchApp(appId) }
                 } else {
-                    client.sendQuickActionToTarget(target.ip, target.clientKey, target.mac, "launch:$appId")
+                    client.sendQuickActionToTarget(ip = target.ip, macStr = target.mac, clientKey = target.clientKey, action = "launch:$appId")
                 }
                 webOsError(res, label)
             }

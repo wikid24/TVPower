@@ -17,6 +17,7 @@ import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.LanNetwork
 import com.nic.lgpower.core.PlayStoreMetadata
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.WakeOnLan
 import com.nic.lgpower.devices.webos.WebOsClient
 
 /**
@@ -32,6 +33,38 @@ class ShieldClient(context: Context) {
         const val VOICE_SAMPLE_RATE = 8000
         const val VOICE_CHUNK_MIN_SIZE = 8 * 1024
         const val VOICE_CHUNK_MAX_SIZE = 20 * 1024
+
+        // Process-wide shared Remote Protocol v2 session state (matches WebOsClient / SamsungTvClient)
+        // so MainActivity, widgets, QuickPad, and HeadlessIdleReaper share one warm TLS socket.
+        private val sessionLock = Any()
+        private val writeLock = Any()
+        @Volatile private var remoteSocket: SSLSocket? = null
+        @Volatile private var remoteOut: OutputStream? = null
+        @Volatile private var connectedIp: String = ""
+        @Volatile private var handshakeReady = false
+        @Volatile private var watching = false
+        @Volatile private var sessionActive = false
+        @Volatile private var currentStarted = false
+        @Volatile private var hasReceivedStart = false
+        @Volatile private var negotiatedFeatures = ShieldProto.FEATURES_ALL
+        @Volatile private var imeFieldCounter = 0
+        @Volatile private var imeValue = ""
+        @Volatile private var imeCounter = 0
+        @Volatile private var hasImeFieldCounter = false
+        @Volatile private var hasImeCounter = false
+        @Volatile private var readyLatch = CountDownLatch(1)
+        @Volatile private var voiceLatch: CountDownLatch? = null
+        @Volatile private var voiceSessionId: Int? = null
+        private val heldKeys = java.util.Collections.synchronizedSet(LinkedHashSet<Int>())
+        private val heldKeyTransport = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+        @Volatile private var held6466CenterDownAtMs = 0L
+        @Volatile private var lastEndLongAtMs = 0L
+        private var readerGeneration = 0
+
+        @Volatile private var sharedStatusChanged: ((Status) -> Unit)? = null
+        @Volatile private var sharedVolumeChanged: ((VolumeInfo) -> Unit)? = null
+        @Volatile private var sharedImeFocusChanged: ((hasField: Boolean) -> Unit)? = null
+        @Volatile private var sharedVoiceEndedRemotely: ((sessionId: Int) -> Unit)? = null
 
         fun pickDefaultShortcuts(installed: List<WebOsClient.TvApp>): List<WebOsClient.TvApp> {
             val preferred = listOf(
@@ -211,34 +244,18 @@ class ShieldClient(context: Context) {
 
     // ── Remote control session (port 6466) ────────────────────────────────────
 
-    private val sessionLock = Any()
-    private val writeLock = Any()
-    @Volatile private var remoteSocket: SSLSocket? = null
-    @Volatile private var remoteOut: OutputStream? = null
-    @Volatile private var connectedIp: String = ""
-    @Volatile private var handshakeReady = false
-    @Volatile private var watching = false
-    @Volatile private var currentStarted = false
-    @Volatile private var hasReceivedStart = false
-    @Volatile private var negotiatedFeatures = ShieldProto.FEATURES_ALL
-    @Volatile private var imeFieldCounter = 0
-    @Volatile private var imeValue = ""
-    @Volatile private var imeCounter = 0
-    @Volatile private var hasImeFieldCounter = false
-    @Volatile private var hasImeCounter = false
-    @Volatile private var readyLatch = CountDownLatch(1)
-    @Volatile private var voiceLatch: CountDownLatch? = null
-    @Volatile private var voiceSessionId: Int? = null
-    private val heldKeys = java.util.Collections.synchronizedSet(LinkedHashSet<Int>())
-    private val heldKeyTransport = java.util.concurrent.ConcurrentHashMap<Int, Int>()
-    @Volatile private var held6466CenterDownAtMs = 0L
-    @Volatile private var lastEndLongAtMs = 0L
-    private var readerGeneration = 0
-
-    @Volatile var onStatusChanged: ((Status) -> Unit)? = null
-    @Volatile var onVolumeChanged: ((VolumeInfo) -> Unit)? = null
-    @Volatile var onImeFocusChanged: ((hasField: Boolean) -> Unit)? = null
-    @Volatile var onVoiceEndedRemotely: ((sessionId: Int) -> Unit)? = null
+    var onStatusChanged: ((Status) -> Unit)?
+        get() = sharedStatusChanged
+        set(value) { sharedStatusChanged = value }
+    var onVolumeChanged: ((VolumeInfo) -> Unit)?
+        get() = sharedVolumeChanged
+        set(value) { sharedVolumeChanged = value }
+    var onImeFocusChanged: ((hasField: Boolean) -> Unit)?
+        get() = sharedImeFocusChanged
+        set(value) { sharedImeFocusChanged = value }
+    var onVoiceEndedRemotely: ((sessionId: Int) -> Unit)?
+        get() = sharedVoiceEndedRemotely
+        set(value) { sharedVoiceEndedRemotely = value }
 
     fun hasActiveImeField(): Boolean = hasImeFieldCounter
 
@@ -247,10 +264,10 @@ class ShieldClient(context: Context) {
         onStatusChanged = onStatus
         synchronized(sessionLock) {
             val reuseLive = watching &&
+                sessionActive &&
                 targetIp.isNotBlank() &&
                 connectedIp == targetIp &&
-                remoteSocket != null &&
-                remoteSocket?.isClosed == false
+                (remoteSocket == null || remoteSocket?.isClosed == false)
             if (reuseLive) {
                 val gen = readerGeneration
                 val status = when {
@@ -266,6 +283,7 @@ class ShieldClient(context: Context) {
                         synchronized(sessionLock) {
                             if (readerGeneration == gen) {
                                 watching = false
+                                sessionActive = false
                                 readerGeneration++
                                 closeSocketLocked()
                             }
@@ -275,6 +293,7 @@ class ShieldClient(context: Context) {
             }
             closeSocketLocked()
             watching = true
+            sessionActive = true
             connectedIp = targetIp
             val gen = ++readerGeneration
             onStatus(Status.Connecting)
@@ -286,6 +305,7 @@ class ShieldClient(context: Context) {
                     synchronized(sessionLock) {
                         if (readerGeneration == gen) {
                             watching = false
+                            sessionActive = false
                             readerGeneration++
                             closeSocketLocked()
                         }
@@ -300,18 +320,27 @@ class ShieldClient(context: Context) {
         onVolumeChanged = null
         synchronized(sessionLock) {
             watching = false
+            sessionActive = false
             readerGeneration++
             closeSocketLocked()
         }
     }
 
-    fun resumeConnection() {
+    fun resumeConnection(forceStart: Boolean = false) {
         val targetIp = deviceIp
         if (targetIp.isBlank()) return
         synchronized(sessionLock) {
-            if (!watching) return
-            if (connectedIp != targetIp || remoteSocket == null || remoteSocket?.isClosed == true) {
+            if (!watching) {
+                if (!forceStart) return
+                watching = true
+            }
+            // Do not kill an already-running connection/handshake attempt for the same target IP!
+            val alreadyLiveOrConnecting = sessionActive &&
+                connectedIp == targetIp &&
+                (!handshakeReady || (remoteSocket != null && remoteSocket?.isClosed == false))
+            if (!alreadyLiveOrConnecting) {
                 closeSocketLocked()
+                sessionActive = true
                 connectedIp = targetIp
                 val gen = ++readerGeneration
                 Thread({ runSessionLoop(gen, targetIp) }, "shield-session-$gen").start()
@@ -321,59 +350,71 @@ class ShieldClient(context: Context) {
 
     private fun runSessionLoop(gen: Int, targetIp: String) {
         var backoffMs = 1000L
-        while (true) {
-            synchronized(sessionLock) {
-                if (!watching || readerGeneration != gen) return
-            }
-            if (targetIp.isBlank()) {
-                onStatusChanged?.invoke(Status.Disconnected)
-                return
-            }
-
-            var sock: SSLSocket? = null
-            try {
-                val identity = ShieldCert.getOrCreate(prefs)
-                val ctx = ShieldCert.sslContext(identity)
-                val raw = openBoundSocket(targetIp, REMOTE_PORT, timeoutMs = 4_000)
-                sock = (ctx.socketFactory.createSocket(raw, targetIp, REMOTE_PORT, true) as SSLSocket).apply {
-                    tcpNoDelay = true
-                    soTimeout = 10_000
-                    useClientMode = true
-                    startHandshake()
-                    soTimeout = 0
-                }
+        try {
+            while (true) {
                 synchronized(sessionLock) {
-                    if (!watching || readerGeneration != gen) {
-                        AppExecutors.io { runCatching { sock.close() } }
-                        return
-                    }
-                    remoteSocket = sock
-                    remoteOut = sock.outputStream
-                    connectedIp = targetIp
-                    handshakeReady = false
-                    readyLatch = CountDownLatch(1)
-                }
-
-                backoffMs = 1000L
-                val inp = sock.inputStream
-                while (true) {
-                    val frame = ShieldProto.readFrame(inp)
-                    handleIncoming(frame)
-                }
-            } catch (_: Exception) {
-                synchronized(sessionLock) {
-                    if (remoteSocket === sock) closeSocketLocked()
                     if (!watching || readerGeneration != gen) return
-                    // If the user switched away to another remote while this socket was kept warm,
-                    // stop reconnecting in the background until they switch back.
-                    if (onStatusChanged == null) {
-                        watching = false
-                        return
-                    }
                 }
-                onStatusChanged?.invoke(Status.Disconnected)
-                try { Thread.sleep(backoffMs) } catch (_: InterruptedException) { return }
-                backoffMs = (backoffMs * 2).coerceAtMost(5_000L)
+                if (targetIp.isBlank()) {
+                    onStatusChanged?.invoke(Status.Disconnected)
+                    return
+                }
+
+                var sock: SSLSocket? = null
+                try {
+                    val identity = ShieldCert.getOrCreate(prefs)
+                    val ctx = ShieldCert.sslContext(identity)
+                    val raw = openBoundSocket(targetIp, REMOTE_PORT, timeoutMs = 4_000)
+                    sock = (ctx.socketFactory.createSocket(raw, targetIp, REMOTE_PORT, true) as SSLSocket).apply {
+                        tcpNoDelay = true
+                        soTimeout = 10_000
+                        useClientMode = true
+                        startHandshake()
+                        soTimeout = 0
+                    }
+                    synchronized(sessionLock) {
+                        if (!watching || readerGeneration != gen) {
+                            AppExecutors.io { runCatching { sock.close() } }
+                            return
+                        }
+                        remoteSocket = sock
+                        remoteOut = sock.outputStream
+                        connectedIp = targetIp
+                        handshakeReady = false
+                        // Preserve any existing un-signaled latch so callers awaiting ensureReady()
+                        // wake up immediately when SetActive arrives instead of timing out!
+                        if (readyLatch.count == 0L) {
+                            readyLatch = CountDownLatch(1)
+                        }
+                    }
+
+                    backoffMs = 1000L
+                    val inp = sock.inputStream
+                    while (true) {
+                        val frame = ShieldProto.readFrame(inp)
+                        handleIncoming(frame)
+                    }
+                } catch (_: Exception) {
+                    synchronized(sessionLock) {
+                        if (remoteSocket === sock) closeSocketLocked()
+                        if (!watching || readerGeneration != gen) return
+                        // If no UI listener is attached (headless widget or user switched away),
+                        // stop reconnecting in the background to protect battery life.
+                        if (onStatusChanged == null) {
+                            watching = false
+                            return
+                        }
+                    }
+                    onStatusChanged?.invoke(Status.Disconnected)
+                    try { Thread.sleep(backoffMs) } catch (_: InterruptedException) { return }
+                    backoffMs = (backoffMs * 2).coerceAtMost(5_000L)
+                }
+            }
+        } finally {
+            synchronized(sessionLock) {
+                if (readerGeneration == gen) {
+                    sessionActive = false
+                }
             }
         }
     }
@@ -500,68 +541,129 @@ class ShieldClient(context: Context) {
         }
     }
 
-    /** Standalone one-shot key send to a linked Android TV without disturbing active device prefs. */
-    fun sendKeyToTarget(targetIp: String, keyCode: Int, timeoutMs: Int = 4_000): Boolean {
+    /**
+     * Standalone key send to a specific Android TV / NVIDIA Shield IP without disturbing active
+     * device prefs. Reuses the warm shared session if already connected to [targetIp]; otherwise
+     * runs up to 2 mutual-TLS attempts within [timeoutMs] (with optional Wake-on-LAN nudge for
+     * sleeping devices and a brief flush drain before closing the one-shot socket).
+     */
+    fun sendKeyToTarget(
+        targetIp: String,
+        keyCode: Int,
+        timeoutMs: Int = 7_500,
+        mac: String = "",
+        isPower: Boolean = false,
+    ): Boolean = sendPayloadToTarget(
+        targetIp = targetIp,
+        payload = ShieldProto.remoteKeyInject(keyCode, ShieldProto.DIR_SHORT),
+        timeoutMs = timeoutMs,
+        mac = mac,
+        isPower = isPower,
+    )
+
+    private fun sendPayloadToTarget(
+        targetIp: String,
+        payload: ByteArray,
+        timeoutMs: Int = 7_500,
+        mac: String = "",
+        isPower: Boolean = false,
+    ): Boolean {
         if (targetIp.isBlank() || !WebOsClient.isPrivateLanHost(targetIp)) return false
-        var sock: SSLSocket? = null
-        return try {
-            val identity = ShieldCert.getOrCreate(prefs)
-            val ctx = ShieldCert.sslContext(identity)
-            val raw = openBoundSocket(targetIp, REMOTE_PORT, timeoutMs = timeoutMs)
-            sock = (ctx.socketFactory.createSocket(raw, targetIp, REMOTE_PORT, true) as SSLSocket).apply {
-                tcpNoDelay = true
-                soTimeout = timeoutMs
-                useClientMode = true
-                startHandshake()
-            }
-            val inp = sock.inputStream
-            val out = sock.outputStream
-            val appVersion = runCatching {
-                appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: "1.0"
-            }.getOrDefault("1.0")
-            var features = ShieldProto.FEATURES_ALL
-            val deadline = System.currentTimeMillis() + timeoutMs
-            while (System.currentTimeMillis() < deadline) {
-                val frame = ShieldProto.readFrame(inp)
-                when (val msg = ShieldProto.parseRemote(frame)) {
-                    is ShieldProto.IncomingRemote.Configure -> {
-                        features = if (msg.features != 0) msg.features and ShieldProto.FEATURES_ALL else ShieldProto.FEATURES_ALL
-                        ShieldProto.writeFrame(
-                            out,
-                            ShieldProto.remoteConfigure(
-                                model = Build.MODEL ?: "Android",
-                                vendor = Build.MANUFACTURER ?: "Android",
-                                packageName = appContext.packageName,
-                                appVersion = appVersion,
-                                features = features,
+
+        // Fast path: reuse warm shared session if it is already connected to this exact Shield IP
+        if (connectedIp == targetIp && handshakeReady && remoteOut != null) {
+            val sentWarm = runCatching {
+                writeFrameRaw(payload)
+                true
+            }.getOrDefault(false)
+            if (sentWarm) return true
+        }
+
+        val overallDeadline = System.currentTimeMillis() + timeoutMs
+        var wolSent = false
+        if (isPower && mac.isNotBlank()) {
+            runCatching { WakeOnLan.send(appContext, targetIp, mac) }
+            wolSent = true
+        }
+
+        val identity = runCatching { ShieldCert.getOrCreate(prefs) }.getOrNull() ?: return false
+        val ctx = runCatching { ShieldCert.sslContext(identity) }.getOrNull() ?: return false
+        val appVersion = runCatching {
+            appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: "1.0"
+        }.getOrDefault("1.0")
+
+        repeat(2) { attempt ->
+            val remaining = (overallDeadline - System.currentTimeMillis()).toInt()
+            if (remaining < 800) return false
+            val attemptTimeout = remaining.coerceAtMost(4_500)
+            var sock: SSLSocket? = null
+            try {
+                val raw = openBoundSocket(targetIp, REMOTE_PORT, timeoutMs = attemptTimeout.coerceAtMost(3_500))
+                sock = (ctx.socketFactory.createSocket(raw, targetIp, REMOTE_PORT, true) as SSLSocket).apply {
+                    tcpNoDelay = true
+                    soTimeout = attemptTimeout
+                    useClientMode = true
+                    startHandshake()
+                }
+                val inp = sock.inputStream
+                val out = sock.outputStream
+                var features = ShieldProto.FEATURES_ALL
+                val attemptDeadline = System.currentTimeMillis() + attemptTimeout
+                while (System.currentTimeMillis() < attemptDeadline) {
+                    val frame = ShieldProto.readFrame(inp)
+                    when (val msg = ShieldProto.parseRemote(frame)) {
+                        is ShieldProto.IncomingRemote.Configure -> {
+                            features = if (msg.features != 0) msg.features and ShieldProto.FEATURES_ALL else ShieldProto.FEATURES_ALL
+                            ShieldProto.writeFrame(
+                                out,
+                                ShieldProto.remoteConfigure(
+                                    model = Build.MODEL ?: "Android",
+                                    vendor = Build.MANUFACTURER ?: "Android",
+                                    packageName = appContext.packageName,
+                                    appVersion = appVersion,
+                                    features = features,
+                                )
                             )
-                        )
+                        }
+                        is ShieldProto.IncomingRemote.SetActive -> {
+                            ShieldProto.writeFrame(out, ShieldProto.remoteSetActive(features))
+                            ShieldProto.writeFrame(out, payload)
+                            out.flush()
+                            // Give a just-woken Shield service a brief moment to read the frame
+                            // before sending TCP FIN so the wake/key/launch is never dropped.
+                            runCatching { Thread.sleep(150L) }
+                            return true
+                        }
+                        is ShieldProto.IncomingRemote.PingRequest -> {
+                            ShieldProto.writeFrame(out, ShieldProto.remotePingResponse(msg.val1))
+                        }
+                        else -> {}
                     }
-                    is ShieldProto.IncomingRemote.SetActive -> {
-                        ShieldProto.writeFrame(out, ShieldProto.remoteSetActive(features))
-                        ShieldProto.writeFrame(out, ShieldProto.remoteKeyInject(keyCode, ShieldProto.DIR_SHORT))
-                        out.flush()
-                        return true
-                    }
-                    is ShieldProto.IncomingRemote.PingRequest -> {
-                        ShieldProto.writeFrame(out, ShieldProto.remotePingResponse(msg.val1))
-                    }
-                    else -> {}
+                }
+            } catch (_: Exception) {
+                // Retry once below if time remains (sleeping Shield often wakes on attempt 1)
+            } finally {
+                runCatching { sock?.close() }
+            }
+
+            if (attempt == 0) {
+                if (!wolSent && mac.isNotBlank()) {
+                    runCatching { WakeOnLan.send(appContext, targetIp, mac) }
+                    wolSent = true
+                }
+                if (overallDeadline - System.currentTimeMillis() > 1_000L) {
+                    runCatching { Thread.sleep(300L) }
                 }
             }
-            false
-        } catch (_: Exception) {
-            false
-        } finally {
-            runCatching { sock?.close() }
         }
+        return false
     }
 
-    private fun ensureReady(): Boolean {
+    private fun ensureReady(timeoutMs: Long = 4_500L): Boolean {
         if (handshakeReady && remoteOut != null) return true
-        resumeConnection()
+        resumeConnection(forceStart = true)
         val latch = readyLatch
-        latch.await(2500L, TimeUnit.MILLISECONDS)
+        latch.await(timeoutMs, TimeUnit.MILLISECONDS)
         return handshakeReady && remoteOut != null
     }
 
@@ -786,6 +888,32 @@ class ShieldClient(context: Context) {
                 else WebOsClient.Result.Error("Shield unreachable — check network connection")
             }
         }
+    }
+
+    /** Launches an app on a specific pinned Android TV / NVIDIA Shield without disturbing active prefs. */
+    fun launchAppOnTarget(target: TvStore.Tv, appId: String): WebOsClient.Result {
+        val ip = target.ip
+        if (ip.isBlank()) return WebOsClient.Result.Error("No ${target.name} IP configured")
+        if (appId.contains("://")) {
+            val ok = sendPayloadToTarget(ip, ShieldProto.remoteAppLinkLaunch(appId), mac = target.mac)
+            return if (ok) WebOsClient.Result.Success else WebOsClient.Result.Error("Could not reach ${target.name}")
+        }
+        if (TvStore.isAndroidTv(target)) {
+            val schemeLink = ShieldAdbClient.PACKAGE_TO_APPLINK[appId]
+                ?: return WebOsClient.Result.Error("App link not supported — add a URL/scheme in Settings")
+            val ok = sendPayloadToTarget(ip, ShieldProto.remoteAppLinkLaunch(schemeLink), mac = target.mac)
+            return if (ok) WebOsClient.Result.Success else WebOsClient.Result.Error("Could not reach ${target.name}")
+        }
+        if (shieldService.isPaired(ip)) {
+            if (shieldService.launchApp(ip, appId) == true) return WebOsClient.Result.Success
+        }
+        val schemeLink = ShieldAdbClient.PACKAGE_TO_APPLINK[appId]
+        if (schemeLink != null) {
+            val ok = sendPayloadToTarget(ip, ShieldProto.remoteAppLinkLaunch(schemeLink), mac = target.mac)
+            return if (ok) WebOsClient.Result.Success else WebOsClient.Result.Error("Could not reach ${target.name}")
+        }
+        return if (!shieldService.isPaired(ip)) WebOsClient.Result.NeedsPairing
+        else WebOsClient.Result.Error("Could not reach ${target.name}")
     }
 
     /**

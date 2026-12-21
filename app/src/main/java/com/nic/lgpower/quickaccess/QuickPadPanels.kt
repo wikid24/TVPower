@@ -381,11 +381,21 @@ internal fun QuickPadActivity.launchSavedApp(app: WebOsClient.TvApp) {
                 } else (res as? WebOsClient.Result.Error)?.message ?: "Could not launch ${app.title}"
             }
             TvStore.isSamsung(dev) -> {
-                val res = SamsungTvClient(this).launchApp(app.id)
+                val samsung = SamsungTvClient(this)
+                val res = if (isActive && dev.ip == samsung.tvIp) {
+                    samsung.launchApp(app.id)
+                } else {
+                    samsung.launchAppOnTarget(dev.ip, dev.clientKey, app.id)
+                }
                 if (res is SamsungTvClient.Result.Error) res.message else null
             }
             TvStore.isAndroidTvFamily(dev) -> {
-                val res = ShieldClient(this).launchApp(app.id)
+                val shield = ShieldClient(this)
+                val res = if (isActive && dev.ip == shield.deviceIp) {
+                    shield.launchApp(app.id)
+                } else {
+                    shield.launchAppOnTarget(dev, app.id)
+                }
                 if (res is WebOsClient.Result.Error) res.message else null
             }
             TvStore.isLgTv(dev) -> {
@@ -393,7 +403,7 @@ internal fun QuickPadActivity.launchSavedApp(app: WebOsClient.TvApp) {
                 val res = if (isActive && dev.ip == client.tvIp) {
                     QuickActionExecutor.runActiveLgWithRetry(client) { client.launchApp(app.id) }
                 } else {
-                    client.sendQuickActionToTarget(dev.ip, dev.clientKey, dev.mac, "launch:${app.id}")
+                    client.sendQuickActionToTarget(ip = dev.ip, macStr = dev.mac, clientKey = dev.clientKey, action = "launch:${app.id}")
                 }
                 if (res is WebOsClient.Result.Success) {
                     HomeNetworkDetector.recordHomeNetwork(this, prefs); null

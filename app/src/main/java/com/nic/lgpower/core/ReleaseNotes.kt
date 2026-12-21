@@ -11,6 +11,13 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(91, "1.56.1", "2026-12-20", listOf(
+            "Fixed NVIDIA Shield / Android TV \"Could not reach Shield\" errors in widgets and the remote by sharing one process-wide TLS session, fixing handshake race conditions, and adding Wake-on-LAN retry for sleeping devices",
+            "Fixed LG webOS widgets pinned to a non-active TV failing to authenticate due to swapped MAC and client-key parameters",
+            "Fixed Samsung TV and Shield / Android TV app shortcuts from pinned widgets and the floating panel launching on the wrong TV instead of the pinned target",
+            "Improved Samsung TV widget reliability by reusing warm WebSocket sessions, draining commands before socket close, and falling back to port 8001 for legacy TVs",
+            "Fixed Wi-Fi PC widget Power button sleeping an awake PC reliably even after idle disconnect (and waking via Wake-on-LAN when off), plus Bluetooth PC OK shortcut auto-connect",
+        )),
         Release(90, "1.56.0", "2026-12-20", listOf(
             "Redesigned Widget Setup with interactive live previews — tap any button to edit, drag to reorder or swap 3×3 D-Pad slots, and customize all 9 D-Pad buttons plus the bottom bar",
             "Added Input Source as the default top-right D-Pad widget button across all TVs (LG, Samsung, Roku, and Android TV / Google TV) with a floating Inputs switcher for LG and Roku",

@@ -204,7 +204,7 @@ object QuickActionExecutor {
                 }
             }
         } else {
-            client.sendQuickActionToTarget(tv.ip, tv.clientKey, tv.mac, action.id)
+            client.sendQuickActionToTarget(ip = tv.ip, macStr = tv.mac, clientKey = tv.clientKey, action = action.id)
         }
         return when (res) {
             is WebOsClient.Result.Success -> ActionOutcome(true, tv.name)
@@ -293,19 +293,22 @@ object QuickActionExecutor {
             QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> return ActionOutcome(true, tv.name)
         }
         val shield = ShieldClient(context)
+        val isPower = action == QuickAccessPrefs.MiniAction.POWER
         if (isActive && tv.ip == shield.deviceIp) {
-            val first = shield.sendKey(keyCode)
-            val res = if (first is WebOsClient.Result.Error) {
-                shield.disconnect()
-                shield.sendKey(keyCode)
-            } else first
-            return when (res) {
-                is WebOsClient.Result.Success -> ActionOutcome(true, tv.name)
-                is WebOsClient.Result.NeedsPairing -> ActionOutcome(false, tv.name, "Re-pair ${tv.name} in app")
-                is WebOsClient.Result.Error -> ActionOutcome(false, tv.name, res.message)
+            if (isPower && tv.mac.isNotBlank()) {
+                runCatching { com.nic.lgpower.core.WakeOnLan.send(context, tv.ip, tv.mac) }
             }
+            val first = shield.sendKey(keyCode)
+            if (first is WebOsClient.Result.Success) return ActionOutcome(true, tv.name)
+            if (first is WebOsClient.Result.NeedsPairing) {
+                return ActionOutcome(false, tv.name, "Re-pair ${tv.name} in app")
+            }
+            // Fall back to retry-enabled one-shot TLS (also handles sleeping/waking Shield)
+            val fallbackOk = shield.sendKeyToTarget(tv.ip, keyCode, mac = tv.mac, isPower = isPower)
+            return if (fallbackOk) ActionOutcome(true, tv.name)
+            else ActionOutcome(false, tv.name, "Could not reach ${tv.name}")
         }
-        val ok = shield.sendKeyToTarget(tv.ip, keyCode)
+        val ok = shield.sendKeyToTarget(tv.ip, keyCode, mac = tv.mac, isPower = isPower)
         return if (ok) ActionOutcome(true, tv.name) else ActionOutcome(false, tv.name, "Could not reach ${tv.name}")
     }
 
@@ -349,15 +352,24 @@ object QuickActionExecutor {
         pc: TvStore.Tv,
         action: QuickAccessPrefs.MiniAction,
     ): ActionOutcome {
-        val existing = WifiPcClient.getInstance(context)
-        if (!existing.isConnected() && action == QuickAccessPrefs.MiniAction.POWER && macList(pc.mac).isNotEmpty()) {
-            WebOsClient(context).sendWakeOnLanTo(pc.ip, pc.mac)
-            return ActionOutcome(true, pc.name)
+        if (action == QuickAccessPrefs.MiniAction.POWER) {
+            // Try a quick connect first so an awake PC sleeps even after HeadlessIdleReaper
+            // closed the idle socket; if unreachable and a MAC is saved, wake it via WoL.
+            val wifi = ensureWifiPcConnected(context, pc, timeoutMs = 1_500L)
+            if (wifi != null) {
+                wifi.sendSystemAction(WifiPcProto.SYS_SLEEP)
+                return ActionOutcome(true, pc.name)
+            }
+            if (macList(pc.mac).isNotEmpty()) {
+                WebOsClient(context).sendWakeOnLanTo(pc.ip, pc.mac)
+                return ActionOutcome(true, pc.name)
+            }
+            return ActionOutcome(false, pc.name, "${pc.name} is not connected")
         }
         val wifi = ensureWifiPcConnected(context, pc)
             ?: return ActionOutcome(false, pc.name, "${pc.name} is not connected")
         when (action) {
-            QuickAccessPrefs.MiniAction.POWER -> wifi.sendSystemAction(WifiPcProto.SYS_SLEEP)
+            QuickAccessPrefs.MiniAction.POWER -> Unit
             QuickAccessPrefs.MiniAction.MUTE ->
                 wifi.sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_MUTE))
             QuickAccessPrefs.MiniAction.VOL_UP ->
