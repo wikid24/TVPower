@@ -73,10 +73,13 @@ jobs:
           echo "Android App: v${ANDROID_VER} | PC Server: v${SERVER_VER}"
 
       - name: Set up JDK 21
-        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4
+        uses: actions/setup-java@v5
         with:
           java-version: '21'
           distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Check signing keystore
         id: sign
@@ -94,7 +97,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Android unit tests
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
 
       - name: Build release APK + AAB
         if: steps.sign.outputs.signed == 'true'
