@@ -1,10 +1,10 @@
-<img src="docs/screenshots/banner.png" width="100%" alt="TV Power — A fast, ad-free Android remote for LG, Samsung, Sony, Vizio, Roku, Fire TV, Android TV, NVIDIA Shield, Kodi, and PCs over Wi-Fi & Bluetooth.">
+<img src="docs/screenshots/banner.png" width="100%" alt="TV Power — A fast, ad-free Android remote for LG, Samsung, Sony, Vizio, Roku, Fire TV, Android TV, NVIDIA Shield, Kodi, Plex, Jellyfin, and PCs over Wi-Fi & Bluetooth.">
 
 <p align="center">
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/wikid24/TVPower?label=release&color=e63946" alt="Latest release"></a>
 </p>
 
-**TV Power** is a free, open-source Android remote for **LG webOS**, **Samsung Tizen**, **Sony Bravia**, **Vizio SmartCast**, **Roku**, **Amazon Fire TV**, **Android TV / Google TV**, **NVIDIA Shield**, **Kodi Media Center**, and **PCs (Wi-Fi & Bluetooth)**. Control every screen in your living room from one fast, clean app — no ads, no accounts, nothing tracked.
+**TV Power** is a free, open-source Android remote for **LG webOS**, **Samsung Tizen**, **Sony Bravia**, **Vizio SmartCast**, **Roku**, **Amazon Fire TV**, **Android TV / Google TV**, **NVIDIA Shield**, **Kodi**, **Plex**, **Jellyfin**, and **PCs (Wi-Fi & Bluetooth)**. Control every screen in your living room from one fast, clean app — no ads, no accounts, nothing tracked.
 
 <p align="center">
   <img src="docs/screenshots/01_lg_remote.png" width="24%" alt="LG TV remote">
@@ -21,7 +21,7 @@
 
 ## Features
 
-- **One Instant Remote for Every TV, Streamer & Media Center** — Control **LG webOS**, **Samsung Tizen**, **Sony Bravia**, **Vizio SmartCast**, **Roku**, **Amazon Fire TV**, **Android TV / Google TV**, **NVIDIA Shield**, and **Kodi** from a single app. Every remote adapts strictly to that device's real capabilities — with instant switching, Wake-on-LAN, direct phone keyboard typing, live HDMI input pickers, compact bottom-sheet Numpad, brand-accurate icons, and customizable per-device extra buttons (long-press any extra button, use the header device menu, or open Settings to hide extras you don't use).
+- **One Instant Remote for Every TV, Streamer & Media Center** — Control **LG webOS**, **Samsung Tizen**, **Sony Bravia**, **Vizio SmartCast**, **Roku**, **Amazon Fire TV**, **Android TV / Google TV**, **NVIDIA Shield**, **Kodi**, **Plex**, and **Jellyfin** from a single app. Every remote adapts strictly to that device's real capabilities — with instant switching, Wake-on-LAN, direct phone keyboard typing, live HDMI input & Jellyfin player pickers, compact bottom-sheet Numpad, brand-accurate icons, and customizable per-device extra buttons (long-press any extra button, use the header device menu, or open Settings to hide extras you don't use).
 - **Adaptive Portrait, Landscape & Tablet Layouts** — Rotate any phone for a zero-scroll 2-column remote layout or side-by-side PC trackpad + keyboard dock, with tablet-proportioned margins and touch targets on large screens and foldables.
 - **Home-Screen Widgets & Floating QuickPad** — Control any TV, streamer, Kodi, or PC straight from your home screen with live connection dots. Customize **Shortcut Button**, **Remote Bar**, and **3×3 D-Pad Remote** widgets on a live drag-and-drop preview with brand-specific 1-tap actions (`Screen Off`, `Ambient Mode`, `Find Remote`, `Instant Replay`, `Captions/Subtitles`, `TV Guide`, `Channel +/−`, `Stop`), or pop up a floating trackpad, swipe pad, or TV/PC keyboard overlay without opening the full app.
 - **D-Pad, Touchpad & Eyes-Free Swipe Pad** — Switch on the fly between a classic D-pad, pointer touchpad (including LG webOS and NVIDIA Shield's native on-screen mouse cursor), and eyes-free Swipe Pad gestures.
@@ -79,6 +79,14 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 1. In Kodi, enable **Settings › Services › Control › Allow remote control via HTTP** (default port `8080`, optional username & password).
 2. In TV Power, tap **Add Device**, select your Kodi instance (or enter `IP:port` manually), and sign in if you configured a password.
 
+### Plex Player
+1. Open the **Plex** app on your TV, NVIDIA Shield, or PC and make sure **Advertise as player** is enabled in Plex settings (default port `32500`).
+2. In TV Power, tap **Add Device** and select your Plex player (or enter `IP:port` manually) — no password or cloud login required.
+
+### Jellyfin Client
+1. In TV Power, tap **Add Device**, select your local **Jellyfin** server (or enter `IP:port` manually, default port `8096`), and sign in with your Jellyfin username/password or API key.
+2. Open the Jellyfin app on any TV, Shield, or PC — use the **Player** button on the remote to switch between active Jellyfin players anytime.
+
 ### PC over Bluetooth
 1. Tap the device name at the top → **Add Device** → **Connect PC via Bluetooth**.
 2. Tap **Scan for PCs** (or make your phone discoverable from your PC's Bluetooth settings) and accept the pairing prompt on both devices.
@@ -101,4 +109,4 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 
 ## Disclaimer
 
-TV Power is an independent hobby project and is not affiliated with, endorsed by, or connected to LG Electronics, Samsung Electronics, Sony, Vizio, Roku, Amazon, Google, NVIDIA, Kodi, or Yeelight. All brand names and trademarks belong to their respective owners.
+TV Power is an independent hobby project and is not affiliated with, endorsed by, or connected to LG Electronics, Samsung Electronics, Sony, Vizio, Roku, Amazon, Google, NVIDIA, Kodi, Plex, Jellyfin, or Yeelight. All brand names and trademarks belong to their respective owners.

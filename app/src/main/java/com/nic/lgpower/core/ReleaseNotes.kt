@@ -11,6 +11,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(100, "1.60.0", "2026-12-21", listOf(
+            "Added local-LAN Plex client remote (GDM UDP + TCP port 32500 discovery, D-Pad, Play/Pause/Stop/Rewind/FF, OSD, Context Menu, and exact 0–100 volume slider)",
+            "Added local-LAN Jellyfin client remote (UDP 7359 + TCP 8096 discovery with Docker bridge IP handling, username/password or API key sign-in, live Player switcher, direct keyboard typing, exact 0–100 volume slider, and playback controls)",
+            "Made manual IP entry available immediately during Setup without waiting for the Wi-Fi scan to finish, and kept the open manual entry card intact if scan results arrive",
+            "Formatted default Plex and Jellyfin names consistently (\"Plex (device)\" / \"Jellyfin (server)\") and updated Add Device labels and Developer Preview Mode to cover all 14 ecosystems",
+        )),
         Release(99, "1.59.0", "2026-12-21", listOf(
             "Added adaptive Landscape & Tablet layouts — rotate any phone for a zero-scroll 2-column remote or side-by-side PC trackpad + keyboard dock, with spacious tablet margins and touch targets on 600dp+ screens",
             "Matched the Menu/Settings button icon across the remote, widgets, and Lock Screen Remote to each brand's stock physical remote (Gear on LG/Samsung/Vizio, * Options on Roku, Hamburger on Shield/Android TV/Fire TV/Sony/Kodi)",

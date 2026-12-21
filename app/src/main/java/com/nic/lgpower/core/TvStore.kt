@@ -28,6 +28,8 @@ object TvStore {
     const val TYPE_VIZIO = "vizio"
     const val TYPE_SONY = "sony"
     const val TYPE_KODI = "kodi"
+    const val TYPE_PLEX = "plex"
+    const val TYPE_JELLYFIN = "jellyfin"
     const val TYPE_BT_PC = "bt_pc"
     const val TYPE_WIFI_PC = "wifi_pc"
     const val TYPE_SMART_HOME = "smart_home"
@@ -72,6 +74,8 @@ object TvStore {
         TYPE_VIZIO      -> "Vizio SmartCast TV (Wi-Fi)"
         TYPE_SONY       -> "Sony Bravia TV (Wi-Fi)"
         TYPE_KODI       -> "Kodi Media Center (Wi-Fi)"
+        TYPE_PLEX       -> "Plex Player (Wi-Fi)"
+        TYPE_JELLYFIN   -> "Jellyfin Client (Wi-Fi)"
         TYPE_WIFI_PC    -> "PC (Wi-Fi)"
         TYPE_BT_PC      -> "PC (Bluetooth)"
         TYPE_SMART_HOME -> "Smart Lights (Wi-Fi)"
@@ -95,13 +99,15 @@ object TvStore {
         /** Declarative feature capabilities for this device type. */
         val capabilities: DeviceCapabilities get() = DeviceCapabilities.forDevice(this)
 
-        /** LAN host/IP for network-controlled devices (empty for Bluetooth PC / Smart Lights; strips `:port` on Kodi). */
+        /** LAN host/IP for network-controlled devices (empty for Bluetooth PC / Smart Lights; strips scheme & `:port`). */
         val hostAddress: String get() {
             if (isBtPc(this) || isSmartHome(this)) return ""
             val trimmed = ip.trim()
-            if (isKodi(this)) {
-                val colon = trimmed.lastIndexOf(':')
-                if (colon > 0 && trimmed.indexOf(':') == colon) return trimmed.substring(0, colon).trim()
+            if (isKodi(this) || isPlex(this) || isJellyfin(this)) {
+                val noScheme = trimmed.removePrefix("http://").removePrefix("https://").substringBefore('/')
+                val colon = noScheme.lastIndexOf(':')
+                if (colon > 0 && noScheme.indexOf(':') == colon) return noScheme.substring(0, colon).trim()
+                return noScheme.trim()
             }
             return trimmed
         }
@@ -193,6 +199,14 @@ object TvStore {
 
     fun activeIsKodi(prefs: SharedPreferences): Boolean = isKodi(active(prefs))
 
+    fun isPlex(tv: Tv?): Boolean = tv?.type == TYPE_PLEX
+
+    fun activeIsPlex(prefs: SharedPreferences): Boolean = isPlex(active(prefs))
+
+    fun isJellyfin(tv: Tv?): Boolean = tv?.type == TYPE_JELLYFIN
+
+    fun activeIsJellyfin(prefs: SharedPreferences): Boolean = isJellyfin(active(prefs))
+
     fun isBtPc(tv: Tv?): Boolean = tv?.type == TYPE_BT_PC
 
     fun activeIsBtPc(prefs: SharedPreferences): Boolean = isBtPc(active(prefs))
@@ -241,6 +255,14 @@ object TvStore {
             TYPE_KODI -> {
                 val n = all.count { it.type == TYPE_KODI }
                 if (n == 0) "Kodi" else "Kodi ${n + 1}"
+            }
+            TYPE_PLEX -> {
+                val n = all.count { it.type == TYPE_PLEX }
+                if (n == 0) "Plex" else "Plex ${n + 1}"
+            }
+            TYPE_JELLYFIN -> {
+                val n = all.count { it.type == TYPE_JELLYFIN }
+                if (n == 0) "Jellyfin" else "Jellyfin ${n + 1}"
             }
             TYPE_SHIELD -> {
                 val n = all.count { it.type == TYPE_SHIELD }

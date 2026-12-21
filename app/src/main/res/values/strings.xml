@@ -20,7 +20,7 @@
     <string name="extras_done">Done</string>
     <string name="extras_hidden_hint">Extra buttons hidden — re-enable from the device menu or Settings › Controls</string>
     <string name="device_picker_customize_extras">Customize extra buttons…</string>
-    <string name="device_picker_add_device">Add TV, Streamer, Kodi, PC, or Lights…</string>
+    <string name="device_picker_add_device">Add TV, Streamer, Kodi, Plex, Jellyfin, PC, or Lights…</string>
     <string name="device_picker_title">Devices</string>
 
     <!-- Compact Numpad Bottom Sheet -->

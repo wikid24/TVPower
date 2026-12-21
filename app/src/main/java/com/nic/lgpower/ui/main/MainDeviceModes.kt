@@ -319,6 +319,53 @@ internal fun MainActivity.startWatching() {
         }
         return
     }
+    if (plexMode) {
+        val targetId = TvStore.activeId(appPrefs)
+        startPeriodicStatusProbe(intervalMs = 4000L) {
+            val state = plexClient.pollTimeline()
+            if (state != null) {
+                if (switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
+                    val vol = state.volume
+                    if (vol != null) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed && switchGeneration == gen && plexMode && !volumeDragging) {
+                                setVolumeState(vol, state.muted == true || vol == 0)
+                            }
+                        }
+                    }
+                }
+                MainActivity.TvStatus.CONNECTED
+            } else {
+                MainActivity.TvStatus.DISCONNECTED
+            }
+        }
+        return
+    }
+    if (jellyfinMode) {
+        val targetId = TvStore.activeId(appPrefs)
+        startPeriodicStatusProbe(intervalMs = 4000L) {
+            val (sessions, res) = jellyfinClient.listControllableSessions()
+            when (res) {
+                is com.nic.lgpower.core.CommandResult.Success -> {
+                    if (switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
+                        val active = jellyfinClient.getActiveSessionState()
+                        val vol = active?.volumeLevel
+                        if (vol != null) {
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed && switchGeneration == gen && jellyfinMode && !volumeDragging) {
+                                    setVolumeState(vol, active.isMuted == true)
+                                }
+                            }
+                        }
+                    }
+                    if (sessions.isNotEmpty()) MainActivity.TvStatus.CONNECTED else MainActivity.TvStatus.DISCONNECTED
+                }
+                is com.nic.lgpower.core.CommandResult.NeedsPairing -> MainActivity.TvStatus.PAIRING
+                else -> MainActivity.TvStatus.DISCONNECTED
+            }
+        }
+        return
+    }
     if (client.tvIp.isBlank()) {
         setStatus(MainActivity.TvStatus.SEARCHING)
         autoDiscover()
@@ -464,6 +511,8 @@ internal fun MainActivity.setupTitlePicker() {
                 TvStore.isVizio(it) -> "${it.name} (Vizio)"
                 TvStore.isSony(it) -> "${it.name} (Sony)"
                 TvStore.isKodi(it) -> "${it.name} (Kodi)"
+                TvStore.isPlex(it) -> "${it.name} (Plex)"
+                TvStore.isJellyfin(it) -> "${it.name} (Jellyfin)"
                 else -> it.name
             }
             val label = if (it.hiddenFromPills) "$baseLabel · hidden" else baseLabel
@@ -914,6 +963,8 @@ internal fun MainActivity.applyDeviceMode() {
         vizioMode -> "vizio"
         sonyMode -> "sony"
         kodiMode -> "kodi"
+        plexMode -> "plex"
+        jellyfinMode -> "jellyfin"
         else -> "webos"
     }
     if (lastAppliedTvBodyModeKey == modeKey) {
@@ -955,7 +1006,7 @@ internal fun MainActivity.applyDeviceMode() {
         pcCouchMode -> "More PC Actions"
         rokuMode -> "Options (*)"
         sonyMode -> "Options"
-        kodiMode -> "Context Menu"
+        kodiMode || plexMode || jellyfinMode -> "Context Menu"
         else -> "Menu"
     }
     v<TextView>(R.id.tv_home_label).text = "Home"
@@ -1023,12 +1074,19 @@ internal fun MainActivity.applyDeviceMode() {
 
         mediaRow.visibility = View.GONE
         colorRowOpen = false
-    } else if (fireTvMode || kodiMode) {
+    } else if (fireTvMode || kodiMode || plexMode || jellyfinMode) {
         // Streaming box / media center: unified single bottom row (Rew / Play-Pause / FF + device extras)
         v<View>(R.id.touchpad_col).visibility = View.VISIBLE
         v<View>(R.id.dpad_btn_col).visibility = View.GONE
         v<View>(R.id.col_media).visibility = View.INVISIBLE
-        (btnInput.parent as? View)?.visibility = View.INVISIBLE
+        if (jellyfinMode) {
+            (btnInput.parent as? View)?.visibility = View.VISIBLE
+            setImgRes(btnInput, R.drawable.ic_input)
+            btnInput.contentDescription = "Switch Jellyfin Player"
+            v<TextView>(R.id.tv_input_label).text = "Player"
+        } else {
+            (btnInput.parent as? View)?.visibility = View.INVISIBLE
+        }
         v<View>(R.id.pad_mouse_buttons).visibility = View.GONE
         vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Click"
         vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.GONE

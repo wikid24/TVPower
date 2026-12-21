@@ -102,6 +102,8 @@ class MainActivity : AppCompatActivity() {
     internal val vizioClient by lazy { com.nic.lgpower.devices.vizio.VizioClient(this) }
     internal val sonyClient by lazy { com.nic.lgpower.devices.sony.SonyClient(this) }
     internal val kodiClient by lazy { com.nic.lgpower.devices.kodi.KodiClient(this) }
+    internal val plexClient by lazy { com.nic.lgpower.devices.plex.PlexClient(this) }
+    internal val jellyfinClient by lazy { com.nic.lgpower.devices.jellyfin.JellyfinClient(this) }
     internal val shieldClient by lazy { ShieldClient(this) }
     internal val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
     internal val btHid by lazy { BluetoothHidClient.getInstance(this) }
@@ -113,6 +115,8 @@ class MainActivity : AppCompatActivity() {
     internal val vizioMode: Boolean get() = activeMode.isVizio
     internal val sonyMode: Boolean get() = activeMode.isSony
     internal val kodiMode: Boolean get() = activeMode.isKodi
+    internal val plexMode: Boolean get() = activeMode.isPlex
+    internal val jellyfinMode: Boolean get() = activeMode.isJellyfin
     internal val shieldMode: Boolean get() = activeMode.isShieldFamily
     internal val androidTvMode: Boolean get() = activeMode.isAndroidTv
     internal val pcMode: Boolean get() = activeMode.isPc
@@ -704,6 +708,8 @@ class MainActivity : AppCompatActivity() {
                 vizioMode != TvStore.activeIsVizio(appPrefs) ||
                 sonyMode != TvStore.activeIsSony(appPrefs) ||
                 kodiMode != TvStore.activeIsKodi(appPrefs) ||
+                plexMode != TvStore.activeIsPlex(appPrefs) ||
+                jellyfinMode != TvStore.activeIsJellyfin(appPrefs) ||
                 shieldMode != TvStore.activeIsAndroidTvFamily(appPrefs) ||
                 androidTvMode != TvStore.activeIsAndroidTv(appPrefs) ||
                 pcMode != TvStore.activeIsPc(appPrefs) ||
@@ -1151,6 +1157,8 @@ class MainActivity : AppCompatActivity() {
                     is CommandResult.NeedsPairing -> {
                         val msg = when {
                             kodiMode -> "Kodi rejected login — update credentials in Device Details"
+                            plexMode -> "Plex player rejected request — check Advertise as player"
+                            jellyfinMode -> "Jellyfin login expired — update credentials in Device Details"
                             sonyMode -> "Sony TV rejected Pre-Shared Key — update it in Device Details"
                             vizioMode -> "Vizio pairing expired — re-pair PIN in Device Details"
                             fireTvMode -> "Accept the ADB debugging prompt on your Fire TV"

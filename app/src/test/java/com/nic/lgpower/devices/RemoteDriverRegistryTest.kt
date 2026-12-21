@@ -9,10 +9,12 @@ import com.nic.lgpower.core.toCommandResult
 import com.nic.lgpower.core.toWebOsResult
 import com.nic.lgpower.devices.androidtv.AndroidTvDriver
 import com.nic.lgpower.devices.firetv.FireTvDriver
+import com.nic.lgpower.devices.jellyfin.JellyfinDriver
 import com.nic.lgpower.devices.kodi.KodiDriver
 import com.nic.lgpower.devices.pc.BluetoothPcDriver
 import com.nic.lgpower.devices.pc.WifiPcDriver
 import com.nic.lgpower.devices.pc.WifiPcProto
+import com.nic.lgpower.devices.plex.PlexDriver
 import com.nic.lgpower.devices.roku.RokuDriver
 import com.nic.lgpower.devices.samsung.SamsungDriver
 import com.nic.lgpower.devices.samsung.SamsungTvClient
@@ -50,6 +52,8 @@ class RemoteDriverRegistryTest {
         assertSame(VizioDriver, RemoteDriverRegistry.forType(TvStore.TYPE_VIZIO))
         assertSame(SonyDriver, RemoteDriverRegistry.forType(TvStore.TYPE_SONY))
         assertSame(KodiDriver, RemoteDriverRegistry.forType(TvStore.TYPE_KODI))
+        assertSame(PlexDriver, RemoteDriverRegistry.forType(TvStore.TYPE_PLEX))
+        assertSame(JellyfinDriver, RemoteDriverRegistry.forType(TvStore.TYPE_JELLYFIN))
         assertSame(WifiPcDriver, RemoteDriverRegistry.forType(TvStore.TYPE_WIFI_PC))
         assertSame(BluetoothPcDriver, RemoteDriverRegistry.forType(TvStore.TYPE_BT_PC))
         assertNull(RemoteDriverRegistry.forType(TvStore.TYPE_SMART_HOME))
@@ -67,6 +71,8 @@ class RemoteDriverRegistryTest {
             TvStore.TYPE_VIZIO,
             TvStore.TYPE_SONY,
             TvStore.TYPE_KODI,
+            TvStore.TYPE_PLEX,
+            TvStore.TYPE_JELLYFIN,
             TvStore.TYPE_WIFI_PC,
             TvStore.TYPE_BT_PC,
         )

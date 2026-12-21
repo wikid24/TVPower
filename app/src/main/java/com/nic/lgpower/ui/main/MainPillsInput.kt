@@ -132,6 +132,8 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                             when {
                                 sonyMode -> sonyClient.setVolume(level)
                                 kodiMode -> kodiClient.setVolume(level)
+                                plexMode -> plexClient.setVolume(level)
+                                jellyfinMode -> jellyfinClient.setVolume(level)
                                 else -> client.setVolume(level)
                             }
                         } finally { volumeSending.set(false) }
@@ -183,6 +185,8 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                 when {
                     sonyMode -> sonyClient.setVolume(level)
                     kodiMode -> kodiClient.setVolume(level)
+                    plexMode -> plexClient.setVolume(level)
+                    jellyfinMode -> jellyfinClient.setVolume(level)
                     else -> {
                         client.setVolume(level)
                         client.settleVolume(level)
@@ -233,8 +237,9 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             if (caps.supportsLiveInputPicker && dev != null) {
                 val items = com.nic.lgpower.core.DemoMode.demoInputsFor(dev.type)
                     .map { inp -> Triple(inp.id, inp.label, false) }
-                showPickerSheet("Input Source (Preview)", items) { id ->
-                    showDemoAction("Switch input → $id")
+                val previewTitle = if (jellyfinMode) "Jellyfin Players (Preview)" else "Input Source (Preview)"
+                showPickerSheet(previewTitle, items) { id ->
+                    showDemoAction(if (jellyfinMode) "Switch player → $id" else "Switch input → $id")
                 }
             } else {
                 showDemoAction(if (samsungMode) "Source" else "Input")
@@ -263,7 +268,11 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                     Toast.makeText(this, error ?: "No inputs found", Toast.LENGTH_SHORT).show()
                     return@runOnUiThread
                 }
-                val title = if (lgMode) "Input Source" else "${caps.shortLabel} Inputs"
+                val title = when {
+                    lgMode -> "Input Source"
+                    jellyfinMode -> "Jellyfin Players"
+                    else -> "${caps.shortLabel} Inputs"
+                }
                 showPickerSheet(title, inputs.map { inp -> Triple(inp.id, inp.label, false) }) { inputId ->
                     sendCommand { driver.switchInput(this, appPrefs, dev, inputId) }
                 }

@@ -46,6 +46,8 @@ Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Prot
 - `devices/vizio/` — `VizioDriver.kt`, `VizioClient.kt`, `VizioProto.kt`, `VizioDiscovery.kt`
 - `devices/sony/` — `SonyDriver.kt`, `SonyClient.kt`, `SonyProto.kt`, `SonyDiscovery.kt`
 - `devices/kodi/` — `KodiDriver.kt`, `KodiClient.kt`, `KodiProto.kt`, `KodiDiscovery.kt`
+- `devices/plex/` — `PlexDriver.kt`, `PlexClient.kt`, `PlexProto.kt`, `PlexDiscovery.kt`
+- `devices/jellyfin/` — `JellyfinDriver.kt`, `JellyfinClient.kt`, `JellyfinProto.kt`, `JellyfinDiscovery.kt`
 - `devices/pc/` — `WifiPcDriver.kt`, `BluetoothPcDriver.kt`, `WifiPcClient.kt`, `WifiPcProto.kt`, `WifiPcDiscovery.kt`, `BluetoothHidClient.kt`, `HidProtocol.kt`, `PcInputSink.kt`, `PcShortcutStore.kt`, `PcExperimental.kt`
 - `devices/smarthome/` — `SmartHomeModels.kt`, `SmartHomeStore.kt`, `SmartHomeController.kt`, `YeelightDriver.kt`, `YeelightProto.kt`
 

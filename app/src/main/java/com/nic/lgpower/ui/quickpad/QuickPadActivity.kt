@@ -556,7 +556,8 @@ class QuickPadActivity : AppCompatActivity() {
                     }
                 }
             }
-            TvStore.isFireTv(dev) || TvStore.isVizio(dev) || TvStore.isSony(dev) || TvStore.isKodi(dev) -> {
+            TvStore.isFireTv(dev) || TvStore.isVizio(dev) || TvStore.isSony(dev) ||
+                TvStore.isKodi(dev) || TvStore.isPlex(dev) || TvStore.isJellyfin(dev) -> {
                 val brand = caps.displayLabel
                 setHeaderStatus("Connecting to $brand…", WidgetConnectionStatus.COLOR_CONNECTING)
                 AppExecutors.io {
@@ -591,6 +592,22 @@ class QuickPadActivity : AppCompatActivity() {
                                     Triple("Check Kodi login in Settings", WidgetConnectionStatus.COLOR_PAIRING, false)
                                 else ->
                                     Triple("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED, false)
+                            }
+                        }
+                        TvStore.TYPE_PLEX -> {
+                            val ok = com.nic.lgpower.devices.plex.PlexClient(this, pinnedTarget = dev).pollTimeline() != null
+                            if (ok) Triple("Connected · $brand", WidgetConnectionStatus.COLOR_CONNECTED, true)
+                            else Triple("Not connected · Open Plex player", WidgetConnectionStatus.COLOR_DISCONNECTED, false)
+                        }
+                        TvStore.TYPE_JELLYFIN -> {
+                            val (sessions, res) = com.nic.lgpower.devices.jellyfin.JellyfinClient(this, pinnedTarget = dev).listControllableSessions()
+                            when {
+                                res is com.nic.lgpower.core.CommandResult.Success && sessions.isNotEmpty() ->
+                                    Triple("Connected · $brand", WidgetConnectionStatus.COLOR_CONNECTED, true)
+                                res is com.nic.lgpower.core.CommandResult.NeedsPairing ->
+                                    Triple("Check Jellyfin login in Settings", WidgetConnectionStatus.COLOR_PAIRING, false)
+                                else ->
+                                    Triple("No active Jellyfin player", WidgetConnectionStatus.COLOR_DISCONNECTED, false)
                             }
                         }
                         else -> Triple("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED, false)

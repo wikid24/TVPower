@@ -331,6 +331,65 @@ data class DeviceCapabilities(
             defaultAccentColor = 0xFF26A69A.toInt(),
         )
 
+        val PLEX = DeviceCapabilities(
+            type = TvStore.TYPE_PLEX,
+            displayLabel = "Plex",
+            shortLabel = "Plex",
+            defaultNamePrefix = "Plex",
+            category = DeviceCategory.STREAMING_BOX,
+            supportsPower = false,
+            supportsTvNav = true,
+            supportsInputSwitch = false,
+            supportsLiveInputPicker = false,
+            supportsKeyboard = false,
+            supportsColorButtons = false,
+            supportsPictureSound = false,
+            supportsScreenOff = false,
+            supportsMediaSkip = true,
+            supportsPointerTouchpad = false,
+            supportsSwipePad = true,
+            supportsExactVolumeSlider = true,
+            supportsBrightnessPill = false,
+            supportsChannelPill = false,
+            supportsNumpad = false,
+            supportsAppShortcuts = false,
+            supportsAutoHdmiTarget = false,
+            supportsWakeOnLan = false,
+            supportsStop = true,
+            supportsCaptions = false,
+            defaultAccentColor = 0xFFE5A00D.toInt(),
+        )
+
+        val JELLYFIN = DeviceCapabilities(
+            type = TvStore.TYPE_JELLYFIN,
+            displayLabel = "Jellyfin",
+            shortLabel = "Jellyfin",
+            defaultNamePrefix = "Jellyfin",
+            category = DeviceCategory.STREAMING_BOX,
+            supportsPower = false,
+            supportsTvNav = true,
+            supportsInputSwitch = true,
+            supportsLiveInputPicker = true,
+            supportsKeyboard = true,
+            supportsColorButtons = false,
+            supportsPictureSound = false,
+            supportsScreenOff = false,
+            supportsMediaSkip = true,
+            supportsPointerTouchpad = false,
+            supportsSwipePad = true,
+            supportsExactVolumeSlider = true,
+            supportsBrightnessPill = false,
+            supportsChannelPill = false,
+            supportsNumpad = false,
+            supportsAppShortcuts = false,
+            supportsAutoHdmiTarget = false,
+            supportsWakeOnLan = false,
+            supportsStop = true,
+            supportsCaptions = false,
+            supportsDedicatedSettings = true,
+            defaultAccentColor = 0xFFAA5CC3.toInt(),
+        )
+
         val PC_WIFI = DeviceCapabilities(
             type = TvStore.TYPE_WIFI_PC,
             displayLabel = "Wi-Fi PC",
@@ -414,7 +473,7 @@ data class DeviceCapabilities(
 
         val ALL: List<DeviceCapabilities> = listOf(
             WEBOS, SAMSUNG, ROKU, SHIELD, ANDROID_TV,
-            FIRE_TV, VIZIO, SONY, KODI,
+            FIRE_TV, VIZIO, SONY, KODI, PLEX, JELLYFIN,
             PC_WIFI, PC_BLUETOOTH, SMART_HOME,
         )
 

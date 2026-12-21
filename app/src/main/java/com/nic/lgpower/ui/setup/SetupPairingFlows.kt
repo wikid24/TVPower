@@ -593,6 +593,221 @@ internal fun SetupActivity.selectKodi(ip: String, suggestedName: String?) {
     }
 }
 
+internal fun SetupActivity.selectPlex(ip: String, suggestedName: String?) {
+    showPairingScreen(ip, connecting = true, deviceType = TvStore.TYPE_PLEX)
+    pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
+    val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+    stopPairing = { cancelled.set(true) }
+    pairingTimeout = Runnable {
+        cancelled.set(true)
+        stopPairing = null
+        showPairingFailed(ip, deviceType = TvStore.TYPE_PLEX, suggestedName = suggestedName)
+    }.also { timeoutHandler.postDelayed(it, 10_000) }
+
+    AppExecutors.io {
+        val knownId = plexResourceIds[ip].orEmpty()
+        val probed = plexClient.probePlayer(ip, knownId)
+        runOnUiThread {
+            pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
+            if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
+            if (probed != null) {
+                val resolvedName = formatMediaAppName(
+                    "Plex",
+                    suggestedName?.takeIf { it.isNotBlank() } ?: probed.first,
+                )
+                val resolvedId = knownId.ifBlank { probed.second }
+                prefs.edit()
+                    .putString("tv_ip", ip)
+                    .putString("tv_mac", "")
+                    .putString("client_key", resolvedId)
+                    .putString("device_type", TvStore.TYPE_PLEX)
+                    .apply()
+                showSuccess(ip, TvStore.TYPE_PLEX, resolvedName)
+            } else {
+                showPairingFailed(ip, deviceType = TvStore.TYPE_PLEX, suggestedName = suggestedName)
+            }
+        }
+    }
+}
+
+internal fun SetupActivity.selectJellyfin(ip: String, suggestedName: String?) {
+    showPairingScreen(ip, connecting = true, deviceType = TvStore.TYPE_JELLYFIN)
+    pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
+    val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+    stopPairing = { cancelled.set(true) }
+    pairingTimeout = Runnable {
+        cancelled.set(true)
+        stopPairing = null
+        showPairingFailed(ip, deviceType = TvStore.TYPE_JELLYFIN, suggestedName = suggestedName)
+    }.also { timeoutHandler.postDelayed(it, 10_000) }
+
+    AppExecutors.io {
+        val publicInfo = jellyfinClient.probePublicInfo(ip)
+        runOnUiThread {
+            pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
+            if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
+            if (publicInfo == null) {
+                showPairingFailed(ip, deviceType = TvStore.TYPE_JELLYFIN, suggestedName = suggestedName)
+                return@runOnUiThread
+            }
+            val serverName = formatMediaAppName(
+                "Jellyfin",
+                suggestedName?.takeIf { it.isNotBlank() } ?: publicInfo.first,
+            )
+            val theme = ThemeManager.getActiveTheme(this)
+            val d = resources.displayMetrics.density
+            findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.GONE
+            findViewById<View>(R.id.pin_group).visibility = View.GONE
+            findViewById<TextView>(R.id.pairing_message).text =
+                "Sign in to $serverName\n(or leave Password blank and paste an API Key as Username)"
+
+            val loginGroup = findViewById<View>(R.id.kodi_login_group)
+            val userField = findViewById<android.widget.EditText>(R.id.edit_kodi_username)
+            val passField = findViewById<android.widget.EditText>(R.id.edit_kodi_password)
+            val pwToggle = findViewById<TextView>(R.id.btn_kodi_pw_toggle)
+            val loginError = findViewById<TextView>(R.id.kodi_login_error)
+            val loginSubmit = findViewById<android.widget.Button>(R.id.btn_kodi_submit)
+            val loginCancel = findViewById<android.widget.Button>(R.id.btn_kodi_cancel)
+
+            findViewById<TextView>(R.id.kodi_user_label).apply {
+                text = "USERNAME OR API KEY"
+                setTextColor(theme.sectionLabel)
+            }
+            findViewById<TextView>(R.id.kodi_pass_label).apply {
+                text = "PASSWORD"
+                setTextColor(theme.sectionLabel)
+            }
+            pwToggle.setTextColor(theme.btnAccentBg)
+            fun styleField(f: android.widget.EditText) {
+                f.setTextColor(theme.primaryText)
+                f.setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x78))
+                f.background = GradientDrawable().apply {
+                    setColor(theme.windowBg); cornerRadius = 10 * d
+                    setStroke((1f * d).toInt(), theme.btnGhostBorder)
+                }
+            }
+            styleField(userField)
+            styleField(passField)
+            userField.hint = "Jellyfin username (or API key)"
+            userField.setText("")
+            passField.hint = "Password (optional for API key)"
+            passField.setText("")
+            var passwordVisible = false
+            passField.inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            pwToggle.text = "Show"
+            pwToggle.setOnClickListener {
+                passwordVisible = !passwordVisible
+                val sel = passField.selectionEnd.coerceAtLeast(0)
+                passField.inputType = android.text.InputType.TYPE_CLASS_TEXT or if (passwordVisible) {
+                    android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                } else {
+                    android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                }
+                passField.setSelection(sel.coerceAtMost(passField.text.length))
+                pwToggle.text = if (passwordVisible) "Hide" else "Show"
+            }
+            loginError.text = ""
+            loginError.visibility = View.GONE
+            applyButton(loginSubmit, theme, accent = true)
+            loginSubmit.isEnabled = true
+            loginSubmit.text = "Connect"
+            applyButton(loginCancel, theme, accent = false)
+            loginCancel.setOnClickListener { returnFromPairingToList() }
+            loginGroup.visibility = View.VISIBLE
+
+            val submit = {
+                val userOrKey = userField.text.toString().trim()
+                val pass = passField.text.toString()
+                if (userOrKey.isEmpty()) {
+                    loginError.text = "Enter your Jellyfin username or API key"
+                    loginError.visibility = View.VISIBLE
+                    userField.requestFocus()
+                } else {
+                    loginError.visibility = View.GONE
+                    loginSubmit.isEnabled = false
+                    loginSubmit.text = "Signing in…"
+                    AppExecutors.io {
+                        val isRawApiKey = pass.isEmpty() && userOrKey.matches(Regex("[0-9a-fA-F]{32}"))
+                        val (token, authRes) = if (isRawApiKey) {
+                            val (_, checkRes) = jellyfinClient.listControllableSessions(
+                                ip,
+                                com.nic.lgpower.devices.jellyfin.JellyfinProto.encodeAuth(
+                                    com.nic.lgpower.devices.jellyfin.JellyfinProto.AuthConfig(token = userOrKey),
+                                ),
+                            )
+                            (if (checkRes is com.nic.lgpower.core.CommandResult.Success) userOrKey else null) to checkRes
+                        } else {
+                            jellyfinClient.authenticate(ip, userOrKey, pass)
+                        }
+                        val firstSession = if (token != null) {
+                            jellyfinClient.listControllableSessions(
+                                ip,
+                                com.nic.lgpower.devices.jellyfin.JellyfinProto.encodeAuth(
+                                    com.nic.lgpower.devices.jellyfin.JellyfinProto.AuthConfig(token = token),
+                                ),
+                            ).first.firstOrNull()
+                        } else null
+                        runOnUiThread {
+                            if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
+                            when {
+                                token != null && authRes is com.nic.lgpower.core.CommandResult.Success -> {
+                                    (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                                        .hideSoftInputFromWindow(passField.windowToken, 0)
+                                    loginGroup.visibility = View.GONE
+                                    val encodedAuth = com.nic.lgpower.devices.jellyfin.JellyfinProto.encodeAuth(
+                                        com.nic.lgpower.devices.jellyfin.JellyfinProto.AuthConfig(
+                                            token = token,
+                                            sessionId = firstSession?.id.orEmpty(),
+                                            clientLabel = firstSession?.displayLabel.orEmpty(),
+                                            username = if (isRawApiKey) "" else userOrKey,
+                                        ),
+                                    )
+                                    prefs.edit()
+                                        .putString("tv_ip", ip)
+                                        .putString("tv_mac", "")
+                                        .putString("client_key", encodedAuth)
+                                        .putString("device_type", TvStore.TYPE_JELLYFIN)
+                                        .apply()
+                                    showSuccess(ip, TvStore.TYPE_JELLYFIN, serverName)
+                                }
+                                authRes is com.nic.lgpower.core.CommandResult.NeedsPairing -> {
+                                    loginSubmit.isEnabled = true
+                                    loginSubmit.text = "Connect"
+                                    loginError.text = "Invalid Jellyfin username, password, or API key"
+                                    loginError.visibility = View.VISIBLE
+                                    passField.selectAll()
+                                    passField.requestFocus()
+                                }
+                                authRes is com.nic.lgpower.core.CommandResult.Error -> {
+                                    loginSubmit.isEnabled = true
+                                    loginSubmit.text = "Connect"
+                                    loginError.text = authRes.message
+                                    loginError.visibility = View.VISIBLE
+                                }
+                                else -> {
+                                    loginSubmit.isEnabled = true
+                                    loginSubmit.text = "Connect"
+                                    loginError.text = "Could not sign in to Jellyfin"
+                                    loginError.visibility = View.VISIBLE
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            loginSubmit.setOnClickListener { submit() }
+            passField.setOnEditorActionListener { _, _, _ -> submit(); true }
+            userField.setOnFocusChangeListener { _, hasFocus -> if (hasFocus) scrollToReveal(loginSubmit) }
+            passField.setOnFocusChangeListener { _, hasFocus -> if (hasFocus) scrollToReveal(loginSubmit) }
+            userField.requestFocus()
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .showSoftInput(userField, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            scrollToReveal(loginSubmit)
+        }
+    }
+}
+
 internal fun SetupActivity.selectShield(ip: String, suggestedName: String?, deviceType: String = TvStore.TYPE_SHIELD) {
     showPairingScreen(ip, connecting = true, deviceType = deviceType)
     pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
@@ -836,6 +1051,10 @@ internal fun SetupActivity.showPairingFailed(
                 "Can't reach the Sony Bravia TV at $ip.\nEnable Settings › Network › Home Network › IP Control › Pre-Shared Key on your TV."
             TvStore.TYPE_KODI ->
                 "Can't reach Kodi at $ip.\nEnable Settings › Services › Control › Allow remote control via HTTP in Kodi."
+            TvStore.TYPE_PLEX ->
+                "Can't reach Plex player at $ip.\nOpen Plex on your TV, Shield, or PC and enable \"Advertise as player\" (port 32500)."
+            TvStore.TYPE_JELLYFIN ->
+                "Can't reach Jellyfin server at $ip.\nMake sure your Jellyfin server is running and reachable on your LAN (default port 8096)."
             TvStore.TYPE_ANDROID_TV ->
                 "Can't reach the Android TV at $ip.\nMake sure it's awake and on the same Wi-Fi network, then try again."
             TvStore.TYPE_SHIELD ->
@@ -862,6 +1081,8 @@ internal fun SetupActivity.showPairingFailed(
             TvStore.TYPE_VIZIO -> selectVizio(ip, suggestedName)
             TvStore.TYPE_SONY -> selectSony(ip, suggestedName)
             TvStore.TYPE_KODI -> selectKodi(ip, suggestedName)
+            TvStore.TYPE_PLEX -> selectPlex(ip, suggestedName)
+            TvStore.TYPE_JELLYFIN -> selectJellyfin(ip, suggestedName)
             TvStore.TYPE_ANDROID_TV -> selectShield(ip, suggestedName, TvStore.TYPE_ANDROID_TV)
             TvStore.TYPE_SHIELD -> selectShield(ip, suggestedName, TvStore.TYPE_SHIELD)
             TvStore.TYPE_WIFI_PC -> selectWifiPc(ip, suggestedName)
@@ -905,6 +1126,8 @@ internal fun SetupActivity.showPairingScreen(
             deviceType == TvStore.TYPE_VIZIO -> "Starting SmartCast PIN pairing…"
             deviceType == TvStore.TYPE_SONY -> "Connecting to Sony Bravia…"
             deviceType == TvStore.TYPE_KODI -> "Connecting to Kodi…"
+            deviceType == TvStore.TYPE_PLEX -> "Connecting to Plex player…"
+            deviceType == TvStore.TYPE_JELLYFIN -> "Connecting to Jellyfin server…"
             deviceType == TvStore.TYPE_ANDROID_TV -> "Connecting to Android TV…"
             deviceType == TvStore.TYPE_SHIELD -> "Connecting to NVIDIA Shield…"
             deviceType == TvStore.TYPE_WIFI_PC -> "Connecting to TV Power PC Server…"
@@ -942,6 +1165,8 @@ internal fun SetupActivity.showSuccess(ip: String, type: String, suggestedName: 
             TvStore.TYPE_SHIELD -> "NAME THIS SHIELD"
             TvStore.TYPE_FIRE_TV -> "NAME THIS FIRE TV"
             TvStore.TYPE_KODI -> "NAME THIS KODI"
+            TvStore.TYPE_PLEX -> "NAME THIS PLEX"
+            TvStore.TYPE_JELLYFIN -> "NAME THIS JELLYFIN"
             TvStore.TYPE_ROKU -> "NAME THIS ROKU"
             TvStore.TYPE_BT_PC, TvStore.TYPE_WIFI_PC -> "NAME THIS PC"
             else -> "NAME THIS TV"
@@ -1040,6 +1265,9 @@ internal fun SetupActivity.showSuccess(ip: String, type: String, suggestedName: 
                                 val auth = kodiClient.authHeader()
                                 picked.forEach { app -> app.iconUrl?.let { com.nic.lgpower.core.AppIconCache.cacheIcon(this, app.id, it, auth) } }
                             }
+                        }
+                        TvStore.TYPE_PLEX, TvStore.TYPE_JELLYFIN -> {
+                            // Media player clients don't have separate app launchers
                         }
                         else -> {
                             val (apps, _) = client.listApps()

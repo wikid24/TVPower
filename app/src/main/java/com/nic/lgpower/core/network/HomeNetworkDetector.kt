@@ -442,6 +442,14 @@ object HomeNetworkDetector {
                     val port = if (colon > 0) ip.substring(colon + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: 8080 else 8080
                     out.add(host to port)
                 }
+                TvStore.TYPE_PLEX -> {
+                    val ep = com.nic.lgpower.devices.plex.PlexProto.parseEndpoint(ip)
+                    if (ep != null) out.add(ep.host to ep.port)
+                }
+                TvStore.TYPE_JELLYFIN -> {
+                    val ep = com.nic.lgpower.devices.jellyfin.JellyfinProto.parseEndpoint(ip)
+                    if (ep != null) out.add(ep.host to ep.port)
+                }
                 TvStore.TYPE_WIFI_PC -> out.add(ip to 47891)
                 else -> { out.add(ip to 3001); out.add(ip to 3000) } // LG webOS
             }

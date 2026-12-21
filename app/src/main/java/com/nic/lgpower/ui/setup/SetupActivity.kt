@@ -58,6 +58,8 @@ class SetupActivity : AppCompatActivity() {
     internal val vizioClient by lazy { com.nic.lgpower.devices.vizio.VizioClient(this) }
     internal val sonyClient by lazy { com.nic.lgpower.devices.sony.SonyClient(this) }
     internal val kodiClient by lazy { com.nic.lgpower.devices.kodi.KodiClient(this) }
+    internal val plexClient by lazy { com.nic.lgpower.devices.plex.PlexClient(this) }
+    internal val jellyfinClient by lazy { com.nic.lgpower.devices.jellyfin.JellyfinClient(this) }
     internal val shieldClient by lazy { ShieldClient(this) }
     internal val btHid by lazy { BluetoothHidClient.getInstance(this) }
     internal val wifiPc by lazy { WifiPcClient.getInstance(this) }
@@ -76,6 +78,7 @@ class SetupActivity : AppCompatActivity() {
     internal val pcMacs = java.util.concurrent.ConcurrentHashMap<String, String>()
     internal val samsungInfos = java.util.concurrent.ConcurrentHashMap<String, SamsungProto.DeviceInfo>()
     internal val rokuInfos = java.util.concurrent.ConcurrentHashMap<String, RokuDiscovery.FoundRoku>()
+    internal val plexResourceIds = java.util.concurrent.ConcurrentHashMap<String, String>()
     internal val discoveryGen = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile internal var discoveredSmartLights: List<SmartDiscoveredDevice> = emptyList()
     @Volatile internal var pairedUdn: String? = null
@@ -119,6 +122,7 @@ class SetupActivity : AppCompatActivity() {
             includeIme = true,
         )
         applyTheme()
+        setupManualEntry(ThemeManager.getActiveTheme(this), resources.displayMetrics.density)
         // Settles the saved-TV list before pairing writes the live prefs, so a fresh
         // install is not mistaken for an upgrade with an unnamed TV
         TvStore.list(prefs)
@@ -135,7 +139,7 @@ class SetupActivity : AppCompatActivity() {
             // A recreated activity (rotation) must not run this again: by then the live prefs may
             // already hold the new TV, and beginAdd would copy them into the active entry
             if (savedInstanceState == null) TvStore.beginAdd(prefs)
-            findViewById<TextView>(R.id.setup_subtitle).text = "Add a TV, Streamer, Kodi, PC, or Lights"
+            findViewById<TextView>(R.id.setup_subtitle).text = "Add a TV, Streamer, Kodi, Plex, Jellyfin, PC, or Lights"
         }
         findViewById<View>(R.id.btn_bt_pc_mode).setOnClickListener { openBluetoothPcSetup() }
         findViewById<View>(R.id.btn_smart_lights_mode).setOnClickListener { openSmartLightsSetup(discoveredSmartLights) }
@@ -356,6 +360,8 @@ class SetupActivity : AppCompatActivity() {
         findViewById<View>(R.id.screen_tv_list).visibility   = if (s == Screen.TV_LIST)   View.VISIBLE else View.GONE
         findViewById<View>(R.id.screen_pairing).visibility   = if (s == Screen.PAIRING)   View.VISIBLE else View.GONE
         findViewById<View>(R.id.screen_bt_pc).visibility     = if (s == Screen.BT_PC)     View.VISIBLE else View.GONE
+        findViewById<View>(R.id.manual_ip_container).visibility =
+            if (s == Screen.SEARCHING || s == Screen.TV_LIST) View.VISIBLE else View.GONE
         findViewById<View>(R.id.btn_bt_pc_mode).visibility   =
             if (s == Screen.SEARCHING || s == Screen.TV_LIST) View.VISIBLE else View.GONE
         findViewById<View>(R.id.btn_smart_lights_mode).visibility =

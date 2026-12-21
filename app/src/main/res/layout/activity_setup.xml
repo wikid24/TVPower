@@ -28,7 +28,7 @@
             android:id="@+id/setup_subtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Connect to your TV, Streamer, Kodi, PC, or Lights"
+            android:text="Connect to your TV, Streamer, Kodi, Plex, Jellyfin, PC, or Lights"
             android:textSize="15sp"
             android:layout_marginBottom="20dp" />
 
@@ -49,7 +49,7 @@
                 android:id="@+id/search_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Searching for TVs, Streamers, Kodi, PCs, and Smart Lights…"
+                android:text="Searching for TVs, Streamers, Kodi, Plex, Jellyfin, PCs, and Smart Lights…"
                 android:textSize="15sp"
                 android:textAlignment="center" />
 
@@ -90,7 +90,7 @@
                     android:id="@+id/no_tvs_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="No TVs, Streamers, Kodi, or Wi-Fi PCs found on this network"
+                    android:text="No TVs, Streamers, Kodi, Plex, Jellyfin, or Wi-Fi PCs found on this network"
                     android:textSize="15sp"
                     android:textAlignment="center"
                     android:layout_marginBottom="24dp" />
@@ -102,6 +102,15 @@
                     android:text="Search again" />
 
             </LinearLayout>
+
+        </LinearLayout>
+
+        <!-- Manual IP entry is always available immediately without waiting for network scan -->
+        <LinearLayout
+            android:id="@+id/manual_ip_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
             <!-- Discovery is subnet-bound (SSDP multicast + /24 scan), so a TV on another
                  VLAN or wired through a dongle is only reachable by typing its address -->
@@ -228,18 +237,47 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
-                    android:layout_marginBottom="12dp">
+                    android:layout_marginBottom="6dp">
+
+                    <Button
+                        android:id="@+id/btn_manual_type_plex"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="6dp"
+                        android:text="Plex"
+                        android:textAllCaps="false"
+                        android:textSize="11sp"
+                        android:paddingHorizontal="2dp" />
+
+                    <Button
+                        android:id="@+id/btn_manual_type_jellyfin"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="6dp"
+                        android:text="Jellyfin"
+                        android:textAllCaps="false"
+                        android:textSize="11sp"
+                        android:paddingHorizontal="2dp" />
 
                     <Button
                         android:id="@+id/btn_manual_type_shield"
                         android:layout_width="0dp"
                         android:layout_height="38dp"
                         android:layout_weight="1"
-                        android:layout_marginEnd="6dp"
-                        android:text="NVIDIA Shield"
+                        android:text="Shield"
                         android:textAllCaps="false"
                         android:textSize="11sp"
                         android:paddingHorizontal="2dp" />
+
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginBottom="12dp">
 
                     <Button
                         android:id="@+id/btn_manual_type_wifi_pc"
@@ -695,7 +733,7 @@
                 android:layout_marginTop="20dp"
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="8dp"
-                android:text="Back to network scan (TV, Streamer, Kodi &amp; Wi-Fi PC)"
+                android:text="Back to network scan (TV, Streamer, Kodi, Plex, Jellyfin &amp; Wi-Fi PC)"
                 android:textSize="13sp"
                 android:clickable="true"
                 android:focusable="true" />

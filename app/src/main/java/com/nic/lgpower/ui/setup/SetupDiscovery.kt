@@ -54,6 +54,14 @@ import com.nic.lgpower.ui.setup.SetupActivity.Screen
 
 /** Network device discovery (SSDP/mDNS/UDP), results list, manual IP entry, and Smart Lights entry. */
 
+/** Formats media-app names like `"Jellyfin (HomeServer)"` / `"Plex (Shield)"` (matching Kodi). */
+internal fun formatMediaAppName(brand: String, rawName: String?): String {
+    val clean = rawName?.trim().orEmpty()
+    if (clean.isEmpty() || clean.equals(brand, ignoreCase = true)) return brand
+    if (clean.startsWith(brand, ignoreCase = true)) return clean
+    return "$brand ($clean)"
+}
+
 // ── Discovery ─────────────────────────────────────────────────────────────
 
 internal fun SetupActivity.startDiscovery() {
@@ -68,9 +76,11 @@ internal fun SetupActivity.startDiscovery() {
         val vizioList = java.util.concurrent.atomic.AtomicReference<List<com.nic.lgpower.devices.vizio.VizioDiscovery.FoundVizio>>(emptyList())
         val sonyList = java.util.concurrent.atomic.AtomicReference<List<com.nic.lgpower.devices.sony.SonyDiscovery.FoundSony>>(emptyList())
         val kodiList = java.util.concurrent.atomic.AtomicReference<List<com.nic.lgpower.devices.kodi.KodiDiscovery.FoundKodi>>(emptyList())
+        val plexList = java.util.concurrent.atomic.AtomicReference<List<com.nic.lgpower.devices.plex.PlexDiscovery.FoundPlex>>(emptyList())
+        val jellyfinList = java.util.concurrent.atomic.AtomicReference<List<com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.FoundJellyfin>>(emptyList())
         val pcList = java.util.concurrent.atomic.AtomicReference<List<WifiPcProto.DiscoveredPc>>(emptyList())
         val lightsList = java.util.concurrent.atomic.AtomicReference<List<SmartDiscoveredDevice>>(emptyList())
-        val latch = java.util.concurrent.CountDownLatch(10)
+        val latch = java.util.concurrent.CountDownLatch(12)
         AppExecutors.io { tvList.set(WebOsDiscovery.discoverDetailed(this)); latch.countDown() }
         AppExecutors.io { samsungList.set(SamsungDiscovery.discover(this)); latch.countDown() }
         AppExecutors.io { rokuList.set(RokuDiscovery.discover(this)); latch.countDown() }
@@ -79,6 +89,8 @@ internal fun SetupActivity.startDiscovery() {
         AppExecutors.io { vizioList.set(com.nic.lgpower.devices.vizio.VizioDiscovery.discover(this)); latch.countDown() }
         AppExecutors.io { sonyList.set(com.nic.lgpower.devices.sony.SonyDiscovery.discover(this)); latch.countDown() }
         AppExecutors.io { kodiList.set(com.nic.lgpower.devices.kodi.KodiDiscovery.discover(this)); latch.countDown() }
+        AppExecutors.io { plexList.set(com.nic.lgpower.devices.plex.PlexDiscovery.discover(this)); latch.countDown() }
+        AppExecutors.io { jellyfinList.set(com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.discover(this)); latch.countDown() }
         AppExecutors.io { pcList.set(WifiPcDiscovery.discover(this)); latch.countDown() }
         AppExecutors.io { lightsList.set(SmartDriverRegistry.discoverAll(this, timeoutMs = 2200L)); latch.countDown() }
         latch.await()
@@ -155,6 +167,48 @@ internal fun SetupActivity.startDiscovery() {
         kodiFound.values.forEach { k ->
             devices.add(DiscoveredDevice(k.ip, k.name.ifBlank { "Kodi" }, null, TvStore.TYPE_KODI))
         }
+        val plexFound = LinkedHashMap<String, com.nic.lgpower.devices.plex.PlexDiscovery.FoundPlex>()
+        plexList.get().forEach { plexFound[it.address] = it }
+        // Also probe discovered Shield / Fire TV / PC hosts on port 32500 for an active Plex player
+        val uncheckedPlexHosts = extraKodiHosts.filter { host ->
+            plexFound.keys.none { it == host || it.startsWith("$host:") }
+        }
+        if (uncheckedPlexHosts.isNotEmpty()) {
+            val plexLatch = java.util.concurrent.CountDownLatch(uncheckedPlexHosts.size)
+            for (host in uncheckedPlexHosts) {
+                AppExecutors.io {
+                    try {
+                        com.nic.lgpower.devices.plex.PlexDiscovery.probeHost(this, host)?.let { hit ->
+                            synchronized(plexFound) { plexFound.putIfAbsent(hit.address, hit) }
+                        }
+                    } finally {
+                        plexLatch.countDown()
+                    }
+                }
+            }
+            plexLatch.await(1_200L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+        plexFound.values.forEach { p ->
+            if (p.resourceId.isNotBlank()) plexResourceIds[p.address] = p.resourceId
+            devices.add(
+                DiscoveredDevice(
+                    p.address,
+                    formatMediaAppName("Plex", p.name),
+                    p.resourceId.ifBlank { null },
+                    TvStore.TYPE_PLEX,
+                ),
+            )
+        }
+        jellyfinList.get().forEach { j ->
+            devices.add(
+                DiscoveredDevice(
+                    j.address,
+                    formatMediaAppName("Jellyfin", j.name),
+                    j.serverId.ifBlank { null },
+                    TvStore.TYPE_JELLYFIN,
+                ),
+            )
+        }
         pcList.get().forEach { p ->
             val label = p.hostname.ifBlank { "PC" }
             if (p.mac.isNotBlank()) pcMacs[p.ip] = p.mac
@@ -182,8 +236,6 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>) {
 
     val container = findViewById<LinearLayout>(R.id.tv_items_container)
     val noTvs = findViewById<View>(R.id.no_tvs_layout)
-
-    setupManualEntry(theme, d)
 
     if (devices.isEmpty()) {
         label.text = ""
@@ -242,6 +294,8 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>) {
                         TvStore.TYPE_VIZIO -> selectVizio(dev.ip, dev.name)
                         TvStore.TYPE_SONY -> selectSony(dev.ip, dev.name)
                         TvStore.TYPE_KODI -> selectKodi(dev.ip, dev.name)
+                        TvStore.TYPE_PLEX -> selectPlex(dev.ip, dev.name)
+                        TvStore.TYPE_JELLYFIN -> selectJellyfin(dev.ip, dev.name)
                         TvStore.TYPE_SHIELD -> selectShield(dev.ip, dev.name, TvStore.TYPE_SHIELD)
                         TvStore.TYPE_ANDROID_TV -> selectShield(dev.ip, dev.name, TvStore.TYPE_ANDROID_TV)
                         TvStore.TYPE_WIFI_PC -> selectWifiPc(dev.ip, dev.name)
@@ -258,6 +312,8 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>) {
             TvStore.TYPE_VIZIO -> "Vizio SmartCast TV"
             TvStore.TYPE_SONY -> "Sony Bravia TV"
             TvStore.TYPE_KODI -> "Kodi Media Center"
+            TvStore.TYPE_PLEX -> "Plex Player"
+            TvStore.TYPE_JELLYFIN -> "Jellyfin Server"
             TvStore.TYPE_SHIELD -> "NVIDIA Shield"
             TvStore.TYPE_ANDROID_TV -> "Android TV / Google TV"
             TvStore.TYPE_WIFI_PC -> "Wi-Fi PC"
@@ -301,6 +357,8 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
     val btnVizio = findViewById<android.widget.Button>(R.id.btn_manual_type_vizio)
     val btnSony = findViewById<android.widget.Button>(R.id.btn_manual_type_sony)
     val btnKodi = findViewById<android.widget.Button>(R.id.btn_manual_type_kodi)
+    val btnPlex = findViewById<android.widget.Button>(R.id.btn_manual_type_plex)
+    val btnJellyfin = findViewById<android.widget.Button>(R.id.btn_manual_type_jellyfin)
     val btnShield = findViewById<android.widget.Button>(R.id.btn_manual_type_shield)
     val btnWifiPc = findViewById<android.widget.Button>(R.id.btn_manual_type_wifi_pc)
     val btnLights = findViewById<android.widget.Button>(R.id.btn_manual_type_lights)
@@ -315,15 +373,28 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
         applyButton(btnVizio, theme, accent = manualType == TvStore.TYPE_VIZIO)
         applyButton(btnSony, theme, accent = manualType == TvStore.TYPE_SONY)
         applyButton(btnKodi, theme, accent = manualType == TvStore.TYPE_KODI)
+        applyButton(btnPlex, theme, accent = manualType == TvStore.TYPE_PLEX)
+        applyButton(btnJellyfin, theme, accent = manualType == TvStore.TYPE_JELLYFIN)
         applyButton(btnShield, theme, accent = manualType == TvStore.TYPE_SHIELD)
         applyButton(btnWifiPc, theme, accent = manualType == TvStore.TYPE_WIFI_PC)
         applyButton(btnLights, theme, accent = manualType == TvStore.TYPE_SMART_HOME)
-        if (manualType == TvStore.TYPE_KODI) {
-            field.hint = "192.168.1.x or 192.168.1.x:8080"
-            field.keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.:")
-        } else {
-            field.hint = "192.168.1.x"
-            field.keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.")
+        when (manualType) {
+            TvStore.TYPE_KODI -> {
+                field.hint = "192.168.1.x or 192.168.1.x:8080"
+                field.keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.:")
+            }
+            TvStore.TYPE_PLEX -> {
+                field.hint = "192.168.1.x or 192.168.1.x:32500"
+                field.keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.:")
+            }
+            TvStore.TYPE_JELLYFIN -> {
+                field.hint = "192.168.1.x or 192.168.1.x:8096"
+                field.keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.:")
+            }
+            else -> {
+                field.hint = "192.168.1.x"
+                field.keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.")
+            }
         }
         field.error = null
         hint.text = when (manualType) {
@@ -343,6 +414,10 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
                 "Enable Settings › Network › Home Network › IP Control › Pre-Shared Key on your Sony Bravia TV, then enter its IP (port 80)."
             TvStore.TYPE_KODI ->
                 "Enable Settings › Services › Control › Allow remote control via HTTP in Kodi. Enter IP or IP:port (default port 8080)."
+            TvStore.TYPE_PLEX ->
+                "Open Plex on your TV, Shield, or PC with \"Advertise as player\" enabled. Enter the player's IP or IP:port (default port 32500)."
+            TvStore.TYPE_JELLYFIN ->
+                "Enter your local Jellyfin server's IP or IP:port (default port 8096). You'll sign in on the next step to control any open Jellyfin player."
             TvStore.TYPE_SHIELD ->
                 "Find it under Settings › Network & Internet on your NVIDIA Shield. Port 6466 / 6467 must be reachable."
             TvStore.TYPE_WIFI_PC ->
@@ -360,6 +435,8 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
     btnVizio.setOnClickListener { manualType = TvStore.TYPE_VIZIO; refreshManualType() }
     btnSony.setOnClickListener { manualType = TvStore.TYPE_SONY; refreshManualType() }
     btnKodi.setOnClickListener { manualType = TvStore.TYPE_KODI; refreshManualType() }
+    btnPlex.setOnClickListener { manualType = TvStore.TYPE_PLEX; refreshManualType() }
+    btnJellyfin.setOnClickListener { manualType = TvStore.TYPE_JELLYFIN; refreshManualType() }
     btnShield.setOnClickListener { manualType = TvStore.TYPE_SHIELD; refreshManualType() }
     btnWifiPc.setOnClickListener { manualType = TvStore.TYPE_WIFI_PC; refreshManualType() }
     btnLights.setOnClickListener { manualType = TvStore.TYPE_SMART_HOME; refreshManualType() }
@@ -388,10 +465,11 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
     }
     val go = {
         val ip = field.text.toString().trim()
-        val validHost = if (manualType == TvStore.TYPE_KODI) {
-            com.nic.lgpower.devices.kodi.KodiProto.parseEndpoint(ip) != null
-        } else {
-            com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)
+        val validHost = when (manualType) {
+            TvStore.TYPE_KODI -> com.nic.lgpower.devices.kodi.KodiProto.parseEndpoint(ip) != null
+            TvStore.TYPE_PLEX -> com.nic.lgpower.devices.plex.PlexProto.parseEndpoint(ip) != null
+            TvStore.TYPE_JELLYFIN -> com.nic.lgpower.devices.jellyfin.JellyfinProto.parseEndpoint(ip) != null
+            else -> com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)
         }
         if (validHost) {
             (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
@@ -404,13 +482,16 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
                 TvStore.TYPE_VIZIO -> selectVizio(ip, null)
                 TvStore.TYPE_SONY -> selectSony(ip, null)
                 TvStore.TYPE_KODI -> selectKodi(ip, null)
+                TvStore.TYPE_PLEX -> selectPlex(ip, null)
+                TvStore.TYPE_JELLYFIN -> selectJellyfin(ip, null)
                 TvStore.TYPE_ANDROID_TV -> selectShield(ip, null, TvStore.TYPE_ANDROID_TV)
                 TvStore.TYPE_SHIELD -> selectShield(ip, null, TvStore.TYPE_SHIELD)
                 TvStore.TYPE_WIFI_PC -> selectWifiPc(ip, null)
                 else -> selectTv(ip)
             }
         } else {
-            field.error = if (manualType == TvStore.TYPE_KODI) "Enter a valid LAN IP or IP:port" else "Enter a valid IPv4 address"
+            val portAllowed = manualType == TvStore.TYPE_KODI || manualType == TvStore.TYPE_PLEX || manualType == TvStore.TYPE_JELLYFIN
+            field.error = if (portAllowed) "Enter a valid LAN IP or IP:port" else "Enter a valid IPv4 address"
         }
     }
     connect.setOnClickListener { go() }

@@ -47,6 +47,8 @@ class TvDetailActivity : AppCompatActivity() {
         val isVizio = TvStore.isVizio(tv)
         val isSony = TvStore.isSony(tv)
         val isKodi = TvStore.isKodi(tv)
+        val isPlex = TvStore.isPlex(tv)
+        val isJellyfin = TvStore.isJellyfin(tv)
         val isShield = TvStore.isShield(tv)
         val isAndroidTv = TvStore.isAndroidTv(tv)
         val isBtPc = TvStore.isBtPc(tv)
@@ -147,6 +149,26 @@ class TvDetailActivity : AppCompatActivity() {
                 findViewById<Button>(R.id.btn_use_tv).text = "Use this Kodi"
                 findViewById<Button>(R.id.btn_remove_tv).text = "Remove Kodi"
             }
+            isPlex -> {
+                findViewById<TextView>(R.id.label_tv_ip).text = "Plex Player Address"
+                findViewById<EditText>(R.id.edit_tv_ip).hint = "192.168.1.x or 192.168.1.x:32500"
+                findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
+                findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
+                findViewById<TextView>(R.id.tv_mac_hint).text =
+                    "Controls your Plex player over the local Plex Companion HTTP API (default port 32500). Ensure \"Advertise as player\" is enabled on the Plex app."
+                findViewById<Button>(R.id.btn_use_tv).text = "Use this Plex"
+                findViewById<Button>(R.id.btn_remove_tv).text = "Remove Plex"
+            }
+            isJellyfin -> {
+                findViewById<TextView>(R.id.label_tv_ip).text = "Jellyfin Server Address"
+                findViewById<EditText>(R.id.edit_tv_ip).hint = "192.168.1.x or 192.168.1.x:8096"
+                findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
+                findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
+                findViewById<TextView>(R.id.tv_mac_hint).text =
+                    "Controls active Jellyfin players via your local Jellyfin server (default port 8096). Tap Player on the remote to switch which TV/PC player is controlled."
+                findViewById<Button>(R.id.btn_use_tv).text = "Use this Jellyfin"
+                findViewById<Button>(R.id.btn_remove_tv).text = "Remove Jellyfin"
+            }
         }
         findViewById<Button>(R.id.btn_use_tv).visibility = if (isActive) View.GONE else View.VISIBLE
         findViewById<Button>(R.id.btn_repair_bt).apply {
@@ -177,6 +199,14 @@ class TvDetailActivity : AppCompatActivity() {
                         showEditKodiCredentialsDialog()
                     }
                 }
+                isJellyfin -> {
+                    visibility = View.VISIBLE
+                    text = "Update Jellyfin API key"
+                    setOnClickListener {
+                        save(isBtPc = false, isSmartHome = false)
+                        showEditJellyfinTokenDialog()
+                    }
+                }
                 isSony -> {
                     visibility = View.VISIBLE
                     text = "Update Pre-Shared Key"
@@ -204,6 +234,8 @@ class TvDetailActivity : AppCompatActivity() {
                     isRoku -> "REMOVE ROKU"
                     isFireTv -> "REMOVE FIRE TV"
                     isKodi -> "REMOVE KODI"
+                    isPlex -> "REMOVE PLEX"
+                    isJellyfin -> "REMOVE JELLYFIN"
                     else -> "REMOVE TV"
                 },
                 title = "Remove ${tv.name}?",
@@ -216,6 +248,8 @@ class TvDetailActivity : AppCompatActivity() {
                     isFireTv -> "This Fire TV and its saved app shortcuts are removed from TV Power."
                     isSony -> "This Sony TV and its saved Pre-Shared Key and shortcuts are removed from TV Power."
                     isKodi -> "This Kodi media center and its saved add-on shortcuts are removed from TV Power."
+                    isPlex -> "This Plex player is removed from TV Power. You can re-add it anytime."
+                    isJellyfin -> "This Jellyfin server profile and saved token are removed from TV Power."
                     else -> "The pairing with this TV is forgotten. Adding it again asks the TV to pair once more."
                 },
                 buttonText = "Remove",
@@ -256,6 +290,8 @@ class TvDetailActivity : AppCompatActivity() {
             isSmartHome || isBtPc -> true
             enteredIp.isEmpty() -> false
             TvStore.isKodi(current) -> com.nic.lgpower.devices.kodi.KodiProto.parseEndpoint(enteredIp) != null
+            TvStore.isPlex(current) -> com.nic.lgpower.devices.plex.PlexProto.parseEndpoint(enteredIp) != null
+            TvStore.isJellyfin(current) -> com.nic.lgpower.devices.jellyfin.JellyfinProto.parseEndpoint(enteredIp) != null
             else -> com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(enteredIp)
         }
         val safeIp = when {
@@ -264,8 +300,11 @@ class TvDetailActivity : AppCompatActivity() {
             ipValid -> enteredIp
             else -> {
                 if (enteredIp != current.ip) {
-                    val msg = if (TvStore.isKodi(current)) "Invalid LAN IP or IP:port — kept previous address"
-                    else "Invalid LAN IP address — kept previous address"
+                    val msg = if (TvStore.isKodi(current) || TvStore.isPlex(current) || TvStore.isJellyfin(current)) {
+                        "Invalid LAN IP or IP:port — kept previous address"
+                    } else {
+                        "Invalid LAN IP address — kept previous address"
+                    }
                     android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
                 }
                 current.ip
@@ -339,6 +378,49 @@ class TvDetailActivity : AppCompatActivity() {
                 val creds = if (u.isEmpty() && p.isEmpty()) "" else "$u:$p"
                 TvStore.updateClientKey(prefs, tvId, creds)
                 android.widget.Toast.makeText(this, "Kodi login updated", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.window?.setBackgroundDrawable(GradientDrawable().apply { setColor(theme.surfaceBg); cornerRadius = 16 * d })
+        dialog.show()
+        dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(theme.btnAccentBg)
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)
+    }
+
+    private fun showEditJellyfinTokenDialog() {
+        val current = TvStore.list(prefs).firstOrNull { it.id == tvId } ?: return
+        val existing = com.nic.lgpower.devices.jellyfin.JellyfinProto.decodeAuth(current.clientKey)
+        val theme = ThemeManager.getActiveTheme(this)
+        val d = resources.displayMetrics.density
+        val field = EditText(this).apply {
+            hint = "Access Token or Jellyfin API Key"
+            setText(existing.token)
+            selectAll()
+            setSingleLine()
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setTextColor(theme.primaryText)
+            setHintTextColor(Color.argb(120, Color.red(theme.secondaryText), Color.green(theme.secondaryText), Color.blue(theme.secondaryText)))
+            background = GradientDrawable().apply {
+                setColor(theme.windowBg); cornerRadius = 10 * d
+                setStroke((1f * d).toInt(), theme.btnGhostBorder)
+            }
+            setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
+        }
+        val wrap = android.widget.FrameLayout(this).apply {
+            setPadding((20 * d).toInt(), (12 * d).toInt(), (20 * d).toInt(), (4 * d).toInt())
+            addView(field)
+        }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Jellyfin API Key / Token")
+            .setView(wrap)
+            .setPositiveButton("Save") { _, _ ->
+                val updated = com.nic.lgpower.devices.jellyfin.JellyfinProto.encodeAuth(
+                    existing.copy(token = field.text.toString().trim()),
+                )
+                TvStore.updateClientKey(prefs, tvId, updated)
+                com.nic.lgpower.devices.jellyfin.JellyfinClient.clearSessionCache(current.ip)
+                android.widget.Toast.makeText(this, "Jellyfin credentials updated", android.widget.Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)
             .create()

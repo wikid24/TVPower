@@ -66,6 +66,8 @@ object DemoMode {
         DemoSpec(TvStore.TYPE_VIZIO, "Demo · Vizio TV", "192.0.2.16", STREAMING_SHORTCUTS),
         DemoSpec(TvStore.TYPE_SONY, "Demo · Sony Bravia", "192.0.2.17", STREAMING_SHORTCUTS),
         DemoSpec(TvStore.TYPE_KODI, "Demo · Kodi", "192.0.2.18:8080", KODI_SHORTCUTS),
+        DemoSpec(TvStore.TYPE_PLEX, "Demo · Plex", "192.0.2.20:32500"),
+        DemoSpec(TvStore.TYPE_JELLYFIN, "Demo · Jellyfin", "192.0.2.21:8096"),
         DemoSpec(TvStore.TYPE_WIFI_PC, "Demo · Wi-Fi PC", "192.0.2.19", PC_SHORTCUTS),
         DemoSpec(TvStore.TYPE_BT_PC, "Demo · BT PC", "02:00:00:00:00:01"),
         DemoSpec(TvStore.TYPE_SMART_HOME, "Demo · Lights", "smart:demo"),
@@ -188,6 +190,11 @@ object DemoMode {
             DeviceInputSource("HDMI-2", "HDMI-2 (Apple TV)"),
             DeviceInputSource("HDMI-3", "HDMI-3 (Soundbar eARC)"),
             DeviceInputSource("HDMI-4", "HDMI-4 (PC)"),
+        )
+        TvStore.TYPE_JELLYFIN -> listOf(
+            DeviceInputSource("demo_jf_1", "Living Room Shield (Android TV)"),
+            DeviceInputSource("demo_jf_2", "Bedroom TV (Jellyfin WebOS)"),
+            DeviceInputSource("demo_jf_3", "Desktop PC (Jellyfin Media Player)"),
         )
         else -> listOf(
             DeviceInputSource("HDMI_1", "HDMI 1 (PS5)"),

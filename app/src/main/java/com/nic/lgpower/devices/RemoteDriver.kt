@@ -7,9 +7,11 @@ import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.AndroidTvDriver
 import com.nic.lgpower.devices.firetv.FireTvDriver
+import com.nic.lgpower.devices.jellyfin.JellyfinDriver
 import com.nic.lgpower.devices.kodi.KodiDriver
 import com.nic.lgpower.devices.pc.BluetoothPcDriver
 import com.nic.lgpower.devices.pc.WifiPcDriver
+import com.nic.lgpower.devices.plex.PlexDriver
 import com.nic.lgpower.devices.roku.RokuDriver
 import com.nic.lgpower.devices.samsung.SamsungDriver
 import com.nic.lgpower.devices.sony.SonyDriver
@@ -191,6 +193,8 @@ object RemoteDriverRegistry {
         register(VizioDriver)
         register(SonyDriver)
         register(KodiDriver)
+        register(PlexDriver)
+        register(JellyfinDriver)
         register(WifiPcDriver)
         register(BluetoothPcDriver)
     }

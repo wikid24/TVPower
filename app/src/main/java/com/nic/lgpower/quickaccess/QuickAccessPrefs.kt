@@ -84,10 +84,14 @@ object QuickAccessPrefs {
                 MENU -> when (caps.type) {
                     TvStore.TYPE_ROKU -> "Options (*)"
                     TvStore.TYPE_SONY -> "Options"
-                    TvStore.TYPE_KODI -> "Context Menu"
+                    TvStore.TYPE_KODI, TvStore.TYPE_PLEX, TvStore.TYPE_JELLYFIN -> "Context Menu"
                     else -> label
                 }
-                INPUT -> if (caps.type == TvStore.TYPE_SAMSUNG) "Source" else "Input"
+                INPUT -> when (caps.type) {
+                    TvStore.TYPE_SAMSUNG -> "Source"
+                    TvStore.TYPE_JELLYFIN -> "Player"
+                    else -> "Input"
+                }
                 CAPTIONS -> if (caps.type == TvStore.TYPE_KODI) "Subtitles" else label
                 OPEN_PAD -> caps.padActionLabel
                 APP_SHORTCUTS -> when {
@@ -107,7 +111,11 @@ object QuickAccessPrefs {
                     TvStore.TYPE_ROKU, TvStore.TYPE_SONY -> "Options"
                     else -> shortLabel
                 }
-                INPUT -> if (caps.type == TvStore.TYPE_SAMSUNG) "Source" else "Input"
+                INPUT -> when (caps.type) {
+                    TvStore.TYPE_SAMSUNG -> "Source"
+                    TvStore.TYPE_JELLYFIN -> "Player"
+                    else -> "Input"
+                }
                 CAPTIONS -> if (caps.type == TvStore.TYPE_KODI) "Subs" else shortLabel
                 OPEN_PAD -> caps.padShortLabel
                 else -> shortLabel
