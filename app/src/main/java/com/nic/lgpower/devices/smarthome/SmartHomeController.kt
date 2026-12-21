@@ -133,31 +133,34 @@ class SmartHomeController(
         dispatchToDevices(targets, SmartCommand.SetPower(on))
     }
 
+    private val pendingTurnOnIds = java.util.Collections.synchronizedSet(HashSet<String>())
+
     /** Throttled brightness update for smooth dragging (set [immediate] = true on touch release). */
     fun setDevicesBrightness(targets: List<SmartDevice>, percent: Int, key: String, immediate: Boolean) {
+        if (closed) return
         val clamped = percent.coerceIn(1, 100)
         val now = System.currentTimeMillis()
-        val turnedOnTargets = ArrayList<SmartDevice>()
         for (dev in targets) {
             val prev = states[dev.id]
             val wasOff = prev == null || !prev.isOn
-            if (wasOff) turnedOnTargets.add(dev)
+            if (wasOff) pendingTurnOnIds.add(dev.id)
             states[dev.id] = (prev ?: SmartDeviceState(online = true))
                 .copy(online = true, isOn = true, brightness = clamped, updatedAtMs = now)
         }
         notifyUi()
 
         val sendNow = {
-            if (turnedOnTargets.isNotEmpty()) {
+            val toTurnOn = targets.filter { pendingTurnOnIds.remove(it.id) }
+            if (toTurnOn.isNotEmpty()) {
                 // Ensure off bulbs turn on first so Yeelight accepts set_bright
-                for (dev in turnedOnTargets) {
-                    executor.execute {
-                        val driver = SmartDriverRegistry.byId(dev.driverId) ?: return@execute
+                for (dev in toTurnOn) {
+                    submit {
+                        val driver = SmartDriverRegistry.byId(dev.driverId) ?: return@submit
                         driver.sendCommand(dev, SmartCommand.SetPower(true, 150))
                         driver.sendCommand(dev, SmartCommand.SetBrightness(clamped, 150))
                     }
                 }
-                val alreadyOn = targets.filter { it !in turnedOnTargets }
+                val alreadyOn = targets.filter { it !in toTurnOn }
                 if (alreadyOn.isNotEmpty()) {
                     dispatchToDevices(alreadyOn, SmartCommand.SetBrightness(clamped, 150))
                 }
@@ -170,6 +173,7 @@ class SmartHomeController(
 
     /** Throttled color temperature update in Kelvin (set [immediate] = true on touch release). */
     fun setDevicesColorTemp(targets: List<SmartDevice>, kelvin: Int, key: String, immediate: Boolean) {
+        if (closed) return
         val now = System.currentTimeMillis()
         val capable = targets.filter { it.supports(SmartCapability.COLOR_TEMP) }
         if (capable.isEmpty()) return
@@ -187,8 +191,8 @@ class SmartHomeController(
         notifyUi()
         throttleSlider("ct:$key", immediate) {
             for (dev in capable) {
-                executor.execute {
-                    val driver = SmartDriverRegistry.byId(dev.driverId) ?: return@execute
+                submit {
+                    val driver = SmartDriverRegistry.byId(dev.driverId) ?: return@submit
                     val ct = kelvin.coerceIn(dev.minColorTemp, dev.maxColorTemp)
                     val bright = states[dev.id]?.brightness?.coerceIn(1, 100) ?: 100
                     // Atomic set_scene turns bulb on and sets CT in 1 command
@@ -201,6 +205,7 @@ class SmartHomeController(
 
     /** Instant RGB color update for color-capable devices. */
     fun setDevicesRgb(targets: List<SmartDevice>, rgb24: Int) {
+        if (closed) return
         val rgb = rgb24 and 0xFFFFFF
         val now = System.currentTimeMillis()
         val capable = targets.filter { it.supports(SmartCapability.COLOR_RGB) }
@@ -217,8 +222,8 @@ class SmartHomeController(
         }
         notifyUi()
         for (dev in capable) {
-            executor.execute {
-                val driver = SmartDriverRegistry.byId(dev.driverId) ?: return@execute
+            submit {
+                val driver = SmartDriverRegistry.byId(dev.driverId) ?: return@submit
                 val bright = states[dev.id]?.brightness?.coerceIn(1, 100) ?: 100
                 val scene = SmartScene("rgb_live", "RGB", powerOn = true, brightness = bright, rgb = rgb)
                 driver.sendCommand(dev, SmartCommand.ApplyScene(scene, 200))
@@ -250,12 +255,20 @@ class SmartHomeController(
         dispatchToDevices(targets, SmartCommand.ApplyScene(scene, 280))
     }
 
+    private fun submit(task: () -> Unit) {
+        if (closed || executor.isShutdown) return
+        runCatching {
+            executor.execute {
+                if (!closed) task()
+            }
+        }
+    }
+
     private fun dispatchToDevices(targets: List<SmartDevice>, command: SmartCommand) {
         if (closed) return
         for (dev in targets) {
-            executor.execute {
-                if (closed) return@execute
-                val driver = SmartDriverRegistry.byId(dev.driverId) ?: return@execute
+            submit {
+                val driver = SmartDriverRegistry.byId(dev.driverId) ?: return@submit
                 val ok = runCatching { driver.sendCommand(dev, command) }.getOrDefault(false)
                 if (!ok && !closed) {
                     val prev = states[dev.id]
@@ -269,6 +282,7 @@ class SmartHomeController(
     }
 
     private fun throttleSlider(slot: String, immediate: Boolean, action: () -> Unit) {
+        if (closed) return
         pendingSliderJobs.remove(slot)?.let { mainHandler.removeCallbacks(it) }
         val now = System.currentTimeMillis()
         val last = lastSliderSentAt[slot] ?: 0L

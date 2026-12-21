@@ -11,6 +11,13 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(95, "1.56.5", "2026-12-20", listOf(
+            "Fixed pinned LG webOS widgets and Wake-on-LAN passing swapped client-key/MAC arguments, plus Wi-Fi PC App Shortcuts failing to load in floating pads and widgets",
+            "Fixed adding a second Samsung TV overwriting the active device's pairing key, leaked Samsung/LG WebSockets, Shield TLS socket leaks, and Roku Wake-on-LAN error toasts",
+            "Fixed Android 14–16 Open Remote widgets, PendingIntent slot collisions, PC Keys widget target defaults, empty D-Pad bottom bars, multi-VLAN false Away, and Lock Screen Remote sticking unlocked",
+            "Fixed same-type device switching (Lights/LG/Wi-Fi PC MAC backfill), stopped background Wi-Fi PC & Shield keepalives on switch/pause, and cleared Handler/dialog/hold leaks",
+            "Fixed PC touchpad right-click/pinch-Ctrl edge cases, drag-and-drop shortcut sync on outside drop, SmartHomeController slider crashes, and SetupActivity first-run recovery",
+        )),
         Release(94, "1.56.4", "2026-12-20", listOf(
             "Fixed pinned LG webOS widgets and Lock Screen Remote Prev/Next Track and Input buttons, added a pointer-socket drain so key presses aren't dropped, and tightened unreachable timeouts",
             "Fixed pinned Samsung TV Power widgets waking off/standby TVs in ~1 s via HTTP standby probe + Wake-on-LAN instead of waiting through WebSocket timeouts",

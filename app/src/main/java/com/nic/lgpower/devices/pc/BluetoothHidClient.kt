@@ -739,13 +739,18 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
                     }
                     else -> {}
                 }
-                if (current != null && !current.address.equals(norm, ignoreCase = true)) {
-                    proxy.disconnect(current)
+                val switchingHost = current != null && !current.address.equals(norm, ignoreCase = true)
+                if (switchingHost) {
+                    connectedDevice = null
+                    heldModifiers = 0
+                    buttonMask.set(0)
+                    runCatching { proxy.disconnect(current) }
+                    sleepQuiet(250L)
                 }
                 connectStartedAtMs = System.currentTimeMillis()
                 connectedSinceLastConnect = false
                 var ok = proxy.connect(target)
-                if (!ok && forceReset) {
+                if (!ok && (forceReset || switchingHost)) {
                     runCatching { proxy.disconnect(target) }
                     sleepQuiet(250L)
                     ok = proxy.connect(target)
@@ -1236,6 +1241,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
 
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChanged(device: BluetoothDevice?, state: Int) {
+            if (generation != regGeneration.get()) return
             when (state) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     if (device != null) markHostConnected(device, wakeSender = true)
@@ -1326,6 +1332,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
 
         @SuppressLint("MissingPermission")
         override fun onVirtualCableUnplug(device: BluetoothDevice?) {
+            if (generation != regGeneration.get()) return
             lastUnplugSeen = true
             if (device == null || connectedDevice?.address == device.address ||
                 device.address.equals(targetAddress, ignoreCase = true)

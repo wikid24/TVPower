@@ -538,6 +538,15 @@ object PcShortcutsVisualEditor {
                 }
                 DragEvent.ACTION_DRAG_ENDED -> {
                     onDragVisualState?.invoke(false, false)
+                    // If the user dragged past siblings and released outside a drop target,
+                    // commit the live-swapped in-category order so DOM & storage stay in sync.
+                    if (!event.result && payload.sourceCategoryKey == categoryKey && payload.sourceView.parent === wrap) {
+                        val chips = draggableChips()
+                        val slot = chips.indexOf(payload.sourceView)
+                        if (slot >= 0) {
+                            onDropAtIndex(payload.itemId, slot)
+                        }
+                    }
                     dimmedSourceView?.alpha = 1f
                     dimmedSourceView = null
                     true
@@ -879,6 +888,14 @@ object PcShortcutsVisualEditor {
                         }
                         DragEvent.ACTION_DRAG_ENDED -> {
                             targetCard.alpha = if (PcShortcutStore.isCategoryVisible(prefs, cat.key)) 1f else 0.62f
+                            // Persist live-swapped category order even if released over header or outside targets
+                            if (!event.result && catPayload.categoryKey == cat.key) {
+                                val newOrder = currentCategoryOrderFromDom()
+                                if (newOrder.isNotEmpty()) {
+                                    PcShortcutStore.setCategoryOrderKeys(prefs, newOrder)
+                                    onMutated()
+                                }
+                            }
                             true
                         }
                         else -> true

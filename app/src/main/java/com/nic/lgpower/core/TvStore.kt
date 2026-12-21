@@ -312,6 +312,14 @@ object TvStore {
         }
     }
 
+    /** Updates the saved client key/token for a specific device ID without corrupting another active device. */
+    @Synchronized fun updateClientKey(prefs: SharedPreferences, id: String, clientKey: String) {
+        write(prefs, read(prefs).map { if (it.id == id) it.copy(clientKey = clientKey) else it })
+        if (prefs.getString(ACTIVE, null) == id) {
+            prefs.edit().putString("client_key", clientKey).apply()
+        }
+    }
+
     /** Which saved device a discovered one is, if any: by fingerprint when both sides have one, else by address. */
     fun match(prefs: SharedPreferences, ip: String, udn: String?, type: String = TYPE_WEBOS): Tv? =
         list(prefs).filter { it.type == type }.firstOrNull { tv ->

@@ -78,7 +78,7 @@ object NotificationMiniRemote {
         return pm != null && !pm.isInteractive
     }
 
-    private fun syncLockScreenMonitor(appCtx: Context, prefs: SharedPreferences) {
+    internal fun syncLockScreenMonitor(appCtx: Context, prefs: SharedPreferences) {
         val want = QuickAccessPrefs.isMiniRemoteEnabled(prefs) && hasNotificationPermission(appCtx)
         if (!want) {
             if (lockReceiverRegistered.compareAndSet(true, false)) {
@@ -99,6 +99,14 @@ object NotificationMiniRemote {
                             sync(ctx, p, allowQuickProbe = false, forceShowForLock = true)
                         }
                     }
+                    Intent.ACTION_SCREEN_ON -> {
+                        // Handles Smart Lock / Extend Unlock / no-keyguard / quick-wake before lock delay
+                        // where ACTION_USER_PRESENT is never broadcast by Android.
+                        val km = ctx.getSystemService(KeyguardManager::class.java)
+                        if (km?.isKeyguardLocked != true) {
+                            cancel(ctx)
+                        }
+                    }
                     Intent.ACTION_USER_PRESENT -> {
                         cancel(ctx)
                     }
@@ -108,6 +116,7 @@ object NotificationMiniRemote {
         lockScreenReceiver = receiver
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
         }
         try {
@@ -408,6 +417,8 @@ class MiniRemoteActionReceiver : BroadcastReceiver() {
         val appCtx = context.applicationContext
         val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
         if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs)) return
+        // Re-register lock/unlock receiver if the app process was restarted while locked
+        NotificationMiniRemote.syncLockScreenMonitor(appCtx, prefs)
 
         val pending = goAsync()
         val finished = AtomicBoolean(false)

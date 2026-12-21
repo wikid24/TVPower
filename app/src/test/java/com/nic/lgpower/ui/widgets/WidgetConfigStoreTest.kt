@@ -239,5 +239,25 @@ class WidgetConfigStoreTest {
         assertTrue(dpadBps.contains(0 to 0))
         assertTrue(dpadBps.any { (w, h) -> WidgetLayoutFit.forDpadRemote(w, h, 5).showBottomLabels })
     }
+
+    @Test
+    fun emptyDpadBottomBarPersistsWhenExplicitlyCustomized() {
+        val lg = TvStore.Tv(id = "lg1", name = "LG", ip = "192.168.1.10", clientKey = "k", mac = "", type = TvStore.TYPE_WEBOS)
+        val cfg = WidgetConfig(
+            widgetId = 42,
+            kind = WidgetKind.DPAD_REMOTE,
+            targetDeviceId = "lg1",
+            dpadSlots = WidgetCommand.defaultDpadSlotsFor(lg),
+            dpadBottomButtons = emptyList(),
+            dpadBottomCustom = true,
+        )
+        val parsed = WidgetConfigStore.parseJson(WidgetConfigStore.toJson(cfg), 42, WidgetKind.DPAD_REMOTE)
+        assertTrue(parsed.dpadBottomCustom)
+        assertTrue(parsed.dpadBottomButtons.isEmpty())
+        assertEquals(
+            emptyList<WidgetCommand>(),
+            WidgetCommand.effectiveDpadBottomFor(parsed.dpadBottomButtons, lg, parsed.dpadSlots, allowEmpty = parsed.dpadBottomCustom),
+        )
+    }
 }
 

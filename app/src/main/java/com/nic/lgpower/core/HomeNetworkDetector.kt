@@ -149,6 +149,11 @@ object HomeNetworkDetector {
         if (isTethered) return Reachability.AVAILABLE
         if (!hasWifi) return Reachability.AWAY_NO_WIFI
 
+        // Recognized home Wi-Fi fingerprint wins immediately (supports routed / multi-VLAN home LANs).
+        if (currentFingerprint != null && currentFingerprint in savedHomeFingerprints) {
+            return Reachability.AVAILABLE
+        }
+
         val validTargets = targetIps.filter { parseIpv4ToInt(it) != null }
         if (validTargets.isNotEmpty() && wifiSubnets.isNotEmpty()) {
             val matchesSubnet = validTargets.any { targetIp ->
@@ -158,9 +163,6 @@ object HomeNetworkDetector {
         }
 
         if (savedHomeFingerprints.isEmpty()) {
-            return Reachability.AVAILABLE
-        }
-        if (currentFingerprint != null && currentFingerprint in savedHomeFingerprints) {
             return Reachability.AVAILABLE
         }
 
@@ -492,11 +494,10 @@ object HomeNetworkDetector {
             override fun onAvailable(network: Network) = scheduleRefreshIfChanged(appCtx)
             override fun onLost(network: Network) = scheduleRefreshIfChanged(appCtx, force = true)
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                // Zero-IPC fast path: Wi-Fi RSSI / link-speed ticks fire frequently on the same
-                // network. Only trigger a refresh when the active network handle or Wi-Fi
-                // transport flips; subnet/gateway/DNS changes arrive via onLinkPropertiesChanged.
+                // Zero-IPC fast path: Wi-Fi RSSI / cellular signal ticks fire frequently on the same
+                // network. Normalize non-Wi-Fi transports to "0:false" to match computeMonitorNetworkKey.
                 val hasWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                val transportKey = "${network.networkHandle}:$hasWifi"
+                val transportKey = if (hasWifi) "${network.networkHandle}:true" else "0:false"
                 if (transportKey != lastMonitorTransportKey) {
                     lastMonitorTransportKey = transportKey
                     scheduleRefreshIfChanged(appCtx)
@@ -504,13 +505,21 @@ object HomeNetworkDetector {
             }
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
                 // Use the already-provided LinkProperties directly (zero extra Binder IPC)
-                val snap = buildSnapshotFromLinkProperties(network, linkProperties)
                 val onWifi = lastMonitorTransportKey?.startsWith("${network.networkHandle}:true") == true ||
                     LanNetwork.get(appCtx)?.networkHandle == network.networkHandle
-                val key = "${network.networkHandle}:$onWifi:${snap.fingerprint.orEmpty()}"
+                if (!onWifi) {
+                    if (lastMonitorNetKey != "0:false:") {
+                        lastMonitorNetKey = "0:false:"
+                        lastMonitorTransportKey = "0:false"
+                        scheduleRefresh(appCtx)
+                    }
+                    return
+                }
+                val snap = buildSnapshotFromLinkProperties(network, linkProperties)
+                val key = "${network.networkHandle}:true:${snap.fingerprint.orEmpty()}"
                 if (key != lastMonitorNetKey) {
                     lastMonitorNetKey = key
-                    lastMonitorTransportKey = "${network.networkHandle}:$onWifi"
+                    lastMonitorTransportKey = "${network.networkHandle}:true"
                     scheduleRefresh(appCtx)
                 }
             }
@@ -563,6 +572,13 @@ object HomeNetworkDetector {
                 if (LanNetwork.get(appCtx) == null) {
                     clearProbeCache()
                     HeadlessIdleReaper.touchBackgroundActivity(appCtx)
+                } else if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs)) {
+                    // When Lock Screen Remote is off, still run a single quick probe if router/DNS
+                    // changed on a matching subnet so widgets don't stay permanently stuck on "Away".
+                    val probeTarget = QuickAccessPrefs.resolveControllableDevice(prefs, "")
+                    if (needsAsyncProbe(appCtx, prefs, probeTarget)) {
+                        checkTargetReachability(appCtx, prefs, probeTarget, allowQuickProbe = true)
+                    }
                 }
                 NotificationMiniRemote.sync(appCtx, prefs, allowQuickProbe = true)
                 WidgetRenderer.refreshAll(appCtx)

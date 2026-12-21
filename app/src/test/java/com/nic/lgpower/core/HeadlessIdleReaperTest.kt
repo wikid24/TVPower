@@ -86,4 +86,33 @@ class HeadlessIdleReaperTest {
         scheduled?.run()
         assertEquals(1, reapCount)
     }
+
+    @Test
+    fun inFlightBackgroundCommandBlocksReapUntilFinished() {
+        var scheduled: Runnable? = null
+        var reapCount = 0
+
+        val coord = IdleReaperCoordinator(
+            delayMs = 8_000L,
+            scheduleTask = { _, r -> scheduled = r },
+            cancelTask = { if (scheduled === it) scheduled = null },
+            onReap = { reapCount++ },
+        )
+
+        coord.touchBackgroundActivity()
+        val stalePending = scheduled
+        assertTrue(stalePending != null)
+
+        // New widget command starts right before the 8s timer fires
+        coord.onBackgroundCommandStarted()
+        assertEquals(null, scheduled)
+        stalePending?.run() // Even if stale timer already dispatched, in-flight guard blocks reap
+        assertEquals(0, reapCount)
+
+        // Command finishes -> reschedules idle reap
+        coord.onBackgroundCommandFinished()
+        assertTrue(scheduled != null)
+        scheduled?.run()
+        assertEquals(1, reapCount)
+    }
 }

@@ -61,14 +61,20 @@ internal fun MainActivity.showPicturePicker() {
         "filmMaker"  to "Filmmaker Mode",
         "sports"     to "Sports",
     )
+    val gen = switchGeneration
     AppExecutors.io {
         val current = client.getCurrentPictureMode()
-        runOnUiThread { displayPicturePicker(modes, current) }
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed && switchGeneration == gen) {
+                displayPicturePicker(modes, current)
+            }
+        }
     }
 }
 
 
 internal fun MainActivity.displayPicturePicker(modes: List<Pair<String, String>>, current: String?) {
+    if (isFinishing || isDestroyed) return
     showPickerSheet("Picture Mode", modes.map { (id, label) -> Triple(id, label, id == current) }) { id ->
         sendCommand { client.setPictureMode(id) }
     }
@@ -84,13 +90,19 @@ internal fun MainActivity.showSoundPicker() {
         "news"        to "News",
         "aiSoundPlus" to "AI Sound+",
     )
+    val gen = switchGeneration
     AppExecutors.io {
         val current = client.getSoundMode()
-        runOnUiThread { displaySoundPicker(modes, current) }
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed && switchGeneration == gen) {
+                displaySoundPicker(modes, current)
+            }
+        }
     }
 }
 
 internal fun MainActivity.displaySoundPicker(modes: List<Pair<String, String>>, current: String?) {
+    if (isFinishing || isDestroyed) return
     showPickerSheet("Sound Mode", modes.map { (id, label) -> Triple(id, label, id == current) }) { id ->
         sendCommand { client.setSoundMode(id) }
     }
@@ -107,6 +119,7 @@ internal fun MainActivity.promptShieldMousePairing(onPaired: () -> Unit = {}) {
 }
 
 internal fun MainActivity.showInputPicker(inputs: List<WebOsClient.InputSource>) {
+    if (isFinishing || isDestroyed) return
     showPickerSheet("Input Source", inputs.map { Triple(it.id, it.label, false) }) { id ->
         sendCommand { client.switchInput(id) }
     }
@@ -330,6 +343,13 @@ internal fun MainActivity.showTextInputDialog() {
             send(); true
         } else false
     }
+    editText.onEmptyBackspace = {
+        if (pcMode) {
+            pcSink().sendKeyTap(HidProtocol.KEY_BACKSPACE)
+        } else if (shieldMode) {
+            keyExecutor.execute { shieldClient.sendBackspace(1) }
+        }
+    }
     editText.setOnKeyListener { _, keyCode, event ->
         if ((shieldMode || pcMode) && event.action == KeyEvent.ACTION_DOWN) {
             when (keyCode) {
@@ -409,7 +429,10 @@ internal fun MainActivity.showTextInputDialog() {
 
     window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
     stopKeyboardFocus = stopFocusWatch
+    textInputDialog?.dismiss()
+    textInputDialog = dialog
     dialog.setOnDismissListener {
+        if (textInputDialog === dialog) textInputDialog = null
         stopFocusWatch()
         stopKeyboardFocus = null
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED)
@@ -430,6 +453,7 @@ internal fun MainActivity.showTextInputDialog() {
         }
     }
 
+    if (isFinishing || isDestroyed) return
     dialog.show()
     editText.requestFocus()
 }

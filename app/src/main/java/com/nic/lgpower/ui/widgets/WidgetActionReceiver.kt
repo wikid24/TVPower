@@ -69,6 +69,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
         // (which causes Android 14+ to queue/freeze subsequent widget taps until app focus).
         mainHandler.postDelayed(finishBroadcast, 4_500L)
         AppExecutors.io {
+            HeadlessIdleReaper.onBackgroundCommandStarted(appCtx)
             try {
                 val errorMsg: String? = when (action) {
                     ACTION_DEVICE_CMD -> {
@@ -111,7 +112,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
                     }
                 }
             } finally {
-                HeadlessIdleReaper.touchBackgroundActivity(appCtx)
+                HeadlessIdleReaper.onBackgroundCommandFinished(appCtx)
                 mainHandler.removeCallbacks(finishBroadcast)
                 finishBroadcast.run()
             }

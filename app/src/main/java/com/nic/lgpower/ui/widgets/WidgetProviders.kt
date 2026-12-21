@@ -411,7 +411,12 @@ object WidgetRenderer {
         val overlayPad = QuickAccessPrefs.preferredOverlayPadForDpadWidget(prefs, target)
         val gridSlots = WidgetCommand.effectiveDpadSlotsFor(cfg.dpadSlots, target)
         val preferredPad = QuickAccessPrefs.getInAppPreferredPadMode(prefs, target)
-        val bottomButtons = WidgetCommand.effectiveDpadBottomFor(cfg.dpadBottomButtons, target, gridSlots)
+        val bottomButtons = WidgetCommand.effectiveDpadBottomFor(
+            cfg.dpadBottomButtons,
+            target,
+            gridSlots,
+            allowEmpty = cfg.dpadBottomCustom,
+        )
 
         // Deduplicate breakpoints that produce identical DpadRemoteFit states to cut RemoteViews
         // allocations & Binder parcel size on Android 12+ by ~35-45%
@@ -484,8 +489,9 @@ object WidgetRenderer {
                     )
                 }
 
-                // Render 1–5 customizable bottom-bar buttons; show labels only when cells fit
-                views.setViewVisibility(R.id.widget_dpad_bottom_row, if (fit.showBottomRow) View.VISIBLE else View.GONE)
+                // Render 0–5 customizable bottom-bar buttons; show labels only when cells fit
+                val showBottom = fit.showBottomRow && bottomButtons.isNotEmpty()
+                views.setViewVisibility(R.id.widget_dpad_bottom_row, if (showBottom) View.VISIBLE else View.GONE)
                 for (slot in DPAD_BOTTOM_IDS.indices) {
                     if (slot < bottomButtons.size) {
                         val cmd = bottomButtons[slot]
@@ -720,14 +726,17 @@ object WidgetRenderer {
         widgetId: Int,
         targetDeviceId: String,
     ): PendingIntent {
-        val intent = Intent(context, WidgetActionReceiver::class.java).apply {
-            action = WidgetActionReceiver.ACTION_OPEN_REMOTE
-            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
-            putExtra(WidgetActionReceiver.EXTRA_TARGET_ID, targetDeviceId)
+        // Use PendingIntent.getActivity directly (not BroadcastReceiver.startActivity) so Android 14–16
+        // Background Activity Launch (BAL) restrictions never silently block tapping Open Remote.
+        val intent = Intent(context, com.nic.lgpower.ui.main.MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            if (targetDeviceId.isNotBlank()) {
+                putExtra(WidgetActionReceiver.EXTRA_TARGET_ID, targetDeviceId)
+            }
         }
-        return PendingIntent.getBroadcast(
+        return PendingIntent.getActivity(
             context,
-            6100 + widgetId,
+            widgetId * 64 + 62,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -740,6 +749,9 @@ object WidgetRenderer {
         action: WidgetAction,
         resolvedTarget: TvStore.Tv? = null,
     ): PendingIntent {
+        if (action is WidgetAction.OpenRemote) {
+            return buildOpenRemotePendingIntent(context, widgetId, targetDeviceId)
+        }
         if (action is WidgetAction.DeviceCmd) {
             if (action.command.opensQuickPad) {
                 return buildOpenPadPendingIntent(context, widgetId * 64 + 61, targetDeviceId, startModeForCommand(action.command))
@@ -785,15 +797,12 @@ object WidgetRenderer {
                     putExtra(WidgetActionReceiver.EXTRA_GROUP_ID, action.groupId)
                     putExtra(WidgetActionReceiver.EXTRA_SCENE_ID, action.sceneId)
                 }
-                WidgetAction.OpenRemote -> {
-                    this.action = WidgetActionReceiver.ACTION_OPEN_REMOTE
-                    putExtra(WidgetActionReceiver.EXTRA_TARGET_ID, targetDeviceId)
-                }
+                WidgetAction.OpenRemote -> Unit
             }
         }
         return PendingIntent.getBroadcast(
             context,
-            7100 + widgetId,
+            widgetId * 64 + 61,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

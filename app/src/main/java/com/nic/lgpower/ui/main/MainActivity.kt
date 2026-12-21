@@ -137,6 +137,10 @@ class MainActivity : AppCompatActivity() {
             lastAutoHdmiPcId != activeId &&
             PcExperimental.isAutoSwitchHdmi(appPrefs, activeId)
     }
+    internal var lastActiveDeviceId: String? = null
+    internal var textInputDialog: android.app.Dialog? = null
+    internal var wifiRepairDialog: androidx.appcompat.app.AlertDialog? = null
+
     internal fun maybeAutoSwitchLinkedTvOnInput() {
         if (!autoSwitchHdmiEligible) return
         autoSwitchHdmiEligible = false
@@ -145,6 +149,13 @@ class MainActivity : AppCompatActivity() {
         if (!PcExperimental.isAutoSwitchHdmi(appPrefs, curActiveId)) return
         lastAutoHdmiPcId = curActiveId
         PcExperimental.switchLinkedTvIfConfigured(this, appPrefs, curActiveId) { ok, switched, msg ->
+            if (!ok) {
+                // Allow retry on subsequent input if the linked TV was temporarily unreachable/booting
+                if (lastAutoHdmiPcId == curActiveId) {
+                    lastAutoHdmiPcId = null
+                    refreshAutoSwitchHdmiFlag()
+                }
+            }
             if (!ok || switched) {
                 runOnUiThread {
                     if (!isFinishing) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -368,6 +379,13 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val openTargetId = intent.getStringExtra(com.nic.lgpower.ui.widgets.WidgetActionReceiver.EXTRA_TARGET_ID).orEmpty()
+        if (openTargetId.isNotBlank() && TvStore.list(appPrefs).any { it.id == openTargetId }) {
+            intent.removeExtra(com.nic.lgpower.ui.widgets.WidgetActionReceiver.EXTRA_TARGET_ID)
+            TvStore.switchTo(appPrefs, openTargetId)
+            QuickAccessPrefs.notifyActiveDeviceChanged(this, appPrefs)
+            switchActiveDeviceInPlace(newId = null)
+        }
         if (intent.action == android.content.Intent.ACTION_VIEW && intent.data != null) {
             val uri = intent.data!!
             intent.data = null
@@ -378,8 +396,18 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val incomingBackupUri = if (intent?.action == android.content.Intent.ACTION_VIEW) intent.data else null
+        // Recover active device live prefs if an earlier add-device SetupActivity was killed while backgrounded
+        if (TvStore.list(appPrefs).isNotEmpty() && appPrefs.getString("tv_ip", "").isNullOrBlank()) {
+            TvStore.cancelAdd(appPrefs)
+        }
+        val openTargetId = intent?.getStringExtra(com.nic.lgpower.ui.widgets.WidgetActionReceiver.EXTRA_TARGET_ID).orEmpty()
+        if (openTargetId.isNotBlank() && TvStore.list(appPrefs).any { it.id == openTargetId }) {
+            intent?.removeExtra(com.nic.lgpower.ui.widgets.WidgetActionReceiver.EXTRA_TARGET_ID)
+            TvStore.switchTo(appPrefs, openTargetId)
+            QuickAccessPrefs.notifyActiveDeviceChanged(this, appPrefs)
+        }
         // First launch: no device configured — go through setup before showing the remote
-        if (TvStore.list(appPrefs).isEmpty() && client.tvIp.isBlank()) {
+        if (TvStore.list(appPrefs).isEmpty() && (client.tvIp.isBlank() || appPrefs.getString("client_key", "").isNullOrBlank())) {
             // Fresh install: nothing is "new" to this user, so no what's-new on first open
             appPrefs.edit().putInt("last_seen_version", BuildConfig.VERSION_CODE).apply()
             val setupIntent = android.content.Intent(this, SetupActivity::class.java)
@@ -394,6 +422,7 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(R.layout.activity_main)
         onBackPressedDispatcher.addCallback(this, backCallback)
+        lastActiveDeviceId = TvStore.activeId(appPrefs)
         samsungMode = TvStore.activeIsSamsung(appPrefs)
         rokuMode = TvStore.activeIsRoku(appPrefs)
         shieldMode = TvStore.activeIsAndroidTvFamily(appPrefs)
@@ -756,6 +785,7 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             if (rokuMode) {
+                val gen = switchGeneration
                 AppExecutors.io {
                     val found = rokuClient.listInputs()
                     val inputs = found.ifEmpty {
@@ -768,6 +798,7 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                     runOnUiThread {
+                        if (isFinishing || isDestroyed || switchGeneration != gen || !rokuMode) return@runOnUiThread
                         val items = inputs.map { inp -> Triple(inp.id, inp.label, false) }
                         showPickerSheet("Roku Inputs", items) { inputId ->
                             sendCommand { rokuClient.launchApp(inputId) }
@@ -776,9 +807,11 @@ class MainActivity : AppCompatActivity() {
                 }
                 return@setOnClickListener
             }
+            val gen = switchGeneration
             AppExecutors.io {
                 val (inputs, error) = client.getExternalInputList()
                 runOnUiThread {
+                    if (isFinishing || isDestroyed || switchGeneration != gen || pcMode || shieldMode || samsungMode || rokuMode || smartHomeMode) return@runOnUiThread
                     if (error != null || inputs.isEmpty()) {
                         Toast.makeText(this, error ?: "No inputs found", Toast.LENGTH_SHORT).show()
                         return@runOnUiThread
@@ -1246,7 +1279,7 @@ class MainActivity : AppCompatActivity() {
                     ovView.visibility = View.VISIBLE
                     btnExit?.visibility = View.VISIBLE
                     touchpadHint?.visibility = View.VISIBLE
-                    if (!shieldMode) client.warmPointerSession()
+                    if (!shieldMode && !pcCouchMode) client.warmPointerSession()
                     dragCarryX = 0f
                     dragCarryY = 0f
                     resetBorder()
@@ -1319,7 +1352,11 @@ class MainActivity : AppCompatActivity() {
                     val sendDy = totalDy.toInt()
                     dragCarryX = totalDx - sendDx
                     dragCarryY = totalDy - sendDy
-                    client.pointerMove(sendDx, sendDy)
+                    if (pcCouchMode) {
+                        if (sendDx != 0 || sendDy != 0) pcSink().move(sendDx, sendDy)
+                    } else {
+                        client.pointerMove(sendDx, sendDy)
+                    }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
@@ -1350,9 +1387,16 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         TestLog.resumed(this)
         LowLatencyWifi.acquire(this)
+        if (TvStore.list(appPrefs).isEmpty()) {
+            startActivity(android.content.Intent(this, SetupActivity::class.java))
+            finish()
+            return
+        }
         TvStore.syncFromLive(appPrefs)
+        val activeIdNow = TvStore.activeId(appPrefs)
         val modeChanged =
-            samsungMode != TvStore.activeIsSamsung(appPrefs) ||
+            activeIdNow != lastActiveDeviceId ||
+                samsungMode != TvStore.activeIsSamsung(appPrefs) ||
                 rokuMode != TvStore.activeIsRoku(appPrefs) ||
                 shieldMode != TvStore.activeIsAndroidTvFamily(appPrefs) ||
                 androidTvMode != TvStore.activeIsAndroidTv(appPrefs) ||
@@ -1537,6 +1581,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        wakeHint?.dismiss()
+        wakeHint = null
+        textInputDialog?.dismiss()
+        textInputDialog = null
+        wifiRepairDialog?.dismiss()
+        wifiRepairDialog = null
         shieldMousePairDialog?.dismiss()
         shieldMousePairDialog = null
         if (isFinishing && !isChangingConfigurations) {
@@ -1552,6 +1602,9 @@ class MainActivity : AppCompatActivity() {
         smartHomeController = null
         smartHomePanel = null
         smartHomeProfileId = null
+        statusHandler.removeCallbacksAndMessages(null)
+        lockHandler.removeCallbacksAndMessages(null)
+        readoutHandler.removeCallbacksAndMessages(null)
         LowLatencyWifi.release()
         super.onDestroy()
     }
@@ -1589,12 +1642,15 @@ class MainActivity : AppCompatActivity() {
         pcBannerRevealRunnable?.let { statusHandler.removeCallbacks(it) }
         pcBannerRevealRunnable = null
         pcTouchpadGesture?.cancelActiveState()
+        pcCouchOverlayGesture?.cancelActiveState()
+        pcCouchPadGesture?.cancelActiveState()
         clearPcKeyboardModifiers()
         releaseAllActiveHolds()
         LowLatencyWifi.release()
         demoReceiver?.let { runCatching { unregisterReceiver(it) }; demoReceiver = null }
         super.onPause()
         ++switchGeneration
+        ++wakeHomeGen
         TvIpHeal.end()
         stopWatching?.invoke()
         stopWatching = null
@@ -1602,8 +1658,12 @@ class MainActivity : AppCompatActivity() {
         shieldClient.disconnect()
         shieldMouseClient.disconnect()
         SamsungTvClient.resetConnection()
+        wifiPc.disconnect()
         SmartDriverRegistry.closeAll()
-        statusHandler.removeCallbacks(levelsRefresh)
+        statusHandler.removeCallbacksAndMessages(null)
+        lockHandler.removeCallbacksAndMessages(null)
+        readoutHandler.removeCallbacksAndMessages(null)
+        brightnessSendRunnable = null
     }
 
     override fun onStart() {
@@ -1621,10 +1681,12 @@ class MainActivity : AppCompatActivity() {
     // Backlight has no push channel, so the levels are polled while the TV is on
     internal val levelsRefresh = object : Runnable {
         override fun run() {
-            if (!tvConnected || stopWatching == null) return
+            if (!tvConnected || stopWatching == null || pcMode || shieldMode || samsungMode || rokuMode || smartHomeMode) return
+            val gen = switchGeneration
             AppExecutors.io {
                 val s = client.getTvState() ?: return@io
                 runOnUiThread {
+                    if (isFinishing || switchGeneration != gen || pcMode || shieldMode || samsungMode || rokuMode || smartHomeMode) return@runOnUiThread
                     s.brightness?.let { setBrightnessBar(it) }
                     s.volume?.let { setVolumeState(it, s.muted) }
                 }
@@ -1667,17 +1729,27 @@ class MainActivity : AppCompatActivity() {
 
 
     internal val volumeRefreshRunnable = Runnable {
+        val gen = switchGeneration
         AppExecutors.io {
             val state = client.getVolume()
-            if (state != null) runOnUiThread { setVolumeState(state.volume, state.muted) }
+            if (state != null) runOnUiThread {
+                if (!isFinishing && switchGeneration == gen && !pcMode && !shieldMode && !samsungMode && !rokuMode && !smartHomeMode) {
+                    setVolumeState(state.volume, state.muted)
+                }
+            }
         }
     }
 
 
     internal val brightnessRefreshRunnable = Runnable {
+        val gen = switchGeneration
         AppExecutors.io {
             val level = client.getBrightness()
-            if (level != null) runOnUiThread { setBrightnessBar(level) }
+            if (level != null) runOnUiThread {
+                if (!isFinishing && switchGeneration == gen && !pcMode && !shieldMode && !samsungMode && !rokuMode && !smartHomeMode) {
+                    setBrightnessBar(level)
+                }
+            }
         }
     }
 

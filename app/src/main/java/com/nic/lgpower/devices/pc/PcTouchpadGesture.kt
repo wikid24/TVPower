@@ -170,7 +170,8 @@ internal class PcTouchpadGesture(
 
             MotionEvent.ACTION_POINTER_UP -> {
                 if (twoFingerActive && event.pointerCount == 2) {
-                    if (twoFingerMode == TwoFingerMode.NONE) {
+                    // Only fire two-finger right-click if finger 1 wasn't already dragging the cursor
+                    if (twoFingerMode == TwoFingerMode.NONE && !moved && !dragLocked) {
                         v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         hid.click(HidProtocol.MOUSE_RIGHT)
                         onMouseClick()
@@ -367,10 +368,14 @@ internal class PcTouchpadGesture(
         }
     }
 
+    var isCtrlLocked: () -> Boolean = { false }
+
     private fun endPinchIfActive() {
         if (pinchCtrlHeld) {
             pinchCtrlHeld = false
-            hid.setModifier(HidProtocol.MOD_LEFT_CTRL, false)
+            if (!isCtrlLocked()) {
+                hid.setModifier(HidProtocol.MOD_LEFT_CTRL, false)
+            }
         }
     }
 

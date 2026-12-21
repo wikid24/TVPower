@@ -28,13 +28,16 @@ internal class IdleReaperCoordinator(
     private val onReap: () -> Unit,
 ) {
     private val foregroundCount = AtomicInteger(0)
+    private val inFlightCount = AtomicInteger(0)
     private val reapRunnable = Runnable {
-        if (foregroundCount.get() == 0) {
+        if (foregroundCount.get() == 0 && inFlightCount.get() == 0) {
             onReap()
         }
     }
 
     val isForeground: Boolean get() = foregroundCount.get() > 0
+
+    val isBusy: Boolean get() = foregroundCount.get() > 0 || inFlightCount.get() > 0
 
     fun onUiStarted() {
         foregroundCount.incrementAndGet()
@@ -43,13 +46,25 @@ internal class IdleReaperCoordinator(
 
     fun onUiStopped() {
         val remaining = foregroundCount.updateAndGet { cur -> (cur - 1).coerceAtLeast(0) }
-        if (remaining == 0) {
+        if (remaining == 0 && inFlightCount.get() == 0) {
+            reschedule()
+        }
+    }
+
+    fun onBackgroundCommandStarted() {
+        inFlightCount.incrementAndGet()
+        cancelTask(reapRunnable)
+    }
+
+    fun onBackgroundCommandFinished() {
+        val remaining = inFlightCount.updateAndGet { cur -> (cur - 1).coerceAtLeast(0) }
+        if (remaining == 0 && foregroundCount.get() == 0) {
             reschedule()
         }
     }
 
     fun touchBackgroundActivity() {
-        if (foregroundCount.get() == 0) {
+        if (foregroundCount.get() == 0 && inFlightCount.get() == 0) {
             reschedule()
         }
     }
@@ -95,6 +110,16 @@ object HeadlessIdleReaper {
         coordinator.onUiStopped()
     }
 
+    fun onBackgroundCommandStarted(context: Context) {
+        appContext = context.applicationContext
+        coordinator.onBackgroundCommandStarted()
+    }
+
+    fun onBackgroundCommandFinished(context: Context) {
+        appContext = context.applicationContext
+        coordinator.onBackgroundCommandFinished()
+    }
+
     /**
      * Call after any headless background command (widget or Lock Screen Remote) so rapid taps
      * reuse warm sockets while idle sockets are always closed cleanly.
@@ -105,7 +130,7 @@ object HeadlessIdleReaper {
     }
 
     private fun reapAllIdleConnections(appCtx: Context) {
-        if (coordinator.isForeground) return
+        if (coordinator.isBusy) return
         runCatching { WebOsClient(appCtx).forceResetConnection() }
         runCatching { SamsungTvClient.resetConnection() }
         runCatching { ShieldClient(appCtx).disconnect() }

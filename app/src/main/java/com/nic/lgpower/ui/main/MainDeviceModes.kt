@@ -276,7 +276,7 @@ internal fun MainActivity.startWatching() {
 }
 
 internal fun MainActivity.applyPresence(p: WebOsClient.Presence) {
-    if (stopWatching == null) return
+    if (stopWatching == null || pcMode || shieldMode || samsungMode || rokuMode || smartHomeMode) return
     val wasOn = tvConnected
     when (p) {
         WebOsClient.Presence.Unknown      -> setStatus(MainActivity.TvStatus.CHECKING)
@@ -455,8 +455,16 @@ internal fun MainActivity.applyWindowModeForCurrentDevice() {
  */
 internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     val gen = ++switchGeneration
+    ++wakeHomeGen
+    wakeHint?.dismiss()
+    wakeHint = null
+    val wasWifiPc = wifiPcMode
+    val wasShield = shieldMode
 
-    // 1. Cleanly reset transient UI state from the previous remote (zero blocking I/O / IPC)
+    // 1. Cleanly reset transient UI state & stop prior watchers immediately (zero blocking I/O / IPC)
+    TvIpHeal.end()
+    stopWatching?.invoke()
+    stopWatching = null
     if (pcMode && !pcCouchMode) {
         dismissPcSoftKeyboard()
     } else {
@@ -464,10 +472,15 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
         pcKeyRepeatRunnable = null
     }
     pcTouchpadGesture?.cancelActiveState()
+    pcCouchOverlayGesture?.cancelActiveState()
+    pcCouchPadGesture?.cancelActiveState()
     releaseAllActiveHolds()
     stopKeyboardFocus?.invoke()
     stopKeyboardFocus = null
     statusHandler.removeCallbacksAndMessages(null)
+    lockHandler.removeCallbacksAndMessages(null)
+    readoutHandler.removeCallbacksAndMessages(null)
+    brightnessSendRunnable = null
     shortcutPromptDialog?.dismiss()
     shortcutPromptDialog = null
     shieldCompanionPromptDialog?.dismiss()
@@ -487,6 +500,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
 
     // 3. Recompute active device flags & reset ephemeral per-session state
     val activeDev = TvStore.active(appPrefs)
+    lastActiveDeviceId = activeDev?.id
     samsungMode = TvStore.isSamsung(activeDev)
     rokuMode = TvStore.isRoku(activeDev)
     shieldMode = TvStore.isAndroidTvFamily(activeDev)
@@ -495,6 +509,9 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     wifiPcMode = TvStore.isWifiPc(activeDev)
     pcCouchMode = pcMode && PcExperimental.isCouchMode(appPrefs)
     smartHomeMode = TvStore.isSmartHome(activeDev)
+    // Stop background keepalive pings/reconnects when switching away from Wi-Fi PC or Shield
+    if (wasWifiPc && !wifiPcMode) wifiPc.disconnect()
+    if (wasShield && !shieldMode) shieldMouseClient.disconnect()
     currentVolume = null
     currentBrightness = null
     currentMuted = false
@@ -559,11 +576,17 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
             refreshPcModifierUi()
             refreshPcFnDrawerUi()
         }
-        if (wifiPcMode) applyWifiPcState(wifiPc.state()) else applyBluetoothPcState(btHid.state())
+        if (wifiPcMode) {
+            val targetIp = activeDev?.ip.orEmpty()
+            val frame0State = if (wifiPc.isConnectedTo(targetIp)) wifiPc.state() else WifiPcClient.State.Connecting
+            applyWifiPcState(frame0State)
+        } else {
+            applyBluetoothPcState(btHid.state())
+        }
     } else {
         configureRightPill()
-        applyPadMode()
         applyDeviceMode()
+        applyPadMode()
         applyVolumeVisibility()
         applyBrightnessVisibility()
         refreshShortcuts()
@@ -593,9 +616,6 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     //    watchers, locks, and Bluetooth/network calls never delay UI rendering.
     findViewById<View>(R.id.main_root).post {
         if (switchGeneration != gen || isFinishing) return@post
-        TvIpHeal.end()
-        stopWatching?.invoke()
-        stopWatching = null
         if (!smartHomeMode && !pcMode) {
             when {
                 shieldMode -> shieldClient.resumeConnection()
@@ -661,7 +681,7 @@ internal fun MainActivity.scheduleIdlePrewarm(checkUpdates: Boolean = false) {
                 if (dev.id == activeId) return@forEach
                 when {
                     TvStore.isWifiPc(dev) -> {
-                        val raw = appPrefs.getString("wifi_pc_shortcuts_${dev.id}", null) ?: return@forEach
+                        val raw = appPrefs.getString("app_shortcuts_${dev.id}", null) ?: return@forEach
                         runCatching {
                             val arr = org.json.JSONArray(raw)
                             for (i in 0 until arr.length()) {
@@ -842,7 +862,8 @@ internal fun MainActivity.applyDeviceMode() {
         setImgRes(btnInput, R.drawable.ic_menu)
         btnInput.contentDescription = "PC Menu Key"
         v<TextView>(R.id.tv_input_label).text = "Menu"
-        v<View>(R.id.pad_mouse_buttons).visibility = View.VISIBLE
+        v<View>(R.id.pad_mouse_buttons).visibility =
+            if (navPadMode == MainActivity.NavPadMode.TOUCHPAD) View.VISIBLE else View.GONE
         vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Left"
         vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.VISIBLE
 
@@ -869,7 +890,8 @@ internal fun MainActivity.applyDeviceMode() {
             v<View>(R.id.space_top_left).visibility = View.VISIBLE
             v<View>(R.id.brightness_col).visibility = View.INVISIBLE
             (btnInput.parent as? View)?.visibility = View.INVISIBLE
-            v<View>(R.id.pad_mouse_buttons).visibility = View.VISIBLE
+            v<View>(R.id.pad_mouse_buttons).visibility =
+                if (navPadMode == MainActivity.NavPadMode.TOUCHPAD) View.VISIBLE else View.GONE
             vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Left"
             vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.VISIBLE
         }
@@ -999,6 +1021,8 @@ internal fun MainActivity.showTvActions(id: String) {
                 onAccept = {
                     if (TvStore.isBtPc(tv)) {
                         btHid.stopAndUnregister(tv.ip)
+                    } else if (TvStore.isWifiPc(tv) && wifiPc.isConnectedTo(tv.ip)) {
+                        wifiPc.disconnect()
                     }
                     TvStore.remove(appPrefs, id)
                     if (TvStore.list(appPrefs).isEmpty() && client.tvIp.isBlank()) {

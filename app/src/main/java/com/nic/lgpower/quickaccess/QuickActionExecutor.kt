@@ -52,6 +52,7 @@ object QuickActionExecutor {
         action: QuickAccessPrefs.MiniAction,
     ): ActionOutcome {
         val appCtx = context.applicationContext
+        HeadlessIdleReaper.onBackgroundCommandStarted(appCtx)
         try {
             val target = QuickAccessPrefs.resolveControllableDevice(prefs, configuredTargetId)
                 ?: return ActionOutcome(false, message = "No controllable device saved")
@@ -72,7 +73,7 @@ object QuickActionExecutor {
             }
             return outcome
         } finally {
-            HeadlessIdleReaper.touchBackgroundActivity(appCtx)
+            HeadlessIdleReaper.onBackgroundCommandFinished(appCtx)
         }
     }
 
@@ -471,6 +472,7 @@ object QuickActionExecutor {
         shortcutLabel: String = "",
     ): ActionOutcome {
         val appCtx = context.applicationContext
+        HeadlessIdleReaper.onBackgroundCommandStarted(appCtx)
         try {
             val target = QuickAccessPrefs.resolveControllableDevice(prefs, configuredTargetId)
                 ?: return ActionOutcome(false, message = "No PC device saved")
@@ -513,7 +515,7 @@ object QuickActionExecutor {
             if (isWifi) HomeNetworkDetector.recordHomeNetwork(appCtx, prefs)
             return ActionOutcome(true, target.name)
         } finally {
-            HeadlessIdleReaper.touchBackgroundActivity(appCtx)
+            HeadlessIdleReaper.onBackgroundCommandFinished(appCtx)
         }
     }
 

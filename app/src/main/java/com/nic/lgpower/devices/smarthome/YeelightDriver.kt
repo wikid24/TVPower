@@ -189,33 +189,42 @@ object YeelightDriver : SmartDeviceDriver {
         return null
     }
 
+    private val openLocks = ConcurrentHashMap<String, Any>()
+
     private fun getOrOpenConnection(key: String, host: String, port: Int): PooledConnection? {
         val existing = pool[key]
         if (existing != null && !existing.socket.isClosed && existing.socket.isConnected) {
             return existing
         }
-        if (existing != null) {
-            pool.remove(key, existing)
-            existing.closeQuietly()
-        }
-        return try {
-            val sock = Socket()
-            val ctx = appContext
-            if (ctx != null && !LanNetwork.isTethered(ctx, host)) {
-                LanNetwork.get(ctx)?.let { net -> runCatching { net.bindSocket(sock) } }
+        val keyLock = openLocks.computeIfAbsent(key) { Any() }
+        synchronized(keyLock) {
+            val again = pool[key]
+            if (again != null && !again.socket.isClosed && again.socket.isConnected) {
+                return again
             }
-            sock.tcpNoDelay = true
-            sock.soTimeout = READ_TIMEOUT_MS
-            sock.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
-            val conn = PooledConnection(
-                socket = sock,
-                input = BufferedInputStream(sock.getInputStream()),
-                output = sock.getOutputStream(),
-            )
-            pool.put(key, conn)?.closeQuietly()
-            conn
-        } catch (_: Exception) {
-            null
+            if (again != null) {
+                pool.remove(key, again)
+                again.closeQuietly()
+            }
+            return try {
+                val sock = Socket()
+                val ctx = appContext
+                if (ctx != null && !LanNetwork.isTethered(ctx, host)) {
+                    LanNetwork.get(ctx)?.let { net -> runCatching { net.bindSocket(sock) } }
+                }
+                sock.tcpNoDelay = true
+                sock.soTimeout = READ_TIMEOUT_MS
+                sock.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+                val conn = PooledConnection(
+                    socket = sock,
+                    input = BufferedInputStream(sock.getInputStream()),
+                    output = sock.getOutputStream(),
+                )
+                pool[key] = conn
+                conn
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 

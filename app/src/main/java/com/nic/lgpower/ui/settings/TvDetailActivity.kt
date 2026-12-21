@@ -157,6 +157,9 @@ class TvDetailActivity : AppCompatActivity() {
                     removed = true
                     if (isBtPc) {
                         BluetoothHidClient.getInstance(this).stopAndUnregister(tv.ip)
+                    } else if (isWifiPc) {
+                        val wifi = com.nic.lgpower.devices.pc.WifiPcClient.getInstance(this)
+                        if (wifi.isConnectedTo(tv.ip)) wifi.disconnect()
                     }
                     TvStore.remove(prefs, tvId)
                     syncQuickAccessAndWidgets()

@@ -119,11 +119,20 @@ class WidgetConfigActivity : AppCompatActivity() {
         miniButtons.clear()
         miniButtons.addAll(WidgetCommand.effectiveMiniButtonsFor(existing.buttons, initialTarget))
 
-        dpadCustomized = existing.dpadSlots.size == WidgetCommand.DPAD_GRID_SIZE || existing.dpadBottomButtons.isNotEmpty()
+        dpadCustomized = existing.dpadSlots.size == WidgetCommand.DPAD_GRID_SIZE ||
+            existing.dpadBottomCustom ||
+            existing.dpadBottomButtons.isNotEmpty()
         dpadSlots.clear()
         dpadSlots.addAll(WidgetCommand.effectiveDpadSlotsFor(existing.dpadSlots, initialTarget))
         dpadBottomButtons.clear()
-        dpadBottomButtons.addAll(WidgetCommand.effectiveDpadBottomFor(existing.dpadBottomButtons, initialTarget, dpadSlots))
+        dpadBottomButtons.addAll(
+            WidgetCommand.effectiveDpadBottomFor(
+                existing.dpadBottomButtons,
+                initialTarget,
+                dpadSlots,
+                allowEmpty = existing.dpadBottomCustom,
+            )
+        )
 
         when (val a = existing.action) {
             is WidgetAction.DeviceCmd -> {
@@ -200,7 +209,12 @@ class WidgetConfigActivity : AppCompatActivity() {
                 val filteredGrid = WidgetCommand.effectiveDpadSlotsFor(dpadSlots, target)
                 dpadSlots.clear()
                 dpadSlots.addAll(filteredGrid)
-                val filteredBottom = WidgetCommand.effectiveDpadBottomFor(dpadBottomButtons, target, dpadSlots)
+                val filteredBottom = WidgetCommand.effectiveDpadBottomFor(
+                    dpadBottomButtons,
+                    target,
+                    dpadSlots,
+                    allowEmpty = dpadCustomized,
+                )
                 dpadBottomButtons.clear()
                 dpadBottomButtons.addAll(filteredBottom)
             }
@@ -441,13 +455,16 @@ class WidgetConfigActivity : AppCompatActivity() {
                     }
                     ActionCategory.SHORTCUT -> {
                         val pcs = controllable.filter { TvStore.isPc(it) }
-                        if (targetDeviceId.isNotBlank() && pcs.none { it.id == targetDeviceId }) {
-                            targetDeviceId = pcs.firstOrNull()?.id.orEmpty()
-                            qaShortcutSpec = ""
-                            qaShortcutLabel = ""
+                        if (targetDeviceId.isBlank() || pcs.none { it.id == targetDeviceId }) {
+                            val defaultPc = TvStore.active(prefs)?.takeIf { TvStore.isPc(it) }
+                                ?: pcs.firstOrNull()
+                            targetDeviceId = defaultPc?.id.orEmpty()
+                            if (pcs.none { it.id == targetDeviceId }) {
+                                qaShortcutSpec = ""
+                                qaShortcutLabel = ""
+                            }
                         }
                         val effectivePc = pcs.firstOrNull { it.id == targetDeviceId }
-                            ?: TvStore.active(prefs)?.takeIf { TvStore.isPc(it) }
                             ?: pcs.firstOrNull()
                         val shortcuts = effectivePc?.let { PcShortcutStore.listForDevice(prefs, it.id) }.orEmpty()
                         if (qaShortcutSpec.isBlank() && shortcuts.isNotEmpty()) {
@@ -599,8 +616,10 @@ class WidgetConfigActivity : AppCompatActivity() {
             } else {
                 emptyList()
             },
+            dpadBottomCustom = kind == WidgetKind.DPAD_REMOTE && dpadCustomized,
         )
         WidgetConfigStore.save(prefs, cfg)
+        com.nic.lgpower.core.HomeNetworkDetector.syncNetworkMonitor(this, prefs)
 
         val mgr = AppWidgetManager.getInstance(this)
         when (kind) {

@@ -177,11 +177,16 @@ class ShieldClient(context: Context) {
                 val serverCertRef = AtomicReference<X509Certificate?>(null)
                 val ctx = ShieldCert.sslContext(identity) { serverCertRef.set(it) }
                 val raw = openBoundSocket(ip, PAIRING_PORT, timeoutMs = 8_000)
-                sock = (ctx.socketFactory.createSocket(raw, ip, PAIRING_PORT, true) as SSLSocket).apply {
-                    soTimeout = 15_000
-                    useClientMode = true
-                    startHandshake()
+                val ssl = try {
+                    ctx.socketFactory.createSocket(raw, ip, PAIRING_PORT, true) as SSLSocket
+                } catch (e: Exception) {
+                    runCatching { raw.close() }
+                    throw e
                 }
+                sock = ssl
+                ssl.soTimeout = 15_000
+                ssl.useClientMode = true
+                ssl.startHandshake()
                 activeSocket.set(sock)
                 if (cancelled.get()) { sock.close(); return@Thread }
 
@@ -365,13 +370,18 @@ class ShieldClient(context: Context) {
                     val identity = ShieldCert.getOrCreate(prefs)
                     val ctx = ShieldCert.sslContext(identity)
                     val raw = openBoundSocket(targetIp, REMOTE_PORT, timeoutMs = 4_000)
-                    sock = (ctx.socketFactory.createSocket(raw, targetIp, REMOTE_PORT, true) as SSLSocket).apply {
-                        tcpNoDelay = true
-                        soTimeout = 10_000
-                        useClientMode = true
-                        startHandshake()
-                        soTimeout = 0
+                    val ssl = try {
+                        ctx.socketFactory.createSocket(raw, targetIp, REMOTE_PORT, true) as SSLSocket
+                    } catch (e: Exception) {
+                        runCatching { raw.close() }
+                        throw e
                     }
+                    sock = ssl
+                    ssl.tcpNoDelay = true
+                    ssl.soTimeout = 10_000
+                    ssl.useClientMode = true
+                    ssl.startHandshake()
+                    ssl.soTimeout = 0
                     synchronized(sessionLock) {
                         if (!watching || readerGeneration != gen) {
                             AppExecutors.io { runCatching { sock.close() } }
@@ -395,13 +405,21 @@ class ShieldClient(context: Context) {
                         handleIncoming(frame)
                     }
                 } catch (_: Exception) {
+                    val toCloseSock = sock
+                    if (toCloseSock != null && remoteSocket !== toCloseSock) {
+                        AppExecutors.io { runCatching { toCloseSock.close() } }
+                    }
                     synchronized(sessionLock) {
                         if (remoteSocket === sock) closeSocketLocked()
-                        if (!watching || readerGeneration != gen) return
+                        if (!watching || readerGeneration != gen) {
+                            readyLatch.countDown()
+                            return
+                        }
                         // If no UI listener is attached (headless widget or user switched away),
                         // stop reconnecting in the background to protect battery life.
                         if (onStatusChanged == null) {
                             watching = false
+                            readyLatch.countDown()
                             return
                         }
                     }
@@ -522,6 +540,7 @@ class ShieldClient(context: Context) {
         handshakeReady = false
         currentStarted = false
         hasReceivedStart = false
+        readyLatch.countDown()
         readyLatch = CountDownLatch(1)
         negotiatedFeatures = ShieldProto.FEATURES_ALL
         imeCounter = 0
@@ -624,12 +643,17 @@ class ShieldClient(context: Context) {
                 val connectTimeout = (attemptDeadline - System.currentTimeMillis()).toInt().coerceIn(500, 2_200)
                 val raw = openBoundSocket(targetIp, REMOTE_PORT, timeoutMs = connectTimeout)
                 val hsTimeout = (attemptDeadline - System.currentTimeMillis()).toInt().coerceIn(500, 2_500)
-                sock = (ctx.socketFactory.createSocket(raw, targetIp, REMOTE_PORT, true) as SSLSocket).apply {
-                    tcpNoDelay = true
-                    soTimeout = hsTimeout
-                    useClientMode = true
-                    startHandshake()
+                val ssl = try {
+                    ctx.socketFactory.createSocket(raw, targetIp, REMOTE_PORT, true) as SSLSocket
+                } catch (e: Exception) {
+                    runCatching { raw.close() }
+                    throw e
                 }
+                sock = ssl
+                ssl.tcpNoDelay = true
+                ssl.soTimeout = hsTimeout
+                ssl.useClientMode = true
+                ssl.startHandshake()
                 val inp = sock.inputStream
                 val out = sock.outputStream
                 var features = ShieldProto.FEATURES_ALL

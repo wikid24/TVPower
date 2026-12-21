@@ -76,7 +76,9 @@ internal fun MainActivity.setupPcModeControls() {
             flushPendingPcTextEdit()
             clearPcKeyboardBuffer()
         },
-    )
+    ).also {
+        it.isCtrlLocked = { (pcLockedMods and HidProtocol.MOD_LEFT_CTRL) != 0 }
+    }
     surface.setOnTouchListener { v, ev ->
         pcTouchpadGesture?.onTouch(v, ev) ?: false
     }
@@ -139,12 +141,20 @@ internal fun MainActivity.setupPcInlineKeyboard() {
                             if (!pcSink().isConnected()) {
                                 reconnectActivePc()
                             } else {
+                                // Clear local diff buffer on nav/delete holds so subsequent typing never desyncs
+                                clearPcKeyboardBuffer()
                                 pcSink().sendKeyTap(hidCode, pcOneShotMods or pcLockedMods)
                             }
                             statusHandler.postDelayed(this, 55L)
                         }
                     }
                     pcKeyRepeatRunnable = repeat
+                    activeHoldReleases[v] = {
+                        v.isPressed = false
+                        cancelledByScroll = true
+                        statusHandler.removeCallbacks(repeat)
+                        if (pcKeyRepeatRunnable === repeat) pcKeyRepeatRunnable = null
+                    }
                     statusHandler.postDelayed(repeat, 320L)
                     true
                 }
@@ -340,6 +350,16 @@ internal fun MainActivity.setupPcInlineKeyboard() {
                 input.setSelection(pcCursorPos.coerceIn(0, pcLastSentText.length))
                 pcResettingInput = false
                 updatePcKeyboardPlaceholderVisibility(pcLastSentText.isEmpty())
+                return@doAfterTextChanged
+            } else if (diff.backspaces > 0 && diff.textToType.isEmpty()) {
+                // Soft-keyboard Backspace with an active modifier (e.g., Ctrl+Backspace): send
+                // modified Backspace, consume one-shot modifiers, and clear local diff buffer.
+                pcSink().sendKeyRepeat(HidProtocol.KEY_BACKSPACE, diff.backspaces, activeMods)
+                if (pcOneShotMods != 0) {
+                    pcOneShotMods = 0
+                    refreshPcModifierUi()
+                }
+                clearPcKeyboardBuffer()
                 return@doAfterTextChanged
             }
         }
@@ -800,11 +820,12 @@ internal fun MainActivity.reconnectActivePc(userTappedBanner: Boolean = false) {
 
 internal fun MainActivity.promptWifiPcRepair(ip: String, name: String) {
     if (ip.isBlank()) return
+    val targetDeviceId = TvStore.activeId(appPrefs)
     Toast.makeText(this, "Requesting pairing PIN from $name…", Toast.LENGTH_SHORT).show()
     AppExecutors.io {
         val res = wifiPc.startPairing(ip)
         runOnUiThread {
-            if (isFinishing) { res.getOrNull()?.close(); return@runOnUiThread }
+            if (isFinishing || isDestroyed) { res.getOrNull()?.close(); return@runOnUiThread }
             val session = res.getOrNull()
             if (session == null) {
                 Toast.makeText(this, "Can't reach TV Power PC Server at $ip", Toast.LENGTH_SHORT).show()
@@ -815,11 +836,13 @@ internal fun MainActivity.promptWifiPcRepair(ip: String, name: String) {
                 inputType = android.text.InputType.TYPE_CLASS_NUMBER
                 setSingleLine(true)
             }
-            androidx.appcompat.app.AlertDialog.Builder(this)
+            val submitted = java.util.concurrent.atomic.AtomicBoolean(false)
+            val dlg = androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("Pair with $name")
                 .setMessage("Enter the 6-digit PIN shown in your PC's taskbar notification.")
                 .setView(input)
                 .setPositiveButton("Pair") { _, _ ->
+                    submitted.set(true)
                     val pin = input.text.toString().trim()
                     AppExecutors.io {
                         val tokenRes = session.submitPin(pin)
@@ -827,10 +850,16 @@ internal fun MainActivity.promptWifiPcRepair(ip: String, name: String) {
                         runOnUiThread {
                             val token = tokenRes.getOrNull()
                             if (token != null) {
-                                appPrefs.edit().putString("client_key", token).apply()
-                                TvStore.syncFromLive(appPrefs)
-                                wifiPc.connect(ip, token, name)
-                            } else {
+                                // Only write live client_key if the same PC is still active so switching
+                                // to a TV mid-PIN never overwrites the TV's saved pairing key.
+                                if (targetDeviceId != null && TvStore.activeId(appPrefs) == targetDeviceId) {
+                                    appPrefs.edit().putString("client_key", token).apply()
+                                    TvStore.syncFromLive(appPrefs)
+                                    wifiPc.connect(ip, token, name)
+                                } else if (targetDeviceId != null) {
+                                    TvStore.updateClientKey(appPrefs, targetDeviceId, token)
+                                }
+                            } else if (!isFinishing && !isDestroyed) {
                                 Toast.makeText(this, "PIN didn't match — try again", Toast.LENGTH_SHORT).show()
                             }
                         }
@@ -838,7 +867,14 @@ internal fun MainActivity.promptWifiPcRepair(ip: String, name: String) {
                 }
                 .setNegativeButton("Cancel") { _, _ -> session.close() }
                 .setOnCancelListener { session.close() }
-                .show()
+                .setOnDismissListener {
+                    if (!submitted.get()) session.close()
+                    wifiRepairDialog = null
+                }
+                .create()
+            wifiRepairDialog?.dismiss()
+            wifiRepairDialog = dlg
+            dlg.show()
         }
     }
 }
@@ -1059,7 +1095,7 @@ internal fun MainActivity.refreshPcShortcuts() {
     val sig = buildString {
         append(baseSig).append('|').append(accentColor).append('|').append(showTopBar)
             .append('|').append(editMode).append('|').append(size.name)
-        items.forEach { append('|').append(it.id).append(':').append(it.label).append(':').append(it.categoryKey) }
+        items.forEach { append('|').append(it.id).append(':').append(it.label).append(':').append(it.spec).append(':').append(it.categoryKey) }
     }
     if (wrap.childCount > 0 && lastPcShortcutsSig == sig) {
         wrap.visibility = View.VISIBLE
@@ -1513,6 +1549,11 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                             isFocusable = true
                             setOnClickListener {
                                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                if (!wifiPc.isConnected()) {
+                                    Toast.makeText(it.context, "PC not connected over Wi-Fi — reconnecting…", Toast.LENGTH_SHORT).show()
+                                    reconnectActivePc()
+                                    return@setOnClickListener
+                                }
                                 maybeAutoSwitchLinkedTvOnInput()
                                 wifiPc.launchApp(app.id)
                                 dialog.dismiss()

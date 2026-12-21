@@ -205,6 +205,12 @@ internal fun MainActivity.setDpadRepeatListener(
                     true
                 } else {
                     hold = holds.begin()
+                    activeHoldReleases[v] = {
+                        hl.sector = -1; hl.invalidate()
+                        v.isPressed = false
+                        holds.end(hold)
+                        repeatHandler.removeCallbacks(repeatRunnable)
+                    }
                     sendKeyCommand(webOsBlock)
                     repeatHandler.postDelayed(repeatRunnable, 400L)
                     true
@@ -214,6 +220,7 @@ internal fun MainActivity.setDpadRepeatListener(
                 if (shieldHeld || shieldMode) {
                     releaseShieldHold()
                 } else {
+                    activeHoldReleases.remove(v)
                     hl.sector = -1; hl.invalidate()
                     v.isPressed = false
                     holds.end(hold)
@@ -837,7 +844,13 @@ internal fun MainActivity.setupPillDrag(
                 true
             }
             MotionEvent.ACTION_CANCEL -> {
+                val wasDragging = isDragging
                 cancelPillHold()
+                if (wasDragging && sliderEnabled()) {
+                    val level = ((1f - event.y / pillHeightPx) * 100).toInt().coerceIn(0, 100)
+                    onDragEnd(level)
+                }
+                onActionUp?.invoke()
                 true
             }
             else -> false

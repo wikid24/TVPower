@@ -387,11 +387,7 @@ object QuickAccessPrefs {
         prefs: SharedPreferences,
         target: TvStore.Tv?,
     ): List<WebOsClient.TvApp> {
-        val key = when {
-            target != null && TvStore.isWifiPc(target) -> "wifi_pc_shortcuts_${target.id}"
-            target != null -> "app_shortcuts_${target.id}"
-            else -> TvStore.shortcutsKey(prefs)
-        }
+        val key = if (target != null) "app_shortcuts_${target.id}" else TvStore.shortcutsKey(prefs)
         val raw = prefs.getString(key, null)
         if (!raw.isNullOrBlank()) {
             val parsed = runCatching {
@@ -401,7 +397,8 @@ object QuickAccessPrefs {
                         val o = arr.getJSONObject(i)
                         val id = o.optString("id")
                         val title = o.optString("title", id)
-                        if (id.isNotBlank()) add(WebOsClient.TvApp(id, title, o.optString("iconUrl").ifBlank { null }))
+                        val icon = o.optString("iconUrl").ifBlank { o.optString("icon") }.ifBlank { null }
+                        if (id.isNotBlank()) add(WebOsClient.TvApp(id, title, icon))
                     }
                 }
             }.getOrDefault(emptyList())

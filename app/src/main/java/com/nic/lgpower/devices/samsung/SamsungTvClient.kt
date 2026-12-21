@@ -57,8 +57,6 @@ class SamsungTvClient(context: Context) {
             prefs.edit().putBoolean("samsung_frame_${TvStore.activeId(prefs).orEmpty()}", value).apply()
         }
 
-    private var cachedTokenAuthSupport: Boolean? = null
-
     sealed class Result {
         data object Success : Result()
         data class Error(val message: String) : Result()
@@ -82,7 +80,10 @@ class SamsungTvClient(context: Context) {
         }
 
         private val lock = Any()
+        private val connectLock = Any()
+        private val tokenAuthSupportByIp = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
         @Volatile private var activeWs: WebSocket? = null
+        @Volatile private var pendingWs: WebSocket? = null
         @Volatile private var activeIp: String = ""
         @Volatile private var activeReady: Boolean = false
         @Volatile private var pendingAppsLatch: CountDownLatch? = null
@@ -90,14 +91,22 @@ class SamsungTvClient(context: Context) {
 
         fun resetConnection() {
             val ws: WebSocket?
+            val pending: WebSocket?
             synchronized(lock) {
                 ws = activeWs
+                pending = pendingWs
                 activeWs = null
+                pendingWs = null
                 activeIp = ""
                 activeReady = false
             }
-            if (ws != null) {
-                AppExecutors.io { runCatching { ws.close(1000, "reset") } }
+            if (ws != null || pending != null) {
+                AppExecutors.io {
+                    runCatching { ws?.close(1000, "reset") }
+                    if (pending != null && pending !== ws) {
+                        runCatching { pending.cancel() }
+                    }
+                }
             }
         }
     }
@@ -185,22 +194,38 @@ class SamsungTvClient(context: Context) {
     /**
      * Pairs with a Samsung Tizen TV at [ip] (blocking; call on a background thread).
      * Waits up to [timeoutMs] for the user to tap "Allow" on the TV screen, returning the token.
+     * Does NOT overwrite live `client_key` in prefs so pairing a second TV never corrupts the
+     * currently active device's saved key.
      */
     fun pair(ip: String, timeoutMs: Long = 35_000L): PairResult {
         resetConnection()
         val info = SamsungDiscovery.probe(appContext, ip, timeoutMs = 1500)?.info
         val useSecure = info?.tokenAuthSupport ?: true
         if (info != null) {
-            cachedTokenAuthSupport = info.tokenAuthSupport
+            tokenAuthSupportByIp[ip] = info.tokenAuthSupport
         }
 
-        val first = openAndWaitForConnect(ip, existingToken = "", secure = useSecure, timeoutMs = timeoutMs)
-        if (first is PairResult.Error && useSecure) {
-            // Fallback for older 2016–2017 Tizen models that only listen on ws://8001
-            return openAndWaitForConnect(ip, existingToken = "", secure = false, timeoutMs = timeoutMs)
-                .let { res ->
-                    if (res is PairResult.Paired) PairResult.Paired(res.token, info) else res
-                }
+        val first = openAndWaitForConnect(
+            ip,
+            existingToken = "",
+            secure = useSecure,
+            timeoutMs = timeoutMs,
+            persistToken = false,
+        )
+        // Only fall back to ws://8001 for older 2016–2017 models when tokenAuthSupport wasn't confirmed
+        // and the failure wasn't a user-prompt timeout on an already-connected wss://8002 TV.
+        if (first is PairResult.Error && useSecure && info?.tokenAuthSupport != true &&
+            !first.message.contains("Timed out", ignoreCase = true)
+        ) {
+            return openAndWaitForConnect(
+                ip,
+                existingToken = "",
+                secure = false,
+                timeoutMs = timeoutMs,
+                persistToken = false,
+            ).let { res ->
+                if (res is PairResult.Paired) PairResult.Paired(res.token, info) else res
+            }
         }
         return if (first is PairResult.Paired) PairResult.Paired(first.token, info) else first
     }
@@ -210,6 +235,7 @@ class SamsungTvClient(context: Context) {
         existingToken: String,
         secure: Boolean,
         timeoutMs: Long,
+        persistToken: Boolean = true,
     ): PairResult {
         val latch = CountDownLatch(1)
         val resultRef = AtomicReference<PairResult?>(null)
@@ -221,12 +247,18 @@ class SamsungTvClient(context: Context) {
                 when (val ev = SamsungProto.parseIncomingEvent(text)) {
                     is SamsungProto.IncomingEvent.Connected -> {
                         val tok = ev.token ?: existingToken
+                        val replaced: WebSocket?
                         synchronized(lock) {
+                            if (pendingWs === webSocket) pendingWs = null
+                            replaced = if (activeWs !== webSocket) activeWs else null
                             activeWs = webSocket
                             activeIp = ip
                             activeReady = true
                         }
-                        if (tok.isNotEmpty() && tok != token) {
+                        if (replaced != null) {
+                            AppExecutors.io { runCatching { replaced.close(1000, "replaced") } }
+                        }
+                        if (persistToken && tok.isNotEmpty() && tok != token && ip == tvIp) {
                             token = tok
                         }
                         resultRef.compareAndSet(null, PairResult.Paired(tok, null))
@@ -250,6 +282,7 @@ class SamsungTvClient(context: Context) {
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 synchronized(lock) {
+                    if (pendingWs === webSocket) pendingWs = null
                     if (activeWs === webSocket) {
                         activeWs = null
                         activeReady = false
@@ -261,17 +294,30 @@ class SamsungTvClient(context: Context) {
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 synchronized(lock) {
+                    if (pendingWs === webSocket) pendingWs = null
                     if (activeWs === webSocket) {
                         activeWs = null
                         activeReady = false
                     }
                 }
+                resultRef.compareAndSet(null, PairResult.Error("Connection closed"))
+                latch.countDown()
             }
         })
 
+        val prevPending = synchronized(lock) {
+            val prev = pendingWs
+            pendingWs = ws
+            prev
+        }
+        if (prevPending != null && prevPending !== ws) {
+            AppExecutors.io { runCatching { prevPending.cancel() } }
+        }
+
         val done = latch.await(timeoutMs, TimeUnit.MILLISECONDS)
         if (!done) {
-            runCatching { ws.close(1000, "timeout") }
+            synchronized(lock) { if (pendingWs === ws) pendingWs = null }
+            runCatching { ws.cancel() }
             return PairResult.Error("Timed out waiting for TV to accept pairing")
         }
         return resultRef.get() ?: PairResult.Error("Connection closed")
@@ -284,20 +330,31 @@ class SamsungTvClient(context: Context) {
         synchronized(lock) {
             if (activeWs != null && activeReady && activeIp == ip) return Result.Success
         }
-        val secure = cachedTokenAuthSupport ?: true
-        val res = openAndWaitForConnect(ip, existingToken = token, secure = secure, timeoutMs = 5_000L)
-        return when (res) {
-            is PairResult.Paired -> Result.Success
-            is PairResult.Denied -> Result.Error(res.message)
-            is PairResult.Error -> {
-                if (secure && token.isBlank()) {
-                    val fallback = openAndWaitForConnect(ip, existingToken = "", secure = false, timeoutMs = 4_000L)
-                    if (fallback is PairResult.Paired) {
-                        cachedTokenAuthSupport = false
-                        return Result.Success
+        return synchronized(connectLock) {
+            synchronized(lock) {
+                if (activeWs != null && activeReady && activeIp == ip) return Result.Success
+            }
+            val secure = tokenAuthSupportByIp[ip] ?: true
+            val res = openAndWaitForConnect(ip, existingToken = token, secure = secure, timeoutMs = 5_000L)
+            when (res) {
+                is PairResult.Paired -> Result.Success
+                is PairResult.Denied -> Result.Error(res.message)
+                is PairResult.Error -> {
+                    if (secure && token.isBlank()) {
+                        val fallback = openAndWaitForConnect(ip, existingToken = "", secure = false, timeoutMs = 4_000L)
+                        if (fallback is PairResult.Paired) {
+                            tokenAuthSupportByIp[ip] = false
+                            return@synchronized Result.Success
+                        }
+                    } else if (!secure) {
+                        val fallback = openAndWaitForConnect(ip, existingToken = token, secure = true, timeoutMs = 4_000L)
+                        if (fallback is PairResult.Paired) {
+                            tokenAuthSupportByIp[ip] = true
+                            return@synchronized Result.Success
+                        }
                     }
+                    Result.Error(res.message)
                 }
-                Result.Error(res.message)
             }
         }
     }
@@ -337,7 +394,7 @@ class SamsungTvClient(context: Context) {
         val ip = tvIp
         if (ip.isBlank()) return null
         return SamsungDiscovery.probe(appContext, ip, timeoutMs)?.info?.also { info ->
-            cachedTokenAuthSupport = info.tokenAuthSupport
+            tokenAuthSupportByIp[ip] = info.tokenAuthSupport
             if (info.frameTvSupport) isFrameTv = true
             if (info.wifiMac.isNotBlank() && tvMac.isBlank()) {
                 prefs.edit().putString("tv_mac", info.wifiMac).apply()

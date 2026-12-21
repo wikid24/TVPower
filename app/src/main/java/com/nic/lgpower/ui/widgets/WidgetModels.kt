@@ -181,17 +181,20 @@ enum class WidgetCommand(
             }
         }
 
-        /** Resolves the 1–5 bottom-bar commands for [target] on the D-Pad Remote widget. */
+        /** Resolves the 0–5 bottom-bar commands for [target] on the D-Pad Remote widget. */
         fun effectiveDpadBottomFor(
             configured: List<WidgetCommand>,
             target: TvStore.Tv?,
             gridSlots: List<WidgetCommand>,
+            allowEmpty: Boolean = false,
         ): List<WidgetCommand> {
-            if (configured.isEmpty()) return defaultDpadBottomFor(target, gridSlots)
+            if (configured.isEmpty()) {
+                return if (allowEmpty) emptyList() else defaultDpadBottomFor(target, gridSlots)
+            }
             if (target == null) return configured.take(MAX_MINI_BUTTONS)
             val caps = DeviceCapabilities.forDevice(target)
             val filtered = configured.filter { it.isSupportedBy(caps) }.distinct().take(MAX_MINI_BUTTONS)
-            return filtered.ifEmpty { defaultDpadBottomFor(target, gridSlots) }
+            return if (filtered.isEmpty() && !allowEmpty) defaultDpadBottomFor(target, gridSlots) else filtered
         }
 
         /** All commands offered when customizing any D-Pad grid slot (includes arrows + OK + actions). */
@@ -303,8 +306,10 @@ data class WidgetConfig(
     val buttons: List<WidgetCommand> = WidgetCommand.DEFAULT_MINI_BUTTONS,
     /** Custom 9-slot 3×3 grid when [kind] == [WidgetKind.DPAD_REMOTE]; empty = device defaults. */
     val dpadSlots: List<WidgetCommand> = emptyList(),
-    /** Custom 1–5 bottom-bar buttons when [kind] == [WidgetKind.DPAD_REMOTE]; empty = device defaults. */
+    /** Custom 0–5 bottom-bar buttons when [kind] == [WidgetKind.DPAD_REMOTE]; empty = device defaults unless [dpadBottomCustom] is true. */
     val dpadBottomButtons: List<WidgetCommand> = emptyList(),
+    /** True when the user explicitly customized the D-Pad bottom bar (allows saving 0 buttons). */
+    val dpadBottomCustom: Boolean = false,
 )
 
 /**
@@ -343,11 +348,12 @@ object WidgetConfigStore {
             config.dpadSlots.forEach { slotsArr.put(it.id) }
             o.put("dpadSlots", slotsArr)
         }
-        if (config.dpadBottomButtons.isNotEmpty()) {
+        if (config.dpadBottomCustom || config.dpadBottomButtons.isNotEmpty()) {
             val bottomArr = JSONArray()
             config.dpadBottomButtons.distinct().take(WidgetCommand.MAX_MINI_BUTTONS)
                 .forEach { bottomArr.put(it.id) }
             o.put("dpadBottomButtons", bottomArr)
+            o.put("dpadBottomCustom", true)
         }
         return o.toString()
     }
@@ -389,6 +395,7 @@ object WidgetConfigStore {
             } else {
                 emptyList()
             }
+            val dpadBottomCustom = o.optBoolean("dpadBottomCustom", dpadBottomButtons.isNotEmpty())
             WidgetConfig(
                 widgetId = widgetId,
                 kind = kind,
@@ -398,6 +405,7 @@ object WidgetConfigStore {
                 buttons = buttons,
                 dpadSlots = dpadSlots,
                 dpadBottomButtons = dpadBottomButtons,
+                dpadBottomCustom = dpadBottomCustom,
             )
         }.getOrElse {
             WidgetConfig(widgetId = widgetId, kind = defaultKind)

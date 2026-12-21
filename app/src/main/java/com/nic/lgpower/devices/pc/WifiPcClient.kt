@@ -685,8 +685,17 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
             }
             is Action.KeyCombo ->
                 sendTcpSafe(WifiPcProto.OP_KEY_COMBO, WifiPcProto.keyComboPayload(action.modifiers, action.keyCodes))
-            is Action.Text ->
-                sendTcpSafe(WifiPcProto.OP_TEXT_UTF8, WifiPcProto.textPayload(action.text))
+            is Action.Text -> {
+                // Chunk large pastes so every UTF-8 frame stays well within MAX_FRAME_LEN (4095 B)
+                val text = action.text
+                var idx = 0
+                while (idx < text.length) {
+                    val end = (idx + 900).coerceAtMost(text.length)
+                    val safeEnd = if (end < text.length && Character.isHighSurrogate(text[end - 1])) end - 1 else end
+                    if (!sendTcpSafe(WifiPcProto.OP_TEXT_UTF8, WifiPcProto.textPayload(text.substring(idx, safeEnd)))) return
+                    idx = safeEnd
+                }
+            }
             is Action.ConsumerTap ->
                 sendTcpSafe(WifiPcProto.OP_CONSUMER_TAP, WifiPcProto.consumerTapPayload(action.usage))
             is Action.SystemAction ->

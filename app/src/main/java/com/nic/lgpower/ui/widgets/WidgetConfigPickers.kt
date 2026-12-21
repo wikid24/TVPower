@@ -242,7 +242,12 @@ internal fun WidgetConfigActivity.openLightsTargetPicker(theme: ThemeConfig) {
     }
     showPickerSheet("Select Lights / Group", items) { key ->
         val parts = key.split('|', limit = 2)
-        qaLightsProfileId = parts.getOrElse(0) { "" }
+        val newProfileId = parts.getOrElse(0) { "" }
+        if (newProfileId != qaLightsProfileId) {
+            qaLightsSceneId = ""
+            qaLightsSceneName = ""
+        }
+        qaLightsProfileId = newProfileId
         qaLightsGroupId = parts.getOrElse(1) { "" }
         renderAll(theme)
     }

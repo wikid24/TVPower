@@ -259,39 +259,41 @@ internal fun WebOsClient.watchForPairingImpl(
     onPromptShown: () -> Unit,
     onPaired: () -> Unit
 ): () -> Unit {
-    val flags = intArrayOf(1, 0) // [0] = running (1=true), [1] = promptShown (1=true)
+    val running = java.util.concurrent.atomic.AtomicBoolean(true)
+    val promptShown = java.util.concurrent.atomic.AtomicBoolean(false)
     // Held while a key is stored and while stopping, so a pairing the user already backed
     // out of can't land its key afterwards
     val stopLock = Any()
     val current = AtomicReference<WebSocket?>()
+    val currentLatch = AtomicReference<CountDownLatch?>()
 
-    Thread {
-        fun running() = flags[0] == 1
-        fun promptShown() = flags[1] == 1
-        while (running()) {
+    Thread({
+        while (running.get()) {
             // Pairs against the candidate IP directly — it's only persisted once
             // pairing succeeds, so abandoning setup doesn't lock in a TV
-            val req = Request.Builder().url("wss://$ip:${WebOsClient.TV_PORT}").build()
+            val req = runCatching { Request.Builder().url("wss://$ip:${WebOsClient.TV_PORT}").build() }.getOrNull()
+                ?: break
             val savedKey = prefs.getString("client_key", null)
-            val http = buildClient()
+            val http = buildClient(targetHost = ip)
             val latch = CountDownLatch(1)
+            currentLatch.set(latch)
 
-            current.set(http.newWebSocket(req, object : WebSocketListener() {
+            val ws = http.newWebSocket(req, object : WebSocketListener() {
                 override fun onOpen(ws: WebSocket, response: Response) {
-                    if (!running()) { ws.close(1000, null); latch.countDown(); return }
+                    if (!running.get()) { ws.close(1000, null); latch.countDown(); return }
                     ws.send(buildRegistration(savedKey))
                 }
                 override fun onMessage(ws: WebSocket, text: String) {
-                    if (!running()) { ws.close(1000, null); latch.countDown(); return }
+                    if (!running.get()) { ws.close(1000, null); latch.countDown(); return }
                     val json = runCatching { JSONObject(text) }.getOrNull() ?: return
                     when {
                         json.optString("type") == "registered" -> {
                             val key = json.optJSONObject("payload")?.optString("client-key")
                             val stillWanted = synchronized(stopLock) {
-                                running().also { wanted ->
+                                running.get().also { wanted ->
                                     if (wanted) {
                                         if (!key.isNullOrEmpty()) prefs.edit().putString("client_key", key).apply()
-                                        flags[0] = 0
+                                        running.set(false)
                                     }
                                 }
                             }
@@ -300,7 +302,7 @@ internal fun WebOsClient.watchForPairingImpl(
                             if (stillWanted) onPaired()
                         }
                         json.optString("type") == "response" && json.optString("id") == "reg_0" -> {
-                            if (!promptShown()) { flags[1] = 1; onPromptShown() }
+                            if (promptShown.compareAndSet(false, true)) onPromptShown()
                             // Keep connection alive — WebOS sends "registered" on the same
                             // socket once the user taps Accept on the TV
                         }
@@ -308,16 +310,42 @@ internal fun WebOsClient.watchForPairingImpl(
                 }
                 override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) { latch.countDown() }
                 override fun onClosed(ws: WebSocket, code: Int, reason: String) { latch.countDown() }
-            }))
+            })
 
-            latch.await(30, TimeUnit.SECONDS)
-            if (running()) Thread.sleep(2000)
+            val stoppedEarly = synchronized(stopLock) {
+                if (!running.get()) {
+                    true
+                } else {
+                    current.getAndSet(ws)?.cancel()
+                    false
+                }
+            }
+            if (stoppedEarly) {
+                ws.cancel()
+                break
+            }
+
+            // While the prompt is visible on TV, wait up to 120 s on the same socket instead of
+            // churning every 30 s; before prompt appears, retry faster if initial connect stalls.
+            val waitSecs = if (promptShown.get()) 120L else 30L
+            latch.await(waitSecs, TimeUnit.SECONDS)
+            // Always close/cancel the finished or timed-out socket before opening a new one
+            if (current.compareAndSet(ws, null)) {
+                runCatching { ws.cancel() }
+            }
+            if (running.get()) {
+                runCatching { Thread.sleep(2000) }
+            }
         }
-    }.start()
+    }, "webos-pair").start()
 
     return {
-        synchronized(stopLock) { flags[0] = 0 }
+        val toCancel = synchronized(stopLock) {
+            running.set(false)
+            current.getAndSet(null)
+        }
         // Closing the socket also takes the pairing prompt off the TV
-        current.get()?.cancel()
+        runCatching { toCancel?.cancel() }
+        currentLatch.get()?.countDown()
     }
 }

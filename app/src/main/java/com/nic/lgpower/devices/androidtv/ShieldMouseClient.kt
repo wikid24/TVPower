@@ -319,11 +319,16 @@ class ShieldMouseClient(context: Context) {
                 val ctx = ShieldCert.sslContext(bootstrap) { serverCertRef.set(it) }
                 val port = prefs.getInt(portKey(ip), ShieldMouseProto.DEFAULT_PORT)
                 val raw = openBoundSocket(ip, port, timeoutMs = 6_000)
-                sock = (ctx.socketFactory.createSocket(raw, ip, port, true) as SSLSocket).apply {
-                    soTimeout = 15_000
-                    useClientMode = true
-                    startHandshake()
+                val ssl = try {
+                    ctx.socketFactory.createSocket(raw, ip, port, true) as SSLSocket
+                } catch (e: Exception) {
+                    runCatching { raw.close() }
+                    throw e
                 }
+                sock = ssl
+                ssl.soTimeout = 15_000
+                ssl.useClientMode = true
+                ssl.startHandshake()
                 val serverCert = (serverCertRef.get()
                     ?: sock.session.peerCertificates.firstOrNull() as? X509Certificate)
                     ?: throw IllegalStateException("Shield did not present a certificate")
@@ -507,12 +512,17 @@ class ShieldMouseClient(context: Context) {
             val ctx = ShieldCert.sslContext(identity) { serverCertRef.set(it) }
             val port = prefs.getInt(portKey(ip), ShieldMouseProto.DEFAULT_PORT)
             val raw = openBoundSocket(ip, port, timeoutMs = 4_000)
-            sock = (ctx.socketFactory.createSocket(raw, ip, port, true) as SSLSocket).apply {
-                tcpNoDelay = true
-                soTimeout = 4_000
-                useClientMode = true
-                startHandshake()
+            val ssl = try {
+                ctx.socketFactory.createSocket(raw, ip, port, true) as SSLSocket
+            } catch (e: Exception) {
+                runCatching { raw.close() }
+                throw e
             }
+            sock = ssl
+            ssl.tcpNoDelay = true
+            ssl.soTimeout = 4_000
+            ssl.useClientMode = true
+            ssl.startHandshake()
             val serverCert = (serverCertRef.get()
                 ?: sock.session.peerCertificates.firstOrNull() as? X509Certificate)
                 ?: throw IllegalStateException("Shield did not present a certificate")

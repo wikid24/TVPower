@@ -86,11 +86,25 @@ fun Activity.showPickerSheet(
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
             })
         }
-        // Let the ripple show before the sheet goes away
-        row.setOnClickListener { row.postDelayed({ dialog.dismiss(); onSelect(id) }, 110) }
+        // Let the ripple show before the sheet goes away (guarded against double-taps)
+        val picked = java.util.concurrent.atomic.AtomicBoolean(false)
+        row.setOnClickListener {
+            if (!picked.compareAndSet(false, true)) return@setOnClickListener
+            row.postDelayed({
+                if (dialog.isShowing) {
+                    dialog.dismiss()
+                    onSelect(id)
+                }
+            }, 110)
+        }
         if (onLongPress != null) row.setOnLongClickListener {
+            if (!picked.compareAndSet(false, true)) return@setOnLongClickListener true
             it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-            dialog.dismiss(); onLongPress(id); true
+            if (dialog.isShowing) {
+                dialog.dismiss()
+                onLongPress(id)
+            }
+            true
         }
         card.addView(row)
     }

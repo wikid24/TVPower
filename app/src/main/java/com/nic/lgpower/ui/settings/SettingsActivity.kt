@@ -400,21 +400,25 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        fun downloadMissingIcons(apps: List<WebOsClient.TvApp>) {
-            val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+        fun downloadMissingIcons(apps: List<WebOsClient.TvApp>, forDeviceId: String?) {
             apps.forEach { app ->
                 val url = app.iconUrl
                 if (url.isNullOrEmpty()) return@forEach
                 if (client.loadCachedIcon(app.id) != null) return@forEach
-                pool.submit {
+                AppExecutors.io {
+                    if (isFinishing || isDestroyed || TvStore.activeId(prefs) != forDeviceId) return@io
                     client.cacheIcon(app.id, url)
-                    runOnUiThread { adapter.refreshItem(app.id) }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && TvStore.activeId(prefs) == forDeviceId) {
+                            adapter.refreshItem(app.id)
+                        }
+                    }
                 }
             }
-            pool.shutdown()
         }
 
         btnLoadApps.setOnClickListener { loadBtn ->
+            val requestDeviceId = TvStore.activeId(prefs)
             if (TvStore.activeIsAndroidTvFamily(prefs)) {
                 val isGenericAndroidTv = TvStore.activeIsAndroidTv(prefs)
                 if (!isGenericAndroidTv && !shieldClient.isServicePaired()) {
@@ -432,6 +436,7 @@ class SettingsActivity : AppCompatActivity() {
                 AppExecutors.io {
                     val apps = shieldClient.listApps()
                     runOnUiThread {
+                        if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
                         loadAppsSpinner.visibility = View.GONE
                         loadBtn.isEnabled = true
                         if (apps.isEmpty()) {
@@ -457,7 +462,7 @@ class SettingsActivity : AppCompatActivity() {
                         adapter.setApps(apps, current)
                         appsGrid.visibility = View.VISIBLE
                         updateSummary(adapter.selectedApps)
-                        downloadMissingIcons(apps)
+                        downloadMissingIcons(apps, requestDeviceId)
                     }
                 }
                 return@setOnClickListener
@@ -468,6 +473,7 @@ class SettingsActivity : AppCompatActivity() {
                 AppExecutors.io {
                     val apps = samsungClient.fetchInstalledApps()
                     runOnUiThread {
+                        if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
                         loadAppsSpinner.visibility = View.GONE
                         loadBtn.isEnabled = true
                         if (apps.isEmpty()) {
@@ -487,6 +493,7 @@ class SettingsActivity : AppCompatActivity() {
                 AppExecutors.io {
                     val (apps, error) = rokuClient.listApps()
                     runOnUiThread {
+                        if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
                         loadAppsSpinner.visibility = View.GONE
                         loadBtn.isEnabled = true
                         if (error != null) {
@@ -500,7 +507,7 @@ class SettingsActivity : AppCompatActivity() {
                         adapter.setApps(apps, adapter.selectedApps.ifEmpty { rokuClient.loadShortcuts() })
                         appsGrid.visibility = View.VISIBLE
                         updateSummary(adapter.selectedApps)
-                        downloadMissingIcons(apps)
+                        downloadMissingIcons(apps, requestDeviceId)
                     }
                 }
                 return@setOnClickListener
@@ -510,6 +517,7 @@ class SettingsActivity : AppCompatActivity() {
             AppExecutors.io {
                 val (apps, error) = client.listApps()
                 runOnUiThread {
+                    if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
                     loadAppsSpinner.visibility = View.GONE
                     loadBtn.isEnabled = true
                     if (error != null) {
@@ -522,7 +530,7 @@ class SettingsActivity : AppCompatActivity() {
                     }
                     adapter.setApps(apps, adapter.selectedApps.ifEmpty { client.loadShortcuts() })
                     appsGrid.visibility = View.VISIBLE
-                    downloadMissingIcons(apps)
+                    downloadMissingIcons(apps, requestDeviceId)
                 }
             }
         }
@@ -572,6 +580,7 @@ class SettingsActivity : AppCompatActivity() {
                 val rawName = nameField.text.toString().trim()
                 val pkg = pkgField.text.toString().trim()
                 if (pkg.isEmpty()) return@setPositiveButton
+                val targetDeviceId = TvStore.activeId(prefs)
                 AppExecutors.io {
                     val meta = PlayStoreMetadata.fetch(pkg)
                     val title = rawName.ifEmpty {
@@ -580,6 +589,7 @@ class SettingsActivity : AppCompatActivity() {
                     val newApp = WebOsClient.TvApp(pkg, title, meta?.iconUrl)
                     newApp.iconUrl?.let { client.cacheIcon(newApp.id, it) }
                     runOnUiThread {
+                        if (isFinishing || isDestroyed || TvStore.activeId(prefs) != targetDeviceId) return@runOnUiThread
                         val current = adapter.selectedApps.ifEmpty { shieldClient.loadShortcuts() }.toMutableList()
                         if (current.none { it.id == newApp.id }) {
                             current.add(newApp)
@@ -736,7 +746,7 @@ class SettingsActivity : AppCompatActivity() {
             val pcId = activeDev.id
             val isWifiPc = TvStore.isWifiPc(activeDev)
             val wifiPc = WifiPcClient.getInstance(this)
-            if (isWifiPc && !wifiPc.isConnected()) {
+            if (isWifiPc && !wifiPc.isConnectedTo(activeDev.ip)) {
                 wifiPc.connect(activeDev.ip, activeDev.clientKey, activeDev.name)
             }
 
@@ -764,7 +774,17 @@ class SettingsActivity : AppCompatActivity() {
                     val items = listOf(Triple("", "None", linkedTv == null)) +
                         linkableTvs.map { Triple(it.id, it.name, it.id == linkedTv?.id) }
                     showPickerSheet("Linked TV for ${activeDev.name}", items) { chosenId ->
-                        PcExperimental.setLinkedTvId(prefs, pcId, chosenId.ifBlank { null })
+                        val newTvId = chosenId.ifBlank { null }
+                        PcExperimental.setLinkedTvId(prefs, pcId, newTvId)
+                        // Reset saved input if it isn't valid on the newly linked TV brand (e.g. LG AV_1 -> Samsung/Roku)
+                        val newTv = linkableTvs.firstOrNull { it.id == newTvId }
+                        if (newTv != null) {
+                            val validIds = PcExperimental.inputChoicesForTv(this, newTv).map { it.first }
+                            val savedInput = PcExperimental.getLinkedHdmiInput(prefs, pcId)
+                            if (savedInput !in validIds) {
+                                PcExperimental.setLinkedHdmiInput(prefs, pcId, validIds.firstOrNull() ?: "HDMI_1")
+                            }
+                        }
                         MainActivity.resetAutoHdmiTracker()
                         refreshPcFeaturesCard()
                     }
@@ -1003,6 +1023,7 @@ class SettingsActivity : AppCompatActivity() {
             val inputs = live.ifEmpty { client.cachedInputs() }
             val apps = client.loadShortcuts()
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 if (inputs.isEmpty()) Toast.makeText(this, "Turn the TV on once to list its inputs here", Toast.LENGTH_LONG).show()
                 showWakeActionPicker(inputs, apps)
             }

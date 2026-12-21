@@ -1147,13 +1147,16 @@ class WebOsClient(appContext: Context) {
 
     // An AV receiver or soundbar on ARC/optical often ignores setVolume (the TV only
     // relays volume keys to it over CEC), so callers step with the keys instead.
-    @Volatile var volumeNeedsKeys = false
-        private set
+    @Volatile private var volumeNeedsKeysFlag = false
+    @Volatile private var volumeNeedsKeysIp = ""
+    val volumeNeedsKeys: Boolean
+        get() = volumeNeedsKeysFlag && volumeNeedsKeysIp == tvIp
 
     internal fun noteSoundOutput(status: JSONObject?) {
         status ?: return
         val output = status.optString("soundOutput")
-        volumeNeedsKeys = !status.optBoolean("adjustVolume", true) ||
+        volumeNeedsKeysIp = tvIp
+        volumeNeedsKeysFlag = !status.optBoolean("adjustVolume", true) ||
             (output.isNotEmpty() && output !in TV_OWN_OUTPUTS)
     }
 
@@ -1178,7 +1181,7 @@ class WebOsClient(appContext: Context) {
     fun switchInputForLinkedTv(ip: String, clientKey: String, inputId: String): Pair<Result, Boolean> =
         switchInputForLinkedTvImpl(ip, clientKey, inputId)
     fun sendQuickActionToTarget(ip: String, macStr: String, clientKey: String, action: String): Result =
-        sendQuickActionToTargetImpl(ip, macStr, clientKey, action)
+        sendQuickActionToTargetImpl(ip = ip, clientKey = clientKey, macStr = macStr, action = action)
 
     fun setPictureMode(mode: String): Result = setPictureModeImpl(mode)
     fun getCurrentPictureMode(): String? = getCurrentPictureModeImpl()
@@ -1277,7 +1280,7 @@ class WebOsClient(appContext: Context) {
         payload: JSONObject = JSONObject(),
         onFrame: (String) -> Unit,
         onError: (String) -> Unit = {},
-    ): (() -> Unit)? = rawSubscribeImpl(uri, payload, onFrame, onError)
+    ): (() -> Unit)? = rawSubscribeImpl(uri = uri, payload = payload, onFail = onError, listener = onFrame)
 
     data class TvApp(val id: String, val title: String, val iconUrl: String? = null)
     fun listApps(): Pair<List<TvApp>, String?> = listAppsImpl()

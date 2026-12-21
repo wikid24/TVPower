@@ -276,6 +276,12 @@ class QuickPadActivity : AppCompatActivity() {
                 val cb: (WifiPcClient.State) -> Unit = { st ->
                     runOnUiThread {
                         if (!isFinishing && TvStore.isWifiPc(targetDevice)) {
+                            if (st is WifiPcClient.State.Connected &&
+                                targetDevice.ip.isNotBlank() &&
+                                !st.ip.equals(targetDevice.ip, ignoreCase = true)
+                            ) {
+                                return@runOnUiThread
+                            }
                             applyWifiOverlayState(st)
                             if (st is WifiPcClient.State.Connected) {
                                 HomeNetworkDetector.recordHomeNetwork(this, prefs)
@@ -285,13 +291,17 @@ class QuickPadActivity : AppCompatActivity() {
                 }
                 wifiStateCallback = cb
                 wifi.onStateChanged = cb
-                applyWifiOverlayState(wifi.state())
+                if (!forceReconnect && wifi.isConnectedTo(dev.ip)) {
+                    applyWifiOverlayState(wifi.state())
+                } else {
+                    setHeaderStatus("Connecting to Wi-Fi PC…", 0xFF888888.toInt())
+                }
                 AppExecutors.io {
                     if (dev.ip.isNotBlank() && dev.clientKey.isNotBlank()) {
                         if (forceReconnect) {
                             wifi.connect(dev.ip, dev.clientKey, dev.name)
                             wifi.reconnectNow()
-                        } else if (!wifi.isConnected()) {
+                        } else if (!wifi.isConnectedTo(dev.ip)) {
                             wifi.connect(dev.ip, dev.clientKey, dev.name)
                         }
                     }

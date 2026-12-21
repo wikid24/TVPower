@@ -124,15 +124,17 @@ class RokuClient(context: Context) {
     fun togglePower(ip: String = deviceIp, mac: String = deviceMac): WebOsClient.Result {
         val info = probeInfo(ip)
         if (info == null) {
-            // Device may be in deep standby — send Wake-on-LAN + PowerOn
-            if (mac.isNotBlank()) sendWakeOnLan(mac, ip)
-            return pressKey(RokuProto.KEY_POWER_ON, ip)
+            // Device is in deep standby — send Wake-on-LAN (and try PowerOn as a bonus)
+            val wolOk = mac.isNotBlank() && sendWakeOnLan(mac, ip)
+            val keyRes = pressKey(RokuProto.KEY_POWER_ON, ip)
+            return if (keyRes is WebOsClient.Result.Success || wolOk) WebOsClient.Result.Success else keyRes
         }
         return if (info.isPoweredOn) {
             pressKey(RokuProto.KEY_POWER_OFF, ip)
         } else {
-            if (mac.isNotBlank()) sendWakeOnLan(mac, ip)
-            pressKey(RokuProto.KEY_POWER_ON, ip)
+            val wolOk = mac.isNotBlank() && sendWakeOnLan(mac, ip)
+            val keyRes = pressKey(RokuProto.KEY_POWER_ON, ip)
+            if (keyRes is WebOsClient.Result.Success || wolOk) WebOsClient.Result.Success else keyRes
         }
     }
 

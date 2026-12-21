@@ -33,7 +33,7 @@ internal fun MainActivity.refreshShortcuts() {
     val baseSig = ThemeManager.getActiveBaseThemeSignature(this)
     val style = MainActivity.getShortcutStyle(appPrefs)
     val rawShortcuts = when {
-        pcCouchMode -> if (wifiPcMode) appPrefs.getString("wifi_pc_shortcuts_$activeId", "") else ""
+        pcCouchMode -> if (wifiPcMode) appPrefs.getString(TvStore.shortcutsKey(appPrefs), "") else ""
         else -> appPrefs.getString(TvStore.shortcutsKey(appPrefs), null) ?: "_defaults"
     }
     val contentSig = "$baseSig|$style|$pcCouchMode|$shieldMode|$samsungMode|$rokuMode|$rawShortcuts"

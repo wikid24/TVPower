@@ -165,4 +165,18 @@ class HomeNetworkDetectorTest {
         val btPc = TvStore.Tv(id = "4", name = "Gaming PC", ip = "", clientKey = "", mac = "", type = TvStore.TYPE_BT_PC)
         assertEquals("Gaming PC · BT", DeviceCapabilities.compactDeviceTag(btPc))
     }
+
+    @Test
+    fun savedHomeFingerprintWinsOnMultiVlanHomeNetwork() {
+        val homeFp = "sub=192.168.1.0/24|gw=192.168.1.1|dns=192.168.1.1"
+        val multiVlan = HomeNetworkDetector.evaluateLanReachability(
+            autoHideEnabled = true,
+            hasWifi = true,
+            wifiSubnets = listOf("192.168.1.50" to 24),
+            currentFingerprint = homeFp,
+            savedHomeFingerprints = setOf(homeFp),
+            targetIps = listOf("192.168.20.45"), // TV on routed IoT VLAN
+        )
+        assertEquals(HomeNetworkDetector.Reachability.AVAILABLE, multiVlan)
+    }
 }

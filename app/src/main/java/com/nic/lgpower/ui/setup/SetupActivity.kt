@@ -67,10 +67,11 @@ class SetupActivity : AppCompatActivity() {
     private var added = false
     private var addCancelled = false
     // Fingerprints from discovery, and the one for the TV being paired (fetched for manual entries)
-    private val udns = HashMap<String, String>()
-    private val pcMacs = HashMap<String, String>()
-    private val samsungInfos = HashMap<String, SamsungProto.DeviceInfo>()
-    private val rokuInfos = HashMap<String, RokuDiscovery.FoundRoku>()
+    private val udns = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val pcMacs = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val samsungInfos = java.util.concurrent.ConcurrentHashMap<String, SamsungProto.DeviceInfo>()
+    private val rokuInfos = java.util.concurrent.ConcurrentHashMap<String, RokuDiscovery.FoundRoku>()
+    private val discoveryGen = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var discoveredSmartLights: List<SmartDiscoveredDevice> = emptyList()
     @Volatile private var pairedUdn: String? = null
     private var stopPairing: (() -> Unit)? = null
@@ -177,6 +178,16 @@ class SetupActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        com.nic.lgpower.core.HeadlessIdleReaper.onUiStarted(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        com.nic.lgpower.core.HeadlessIdleReaper.onUiStopped(this)
+    }
+
     // The remote below resumes before this activity is destroyed and copies the live prefs into
     // the active TV, so leaving has to restore them from onPause
     override fun onPause() {
@@ -204,7 +215,23 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun cancelAddIfAbandoned() {
-        if (!addMode || added || addCancelled || !isFinishing) return
+        if (added || addCancelled || !isFinishing) return
+        if (!addMode) {
+            // First-run setup backed out after pairing (before tapping Done): clear orphaned live
+            // prefs so next launch returns to Setup instead of opening a ghost LG remote.
+            if (TvStore.list(prefs).isEmpty()) {
+                addCancelled = true
+                stopPairing?.invoke()
+                stopPairing = null
+                prefs.edit()
+                    .remove("tv_ip")
+                    .remove("tv_mac")
+                    .remove("client_key")
+                    .remove("device_type")
+                    .apply()
+            }
+            return
+        }
         addCancelled = true
         // Stopped before the restore: a key stored after it would pair the active entry with the new TV
         stopPairing?.invoke()
@@ -217,6 +244,7 @@ class SetupActivity : AppCompatActivity() {
     // ── Discovery ─────────────────────────────────────────────────────────────
 
     private fun startDiscovery() {
+        val scanGen = discoveryGen.incrementAndGet()
         showScreen(Screen.SEARCHING)
         AppExecutors.io {
             val tvList = java.util.concurrent.atomic.AtomicReference<List<TvDiscovery.Found>>(emptyList())
@@ -233,6 +261,7 @@ class SetupActivity : AppCompatActivity() {
             AppExecutors.io { pcList.set(WifiPcDiscovery.discover(this)); latch.countDown() }
             AppExecutors.io { lightsList.set(SmartDriverRegistry.discoverAll(this, timeoutMs = 2200L)); latch.countDown() }
             latch.await()
+            if (discoveryGen.get() != scanGen) return@io
 
             val devices = ArrayList<DiscoveredDevice>()
             tvList.get().forEach { f ->
@@ -1006,7 +1035,10 @@ class SetupActivity : AppCompatActivity() {
                 done.text = "Setting up…"
                 if (isPcType) {
                     PcShortcutStore.list(prefs)
-                    startActivity(Intent(this, MainActivity::class.java))
+                    startActivity(
+                        Intent(this, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    )
                     finish()
                 } else {
                     AppExecutors.io {
@@ -1048,7 +1080,11 @@ class SetupActivity : AppCompatActivity() {
                             }
                         }
                         runOnUiThread {
-                            startActivity(Intent(this, MainActivity::class.java))
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            startActivity(
+                                Intent(this, MainActivity::class.java)
+                                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            )
                             finish()
                         }
                     }
