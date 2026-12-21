@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/page_devices"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+<!-- ─── TVS ─── -->
+<TextView
+    android:id="@+id/tv_section_connection"
+    android:tag="section_label"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="SAVED DEVICES"
+    android:textColor="#8E8E93"
+    android:textSize="12sp"
+    android:letterSpacing="0.06"
+    android:paddingHorizontal="4dp"
+    android:layout_marginBottom="8dp" />
+
+<LinearLayout
+    android:id="@+id/group_connection"
+    android:tag="surface_bg"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_section_group">
+
+    <!-- One row per saved device, drag-to-reorder -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/tvs_list"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:nestedScrollingEnabled="false"
+        android:overScrollMode="never" />
+
+    <LinearLayout
+        android:id="@+id/row_add_tv"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="12dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:background="?attr/selectableItemBackground">
+
+        <TextView
+            android:tag="row_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Add TV, Streamer, Kodi, PC, or Lights"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
+
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:src="@drawable/ic_chevron_right"
+            android:scaleType="fitCenter"
+            android:tint="#555555" />
+
+    </LinearLayout>
+
+    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
+
+    <TextView
+        android:tag="row_value"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Tap a device to edit or remove it. Drag ≡ to reorder, or tap the eye icon to show/hide a device on the remote's top pill bar."
+        android:textColor="#8E8E93"
+        android:textSize="12sp"
+        android:lineSpacingExtra="2dp"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="12dp" />
+
+</LinearLayout>
+
+</LinearLayout>

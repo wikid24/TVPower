@@ -134,8 +134,8 @@ enum class WidgetCommand(
         if (this == OPEN_PAD && caps != null && !caps.supportsPointerTouchpad && caps.supportsSwipePad) {
             return R.drawable.ic_swipe_pad
         }
-        if (this == MENU && caps?.type == TvStore.TYPE_ROKU) {
-            return R.drawable.ic_roku_options
+        if (this == MENU) {
+            return com.nic.lgpower.core.RemoteExtraButton.menuIconFor(caps?.type)
         }
         return iconRes
     }

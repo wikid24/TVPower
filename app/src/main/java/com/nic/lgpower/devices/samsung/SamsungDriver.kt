@@ -139,6 +139,25 @@ object SamsungDriver : RemoteDriver {
         text: String,
     ): CommandResult = clientFor(context, prefs, target).sendText(text, finishInput = true).toCommandResult()
 
+    override fun togglePower(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): CommandResult = clientFor(context, prefs, target).togglePower(fullPowerOff = false).toCommandResult()
+
+    override fun switchInput(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        inputId: String,
+    ): CommandResult = clientFor(context, prefs, target).sendKey(SamsungProto.KEY_SOURCE).toCommandResult()
+
+    override fun listApps(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): Pair<List<DeviceApp>, String?> = clientFor(context, prefs, target).fetchInstalledApps() to null
+
     override fun sendDigit(
         context: Context,
         prefs: SharedPreferences,

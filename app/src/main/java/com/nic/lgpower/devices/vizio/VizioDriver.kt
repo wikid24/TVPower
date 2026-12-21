@@ -105,6 +105,44 @@ object VizioDriver : RemoteDriver {
         return clientFor(context, prefs, target).sendKey(code)
     }
 
+    override fun togglePower(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): CommandResult = clientFor(context, prefs, target).togglePower()
+
+    override fun listInputs(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): Pair<List<com.nic.lgpower.core.DeviceInputSource>, String?> {
+        val found = clientFor(context, prefs, target).listInputs()
+        val inputs = found.ifEmpty {
+            listOf(
+                com.nic.lgpower.core.DeviceInputSource("HDMI-1", "HDMI-1"),
+                com.nic.lgpower.core.DeviceInputSource("HDMI-2", "HDMI-2"),
+                com.nic.lgpower.core.DeviceInputSource("HDMI-3", "HDMI-3"),
+                com.nic.lgpower.core.DeviceInputSource("HDMI-4", "HDMI-4"),
+            )
+        }
+        return inputs to null
+    }
+
+    override fun switchInput(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        inputId: String,
+    ): CommandResult =
+        if (inputId.isBlank()) clientFor(context, prefs, target).sendKey(VizioProto.KEY_INPUT_CYCLE)
+        else clientFor(context, prefs, target).switchInput(inputId)
+
+    override fun listApps(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): Pair<List<DeviceApp>, String?> = VizioProto.POPULAR_APPS to null
+
     override fun sendDigit(
         context: Context,
         prefs: SharedPreferences,

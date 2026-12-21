@@ -110,6 +110,35 @@ interface RemoteDriver {
         text: String,
     ): CommandResult = CommandResult.Error("Text input is not supported on ${target.name}")
 
+    /** Toggles power on the target device (used by the live remote Power button). */
+    fun togglePower(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): CommandResult = CommandResult.Success
+
+    /** Returns live external inputs (e.g. HDMI 1–4) plus an optional error message. */
+    fun listInputs(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): Pair<List<com.nic.lgpower.core.DeviceInputSource>, String?> = emptyList<com.nic.lgpower.core.DeviceInputSource>() to null
+
+    /** Switches the target TV to [inputId], or triggers the native Input/Source key when [inputId] is blank. */
+    fun switchInput(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        inputId: String = "",
+    ): CommandResult = CommandResult.Success
+
+    /** Lists launchable apps / channels / add-ons available on the target device. */
+    fun listApps(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): Pair<List<DeviceApp>, String?> = emptyList<DeviceApp>() to null
+
     /** Sends a numeric digit (0..9) on devices supporting a numpad. */
     fun sendDigit(
         context: Context,

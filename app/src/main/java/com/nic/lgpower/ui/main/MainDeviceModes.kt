@@ -22,6 +22,7 @@ import com.nic.lgpower.R
 import com.nic.lgpower.TestLog
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppUpdater
+import com.nic.lgpower.core.RemoteExtraButton
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.devices.androidtv.ShieldClient
@@ -42,6 +43,7 @@ import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.IconRenderer
 import com.nic.lgpower.ui.theme.SystemBars
 import com.nic.lgpower.ui.theme.ThemeManager
+import com.nic.lgpower.ui.views.showExtraButtonsSheet
 import com.nic.lgpower.ui.views.showPickerSheet
 import com.nic.lgpower.ui.views.showWarningSheet
 import com.nic.lgpower.ui.widgets.WidgetRenderer
@@ -448,7 +450,8 @@ internal fun MainActivity.setupTitlePicker() {
     title.setOnClickListener {
         val tvs = TvStore.list(appPrefs)
         val activeId = TvStore.activeId(appPrefs)
-        val items = tvs.map {
+        val activeDev = tvs.firstOrNull { it.id == activeId }
+        val baseItems = tvs.map {
             val baseLabel = when {
                 TvStore.isSmartHome(it) -> "${it.name} (Lights)"
                 TvStore.isWifiPc(it) -> "${it.name} (Wi-Fi PC)"
@@ -465,9 +468,23 @@ internal fun MainActivity.setupTitlePicker() {
             }
             val label = if (it.hiddenFromPills) "$baseLabel · hidden" else baseLabel
             Triple(it.id, label, it.id == activeId)
-        } + Triple("__add", "Add TV, Streamer, Kodi, PC, or Lights…", false)
-        showPickerSheet("Devices", items, onLongPress = { id -> if (id != "__add") showTvActions(id) }) { id ->
+        }
+        val extraActions = buildList {
+            if (activeDev != null && RemoteExtraButton.availableFor(activeDev.type).isNotEmpty()) {
+                add(Triple("__extras", getString(R.string.device_picker_customize_extras), false))
+            }
+            add(Triple("__add", getString(R.string.device_picker_add_device), false))
+        }
+        val items = baseItems + extraActions
+        showPickerSheet(
+            getString(R.string.device_picker_title),
+            items,
+            onLongPress = { id -> if (id != "__add" && id != "__extras") showTvActions(id) },
+        ) { id ->
             when {
+                id == "__extras" -> activeDev?.let { dev ->
+                    showExtraButtonsSheet(appPrefs, dev) { renderRemoteExtrasBar(force = true) }
+                }
                 id == "__add" -> startActivity(android.content.Intent(this, SetupActivity::class.java)
                     .putExtra(SetupActivity.EXTRA_ADD_TV, true))
                 id != activeId -> switchActiveDeviceInPlace(id)
@@ -507,7 +524,12 @@ internal fun MainActivity.applyWindowModeForCurrentDevice() {
     )
     val inner = findViewById<View>(R.id.main_scroll_inner)
     val d = resources.displayMetrics.density
-    val bottomPad = ((if (usePcTrackpadLayout) 10 else 48) * d).toInt()
+    val isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val bottomPad = ((when {
+        isLandscape -> 6
+        usePcTrackpadLayout -> 10
+        else -> 48
+    }) * d).toInt()
     inner.setPadding(inner.paddingLeft, inner.paddingTop, inner.paddingRight, bottomPad)
 }
 
@@ -925,11 +947,7 @@ internal fun MainActivity.applyDeviceMode() {
     setImgRes(btnBack, R.drawable.ic_android_back)
     setImgRes(
         btnSettings,
-        when {
-            pcCouchMode -> R.drawable.ic_more_actions
-            rokuMode -> R.drawable.ic_roku_options
-            else -> R.drawable.ic_menu
-        }
+        if (pcCouchMode) R.drawable.ic_more_actions else RemoteExtraButton.menuIconFor(activeMode.caps.type),
     )
     btnHome.contentDescription = "Home"
     btnBack.contentDescription = if (pcCouchMode) "Backspace" else "Back"

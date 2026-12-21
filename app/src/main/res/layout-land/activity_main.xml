@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/main_root" android:tag="window_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#000000">
+    <!-- Subtle top ambient wash tinted with the active device's accent color -->
+    <View android:id="@+id/device_accent_glow" android:layout_width="match_parent" android:layout_height="120dp" android:layout_gravity="top" android:clickable="false" android:focusable="false" android:importantForAccessibility="no" />
+    <ScrollView android:id="@+id/main_scroll" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@android:color/transparent" android:fillViewport="true">
+        <LinearLayout android:id="@+id/main_scroll_inner" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_horizontal" android:paddingHorizontal="@dimen/main_pad_h" android:paddingTop="6dp" android:paddingBottom="6dp">
+            <!-- Title: the current TV, opens the saved-TV picker -->
+            <!-- Quick 1-tap switcher shown when 2+ devices (e.g. TV + NVIDIA Shield + PCs) are saved -->
+            <!-- LG TV & NVIDIA Shield remote body (hidden in Bluetooth PC mode) -->
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingEnd="56dp" android:layout_marginBottom="2dp">
+                <TextView android:id="@+id/tv_main_title" android:tag="title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/app_name" android:textColor="#FFFFFF" android:textSize="17sp" android:textStyle="bold" android:gravity="center" android:maxWidth="200dp" android:maxLines="1" android:ellipsize="end" android:drawableEnd="@drawable/ic_chevron_down" android:drawablePadding="4dp" android:paddingHorizontal="8dp" android:paddingVertical="2dp" />
+                <HorizontalScrollView android:id="@+id/device_quick_switch_scroll" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginTop="0dp" android:scrollbars="none" android:visibility="gone" android:layout_marginStart="10dp" android:layout_weight="1">
+                    <LinearLayout android:id="@+id/device_quick_switch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center" />
+                </HorizontalScrollView>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/tv_remote_body" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:gravity="center_vertical">
+                <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:paddingEnd="12dp">
+                    <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+                    <LinearLayout android:id="@+id/shortcuts_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+                    <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+                    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
+                            <ImageButton android:id="@+id/btn_power" android:layout_width="@dimen/top_btn_size" android:layout_height="@dimen/top_btn_size" android:background="@drawable/bg_circle_red" android:src="@drawable/ic_power" android:scaleType="center" android:contentDescription="Power" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Power" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                        </LinearLayout>
+                        <Space android:id="@+id/space_top_left" android:layout_width="@dimen/top_btn_gap" android:layout_height="1dp" />
+                        <LinearLayout android:id="@+id/touchpad_col" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
+                            <FrameLayout android:id="@+id/btn_touchpad" android:layout_width="@dimen/top_btn_size" android:layout_height="@dimen/top_btn_size" android:clickable="true" android:focusable="true">
+                                <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" />
+                                <ImageView android:id="@+id/iv_touchpad_icon" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/ic_touchpad" android:scaleType="center" android:contentDescription="Touchpad" />
+                            </FrameLayout>
+                            <TextView android:id="@+id/tv_touchpad_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Touchpad" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                        </LinearLayout>
+                        <!-- Replaces the Touchpad button while the touchpad stands in for the d-pad -->
+                        <LinearLayout android:id="@+id/dpad_btn_col" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center" android:visibility="gone">
+                            <FrameLayout android:id="@+id/btn_dpad" android:layout_width="@dimen/top_btn_size" android:layout_height="@dimen/top_btn_size" android:clickable="true" android:focusable="true">
+                                <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" />
+                                <ImageView android:id="@+id/iv_dpad_icon" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/ic_dpad" android:scaleType="center" android:contentDescription="D-pad" />
+                            </FrameLayout>
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="D-pad" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                        </LinearLayout>
+                        <Space android:id="@+id/space_top_right" android:layout_width="@dimen/top_btn_gap" android:layout_height="1dp" />
+                        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
+                            <ImageButton android:id="@+id/btn_keyboard" android:layout_width="@dimen/top_btn_size" android:layout_height="@dimen/top_btn_size" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" android:src="@drawable/ic_android_keyboard" android:scaleType="center" android:contentDescription="Keyboard" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Keyboard" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                    <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+                    <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+                        <!-- Populated dynamically by MainExtrasBar for TVs (LG, Samsung, Vizio, Sony) -->
+                        <LinearLayout android:id="@+id/normal_bottom_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" />
+                        <!-- Media keys — same slide-in slot as the colour row, chosen in Settings -->
+                        <LinearLayout android:id="@+id/media_buttons_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:weightSum="4" android:visibility="gone">
+                            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                                <ImageButton android:id="@+id/btn_media_rew" android:layout_width="56dp" android:layout_height="56dp" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" android:src="@drawable/ic_rewind" android:scaleType="center" android:contentDescription="Rewind" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Rewind" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            </LinearLayout>
+                            <LinearLayout android:id="@+id/col_media_play" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                                <ImageButton android:id="@+id/btn_media_play" android:layout_width="56dp" android:layout_height="56dp" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" android:src="@drawable/ic_play" android:scaleType="center" android:contentDescription="Play" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Play" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            </LinearLayout>
+                            <LinearLayout android:id="@+id/col_media_pause" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                                <ImageButton android:id="@+id/btn_media_pause" android:layout_width="56dp" android:layout_height="56dp" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" android:src="@drawable/ic_pause" android:scaleType="center" android:contentDescription="Pause" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Pause" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            </LinearLayout>
+                            <LinearLayout android:id="@+id/col_media_play_pause" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:visibility="gone">
+                                <ImageButton android:id="@+id/btn_media_play_pause" android:layout_width="56dp" android:layout_height="56dp" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" android:src="@drawable/ic_play_pause" android:scaleType="center" android:contentDescription="Play or pause" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Play/Pause" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            </LinearLayout>
+                            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                                <ImageButton android:id="@+id/btn_media_ff" android:layout_width="56dp" android:layout_height="56dp" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" android:src="@drawable/ic_fast_forward" android:scaleType="center" android:contentDescription="Fast forward" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Forward" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            </LinearLayout>
+                        </LinearLayout>
+                        <!-- Color buttons — shown on Colors tap, any next tap restores normal row -->
+                        <LinearLayout android:id="@+id/color_buttons_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:weightSum="4" android:visibility="gone">
+                            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                                <ImageButton android:id="@+id/btn_color_red" android:layout_width="@dimen/bottom_btn_size" android:layout_height="@dimen/bottom_btn_size" android:background="@drawable/bg_circle_red" android:contentDescription="Red" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Red" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            </LinearLayout>
+                            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                                <ImageButton android:id="@+id/btn_color_green" android:layout_width="@dimen/bottom_btn_size" android:layout_height="@dimen/bottom_btn_size" android:background="@drawable/bg_circle_green" android:contentDescription="Green" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Green" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            </LinearLayout>
+                            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                                <ImageButton android:id="@+id/btn_color_yellow" android:layout_width="@dimen/bottom_btn_size" android:layout_height="@dimen/bottom_btn_size" android:background="@drawable/bg_circle_yellow" android:contentDescription="Yellow" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Yellow" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            </LinearLayout>
+                            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                                <ImageButton android:id="@+id/btn_color_blue" android:layout_width="@dimen/bottom_btn_size" android:layout_height="@dimen/bottom_btn_size" android:background="@drawable/bg_circle_blue" android:contentDescription="Blue" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Blue" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </FrameLayout>
+                    <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.1" android:orientation="vertical" android:gravity="center" android:paddingStart="8dp">
+                    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal">
+                        <!-- Home + Input — above the d-pad circle -->
+                        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="0dp">
+                            <!-- Offset to align with left edge of d-pad: pill_width + pill_gap -->
+                            <View android:layout_width="@dimen/pill_mirror" android:layout_height="1dp" />
+                            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal">
+                                <ImageButton android:id="@+id/btn_home" android:layout_width="@dimen/nav_btn_size" android:layout_height="@dimen/nav_btn_size" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" android:src="@drawable/ic_home" android:scaleType="center" android:contentDescription="Home" />
+                                <TextView android:id="@+id/tv_home_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Home" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            </LinearLayout>
+                            <!-- Two equal gaps: (dpad_size - 3×nav_btn_size) / 2 -->
+                            <View android:layout_width="@dimen/dpad_top_gap" android:layout_height="1dp" />
+                            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal">
+                                <ImageButton android:id="@+id/btn_mute" android:layout_width="@dimen/nav_btn_size" android:layout_height="@dimen/nav_btn_size" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" android:src="@drawable/ic_android_mute" android:scaleType="center" android:contentDescription="Mute" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Mute" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            </LinearLayout>
+                            <View android:layout_width="@dimen/dpad_top_gap" android:layout_height="1dp" />
+                            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal">
+                                <ImageButton android:id="@+id/btn_input" android:layout_width="@dimen/nav_btn_size" android:layout_height="@dimen/nav_btn_size" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" android:src="@drawable/ic_input" android:scaleType="center" android:contentDescription="Input Source" />
+                                <TextView android:id="@+id/tv_input_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Input" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            </LinearLayout>
+                            <!-- Mirror the left offset: pill_gap + pill_width = pill_mirror -->
+                            <View android:layout_width="@dimen/pill_mirror" android:layout_height="1dp" />
+                        </LinearLayout>
+                        <!-- Pills + D-pad row -->
+                        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                            <!-- Volume pill + label -->
+                            <LinearLayout android:id="@+id/volume_col" android:layout_width="@dimen/pill_width" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal">
+                                <TextView android:id="@+id/volume_label" android:tag="pill_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textColor="#CCFFFFFF" android:textSize="12sp" android:textStyle="bold" android:layout_marginBottom="2dp" />
+                                <FrameLayout android:id="@+id/volume_pill" android:tag="pill" android:layout_width="@dimen/pill_width" android:layout_height="@dimen/dpad_size" android:background="@drawable/bg_pill_dark" android:clipToOutline="true" android:clickable="true" android:focusable="true">
+                                    <View android:id="@+id/volume_bar" android:layout_width="match_parent" android:layout_height="0dp" android:layout_gravity="bottom" android:background="#664FC3F7" />
+                                    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+                                        <ImageButton android:id="@+id/btn_volume_up" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="@android:color/transparent" android:src="@drawable/ic_volume_up" android:scaleType="fitCenter" android:padding="14dp" android:clickable="false" android:focusable="false" android:contentDescription="Volume Up" />
+                                        <View android:layout_width="34dp" android:layout_height="1dp" android:layout_gravity="center_horizontal" android:background="#000000" android:tag="pill_divider" />
+                                        <ImageButton android:id="@+id/btn_volume_down" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="@android:color/transparent" android:src="@drawable/ic_volume_down" android:scaleType="fitCenter" android:padding="14dp" android:clickable="false" android:focusable="false" android:contentDescription="Volume Down" />
+                                    </LinearLayout>
+                                </FrameLayout>
+                            </LinearLayout>
+                            <Space android:layout_width="@dimen/pill_gap" android:layout_height="1dp" />
+                            <FrameLayout android:layout_width="@dimen/dpad_size" android:layout_height="@dimen/dpad_size">
+                                <!-- Touchpad that takes the d-pad's place when the setting is on -->
+                                <FrameLayout android:id="@+id/pad_surface" android:layout_width="match_parent" android:layout_height="match_parent" android:clickable="true" android:visibility="gone">
+                                    <ImageView android:id="@+id/iv_pad_icon" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:alpha="0.45" android:src="@drawable/ic_touchpad" android:importantForAccessibility="no" />
+                                    <!-- Directional swipe cues shown when the pad is in Swipe Pad mode -->
+                                    <FrameLayout android:id="@+id/swipe_pad_cues" android:layout_width="match_parent" android:layout_height="match_parent" android:clickable="false" android:focusable="false" android:visibility="gone">
+                                        <ImageView android:id="@+id/iv_swipe_up" android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="top|center_horizontal" android:layout_marginTop="12dp" android:alpha="0.32" android:src="@drawable/ic_arrow_up" android:scaleType="centerInside" android:importantForAccessibility="no" />
+                                        <ImageView android:id="@+id/iv_swipe_down" android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="bottom|center_horizontal" android:layout_marginBottom="12dp" android:alpha="0.32" android:src="@drawable/ic_arrow_down" android:scaleType="centerInside" android:importantForAccessibility="no" />
+                                        <ImageView android:id="@+id/iv_swipe_left" android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="start|center_vertical" android:layout_marginStart="12dp" android:alpha="0.32" android:src="@drawable/ic_arrow_left" android:scaleType="centerInside" android:importantForAccessibility="no" />
+                                        <ImageView android:id="@+id/iv_swipe_right" android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="end|center_vertical" android:layout_marginEnd="12dp" android:alpha="0.32" android:src="@drawable/ic_arrow_right" android:scaleType="centerInside" android:importantForAccessibility="no" />
+                                        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:gravity="center" android:orientation="vertical">
+                                            <ImageView android:id="@+id/iv_swipe_center" android:layout_width="32dp" android:layout_height="32dp" android:alpha="0.45" android:src="@drawable/ic_swipe_pad" android:scaleType="centerInside" android:importantForAccessibility="no" />
+                                            <TextView android:id="@+id/tv_swipe_hint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Swipe · Tap OK" android:textColor="#888888" android:textSize="11sp" android:alpha="0.65" />
+                                        </LinearLayout>
+                                    </FrameLayout>
+                                    <LinearLayout android:id="@+id/pad_mouse_buttons" android:layout_width="match_parent" android:layout_height="38dp" android:layout_gravity="bottom" android:layout_marginHorizontal="10dp" android:layout_marginBottom="10dp" android:orientation="horizontal" android:visibility="gone">
+                                        <Button android:id="@+id/btn_pad_left_click" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginEnd="6dp" android:background="@drawable/bg_squircle_dark" android:text="Left" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold" />
+                                        <Button android:id="@+id/btn_pad_right_click" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/bg_squircle_dark" android:text="Right" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold" />
+                                    </LinearLayout>
+                                </FrameLayout>
+                                <FrameLayout android:id="@+id/dpad_group" android:layout_width="match_parent" android:layout_height="match_parent">
+                                    <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_circle_dark" android:tag="dpad_ring" />
+                                    <ImageButton android:id="@+id/btn_up" android:layout_width="@dimen/dpad_arrow_size" android:layout_height="@dimen/dpad_arrow_size" android:layout_gravity="top|center_horizontal" android:layout_marginTop="4dp" android:background="@android:color/transparent" android:src="@drawable/ic_arrow_up" android:scaleType="centerInside" android:contentDescription="Up" />
+                                    <ImageButton android:id="@+id/btn_down" android:layout_width="@dimen/dpad_arrow_size" android:layout_height="@dimen/dpad_arrow_size" android:layout_gravity="bottom|center_horizontal" android:layout_marginBottom="4dp" android:background="@android:color/transparent" android:src="@drawable/ic_arrow_down" android:scaleType="centerInside" android:contentDescription="Down" />
+                                    <ImageButton android:id="@+id/btn_left" android:layout_width="@dimen/dpad_arrow_size" android:layout_height="@dimen/dpad_arrow_size" android:layout_gravity="start|center_vertical" android:layout_marginStart="4dp" android:background="@android:color/transparent" android:src="@drawable/ic_arrow_left" android:scaleType="centerInside" android:contentDescription="Left" />
+                                    <ImageButton android:id="@+id/btn_right" android:layout_width="@dimen/dpad_arrow_size" android:layout_height="@dimen/dpad_arrow_size" android:layout_gravity="end|center_vertical" android:layout_marginEnd="4dp" android:background="@android:color/transparent" android:src="@drawable/ic_arrow_right" android:scaleType="centerInside" android:contentDescription="Right" />
+                                    <Button android:id="@+id/btn_ok" android:layout_width="@dimen/ok_size" android:layout_height="@dimen/ok_size" android:layout_gravity="center" android:background="@drawable/bg_circle_ok" android:text="OK" android:textColor="#FFFFFF" android:textSize="15sp" android:textStyle="bold" />
+                                </FrameLayout>
+                            </FrameLayout>
+                            <Space android:layout_width="@dimen/pill_gap" android:layout_height="1dp" />
+                            <!-- Brightness pill + label -->
+                            <LinearLayout android:id="@+id/brightness_col" android:layout_width="@dimen/pill_width" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal">
+                                <TextView android:id="@+id/brightness_label" android:tag="pill_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textColor="#CCFFFFFF" android:textSize="12sp" android:textStyle="bold" android:layout_marginBottom="2dp" />
+                                <FrameLayout android:id="@+id/brightness_pill" android:tag="pill" android:layout_width="@dimen/pill_width" android:layout_height="@dimen/dpad_size" android:background="@drawable/bg_pill_dark" android:clipToOutline="true" android:clickable="true" android:focusable="true">
+                                    <View android:id="@+id/brightness_bar" android:layout_width="match_parent" android:layout_height="0dp" android:layout_gravity="bottom" android:background="#44FFB74D" />
+                                    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+                                        <ImageButton android:id="@+id/btn_brightness_up" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="@android:color/transparent" android:src="@drawable/ic_brightness_up" android:scaleType="fitCenter" android:padding="10dp" android:clickable="false" android:focusable="false" android:contentDescription="Brightness Up" />
+                                        <View android:layout_width="34dp" android:layout_height="1dp" android:layout_gravity="center_horizontal" android:background="#000000" android:tag="pill_divider" />
+                                        <ImageButton android:id="@+id/btn_brightness_down" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="@android:color/transparent" android:src="@drawable/ic_brightness_down" android:scaleType="fitCenter" android:padding="10dp" android:clickable="false" android:focusable="false" android:contentDescription="Brightness Down" />
+                                    </LinearLayout>
+                                </FrameLayout>
+                            </LinearLayout>
+                        </LinearLayout>
+                        <!-- Back + Menu — tight below the d-pad circle -->
+                        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="2dp">
+                            <!-- Offset to align with left edge of d-pad: pill_width + pill_gap -->
+                            <View android:layout_width="@dimen/pill_mirror" android:layout_height="1dp" />
+                            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal">
+                                <ImageButton android:id="@+id/btn_back" android:layout_width="@dimen/nav_btn_size" android:layout_height="@dimen/nav_btn_size" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" android:src="@drawable/ic_android_back" android:scaleType="center" android:contentDescription="Back" />
+                                <TextView android:id="@+id/tv_back_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Back" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            </LinearLayout>
+                            <!-- Center gap: dpad_size minus two buttons (2×nav_btn_size); the Media button sits in it -->
+                            <LinearLayout android:id="@+id/col_media" android:layout_width="@dimen/dpad_bottom_gap" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal">
+                                <ImageButton android:id="@+id/btn_media" android:layout_width="@dimen/nav_btn_size" android:layout_height="@dimen/nav_btn_size" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" android:src="@drawable/ic_media" android:scaleType="center" android:contentDescription="Media keys" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Media" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            </LinearLayout>
+                            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal">
+                                <ImageButton android:id="@+id/btn_settings" android:layout_width="@dimen/nav_btn_size" android:layout_height="@dimen/nav_btn_size" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" android:src="@drawable/ic_settings" android:scaleType="center" android:contentDescription="Menu" />
+                                <TextView android:id="@+id/tv_settings_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Menu" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            </LinearLayout>
+                            <!-- Mirror the left offset: pill_gap + pill_width = pill_mirror -->
+                            <View android:layout_width="@dimen/pill_mirror" android:layout_height="1dp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+            <!-- Lazy-inflated PC Trackpad & Keyboard mode (only inflated when active) -->
+            <ViewStub android:id="@+id/stub_pc_remote_body" android:inflatedId="@+id/pc_remote_body" android:layout="@layout/layout_main_pc_body" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+            <!-- Smart Home / Lights control mode (fast 1-tap lights, groups, scenes & brightness) -->
+            <LinearLayout android:id="@+id/lights_remote_body" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingTop="14dp" android:paddingBottom="12dp" android:visibility="gone" />
+        </LinearLayout>
+    </ScrollView>
+    <!-- Status dot + settings button — top-right corner -->
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|end" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginHorizontal="8dp" android:layout_marginTop="2dp">
+        <View android:id="@+id/status_dot" android:layout_width="6dp" android:layout_height="6dp" android:layout_marginEnd="4dp" />
+        <ImageButton android:id="@+id/btn_app_settings" android:layout_width="44dp" android:layout_height="44dp" android:background="@android:color/transparent" android:src="@drawable/ic_settings" android:scaleType="center" android:alpha="0.35" android:contentDescription="App Settings" />
+    </LinearLayout>
+    <!-- Lazy-inflated Fullscreen Touchpad overlay (inflated only if fullscreen touchpad is used) -->
+    <ViewStub android:id="@+id/stub_touchpad_overlay" android:inflatedId="@+id/touchpad_overlay" android:layout="@layout/layout_main_touchpad_overlay" android:layout_width="match_parent" android:layout_height="match_parent" />
+</FrameLayout>

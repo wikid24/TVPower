@@ -110,6 +110,18 @@ object FireTvDriver : RemoteDriver {
         text: String,
     ): CommandResult = clientFor(context, prefs, target).sendText(text)
 
+    override fun togglePower(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): CommandResult = clientFor(context, prefs, target).pressPower()
+
+    override fun listApps(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): Pair<List<DeviceApp>, String?> = clientFor(context, prefs, target).listApps()
+
     override fun launchApp(
         context: Context,
         prefs: SharedPreferences,

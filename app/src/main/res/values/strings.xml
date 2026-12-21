@@ -10,5 +10,22 @@
     <string name="widget_dpad_remote_desc">Home-screen D-Pad with OK, Back, Home, Volume, and 1-tap Touchpad / Swipe Pad overlay</string>
     <string name="widget_pad_short">Pad</string>
     <string name="widget_ok_short">OK</string>
+
+    <!-- Extra Remote Buttons Sheet & Quick Toggle -->
+    <string name="extras_sheet_title">Extra Buttons · %1$s</string>
+    <string name="extras_sheet_subtitle">Hide extras you don\'t use to keep this remote clean. Changes apply only to %1$s.</string>
+    <string name="extras_show_all">Show all</string>
+    <string name="extras_hide_all">Hide all</string>
+    <string name="extras_reset">Reset</string>
+    <string name="extras_done">Done</string>
+    <string name="extras_hidden_hint">Extra buttons hidden — re-enable from the device menu or Settings › Controls</string>
+    <string name="device_picker_customize_extras">Customize extra buttons…</string>
+    <string name="device_picker_add_device">Add TV, Streamer, Kodi, PC, or Lights…</string>
+    <string name="device_picker_title">Devices</string>
+
+    <!-- Compact Numpad Bottom Sheet -->
+    <string name="numpad_title">Number Pad</string>
+    <string name="numpad_done">Done</string>
+
     <color name="power_icon">#FFFFFFFF</color>
 </resources>

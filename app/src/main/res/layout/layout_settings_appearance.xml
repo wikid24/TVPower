@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/page_appearance_general"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+<!-- ─── GLOBAL APPEARANCE ─── -->
+<TextView
+    android:id="@+id/tv_section_appearance"
+    android:tag="section_label"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="APPEARANCE"
+    android:textColor="#8E8E93"
+    android:textSize="12sp"
+    android:letterSpacing="0.06"
+    android:paddingHorizontal="4dp"
+    android:layout_marginBottom="8dp" />
+
+<LinearLayout
+    android:id="@+id/group_appearance"
+    android:tag="surface_bg"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_section_group">
+
+    <LinearLayout
+        android:id="@+id/row_theme"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="12dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:background="?attr/selectableItemBackground">
+
+        <TextView
+            android:tag="row_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Default App Theme"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/tv_current_theme"
+            android:tag="row_value"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Dark"
+            android:textColor="#8E8E93"
+            android:textSize="15sp"
+            android:layout_marginEnd="4dp" />
+
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:src="@drawable/ic_chevron_right"
+            android:scaleType="fitCenter"
+            android:tint="#555555" />
+
+    </LinearLayout>
+
+</LinearLayout>
+
+<!-- ─── GLOBAL GENERAL ─── -->
+<TextView
+    android:id="@+id/tv_section_general"
+    android:tag="section_label"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="GENERAL"
+    android:textColor="#8E8E93"
+    android:textSize="12sp"
+    android:letterSpacing="0.06"
+    android:paddingHorizontal="4dp"
+    android:layout_marginTop="24dp"
+    android:layout_marginBottom="8dp" />
+
+<LinearLayout
+    android:id="@+id/group_general"
+    android:tag="surface_bg"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_section_group">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="52dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="12dp"
+        android:paddingVertical="8dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:tag="row_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Keep Screen On"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp" />
+
+            <TextView
+                android:tag="row_value"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Prevents your phone from sleeping while using any remote"
+                android:textColor="#8E8E93"
+                android:textSize="12sp" />
+
+        </LinearLayout>
+
+        <Switch
+            android:id="@+id/switch_keep_screen_on"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:scaleX="1.2"
+            android:scaleY="1.2"
+            android:thumbTint="@color/switch_thumb"
+            android:trackTint="@color/switch_track" />
+
+    </LinearLayout>
+
+</LinearLayout>
+
+</LinearLayout>

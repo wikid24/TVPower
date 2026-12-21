@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Compact landscape sizing so the entire 2-column remote fits on 360dp-tall phones with zero vertical scrolling. -->
+<resources>
+    <dimen name="main_pad_h">16dp</dimen>
+    <dimen name="top_btn_size">40dp</dimen>
+    <dimen name="top_btn_gap">14dp</dimen>
+    <dimen name="nav_btn_size">38dp</dimen>
+    <dimen name="pill_width">40dp</dimen>
+    <dimen name="dpad_size">146dp</dimen>
+    <dimen name="ok_size">60dp</dimen>
+    <dimen name="dpad_arrow_size">46dp</dimen>
+    <dimen name="pill_gap">6dp</dimen>
+    <!-- pill_width + pill_gap -->
+    <dimen name="pill_mirror">46dp</dimen>
+    <!-- (dpad_size - 3×nav_btn_size) / 2 -->
+    <dimen name="dpad_top_gap">16dp</dimen>
+    <!-- dpad_size - 2×nav_btn_size -->
+    <dimen name="dpad_bottom_gap">70dp</dimen>
+    <dimen name="bottom_btn_size">38dp</dimen>
+</resources>

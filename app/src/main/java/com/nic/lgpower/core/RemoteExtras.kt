@@ -297,5 +297,20 @@ enum class RemoteExtraButton(
                 else -> "${visible.size} of ${available.size} shown"
             }
         }
+
+        /**
+         * Canonical Menu/Settings/Options button icon matching each ecosystem's stock physical remote:
+         * - Gear (`ic_settings`): LG Magic Remote, Samsung Smart/SolarCell, Vizio SmartCast
+         * - Asterisk (`ic_roku_options`): Roku (`*` Options)
+         * - Hamburger (`ic_menu`): NVIDIA Shield, Android TV, Fire TV, Sony Bravia (Options), Kodi (Context Menu)
+         */
+        fun menuIconFor(deviceType: String?): Int = when (deviceType) {
+            TvStore.TYPE_WEBOS,
+            TvStore.TYPE_SAMSUNG,
+            TvStore.TYPE_VIZIO,
+            -> R.drawable.ic_settings
+            TvStore.TYPE_ROKU -> R.drawable.ic_roku_options
+            else -> R.drawable.ic_menu
+        }
     }
 }

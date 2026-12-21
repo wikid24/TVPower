@@ -16,6 +16,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
+import com.nic.lgpower.R
 import com.nic.lgpower.core.RemoteExtraButton
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.ui.theme.ColorUtil
@@ -65,13 +67,13 @@ fun Activity.showExtraButtonsSheet(
 
     // Title + subtitle
     root.addView(TextView(this).apply {
-        text = "Extra Buttons · ${device.name}"
+        text = getString(R.string.extras_sheet_title, device.name)
         textSize = 18f
         setTypeface(null, Typeface.BOLD)
         setTextColor(theme.primaryText)
     })
     root.addView(TextView(this).apply {
-        text = "Hide extras you don't use to keep this remote clean. Changes apply only to ${device.name}."
+        text = getString(R.string.extras_sheet_subtitle, device.name)
         textSize = 12.5f
         setTextColor(theme.secondaryText)
         setLineSpacing(2f * d, 1f)
@@ -85,9 +87,16 @@ fun Activity.showExtraButtonsSheet(
     val switches = LinkedHashMap<RemoteExtraButton, Switch>()
     var suppressSwitchCallbacks = false
 
+    var lastWasEmpty = visibleSet.isEmpty()
+
     fun persistAndNotify() {
         RemoteExtraButton.setVisibleFor(prefs, device.id, device.type, visibleSet)
         onChanged()
+        val nowEmpty = visibleSet.isEmpty()
+        if (nowEmpty && !lastWasEmpty) {
+            Toast.makeText(this, getString(R.string.extras_hidden_hint), Toast.LENGTH_LONG).show()
+        }
+        lastWasEmpty = nowEmpty
     }
 
     fun syncSwitches() {
@@ -120,23 +129,24 @@ fun Activity.showExtraButtonsSheet(
             onClick()
         }
     }
-    quickRow.addView(chip("Show all") {
+    quickRow.addView(chip(getString(R.string.extras_show_all)) {
         visibleSet.clear()
         visibleSet.addAll(available)
         syncSwitches()
         persistAndNotify()
     })
     quickRow.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(8), 1) })
-    quickRow.addView(chip("Hide all") {
+    quickRow.addView(chip(getString(R.string.extras_hide_all)) {
         visibleSet.clear()
         syncSwitches()
         persistAndNotify()
     })
     quickRow.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
-    quickRow.addView(chip("Reset") {
+    quickRow.addView(chip(getString(R.string.extras_reset)) {
         RemoteExtraButton.resetToDefaults(prefs, device.id)
         visibleSet.clear()
         visibleSet.addAll(RemoteExtraButton.visibleFor(prefs, device.id, device.type))
+        lastWasEmpty = visibleSet.isEmpty()
         syncSwitches()
         onChanged()
     })
@@ -250,7 +260,7 @@ fun Activity.showExtraButtonsSheet(
 
     // Done button
     root.addView(TextView(this).apply {
-        text = "Done"
+        text = getString(R.string.extras_done)
         textSize = 15f
         setTypeface(null, Typeface.BOLD)
         setTextColor(ColorUtil.contrastText(accent))

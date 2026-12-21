@@ -1,0 +1,548 @@
+package com.nic.lgpower.ui.main
+
+import android.animation.ValueAnimator
+import android.app.ActivityManager
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.hardware.ConsumerIrManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.animation.LinearInterpolator
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.widget.doAfterTextChanged
+import com.nic.lgpower.R
+import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.DeviceApp
+import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.pc.BluetoothHidClient
+import com.nic.lgpower.devices.pc.HidProtocol
+import com.nic.lgpower.devices.pc.PcExperimental
+import com.nic.lgpower.devices.pc.PcShortcutStore
+import com.nic.lgpower.devices.pc.WifiPcClient
+import com.nic.lgpower.devices.pc.WifiPcDiscovery
+import com.nic.lgpower.devices.webos.WebOsClient
+import com.nic.lgpower.ui.gestures.PcTouchpadGesture
+import com.nic.lgpower.ui.main.MainActivity.TvStatus
+import com.nic.lgpower.ui.pc.PcShortcutsVisualEditor
+import com.nic.lgpower.ui.pc.applyPcShortcutMediaIcon
+import com.nic.lgpower.ui.pc.showPcAppPickerDialog
+import com.nic.lgpower.ui.pc.showPcShortcutDialog
+import com.nic.lgpower.ui.setup.SetupActivity
+import com.nic.lgpower.ui.theme.ColorUtil
+import com.nic.lgpower.ui.theme.ThemeConfig
+import com.nic.lgpower.ui.theme.ThemeManager
+import com.nic.lgpower.ui.views.PcKeyEditText
+import com.nic.lgpower.ui.views.PcKeyboardLogic
+import com.nic.lgpower.ui.views.WrapLayout
+import com.nic.lgpower.ui.views.createDraggableBottomSheet
+import com.nic.lgpower.ui.views.showPickerSheet
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Spacious full-width bottom sheet for secondary PC categories (Media, Display, Power & custom)
+ * with a live in-place **Edit** mode so users drag & drop chips directly on the actual shortcuts
+ * layout and see changes on the Top Bar & categories in real time.
+ */
+internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = false) {
+    val theme = ThemeManager.getActiveTheme(this)
+    val accentColor = ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg
+    val d = resources.displayMetrics.density
+    fun dp(v: Int) = (v * d).toInt()
+    var editMode = startInEditMode
+
+    val sheet = createDraggableBottomSheet(
+        theme = theme,
+        horizontalPaddingDp = 18,
+        bottomPaddingDp = 24,
+        defaultHeightFraction = if (startInEditMode) 0.70f else 0.50f,
+    )
+    val dialog = sheet.dialog
+    val root = sheet.sheetRoot
+
+    val header = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).also { it.bottomMargin = dp(4) }
+    }
+    val titleView = TextView(this).apply {
+        text = if (editMode) "Organize Shortcuts" else "More"
+        textSize = 17.5f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        maxLines = 1
+        setTextColor(theme.primaryText)
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    }
+    header.addView(titleView)
+
+    fun shortSizeLabel(s: PcShortcutStore.ButtonSize): String = when (s) {
+        PcShortcutStore.ButtonSize.SMALL -> "Size: S"
+        PcShortcutStore.ButtonSize.MEDIUM -> "Size: M"
+        PcShortcutStore.ButtonSize.LARGE -> "Size: L"
+    }
+
+    fun styleEditPill(btn: TextView, active: Boolean) {
+        btn.text = if (active) "Done" else "≡ Organize"
+        btn.setTextColor(if (active) ColorUtil.contrastText(accentColor) else theme.primaryText)
+        btn.background = GradientDrawable().apply {
+            cornerRadius = 9f * d
+            if (active) {
+                setColor(accentColor)
+            } else {
+                setColor(theme.surfaceBg)
+                setStroke(dp(1), theme.btnGhostBorder)
+            }
+        }
+    }
+
+    val sizeBtn = TextView(this).apply {
+        text = shortSizeLabel(PcShortcutStore.getButtonSize(appPrefs))
+        textSize = 11.5f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        maxLines = 1
+        setTextColor(theme.secondaryText)
+        setPadding(dp(9), dp(5), dp(9), dp(5))
+        background = GradientDrawable().apply {
+            cornerRadius = 9f * d
+            setColor(theme.surfaceBg)
+            setStroke(dp(1), theme.btnGhostBorder)
+        }
+    }
+    val editToggleBtn = TextView(this).apply {
+        textSize = 12f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        maxLines = 1
+        setPadding(dp(10), dp(5), dp(10), dp(5))
+    }
+    styleEditPill(editToggleBtn, editMode)
+
+    header.addView(editToggleBtn)
+    header.addView(sizeBtn, LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.WRAP_CONTENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT,
+    ).also { it.marginStart = dp(6) })
+    root.addView(header)
+
+    val editHintView = TextView(this).apply {
+        text = "Drag any shortcut (or ≡ on categories) to arrange · Hold a shortcut to edit or delete"
+        textSize = 11.5f
+        setTextColor(theme.secondaryText)
+        visibility = if (editMode) View.VISIBLE else View.GONE
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).also { it.bottomMargin = dp(8) }
+    }
+    root.addView(editHintView)
+
+    val scroll = object : android.widget.ScrollView(this) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val mode = View.MeasureSpec.getMode(heightMeasureSpec)
+            val size = View.MeasureSpec.getSize(heightMeasureSpec)
+            val maxH = if (editMode) {
+                (resources.displayMetrics.heightPixels * 0.72f).toInt()
+            } else {
+                sheet.defaultHeightPx
+            }
+            val constrained = if (mode == View.MeasureSpec.EXACTLY) {
+                heightMeasureSpec
+            } else {
+                val limit = if (mode == View.MeasureSpec.AT_MOST) minOf(size, maxH) else maxH
+                View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST)
+            }
+            super.onMeasure(widthMeasureSpec, constrained)
+        }
+    }.apply {
+        isVerticalScrollBarEnabled = false
+        isFillViewport = false
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        )
+    }
+    val body = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+        )
+    }
+    scroll.addView(body)
+    root.addView(scroll)
+
+    lateinit var renderSheet: () -> Unit
+    renderSheet = render@{
+        val savedScrollY = scroll.scrollY
+        body.removeAllViews()
+        val chipSize = PcShortcutStore.getButtonSize(appPrefs)
+        sizeBtn.text = shortSizeLabel(chipSize)
+        titleView.text = if (editMode) "Organize Shortcuts" else "More"
+        editHintView.visibility = if (editMode) View.VISIBLE else View.GONE
+        styleEditPill(editToggleBtn, editMode)
+        scroll.requestLayout()
+
+        if (editMode) {
+            PcShortcutsVisualEditor.renderEditableCategoryCards(
+                activity = this,
+                prefs = appPrefs,
+                container = body,
+                scroll = scroll,
+                theme = theme,
+                accentColor = accentColor,
+                wifiPc = if (wifiPcMode) wifiPc else null,
+                onMutated = {
+                    refreshPcShortcuts()
+                    refreshShortcuts()
+                    renderSheet()
+                },
+            )
+            scroll.post { scroll.scrollTo(0, savedScrollY) }
+            return@render
+        }
+
+        val topBarKey = PcShortcutStore.Category.CUSTOM.key
+        val topBarHidden = !PcShortcutStore.isCategoryVisible(appPrefs, topBarKey)
+        val topBarCat = PcShortcutStore.allCategories(appPrefs).firstOrNull { it.key == topBarKey }
+        val topBarItems = if (topBarHidden) PcShortcutStore.listForCategoryKey(appPrefs, topBarKey) else emptyList()
+
+        val pinnedPcApps = if (wifiPcMode) wifiPc.loadShortcuts() else emptyList()
+        val secondaryCats = buildList {
+            if (topBarHidden && topBarCat != null && topBarItems.isNotEmpty()) {
+                add(topBarCat)
+            }
+            PcShortcutStore.visibleMoreCategories(appPrefs, includePcApps = wifiPcMode).forEach { cat ->
+                if (cat.key != PcShortcutStore.PC_APPS_CATEGORY_KEY || pinnedPcApps.isNotEmpty()) {
+                    add(cat)
+                }
+            }
+        }
+
+        if (secondaryCats.isEmpty()) {
+            val emptyCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(16), dp(16), dp(16))
+                background = GradientDrawable().apply {
+                    cornerRadius = 14f * d
+                    setColor(theme.surfaceBg)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                )
+            }
+            emptyCard.addView(TextView(this).apply {
+                text = "All categories are currently hidden for this PC."
+                textSize = 14f
+                setTextColor(theme.secondaryText)
+            })
+            emptyCard.addView(Button(this).apply {
+                text = "Show Categories"
+                isAllCaps = false
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(theme.btnAccentText)
+                background = GradientDrawable().apply {
+                    cornerRadius = 10f * d
+                    setColor(theme.btnAccentBg)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(42),
+                ).also { it.topMargin = dp(12) }
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    editMode = true
+                    renderSheet()
+                }
+            })
+            body.addView(emptyCard)
+        } else {
+            val missingMoreIcons = ArrayList<Pair<DeviceApp, android.widget.ImageView>>()
+            val chipIconPx = dp(when (chipSize) {
+                PcShortcutStore.ButtonSize.SMALL -> 16
+                PcShortcutStore.ButtonSize.MEDIUM -> 18
+                PcShortcutStore.ButtonSize.LARGE -> 20
+            })
+
+            secondaryCats.forEachIndexed { idx, cat ->
+                if (cat.key == PcShortcutStore.PC_APPS_CATEGORY_KEY) {
+                    val appsCard = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(14), dp(12), dp(14), dp(14))
+                        background = GradientDrawable().apply {
+                            cornerRadius = 14f * d
+                            setColor(theme.surfaceBg)
+                        }
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        ).also { if (idx > 0) it.topMargin = dp(12) }
+                    }
+                    val appsHeader = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = android.view.Gravity.CENTER_VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        ).also { it.bottomMargin = dp(10) }
+                    }
+                    appsHeader.addView(TextView(this).apply {
+                        text = cat.label.uppercase()
+                        textSize = 12f
+                        letterSpacing = 0.06f
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        setTextColor(theme.sectionLabel)
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    appsHeader.addView(TextView(this).apply {
+                        text = "+ Add app"
+                        textSize = 12.5f
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        setTextColor(theme.btnAccentBg)
+                        setPadding(dp(10), dp(2), dp(2), dp(2))
+                        setOnClickListener {
+                            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            showPcAppPickerDialog(this@showPcMoreCategoriesSheet, wifiPc) {
+                                refreshShortcuts()
+                                renderSheet()
+                            }
+                        }
+                    })
+                    appsCard.addView(appsHeader)
+
+                    val appsWrap = WrapLayout(this).apply {
+                        hGapPx = dp(chipSize.gapDp)
+                        vGapPx = dp(chipSize.gapDp)
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        )
+                    }
+                    pinnedPcApps.forEach { app ->
+                        val chip = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = android.view.Gravity.CENTER_VERTICAL
+                            setPadding(dp(chipSize.padHDp), dp(chipSize.padVDp), dp(chipSize.padHDp), dp(chipSize.padVDp))
+                            background = GradientDrawable().apply {
+                                cornerRadius = 10f * d
+                                setColor(theme.circleBtnBg)
+                                setStroke(dp(1), theme.btnGhostBorder)
+                            }
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener {
+                                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                if (!wifiPc.isConnected()) {
+                                    Toast.makeText(it.context, "PC not connected over Wi-Fi — reconnecting…", Toast.LENGTH_SHORT).show()
+                                    reconnectActivePc()
+                                    return@setOnClickListener
+                                }
+                                maybeAutoSwitchLinkedTvOnInput()
+                                wifiPc.launchApp(app.id)
+                                dialog.dismiss()
+                            }
+                            setOnLongClickListener {
+                                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                editMode = true
+                                renderSheet()
+                                true
+                            }
+                        }
+                        val iconView = android.widget.ImageView(this).apply {
+                            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                            layoutParams = LinearLayout.LayoutParams(chipIconPx, chipIconPx).also { it.marginEnd = dp(6) }
+                        }
+                        val cached = wifiPc.loadCachedAppIcon(app.id)
+                        if (cached != null) {
+                            iconView.setImageBitmap(cached)
+                            iconView.visibility = View.VISIBLE
+                        } else {
+                            iconView.visibility = View.GONE
+                            missingMoreIcons.add(app to iconView)
+                        }
+                        chip.addView(iconView)
+                        chip.addView(TextView(this).apply {
+                            text = app.title
+                            textSize = chipSize.textSp
+                            setTextColor(theme.primaryText)
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                        })
+                        appsWrap.addView(chip)
+                    }
+                    appsCard.addView(appsWrap)
+                    body.addView(appsCard)
+                    return@forEachIndexed
+                }
+
+                val isMovedTopBar = cat.key == topBarKey
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(14), dp(12), dp(14), dp(14))
+                    background = GradientDrawable().apply {
+                        cornerRadius = 14f * d
+                        setColor(theme.surfaceBg)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).also { if (idx > 0) it.topMargin = dp(12) }
+                }
+
+                val catHeader = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).also { it.bottomMargin = dp(10) }
+                }
+                val keepOpenHint = if (cat.key == PcShortcutStore.Category.MEDIA.key) " · stays open" else ""
+                catHeader.addView(TextView(this).apply {
+                    text = cat.label.uppercase() + keepOpenHint
+                    textSize = 12f
+                    letterSpacing = 0.06f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setTextColor(theme.sectionLabel)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                if (isMovedTopBar) {
+                    catHeader.addView(TextView(this).apply {
+                        text = "Show on Top"
+                        textSize = 11.5f
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        setTextColor(accentColor)
+                        setPadding(dp(8), dp(2), dp(8), dp(2))
+                        background = GradientDrawable().apply {
+                            cornerRadius = 8f * d
+                            setColor(ColorUtil.withAlpha(accentColor, 0x1A))
+                            setStroke(dp(1), ColorUtil.withAlpha(accentColor, 0x66))
+                        }
+                        setOnClickListener {
+                            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            PcShortcutStore.setCategoryVisible(appPrefs, topBarKey, true)
+                            refreshPcShortcuts()
+                            renderSheet()
+                        }
+                    })
+                }
+                catHeader.addView(TextView(this).apply {
+                    text = "+ Add shortcut"
+                    textSize = 12.5f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setTextColor(theme.btnAccentBg)
+                    setPadding(dp(10), dp(2), dp(2), dp(2))
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        showPcShortcutDialog(appPrefs, initialCategoryKey = cat.key) {
+                            refreshPcShortcuts()
+                            renderSheet()
+                        }
+                    }
+                })
+                card.addView(catHeader)
+
+                val catWrap = WrapLayout(this).apply {
+                    hGapPx = dp(chipSize.gapDp)
+                    vGapPx = dp(chipSize.gapDp)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    )
+                }
+                val items = PcShortcutStore.listForCategoryKey(appPrefs, cat.key)
+                if (items.isEmpty()) {
+                    catWrap.addView(TextView(this).apply {
+                        text = "No shortcuts yet"
+                        textSize = 13f
+                        setTextColor(theme.secondaryText)
+                    })
+                } else {
+                    val stayOpen = cat.key == PcShortcutStore.Category.MEDIA.key
+                    items.forEach { item ->
+                        catWrap.addView(
+                            buildPcShortcutChip(
+                                item = item,
+                                size = chipSize,
+                                theme = theme,
+                                onTap = {
+                                    executePcShortcut(item)
+                                    if (!stayOpen) dialog.dismiss()
+                                },
+                                onLongPress = {
+                                    showPcShortcutQuickActions(
+                                        item = item,
+                                        onEnterEditMode = {
+                                            editMode = true
+                                            renderSheet()
+                                        },
+                                        onChanged = {
+                                            refreshPcShortcuts()
+                                            renderSheet()
+                                        },
+                                    )
+                                },
+                            )
+                        )
+                    }
+                }
+                card.addView(catWrap)
+                body.addView(card)
+            }
+            if (missingMoreIcons.isNotEmpty()) {
+                AppExecutors.io {
+                    missingMoreIcons.forEach { (app, iv) ->
+                        val bmp = wifiPc.fetchAppIcon(app.id) ?: return@forEach
+                        runOnUiThread {
+                            if (dialog.isShowing && !isFinishing) {
+                                iv.setImageBitmap(bmp)
+                                iv.visibility = View.VISIBLE
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editToggleBtn.setOnClickListener {
+        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        editMode = !editMode
+        renderSheet()
+    }
+    sizeBtn.setOnClickListener {
+        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        PcShortcutStore.cycleButtonSize(appPrefs)
+        refreshPcShortcuts()
+        renderSheet()
+    }
+
+    renderSheet()
+    sheet.bindScrollableContent(scroll, titleView, editHintView)
+    sheet.show()
+}
+

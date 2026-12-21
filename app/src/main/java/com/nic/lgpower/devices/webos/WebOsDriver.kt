@@ -166,6 +166,30 @@ object WebOsDriver : RemoteDriver {
         }
     }
 
+    override fun listInputs(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): Pair<List<com.nic.lgpower.core.DeviceInputSource>, String?> =
+        clientFor(context, prefs, target).getExternalInputList()
+
+    override fun switchInput(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        inputId: String,
+    ): CommandResult {
+        val client = clientFor(context, prefs, target)
+        return (if (inputId.isBlank()) client.pressKey("HOME") else client.switchInput(inputId)).toCommandResult()
+    }
+
+    override fun listApps(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): Pair<List<DeviceApp>, String?> =
+        clientFor(context, prefs, target).listApps()
+
     override fun sendDigit(
         context: Context,
         prefs: SharedPreferences,

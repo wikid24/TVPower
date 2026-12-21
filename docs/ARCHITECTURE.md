@@ -6,10 +6,12 @@ This document maps the codebase structure, package boundaries, runtime invariant
 
 ```
 TVPower/
+├── .github/workflows/           GitHub Actions CI (`ci.yml`) & Release (`release.yml`)
 ├── app/                         Android app (Kotlin, minSdk 26, targetSdk 36)
 │   └── src/
 │       ├── main/java/com/nic/lgpower/
-│       ├── test/java/com/nic/lgpower/      1:1 mirror of main packages (pure JVM unit tests)
+│       ├── main/res/            Portrait, `layout-land/`, `values-land/`, `values-sw410dp-land/`, `values-sw600dp/`, and split `layout_settings_*.xml`
+│       ├── test/java/com/nic/lgpower/      1:1 mirror of main packages (JVM unit tests + Robolectric UI smoke tests)
 │       ├── debug/java/com/nic/lgpower/     Debug-only TestLog & TestReceiver
 │       └── release/java/com/nic/lgpower/   No-op TestLog stub for release builds
 └── pc-server/                   Rust companion server for Windows & Linux Wi-Fi PC remote
@@ -35,7 +37,7 @@ TVPower/
 
 ### 2. `devices/` — Pure Device Protocols, Discovery, Clients & Drivers (Zero UI)
 Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Proto`, `<Brand>Discovery` layout across every ecosystem — with zero cross-brand coupling (Samsung, Roku, and Android TV clients return `CommandResult` and `DeviceApp`/`DeviceInputSource` directly without importing `WebOsClient`):
-- `RemoteDriver.kt` — polymorphic driver interface (`executeAction`, `sendDigit`, `sendNumpadKey`, `launchApp`, `loadShortcuts`, `hasLiveSession`, `probePorts`) & `RemoteDriverRegistry`
+- `RemoteDriver.kt` — polymorphic driver interface (`executeAction`, `togglePower`, `listInputs`, `switchInput`, `listApps`, `sendText`, `sendDigit`, `sendNumpadKey`, `launchApp`, `loadShortcuts`, `hasLiveSession`, `probePorts`) & `RemoteDriverRegistry`
 - `devices/webos/` — `WebOsDriver.kt`, `WebOsClient.kt`, `WebOsCommands.kt`, `WebOsSession.kt`, `WebOsDiscovery.kt`, `WebOsIpHeal.kt`, `WebOsIconCache.kt`, `LgIrCodes.kt`, `TypingSupport.kt`, `WakeAction.kt`
 - `devices/samsung/` — `SamsungDriver.kt`, `SamsungTvClient.kt`, `SamsungProto.kt`, `SamsungDiscovery.kt`
 - `devices/roku/` — `RokuDriver.kt`, `RokuClient.kt`, `RokuProto.kt`, `RokuDiscovery.kt`
@@ -56,14 +58,14 @@ Shared background execution & services backing home-screen widgets and the Lock 
 
 ### 4. `ui/` — Presentation Layer
 All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen Widgets:
-- `ui/main/` — `MainActivity.kt`, `MainState.kt`, `MainDeviceModes.kt`, `MainExtrasBar.kt`, `MainPillsAndTheme.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainPcControls.kt`
+- `ui/main/` — `MainActivity.kt`, `MainState.kt`, `MainDeviceModes.kt`, `MainExtrasBar.kt`, `MainPillsAndTheme.kt`, `MainPillsInput.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainPcControls.kt`, `MainPcSheets.kt`
 - `ui/gestures/` — one file per touch-surface gesture handler: `LgTouchpadGesture.kt`, `ShieldTouchpadGesture.kt`, `ShieldSwipePadGesture.kt`, `PcTouchpadGesture.kt`
 - `ui/quickpad/` — floating bottom-sheet overlay launched from widgets & Lock Screen Remote: `QuickPadActivity.kt`, `QuickPadPanels.kt`
 - `ui/widgets/` — unified home-screen widgets: `WidgetModels.kt`, `WidgetProviders.kt`, `WidgetActionReceiver.kt`, `WidgetConnectionStatus.kt`, `WidgetConfigActivity.kt`, `WidgetConfigPreviews.kt`, `WidgetConfigPickers.kt`
 - `ui/pc/` — PC dialogs & visual shortcut editor: `PcAppPickerDialog.kt`, `PcShortcutDialog.kt`, `PcShortcutsVisualEditor.kt`
 - `ui/smarthome/` — Smart Lights UI & sheets: `SmartHomeUi.kt`, `SmartHomeControlSheet.kt`, `SmartHomePresetDialogs.kt`, `SmartHomeScanDialog.kt`
 - `ui/settings/` — `SettingsActivity.kt`, `SettingsHub.kt`, `SettingsAppearance.kt`, `SettingsDeviceControls.kt`, `SettingsQuickAccess.kt`, `SettingsBackupUi.kt`, `TvDetailActivity.kt`, `DeviceOrderAdapter.kt`, `AppGridAdapter.kt`, `ReleaseNotesDialog.kt`, `ContactMail.kt`
-- `ui/setup/` — `SetupActivity.kt`, `SetupBluetoothPc.kt`, `ShieldPairDialog.kt`
+- `ui/setup/` — `SetupActivity.kt`, `SetupDiscovery.kt`, `SetupPairingFlows.kt`, `SetupBluetoothPc.kt`, `ShieldPairDialog.kt`
 - `ui/theme/` — `ThemeConfig.kt`, `ThemeManager.kt`, `ColorUtil.kt`, `ColorPickerDialog.kt`, `IconRenderer.kt`, `SystemBars.kt`
 - `ui/views/` — reusable custom Views & sheets: `UiKit.kt`, `DraggableBottomSheet.kt`, `ExtraButtonsSheet.kt`, `PickerSheet.kt`, `WarningSheet.kt`, `LockRevealView.kt`, `PcKeyEditText.kt`, `WrapLayout.kt`
 

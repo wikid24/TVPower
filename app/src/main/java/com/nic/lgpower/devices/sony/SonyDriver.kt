@@ -117,6 +117,44 @@ object SonyDriver : RemoteDriver {
         text: String,
     ): CommandResult = clientFor(context, prefs, target).sendText(text)
 
+    override fun togglePower(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): CommandResult = clientFor(context, prefs, target).togglePower()
+
+    override fun listInputs(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): Pair<List<com.nic.lgpower.core.DeviceInputSource>, String?> {
+        val found = clientFor(context, prefs, target).listInputs()
+        val inputs = found.ifEmpty {
+            listOf(
+                com.nic.lgpower.core.DeviceInputSource("extInput:hdmi?port=1", "HDMI 1"),
+                com.nic.lgpower.core.DeviceInputSource("extInput:hdmi?port=2", "HDMI 2"),
+                com.nic.lgpower.core.DeviceInputSource("extInput:hdmi?port=3", "HDMI 3"),
+                com.nic.lgpower.core.DeviceInputSource("extInput:hdmi?port=4", "HDMI 4"),
+            )
+        }
+        return inputs to null
+    }
+
+    override fun switchInput(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        inputId: String,
+    ): CommandResult =
+        if (inputId.isBlank()) clientFor(context, prefs, target).sendIrcc(SonyProto.IRCC_INPUT)
+        else clientFor(context, prefs, target).switchInput(inputId)
+
+    override fun listApps(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): Pair<List<DeviceApp>, String?> = clientFor(context, prefs, target).listApps()
+
     override fun sendDigit(
         context: Context,
         prefs: SharedPreferences,

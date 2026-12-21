@@ -11,6 +11,13 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(99, "1.59.0", "2026-12-21", listOf(
+            "Added adaptive Landscape & Tablet layouts — rotate any phone for a zero-scroll 2-column remote or side-by-side PC trackpad + keyboard dock, with spacious tablet margins and touch targets on 600dp+ screens",
+            "Matched the Menu/Settings button icon across the remote, widgets, and Lock Screen Remote to each brand's stock physical remote (Gear on LG/Samsung/Vizio, * Options on Roku, Hamburger on Shield/Android TV/Fire TV/Sony/Kodi)",
+            "Added a \"Customize extra buttons…\" shortcut in the remote header device menu and a helpful toast hint if all extra buttons are hidden so users can always restore them in one tap",
+            "Unified power, inputs, apps, and text dispatch onto RemoteDriver across all 8 TV/streamer ecosystems, split Settings XML into 10 per-page layouts, and extracted modular Setup/Main companion files",
+            "Added GitHub Actions CI and Robolectric UI smoke tests covering all 12 ecosystems, portrait/landscape/tablet layouts, Pixel 8 zero-scroll landscape measurement, and every Settings sub-page",
+        )),
         Release(98, "1.58.0", "2026-12-21", listOf(
             "Added local LAN support for Amazon Fire TV (ADB), Vizio SmartCast TVs (PIN pairing + live inputs), Sony Bravia TVs (Pre-Shared Key + exact volume + live inputs + apps), and Kodi Media Center (JSON-RPC 2.0 + 4-channel discovery + add-ons with thumbnails)",
             "Added customizable per-device Extra Remote Buttons (unified single bottom row with Stop/OSD/Subtitles/Audio for Kodi, Replay/Find/Search for Roku, CC/Info/Exit for Vizio & Sony, Settings for Fire TV) — hide or show any extra button per device via Settings or long-press",

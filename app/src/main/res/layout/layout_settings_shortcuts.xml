@@ -1,0 +1,310 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/page_shortcuts"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+<!-- ─── APP SHORTCUTS ─── -->
+<TextView
+    android:id="@+id/tv_section_shortcuts"
+    android:tag="section_label"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="APP SHORTCUTS"
+    android:textColor="#8E8E93"
+    android:textSize="12sp"
+    android:letterSpacing="0.06"
+    android:paddingHorizontal="4dp"
+    android:layout_marginBottom="8dp" />
+
+<LinearLayout
+    android:id="@+id/group_shortcuts"
+    android:tag="surface_bg"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_section_group">
+
+    <!-- Summary sits at top -->
+    <TextView
+        android:id="@+id/tv_shortcuts_summary"
+        android:tag="section_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="#8E8E93"
+        android:textSize="13sp"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="14dp" />
+
+    <!-- App grid expands inside the card when loaded -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/apps_grid"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="8dp"
+        android:paddingBottom="8dp"
+        android:nestedScrollingEnabled="false"
+        android:visibility="gone" />
+
+    <View android:id="@+id/divider_load_apps" android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
+
+    <!-- Load Apps — plain row action at the bottom -->
+    <LinearLayout
+        android:id="@+id/row_load_apps"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingEnd="16dp">
+
+        <Button
+            android:id="@+id/btn_load_apps"
+            android:tag="row_label"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackground"
+            android:text="Load Apps from TV"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp"
+            android:textStyle="normal"
+            android:gravity="start|center_vertical"
+            android:paddingHorizontal="16dp"
+            android:drawableEnd="@drawable/ic_chevron_right"
+            android:drawableTint="#555555"
+            android:drawablePadding="4dp" />
+
+        <ProgressBar
+            android:id="@+id/load_apps_spinner"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:visibility="gone"
+            android:indeterminateTint="#888888" />
+
+    </LinearLayout>
+
+    <View
+        android:id="@+id/divider_organize_pc_shortcuts"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#242424"
+        android:tag="divider"
+        android:layout_marginStart="16dp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/row_organize_pc_shortcuts"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="12dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:background="?attr/selectableItemBackground"
+        android:visibility="gone">
+
+        <TextView
+            android:tag="row_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Edit &amp; Arrange Shortcuts"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
+
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:src="@drawable/ic_chevron_right"
+            android:scaleType="fitCenter"
+            android:tint="#555555" />
+
+    </LinearLayout>
+
+    <View
+        android:id="@+id/divider_pc_shortcut_size"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#242424"
+        android:tag="divider"
+        android:layout_marginStart="16dp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/row_pc_shortcut_size"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="12dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:background="?attr/selectableItemBackground"
+        android:visibility="gone">
+
+        <TextView
+            android:tag="row_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Shortcut Button Size"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/tv_pc_shortcut_size"
+            android:tag="row_value"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Medium"
+            android:textColor="#8E8E93"
+            android:textSize="15sp"
+            android:layout_marginEnd="4dp" />
+
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:src="@drawable/ic_chevron_right"
+            android:scaleType="fitCenter"
+            android:tint="#555555" />
+
+    </LinearLayout>
+
+    <View
+        android:id="@+id/divider_reset_pc_defaults"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#242424"
+        android:tag="divider"
+        android:layout_marginStart="16dp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/row_reset_pc_defaults"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="12dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:background="?attr/selectableItemBackground"
+        android:visibility="gone">
+
+        <TextView
+            android:tag="row_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Reset Default Categories"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
+
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:src="@drawable/ic_chevron_right"
+            android:scaleType="fitCenter"
+            android:tint="#555555" />
+
+    </LinearLayout>
+
+    <View
+        android:id="@+id/divider_add_shield_app"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#242424"
+        android:tag="divider"
+        android:layout_marginStart="16dp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/row_add_shield_app"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="12dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:background="?attr/selectableItemBackground"
+        android:visibility="gone">
+
+        <TextView
+            android:tag="row_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Add App Manually"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
+
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:src="@drawable/ic_chevron_right"
+            android:scaleType="fitCenter"
+            android:tint="#555555" />
+
+    </LinearLayout>
+
+    <View
+        android:id="@+id/divider_shortcut_style"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#242424"
+        android:tag="divider"
+        android:layout_marginStart="16dp" />
+
+    <LinearLayout
+        android:id="@+id/row_shortcut_style"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="12dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:background="?attr/selectableItemBackground">
+
+        <TextView
+            android:tag="row_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Shortcut Style"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/tv_shortcut_style"
+            android:tag="row_value"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Icons"
+            android:textColor="#8E8E93"
+            android:textSize="15sp"
+            android:layout_marginEnd="4dp" />
+
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:src="@drawable/ic_chevron_right"
+            android:scaleType="fitCenter"
+            android:tint="#555555" />
+
+    </LinearLayout>
+
+</LinearLayout>
+
+</LinearLayout>

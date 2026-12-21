@@ -81,11 +81,14 @@ internal fun MainActivity.renderRemoteExtrasBar(force: Boolean = false) {
     }
 
     val d = resources.displayMetrics.density
+    val isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val baseSizePx = resources.getDimensionPixelSize(R.dimen.bottom_btn_size)
-    // Use generous 52dp circles when <= 4 buttons (like Shield's 3–4 button bar), standard bottom size
-    // for 5–6, compact 42dp for 7, and a smooth single-row horizontal strip if 8+ are enabled.
-    val useHorizontalScroll = visibleButtons.size >= 8
+    // In portrait use generous 52dp circles when <= 4 buttons, standard bottom size for 5–6,
+    // compact 42dp for 7, and a horizontal strip for 8+. In landscape honor compact bottom_btn_size
+    // so everything fits vertically without scrolling, and scroll horizontally when 6+ sit in the left pane.
+    val useHorizontalScroll = if (isLandscape) visibleButtons.size >= 6 else visibleButtons.size >= 8
     val btnSizePx = when {
+        isLandscape -> baseSizePx
         useHorizontalScroll -> baseSizePx
         visibleButtons.size >= 7 -> minOf(baseSizePx, (42 * d).toInt())
         visibleButtons.size <= 4 -> maxOf(baseSizePx, (52 * d).toInt())

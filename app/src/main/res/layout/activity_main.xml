@@ -783,7 +783,7 @@
                         android:layout_width="@dimen/nav_btn_size"
                         android:layout_height="@dimen/nav_btn_size"
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
-                        android:src="@drawable/ic_menu"
+                        android:src="@drawable/ic_settings"
                         android:scaleType="center"
                         android:contentDescription="Menu" />
                     <TextView

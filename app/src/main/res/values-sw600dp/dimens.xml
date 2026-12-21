@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Spacious tablet & foldable-unfolded sizing (sw >= 600dp) for balanced margins and comfortable touch targets. -->
+<resources>
+    <dimen name="main_pad_h">48dp</dimen>
+    <dimen name="top_btn_size">58dp</dimen>
+    <dimen name="top_btn_gap">32dp</dimen>
+    <dimen name="nav_btn_size">64dp</dimen>
+    <dimen name="pill_width">60dp</dimen>
+    <dimen name="dpad_size">264dp</dimen>
+    <dimen name="ok_size">112dp</dimen>
+    <dimen name="dpad_arrow_size">82dp</dimen>
+    <dimen name="pill_gap">12dp</dimen>
+    <dimen name="pill_mirror">72dp</dimen>
+    <dimen name="dpad_top_gap">36dp</dimen>
+    <dimen name="dpad_bottom_gap">136dp</dimen>
+    <dimen name="bottom_btn_size">56dp</dimen>
+</resources>

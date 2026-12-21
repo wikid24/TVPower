@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Zero-scroll landscape sizing for 410dp+ phones (e.g. Pixel 8, Pixel Pro, Galaxy S/Ultra):
+     34dp single-line header + 12dp padding + 292dp right D-Pad cluster = ~338dp <= ~364dp usable height. -->
+<resources>
+    <dimen name="main_pad_h">20dp</dimen>
+    <dimen name="top_btn_size">44dp</dimen>
+    <dimen name="top_btn_gap">18dp</dimen>
+    <dimen name="nav_btn_size">42dp</dimen>
+    <dimen name="pill_width">44dp</dimen>
+    <dimen name="dpad_size">162dp</dimen>
+    <dimen name="ok_size">68dp</dimen>
+    <dimen name="dpad_arrow_size">52dp</dimen>
+    <dimen name="pill_gap">8dp</dimen>
+    <!-- pill_width + pill_gap -->
+    <dimen name="pill_mirror">52dp</dimen>
+    <!-- (dpad_size - 3×nav_btn_size) / 2 -->
+    <dimen name="dpad_top_gap">18dp</dimen>
+    <!-- dpad_size - 2×nav_btn_size -->
+    <dimen name="dpad_bottom_gap">78dp</dimen>
+    <dimen name="bottom_btn_size">42dp</dimen>
+</resources>

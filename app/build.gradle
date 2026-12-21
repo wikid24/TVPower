@@ -21,8 +21,8 @@ android {
         applicationId "com.nic.lgpower"
         minSdk 26
         targetSdk 36
-        versionCode 98
-        versionName "1.58.0"
+        versionCode 99
+        versionName "1.59.0"
         // Strip ~80 unused AppCompat/AndroidX locale string tables from resources.arsc
         resourceConfigurations += ["en"]
     }
@@ -58,6 +58,12 @@ android {
         buildConfig true
     }
 
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+        }
+    }
+
     packaging {
         resources {
             excludes += [
@@ -84,4 +90,7 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     // android.jar's org.json is a stub on the JVM
     testImplementation 'org.json:json:20231013'
+    // JVM UI smoke tests (MainActivity / SettingsActivity across all ecosystems & orientations)
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+    testImplementation 'androidx.test:core:1.7.0'
 }

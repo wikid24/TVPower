@@ -90,7 +90,7 @@ internal fun MainActivity.showNumpadSheet() {
         ).apply { bottomMargin = dp(12) }
     }
     headerRow.addView(TextView(this).apply {
-        text = "Numpad"
+        text = getString(R.string.numpad_title)
         textSize = 17f
         setTypeface(null, Typeface.BOLD)
         setTextColor(theme.primaryText)

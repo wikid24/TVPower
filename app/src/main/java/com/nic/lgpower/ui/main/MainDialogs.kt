@@ -264,60 +264,14 @@ internal fun MainActivity.showTextInputDialog() {
             }
             return
         }
-        if (samsungMode) {
+        if (!lgMode) {
             if (text.isEmpty()) { dialog.dismiss(); return }
+            val dev = com.nic.lgpower.core.TvStore.active(appPrefs) ?: return
+            val driver = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(dev) ?: return
             sendBtn.isEnabled = false
             window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             AppExecutors.io {
-                val res = samsungClient.sendText(text, finishInput = true)
-                runOnUiThread {
-                    sendBtn.isEnabled = true
-                    when (res) {
-                        SamsungTvClient.Result.Success -> dialog.dismiss()
-                        is SamsungTvClient.Result.Error -> {
-                            if (dialog.isShowing) {
-                                error = res.message
-                                showStatus()
-                            }
-                        }
-                    }
-                }
-            }
-            return
-        }
-        if (rokuMode) {
-            if (text.isEmpty()) { dialog.dismiss(); return }
-            sendBtn.isEnabled = false
-            window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            AppExecutors.io {
-                val res = rokuClient.sendText(text)
-                if (res is CommandResult.Success) rokuClient.pressKey(RokuProto.KEY_ENTER)
-                runOnUiThread {
-                    sendBtn.isEnabled = true
-                    when (res) {
-                        CommandResult.Success -> dialog.dismiss()
-                        is CommandResult.Error -> {
-                            if (dialog.isShowing) {
-                                error = res.message
-                                showStatus()
-                            }
-                        }
-                        CommandResult.NeedsPairing -> dialog.dismiss()
-                    }
-                }
-            }
-            return
-        }
-        if (fireTvMode || sonyMode || kodiMode) {
-            if (text.isEmpty()) { dialog.dismiss(); return }
-            sendBtn.isEnabled = false
-            window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            AppExecutors.io {
-                val res = when {
-                    fireTvMode -> fireTvClient.sendText(text)
-                    sonyMode -> sonyClient.sendText(text)
-                    else -> kodiClient.sendText(text)
-                }
+                val res = driver.sendText(this, appPrefs, dev, text)
                 runOnUiThread {
                     sendBtn.isEnabled = true
                     when (res) {

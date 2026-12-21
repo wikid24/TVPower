@@ -94,6 +94,8 @@ internal fun MainActivity.refreshShortcuts() {
     val density = resources.displayMetrics.density
     val theme = ThemeManager.getActiveTheme(this)
     val useIcons = style == MainActivity.STYLE_ICONS
+    val isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val compactSingleRow = pcCouchMode || isLandscape
 
     fun launchShortcut(app: DeviceApp) {
         if (isDemoActive()) {
@@ -136,40 +138,30 @@ internal fun MainActivity.refreshShortcuts() {
             }
             return
         }
-        if (rokuMode) {
-            sendCommand { rokuClient.launchApp(app.id) }
+        if (lgMode) {
+            val gen = ++wakeHomeGen
+            AppExecutors.io {
+                if (tvIsOn()) client.launchApp(app.id) else wakeTv(gen) { client.launchApp(app.id) }
+            }
             return
         }
-        if (fireTvMode) {
-            sendCommand { fireTvClient.launchApp(app.id) }
-            return
-        }
-        if (vizioMode) {
-            sendCommand { vizioClient.launchApp(app.id) }
-            return
-        }
-        if (sonyMode) {
-            sendCommand { sonyClient.launchApp(app.id) }
-            return
-        }
-        if (kodiMode) {
-            sendCommand { kodiClient.launchAddon(app.id) }
-            return
-        }
-        val gen = ++wakeHomeGen
-        AppExecutors.io {
-            if (tvIsOn()) client.launchApp(app.id) else wakeTv(gen) { client.launchApp(app.id) }
+        val dev = TvStore.active(appPrefs) ?: return
+        sendCommand {
+            val outcome = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(dev)
+                ?.launchApp(this, appPrefs, dev, app.id, app.title)
+            if (outcome == null || outcome.ok) com.nic.lgpower.core.CommandResult.Success
+            else com.nic.lgpower.core.CommandResult.Error(outcome.message ?: "Could not launch ${app.title}")
         }
     }
 
     if (useIcons) {
-        val iconSize = ((if (pcCouchMode) 38 else 44) * density).toInt()
-        val itemWidth = ((if (pcCouchMode) 64 else 68) * density).toInt()
+        val iconSize = ((if (compactSingleRow) 38 else 44) * density).toInt()
+        val itemWidth = ((if (compactSingleRow) 62 else 68) * density).toInt()
         val gap = (8 * density).toInt()
         val rowGap = (8 * density).toInt()
-        // PC Couch Mode stays strictly one compact horizontal row (scrollable if >4 apps)
+        // PC Couch Mode and landscape stay strictly one compact horizontal row (scrollable if many apps)
         val perRow = when {
-            pcCouchMode -> shortcuts.size.coerceAtLeast(1)
+            compactSingleRow -> shortcuts.size.coerceAtLeast(1)
             shortcuts.size <= 4 -> shortcuts.size
             else -> (shortcuts.size + 1) / 2
         }
@@ -245,7 +237,7 @@ internal fun MainActivity.refreshShortcuts() {
                 row.addView(itemCol, params)
             }
 
-            if (pcCouchMode) {
+            if (compactSingleRow) {
                 val hScroll = HorizontalScrollView(this).apply {
                     isHorizontalScrollBarEnabled = false
                     isFillViewport = true
@@ -286,11 +278,11 @@ internal fun MainActivity.refreshShortcuts() {
     }
 
     val gap = (8 * density).toInt()
-    val rowHeight = ((if (pcCouchMode) 42 else 52) * density).toInt()
+    val rowHeight = ((if (compactSingleRow) 40 else 52) * density).toInt()
 
-    // PC Couch Mode stays strictly one compact horizontal row (scrollable when many apps are pinned)
+    // PC Couch Mode and landscape stay strictly one compact horizontal row (scrollable when many apps are pinned)
     val perRow = when {
-        pcCouchMode -> shortcuts.size.coerceAtLeast(1)
+        compactSingleRow -> shortcuts.size.coerceAtLeast(1)
         shortcuts.size <= 2 -> shortcuts.size
         else -> (shortcuts.size + 1) / 2
     }
@@ -299,7 +291,7 @@ internal fun MainActivity.refreshShortcuts() {
     chunks.forEachIndexed { rowIndex, chunk ->
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = if (pcCouchMode) Gravity.CENTER else Gravity.START
+            gravity = if (compactSingleRow) Gravity.CENTER else Gravity.START
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, rowHeight,
             ).also { if (rowIndex > 0) it.topMargin = gap }
@@ -309,7 +301,7 @@ internal fun MainActivity.refreshShortcuts() {
             val pillColor = AppIconCache.loadCachedColor(this, app.id) ?: theme.circleBtnBg
             val pillBg = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = (if (pcCouchMode) 12 else 16) * density
+                cornerRadius = (if (compactSingleRow) 12 else 16) * density
                 setColor(pillColor)
             }
 
@@ -319,11 +311,11 @@ internal fun MainActivity.refreshShortcuts() {
                 background = pillBg
                 isClickable = true
                 isFocusable = true
-                if (pcCouchMode) {
+                if (compactSingleRow) {
                     val padH = (12 * density).toInt()
                     setPadding(padH, 0, padH, 0)
                 }
-                setRipple(this, rippleColor(theme), if (pcCouchMode) 12f else 16f)
+                setRipple(this, rippleColor(theme), if (compactSingleRow) 12f else 16f)
                 setOnTouchListener { v, event ->
                     when (event.action) {
                         MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(70).start()
@@ -339,7 +331,7 @@ internal fun MainActivity.refreshShortcuts() {
 
             val label = TextView(this).apply {
                 text = app.title
-                textSize = if (pcCouchMode || perRow >= 3) 12.5f else 14f
+                textSize = if (compactSingleRow || perRow >= 3) 12.5f else 14f
                 setTextColor(com.nic.lgpower.ui.theme.ColorUtil.contrastText(pillColor))
                 setTypeface(null, Typeface.BOLD)
                 maxLines = 1
@@ -347,7 +339,7 @@ internal fun MainActivity.refreshShortcuts() {
             }
             item.addView(label)
 
-            val params = if (pcCouchMode) {
+            val params = if (compactSingleRow) {
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, rowHeight)
             } else {
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
@@ -356,7 +348,7 @@ internal fun MainActivity.refreshShortcuts() {
             row.addView(item, params)
         }
 
-        if (pcCouchMode) {
+        if (compactSingleRow) {
             val hScroll = HorizontalScrollView(this).apply {
                 isHorizontalScrollBarEnabled = false
                 isFillViewport = true

@@ -111,6 +111,12 @@ object KodiDriver : RemoteDriver {
         text: String,
     ): CommandResult = clientFor(context, prefs, target).sendText(text)
 
+    override fun listApps(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): Pair<List<DeviceApp>, String?> = clientFor(context, prefs, target).listAddons()
+
     override fun launchApp(
         context: Context,
         prefs: SharedPreferences,

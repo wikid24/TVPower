@@ -152,6 +152,25 @@ object AndroidTvDriver : RemoteDriver {
         return res
     }
 
+    override fun togglePower(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): CommandResult = clientFor(context, prefs, target).pressPower()
+
+    override fun switchInput(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        inputId: String,
+    ): CommandResult = clientFor(context, prefs, target).pressInput()
+
+    override fun listApps(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): Pair<List<DeviceApp>, String?> = clientFor(context, prefs, target).listApps() to null
+
     override fun sendDigit(
         context: Context,
         prefs: SharedPreferences,
