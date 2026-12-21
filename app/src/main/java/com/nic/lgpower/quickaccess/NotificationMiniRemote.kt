@@ -21,14 +21,15 @@ import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.nic.lgpower.ui.main.MainActivity
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.DeviceCapabilities
-import com.nic.lgpower.core.HomeNetworkDetector
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.devices.pc.BluetoothHidClient
-import com.nic.lgpower.devices.pc.BluetoothWidgetService
+import com.nic.lgpower.ui.main.MainActivity
+import com.nic.lgpower.ui.quickpad.QuickPadActivity
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -98,11 +99,12 @@ object NotificationMiniRemote {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent?) {
                 val ctx = context.applicationContext
-                val p = ctx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+                val p = AppPrefs.get(ctx)
                 when (intent?.action) {
                     Intent.ACTION_SCREEN_OFF -> {
+                        val gen = cancelGen.get()
                         AppExecutors.io {
-                            sync(ctx, p, allowQuickProbe = false, forceShowForLock = true)
+                            sync(ctx, p, allowQuickProbe = false, forceShowForLock = true, expectedGen = gen)
                         }
                     }
                     Intent.ACTION_SCREEN_ON -> {
@@ -151,9 +153,11 @@ object NotificationMiniRemote {
         prefs: SharedPreferences,
         allowQuickProbe: Boolean = false,
         forceShowForLock: Boolean = false,
+        expectedGen: Long = cancelGen.get(),
     ) {
-        val startGen = cancelGen.get()
+        val startGen = expectedGen
         val appCtx = context.applicationContext
+        if (cancelGen.get() != startGen) return
         syncLockScreenMonitor(appCtx, prefs)
         if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs) || !hasNotificationPermission(appCtx)) {
             cancel(appCtx)
@@ -189,6 +193,7 @@ object NotificationMiniRemote {
         if (!reachability.isAvailable) {
             cancel(appCtx)
             if (!allowQuickProbe && HomeNetworkDetector.needsAsyncProbe(appCtx, prefs, target)) {
+                val probeGen = cancelGen.get()
                 AppExecutors.io {
                     val probed = HomeNetworkDetector.checkTargetReachability(
                         appCtx,
@@ -196,8 +201,8 @@ object NotificationMiniRemote {
                         target,
                         allowQuickProbe = true,
                     )
-                    if (probed.isAvailable && isPhoneLocked(appCtx)) {
-                        sync(appCtx, prefs, allowQuickProbe = false, forceShowForLock = true)
+                    if (probed.isAvailable && isPhoneLocked(appCtx) && cancelGen.get() == probeGen) {
+                        sync(appCtx, prefs, allowQuickProbe = false, forceShowForLock = true, expectedGen = probeGen)
                     }
                 }
             }
@@ -357,7 +362,8 @@ object NotificationMiniRemote {
             return
         }
         if (isPhoneLocked(appCtx)) {
-            AppExecutors.io { sync(appCtx, prefs, forceShowForLock = true) }
+            val gen = cancelGen.get()
+            AppExecutors.io { sync(appCtx, prefs, forceShowForLock = true, expectedGen = gen) }
         } else {
             cancel(appCtx)
         }
@@ -440,7 +446,7 @@ class MiniRemoteActionReceiver : BroadcastReceiver() {
         val actionId = intent.getStringExtra(NotificationMiniRemote.EXTRA_ACTION_ID)
         val miniAction = QuickAccessPrefs.MiniAction.fromId(actionId) ?: return
         val appCtx = context.applicationContext
-        val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+        val prefs = AppPrefs.get(appCtx)
         if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs)) return
         // Re-register lock/unlock receiver if the app process was restarted while locked
         NotificationMiniRemote.syncLockScreenMonitor(appCtx, prefs)
@@ -466,11 +472,12 @@ class MiniRemoteActionReceiver : BroadcastReceiver() {
                 runCatching { pending.finish() }
             }
         }
+        val deadlineMs = System.currentTimeMillis() + 4_500L
         mainHandler.postDelayed(finishBroadcast, 4_500L)
-        AppExecutors.io {
+        val queueKey = targetId.ifBlank { TvStore.activeId(prefs).orEmpty() }
+        AppExecutors.forDevice(queueKey) {
             try {
-                val targetId = QuickAccessPrefs.getMiniRemoteTargetId(prefs)
-                val outcome = QuickActionExecutor.executeAction(appCtx, prefs, targetId, miniAction)
+                val outcome = QuickActionExecutor.executeAction(appCtx, prefs, targetId, miniAction, deadlineMs)
                 if (!outcome.ok && outcome.message != null) {
                     mainHandler.post {
                         Toast.makeText(appCtx, outcome.message, Toast.LENGTH_SHORT).show()

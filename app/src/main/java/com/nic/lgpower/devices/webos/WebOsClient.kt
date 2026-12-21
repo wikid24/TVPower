@@ -1,14 +1,15 @@
 package com.nic.lgpower.devices.webos
 
 import android.content.Context
-import kotlin.math.abs
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
-import org.json.JSONArray
-import org.json.JSONObject
+import com.nic.lgpower.TestLog
+import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.AppPrefs
+import com.nic.lgpower.core.DeviceApp
+import com.nic.lgpower.core.DeviceInputSource
+import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.network.AppHttp
+import com.nic.lgpower.core.network.LanHostValidator
+import com.nic.lgpower.core.network.LanNetwork
 import java.security.cert.X509Certificate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -17,41 +18,32 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
-import kotlin.concurrent.withLock
 import javax.net.SocketFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
-import com.nic.lgpower.TestLog
-import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.AppHttp
-import com.nic.lgpower.core.LanNetwork
-import com.nic.lgpower.core.NoDelaySocketFactory
-import com.nic.lgpower.core.PointerQueue
-import com.nic.lgpower.core.ResumeGate
-import com.nic.lgpower.core.ResumeStep
-import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.core.TypingSupport
-import com.nic.lgpower.core.WakeAction
-import com.nic.lgpower.core.awaitReply
-import com.nic.lgpower.core.probeCommand
-import com.nic.lgpower.core.resumeStep
-import com.nic.lgpower.core.sameSession
-import com.nic.lgpower.core.shouldReplaceIdlePointer
-import com.nic.lgpower.ui.theme.IconRenderer
+import kotlin.concurrent.withLock
+import kotlin.math.abs
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** The `tv_mac` pref is a list; older installs hold a single address. Newlines count as separators because the detail screen's field wraps. */
 fun macList(s: String): List<String> = s.split(Regex("[,;\\s]+")).filter { it.isNotEmpty() }
 
 class WebOsClient(
     appContext: Context,
-    private val pinnedTarget: TvStore.Tv? = null,
+    internal val pinnedTarget: TvStore.Tv? = null,
 ) {
 
     // Sessions outlive the Activity that opened them, so nothing here may hold an Activity
     internal val context: Context = appContext.applicationContext
 
-    internal val prefs = context.getSharedPreferences("webos", Context.MODE_PRIVATE)
+    internal val prefs = AppPrefs.get(context)
 
     val tvIp: String get() = pinnedTarget?.ip ?: (prefs.getString("tv_ip", DEFAULT_TV_IP) ?: DEFAULT_TV_IP)
     val tvMac: String get() = pinnedTarget?.mac ?: (prefs.getString("tv_mac", "") ?: "")
@@ -96,7 +88,7 @@ class WebOsClient(
     fun sendWakeOnLan() = sendWakeOnLanTo(tvIp, tvMac)
 
     fun sendWakeOnLanTo(ip: String, macStr: String) {
-        com.nic.lgpower.core.WakeOnLan.send(context, ip, macStr)
+        com.nic.lgpower.core.network.WakeOnLan.send(context, ip, macStr)
     }
 
     sealed class Result {
@@ -1212,15 +1204,12 @@ class WebOsClient(
     data class TvState(val brightness: Int?, val volume: Int?, val muted: Boolean)
     fun getTvState(): TvState? = getTvStateImpl()
 
-    data class InputSource(val id: String, val label: String)
-    fun getExternalInputList(): Pair<List<InputSource>, String?> = getExternalInputListImpl()
-    fun cachedInputs(): List<InputSource> = cachedInputsImpl()
-    fun cachedInputsForTv(tvId: String?): List<InputSource> = cachedInputsForTvImpl(tvId)
+    fun getExternalInputList(): Pair<List<DeviceInputSource>, String?> = getExternalInputListImpl()
+    fun cachedInputs(): List<DeviceInputSource> = cachedInputsImpl()
+    fun cachedInputsForTv(tvId: String?): List<DeviceInputSource> = cachedInputsForTvImpl(tvId)
     fun switchInput(inputId: String) = execute("ssap://tv/switchInput", JSONObject().put("inputId", inputId))
     fun switchInputForLinkedTv(ip: String, clientKey: String, inputId: String): Pair<Result, Boolean> =
         switchInputForLinkedTvImpl(ip, clientKey, inputId)
-    fun sendQuickActionToTarget(ip: String, macStr: String, clientKey: String, action: String): Result =
-        sendQuickActionToTargetImpl(ip = ip, clientKey = clientKey, macStr = macStr, action = action)
 
     fun setPictureMode(mode: String): Result = setPictureModeImpl(mode)
     fun getCurrentPictureMode(): String? = getCurrentPictureModeImpl()
@@ -1321,19 +1310,18 @@ class WebOsClient(
         onError: (String) -> Unit = {},
     ): (() -> Unit)? = rawSubscribeImpl(uri = uri, payload = payload, onFail = onError, listener = onFrame)
 
-    data class TvApp(val id: String, val title: String, val iconUrl: String? = null)
-    fun listApps(): Pair<List<TvApp>, String?> = listAppsImpl()
+    fun listApps(): Pair<List<DeviceApp>, String?> = listAppsImpl()
     fun watchForPairing(ip: String, onPromptShown: () -> Unit, onPaired: () -> Unit): () -> Unit =
         watchForPairingImpl(ip, onPromptShown, onPaired)
 
-    fun saveShortcuts(apps: List<TvApp>) = saveShortcutsImpl(apps)
-    fun loadShortcuts(): List<TvApp> = loadShortcutsImpl()
+    fun saveShortcuts(apps: List<DeviceApp>) = saveShortcutsImpl(apps)
+    fun loadShortcuts(): List<DeviceApp> = loadShortcutsImpl()
     fun fetchIcon(url: String): android.graphics.Bitmap? = fetchIconImpl(url)
     fun cacheIcon(appId: String, url: String): android.graphics.Bitmap? = cacheIconImpl(appId, url)
     fun loadCachedIconMemoryOnly(appId: String): android.graphics.Bitmap? = loadCachedIconMemoryOnlyImpl(appId)
     fun loadCachedIcon(appId: String): android.graphics.Bitmap? = loadCachedIconImpl(appId)
     fun loadCachedColor(appId: String): Int? = loadCachedColorImpl(appId)
-    fun pickDefaultShortcuts(apps: List<TvApp>, count: Int = 4): List<TvApp> =
+    fun pickDefaultShortcuts(apps: List<DeviceApp>, count: Int = 4): List<DeviceApp> =
         WebOsIconCache.pickDefaultShortcuts(apps, count)
 
     companion object {
@@ -1345,22 +1333,7 @@ class WebOsClient(
         private val ptrSids = AtomicInteger()
 
         /** Returns true only for private RFC1918, loopback, link-local, or mDNS `.local` hosts. */
-        fun isPrivateLanHost(rawHost: String): Boolean {
-            val h = rawHost.trim().lowercase().removePrefix("[").removeSuffix("]")
-            if (h.isEmpty()) return false
-            if (h == "localhost" || h == "::1" || h.endsWith(".local")) return true
-            if (h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true
-            val parts = h.split('.')
-            if (parts.size != 4) return false
-            val octets = parts.map { it.toIntOrNull() ?: return false }
-            if (octets.any { it !in 0..255 }) return false
-            val (a, b) = octets
-            return a == 10 ||
-                a == 127 ||
-                (a == 192 && b == 168) ||
-                (a == 172 && b in 16..31) ||
-                (a == 169 && b == 254)
-        }
+        fun isPrivateLanHost(rawHost: String): Boolean = LanHostValidator.isPrivateLanHost(rawHost)
 
         internal fun readBounded(stream: java.io.InputStream, maxBytes: Int): ByteArray? = WebOsIconCache.readBounded(stream, maxBytes)
         internal const val CONN_TAG = "LgpConn"

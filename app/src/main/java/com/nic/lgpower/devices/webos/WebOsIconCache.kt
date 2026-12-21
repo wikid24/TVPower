@@ -1,14 +1,16 @@
 package com.nic.lgpower.devices.webos
 
-import com.nic.lgpower.core.AppHttp
+import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.network.AppHttp
+import com.nic.lgpower.core.network.LanHostValidator
 import com.nic.lgpower.ui.theme.IconRenderer
-import okhttp3.Request
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** App icon HTTP fetching, disk/memory caching, LG brand colors, and shortcut helpers. */
 internal object WebOsIconCache {
@@ -66,15 +68,15 @@ internal object WebOsIconCache {
 
     fun brandColor(appId: String): Int? = BRAND_COLORS[appId]
 
-    fun defaultShortcuts(): List<WebOsClient.TvApp> = listOf(
-        WebOsClient.TvApp("youtube.leanback.v4", "YouTube"),
-        WebOsClient.TvApp("netflix", "Netflix"),
+    fun defaultShortcuts(): List<DeviceApp> = listOf(
+        DeviceApp("youtube.leanback.v4", "YouTube"),
+        DeviceApp("netflix", "Netflix"),
     )
 
-    fun pickDefaultShortcuts(apps: List<WebOsClient.TvApp>, count: Int = 4): List<WebOsClient.TvApp> {
+    fun pickDefaultShortcuts(apps: List<DeviceApp>, count: Int = 4): List<DeviceApp> {
         val wanted = listOf("youtube", "netflix", "amazon", "prime", "disney", "hbo", "max", "viaplay",
             "spotify", "apple", "plex", "twitch", "tv 2", "dr tv", "skyshowtime", "paramount")
-        val picked = mutableListOf<WebOsClient.TvApp>()
+        val picked = mutableListOf<DeviceApp>()
         for (w in wanted) {
             if (picked.size >= count) break
             apps.firstOrNull { a -> a !in picked && (a.id.lowercase().contains(w) || a.title.lowercase() == w || a.title.lowercase().startsWith("$w ")) }
@@ -87,7 +89,7 @@ internal object WebOsIconCache {
     }
 }
 
-internal fun WebOsClient.saveShortcutsImpl(apps: List<WebOsClient.TvApp>) {
+internal fun WebOsClient.saveShortcutsImpl(apps: List<DeviceApp>) {
     val arr = JSONArray()
     apps.forEach { app ->
         arr.put(JSONObject().apply {
@@ -96,16 +98,18 @@ internal fun WebOsClient.saveShortcutsImpl(apps: List<WebOsClient.TvApp>) {
             if (app.iconUrl != null) put("iconUrl", app.iconUrl)
         })
     }
-    prefs.edit().putString(TvStore.shortcutsKey(prefs), arr.toString()).apply()
+    val key = pinnedTarget?.let { TvStore.shortcutsKeyFor(it.id) } ?: TvStore.shortcutsKey(prefs)
+    prefs.edit().putString(key, arr.toString()).apply()
 }
 
-internal fun WebOsClient.loadShortcutsImpl(): List<WebOsClient.TvApp> {
-    val json = prefs.getString(TvStore.shortcutsKey(prefs), null) ?: return WebOsIconCache.defaultShortcuts()
+internal fun WebOsClient.loadShortcutsImpl(): List<DeviceApp> {
+    val key = pinnedTarget?.let { TvStore.shortcutsKeyFor(it.id) } ?: TvStore.shortcutsKey(prefs)
+    val json = prefs.getString(key, null) ?: return WebOsIconCache.defaultShortcuts()
     return runCatching {
         val arr = JSONArray(json)
         (0 until arr.length()).map {
             val obj = arr.getJSONObject(it)
-            WebOsClient.TvApp(obj.getString("id"), obj.getString("title"), obj.optString("iconUrl").takeIf { s -> s.isNotEmpty() })
+            DeviceApp(obj.getString("id"), obj.getString("title"), obj.optString("iconUrl").takeIf { s -> s.isNotEmpty() })
         }
     }.getOrElse { WebOsIconCache.defaultShortcuts() }
 }
@@ -133,7 +137,7 @@ internal fun WebOsClient.fetchIconImpl(url: String): android.graphics.Bitmap? = 
     val scheme = parsed.scheme?.lowercase() ?: return@runCatching null
     if (scheme != "http" && scheme != "https") return@runCatching null
     val host = parsed.host?.lowercase() ?: return@runCatching null
-    val isLan = WebOsClient.isPrivateLanHost(host)
+    val isLan = LanHostValidator.isPrivateLanHost(host)
     // Upgrade public http:// CDN icon URLs (such as LG's ngfts.lge.com) to HTTPS while
     // keeping verified TLS on public hosts and self-signed TLS only on private LAN TV hosts.
     val requestUrl = if (!isLan && scheme == "http") {

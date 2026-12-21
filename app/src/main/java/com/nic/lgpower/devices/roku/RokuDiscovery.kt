@@ -4,7 +4,10 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.wifi.WifiManager
-import okhttp3.Request
+import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.network.AppHttp
+import com.nic.lgpower.core.network.LanHostValidator
+import com.nic.lgpower.core.network.LanNetwork
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
@@ -17,10 +20,7 @@ import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.AppHttp
-import com.nic.lgpower.core.LanNetwork
-import com.nic.lgpower.devices.webos.WebOsClient
+import okhttp3.Request
 
 /**
  * Discovers Roku TVs and Roku Streaming devices on the local LAN using:
@@ -82,7 +82,7 @@ internal object RokuDiscovery {
 
     /** Probes `GET http://<ip>:8060/query/device-info` to verify a Roku device. */
     fun probe(context: Context, ip: String): FoundRoku? {
-        if (!WebOsClient.isPrivateLanHost(ip)) return null
+        if (!LanHostValidator.isPrivateLanHost(ip)) return null
         val net = if (LanNetwork.isTethered(context, ip)) null else LanNetwork.get(context)
         val client = if (net != null) http.newBuilder().socketFactory(net.socketFactory).build() else http
         return runCatching {
@@ -129,7 +129,7 @@ internal object RokuDiscovery {
                     val text = String(rx.data, 0, rx.length)
                     val host = RokuProto.parseSsdpLocationHost(text)
                         ?: if (text.contains("roku", ignoreCase = true)) rx.address.hostAddress else null
-                    if (!host.isNullOrBlank() && WebOsClient.isPrivateLanHost(host)) {
+                    if (!host.isNullOrBlank() && LanHostValidator.isPrivateLanHost(host)) {
                         out.add(host)
                     }
                 } catch (_: SocketTimeoutException) {

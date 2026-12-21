@@ -1,4 +1,4 @@
-﻿package com.nic.lgpower.ui.setup
+package com.nic.lgpower.ui.setup
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -39,7 +39,7 @@ import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.devices.smarthome.YeelightDriver
 import com.nic.lgpower.devices.smarthome.YeelightProto
-import com.nic.lgpower.devices.webos.TvDiscovery
+import com.nic.lgpower.devices.webos.WebOsDiscovery
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.ui.settings.SettingsBackupUi
 import com.nic.lgpower.ui.theme.ColorUtil

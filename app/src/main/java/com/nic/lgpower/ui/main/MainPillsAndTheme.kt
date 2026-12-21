@@ -1,5 +1,9 @@
 package com.nic.lgpower.ui.main
 
+import com.nic.lgpower.core.AppPrefs
+import com.nic.lgpower.core.CommandResult
+import com.nic.lgpower.devices.RemoteKey
+
 import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.content.Context
@@ -23,12 +27,9 @@ import androidx.appcompat.content.res.AppCompatResources
 import com.nic.lgpower.BuildConfig
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.RightPill
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.ShieldProto
 import com.nic.lgpower.devices.pc.HidProtocol
-import com.nic.lgpower.devices.roku.RokuProto
-import com.nic.lgpower.devices.samsung.SamsungProto
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
@@ -99,7 +100,7 @@ internal fun MainActivity.setDpadRepeatListener(
     sector: Int,
     hl: DpadHighlightView,
     shieldKeyCode: Int,
-    webOsBlock: () -> WebOsClient.Result,
+    commandBlock: () -> CommandResult,
 ) {
     val repeatHandler = Handler(Looper.getMainLooper())
     val vibrator = getSystemService(Vibrator::class.java)
@@ -131,7 +132,7 @@ internal fun MainActivity.setDpadRepeatListener(
                 keyBacklog.incrementAndGet()
                 val queuedAt = keyGate.now()
                 keyExecutor.execute {
-                    try { if (holds.shouldRun(id, tick)) runKey(queuedAt, webOsBlock) }
+                    try { if (holds.shouldRun(id, tick)) runKey(queuedAt, commandBlock) }
                     finally { keyBacklog.decrementAndGet() }
                 }
             }
@@ -162,7 +163,7 @@ internal fun MainActivity.setDpadRepeatListener(
                         holds.end(hold)
                         repeatHandler.removeCallbacks(repeatRunnable)
                     }
-                    sendKeyCommand(webOsBlock)
+                    sendKeyCommand(commandBlock)
                     repeatHandler.postDelayed(repeatRunnable, 400L)
                     true
                 }
@@ -583,21 +584,7 @@ internal fun MainActivity.setupChannelPill() {
             chRepeating = true
             pill.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             sendKeyCommand {
-                if (chIsUp) {
-                    when {
-                        shieldMode -> shieldClient.channelUp()
-                        samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_CHUP)
-                        rokuMode -> rokuClient.pressKey(RokuProto.KEY_CHANNEL_UP)
-                        else -> client.channelUp()
-                    }
-                } else {
-                    when {
-                        shieldMode -> shieldClient.channelDown()
-                        samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_CHDOWN)
-                        rokuMode -> rokuClient.pressKey(RokuProto.KEY_CHANNEL_DOWN)
-                        else -> client.channelDown()
-                    }
-                }
+                dispatchActiveRemoteKey(if (chIsUp) RemoteKey.CH_UP else RemoteKey.CH_DOWN)
             }
             chHandler.postDelayed(this, 140L)
         }
@@ -625,24 +612,8 @@ internal fun MainActivity.setupChannelPill() {
                 cancelChHold()
                 if (!didRepeat) {
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    if (chIsUp) {
-                        sendKeyCommand {
-                            when {
-                                shieldMode -> shieldClient.channelUp()
-                                samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_CHUP)
-                                rokuMode -> rokuClient.pressKey(RokuProto.KEY_CHANNEL_UP)
-                                else -> client.channelUp()
-                            }
-                        }
-                    } else {
-                        sendKeyCommand {
-                            when {
-                                shieldMode -> shieldClient.channelDown()
-                                samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_CHDOWN)
-                                rokuMode -> rokuClient.pressKey(RokuProto.KEY_CHANNEL_DOWN)
-                                else -> client.channelDown()
-                            }
-                        }
+                    sendKeyCommand {
+                        dispatchActiveRemoteKey(if (chIsUp) RemoteKey.CH_UP else RemoteKey.CH_DOWN)
                     }
                 }
             }
@@ -816,13 +787,7 @@ internal fun MainActivity.scheduleVolumeRefresh() {
 
 internal fun MainActivity.applyMuteUi(muted: Boolean) {
     currentMuted = muted
-    val muteKey = when {
-        shieldMode -> "shield_last_muted_${shieldClient.deviceIp}"
-        samsungMode -> "samsung_last_muted_${samsungClient.tvIp}"
-        rokuMode -> "roku_last_muted_${rokuClient.deviceIp}"
-        else -> "last_muted"
-    }
-    appPrefs.edit().putBoolean(muteKey, muted).apply()
+    AppPrefs.setMuted(appPrefs, TvStore.active(appPrefs), muted)
     findViewById<View>(R.id.volume_bar)?.backgroundTintList = ColorStateList.valueOf(
         if (muted) 0x66888888.toInt() else 0x664FC3F7.toInt()
     )

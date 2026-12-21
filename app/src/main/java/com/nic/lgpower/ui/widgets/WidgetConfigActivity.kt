@@ -17,6 +17,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
+import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.PcShortcutStore
@@ -43,7 +44,7 @@ import com.nic.lgpower.ui.views.UiKit
  */
 class WidgetConfigActivity : AppCompatActivity() {
 
-    internal val prefs by lazy { getSharedPreferences("webos", MODE_PRIVATE) }
+    internal val prefs by lazy { AppPrefs.get(this) }
     private var widgetId = AppWidgetManager.INVALID_APPWIDGET_ID
     internal var kind = WidgetKind.QUICK_ACTION
 
@@ -389,8 +390,9 @@ class WidgetConfigActivity : AppCompatActivity() {
     }
 
     internal fun renderAll(theme: ThemeConfig) {
-        renderLivePreview(theme)
+        // Build/normalize form state first so live preview reflects category & target updates immediately
         renderForm(theme)
+        renderLivePreview(theme)
     }
 
 
@@ -678,13 +680,18 @@ class WidgetConfigActivity : AppCompatActivity() {
             dpadBottomCustom = kind == WidgetKind.DPAD_REMOTE && dpadCustomized,
         )
         WidgetConfigStore.save(prefs, cfg)
-        com.nic.lgpower.core.HomeNetworkDetector.syncNetworkMonitor(this, prefs)
+        com.nic.lgpower.core.network.HomeNetworkDetector.syncNetworkMonitor(this, prefs)
 
-        val mgr = AppWidgetManager.getInstance(this)
-        when (kind) {
-            WidgetKind.MINI_REMOTE -> WidgetRenderer.updateMiniRemote(this, mgr, widgetId)
-            WidgetKind.DPAD_REMOTE -> WidgetRenderer.updateDpadRemote(this, mgr, widgetId)
-            WidgetKind.QUICK_ACTION -> WidgetRenderer.updateQuickAction(this, mgr, widgetId)
+        val appCtx = applicationContext
+        val savedKind = kind
+        val savedWidgetId = widgetId
+        com.nic.lgpower.core.AppExecutors.forDevice("__widget_refresh__") {
+            val mgr = AppWidgetManager.getInstance(appCtx)
+            when (savedKind) {
+                WidgetKind.MINI_REMOTE -> WidgetRenderer.updateMiniRemote(appCtx, mgr, savedWidgetId)
+                WidgetKind.DPAD_REMOTE -> WidgetRenderer.updateDpadRemote(appCtx, mgr, savedWidgetId)
+                WidgetKind.QUICK_ACTION -> WidgetRenderer.updateQuickAction(appCtx, mgr, savedWidgetId)
+            }
         }
 
         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))

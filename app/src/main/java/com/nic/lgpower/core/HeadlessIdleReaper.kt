@@ -3,14 +3,15 @@ package com.nic.lgpower.core
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import com.nic.lgpower.core.network.AppHttp
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseClient
 import com.nic.lgpower.devices.pc.BluetoothHidClient
-import com.nic.lgpower.devices.pc.BluetoothWidgetService
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.samsung.SamsungTvClient
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.webos.WebOsClient
+import com.nic.lgpower.quickaccess.BluetoothWidgetService
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -101,6 +102,8 @@ object HeadlessIdleReaper {
             AppExecutors.io { reapAllIdleConnections(ctx) }
         },
     )
+
+    val isUiForeground: Boolean get() = coordinator.isForeground
 
     fun onUiStarted(context: Context) {
         appContext = context.applicationContext

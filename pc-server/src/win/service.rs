@@ -1,0 +1,859 @@
+//! Windows Service (SCM), Firewall rules, Auto-Start, and Steam/Store registry helpers.
+
+#![allow(non_snake_case, non_camel_case_types)]
+
+use super::ffi::*;
+use super::input::SessionAgentBackend;
+use super::{hostname, service_tokens_path, user_tokens_path};
+use crate::auth::AuthStore;
+use crate::server::{start_server, LogBuffer, ServerNotice};
+use crate::updater;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::Command;
+use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+// ── Windows Service Entry (--service / --install-service / --uninstall-service) ──
+
+static mut SERVICE_STATUS_HANDLE_GLOBAL: SERVICE_STATUS_HANDLE = null_mut();
+pub(super) static SERVICE_RUNNING_FLAG: AtomicBool = AtomicBool::new(false);
+
+pub fn run_windows_service() {
+    let mut name_w = to_wide(SERVICE_NAME);
+    let table = [
+        SERVICE_TABLE_ENTRYW {
+            lpServiceName: name_w.as_mut_ptr(),
+            lpServiceProc: Some(service_main),
+        },
+        SERVICE_TABLE_ENTRYW {
+            lpServiceName: null_mut(),
+            lpServiceProc: None,
+        },
+    ];
+    unsafe {
+        StartServiceCtrlDispatcherW(table.as_ptr());
+    }
+}
+
+unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
+    let name_w = to_wide(SERVICE_NAME);
+    SERVICE_STATUS_HANDLE_GLOBAL = RegisterServiceCtrlHandlerW(name_w.as_ptr(), service_ctrl_handler);
+    if SERVICE_STATUS_HANDLE_GLOBAL.is_null() {
+        return;
+    }
+    report_service_status(SERVICE_START_PENDING);
+    SERVICE_RUNNING_FLAG.store(true, Ordering::SeqCst);
+
+    let running = Arc::new(AtomicBool::new(true));
+    let svc_tokens = service_tokens_path();
+    if let Some(dir) = svc_tokens.parent() {
+        harden_service_directory_acls(dir, &svc_tokens);
+    }
+    let auth = Arc::new(AuthStore::new(svc_tokens));
+    let log = Arc::new(LogBuffer::new());
+    log.push("Windows Service (LocalSystem) starting — full system access ready.");
+    let backend = SessionAgentBackend::new(running.clone());
+    let last_pin: Arc<Mutex<Option<(String, String)>>> = Arc::new(Mutex::new(None));
+    let last_pin_cb = last_pin.clone();
+
+    let server = match start_server(
+        auth.clone(),
+        backend,
+        hostname(),
+        "windows",
+        log.clone(),
+        Arc::new(move |notice| {
+            if let ServerNotice::PairingPin { pin, client_name } = notice {
+                *last_pin_cb.lock().unwrap() = Some((pin, client_name));
+            }
+        }),
+    ) {
+        Ok(h) => h,
+        Err(_) => {
+            report_service_status(SERVICE_STOPPED);
+            return;
+        }
+    };
+
+    // Local loopback status/PIN/logs bridge so the taskbar tray app reflects service state
+    let running_ipc = running.clone();
+    let auth_ipc = auth.clone();
+    let log_ipc = log.clone();
+    let pin_ipc = last_pin.clone();
+    let connected_ref = Arc::new(Mutex::new(server));
+    let srv_ipc = connected_ref.clone();
+    let _ = thread::Builder::new().name("tvp-status-ipc".into()).spawn(move || {
+        if let Ok(l) = TcpListener::bind(("127.0.0.1", STATUS_IPC_PORT)) {
+            let _ = l.set_nonblocking(true);
+            while running_ipc.load(Ordering::Relaxed) {
+                match l.accept() {
+                    Ok((mut s, _)) => {
+                        let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+                        let mut line = String::new();
+                        if let Ok(cloned) = s.try_clone() {
+                            let mut br = BufReader::new(cloned.take(128));
+                            let _ = br.read_line(&mut line);
+                        }
+                        match line.trim() {
+                            "CLEAR" => {
+                                auth_ipc.clear_tokens();
+                log_ipc.push("Cleared all paired devices.");
+                                let _ = writeln!(s, "OK");
+                            }
+                            "CLEAR_LOGS" => {
+                                log_ipc.clear();
+                                let _ = writeln!(s, "OK");
+                            }
+                            "VERSION" => {
+                                let _ = writeln!(s, "VERSION|{}", updater::CURRENT_VERSION);
+                            }
+                            "LOGS" => {
+                                for entry in log_ipc.lines() {
+                                    let _ = writeln!(s, "{}", entry);
+                                }
+                                let _ = writeln!(s, "__END_LOGS__");
+                            }
+                            _ => {
+                                let conn = srv_ipc.lock().unwrap().connected_name().unwrap_or_default();
+                                let pin = auth_ipc.active_pin().unwrap_or_default();
+                                let pin_who = pin_ipc
+                                    .lock()
+                                    .unwrap()
+                                    .as_ref()
+                                    .filter(|(p, _)| *p == pin && !pin.is_empty())
+                                    .map(|(_, c)| c.clone())
+                                    .unwrap_or_default();
+                                let _ = writeln!(
+                                    s,
+                                    "STATUS|{}|{}|{}|{}",
+                                    conn,
+                                    pin,
+                                    pin_who,
+                                    auth_ipc.paired_count()
+                                );
+                            }
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(100));
+                    }
+                    Err(_) => thread::sleep(Duration::from_millis(200)),
+                }
+            }
+        }
+    });
+
+    report_service_status(SERVICE_RUNNING);
+
+    while SERVICE_RUNNING_FLAG.load(Ordering::Relaxed) {
+        thread::sleep(Duration::from_millis(250));
+    }
+
+    report_service_status(SERVICE_STOP_PENDING);
+    running.store(false, Ordering::SeqCst);
+    connected_ref.lock().unwrap().stop();
+    thread::sleep(Duration::from_millis(300));
+    report_service_status(SERVICE_STOPPED);
+}
+
+unsafe extern "system" fn service_ctrl_handler(ctrl: u32) {
+    if ctrl == SERVICE_CONTROL_STOP || ctrl == SERVICE_CONTROL_SHUTDOWN {
+        SERVICE_RUNNING_FLAG.store(false, Ordering::SeqCst);
+    }
+}
+
+unsafe fn report_service_status(state: u32) {
+    if SERVICE_STATUS_HANDLE_GLOBAL.is_null() {
+        return;
+    }
+    let st = SERVICE_STATUS {
+        dwServiceType: SERVICE_WIN32_OWN_PROCESS,
+        dwCurrentState: state,
+        dwControlsAccepted: if state == SERVICE_RUNNING {
+            SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN
+        } else {
+            0
+        },
+        dwWin32ExitCode: 0,
+        dwServiceSpecificExitCode: 0,
+        dwCheckPoint: 0,
+        dwWaitHint: 0,
+    };
+    SetServiceStatus(SERVICE_STATUS_HANDLE_GLOBAL, &st);
+}
+
+pub fn install_windows_service(user_tokens: Option<PathBuf>) -> Result<(), String> {
+    let cur_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let target_dir = service_tokens_path().parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
+    let target_exe = target_dir.join("tvpower-server.exe");
+
+    // Merge any paired user tokens into service token store so phones don't need to re-pair
+    let user_tok = user_tokens.unwrap_or_else(user_tokens_path);
+    let svc_tok = service_tokens_path();
+    if user_tok.exists() {
+        let svc_auth = AuthStore::new(svc_tok.clone());
+        svc_auth.merge_from_file(&user_tok);
+    }
+
+    // Stop any running instance of service and wait for it to reach SERVICE_STOPPED
+    let _ = uninstall_windows_service_quiet();
+    if cur_exe != target_exe {
+        replace_exe_safe(&cur_exe, &target_exe)?;
+    }
+
+    // Lock down C:\ProgramData\TVPowerServer ACLs so standard users cannot modify the
+    // LocalSystem binary or read/modify service auth tokens.
+    harden_service_directory_acls(&target_dir, &svc_tok);
+
+    // Open Windows Firewall ports (and clear any auto-generated Windows Block rules)
+    let _ = fix_windows_firewall();
+
+    let bin_cmd = format!("\"{}\" --service", target_exe.display());
+    let name_w = to_wide(SERVICE_NAME);
+    let disp_w = to_wide(SERVICE_DISPLAY);
+    let bin_w = to_wide(&bin_cmd);
+
+    unsafe {
+        let scm = OpenSCManagerW(null(), null(), SC_MANAGER_ALL_ACCESS);
+        if scm.is_null() {
+            return Err("Administrator permission required to install Windows Service.".into());
+        }
+        // Retry CreateServiceW briefly in case SCM is still finishing deleting the old service entry
+        let mut svc: SC_HANDLE = null_mut();
+        for _ in 0..10 {
+            svc = CreateServiceW(
+                scm,
+                name_w.as_ptr(),
+                disp_w.as_ptr(),
+                SERVICE_ALL_ACCESS,
+                SERVICE_WIN32_OWN_PROCESS,
+                SERVICE_AUTO_START,
+                SERVICE_ERROR_NORMAL,
+                bin_w.as_ptr(),
+                null(),
+                null_mut(),
+                null(),
+                null(), // LocalSystem
+                null(),
+            );
+            if !svc.is_null() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        if svc.is_null() {
+            CloseServiceHandle(scm);
+            return Err("Could not register TVPowerPcService.".into());
+        }
+        let started = StartServiceW(svc, 0, null());
+        CloseServiceHandle(svc);
+        CloseServiceHandle(scm);
+        if started == 0 {
+            return Err("Service installed, but failed to start immediately.".into());
+        }
+    }
+    // Ensure the taskbar tray companion starts automatically on Windows login
+    set_machine_tray_autostart(Some(&target_exe));
+    Ok(())
+}
+
+/// Safely replaces a Windows executable even if another process (e.g. tray companion or
+/// exiting input-agent) still holds a read/execute lock on `dst`: Windows allows renaming
+/// a running `.exe` out of the way before copying the new binary into place.
+pub(super) fn replace_exe_safe(src: &PathBuf, dst: &PathBuf) -> Result<(), String> {
+    if let Some(dir) = dst.parent() {
+        // Best-effort cleanup of stale .old binaries from prior updates
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.extension().and_then(|s| s.to_str()) == Some("old") {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+        }
+    }
+
+    if dst.exists() {
+        // Fast path: try direct overwrite first
+        if std::fs::copy(src, dst).is_ok() {
+            return Ok(());
+        }
+        // Locked by another process (os error 32): rename live binary out of the way, then copy
+        let backup = dst.with_file_name(format!("tvpower-server.{}.old", std::process::id()));
+        let _ = std::fs::remove_file(&backup);
+        std::fs::rename(dst, &backup)
+            .map_err(|e| format!("Could not move previous binary aside: {}", e))?;
+        if let Err(e) = std::fs::copy(src, dst) {
+            let _ = std::fs::rename(&backup, dst);
+            return Err(format!("Copy failed: {}", e));
+        }
+        // Best-effort delete if lock already released; otherwise cleaned up on next update
+        let _ = std::fs::remove_file(&backup);
+        return Ok(());
+    }
+
+    std::fs::copy(src, dst).map_err(|e| format!("Copy failed: {}", e))?;
+    Ok(())
+}
+
+/// Opens `TVPowerPcService` via SCM with the requested access masks, passes the handle to `f`,
+/// and guarantees both handles are closed.
+unsafe fn with_service_handle<T>(
+    scm_access: u32,
+    svc_access: u32,
+    f: impl FnOnce(SC_HANDLE) -> T,
+) -> Result<Option<T>, String> {
+    let scm = OpenSCManagerW(null(), null(), scm_access);
+    if scm.is_null() {
+        return Err("Administrator permission required.".into());
+    }
+    let name_w = to_wide(SERVICE_NAME);
+    let svc = OpenServiceW(scm, name_w.as_ptr(), svc_access);
+    let result = if !svc.is_null() {
+        let out = f(svc);
+        CloseServiceHandle(svc);
+        Some(out)
+    } else {
+        None
+    };
+    CloseServiceHandle(scm);
+    Ok(result)
+}
+
+pub(super) fn uninstall_windows_service_quiet() -> Result<(), String> {
+    unsafe {
+        with_service_handle(SC_MANAGER_ALL_ACCESS, SERVICE_ALL_ACCESS, |svc| {
+            let mut st: SERVICE_STATUS = core::mem::zeroed();
+            ControlService(svc, SERVICE_CONTROL_STOP, &mut st);
+            for _ in 0..33 {
+                if QueryServiceStatus(svc, &mut st) == 0 || st.dwCurrentState == SERVICE_STOPPED {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(150));
+            }
+            DeleteService(svc);
+            thread::sleep(Duration::from_millis(250));
+        })?;
+    }
+    Ok(())
+}
+
+pub fn uninstall_windows_service(user_tokens: Option<PathBuf>) -> Result<(), String> {
+    // Copy paired tokens from the ACL-hardened service store back into the user's token file
+    // while we still hold Administrator privileges, so User Mode works immediately without re-pairing.
+    let svc_tok = service_tokens_path();
+    let user_tok = user_tokens.unwrap_or_else(user_tokens_path);
+    if svc_tok.exists() {
+        let user_auth = AuthStore::new(user_tok);
+        user_auth.merge_from_file(&svc_tok);
+    }
+    uninstall_windows_service_quiet()?;
+    set_run_reg_value(HKEY_LOCAL_MACHINE, "TVPowerServerTray", None);
+    // Clean up ProgramData copy if we aren't currently executing from it
+    if let (Ok(cur), Some(dir)) = (std::env::current_exe(), service_tokens_path().parent()) {
+        let copied = dir.join("tvpower-server.exe");
+        if cur != copied {
+            let _ = std::fs::remove_file(copied);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn set_machine_tray_autostart(exe_path: Option<&PathBuf>) {
+    set_run_reg_value(HKEY_LOCAL_MACHINE, "TVPowerServerTray", exe_path);
+}
+
+const FIREWALL_RULES: [(&str, &str, &str); 3] = [
+    ("TV Power PC Discovery", "UDP", "47890"),
+    ("TV Power PC Control", "TCP", "47891"),
+    ("TV Power PC Motion", "UDP", "47892"),
+];
+
+fn run_netsh(args: &[&str]) -> std::io::Result<std::process::Output> {
+    Command::new("netsh")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(args)
+        .output()
+}
+
+/// Removes any auto-generated Windows Firewall Block rules for tvpower-server.exe and adds
+/// clean inbound Allow rules for Private/Domain networks.
+pub fn fix_windows_firewall() -> Result<(), String> {
+    for name in ["tvpower-server.exe", "TV Power PC Discovery", "TV Power PC Control", "TV Power PC Motion"] {
+        let _ = run_netsh(&["advfirewall", "firewall", "delete", "rule", &format!("name={}", name)]);
+    }
+    if let Ok(cur_exe) = std::env::current_exe() {
+        let _ = run_netsh(&[
+            "advfirewall",
+            "firewall",
+            "delete",
+            "rule",
+            "name=all",
+            &format!("program={}", cur_exe.display()),
+        ]);
+    }
+    let mut failed = false;
+    for (name, proto, port) in FIREWALL_RULES {
+        let ok = run_netsh(&[
+            "advfirewall", "firewall", "add", "rule",
+            &format!("name={}", name),
+            "dir=in", "action=allow",
+            &format!("protocol={}", proto),
+            &format!("localport={}", port),
+            "profile=private,domain",
+        ])
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+        if !ok {
+            failed = true;
+        }
+    }
+    if failed {
+        Err("Administrator permission required to update Windows Firewall rules.".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Removes all TV Power Windows Firewall rules (Discovery, Control, Motion, and exe rules).
+pub fn remove_windows_firewall() -> Result<(), String> {
+    let mut any_ok = false;
+    let mut any_access_denied = false;
+    for name in ["TV Power PC Discovery", "TV Power PC Control", "TV Power PC Motion", "tvpower-server.exe"] {
+        if let Ok(o) = run_netsh(&["advfirewall", "firewall", "delete", "rule", &format!("name={}", name)]) {
+            let txt = String::from_utf8_lossy(&o.stdout);
+            if o.status.success() {
+                any_ok = true;
+            } else if txt.contains("elevation") || txt.contains("Administrator") || txt.contains("Access is denied") {
+                any_access_denied = true;
+            }
+        }
+    }
+    if any_access_denied && !any_ok {
+        Err("Administrator permission required to remove Windows Firewall rules.".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Non-admin check: returns true if any TV Power allow rule is currently present in Windows Firewall.
+pub(super) fn has_tvpower_firewall_rules() -> bool {
+    FIREWALL_RULES.iter().any(|(name, _, _)| {
+        run_netsh(&["advfirewall", "firewall", "show", "rule", &format!("name={}", name)])
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    })
+}
+
+/// Non-admin check: detects whether Windows Defender Firewall has a Block rule for tvpower-server.exe.
+pub(super) fn is_firewall_blocking_exe() -> bool {
+    let has_block = |out: &std::process::Output| {
+        String::from_utf8_lossy(&out.stdout).lines().any(|l| {
+            let trimmed = l.trim();
+            trimmed.starts_with("Action:") && trimmed.contains("Block")
+        })
+    };
+    if let Ok(out) = run_netsh(&["advfirewall", "firewall", "show", "rule", "name=tvpower-server.exe"]) {
+        if has_block(&out) {
+            return true;
+        }
+    }
+    if let Ok(cur_exe) = std::env::current_exe() {
+        if let Ok(out) = run_netsh(&[
+            "advfirewall",
+            "firewall",
+            "show",
+            "rule",
+            "name=all",
+            &format!("program={}", cur_exe.display()),
+        ]) {
+            if has_block(&out) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub(super) fn is_service_installed() -> bool {
+    unsafe { with_service_handle(0x0001, SERVICE_QUERY_STATUS, |_| true) }
+        .ok()
+        .flatten()
+        .unwrap_or(false)
+}
+
+pub(super) fn is_service_running() -> bool {
+    unsafe {
+        with_service_handle(0x0001, SERVICE_QUERY_STATUS, |svc| {
+            let mut st: SERVICE_STATUS = core::mem::zeroed();
+            QueryServiceStatus(svc, &mut st) != 0
+                && (st.dwCurrentState == SERVICE_RUNNING || st.dwCurrentState == SERVICE_START_PENDING)
+        })
+    }
+    .ok()
+    .flatten()
+    .unwrap_or(false)
+}
+
+pub(super) fn query_service_ipc(cmd: &str) -> Option<String> {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], STATUS_IPC_PORT));
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(120)).ok()?;
+    let _ = s.set_read_timeout(Some(Duration::from_millis(250)));
+    writeln!(s, "{}", cmd).ok()?;
+    let mut line = String::new();
+    BufReader::new(s).read_line(&mut line).ok()?;
+    Some(line.trim().to_string())
+}
+
+pub(super) fn query_service_version() -> Option<String> {
+    let reply = query_service_ipc("VERSION")?;
+    reply.strip_prefix("VERSION|").map(|v| v.trim().to_string())
+}
+
+pub(super) fn query_service_logs() -> Option<String> {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], STATUS_IPC_PORT));
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(150)).ok()?;
+    let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+    writeln!(s, "LOGS").ok()?;
+    let mut br = BufReader::new(s);
+    let mut lines = Vec::new();
+    let mut buf = String::new();
+    loop {
+        buf.clear();
+        if br.read_line(&mut buf).ok()? == 0 {
+            break;
+        }
+        let trimmed = buf.trim_end_matches(&['\r', '\n'][..]);
+        if trimmed == "__END_LOGS__" {
+            break;
+        }
+        lines.push(trimmed.to_string());
+    }
+    if lines.is_empty() {
+        Some("(No connection events logged yet)".to_string())
+    } else {
+        Some(lines.join("\r\n"))
+    }
+}
+
+pub fn start_windows_service() -> Result<(), String> {
+    match unsafe { with_service_handle(SC_MANAGER_ALL_ACCESS, SERVICE_ALL_ACCESS, |svc| StartServiceW(svc, 0, null()) != 0) }? {
+        Some(true) => Ok(()),
+        Some(false) => Err("Could not start TVPowerPcService.".into()),
+        None => Err("TVPowerPcService is not installed.".into()),
+    }
+}
+
+pub fn stop_windows_service() -> Result<(), String> {
+    match unsafe {
+        with_service_handle(SC_MANAGER_ALL_ACCESS, SERVICE_ALL_ACCESS, |svc| {
+            let mut st: SERVICE_STATUS = core::mem::zeroed();
+            ControlService(svc, SERVICE_CONTROL_STOP, &mut st) != 0
+        })
+    }? {
+        Some(true) => Ok(()),
+        Some(false) => Err("Could not stop TVPowerPcService.".into()),
+        None => Err("TVPowerPcService is not installed.".into()),
+    }
+}
+
+// ── Auto-Start Registry Helpers (HKCU & HKLM) ────────────────────────────────
+
+const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_VALUE: &str = "TVPowerServer";
+
+fn set_run_reg_value(root: HKEY, val_name: &str, exe_path: Option<&PathBuf>) {
+    let sub_w = to_wide(RUN_SUBKEY);
+    let val_w = to_wide(val_name);
+    unsafe {
+        let mut hkey: HKEY = null_mut();
+        if RegOpenKeyExW(root, sub_w.as_ptr(), 0, KEY_SET_VALUE, &mut hkey) != 0 {
+            return;
+        }
+        if let Some(p) = exe_path {
+            let cmd = format!("\"{}\"", p.display());
+            let cmd_w = to_wide(&cmd);
+            RegSetValueExW(hkey, val_w.as_ptr(), 0, REG_SZ, cmd_w.as_ptr() as *const u8, (cmd_w.len() * 2) as u32);
+        } else {
+            RegDeleteValueW(hkey, val_w.as_ptr());
+        }
+        RegCloseKey(hkey);
+    }
+}
+
+pub(super) fn is_autostart_enabled() -> bool {
+    let sub_w = to_wide(RUN_SUBKEY);
+    let val_w = to_wide(RUN_VALUE);
+    unsafe {
+        let mut hkey: HKEY = null_mut();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, sub_w.as_ptr(), 0, KEY_QUERY_VALUE, &mut hkey) != 0 {
+            return false;
+        }
+        let mut sz: u32 = 0;
+        let exists = RegQueryValueExW(hkey, val_w.as_ptr(), null_mut(), null_mut(), null_mut(), &mut sz) == 0;
+        RegCloseKey(hkey);
+        exists
+    }
+}
+
+pub(super) fn set_autostart(enable: bool) {
+    let exe = if enable { std::env::current_exe().ok() } else { None };
+    set_run_reg_value(HKEY_CURRENT_USER, RUN_VALUE, exe.as_ref());
+}
+
+fn read_reg_string(root: HKEY, subkey: &str, val_name: &str) -> Option<String> {
+    let sub_w = to_wide(subkey);
+    let val_w = to_wide(val_name);
+    unsafe {
+        let mut hkey: HKEY = null_mut();
+        if RegOpenKeyExW(root, sub_w.as_ptr(), 0, KEY_QUERY_VALUE, &mut hkey) != 0 {
+            return None;
+        }
+        let mut sz: u32 = 0;
+        let mut ty: u32 = 0;
+        let rc = RegQueryValueExW(hkey, val_w.as_ptr(), null_mut(), &mut ty, null_mut(), &mut sz);
+        if rc != 0 || sz == 0 || sz > 4096 {
+            RegCloseKey(hkey);
+            return None;
+        }
+        let mut buf = vec![0u16; ((sz as usize) + 1) / 2];
+        let rc2 = RegQueryValueExW(
+            hkey,
+            val_w.as_ptr(),
+            null_mut(),
+            &mut ty,
+            buf.as_mut_ptr() as *mut u8,
+            &mut sz,
+        );
+        RegCloseKey(hkey);
+        if rc2 != 0 {
+            return None;
+        }
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let s = String::from_utf16_lossy(&buf[..end]).trim().to_string();
+        if s.is_empty() { None } else { Some(s) }
+    }
+}
+
+/// Queries Windows Registry for Steam installation paths (works in both User Mode and LocalSystem Service).
+pub fn steam_registry_paths() -> Vec<PathBuf> {
+    let queries = [
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath"),
+        (HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+        (HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamExe"),
+    ];
+    let mut out = Vec::new();
+    for (root, subkey, val) in queries {
+        if let Some(raw) = read_reg_string(root, subkey, val) {
+            let normalized = raw.replace('/', "\\");
+            let pb = PathBuf::from(&normalized);
+            let dir = if pb.is_file() {
+                pb.parent().map(PathBuf::from).unwrap_or(pb)
+            } else {
+                pb
+            };
+            if dir.exists() && !out.contains(&dir) {
+                out.push(dir);
+            }
+        }
+    }
+    out
+}
+
+fn enum_reg_subkeys(root: HKEY, subkey: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let sub_w = to_wide(subkey);
+    unsafe {
+        let mut hkey: HKEY = null_mut();
+        let open_rc = if subkey.is_empty() {
+            hkey = root;
+            0
+        } else {
+            RegOpenKeyExW(root, sub_w.as_ptr(), 0, KEY_ENUMERATE_SUB_KEYS, &mut hkey)
+        };
+        if open_rc != 0 {
+            return out;
+        }
+        let mut idx: u32 = 0;
+        let mut buf = [0u16; 512];
+        loop {
+            let mut len = buf.len() as u32;
+            let rc = RegEnumKeyExW(
+                hkey,
+                idx,
+                buf.as_mut_ptr(),
+                &mut len,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            );
+            if rc != 0 {
+                break;
+            }
+            let name = String::from_utf16_lossy(&buf[..len as usize]);
+            if !name.is_empty() {
+                out.push(name);
+            }
+            idx += 1;
+            if idx > 4096 {
+                break;
+            }
+        }
+        if !subkey.is_empty() {
+            RegCloseKey(hkey);
+        }
+    }
+    out
+}
+
+fn is_interactive_user_sid(sid: &str) -> bool {
+    let up = sid.to_ascii_uppercase();
+    up != ".DEFAULT"
+        && !up.ends_with("_CLASSES")
+        && up != "S-1-5-18"
+        && up != "S-1-5-19"
+        && up != "S-1-5-20"
+}
+
+/// Enumerates installed Microsoft Store / MSIX / UWP packages (`(package_full_name, package_root_folder)`)
+/// from the current user's hive AND loaded user hives under `HKEY_USERS` (so LocalSystem Service
+/// mode discovers every logged-in user's Store apps such as Spotify, WhatsApp, Netflix, Xbox, etc.).
+pub fn enumerate_store_app_packages() -> Vec<(String, PathBuf)> {
+    const REPO_SUBKEY: &str =
+        r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+    let mut results = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    let mut scan_root = |root: HKEY, prefix: &str| {
+        let repo_path = if prefix.is_empty() {
+            REPO_SUBKEY.to_string()
+        } else {
+            format!(r"{}\{}", prefix, REPO_SUBKEY)
+        };
+        for pkg_name in enum_reg_subkeys(root, &repo_path) {
+            let key_low = pkg_name.to_ascii_lowercase();
+            if seen.contains(&key_low) {
+                continue;
+            }
+            let full_sub = format!(r"{}\{}", repo_path, pkg_name);
+            if let Some(root_dir) = read_reg_string(root, &full_sub, "PackageRootFolder") {
+                let pb = PathBuf::from(&root_dir);
+                if pb.exists() && seen.insert(key_low) {
+                    results.push((pkg_name, pb));
+                }
+            }
+        }
+    };
+
+    scan_root(HKEY_CURRENT_USER, "");
+    for sid in enum_reg_subkeys(HKEY_USERS, "") {
+        if is_interactive_user_sid(&sid) {
+            scan_root(HKEY_USERS, &sid);
+        }
+    }
+
+    results
+}
+
+/// Resolves a Windows PRI / indirect resource string (e.g. `@{PkgFullName?ms-resource://...}`)
+/// into its localized display name via `shlwapi!SHLoadIndirectString`.
+pub fn resolve_indirect_string(indirect: &str) -> Option<String> {
+    let src_w = to_wide(indirect);
+    let mut out = [0u16; 256];
+    let hr = unsafe {
+        SHLoadIndirectString(src_w.as_ptr(), out.as_mut_ptr(), out.len() as u32, null_mut())
+    };
+    if hr != 0 {
+        return None;
+    }
+    let end = out.iter().position(|&c| c == 0).unwrap_or(out.len());
+    let s = String::from_utf16_lossy(&out[..end]).trim().to_string();
+    if s.is_empty() { None } else { Some(s) }
+}
+
+/// Reads `<PkgFullName>\<AppId>\Capabilities\ApplicationName` if registered in AppModel.
+pub fn read_store_app_capability_name(pkg_full_name: &str, app_id: &str) -> Option<String> {
+    const REPO_SUBKEY: &str =
+        r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+    let rel = format!(r"{}\{}\{}\Capabilities", REPO_SUBKEY, pkg_full_name, app_id);
+    if let Some(n) = read_reg_string(HKEY_CURRENT_USER, &rel, "ApplicationName") {
+        if !n.starts_with("@{") && !n.starts_with("ms-resource:") {
+            return Some(n);
+        }
+    }
+    for sid in enum_reg_subkeys(HKEY_USERS, "") {
+        if !is_interactive_user_sid(&sid) {
+            continue;
+        }
+        let full = format!(r"{}\{}", sid, rel);
+        if let Some(n) = read_reg_string(HKEY_USERS, &full, "ApplicationName") {
+            if !n.starts_with("@{") && !n.starts_with("ms-resource:") {
+                return Some(n);
+            }
+        }
+    }
+    None
+}
+
+pub(super) fn run_elevated_self(arg: &str) {
+    if let Ok(exe) = std::env::current_exe() {
+        let verb = to_wide("runas");
+        let file = to_wide(&exe.display().to_string());
+        let params = to_wide(arg);
+        unsafe {
+            ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), params.as_ptr(), null(), SW_HIDE);
+        }
+    }
+}
+
+
+/// Locks down `C:\ProgramData\TVPowerServer` and its `tokens.txt` using language-independent
+/// well-known Windows SIDs:
+/// - Service directory: SYSTEM (Full), Administrators (Full), Users (Read & Execute only)
+///   so the unprivileged tray companion can run `tvpower-server.exe` without write access.
+/// - `tokens.txt`: SYSTEM (Full) & Administrators (Full) only — blocks standard users from
+///   reading or injecting paired device tokens for the LocalSystem service.
+pub(super) fn harden_service_directory_acls(dir: &std::path::Path, tokens_path: &std::path::Path) {
+    let _ = std::fs::create_dir_all(dir);
+    let _ = Command::new("icacls")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args([
+            &dir.to_string_lossy(),
+            "/inheritance:r",
+            "/grant:r",
+            "*S-1-5-18:(OI)(CI)F",
+            "/grant:r",
+            "*S-1-5-32-544:(OI)(CI)F",
+            "/grant:r",
+            "*S-1-5-32-545:(OI)(CI)RX",
+        ])
+        .status();
+
+    if !tokens_path.exists() {
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .open(tokens_path);
+    }
+    let _ = Command::new("icacls")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args([
+            &tokens_path.to_string_lossy(),
+            "/inheritance:r",
+            "/grant:r",
+            "*S-1-5-18:F",
+            "/grant:r",
+            "*S-1-5-32-544:F",
+        ])
+        .status();
+}
+

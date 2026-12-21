@@ -9,6 +9,7 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.nic.lgpower.R
+import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.webos.macList
@@ -22,7 +23,7 @@ import com.nic.lgpower.ui.widgets.WidgetRenderer
 /** One saved device: device type, name, address, MAC, and the switch / remove actions. */
 class TvDetailActivity : AppCompatActivity() {
 
-    private val prefs by lazy { getSharedPreferences("webos", MODE_PRIVATE) }
+    private val prefs by lazy { AppPrefs.get(this) }
     private lateinit var tvId: String
     private var removed = false
 
@@ -183,16 +184,29 @@ class TvDetailActivity : AppCompatActivity() {
     }
 
     private fun save(isBtPc: Boolean = false, isSmartHome: Boolean = false) {
-        val rawIp = if (isSmartHome) "lan" else findViewById<EditText>(R.id.edit_tv_ip).text.toString().trim()
+        val current = TvStore.list(prefs).firstOrNull { it.id == tvId }
+        val enteredIp = if (isSmartHome) "lan" else findViewById<EditText>(R.id.edit_tv_ip).text.toString().trim()
+        val safeIp = when {
+            isSmartHome -> "lan"
+            isBtPc -> enteredIp.ifBlank { current?.ip.orEmpty() }
+            enteredIp.isEmpty() -> ""
+            com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(enteredIp) -> enteredIp
+            else -> current?.ip.orEmpty()
+        }
+        val rawMacInput = findViewById<EditText>(R.id.edit_tv_mac).text.toString().trim()
+        val parsedMac = macList(rawMacInput).joinToString(", ")
+        val safeMac = when {
+            isSmartHome -> ""
+            isBtPc -> safeIp
+            rawMacInput.isEmpty() -> ""
+            parsedMac.isNotEmpty() -> parsedMac
+            else -> current?.mac.orEmpty()
+        }
         TvStore.update(
             prefs, tvId,
             name = findViewById<EditText>(R.id.edit_name).text.toString(),
-            ip = rawIp,
-            mac = when {
-                isSmartHome -> ""
-                isBtPc -> rawIp
-                else -> macList(findViewById<EditText>(R.id.edit_tv_mac).text.toString()).joinToString(", ")
-            }
+            ip = safeIp,
+            mac = safeMac,
         )
     }
 

@@ -2,17 +2,12 @@ package com.nic.lgpower.ui.widgets
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.nic.lgpower.core.HomeNetworkDetector
-import com.nic.lgpower.core.LanNetwork
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.androidtv.ShieldClient
-import com.nic.lgpower.devices.androidtv.ShieldMouseClient
-import com.nic.lgpower.devices.pc.BluetoothHidClient
-import com.nic.lgpower.devices.pc.WifiPcClient
-import com.nic.lgpower.devices.pc.WifiPcProto
-import com.nic.lgpower.devices.samsung.SamsungTvClient
+import com.nic.lgpower.core.network.HomeNetworkDetector
+import com.nic.lgpower.core.network.LanHostValidator
+import com.nic.lgpower.core.network.LanNetwork
+import com.nic.lgpower.devices.RemoteDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
-import com.nic.lgpower.devices.webos.WebOsClient
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
@@ -25,9 +20,9 @@ import java.util.concurrent.ConcurrentHashMap
  * - Gray (`#888888`): checking / connecting
  * - Amber (`#FF9800`): pairing required
  *
- * Never schedules timers or background polling: live socket state is checked first in 0 ms,
- * falling back to a single bounded TCP check (cached for [PROBE_TTL_MS]) only when Android
- * or an explicit user/network event refreshes a widget on a worker thread.
+ * Never schedules timers or background polling: live socket state is checked first in 0 ms via
+ * [RemoteDriverRegistry], falling back to a single bounded TCP check (cached for [PROBE_TTL_MS])
+ * only when Android or an explicit user/network event refreshes a widget on a worker thread.
  */
 object WidgetConnectionStatus {
 
@@ -50,7 +45,12 @@ object WidgetConnectionStatus {
         prevCached: Boolean?,
         lastRendered: Boolean?,
         connected: Boolean,
-    ): Boolean = prevCached != connected || lastRendered != connected
+    ): Boolean {
+        // Avoid cold-start full-widget refresh storms when a device is reported disconnected
+        // before any widget has rendered a green dot in this process.
+        if (prevCached == null && lastRendered == null && !connected) return false
+        return prevCached != connected || lastRendered != connected
+    }
 
     /**
      * Records a fresh live connection verdict for [deviceId] (from a widget tap, QuickPad popup,
@@ -96,15 +96,10 @@ object WidgetConnectionStatus {
     }
 
     /** Pure port list helper used for non-invasive LAN reachability probes. */
-    internal fun probePortsFor(target: TvStore.Tv): IntArray = when (target.type) {
-        TvStore.TYPE_WEBOS -> intArrayOf(3001)
-        TvStore.TYPE_SAMSUNG -> if (target.clientKey.isNotBlank()) intArrayOf(8002, 8001) else intArrayOf(8001, 8002)
-        TvStore.TYPE_ROKU -> intArrayOf(8060)
-        TvStore.TYPE_SHIELD -> intArrayOf(6466, 8987)
-        TvStore.TYPE_ANDROID_TV -> intArrayOf(6466)
-        TvStore.TYPE_WIFI_PC -> intArrayOf(WifiPcProto.TCP_PORT)
-        TvStore.TYPE_SMART_HOME -> intArrayOf(55443)
-        else -> intArrayOf()
+    internal fun probePortsFor(target: TvStore.Tv): IntArray {
+        val driver = RemoteDriverRegistry.forDevice(target)
+        if (driver != null) return driver.probePorts(target)
+        return if (TvStore.isSmartHome(target)) intArrayOf(55443) else intArrayOf()
     }
 
     internal fun isConnectedForWidget(
@@ -121,10 +116,7 @@ object WidgetConnectionStatus {
         val appCtx = context.applicationContext
 
         if (TvStore.isBtPc(target)) {
-            val bt = BluetoothHidClient.getInstance(appCtx)
-            val liveConnected = bt.isBluetoothEnabled() &&
-                BluetoothHidClient.hasConnectPermission(appCtx) &&
-                bt.isLiveConnectedTo(target.ip)
+            val liveConnected = hasLiveSession(appCtx, target)
             cache[target.id] = CachedEntry(liveConnected, System.currentTimeMillis())
             return liveConnected
         }
@@ -146,22 +138,19 @@ object WidgetConnectionStatus {
             return cached?.connected ?: false
         }
 
+        val probeStartedAtMs = System.currentTimeMillis()
         val reachable = probeTargetLan(appCtx, prefs, target)
-        cache[target.id] = CachedEntry(reachable, System.currentTimeMillis())
-        return reachable
+        // Do not let a slow TCP probe overwrite a fresher live command verdict recorded mid-probe
+        cache.compute(target.id) { _, existing ->
+            if (existing != null && existing.recordedAtMs > probeStartedAtMs) existing
+            else CachedEntry(reachable, System.currentTimeMillis())
+        }
+        return cache[target.id]?.connected ?: reachable
     }
 
     private fun hasLiveSession(appCtx: Context, target: TvStore.Tv): Boolean {
-        val ip = target.ip
-        if (ip.isBlank()) return false
-        return when (target.type) {
-            TvStore.TYPE_WEBOS -> WebOsClient.isLiveConnectedTo(ip)
-            TvStore.TYPE_SAMSUNG -> SamsungTvClient.isConnectedTo(ip)
-            TvStore.TYPE_SHIELD -> ShieldClient.isConnectedTo(ip) || ShieldMouseClient.getInstance(appCtx).isReadyFor(ip)
-            TvStore.TYPE_ANDROID_TV -> ShieldClient.isConnectedTo(ip)
-            TvStore.TYPE_WIFI_PC -> WifiPcClient.getInstance(appCtx).isConnectedTo(ip)
-            else -> false
-        }
+        if (target.ip.isBlank()) return false
+        return RemoteDriverRegistry.forDevice(target)?.hasLiveSession(appCtx, target) == true
     }
 
     private fun probeTargetLan(appCtx: Context, prefs: SharedPreferences, target: TvStore.Tv): Boolean {
@@ -171,7 +160,7 @@ object WidgetConnectionStatus {
             if (bulbs.isEmpty()) return false
             for (bulb in bulbs.take(3)) {
                 val host = bulb.host.trim()
-                if (host.isNotEmpty() && WebOsClient.isPrivateLanHost(host)) {
+                if (host.isNotEmpty() && LanHostValidator.isPrivateLanHost(host)) {
                     if (tcpPing(appCtx, net, host, if (bulb.port > 0) bulb.port else 55443)) {
                         return true
                     }
@@ -180,8 +169,8 @@ object WidgetConnectionStatus {
             return false
         }
 
-        val ip = target.ip.trim()
-        if (ip.isEmpty() || !WebOsClient.isPrivateLanHost(ip)) return false
+        val ip = target.hostAddress
+        if (ip.isEmpty() || !LanHostValidator.isPrivateLanHost(ip)) return false
         for (port in probePortsFor(target)) {
             if (tcpPing(appCtx, net, ip, port)) return true
         }

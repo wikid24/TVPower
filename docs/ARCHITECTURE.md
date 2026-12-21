@@ -9,79 +9,81 @@ TVPower/
 ├── app/                         Android app (Kotlin, minSdk 26, targetSdk 36)
 │   └── src/
 │       ├── main/java/com/nic/lgpower/
-│       ├── test/java/com/nic/lgpower/      Mirror of main packages (pure JVM unit tests)
+│       ├── test/java/com/nic/lgpower/      1:1 mirror of main packages (pure JVM unit tests)
 │       ├── debug/java/com/nic/lgpower/     Debug-only TestLog & TestReceiver
 │       └── release/java/com/nic/lgpower/   No-op TestLog stub for release builds
 └── pc-server/                   Rust companion server for Windows & Linux Wi-Fi PC remote
     └── src/
         ├── main.rs              CLI, service & tray entrypoint
-        ├── server.rs            TCP/UDP listener, session loop, mDNS advertisement
-        ├── protocol.rs          Binary wire framing (mirrors WifiPcProto.kt)
+        ├── server.rs            TCP/UDP listener, multi-client session loop, mDNS advertisement
+        ├── protocol.rs          Timeout-safe incremental FrameReader & binary framing (mirrors WifiPcProto.kt)
         ├── auth.rs              PIN pairing & HMAC challenge-response auth
         ├── hid_map.rs           USB HID keycode/consumer mapping
         ├── apps.rs              Installed app / shortcut enumeration & icon extraction
-        ├── updater.rs           GitHub release self-updater
-        ├── win.rs               Windows SendInput / service / tray backend
+        ├── updater.rs           GitHub release self-updater (redirect-validated + atomic staging)
+        ├── win/                 Windows backend (`mod.rs`, `ffi.rs`, `input.rs`, `service.rs`, `tray.rs`, `dialogs.rs`)
         └── linux.rs             Linux uinput / X11 / Wayland backend
 ```
 
 ## Android Package Map (`com.nic.lgpower`)
 
-Every production file lives in one of 4 top-level feature domains (zero loose files at package root):
+`TvPowerApp.kt` is the single root `Application` class; every other production file lives cleanly inside one of 4 top-level feature domains:
 
-### 1. `core` — App-Wide Infrastructure & Registry
-Shared, device-agnostic building blocks:
-- `TvStore.kt` — multi-device persistence, ordering, active-device switching, pill visibility, per-device accent/theme
-- `DeviceCapabilities.kt` — declarative capability registry per device type (touchpad, swipe pad, volume slider vs stepping, brightness/channel pills, numpad, app shortcuts, auto-HDMI target, WoL)
-- `AppExecutors.kt`, `AppHttp.kt`, `LanNetwork.kt`, `LowLatencyWifi.kt`, `NoDelaySocketFactory.kt`, `WakeOnLan.kt`, `HomeNetworkDetector.kt`, `HeadlessIdleReaper.kt` — shared I/O executor, shared OkHttp pool, Wi-Fi binding, WoL, away-from-home detection, and idle socket reaper
-- `SettingsBackup.kt` — encrypted/passphrase-optional `.tvpower` backup & restore codec
-- `AppUpdater.kt`, `ReleaseNotes.kt`, `ContactMail.kt` — update checker, changelog, GitHub feedback
-- `KeyFailGate.kt`, `HoldTracker.kt`, `PointerQueue.kt`, `ResumeCheck.kt`, `RightPill.kt`, `WakeAction.kt`, `TypingSupport.kt`, `PlayStoreMetadata.kt`
+### 1. `core/` — App-Wide Infrastructure
+- **`core/`** — app-wide primitives & maintenance: `TvStore.kt`, `DeviceCapabilities.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`), `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`, `AppUpdater.kt`, `ReleaseNotes.kt`
+- **`core/network/`** — all LAN, HTTP, Wi-Fi, WoL & home-network detection: `AppHttp.kt`, `NoDelaySocketFactory.kt`, `LanNetwork.kt`, `LanHostValidator.kt`, `LowLatencyWifi.kt`, `WakeOnLan.kt`, `HomeNetworkDetector.kt`
 
-### 2. `devices/<ecosystem>` — Isolated Device Drivers
-Each supported ecosystem lives in its own self-contained package (`*Proto.kt`, `*Discovery.kt`, `*Client.kt`):
-- `devices/webos/` — LG webOS SSAP WebSocket transport & session engine (`WebOsClient.kt`), TV command APIs (`WebOsCommands.kt`), one-shot quick actions & pairing (`WebOsQuickActions.kt`), icon/shortcut cache (`WebOsIconCache.kt`), SSDP discovery, IP self-healing
-- `devices/samsung/` — Samsung Tizen WSS remote client, protocol, SSDP/mDNS discovery
-- `devices/roku/` — Roku ECP HTTP (port 8060) client, XML parser, SSDP/sweep discovery
-- `devices/androidtv/` — NVIDIA Shield & Android TV / Google TV Remote Protocol v2, TLS cert, ADB/mouse service, Swipe Pad gesture
-- `devices/pc/` — Wi-Fi PC TCP/UDP client, Bluetooth HID client, HID protocol, shortcut store & organizer, touchpad gesture
-- `devices/smarthome/` — Extensible `SmartDeviceDriver` / `SmartDriverRegistry` architecture, `YeelightDriver` LAN TCP driver, group/scene store, and Lights UI
+### 2. `devices/` — Pure Device Protocols, Discovery, Clients & Drivers (Zero UI)
+Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Proto`, `<Brand>Discovery` layout across every ecosystem — with zero cross-brand coupling (Samsung, Roku, and Android TV clients return `CommandResult` and `DeviceApp`/`DeviceInputSource` directly without importing `WebOsClient`):
+- `RemoteDriver.kt` — polymorphic driver interface (`executeAction`, `sendDigit`, `sendNumpadKey`, `launchApp`, `loadShortcuts`, `hasLiveSession`, `probePorts`) & `RemoteDriverRegistry`
+- `devices/webos/` — `WebOsDriver.kt`, `WebOsClient.kt`, `WebOsCommands.kt`, `WebOsSession.kt`, `WebOsDiscovery.kt`, `WebOsIpHeal.kt`, `WebOsIconCache.kt`, `LgIrCodes.kt`, `TypingSupport.kt`, `WakeAction.kt`
+- `devices/samsung/` — `SamsungDriver.kt`, `SamsungTvClient.kt`, `SamsungProto.kt`, `SamsungDiscovery.kt`
+- `devices/roku/` — `RokuDriver.kt`, `RokuClient.kt`, `RokuProto.kt`, `RokuDiscovery.kt`
+- `devices/androidtv/` — `AndroidTvDriver.kt`, `ShieldClient.kt`, `ShieldProto.kt`, `ShieldCert.kt`, `ShieldDiscovery.kt`, `ShieldMouseClient.kt`, `ShieldMouseProto.kt`, `ShieldAdbClient.kt`, `PlayStoreMetadata.kt`
+- `devices/pc/` — `WifiPcDriver.kt`, `BluetoothPcDriver.kt`, `WifiPcClient.kt`, `WifiPcProto.kt`, `WifiPcDiscovery.kt`, `BluetoothHidClient.kt`, `HidProtocol.kt`, `PcInputSink.kt`, `PcShortcutStore.kt`, `PcExperimental.kt`
+- `devices/smarthome/` — `SmartHomeModels.kt`, `SmartHomeStore.kt`, `SmartHomeController.kt`, `YeelightDriver.kt`, `YeelightProto.kt`
 
-### 3. `quickaccess` — Headless Background Controls
-- `QuickPadActivity.kt` + `QuickPadPanels.kt` — Translucent floating bottom-sheet overlay bringing continuous Trackpad, Swipe Pad, D-Pad, PC Keyboard/Shortcuts, Apps, and TV Input Source controls directly from home-screen widgets and the Lock Screen Remote
-- `QuickAccessPrefs.kt` — user preferences for Lock Screen Remote, away-from-home auto-hide, and per-device default pad sync
-- `QuickActionExecutor.kt` — unified headless command dispatcher across all TV/PC/Lights ecosystems without disturbing active-device prefs
+### 3. `quickaccess/` — Headless Background Controls & Services
+Shared background execution & services backing home-screen widgets and the Lock Screen Remote:
+- `QuickAccessPrefs.kt` — Lock Screen Remote config, away-from-home auto-hide, persistent Bluetooth widget bridge toggle, and per-device default navigation pad sync
+- `QuickActionExecutor.kt` — unified headless command, app-launch, PC shortcut, and Smart Lights dispatcher across all ecosystems without mutating active-device prefs
 - `NotificationMiniRemote.kt` — optional silent Lock Screen Remote (strictly lock-screen-only via dynamic screen-off/unlock receiver) + internal `MiniRemoteActionReceiver`
+- `BluetoothWidgetService.kt` — `connectedDevice` foreground bridge keeping Bluetooth PC widget taps instant (~10 ms) with optional Keep Connected mode and auto-stop on disconnect
 
-### 4. `ui/<feature>` — Presentation Layer
-- `ui/main/` — `MainActivity.kt` + focused extensions: `MainDeviceModes.kt`, `MainPillsAndTheme.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainPcControls.kt`
-- `ui/widgets/` — Unified, reconfigurable home-screen widget architecture: `WidgetModels.kt` (`WidgetConfigStore`, `WidgetLayoutFit`, sealed `WidgetAction`), `WidgetProviders.kt` (`QuickActionWidgetProvider`, `MiniRemoteWidgetProvider`, `DpadRemoteWidgetProvider`, responsive `WidgetRenderer`), `WidgetActionReceiver.kt` (silent headless `goAsync()` executor), and `WidgetConfigActivity.kt` + `WidgetConfigPreviews.kt` + `WidgetConfigPickers.kt`
-- `ui/settings/` — `SettingsActivity.kt` + `SettingsAppearance.kt` + `SettingsQuickAccess.kt` + `SettingsHubController.kt`, `DeviceOrderAdapter.kt`, `TvDetailActivity.kt`, `SettingsBackupUi.kt`, `AppGridAdapter.kt`, `ReleaseNotesDialog.kt`
-- `ui/setup/` — `SetupActivity.kt` (multi-ecosystem discovery & zero-friction onboarding)
+### 4. `ui/` — Presentation Layer
+All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen Widgets:
+- `ui/main/` — `MainActivity.kt`, `MainState.kt`, `MainDeviceModes.kt`, `MainPillsAndTheme.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainPcControls.kt`
+- `ui/gestures/` — one file per touch-surface gesture handler: `LgTouchpadGesture.kt`, `ShieldTouchpadGesture.kt`, `ShieldSwipePadGesture.kt`, `PcTouchpadGesture.kt`
+- `ui/quickpad/` — floating bottom-sheet overlay launched from widgets & Lock Screen Remote: `QuickPadActivity.kt`, `QuickPadPanels.kt`
+- `ui/widgets/` — unified home-screen widgets: `WidgetModels.kt`, `WidgetProviders.kt`, `WidgetActionReceiver.kt`, `WidgetConnectionStatus.kt`, `WidgetConfigActivity.kt`, `WidgetConfigPreviews.kt`, `WidgetConfigPickers.kt`
+- `ui/pc/` — PC dialogs & visual shortcut editor: `PcAppPickerDialog.kt`, `PcShortcutDialog.kt`, `PcShortcutsVisualEditor.kt`
+- `ui/smarthome/` — Smart Lights UI & sheets: `SmartHomeUi.kt`, `SmartHomeControlSheet.kt`, `SmartHomePresetDialogs.kt`, `SmartHomeScanDialog.kt`
+- `ui/settings/` — `SettingsActivity.kt`, `SettingsHub.kt`, `SettingsAppearance.kt`, `SettingsDeviceControls.kt`, `SettingsQuickAccess.kt`, `SettingsBackupUi.kt`, `TvDetailActivity.kt`, `DeviceOrderAdapter.kt`, `AppGridAdapter.kt`, `ReleaseNotesDialog.kt`, `ContactMail.kt`
+- `ui/setup/` — `SetupActivity.kt`, `SetupBluetoothPc.kt`, `ShieldPairDialog.kt`
 - `ui/theme/` — `ThemeConfig.kt`, `ThemeManager.kt`, `ColorUtil.kt`, `ColorPickerDialog.kt`, `IconRenderer.kt`, `SystemBars.kt`
-- `ui/views/` — reusable custom views & sheets: `UiKit.kt`, `PickerSheet.kt`, `WarningSheet.kt`, `LockRevealView.kt`, `PcKeyEditText.kt`, `WrapLayout.kt`, `TouchpadGesture.kt`
+- `ui/views/` — reusable custom Views & sheets: `UiKit.kt`, `DraggableBottomSheet.kt`, `PickerSheet.kt`, `WarningSheet.kt`, `LockRevealView.kt`, `PcKeyEditText.kt`, `WrapLayout.kt`
 
 ---
 
 ## Core Engineering Invariants
-1. **Shared pools, no ad-hoc threads:** Use `AppExecutors.io` for short background tasks and `AppHttp.base` (`.newBuilder()`) for HTTP/WebSocket connections so connection pools and threads are reused.
-2. **Zero background battery drain:** `HeadlessIdleReaper` automatically tears down all persistent LAN sockets (`WebOsClient`, `SamsungTvClient`, `ShieldClient`, `ShieldMouseClient`, `WifiPcClient`, `YeelightDriver`, and idle `AppHttp` pools) 8 seconds after the app backgrounds or after the last headless widget or Lock Screen Remote tap.
-3. **LAN-only security:** Validate user-supplied or discovered device hosts with `WebOsClient.isPrivateLanHost(ip)` before making cleartext LAN requests. Internal `BroadcastReceiver`s must be `android:exported="false"`, and all `PendingIntent`s must include `FLAG_IMMUTABLE`.
+1. **Shared pools & per-device FIFO queues:** Use `AppExecutors.io` for short background tasks, `AppExecutors.forDevice(deviceId)` for ordered widget/overlay commands, and `AppHttp.base` (`.newBuilder()`) for HTTP/WebSocket connections so connection pools and threads are reused.
+2. **Low background battery usage:** `TvPowerApp` tracks Activity foreground state across the app so `HeadlessIdleReaper` keeps sockets warm while any screen is visible and tears down idle LAN sockets 25 seconds after backgrounding or the last headless tap. Bluetooth PC widgets use `BluetoothWidgetService` (`connectedDevice` FGS) with optional Keep Connected mode in low-power Classic Sniff mode that auto-stops when disconnected or away from home.
+3. **LAN-only security:** Validate user-supplied or discovered device hosts with `LanHostValidator.isPrivateLanHost(ip)` before making cleartext LAN requests. Internal `BroadcastReceiver`s and `Service`s must be `android:exported="false"`, and all `PendingIntent`s must include `FLAG_IMMUTABLE`.
 4. **Zero UI-thread stalls on device switch:** Switching devices in `MainActivity` updates views first and defers network/socket teardown/connect to a `post {}` frame callback; JSON stores (`PcShortcutStore`, `SmartHomeStore`) cache parsed models in RAM keyed by raw JSON string.
-5. **Pure-Kotlin protocol & store tests:** Keep protocol parsers, frame builders, and preference codecs free of Android `Context` dependencies so every subsystem stays covered by fast JVM tests in `app/src/test/`.
+5. **Pure-Kotlin protocol & store tests:** Keep protocol parsers, frame builders, and preference codecs free of Android `Context` dependencies so every subsystem stays covered by fast JVM tests in `app/src/test/` mirroring the `main/` package layout.
 
 ---
 
 ## Extending TVPower
 
 ### Adding a New TV or Streaming Brand (e.g., Sony Bravia, Fire TV, Apple TV)
-1. **Create `devices/<brand>/`:** Add `<Brand>Proto.kt` (pure Kotlin, unit-tested), `<Brand>Discovery.kt`, and `<Brand>Client.kt`.
-2. **Register the type:** Add `TYPE_<BRAND>` + `is<Brand>()` helpers in `core/TvStore.kt` and a `DeviceCapabilities` entry in `core/DeviceCapabilities.kt`.
-3. **Wire discovery & setup:** Add the discovery callback and manual-IP option in `ui/setup/SetupActivity.kt`.
-4. **Wire remote controls & headless actions:** Add the client instance and mode dispatch in `MainActivity.kt`, `ui/main/MainShortcuts.kt`, `ui/main/MainNumpad.kt`, `quickaccess/QuickActionExecutor.kt`, and `ui/widgets/WidgetActionReceiver.kt`.
-5. **Add unit tests:** Mirror the package under `app/src/test/java/com/nic/lgpower/devices/<brand>/`.
+1. **Create `devices/<brand>/`:** Add `<Brand>Proto.kt` (pure Kotlin, unit-tested), `<Brand>Discovery.kt`, `<Brand>Client(context, pinnedTarget = null)` (returning `CommandResult` and `DeviceApp`/`DeviceInputSource`), and `<Brand>Driver : RemoteDriver`.
+2. **Register the type:** Add `TYPE_<BRAND>` + `is<Brand>()` helpers in `core/TvStore.kt`, a `DeviceCapabilities` entry in `core/DeviceCapabilities.kt`, and register `<Brand>Driver` in `RemoteDriverRegistry` (`devices/RemoteDriver.kt`).
+   - Once registered, **Widgets (`WidgetConnectionStatus`, `QuickActionExecutor`), Lock Screen Remote, QuickPad app launcher, and the Numpad (`MainNumpad`)** work automatically with zero edits!
+3. **Wire discovery & in-app remote controls:** Add the discovery callback and manual-IP option in `ui/setup/SetupActivity.kt`, and wire any brand-specific live UI controls in `ui/main/MainActivity.kt` / `MainDeviceModes.kt`.
+4. **Add unit tests:** Mirror the package under `app/src/test/java/com/nic/lgpower/devices/<brand>/` and assert driver registration in `RemoteDriverRegistryTest.kt`.
 
 ### Adding a New Smart Home Driver (e.g., Philips Hue, LIFX, Wiz)
 1. Implement `SmartDeviceDriver` and `<Brand>Proto.kt` inside `devices/smarthome/`.
 2. Register the driver in `SmartDriverRegistry` (`devices/smarthome/SmartHomeModels.kt`).
-3. Discovery, grouping, scenes, and Lights UI cards pick it up automatically.
+3. Discovery, grouping, scenes, and `ui/smarthome/` Lights UI cards pick it up automatically.

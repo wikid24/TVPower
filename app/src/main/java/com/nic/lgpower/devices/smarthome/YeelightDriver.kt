@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.LanNetwork
+import com.nic.lgpower.core.network.LanNetwork
 
 /**
  * Yeelight LAN Control [SmartDeviceDriver] implementation.
@@ -233,11 +233,11 @@ object YeelightDriver : SmartDeviceDriver {
         for (i in 0 until 6) {
             val line = readLineBounded(input) ?: return null
             if (line.isEmpty()) continue
-            if (line.contains("\"id\":$expectedId") || line.contains("\"id\": $expectedId")) {
-                return line
-            }
-            // Also accept any valid JSON-RPC result/error if unsolicited prop notifications aren't present
-            if (line.contains("\"result\"") || line.contains("\"error\"")) {
+            val parsedId = runCatching { org.json.JSONObject(line).optInt("id", Int.MIN_VALUE) }
+                .getOrDefault(Int.MIN_VALUE)
+            if (parsedId == expectedId) return line
+            // Accept any non-notification JSON-RPC result/error only when no conflicting id is present
+            if (parsedId == Int.MIN_VALUE && (line.contains("\"result\"") || line.contains("\"error\""))) {
                 if (!line.contains("\"method\"")) return line
             }
         }

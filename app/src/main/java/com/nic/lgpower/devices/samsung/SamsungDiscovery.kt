@@ -18,7 +18,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.LanNetwork
+import com.nic.lgpower.core.network.LanNetwork
 
 /**
  * Discovers Samsung Tizen Smart TVs on the local LAN (or phone hotspot) via SSDP multicast
@@ -73,24 +73,32 @@ object SamsungDiscovery {
     }
 
     /** Queries `http://<ip>:8001/api/v2/` to verify a Samsung Tizen TV and fetch its metadata. */
-    fun probe(context: Context, ip: String, timeoutMs: Int = 1200): FoundSamsung? = try {
-        val url = URL("http://$ip:${SamsungProto.PORT_WS}/api/v2/")
-        val lan = if (LanNetwork.isTethered(context, ip)) null else LanNetwork.get(context)
-        val conn = (lan?.openConnection(url) ?: url.openConnection()).apply {
-            connectTimeout = timeoutMs
-            readTimeout = timeoutMs
+    fun probe(context: Context, ip: String, timeoutMs: Int = 1200): FoundSamsung? {
+        if (!com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)) return null
+        return try {
+            val url = URL("http://$ip:${SamsungProto.PORT_WS}/api/v2/")
+            val lan = if (LanNetwork.isTethered(context, ip)) null else LanNetwork.get(context)
+            val conn = (lan?.openConnection(url) ?: url.openConnection()) as java.net.HttpURLConnection
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            try {
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                SamsungProto.parseDeviceInfo(body)?.let { FoundSamsung(ip, it) }
+            } finally {
+                runCatching { conn.disconnect() }
+            }
+        } catch (_: Exception) {
+            null
         }
-        val body = conn.getInputStream().bufferedReader().use { it.readText() }
-        SamsungProto.parseDeviceInfo(body)?.let { FoundSamsung(ip, it) }
-    } catch (_: Exception) {
-        null
     }
 
     private fun ssdpScan(context: Context, network: Network?, out: MutableSet<String>) {
-        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        val lock = wm.createMulticastLock("tvpower_samsung_ssdp").also { it.acquire() }
+        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
+        val lock = wm.createMulticastLock("tvpower_samsung_ssdp")
+        var socket: DatagramSocket? = null
         try {
-            val socket = DatagramSocket().apply { soTimeout = 500 }
+            lock.acquire()
+            socket = DatagramSocket().apply { soTimeout = 500 }
             network?.bindSocket(socket)
             val addr = InetAddress.getByName(SSDP_ADDR)
             for (st in listOf(
@@ -116,10 +124,10 @@ object SamsungDiscovery {
                 } catch (_: SocketTimeoutException) {
                 }
             }
-            socket.close()
         } catch (_: Exception) {
         } finally {
-            lock.release()
+            runCatching { socket?.close() }
+            if (lock.isHeld) runCatching { lock.release() }
         }
     }
 

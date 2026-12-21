@@ -2,21 +2,73 @@ package com.nic.lgpower.devices
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.nic.lgpower.core.DeviceCapabilities
+import com.nic.lgpower.core.CommandResult
+import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.androidtv.AndroidTvDriver
+import com.nic.lgpower.devices.pc.BluetoothPcDriver
+import com.nic.lgpower.devices.pc.WifiPcDriver
+import com.nic.lgpower.devices.roku.RokuDriver
+import com.nic.lgpower.devices.samsung.SamsungDriver
+import com.nic.lgpower.devices.webos.WebOsDriver
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.quickaccess.QuickActionExecutor
 
+/** Discrete live-remote keys dispatched from the main remote UI across all TV ecosystems. */
+enum class RemoteKey {
+    UP,
+    DOWN,
+    LEFT,
+    RIGHT,
+    OK,
+    HOME,
+    BACK,
+    BACK_LONG,
+    MENU,
+    MENU_LONG,
+    VOL_UP,
+    VOL_DOWN,
+    MUTE,
+    CH_UP,
+    CH_DOWN,
+    RED,
+    GREEN,
+    YELLOW,
+    BLUE,
+    REWIND,
+    PLAY,
+    PAUSE,
+    PLAY_PAUSE,
+    FAST_FORWARD,
+}
+
+/** Discrete non-digit keys on the TV Numpad overlay. */
+enum class NumpadKey {
+    LIST,
+    DASH,
+    CH_UP,
+    CH_DOWN,
+    GUIDE,
+    INFO,
+    CC,
+    EXIT,
+    ENTER,
+    LIVE_TV,
+}
+
 /**
- * Unified driver contract for controllable remote-control ecosystems (LG webOS, Samsung Tizen,
- * Roku ECP, NVIDIA Shield / Android TV, Wi-Fi PC, Bluetooth PC).
+ * Device-agnostic driver contract for every controllable remote-control ecosystem
+ * (LG webOS, Samsung Tizen, Roku ECP, NVIDIA Shield / Android TV, Wi-Fi PC, Bluetooth PC).
  *
- * Adding a new TV or streaming platform starts by adding its [DeviceCapabilities] descriptor
- * and registering a [RemoteDriver] in [RemoteDriverRegistry].
+ * Adding a new TV or streaming brand requires only implementing this interface inside
+ * `devices/<brand>/`, registering it in [RemoteDriverRegistry], and adding its
+ * [com.nic.lgpower.core.DeviceCapabilities] entry — widgets, Lock Screen Remote, Numpad,
+ * Floating Pad, and connection dots pick it up automatically.
  */
 interface RemoteDriver {
     val supportedTypes: Set<String>
 
+    /** Executes a discrete remote action (Power, Vol, Mute, D-Pad, Media, Back/Home/Menu/Input). */
     fun executeAction(
         context: Context,
         prefs: SharedPreferences,
@@ -25,47 +77,64 @@ interface RemoteDriver {
         deadlineMs: Long = 0L,
     ): QuickActionExecutor.ActionOutcome
 
+    /** Sends a live remote key press from the in-app remote screen. */
+    fun sendRemoteKey(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        key: RemoteKey,
+    ): CommandResult = CommandResult.Success
+
+    /** Sends a numeric digit (0..9) on devices supporting a numpad. */
+    fun sendDigit(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        digit: Int,
+    ): CommandResult = CommandResult.Error("Numpad is not supported on ${target.name}")
+
+    /** Sends a non-digit TV numpad key (Guide, Info, CC, Exit, Channel List, Live TV, etc.). */
+    fun sendNumpadKey(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        key: NumpadKey,
+    ): CommandResult = CommandResult.Error("Numpad key is not supported on ${target.name}")
+
+    /** Launches an installed app or game by ecosystem-specific [appId]. */
     fun launchApp(
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
         appId: String,
         appTitle: String = "",
-    ): QuickActionExecutor.ActionOutcome
+    ): QuickActionExecutor.ActionOutcome =
+        QuickActionExecutor.ActionOutcome(false, target.name, "App launching isn't supported on ${target.name}")
+
+    /** Loads saved pinned app shortcuts scoped to [target]. */
+    fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> = emptyList()
+
+    /** Fast 0 ms check returning true when an active warm session is already open for [target]. */
+    fun hasLiveSession(context: Context, target: TvStore.Tv): Boolean = false
+
+    /** LAN TCP ports probed when checking widget reachability (empty for non-LAN transports). */
+    fun probePorts(target: TvStore.Tv): IntArray = intArrayOf()
 }
 
 /**
- * Registry resolving any saved [TvStore.Tv] type to its [RemoteDriver].
+ * Process-wide registry mapping each [TvStore.Tv.type] to its dedicated [RemoteDriver].
  */
 object RemoteDriverRegistry {
 
-    private val defaultDriver = object : RemoteDriver {
-        override val supportedTypes: Set<String> = DeviceCapabilities.ALL
-            .filter { it.isControllableRemote }
-            .map { it.type }
-            .toSet()
+    private val driversByType = LinkedHashMap<String, RemoteDriver>()
 
-        override fun executeAction(
-            context: Context,
-            prefs: SharedPreferences,
-            target: TvStore.Tv,
-            action: QuickAccessPrefs.MiniAction,
-            deadlineMs: Long,
-        ): QuickActionExecutor.ActionOutcome =
-            QuickActionExecutor.executeActionForTarget(context, prefs, target, action, deadlineMs)
-
-        override fun launchApp(
-            context: Context,
-            prefs: SharedPreferences,
-            target: TvStore.Tv,
-            appId: String,
-            appTitle: String,
-        ): QuickActionExecutor.ActionOutcome =
-            QuickActionExecutor.executeLaunchApp(context, prefs, target, appId, appTitle)
-    }
-
-    private val driversByType = HashMap<String, RemoteDriver>().apply {
-        defaultDriver.supportedTypes.forEach { put(it, defaultDriver) }
+    init {
+        register(WebOsDriver)
+        register(SamsungDriver)
+        register(RokuDriver)
+        register(AndroidTvDriver)
+        register(WifiPcDriver)
+        register(BluetoothPcDriver)
     }
 
     fun register(driver: RemoteDriver) {
@@ -74,8 +143,12 @@ object RemoteDriverRegistry {
         }
     }
 
-    fun forDevice(device: TvStore.Tv?): RemoteDriver? {
-        val type = device?.type ?: return null
+    fun forType(type: String?): RemoteDriver? {
+        if (type.isNullOrBlank()) return null
         return synchronized(driversByType) { driversByType[type] }
     }
+
+    fun forDevice(device: TvStore.Tv?): RemoteDriver? = forType(device?.type)
+
+    fun registeredTypes(): Set<String> = synchronized(driversByType) { driversByType.keys.toSet() }
 }

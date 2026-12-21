@@ -7,16 +7,16 @@
 **TV Power** is a free, open-source Android remote for **LG webOS TVs**, **Samsung Smart TVs**, **Roku TVs & Streamers**, **Android TV / Google TV**, **NVIDIA Shield**, and **PCs (Wi-Fi & Bluetooth)**. Control every screen in your living room from one fast, clean app — no ads, no accounts, nothing tracked.
 
 <p align="center">
-  <img src="docs/screenshots/01_main_dark.png" width="24%" alt="LG TV remote">
-  <img src="docs/screenshots/12_samsung.png" width="24%" alt="Samsung Smart TV remote">
-  <img src="docs/screenshots/09_shield.png" width="24%" alt="NVIDIA Shield and Android TV remote">
-  <img src="docs/screenshots/14_widgets.png" width="24%" alt="Home-screen widgets and lock screen controls">
+  <img src="docs/screenshots/01_lg_remote.png" width="24%" alt="LG TV remote">
+  <img src="docs/screenshots/02_samsung_remote.png" width="24%" alt="Samsung Smart TV remote">
+  <img src="docs/screenshots/03_shield_remote.png" width="24%" alt="NVIDIA Shield and Android TV remote">
+  <img src="docs/screenshots/04_widgets.png" width="24%" alt="Home-screen widgets and lock screen controls">
 </p>
 <p align="center">
-  <img src="docs/screenshots/11_pc_wifi.png" width="24%" alt="PC over Wi-Fi">
-  <img src="docs/screenshots/10_pc_bluetooth.png" width="24%" alt="PC over Bluetooth">
-  <img src="docs/screenshots/03_touchpad.png" width="24%" alt="Touchpad and Swipe Pad">
-  <img src="docs/screenshots/07_main_light.png" width="24%" alt="Eight built-in themes and per-device accents">
+  <img src="docs/screenshots/05_pc_wifi.png" width="24%" alt="PC over Wi-Fi">
+  <img src="docs/screenshots/06_pc_bluetooth.png" width="24%" alt="PC over Bluetooth">
+  <img src="docs/screenshots/07_touchpad.png" width="24%" alt="Touchpad and Swipe Pad">
+  <img src="docs/screenshots/08_themes_light.png" width="24%" alt="Eight built-in themes and per-device accents">
 </p>
 
 ## Features

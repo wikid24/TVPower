@@ -1,12 +1,13 @@
 package com.nic.lgpower.ui.main
 
-import com.nic.lgpower.ui.main.MainActivity.TvStatus
 import android.animation.ValueAnimator
 import android.app.ActivityManager
+import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.hardware.ConsumerIrManager
 import android.os.Build
 import android.os.Bundle
@@ -18,37 +19,35 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.animation.LinearInterpolator
 import android.view.WindowManager
+import android.view.animation.LinearInterpolator
 import android.view.inputmethod.EditorInfo
-import androidx.appcompat.content.res.AppCompatResources
-import android.content.Context
-import android.graphics.drawable.GradientDrawable
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.widget.doAfterTextChanged
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.widget.doAfterTextChanged
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.pc.PcExperimental
 import com.nic.lgpower.devices.pc.PcShortcutStore
-import com.nic.lgpower.devices.pc.PcShortcutsVisualEditor
-import com.nic.lgpower.devices.pc.PcTouchpadGesture
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.pc.WifiPcDiscovery
-import com.nic.lgpower.devices.pc.applyPcShortcutMediaIcon
-import com.nic.lgpower.ui.views.createDraggableBottomSheet
-import com.nic.lgpower.devices.pc.showPcShortcutDialog
 import com.nic.lgpower.devices.webos.WebOsClient
+import com.nic.lgpower.ui.gestures.PcTouchpadGesture
+import com.nic.lgpower.ui.main.MainActivity.TvStatus
+import com.nic.lgpower.ui.pc.PcShortcutsVisualEditor
+import com.nic.lgpower.ui.pc.applyPcShortcutMediaIcon
+import com.nic.lgpower.ui.pc.showPcAppPickerDialog
+import com.nic.lgpower.ui.pc.showPcShortcutDialog
 import com.nic.lgpower.ui.setup.SetupActivity
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeConfig
@@ -56,7 +55,10 @@ import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.PcKeyEditText
 import com.nic.lgpower.ui.views.PcKeyboardLogic
 import com.nic.lgpower.ui.views.WrapLayout
+import com.nic.lgpower.ui.views.createDraggableBottomSheet
 import com.nic.lgpower.ui.views.showPickerSheet
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 /** PC Trackpad, inline keyboard/modifier dock, Fn drawer, PC shortcuts bar, and More Categories sheet. */
 
@@ -1474,7 +1476,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
             })
             body.addView(emptyCard)
         } else {
-            val missingMoreIcons = ArrayList<Pair<WebOsClient.TvApp, android.widget.ImageView>>()
+            val missingMoreIcons = ArrayList<Pair<DeviceApp, android.widget.ImageView>>()
             val chipIconPx = dp(when (chipSize) {
                 PcShortcutStore.ButtonSize.SMALL -> 16
                 PcShortcutStore.ButtonSize.MEDIUM -> 18
@@ -1519,7 +1521,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                         setPadding(dp(10), dp(2), dp(2), dp(2))
                         setOnClickListener {
                             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                            PcExperimental.showPcAppPickerDialog(this@showPcMoreCategoriesSheet, wifiPc) {
+                            showPcAppPickerDialog(this@showPcMoreCategoriesSheet, wifiPc) {
                                 refreshShortcuts()
                                 renderSheet()
                             }

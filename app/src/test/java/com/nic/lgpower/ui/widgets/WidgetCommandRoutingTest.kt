@@ -2,7 +2,7 @@ package com.nic.lgpower.ui.widgets
 
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.pc.BluetoothWidgetService
+import com.nic.lgpower.quickaccess.BluetoothWidgetService
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import org.junit.Assert.assertEquals
@@ -197,5 +197,41 @@ class WidgetCommandRoutingTest {
                 connected = false,
             )
         )
+        // Cold-start disconnected verdict before any widget rendered should not trigger a refresh storm
+        assertFalse(
+            WidgetConnectionStatus.shouldTriggerWidgetRefresh(
+                prevCached = null,
+                lastRendered = null,
+                connected = false,
+            )
+        )
+        // Cold-start connected verdict SHOULD refresh so dot flips green
+        assertTrue(
+            WidgetConnectionStatus.shouldTriggerWidgetRefresh(
+                prevCached = null,
+                lastRendered = null,
+                connected = true,
+            )
+        )
+    }
+
+    @Test
+    fun deletedSmartLightGroupReturnsEmptyInsteadOfControllingAllBulbs() {
+        val prefs = com.nic.lgpower.testutil.InMemorySharedPreferences()
+        val profile = com.nic.lgpower.devices.smarthome.SmartHomeStore.ensureLightsProfile(prefs)
+        val bulb = com.nic.lgpower.devices.smarthome.SmartDevice(
+            id = "b1",
+            name = "Desk Lamp",
+            host = "192.168.1.77",
+            port = 55443,
+            driverId = "yeelight",
+        )
+        com.nic.lgpower.devices.smarthome.SmartHomeStore.saveDevices(prefs, profile.id, listOf(bulb))
+        // Empty groupId resolves all bulbs in the profile
+        val (_, allBulbs) = com.nic.lgpower.quickaccess.QuickActionExecutor.resolveLightBulbs(prefs, profile.id, "")
+        assertEquals(1, allBulbs.size)
+        // Deleted non-blank groupId must NOT fall back to controlling every bulb
+        val (_, deletedGroupBulbs) = com.nic.lgpower.quickaccess.QuickActionExecutor.resolveLightBulbs(prefs, profile.id, "deleted-group-id")
+        assertTrue(deletedGroupBulbs.isEmpty())
     }
 }

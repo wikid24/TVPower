@@ -1,10 +1,10 @@
 package com.nic.lgpower.devices.pc
 
+import com.nic.lgpower.core.DeviceApp
 import java.io.EOFException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.charset.StandardCharsets
-import com.nic.lgpower.devices.webos.WebOsClient
 
 /**
  * Wire protocol for the TV Power Wi-Fi PC Mouse & Keyboard server (matching pc-server/src/protocol.rs).
@@ -275,7 +275,7 @@ object WifiPcProto {
      * Parses the JSON app & Steam game list returned by `pc-server` over [OP_APP_LIST_CHUNK].
      * Steam games get official Steam HTTPS capsule artwork URLs automatically.
      */
-    fun parseAppListJson(raw: String): List<WebOsClient.TvApp> {
+    fun parseAppListJson(raw: String): List<DeviceApp> {
         if (raw.isBlank()) return emptyList()
         return runCatching {
             val arr = org.json.JSONArray(raw)
@@ -288,7 +288,7 @@ object WifiPcProto {
                 val iconUrl = steamAppId?.let {
                     "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/$it/capsule_184x69.jpg"
                 }
-                WebOsClient.TvApp(id = id, title = name, iconUrl = iconUrl)
+                DeviceApp(id = id, title = name, iconUrl = iconUrl)
             }
         }.getOrDefault(emptyList())
     }

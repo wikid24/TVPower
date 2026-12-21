@@ -1,4 +1,4 @@
-﻿package com.nic.lgpower.ui.setup
+package com.nic.lgpower.ui.setup
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -18,9 +18,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import com.nic.lgpower.ui.main.MainActivity
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldDiscovery
@@ -39,8 +39,9 @@ import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.devices.smarthome.YeelightDriver
 import com.nic.lgpower.devices.smarthome.YeelightProto
-import com.nic.lgpower.devices.webos.TvDiscovery
 import com.nic.lgpower.devices.webos.WebOsClient
+import com.nic.lgpower.devices.webos.WebOsDiscovery
+import com.nic.lgpower.ui.main.MainActivity
 import com.nic.lgpower.ui.settings.SettingsBackupUi
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.SystemBars
@@ -56,7 +57,7 @@ class SetupActivity : AppCompatActivity() {
     private val shieldClient by lazy { ShieldClient(this) }
     internal val btHid by lazy { BluetoothHidClient.getInstance(this) }
     private val wifiPc by lazy { WifiPcClient.getInstance(this) }
-    internal val prefs by lazy { getSharedPreferences("webos", MODE_PRIVATE) }
+    internal val prefs by lazy { AppPrefs.get(this) }
     // Adding a second device from the remote, as opposed to first-run setup
     internal val addMode by lazy { intent.getBooleanExtra(EXTRA_ADD_TV, false) }
     // Re-pairing an existing Bluetooth PC or Shield/Android TV profile in place (keeps shortcuts & settings)
@@ -192,6 +193,7 @@ class SetupActivity : AppCompatActivity() {
         unregisterBtReceiver()
         pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
         clearBtRetryRunnables()
+        timeoutHandler.removeCallbacksAndMessages(null)
         if (!isChangingConfigurations) {
             btHid.stopDiscoveryScan()
             if (!added) {
@@ -239,14 +241,14 @@ class SetupActivity : AppCompatActivity() {
         val scanGen = discoveryGen.incrementAndGet()
         showScreen(Screen.SEARCHING)
         AppExecutors.io {
-            val tvList = java.util.concurrent.atomic.AtomicReference<List<TvDiscovery.Found>>(emptyList())
+            val tvList = java.util.concurrent.atomic.AtomicReference<List<WebOsDiscovery.Found>>(emptyList())
             val samsungList = java.util.concurrent.atomic.AtomicReference<List<SamsungDiscovery.FoundSamsung>>(emptyList())
             val rokuList = java.util.concurrent.atomic.AtomicReference<List<RokuDiscovery.FoundRoku>>(emptyList())
             val shieldList = java.util.concurrent.atomic.AtomicReference<List<ShieldDiscovery.FoundShield>>(emptyList())
             val pcList = java.util.concurrent.atomic.AtomicReference<List<WifiPcProto.DiscoveredPc>>(emptyList())
             val lightsList = java.util.concurrent.atomic.AtomicReference<List<SmartDiscoveredDevice>>(emptyList())
             val latch = java.util.concurrent.CountDownLatch(6)
-            AppExecutors.io { tvList.set(TvDiscovery.discoverDetailed(this)); latch.countDown() }
+            AppExecutors.io { tvList.set(WebOsDiscovery.discoverDetailed(this)); latch.countDown() }
             AppExecutors.io { samsungList.set(SamsungDiscovery.discover(this)); latch.countDown() }
             AppExecutors.io { rokuList.set(RokuDiscovery.discover(this)); latch.countDown() }
             AppExecutors.io { shieldList.set(ShieldDiscovery.discover(this)); latch.countDown() }
@@ -473,7 +475,7 @@ class SetupActivity : AppCompatActivity() {
         }
         val go = {
             val ip = field.text.toString().trim()
-            if (IPV4.matches(ip)) {
+            if (com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)) {
                 (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                     .hideSoftInputFromWindow(field.windowToken, 0)
                 when (manualType) {
@@ -564,7 +566,7 @@ class SetupActivity : AppCompatActivity() {
                     AppExecutors.io {
                         val mac = client.getMacFromDevice()
                         if (mac != null) runOnUiThread { if (!addCancelled) client.saveTvMac(mac) }
-                        if (pairedUdn == null) pairedUdn = TvDiscovery.fingerprint(this, ip)
+                        if (pairedUdn == null) pairedUdn = WebOsDiscovery.fingerprint(this, ip)
                     }
                     showSuccess(ip, TvStore.TYPE_WEBOS, null)
                 }
@@ -1124,7 +1126,6 @@ class SetupActivity : AppCompatActivity() {
         internal const val REQ_BT_PERMS = 401
         internal const val REQ_BT_ENABLE = 402
         internal const val REQ_BT_DISCOVERABLE = 403
-        private val IPV4 = Regex("""^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$""")
     }
 
     internal fun showScreen(s: Screen) {

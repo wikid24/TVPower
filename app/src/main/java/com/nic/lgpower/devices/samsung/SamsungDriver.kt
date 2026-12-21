@@ -1,0 +1,176 @@
+package com.nic.lgpower.devices.samsung
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.nic.lgpower.core.AppPrefs
+import com.nic.lgpower.core.CommandResult
+import com.nic.lgpower.core.DeviceApp
+import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.toCommandResult
+import com.nic.lgpower.devices.NumpadKey
+import com.nic.lgpower.devices.RemoteDriver
+import com.nic.lgpower.devices.RemoteKey
+import com.nic.lgpower.quickaccess.QuickAccessPrefs
+import com.nic.lgpower.quickaccess.QuickActionExecutor
+
+/**
+ * [RemoteDriver] implementation for Samsung Tizen Smart TVs (2016–2026).
+ */
+object SamsungDriver : RemoteDriver {
+
+    override val supportedTypes: Set<String> = setOf(TvStore.TYPE_SAMSUNG)
+
+    private fun clientFor(context: Context, prefs: SharedPreferences, target: TvStore.Tv): SamsungTvClient =
+        if (target.id == TvStore.activeId(prefs)) SamsungTvClient(context) else SamsungTvClient(context, pinnedTarget = target)
+
+    override fun executeAction(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        action: QuickAccessPrefs.MiniAction,
+        deadlineMs: Long,
+    ): QuickActionExecutor.ActionOutcome {
+        val isActive = target.id == TvStore.activeId(prefs)
+        val samsung = clientFor(context, prefs, target)
+        val key = when (action) {
+            QuickAccessPrefs.MiniAction.POWER -> SamsungProto.KEY_POWER
+            QuickAccessPrefs.MiniAction.MUTE -> SamsungProto.KEY_MUTE
+            QuickAccessPrefs.MiniAction.VOL_UP -> SamsungProto.KEY_VOLUP
+            QuickAccessPrefs.MiniAction.VOL_DOWN -> SamsungProto.KEY_VOLDOWN
+            QuickAccessPrefs.MiniAction.PREV_TRACK -> SamsungProto.KEY_REWIND
+            QuickAccessPrefs.MiniAction.PLAY_PAUSE -> SamsungProto.KEY_PLAY
+            QuickAccessPrefs.MiniAction.NEXT_TRACK -> SamsungProto.KEY_FF
+            QuickAccessPrefs.MiniAction.OK -> SamsungProto.KEY_ENTER
+            QuickAccessPrefs.MiniAction.BACK -> SamsungProto.KEY_RETURN
+            QuickAccessPrefs.MiniAction.HOME -> SamsungProto.KEY_HOME
+            QuickAccessPrefs.MiniAction.MENU -> SamsungProto.KEY_MENU
+            QuickAccessPrefs.MiniAction.INPUT -> SamsungProto.KEY_SOURCE
+            QuickAccessPrefs.MiniAction.UP -> SamsungProto.KEY_UP
+            QuickAccessPrefs.MiniAction.DOWN -> SamsungProto.KEY_DOWN
+            QuickAccessPrefs.MiniAction.LEFT -> SamsungProto.KEY_LEFT
+            QuickAccessPrefs.MiniAction.RIGHT -> SamsungProto.KEY_RIGHT
+            QuickAccessPrefs.MiniAction.OPEN_PAD,
+            QuickAccessPrefs.MiniAction.KEYBOARD,
+            QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
+            QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> return QuickActionExecutor.ActionOutcome(true, target.name)
+        }
+        if (action == QuickAccessPrefs.MiniAction.POWER) {
+            val res = if (isActive) samsung.togglePower(fullPowerOff = false)
+            else samsung.togglePowerOnTarget(target.ip, target.clientKey, target.mac)
+            return when (res) {
+                is SamsungTvClient.Result.Success -> QuickActionExecutor.ActionOutcome(true, target.name)
+                is SamsungTvClient.Result.Error -> QuickActionExecutor.ActionOutcome(false, target.name, res.message)
+            }
+        }
+        if (!isActive) {
+            val ok = samsung.sendKeyToTarget(target.ip, target.clientKey, key)
+            return if (ok) QuickActionExecutor.ActionOutcome(true, target.name)
+            else QuickActionExecutor.ActionOutcome(false, target.name, "Could not reach ${target.name}")
+        }
+        val first = samsung.sendKey(key)
+        val res = if (first is SamsungTvClient.Result.Error) {
+            SamsungTvClient.resetConnection()
+            samsung.sendKey(key)
+        } else first
+        return when (res) {
+            is SamsungTvClient.Result.Success -> QuickActionExecutor.ActionOutcome(true, target.name)
+            is SamsungTvClient.Result.Error -> QuickActionExecutor.ActionOutcome(false, target.name, res.message)
+        }
+    }
+
+    override fun sendRemoteKey(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        key: RemoteKey,
+    ): CommandResult {
+        val code = when (key) {
+            RemoteKey.UP -> SamsungProto.KEY_UP
+            RemoteKey.DOWN -> SamsungProto.KEY_DOWN
+            RemoteKey.LEFT -> SamsungProto.KEY_LEFT
+            RemoteKey.RIGHT -> SamsungProto.KEY_RIGHT
+            RemoteKey.OK -> SamsungProto.KEY_ENTER
+            RemoteKey.HOME -> SamsungProto.KEY_HOME
+            RemoteKey.BACK -> SamsungProto.KEY_RETURN
+            RemoteKey.BACK_LONG -> SamsungProto.KEY_EXIT
+            RemoteKey.MENU -> SamsungProto.KEY_MENU
+            RemoteKey.MENU_LONG -> SamsungProto.KEY_TOOLS
+            RemoteKey.VOL_UP -> SamsungProto.KEY_VOLUP
+            RemoteKey.VOL_DOWN -> SamsungProto.KEY_VOLDOWN
+            RemoteKey.MUTE -> SamsungProto.KEY_MUTE
+            RemoteKey.CH_UP -> SamsungProto.KEY_CHUP
+            RemoteKey.CH_DOWN -> SamsungProto.KEY_CHDOWN
+            RemoteKey.RED -> SamsungProto.mapKey("RED")
+            RemoteKey.GREEN -> SamsungProto.mapKey("GREEN")
+            RemoteKey.YELLOW -> SamsungProto.mapKey("YELLOW")
+            RemoteKey.BLUE -> SamsungProto.mapKey("BLUE")
+            RemoteKey.REWIND -> SamsungProto.mapKey("REWIND")
+            RemoteKey.PLAY, RemoteKey.PLAY_PAUSE -> SamsungProto.mapKey("PLAY")
+            RemoteKey.PAUSE -> SamsungProto.mapKey("PAUSE")
+            RemoteKey.FAST_FORWARD -> SamsungProto.mapKey("FASTFORWARD")
+        }
+        return clientFor(context, prefs, target).sendKey(code).toCommandResult()
+    }
+
+    override fun sendDigit(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        digit: Int,
+    ): CommandResult {
+        if (digit !in 0..9) return CommandResult.Error("Invalid digit $digit")
+        return clientFor(context, prefs, target).sendKey("KEY_$digit").toCommandResult()
+    }
+
+    override fun sendNumpadKey(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        key: NumpadKey,
+    ): CommandResult {
+        val code = when (key) {
+            NumpadKey.LIST -> SamsungProto.KEY_CH_LIST
+            NumpadKey.DASH -> SamsungProto.KEY_MINUS
+            NumpadKey.CH_UP -> SamsungProto.KEY_CHUP
+            NumpadKey.CH_DOWN -> SamsungProto.KEY_CHDOWN
+            NumpadKey.GUIDE -> SamsungProto.KEY_GUIDE
+            NumpadKey.INFO -> SamsungProto.KEY_INFO
+            NumpadKey.CC -> SamsungProto.KEY_CAPTION
+            NumpadKey.EXIT -> SamsungProto.KEY_EXIT
+            NumpadKey.ENTER -> SamsungProto.KEY_ENTER
+            NumpadKey.LIVE_TV -> SamsungProto.KEY_TV
+        }
+        return clientFor(context, prefs, target).sendKey(code).toCommandResult()
+    }
+
+    override fun launchApp(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        appId: String,
+        appTitle: String,
+    ): QuickActionExecutor.ActionOutcome {
+        val label = appTitle.ifBlank { appId }
+        val isActive = target.id == TvStore.activeId(prefs)
+        val samsung = clientFor(context, prefs, target)
+        val res = if (isActive) {
+            samsung.launchApp(appId)
+        } else {
+            samsung.launchAppOnTarget(target.ip, target.clientKey, appId, useActiveSession = false)
+        }
+        val err = if (res is SamsungTvClient.Result.Error) "Error launching $label: ${res.message}" else null
+        return QuickActionExecutor.ActionOutcome(err == null, target.name, err)
+    }
+
+    override fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> {
+        val prefs = AppPrefs.get(context)
+        val samsung = clientFor(context, prefs, target)
+        return samsung.loadShortcuts()
+    }
+
+    override fun hasLiveSession(context: Context, target: TvStore.Tv): Boolean =
+        SamsungTvClient.isConnectedTo(target.ip)
+
+    override fun probePorts(target: TvStore.Tv): IntArray =
+        if (target.clientKey.isNotBlank()) intArrayOf(8002, 8001) else intArrayOf(8001, 8002)
+}

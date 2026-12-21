@@ -86,7 +86,7 @@ internal fun WidgetConfigActivity.buildTransportIconView(target: TvStore.Tv?, si
 
 internal fun WidgetConfigActivity.buildConnectionDotView(target: TvStore.Tv?, sizeDp: Float): View {
     val d = resources.displayMetrics.density
-    val reachability = com.nic.lgpower.core.HomeNetworkDetector.checkTargetReachability(
+    val reachability = com.nic.lgpower.core.network.HomeNetworkDetector.checkTargetReachability(
         this,
         prefs,
         target,

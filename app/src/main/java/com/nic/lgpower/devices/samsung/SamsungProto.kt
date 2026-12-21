@@ -3,7 +3,6 @@ package com.nic.lgpower.devices.samsung
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.util.Base64
-import com.nic.lgpower.ui.main.MainActivity
 
 /**
  * Pure-Kotlin Samsung Smart TV (Tizen 2016+) WebSocket & REST `/api/v2/` protocol encoder/decoder,

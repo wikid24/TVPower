@@ -12,7 +12,6 @@ import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import java.security.MessageDigest
 import com.nic.lgpower.ui.main.MainActivity
-import com.nic.lgpower.core.PlayStoreMetadata
 
 class ShieldProtoTest {
 

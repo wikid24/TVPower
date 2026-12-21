@@ -259,5 +259,14 @@ class WidgetConfigStoreTest {
             WidgetCommand.effectiveDpadBottomFor(parsed.dpadBottomButtons, lg, parsed.dpadSlots, allowEmpty = parsed.dpadBottomCustom),
         )
     }
+
+    @Test
+    fun parseJson_handlesExplicitNullsAndPreservesDefaultKindOnUnknownKind() {
+        val raw = """{"kind":"corrupted_kind","targetDeviceId":null,"customLabel":null}"""
+        val parsed = WidgetConfigStore.parseJson(raw, widgetId = 77, defaultKind = WidgetKind.DPAD_REMOTE)
+        assertEquals(WidgetKind.DPAD_REMOTE, parsed.kind)
+        assertEquals("", parsed.targetDeviceId)
+        assertEquals("", parsed.customLabel)
+    }
 }
 

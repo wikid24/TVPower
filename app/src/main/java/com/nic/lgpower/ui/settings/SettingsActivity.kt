@@ -20,39 +20,40 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.nic.lgpower.BuildConfig
-import com.nic.lgpower.ui.main.MainActivity
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.AppUpdater
+import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceCapabilities
+import com.nic.lgpower.core.DeviceInputSource
 import com.nic.lgpower.core.HeadlessIdleReaper
-import com.nic.lgpower.core.ContactMail
-import com.nic.lgpower.core.PlayStoreMetadata
 import com.nic.lgpower.core.ReleaseNotes
-import com.nic.lgpower.core.RightPill
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.core.WakeAction
+import com.nic.lgpower.devices.androidtv.PlayStoreMetadata
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseClient
-import com.nic.lgpower.devices.androidtv.showShieldServicePairDialog
 import com.nic.lgpower.devices.pc.PcExperimental
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.pc.WifiPcClient
-import com.nic.lgpower.devices.pc.showPcOrganizeShortcutsSheet
 import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.samsung.SamsungTvClient
-import com.nic.lgpower.ui.widgets.WidgetRenderer
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
-import com.nic.lgpower.devices.smarthome.SmartHomeUi
-import com.nic.lgpower.devices.smarthome.showGroupEditorDialog
-import com.nic.lgpower.devices.smarthome.showManagePresetsDialog
-import com.nic.lgpower.devices.smarthome.showScanAndAddDialog
+import com.nic.lgpower.devices.webos.WakeAction
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
+import com.nic.lgpower.ui.main.MainActivity
+import com.nic.lgpower.ui.main.RightPill
+import com.nic.lgpower.ui.pc.showPcOrganizeShortcutsSheet
 import com.nic.lgpower.ui.setup.SetupActivity
+import com.nic.lgpower.ui.setup.showShieldServicePairDialog
+import com.nic.lgpower.ui.smarthome.SmartHomeUi
+import com.nic.lgpower.ui.smarthome.showGroupEditorDialog
+import com.nic.lgpower.ui.smarthome.showManagePresetsDialog
+import com.nic.lgpower.ui.smarthome.showScanAndAddDialog
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.SystemBars
 import com.nic.lgpower.ui.theme.ThemeConfig
@@ -61,10 +62,11 @@ import com.nic.lgpower.ui.theme.showColorPicker
 import com.nic.lgpower.ui.views.UiKit
 import com.nic.lgpower.ui.views.showPickerSheet
 import com.nic.lgpower.ui.views.showWarningSheet
+import com.nic.lgpower.ui.widgets.WidgetRenderer
 
 class SettingsActivity : AppCompatActivity() {
 
-    internal val prefs by lazy { getSharedPreferences("webos", MODE_PRIVATE) }
+    internal val prefs by lazy { AppPrefs.get(this) }
     internal val client by lazy { WebOsClient(this) }
     internal val samsungClient by lazy { SamsungTvClient(this) }
     internal val rokuClient by lazy { RokuClient(this) }
@@ -424,7 +426,7 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        fun downloadMissingIcons(apps: List<WebOsClient.TvApp>, forDeviceId: String?) {
+        fun downloadMissingIcons(apps: List<DeviceApp>, forDeviceId: String?) {
             apps.forEach { app ->
                 val url = app.iconUrl
                 if (url.isNullOrEmpty()) return@forEach
@@ -620,7 +622,7 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun showWakeActionPicker(inputs: List<WebOsClient.InputSource>, apps: List<WebOsClient.TvApp>) {
+    private fun showWakeActionPicker(inputs: List<DeviceInputSource>, apps: List<DeviceApp>) {
         val current = WakeAction.get(prefs)
         val options = mutableListOf(
             WakeAction.Action(WakeAction.HOME),
@@ -806,7 +808,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    internal fun updateSummary(chosen: List<WebOsClient.TvApp>) {
+    internal fun updateSummary(chosen: List<DeviceApp>) {
         tvShortcutsSummary.text = "Tap to add or remove · Long-press to reorder · ${chosen.size}/8 selected"
     }
 

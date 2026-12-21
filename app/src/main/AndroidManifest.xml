@@ -133,12 +133,11 @@
 
         <!-- Floating Quick Pad Overlay (Trackpad / Swipe Pad / D-Pad / Inputs from widgets & Lock Screen Remote) -->
         <activity
-            android:name=".quickaccess.QuickPadActivity"
+            android:name=".ui.quickpad.QuickPadActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:label="Remote Pad"
             android:launchMode="singleInstance"
-            android:screenOrientation="portrait"
             android:taskAffinity=""
             android:theme="@style/Theme.LGRemote.QuickPadOverlay"
             android:windowSoftInputMode="adjustResize" />
@@ -155,7 +154,7 @@
 
         <!-- Short-lived connectedDevice FGS bridge so Bluetooth HID widgets work from home/lock screen -->
         <service
-            android:name=".devices.pc.BluetoothWidgetService"
+            android:name=".quickaccess.BluetoothWidgetService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 

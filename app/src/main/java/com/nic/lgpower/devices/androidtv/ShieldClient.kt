@@ -2,8 +2,14 @@ package com.nic.lgpower.devices.androidtv
 
 import android.content.Context
 import android.os.Build
-import org.json.JSONArray
-import org.json.JSONObject
+import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.AppPrefs
+import com.nic.lgpower.core.CommandResult
+import com.nic.lgpower.core.DeviceApp
+import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.network.LanHostValidator
+import com.nic.lgpower.core.network.LanNetwork
+import com.nic.lgpower.core.network.WakeOnLan
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
@@ -13,12 +19,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLSocket
-import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.LanNetwork
-import com.nic.lgpower.core.PlayStoreMetadata
-import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.core.WakeOnLan
-import com.nic.lgpower.devices.webos.WebOsClient
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Client for NVIDIA Shield / Android TV Remote Protocol v2:
@@ -76,7 +78,7 @@ class ShieldClient(
                 connectedIp == ip &&
                 remoteSocket?.isClosed == false
 
-        fun pickDefaultShortcuts(installed: List<WebOsClient.TvApp>): List<WebOsClient.TvApp> {
+        fun pickDefaultShortcuts(installed: List<DeviceApp>): List<DeviceApp> {
             val preferred = listOf(
                 "com.google.android.youtube.tv",
                 "com.teamsmart.videomanager.tv",
@@ -98,7 +100,7 @@ class ShieldClient(
     }
 
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences("webos", Context.MODE_PRIVATE)
+    private val prefs = AppPrefs.get(appContext)
     private val shieldService by lazy { ShieldMouseClient.getInstance(appContext) }
 
     val deviceIp: String get() = pinnedTarget?.ip ?: (prefs.getString("tv_ip", "") ?: "")
@@ -586,7 +588,7 @@ class ShieldClient(
         mac: String = "",
         isPower: Boolean = false,
     ): Boolean {
-        if (targetIp.isBlank() || !WebOsClient.isPrivateLanHost(targetIp)) return false
+        if (targetIp.isBlank() || !LanHostValidator.isPrivateLanHost(targetIp)) return false
         val evdev = ShieldMouseProto.evdevForAndroidKeyCode(keyCode)
         if (evdev != null && shieldService.isPaired(targetIp) && shieldService.sendKeyTap(targetIp, evdev)) {
             return true
@@ -605,7 +607,7 @@ class ShieldClient(
      * `KEYCODE_SETTINGS` over port 6466, so launch the Settings package over port 8987 first.
      */
     fun openSettingsOnTarget(target: TvStore.Tv): Boolean {
-        if (target.ip.isBlank() || !WebOsClient.isPrivateLanHost(target.ip)) return false
+        if (target.ip.isBlank() || !LanHostValidator.isPrivateLanHost(target.ip)) return false
         if (TvStore.isShield(target) && shieldService.isPaired(target.ip)) {
             if (shieldService.launchApp(target.ip, "com.android.tv.settings") == true) return true
             if (shieldService.launchApp(target.ip, "com.android.settings") == true) return true
@@ -620,7 +622,7 @@ class ShieldClient(
         mac: String = "",
         isPower: Boolean = false,
     ): Boolean {
-        if (targetIp.isBlank() || !WebOsClient.isPrivateLanHost(targetIp)) return false
+        if (targetIp.isBlank() || !LanHostValidator.isPrivateLanHost(targetIp)) return false
 
         // Fast path: reuse warm shared session if it is already connected to this exact Shield IP
         if (connectedIp == targetIp && handshakeReady && remoteOut != null && remoteSocket?.isClosed == false) {
@@ -733,24 +735,24 @@ class ShieldClient(
         return handshakeReady && remoteOut != null && connectedIp == deviceIp
     }
 
-    private fun sendPayload(payload: ByteArray): WebOsClient.Result {
-        if (deviceIp.isBlank()) return WebOsClient.Result.Error("No $deviceLabel configured")
+    private fun sendPayload(payload: ByteArray): CommandResult {
+        if (deviceIp.isBlank()) return CommandResult.Error("No $deviceLabel configured")
         repeat(2) { attempt ->
             try {
                 if (!ensureReady()) {
-                    return WebOsClient.Result.Error("$deviceLabel unreachable — make sure it is on the same network")
+                    return CommandResult.Error("$deviceLabel unreachable — make sure it is on the same network")
                 }
                 writeFrameRaw(payload)
-                return WebOsClient.Result.Success
+                return CommandResult.Success
             } catch (e: Exception) {
                 synchronized(sessionLock) { closeSocketLocked() }
-                if (attempt == 1) return WebOsClient.Result.Error(e.message ?: "Command failed")
+                if (attempt == 1) return CommandResult.Error(e.message ?: "Command failed")
             }
         }
-        return WebOsClient.Result.Error("Command failed")
+        return CommandResult.Error("Command failed")
     }
 
-    fun sendKey(keyCode: Int, direction: Int = ShieldProto.DIR_SHORT): WebOsClient.Result {
+    fun sendKey(keyCode: Int, direction: Int = ShieldProto.DIR_SHORT): CommandResult {
         val ip = deviceIp
         val evdev = if (useShieldCompanion) ShieldMouseProto.evdevForAndroidKeyCode(keyCode) else null
 
@@ -758,7 +760,7 @@ class ShieldClient(
             ShieldProto.DIR_START_LONG -> {
                 if (evdev != null && shieldService.sendKeyState(ip, evdev, down = true)) {
                     heldKeyTransport[keyCode] = 8987
-                    return WebOsClient.Result.Success
+                    return CommandResult.Success
                 }
                 heldKeyTransport[keyCode] = 6466
                 heldKeys.add(keyCode)
@@ -768,12 +770,12 @@ class ShieldClient(
             }
             ShieldProto.DIR_END_LONG -> {
                 val transport = heldKeyTransport.remove(keyCode)
-                if (transport == 8987 || (transport == null && evdev != null && shieldService.isReady())) {
+                if (transport == 8987 || (transport == null && evdev != null && shieldService.isReadyFor(ip))) {
                     if (evdev != null) {
                         shieldService.sendKeyState(ip, evdev, down = false)
                         lastEndLongAtMs = System.currentTimeMillis()
                     }
-                    return WebOsClient.Result.Success
+                    return CommandResult.Success
                 }
                 heldKeys.remove(keyCode)
                 val wasSustainedCenterHold = keyCode == ShieldProto.KEYCODE_DPAD_CENTER &&
@@ -785,10 +787,10 @@ class ShieldClient(
                 // If the session already dropped while held, Android TV has already released pressed
                 // keys on socket teardown; avoid blocking/reconnecting or toasting on finger lift.
                 if (!handshakeReady || remoteOut == null) {
-                    return WebOsClient.Result.Success
+                    return CommandResult.Success
                 }
                 val result = sendPayload(ShieldProto.remoteKeyInject(keyCode, direction))
-                if (result is WebOsClient.Result.Success) {
+                if (result is CommandResult.Success) {
                     lastEndLongAtMs = System.currentTimeMillis()
                 }
                 if (wasSustainedCenterHold) {
@@ -813,7 +815,7 @@ class ShieldClient(
                     runCatching { Thread.sleep(35L - elapsedSinceEnd) }
                 }
                 if (evdev != null && shieldService.sendKeyTap(ip, evdev)) {
-                    return WebOsClient.Result.Success
+                    return CommandResult.Success
                 }
             }
         }
@@ -849,23 +851,23 @@ class ShieldClient(
     fun pressHome() = sendKey(ShieldProto.KEYCODE_HOME)
     fun pressBack() = sendKey(ShieldProto.KEYCODE_BACK)
     fun pressInput() = sendKey(ShieldProto.KEYCODE_TV_INPUT)
-    fun pressSettings(): WebOsClient.Result {
+    fun pressSettings(): CommandResult {
         val ip = deviceIp
         if (useShieldCompanion) {
             if (shieldService.launchApp(ip, "com.android.tv.settings") == true) {
-                return WebOsClient.Result.Success
+                return CommandResult.Success
             }
             if (shieldService.launchApp(ip, "com.android.settings") == true) {
-                return WebOsClient.Result.Success
+                return CommandResult.Success
             }
         }
         return sendKey(ShieldProto.KEYCODE_SETTINGS)
     }
 
-    fun pressMenu(): WebOsClient.Result {
+    fun pressMenu(): CommandResult {
         val ip = deviceIp
         if (useShieldCompanion && shieldService.sendMenuKey(ip)) {
-            return WebOsClient.Result.Success
+            return CommandResult.Success
         }
         return sendKey(ShieldProto.KEYCODE_MENU)
     }
@@ -882,7 +884,7 @@ class ShieldClient(
      * companion service (port 8987), without requesting Network Debugging (ADB) and without
      * falling back to an unverified catalog list. Enriches packages with Play Store icons.
      */
-    fun listApps(): List<WebOsClient.TvApp> {
+    fun listApps(): List<DeviceApp> {
         if (isGenericAndroidTv) return listAndroidTvApps()
         val ip = deviceIp
         if (ip.isBlank()) return emptyList()
@@ -896,7 +898,7 @@ class ShieldClient(
      * Returns curated popular Android TV / Google TV apps launchable natively over
      * Android TV Remote Protocol v2 (`RemoteAppLinkLaunchRequest`), enriched with Play Store icons.
      */
-    fun listAndroidTvApps(): List<WebOsClient.TvApp> {
+    fun listAndroidTvApps(): List<DeviceApp> {
         val base = ShieldAdbClient.ANDROID_TV_APPLINK_APPS
         val enriched = enrichWithPlayStore(base, preserveExistingTitles = true)
         ShieldAdbClient.seedAppColors(prefs, enriched)
@@ -904,11 +906,11 @@ class ShieldClient(
     }
 
     fun enrichWithPlayStore(
-        apps: List<WebOsClient.TvApp>,
+        apps: List<DeviceApp>,
         preserveExistingTitles: Boolean = false,
-    ): List<WebOsClient.TvApp> {
+    ): List<DeviceApp> {
         if (apps.isEmpty()) return emptyList()
-        val out = java.util.concurrent.ConcurrentHashMap<String, WebOsClient.TvApp>()
+        val out = java.util.concurrent.ConcurrentHashMap<String, DeviceApp>()
         AppExecutors.runParallel(apps, timeoutMs = 6_000L) { app ->
             val meta = PlayStoreMetadata.fetch(app.id)
             val title = if (preserveExistingTitles && app.title.isNotBlank()) {
@@ -917,64 +919,64 @@ class ShieldClient(
                 meta?.title ?: ShieldAdbClient.KNOWN_APPS[app.id]?.first ?: app.title
             }
             val iconUrl = meta?.iconUrl ?: app.iconUrl
-            out[app.id] = WebOsClient.TvApp(app.id, title, iconUrl)
+            out[app.id] = DeviceApp(app.id, title, iconUrl)
         }
         return apps.map { out[it.id] ?: it }
     }
 
-    fun launchApp(appId: String): WebOsClient.Result {
+    fun launchApp(appId: String): CommandResult {
         if (appId.contains("://")) {
             return sendPayload(ShieldProto.remoteAppLinkLaunch(appId))
         }
         val ip = deviceIp
-        if (ip.isBlank()) return WebOsClient.Result.Error("No $deviceLabel configured")
+        if (ip.isBlank()) return CommandResult.Error("No $deviceLabel configured")
         if (isGenericAndroidTv) {
             val schemeLink = ShieldAdbClient.PACKAGE_TO_APPLINK[appId]
-                ?: return WebOsClient.Result.Error("App link not supported — add a URL/scheme in Settings")
+                ?: return CommandResult.Error("App link not supported — add a URL/scheme in Settings")
             return sendPayload(ShieldProto.remoteAppLinkLaunch(schemeLink))
         }
         if (!shieldService.isPaired(ip)) {
-            return WebOsClient.Result.NeedsPairing
+            return CommandResult.NeedsPairing
         }
         return when (shieldService.launchApp(ip, appId)) {
-            true -> WebOsClient.Result.Success
+            true -> CommandResult.Success
             false -> {
                 val schemeLink = ShieldAdbClient.PACKAGE_TO_APPLINK[appId]
                 if (schemeLink != null) sendPayload(ShieldProto.remoteAppLinkLaunch(schemeLink))
-                else WebOsClient.Result.Error("App could not be opened on Shield")
+                else CommandResult.Error("App could not be opened on Shield")
             }
             null -> {
                 val schemeLink = ShieldAdbClient.PACKAGE_TO_APPLINK[appId]
                 if (schemeLink != null) sendPayload(ShieldProto.remoteAppLinkLaunch(schemeLink))
-                else WebOsClient.Result.Error("Shield unreachable — check network connection")
+                else CommandResult.Error("Shield unreachable — check network connection")
             }
         }
     }
 
     /** Launches an app on a specific pinned Android TV / NVIDIA Shield without disturbing active prefs. */
-    fun launchAppOnTarget(target: TvStore.Tv, appId: String): WebOsClient.Result {
+    fun launchAppOnTarget(target: TvStore.Tv, appId: String): CommandResult {
         val ip = target.ip
-        if (ip.isBlank()) return WebOsClient.Result.Error("No ${target.name} IP configured")
+        if (ip.isBlank()) return CommandResult.Error("No ${target.name} IP configured")
         if (appId.contains("://")) {
             val ok = sendPayloadToTarget(ip, ShieldProto.remoteAppLinkLaunch(appId), mac = target.mac)
-            return if (ok) WebOsClient.Result.Success else WebOsClient.Result.Error("Could not reach ${target.name}")
+            return if (ok) CommandResult.Success else CommandResult.Error("Could not reach ${target.name}")
         }
         if (TvStore.isAndroidTv(target)) {
             val schemeLink = ShieldAdbClient.PACKAGE_TO_APPLINK[appId]
-                ?: return WebOsClient.Result.Error("App link not supported — add a URL/scheme in Settings")
+                ?: return CommandResult.Error("App link not supported — add a URL/scheme in Settings")
             val ok = sendPayloadToTarget(ip, ShieldProto.remoteAppLinkLaunch(schemeLink), mac = target.mac)
-            return if (ok) WebOsClient.Result.Success else WebOsClient.Result.Error("Could not reach ${target.name}")
+            return if (ok) CommandResult.Success else CommandResult.Error("Could not reach ${target.name}")
         }
         if (shieldService.isPaired(ip)) {
-            if (shieldService.launchApp(ip, appId) == true) return WebOsClient.Result.Success
+            if (shieldService.launchApp(ip, appId) == true) return CommandResult.Success
         }
         val schemeLink = ShieldAdbClient.PACKAGE_TO_APPLINK[appId]
         if (schemeLink != null) {
             val ok = sendPayloadToTarget(ip, ShieldProto.remoteAppLinkLaunch(schemeLink), mac = target.mac)
-            return if (ok) WebOsClient.Result.Success else WebOsClient.Result.Error("Could not reach ${target.name}")
+            return if (ok) CommandResult.Success else CommandResult.Error("Could not reach ${target.name}")
         }
-        return if (!shieldService.isPaired(ip)) WebOsClient.Result.NeedsPairing
-        else WebOsClient.Result.Error("Could not reach ${target.name}")
+        return if (!shieldService.isPaired(ip)) CommandResult.NeedsPairing
+        else CommandResult.Error("Could not reach ${target.name}")
     }
 
     /**
@@ -1031,10 +1033,10 @@ class ShieldClient(
         if (voiceSessionId == sessionId) voiceSessionId = null
     }
 
-    fun sendTextDelta(text: String): WebOsClient.Result {
-        if (text.isEmpty()) return WebOsClient.Result.Success
-        if (deviceIp.isBlank()) return WebOsClient.Result.Error("No $deviceLabel configured")
-        if (!ensureReady()) return WebOsClient.Result.Error("$deviceLabel unreachable")
+    fun sendTextDelta(text: String): CommandResult {
+        if (text.isEmpty()) return CommandResult.Success
+        if (deviceIp.isBlank()) return CommandResult.Error("No $deviceLabel configured")
+        if (!ensureReady()) return CommandResult.Error("$deviceLabel unreachable")
         if (hasImeFieldCounter || hasImeCounter) {
             return try {
                 val payload = ShieldProto.remoteImeBatchEdit(
@@ -1046,51 +1048,44 @@ class ShieldClient(
                 )
                 writeFrameRaw(payload)
                 imeValue += text
-                WebOsClient.Result.Success
+                CommandResult.Success
             } catch (e: Exception) {
-                WebOsClient.Result.Error(e.message ?: "Failed to send text")
+                CommandResult.Error(e.message ?: "Failed to send text")
             }
         }
         return typeViaKeycodes(text)
     }
 
-    fun sendBackspace(count: Int = 1): WebOsClient.Result {
-        if (count <= 0) return WebOsClient.Result.Success
-        var last: WebOsClient.Result = WebOsClient.Result.Success
+    fun sendBackspace(count: Int = 1): CommandResult {
+        if (count <= 0) return CommandResult.Success
+        var last: CommandResult = CommandResult.Success
         repeat(count) {
             last = sendKey(ShieldProto.KEYCODE_DEL)
-            if (last !is WebOsClient.Result.Success) return last
+            if (last !is CommandResult.Success) return last
         }
         return last
     }
 
-    fun sendEnter(): WebOsClient.Result = sendKey(ShieldProto.KEYCODE_ENTER)
+    fun sendEnter(): CommandResult = sendKey(ShieldProto.KEYCODE_ENTER)
 
-    fun typeViaKeycodes(text: String): WebOsClient.Result {
-        if (deviceIp.isBlank()) return WebOsClient.Result.Error("No $deviceLabel configured")
-        if (!ensureReady()) return WebOsClient.Result.Error("$deviceLabel unreachable")
+    fun typeViaKeycodes(text: String): CommandResult {
+        if (deviceIp.isBlank()) return CommandResult.Error("No $deviceLabel configured")
+        if (!ensureReady()) return CommandResult.Error("$deviceLabel unreachable")
         var sentAny = false
         for (c in text) {
             val code = ShieldProto.keyCodeForChar(c) ?: continue
             val res = sendKey(code)
-            if (res !is WebOsClient.Result.Success) return res
+            if (res !is CommandResult.Success) return res
             sentAny = true
         }
-        return if (sentAny) WebOsClient.Result.Success else WebOsClient.Result.Error("Select a text field on your $deviceLabel first")
+        return if (sentAny) CommandResult.Success else CommandResult.Error("Select a text field on your $deviceLabel first")
     }
 
-    fun sendText(text: String): WebOsClient.TypeResult {
-        if (text.isEmpty()) return WebOsClient.TypeResult.Typed
-        return when (val r = sendTextDelta(text)) {
-            is WebOsClient.Result.Success -> WebOsClient.TypeResult.Typed
-            is WebOsClient.Result.NeedsPairing -> WebOsClient.TypeResult.NeedsPairing
-            is WebOsClient.Result.Error -> WebOsClient.TypeResult.Failed(r.message)
-        }
-    }
+    fun sendText(text: String): CommandResult = sendTextDelta(text)
 
     // ── Shortcuts storage (shared format with WebOsClient) ────────────────────
 
-    fun saveShortcuts(apps: List<WebOsClient.TvApp>) {
+    fun saveShortcuts(apps: List<DeviceApp>) {
         ShieldAdbClient.seedAppColors(prefs, apps)
         val arr = JSONArray()
         apps.forEach { app ->
@@ -1103,13 +1098,13 @@ class ShieldClient(
         prefs.edit().putString(TvStore.shortcutsKey(prefs), arr.toString()).apply()
     }
 
-    fun loadShortcuts(): List<WebOsClient.TvApp> {
+    fun loadShortcuts(): List<DeviceApp> {
         val raw = prefs.getString(TvStore.shortcutsKey(prefs), null) ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             (0 until arr.length()).map { i ->
                 val obj = arr.getJSONObject(i)
-                WebOsClient.TvApp(
+                DeviceApp(
                     id = obj.getString("id"),
                     title = obj.getString("title"),
                     iconUrl = obj.optString("iconUrl").takeIf { it.isNotEmpty() },

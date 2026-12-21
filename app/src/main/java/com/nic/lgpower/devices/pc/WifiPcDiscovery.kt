@@ -9,7 +9,7 @@ import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
-import com.nic.lgpower.core.LanNetwork
+import com.nic.lgpower.core.network.LanNetwork
 
 /**
  * Discovers TV Power Wi-Fi PC Server instances on the local Wi-Fi/Ethernet LAN (and phone hotspot)

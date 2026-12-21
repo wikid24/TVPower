@@ -358,15 +358,19 @@ object WidgetConfigStore {
         return o.toString()
     }
 
+    private fun JSONObject.optCleanString(key: String, fallback: String = ""): String =
+        if (isNull(key)) fallback else optString(key, fallback)
+
     fun parseJson(raw: String?, widgetId: Int, defaultKind: WidgetKind = WidgetKind.QUICK_ACTION): WidgetConfig {
         if (raw.isNullOrBlank()) {
             return WidgetConfig(widgetId = widgetId, kind = defaultKind)
         }
         return runCatching {
             val o = JSONObject(raw)
-            val kind = WidgetKind.fromId(o.optString("kind", defaultKind.id))
-            val targetDeviceId = o.optString("targetDeviceId", "")
-            val customLabel = o.optString("customLabel", "")
+            val rawKind = o.optCleanString("kind", "")
+            val kind = WidgetKind.entries.firstOrNull { it.id == rawKind } ?: defaultKind
+            val targetDeviceId = o.optCleanString("targetDeviceId", "")
+            val customLabel = o.optCleanString("customLabel", "")
             val action = parseAction(o.optJSONObject("action"))
             val btnsArr = o.optJSONArray("buttons")
             val buttons = if (btnsArr != null) {

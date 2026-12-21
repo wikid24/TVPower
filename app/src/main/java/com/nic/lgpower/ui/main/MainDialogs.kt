@@ -16,14 +16,17 @@ import android.widget.Toast
 import androidx.core.widget.doAfterTextChanged
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.TypingSupport
-import com.nic.lgpower.devices.androidtv.showShieldServicePairDialog
+import com.nic.lgpower.core.CommandResult
+import com.nic.lgpower.core.DeviceInputSource
+import com.nic.lgpower.core.toCommandResult
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.roku.RokuProto
 import com.nic.lgpower.devices.samsung.SamsungTvClient
-import com.nic.lgpower.devices.webos.KeyboardFocus
+import com.nic.lgpower.devices.webos.TypingSupport
 import com.nic.lgpower.devices.webos.WebOsClient
+import com.nic.lgpower.devices.webos.KeyboardFocus
 import com.nic.lgpower.devices.webos.isPermissionError
+import com.nic.lgpower.ui.setup.showShieldServicePairDialog
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.PcKeyEditText
 import com.nic.lgpower.ui.views.showPickerSheet
@@ -58,7 +61,7 @@ internal fun MainActivity.showPicturePicker() {
 internal fun MainActivity.displayPicturePicker(modes: List<Pair<String, String>>, current: String?) {
     if (isFinishing || isDestroyed) return
     showPickerSheet("Picture Mode", modes.map { (id, label) -> Triple(id, label, id == current) }) { id ->
-        sendCommand { client.setPictureMode(id) }
+        sendCommand { client.setPictureMode(id).toCommandResult() }
     }
 }
 
@@ -86,7 +89,7 @@ internal fun MainActivity.showSoundPicker() {
 internal fun MainActivity.displaySoundPicker(modes: List<Pair<String, String>>, current: String?) {
     if (isFinishing || isDestroyed) return
     showPickerSheet("Sound Mode", modes.map { (id, label) -> Triple(id, label, id == current) }) { id ->
-        sendCommand { client.setSoundMode(id) }
+        sendCommand { client.setSoundMode(id).toCommandResult() }
     }
 }
 
@@ -100,10 +103,10 @@ internal fun MainActivity.promptShieldMousePairing(onPaired: () -> Unit = {}) {
     )
 }
 
-internal fun MainActivity.showInputPicker(inputs: List<WebOsClient.InputSource>) {
+internal fun MainActivity.showInputPicker(inputs: List<DeviceInputSource>) {
     if (isFinishing || isDestroyed) return
     showPickerSheet("Input Source", inputs.map { Triple(it.id, it.label, false) }) { id ->
-        sendCommand { client.switchInput(id) }
+        sendCommand { client.switchInput(id).toCommandResult() }
     }
 }
 
@@ -266,18 +269,18 @@ internal fun MainActivity.showTextInputDialog() {
             window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             AppExecutors.io {
                 val res = rokuClient.sendText(text)
-                if (res is WebOsClient.Result.Success) rokuClient.pressKey(RokuProto.KEY_ENTER)
+                if (res is CommandResult.Success) rokuClient.pressKey(RokuProto.KEY_ENTER)
                 runOnUiThread {
                     sendBtn.isEnabled = true
                     when (res) {
-                        WebOsClient.Result.Success -> dialog.dismiss()
-                        is WebOsClient.Result.Error -> {
+                        CommandResult.Success -> dialog.dismiss()
+                        is CommandResult.Error -> {
                             if (dialog.isShowing) {
                                 error = res.message
                                 showStatus()
                             }
                         }
-                        WebOsClient.Result.NeedsPairing -> dialog.dismiss()
+                        CommandResult.NeedsPairing -> dialog.dismiss()
                     }
                 }
             }

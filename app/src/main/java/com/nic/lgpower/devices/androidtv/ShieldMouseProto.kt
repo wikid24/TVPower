@@ -1,10 +1,10 @@
 package com.nic.lgpower.devices.androidtv
 
+import com.nic.lgpower.core.DeviceApp
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.InputStream
 import java.io.OutputStream
-import com.nic.lgpower.devices.webos.WebOsClient
 
 /**
  * Protobuf wire codec for NVIDIA Shield TV's native virtual mouse/trackpad service
@@ -279,7 +279,7 @@ internal object ShieldMouseProto {
     data class PairResultMsg(val result: Int, val keyDer: ByteArray, val certDer: ByteArray)
 
     sealed class AppResponse {
-        data class AppList(val apps: List<WebOsClient.TvApp>) : AppResponse()
+        data class AppList(val apps: List<DeviceApp>) : AppResponse()
         data class StartResult(val success: Boolean) : AppResponse()
         data object Other : AppResponse()
     }
@@ -324,8 +324,8 @@ internal object ShieldMouseProto {
         }
     }
 
-    private fun parseAppList(listBytes: ByteArray): List<WebOsClient.TvApp> {
-        val byPkg = LinkedHashMap<String, WebOsClient.TvApp>()
+    private fun parseAppList(listBytes: ByteArray): List<DeviceApp> {
+        val byPkg = LinkedHashMap<String, DeviceApp>()
         val listFields = ShieldProto.parseFields(listBytes)
         for (item in listFields) {
             if (item.number != 1 || item.wireType != 2) continue
@@ -336,7 +336,7 @@ internal object ShieldMouseProto {
                 val cleanTitle = title.ifBlank {
                     ShieldAdbClient.KNOWN_APPS[pkg]?.first ?: ShieldAdbClient.fallbackTitle(pkg)
                 }
-                byPkg[pkg] = WebOsClient.TvApp(id = pkg, title = cleanTitle)
+                byPkg[pkg] = DeviceApp(id = pkg, title = cleanTitle)
             }
         }
         return byPkg.values.sortedBy { it.title.lowercase() }

@@ -13,14 +13,15 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
-import okhttp3.Request
-import org.json.JSONObject
+import com.nic.lgpower.BuildConfig
+import com.nic.lgpower.R
+import com.nic.lgpower.core.network.AppHttp
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import com.nic.lgpower.BuildConfig
-import com.nic.lgpower.R
+import okhttp3.Request
+import org.json.JSONObject
 
 /**
  * Checks GitHub Releases for newer versions of TV Power, downloads the matching

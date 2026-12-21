@@ -1,15 +1,14 @@
 package com.nic.lgpower.devices.samsung
 
 import android.content.Context
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
-import org.json.JSONArray
-import org.json.JSONObject
+import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.AppPrefs
+import com.nic.lgpower.core.DeviceApp
+import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.network.AppHttp
+import com.nic.lgpower.core.network.LanHostValidator
+import com.nic.lgpower.core.network.LanNetwork
+import com.nic.lgpower.devices.webos.macList
 import java.net.URL
 import java.security.cert.X509Certificate
 import java.util.Collections
@@ -20,13 +19,15 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
-import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.AppHttp
-import com.nic.lgpower.core.LanNetwork
-import com.nic.lgpower.core.NoDelaySocketFactory
-import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.webos.WebOsClient
-import com.nic.lgpower.devices.webos.macList
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Persistent WebSocket + REST client for Samsung Smart TVs (Tizen 2016–2026).
@@ -43,7 +44,7 @@ class SamsungTvClient(
 ) {
 
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences("webos", Context.MODE_PRIVATE)
+    private val prefs = AppPrefs.get(appContext)
 
     val tvIp: String get() = pinnedTarget?.ip ?: (prefs.getString("tv_ip", "") ?: "")
     val tvMac: String get() = pinnedTarget?.mac ?: (prefs.getString("tv_mac", "") ?: "")
@@ -131,25 +132,25 @@ class SamsungTvClient(
      * TV wakes immediately via Wake-on-LAN instead of waiting through WebSocket timeouts.
      */
     fun togglePowerOnTarget(ip: String, savedToken: String, macStr: String): Result {
-        if (ip.isBlank() || !WebOsClient.isPrivateLanHost(ip)) return Result.Error("Invalid TV IP")
+        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) return Result.Error("Invalid TV IP")
         val info = SamsungDiscovery.probe(appContext, ip, timeoutMs = 1_000)?.info
         if (info == null || info.isStandby) {
             if (macList(macStr).isNotEmpty()) {
-                com.nic.lgpower.core.WakeOnLan.send(appContext, ip, macStr, repeats = 3, repeatDelayMs = 50L)
+                com.nic.lgpower.core.network.WakeOnLan.send(appContext, ip, macStr, repeats = 3, repeatDelayMs = 50L)
                 return Result.Success
             }
             if (info == null) return Result.Error("TV is off and no MAC address is saved for Wake-on-LAN")
         }
         if (sendKeyToTarget(ip, savedToken, SamsungProto.KEY_POWER)) return Result.Success
         if (macList(macStr).isNotEmpty()) {
-            com.nic.lgpower.core.WakeOnLan.send(appContext, ip, macStr, repeats = 3, repeatDelayMs = 50L)
+            com.nic.lgpower.core.network.WakeOnLan.send(appContext, ip, macStr, repeats = 3, repeatDelayMs = 50L)
             return Result.Success
         }
         return Result.Error("Could not reach TV")
     }
 
     private fun sendJsonToTarget(ip: String, savedToken: String, json: String): Boolean {
-        if (ip.isBlank() || !WebOsClient.isPrivateLanHost(ip)) return false
+        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) return false
 
         // Fast path: reuse warm shared WebSocket if already connected to this exact Samsung TV
         val warmWs = synchronized(lock) { if (activeReady && activeIp == ip) activeWs else null }
@@ -397,10 +398,12 @@ class SamsungTvClient(
         if (ip.isBlank()) return null
         return SamsungDiscovery.probe(appContext, ip, timeoutMs)?.info?.also { info ->
             tokenAuthSupportByIp[ip] = info.tokenAuthSupport
-            if (info.frameTvSupport) isFrameTv = true
-            if (info.wifiMac.isNotBlank() && tvMac.isBlank()) {
-                prefs.edit().putString("tv_mac", info.wifiMac).apply()
-                TvStore.syncFromLive(prefs)
+            if (pinnedTarget == null) {
+                if (info.frameTvSupport) isFrameTv = true
+                if (info.wifiMac.isNotBlank() && tvMac.isBlank()) {
+                    prefs.edit().putString("tv_mac", info.wifiMac).apply()
+                    TvStore.syncFromLive(prefs)
+                }
             }
         }
     }
@@ -434,7 +437,7 @@ class SamsungTvClient(
 
     /** Sends Wake-on-LAN magic packets to every saved MAC address for this Samsung TV. */
     fun sendWakeOnLan() {
-        com.nic.lgpower.core.WakeOnLan.send(appContext, tvIp, tvMac, repeats = 3, repeatDelayMs = 50L)
+        com.nic.lgpower.core.network.WakeOnLan.send(appContext, tvIp, tvMac, repeats = 3, repeatDelayMs = 50L)
     }
 
     /**
@@ -444,14 +447,14 @@ class SamsungTvClient(
      *    `GET http://<ip>:8001/api/v2/applications/<appId>` across [SamsungProto.POPULAR_TIZEN_APPS].
      * 3. Falls back to the curated catalog if REST probing is also blocked.
      */
-    fun fetchInstalledApps(): List<WebOsClient.TvApp> {
+    fun fetchInstalledApps(): List<DeviceApp> {
         val fromWs = queryAppsViaWebSocket()
         if (fromWs.isNotEmpty()) {
-            return fromWs.map { WebOsClient.TvApp(it.id, it.title) }.sortedBy { it.title.lowercase() }
+            return fromWs.map { DeviceApp(it.id, it.title) }.sortedBy { it.title.lowercase() }
         }
         val fromRest = probePopularAppsViaRest()
         val chosen = if (fromRest.isNotEmpty()) fromRest else SamsungProto.POPULAR_TIZEN_APPS
-        return chosen.map { WebOsClient.TvApp(it.id, it.title) }
+        return chosen.map { DeviceApp(it.id, it.title) }
     }
 
     private fun queryAppsViaWebSocket(): List<SamsungProto.InstalledApp> = synchronized(appsQueryLock) {
@@ -498,7 +501,7 @@ class SamsungTvClient(
         appId: String,
         useActiveSession: Boolean = false,
     ): Result {
-        if (ip.isBlank() || !WebOsClient.isPrivateLanHost(ip)) return Result.Error("No Samsung TV IP configured")
+        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) return Result.Error("No Samsung TV IP configured")
         val known = SamsungProto.POPULAR_TIZEN_APPS.firstOrNull { it.id == appId }
         val actionType = known?.actionType
             ?: if (appId.startsWith("org.tizen.")) "NATIVE_LAUNCH" else "DEEP_LINK"
@@ -522,27 +525,29 @@ class SamsungTvClient(
 
     // ── Per-TV App Shortcuts persistence (reuses TvStore.shortcutsKey) ────────
 
-    fun loadShortcuts(): List<WebOsClient.TvApp> {
-        val json = prefs.getString(TvStore.shortcutsKey(prefs), null) ?: return defaultShortcuts()
+    fun loadShortcuts(): List<DeviceApp> {
+        val key = pinnedTarget?.let { TvStore.shortcutsKeyFor(it.id) } ?: TvStore.shortcutsKey(prefs)
+        val json = prefs.getString(key, null) ?: return defaultShortcuts()
         return runCatching {
             val arr = JSONArray(json)
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
-                WebOsClient.TvApp(o.getString("id"), o.getString("title"))
+                DeviceApp(o.getString("id"), o.getString("title"))
             }
         }.getOrElse { defaultShortcuts() }
     }
 
-    fun saveShortcuts(apps: List<WebOsClient.TvApp>) {
+    fun saveShortcuts(apps: List<DeviceApp>) {
         val arr = JSONArray()
         apps.forEach { arr.put(JSONObject().put("id", it.id).put("title", it.title)) }
-        prefs.edit().putString(TvStore.shortcutsKey(prefs), arr.toString()).apply()
+        val key = pinnedTarget?.let { TvStore.shortcutsKeyFor(it.id) } ?: TvStore.shortcutsKey(prefs)
+        prefs.edit().putString(key, arr.toString()).apply()
     }
 
-    private fun defaultShortcuts(): List<WebOsClient.TvApp> = listOf(
-        WebOsClient.TvApp("111299001912", "YouTube"),
-        WebOsClient.TvApp("3201907018807", "Netflix"),
-        WebOsClient.TvApp("3201910019365", "Prime Video"),
-        WebOsClient.TvApp("3201901017640", "Disney+"),
+    internal fun defaultShortcuts(): List<DeviceApp> = listOf(
+        DeviceApp("111299001912", "YouTube"),
+        DeviceApp("3201907018807", "Netflix"),
+        DeviceApp("3201910019365", "Prime Video"),
+        DeviceApp("3201901017640", "Disney+"),
     )
 }

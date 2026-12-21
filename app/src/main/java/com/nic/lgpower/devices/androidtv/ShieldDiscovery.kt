@@ -16,7 +16,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.LanNetwork
+import com.nic.lgpower.core.network.LanNetwork
 
 /**
  * Discovers NVIDIA Shield / Android TV devices on the local network using mDNS

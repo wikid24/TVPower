@@ -2,6 +2,10 @@ package com.nic.lgpower.devices.androidtv
 
 import android.content.Context
 import android.util.Base64
+import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.AppPrefs
+import com.nic.lgpower.core.DeviceApp
+import com.nic.lgpower.core.network.LanNetwork
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -22,9 +26,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLSocket
-import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.LanNetwork
-import com.nic.lgpower.devices.webos.WebOsClient
 
 /**
  * Native NVIDIA Shield TV companion protocol client (`_nv_shield_remote._tcp`, default TLS
@@ -58,7 +59,7 @@ class ShieldMouseClient(context: Context) {
     }
 
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences("webos", Context.MODE_PRIVATE)
+    private val prefs = AppPrefs.get(appContext)
 
     private val sessionLock = Any()
     private val sendLock = Any()
@@ -81,9 +82,9 @@ class ShieldMouseClient(context: Context) {
     private val requestLock = Any()
     private val readyWaiters = java.util.Collections.synchronizedList(ArrayList<CountDownLatch>())
     private val heldEvdevKeys = java.util.Collections.synchronizedSet(LinkedHashSet<Int>())
-    private val appListWaiter = AtomicReference<ResponseWaiter<List<WebOsClient.TvApp>>?>(null)
+    private val appListWaiter = AtomicReference<ResponseWaiter<List<DeviceApp>>?>(null)
     private val appStartWaiter = AtomicReference<ResponseWaiter<Boolean>?>(null)
-    private val cachedAppsByIp = ConcurrentHashMap<String, List<WebOsClient.TvApp>>()
+    private val cachedAppsByIp = ConcurrentHashMap<String, List<DeviceApp>>()
 
     // Active PIN pairing state
     @Volatile private var pinSocket: SSLSocket? = null
@@ -185,12 +186,12 @@ class ShieldMouseClient(context: Context) {
      * Queries only the applications actually installed on the Shield at [ip].
      * Returns null if not paired or unreachable.
      */
-    fun fetchInstalledApps(ip: String, timeoutMs: Long = 6_000L): List<WebOsClient.TvApp>? {
+    fun fetchInstalledApps(ip: String, timeoutMs: Long = 6_000L): List<DeviceApp>? {
         if (ip.isBlank() || !isPaired(ip)) return null
         synchronized(requestLock) {
             repeat(2) { attempt ->
                 if (!ensureConnectedBlocking(ip)) return null
-                val waiter = ResponseWaiter<List<WebOsClient.TvApp>>()
+                val waiter = ResponseWaiter<List<DeviceApp>>()
                 appListWaiter.set(waiter)
                 if (!sendRaw(ShieldMouseProto.listAppsPacket())) {
                     appListWaiter.compareAndSet(waiter, null)

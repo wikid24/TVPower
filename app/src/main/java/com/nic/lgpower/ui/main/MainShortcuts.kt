@@ -15,8 +15,9 @@ import android.widget.TextView
 import android.widget.Toast
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.PlayStoreMetadata
+import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.androidtv.PlayStoreMetadata
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
 import com.nic.lgpower.devices.roku.RokuProto
 import com.nic.lgpower.devices.webos.WebOsClient
@@ -64,15 +65,18 @@ internal fun MainActivity.refreshShortcuts() {
         pendingShortcutIcons.remove(activeId)
     }
 
+    val activeDev = TvStore.active(appPrefs)
     val shortcuts = when {
-        pcCouchMode -> if (wifiPcMode) wifiPc.loadShortcuts() else emptyList()
-        shieldMode -> {
-            val saved = shieldClient.loadShortcuts()
-            ShieldAdbClient.seedAppColors(appPrefs, saved)
-            saved
+        pcCouchMode -> if (wifiPcMode && activeDev != null) {
+            com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(activeDev)?.loadShortcuts(this, activeDev).orEmpty()
+        } else {
+            emptyList()
         }
-        samsungMode -> samsungClient.loadShortcuts()
-        rokuMode -> rokuClient.loadShortcuts()
+        activeDev != null -> {
+            val loaded = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(activeDev)?.loadShortcuts(this, activeDev).orEmpty()
+            if (shieldMode) ShieldAdbClient.seedAppColors(appPrefs, loaded)
+            loaded
+        }
         else -> client.loadShortcuts()
     }
     if (shortcuts.isEmpty()) return
@@ -91,7 +95,7 @@ internal fun MainActivity.refreshShortcuts() {
     val theme = ThemeManager.getActiveTheme(this)
     val useIcons = style == MainActivity.STYLE_ICONS
 
-    fun launchShortcut(app: WebOsClient.TvApp) {
+    fun launchShortcut(app: DeviceApp) {
         if (pcCouchMode) {
             if (!wifiPc.isConnected()) {
                 Toast.makeText(this, "PC not connected over Wi-Fi", Toast.LENGTH_SHORT).show()
@@ -110,12 +114,21 @@ internal fun MainActivity.refreshShortcuts() {
             return
         }
         if (samsungMode) {
+            val gen = switchGeneration
             AppExecutors.io {
                 if (!tvConnected) {
                     samsungClient.sendWakeOnLan()
-                    Thread.sleep(2500)
+                    runCatching { Thread.sleep(2500) }
                 }
-                samsungClient.launchApp(app.id)
+                if (switchGeneration != gen) return@io
+                val res = samsungClient.launchApp(app.id)
+                if (res is com.nic.lgpower.devices.samsung.SamsungTvClient.Result.Error) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(this, res.message, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
             }
             return
         }
@@ -141,7 +154,7 @@ internal fun MainActivity.refreshShortcuts() {
             else -> (shortcuts.size + 1) / 2
         }
         val chunks = shortcuts.chunked(perRow.coerceAtLeast(1))
-        val missing = ArrayList<Pair<WebOsClient.TvApp, ImageView>>()
+        val missing = ArrayList<Pair<DeviceApp, ImageView>>()
 
         chunks.forEachIndexed { rowIndex, chunk ->
             val row = LinearLayout(this).apply {
@@ -377,7 +390,7 @@ internal fun MainActivity.loadMissingShortcutIcons(
                 return@io
             }
             // 1. Decode any disk-cached icons off the UI thread first before hitting the network
-            val stillMissing = ArrayList<Pair<WebOsClient.TvApp, ImageView>>()
+            val stillMissing = ArrayList<Pair<DeviceApp, ImageView>>()
             snapshot.forEach { pair ->
                 val (app, iv) = pair
                 val diskBmp = client.loadCachedIcon(app.id)

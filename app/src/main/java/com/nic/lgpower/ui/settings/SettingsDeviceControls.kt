@@ -20,39 +20,39 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.nic.lgpower.BuildConfig
-import com.nic.lgpower.ui.main.MainActivity
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppUpdater
+import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.HeadlessIdleReaper
-import com.nic.lgpower.core.ContactMail
-import com.nic.lgpower.core.PlayStoreMetadata
 import com.nic.lgpower.core.ReleaseNotes
-import com.nic.lgpower.core.RightPill
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.core.WakeAction
+import com.nic.lgpower.devices.androidtv.PlayStoreMetadata
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseClient
-import com.nic.lgpower.devices.androidtv.showShieldServicePairDialog
 import com.nic.lgpower.devices.pc.PcExperimental
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.pc.WifiPcClient
-import com.nic.lgpower.devices.pc.showPcOrganizeShortcutsSheet
 import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.samsung.SamsungTvClient
-import com.nic.lgpower.ui.widgets.WidgetRenderer
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
-import com.nic.lgpower.devices.smarthome.SmartHomeUi
-import com.nic.lgpower.devices.smarthome.showGroupEditorDialog
-import com.nic.lgpower.devices.smarthome.showManagePresetsDialog
-import com.nic.lgpower.devices.smarthome.showScanAndAddDialog
+import com.nic.lgpower.devices.webos.WakeAction
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
+import com.nic.lgpower.ui.main.MainActivity
+import com.nic.lgpower.ui.main.RightPill
+import com.nic.lgpower.ui.pc.showPcAppPickerDialog
+import com.nic.lgpower.ui.pc.showPcOrganizeShortcutsSheet
 import com.nic.lgpower.ui.setup.SetupActivity
+import com.nic.lgpower.ui.setup.showShieldServicePairDialog
+import com.nic.lgpower.ui.smarthome.SmartHomeUi
+import com.nic.lgpower.ui.smarthome.showGroupEditorDialog
+import com.nic.lgpower.ui.smarthome.showManagePresetsDialog
+import com.nic.lgpower.ui.smarthome.showScanAndAddDialog
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.SystemBars
 import com.nic.lgpower.ui.theme.ThemeConfig
@@ -61,7 +61,7 @@ import com.nic.lgpower.ui.theme.showColorPicker
 import com.nic.lgpower.ui.views.UiKit
 import com.nic.lgpower.ui.views.showPickerSheet
 import com.nic.lgpower.ui.views.showWarningSheet
-
+import com.nic.lgpower.ui.widgets.WidgetRenderer
 
 // ── Per-device settings UI & shortcuts management extracted from SettingsActivity ──
 
@@ -115,7 +115,7 @@ internal fun SettingsActivity.showAddManualShieldAppDialog() {
                 val title = rawName.ifEmpty {
                     meta?.title ?: ShieldAdbClient.KNOWN_APPS[pkg]?.first ?: ShieldAdbClient.fallbackTitle(pkg)
                 }
-                val newApp = WebOsClient.TvApp(pkg, title, meta?.iconUrl)
+                val newApp = DeviceApp(pkg, title, meta?.iconUrl)
                 newApp.iconUrl?.let { client.cacheIcon(newApp.id, it) }
                 runOnUiThread {
                     if (isFinishing || isDestroyed || TvStore.activeId(prefs) != targetDeviceId) return@runOnUiThread
@@ -287,7 +287,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
                 val pinnedCount = wifiPc.loadShortcuts().size
                 findViewById<TextView>(R.id.tv_pc_apps_count).text = "$pinnedCount/8 pinned"
                 findViewById<View>(R.id.row_pc_apps_picker).setOnClickListener {
-                    PcExperimental.showPcAppPickerDialog(this, wifiPc) {
+                    showPcAppPickerDialog(this, wifiPc) {
                         refreshPcFeaturesCard()
                         hubController.refreshSummaries()
                         WidgetRenderer.refreshAllAsync(this)

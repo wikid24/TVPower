@@ -1,5 +1,7 @@
 package com.nic.lgpower.core
 
+import com.nic.lgpower.ui.main.RightPill
+
 import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals

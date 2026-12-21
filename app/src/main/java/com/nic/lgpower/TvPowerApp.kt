@@ -4,9 +4,12 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.HeadlessIdleReaper
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.devices.pc.BluetoothHidClient
+import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.ui.widgets.WidgetConnectionStatus
 
 /**
@@ -38,15 +41,21 @@ class TvPowerApp : Application() {
         })
 
         val appCtx = applicationContext
+        val startupPrefs = AppPrefs.get(appCtx)
+        // Re-register lightweight lock-screen & home-network monitors after OS process restarts
+        NotificationMiniRemote.syncLockScreenMonitor(appCtx, startupPrefs)
+        HomeNetworkDetector.syncNetworkMonitor(appCtx, startupPrefs)
+
         BluetoothHidClient.getInstance(appCtx).addStateListener { state ->
             when (state) {
                 is BluetoothHidClient.State.Connected -> {
                     AppExecutors.io {
-                        val prefs = appCtx.getSharedPreferences("webos", MODE_PRIVATE)
+                        val prefs = AppPrefs.get(appCtx)
                         TvStore.list(prefs)
                             .filter { TvStore.isBtPc(it) }
                             .forEach { dev ->
-                                val matches = dev.ip.isBlank() || dev.ip.equals(state.address, ignoreCase = true)
+                                val matches = dev.bluetoothAddress.isNotBlank() &&
+                                    dev.bluetoothAddress.equals(state.address, ignoreCase = true)
                                 WidgetConnectionStatus.recordResult(appCtx, dev.id, connected = matches)
                             }
                     }
@@ -57,7 +66,7 @@ class TvPowerApp : Application() {
                 BluetoothHidClient.State.Unsupported,
                 is BluetoothHidClient.State.NotPaired -> {
                     AppExecutors.io {
-                        val prefs = appCtx.getSharedPreferences("webos", MODE_PRIVATE)
+                        val prefs = AppPrefs.get(appCtx)
                         TvStore.list(prefs)
                             .filter { TvStore.isBtPc(it) }
                             .forEach { dev ->

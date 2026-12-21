@@ -16,17 +16,18 @@ import android.view.View
 import android.widget.RemoteViews
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.DeviceCapabilities
-import com.nic.lgpower.core.HomeNetworkDetector
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.devices.pc.BluetoothHidClient
-import com.nic.lgpower.devices.pc.BluetoothWidgetService
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.devices.webos.WebOsClient
+import com.nic.lgpower.quickaccess.BluetoothWidgetService
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
-import com.nic.lgpower.quickaccess.QuickPadActivity
+import com.nic.lgpower.ui.quickpad.QuickPadActivity
 import com.nic.lgpower.ui.theme.IconRenderer
 
 private fun AppWidgetProvider.runWidgetAsync(block: () -> Unit) {
@@ -35,11 +36,21 @@ private fun AppWidgetProvider.runWidgetAsync(block: () -> Unit) {
         block()
         return
     }
-    AppExecutors.io {
+    val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+    val mainHandler = Handler(Looper.getMainLooper())
+    val finishGuard = Runnable {
+        if (finished.compareAndSet(false, true)) {
+            runCatching { pending.finish() }
+        }
+    }
+    // Always release BroadcastReceiver before Android's 10s ANR limit even if multiple LAN probes stall
+    mainHandler.postDelayed(finishGuard, 8_000L)
+    AppExecutors.forDevice("__widget_refresh__") {
         try {
             block()
         } finally {
-            runCatching { pending.finish() }
+            mainHandler.removeCallbacks(finishGuard)
+            finishGuard.run()
         }
     }
 }
@@ -54,7 +65,7 @@ class QuickActionWidgetProvider : AppWidgetProvider() {
         val appCtx = context.applicationContext
         val ids = appWidgetIds.copyOf()
         runWidgetAsync {
-            val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+            val prefs = AppPrefs.get(appCtx)
             HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs)
             ids.forEach { WidgetRenderer.updateQuickAction(appCtx, appWidgetManager, it) }
         }
@@ -74,7 +85,7 @@ class QuickActionWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        val prefs = context.getSharedPreferences("webos", Context.MODE_PRIVATE)
+        val prefs = AppPrefs.get(context)
         appWidgetIds.forEach { WidgetConfigStore.delete(prefs, it) }
         HomeNetworkDetector.syncNetworkMonitor(context, prefs)
     }
@@ -89,7 +100,7 @@ class MiniRemoteWidgetProvider : AppWidgetProvider() {
         val appCtx = context.applicationContext
         val ids = appWidgetIds.copyOf()
         runWidgetAsync {
-            val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+            val prefs = AppPrefs.get(appCtx)
             HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs)
             ids.forEach { WidgetRenderer.updateMiniRemote(appCtx, appWidgetManager, it) }
         }
@@ -109,7 +120,7 @@ class MiniRemoteWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        val prefs = context.getSharedPreferences("webos", Context.MODE_PRIVATE)
+        val prefs = AppPrefs.get(context)
         appWidgetIds.forEach { WidgetConfigStore.delete(prefs, it) }
         HomeNetworkDetector.syncNetworkMonitor(context, prefs)
     }
@@ -125,7 +136,7 @@ class DpadRemoteWidgetProvider : AppWidgetProvider() {
         val appCtx = context.applicationContext
         val ids = appWidgetIds.copyOf()
         runWidgetAsync {
-            val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+            val prefs = AppPrefs.get(appCtx)
             HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs)
             ids.forEach { WidgetRenderer.updateDpadRemote(appCtx, appWidgetManager, it) }
         }
@@ -145,7 +156,7 @@ class DpadRemoteWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        val prefs = context.getSharedPreferences("webos", Context.MODE_PRIVATE)
+        val prefs = AppPrefs.get(context)
         appWidgetIds.forEach { WidgetConfigStore.delete(prefs, it) }
         HomeNetworkDetector.syncNetworkMonitor(context, prefs)
     }
@@ -232,7 +243,7 @@ object WidgetRenderer {
             pendingRefresh?.let { mainHandler.removeCallbacks(it) }
             val task = Runnable {
                 synchronized(refreshLock) { pendingRefresh = null }
-                AppExecutors.io { refreshAll(appCtx) }
+                AppExecutors.forDevice("__widget_refresh__") { refreshAll(appCtx) }
             }
             pendingRefresh = task
             mainHandler.postDelayed(task, REFRESH_COALESCE_MS)
@@ -264,7 +275,7 @@ object WidgetRenderer {
         options: Bundle? = null,
     ) {
         val appCtx = context.applicationContext
-        val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+        val prefs = AppPrefs.get(appCtx)
         val cfg = WidgetConfigStore.load(prefs, widgetId, WidgetKind.QUICK_ACTION)
         val opts = options ?: runCatching { mgr.getAppWidgetOptions(widgetId) }.getOrNull()
         val fontScale = appCtx.resources.configuration.fontScale.coerceAtLeast(1f)
@@ -361,7 +372,7 @@ object WidgetRenderer {
         options: Bundle? = null,
     ) {
         val appCtx = context.applicationContext
-        val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+        val prefs = AppPrefs.get(appCtx)
         val cfg = WidgetConfigStore.load(prefs, widgetId, WidgetKind.MINI_REMOTE)
         val opts = options ?: runCatching { mgr.getAppWidgetOptions(widgetId) }.getOrNull()
         val fontScale = appCtx.resources.configuration.fontScale.coerceAtLeast(1f)
@@ -436,7 +447,7 @@ object WidgetRenderer {
         options: Bundle? = null,
     ) {
         val appCtx = context.applicationContext
-        val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+        val prefs = AppPrefs.get(appCtx)
         val cfg = WidgetConfigStore.load(prefs, widgetId, WidgetKind.DPAD_REMOTE)
         val opts = options ?: runCatching { mgr.getAppWidgetOptions(widgetId) }.getOrNull()
         val fontScale = appCtx.resources.configuration.fontScale.coerceAtLeast(1f)

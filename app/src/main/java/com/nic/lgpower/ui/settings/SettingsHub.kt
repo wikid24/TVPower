@@ -11,7 +11,7 @@ import androidx.core.widget.NestedScrollView
 import com.nic.lgpower.BuildConfig
 import com.nic.lgpower.R
 import com.nic.lgpower.core.DeviceCapabilities
-import com.nic.lgpower.core.RightPill
+import com.nic.lgpower.ui.main.RightPill
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.PcExperimental
 import com.nic.lgpower.devices.pc.PcShortcutStore

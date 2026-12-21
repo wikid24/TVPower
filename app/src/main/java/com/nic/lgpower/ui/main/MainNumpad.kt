@@ -5,20 +5,38 @@ import android.view.View
 import android.view.ViewStub
 import android.widget.TextView
 import com.nic.lgpower.R
+import com.nic.lgpower.core.CommandResult
+import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.NumpadKey
+import com.nic.lgpower.devices.RemoteDriverRegistry
 import com.nic.lgpower.devices.androidtv.ShieldProto
-import com.nic.lgpower.devices.roku.RokuProto
-import com.nic.lgpower.devices.samsung.SamsungProto
 
 /**
  * Lazy-inflated Numpad overlay & channel/digit dispatch extracted from [MainActivity].
+ * Routes all digit and utility keys polymorphically through [RemoteDriverRegistry].
  */
 internal fun MainActivity.ensureNumpadInflated() {
     if (findViewById<View>(R.id.numpad_scroll) != null) return
     val root = findViewById<ViewStub>(R.id.stub_numpad)?.inflate() ?: return
+    // Apply press animations BEFORE setShieldHoldButton() so touch listeners are never overwritten
+    applyPressAnimations(root)
     root.findViewById<View>(R.id.btn_numpad_close).setOnClickListener {
         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         setNumpadMode(false)
     }
+
+    fun dispatchDigit(digit: Int): CommandResult {
+        val dev = TvStore.active(appPrefs) ?: return CommandResult.Error("No device configured")
+        return RemoteDriverRegistry.forDevice(dev)?.sendDigit(this, appPrefs, dev, digit)
+            ?: CommandResult.Success
+    }
+
+    fun dispatchNumpad(key: NumpadKey): CommandResult {
+        val dev = TvStore.active(appPrefs) ?: return CommandResult.Error("No device configured")
+        return RemoteDriverRegistry.forDevice(dev)?.sendNumpadKey(this, appPrefs, dev, key)
+            ?: CommandResult.Success
+    }
+
     listOf(
         R.id.btn_num_0, R.id.btn_num_1, R.id.btn_num_2, R.id.btn_num_3,
         R.id.btn_num_4, R.id.btn_num_5, R.id.btn_num_6, R.id.btn_num_7,
@@ -30,112 +48,41 @@ internal fun MainActivity.ensureNumpadInflated() {
             onBeforeDown = { echoReadout("$digit") },
         ) {
             echoReadout("$digit")
-            sendKeyCommand {
-                when {
-                    samsungMode -> sendSamsungKeyResult("KEY_$digit")
-                    rokuMode -> rokuClient.pressKey(RokuProto.encodeLiteralKey(('0' + digit)))
-                    else -> client.pressKey("$digit")
-                }
-            }
+            sendKeyCommand { dispatchDigit(digit) }
         }
     }
     root.findViewById<View>(R.id.btn_num_list).setOnClickListener {
-        sendKeyCommand {
-            when {
-                shieldMode -> shieldClient.sendKey(ShieldProto.KEYCODE_MENU)
-                samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_CH_LIST)
-                rokuMode -> rokuClient.pressKey(RokuProto.KEY_INFO)
-                else -> client.pressKey("LIST")
-            }
-        }
+        sendKeyCommand { dispatchNumpad(NumpadKey.LIST) }
     }
     root.findViewById<View>(R.id.btn_num_dash).setOnClickListener {
         echoReadout("–")
-        sendKeyCommand {
-            when {
-                shieldMode -> shieldClient.sendKey(ShieldProto.KEYCODE_BACK)
-                samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_MINUS)
-                rokuMode -> rokuClient.pressKey(RokuProto.encodeLiteralKey('-'))
-                else -> client.pressKey("DASH")
-            }
-        }
+        sendKeyCommand { dispatchNumpad(NumpadKey.DASH) }
     }
     setShieldHoldButton(root.findViewById(R.id.btn_np_ch_up), ShieldProto.KEYCODE_CHANNEL_UP) {
-        sendKeyCommand {
-            when {
-                samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_CHUP)
-                rokuMode -> rokuClient.pressKey(RokuProto.KEY_CHANNEL_UP)
-                else -> client.channelUp()
-            }
-        }
+        sendKeyCommand { dispatchNumpad(NumpadKey.CH_UP) }
     }
     setShieldHoldButton(root.findViewById(R.id.btn_np_ch_down), ShieldProto.KEYCODE_CHANNEL_DOWN) {
-        sendKeyCommand {
-            when {
-                samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_CHDOWN)
-                rokuMode -> rokuClient.pressKey(RokuProto.KEY_CHANNEL_DOWN)
-                else -> client.channelDown()
-            }
-        }
+        sendKeyCommand { dispatchNumpad(NumpadKey.CH_DOWN) }
     }
     setShieldHoldButton(root.findViewById(R.id.btn_np_guide), ShieldProto.KEYCODE_GUIDE) {
-        sendKeyCommand {
-            when {
-                samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_GUIDE)
-                rokuMode -> rokuClient.pressKey(RokuProto.KEY_INFO)
-                else -> client.pressKey("GUIDE")
-            }
-        }
+        sendKeyCommand { dispatchNumpad(NumpadKey.GUIDE) }
     }
     setShieldHoldButton(root.findViewById(R.id.btn_np_info), ShieldProto.KEYCODE_INFO) {
-        sendKeyCommand {
-            when {
-                samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_INFO)
-                rokuMode -> rokuClient.pressKey(RokuProto.KEY_INFO)
-                else -> client.pressKey("INFO")
-            }
-        }
+        sendKeyCommand { dispatchNumpad(NumpadKey.INFO) }
     }
     setShieldHoldButton(root.findViewById(R.id.btn_np_cc), ShieldProto.KEYCODE_CAPTIONS) {
-        sendKeyCommand {
-            when {
-                samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_CAPTION)
-                rokuMode -> rokuClient.pressKey(RokuProto.KEY_INFO)
-                else -> client.pressKey("CC")
-            }
-        }
+        sendKeyCommand { dispatchNumpad(NumpadKey.CC) }
     }
     root.findViewById<View>(R.id.btn_np_exit).setOnClickListener {
-        sendKeyCommand {
-            when {
-                shieldMode -> shieldClient.pressBack()
-                samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_EXIT)
-                rokuMode -> rokuClient.pressKey(RokuProto.KEY_BACK)
-                else -> client.pressKey("EXIT")
-            }
-        }
+        sendKeyCommand { dispatchNumpad(NumpadKey.EXIT) }
     }
     setShieldHoldButton(root.findViewById(R.id.btn_np_enter), ShieldProto.KEYCODE_DPAD_CENTER) {
-        sendKeyCommand {
-            when {
-                samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_ENTER)
-                rokuMode -> rokuClient.pressKey(RokuProto.KEY_SELECT)
-                else -> client.pressEnter()
-            }
-        }
+        sendKeyCommand { dispatchNumpad(NumpadKey.ENTER) }
     }
     root.findViewById<View>(R.id.btn_np_tv).setOnClickListener {
-        sendCommand {
-            when {
-                shieldMode -> shieldClient.sendKey(ShieldProto.KEYCODE_TV)
-                samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_TV)
-                rokuMode -> rokuClient.launchApp("tvinput.dtv")
-                else -> client.launchApp("com.webos.app.livetv")
-            }
-        }
+        sendCommand { dispatchNumpad(NumpadKey.LIVE_TV) }
     }
     applyTheme()
-    applyPressAnimations(root)
 }
 
 internal fun MainActivity.setNumpadMode(open: Boolean) {

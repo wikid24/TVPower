@@ -2,6 +2,10 @@ package com.nic.lgpower.devices.androidtv
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.nic.lgpower.core.AppPrefs
+import com.nic.lgpower.core.CommandResult
+import com.nic.lgpower.core.DeviceApp
+import com.nic.lgpower.core.network.LanNetwork
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.InputStream
@@ -17,8 +21,6 @@ import java.security.Signature
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
-import com.nic.lgpower.core.LanNetwork
-import com.nic.lgpower.devices.webos.WebOsClient
 
 /**
  * Minimal pure-Kotlin ADB over TCP client (port 5555) used to query the actual launchable
@@ -27,10 +29,10 @@ import com.nic.lgpower.devices.webos.WebOsClient
 internal class ShieldAdbClient(context: Context? = null) {
 
     private val appContext = context?.applicationContext
-    private val prefs: SharedPreferences? = appContext?.getSharedPreferences("webos", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences? = appContext?.let { AppPrefs.get(it) }
 
     sealed class AppsResult {
-        data class Success(val apps: List<WebOsClient.TvApp>) : AppsResult()
+        data class Success(val apps: List<DeviceApp>) : AppsResult()
         data object PortClosed : AppsResult()
         data object AuthRejected : AppsResult()
         data class Error(val message: String) : AppsResult()
@@ -66,30 +68,30 @@ internal class ShieldAdbClient(context: Context? = null) {
         }
     }
 
-    fun launchPackage(ip: String, packageName: String): WebOsClient.Result {
+    fun launchPackage(ip: String, packageName: String): CommandResult {
         val safePkg = packageName.replace(Regex("[^a-zA-Z0-9._]"), "")
-        if (safePkg.isEmpty()) return WebOsClient.Result.Error("Invalid package name")
+        if (safePkg.isEmpty()) return CommandResult.Error("Invalid package name")
         val cmd = "monkey -p $safePkg -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 || " +
             "monkey -p $safePkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1"
         return runQuickCommand(ip, cmd)
     }
 
-    fun openSettings(ip: String): WebOsClient.Result {
+    fun openSettings(ip: String): CommandResult {
         val cmd = "am start -a android.settings.SETTINGS >/dev/null 2>&1 || " +
             "am start -n com.android.tv.settings/.MainSettings >/dev/null 2>&1"
         return runQuickCommand(ip, cmd)
     }
 
-    private fun runQuickCommand(ip: String, cmd: String): WebOsClient.Result {
-        val p = prefs ?: return WebOsClient.Result.Error("Missing app context")
+    private fun runQuickCommand(ip: String, cmd: String): CommandResult {
+        val p = prefs ?: return CommandResult.Error("Missing app context")
         val id = ShieldCert.getOrCreate(p)
         val pub = id.certificate.publicKey as? RSAPublicKey
-            ?: return WebOsClient.Result.Error("Invalid RSA key")
+            ?: return CommandResult.Error("Invalid RSA key")
         return when (val res = runShell(ip, id.privateKey, pub, cmd, null) { AppsResult.Success(emptyList()) }) {
-            is AppsResult.Success -> WebOsClient.Result.Success
-            is AppsResult.PortClosed -> WebOsClient.Result.Error("ADB port closed")
-            is AppsResult.AuthRejected -> WebOsClient.Result.Error("Accept debugging prompt on Shield")
-            is AppsResult.Error -> WebOsClient.Result.Error(res.message)
+            is AppsResult.Success -> CommandResult.Success
+            is AppsResult.PortClosed -> CommandResult.Error("ADB port closed")
+            is AppsResult.AuthRejected -> CommandResult.Error("Accept debugging prompt on Shield")
+            is AppsResult.Error -> CommandResult.Error(res.message)
         }
     }
 
@@ -399,33 +401,33 @@ internal class ShieldAdbClient(context: Context? = null) {
         )
 
         /** Curated generic Android TV / Google TV apps launched natively via Android TV Remote v2 deep links. */
-        internal val ANDROID_TV_APPLINK_APPS: List<WebOsClient.TvApp> = listOf(
-            WebOsClient.TvApp("com.google.android.youtube.tv", "YouTube"),
-            WebOsClient.TvApp("com.netflix.ninja", "Netflix"),
-            WebOsClient.TvApp("com.amazon.amazonvideo.livingroom", "Prime Video"),
-            WebOsClient.TvApp("com.disney.disneyplus", "Disney+"),
-            WebOsClient.TvApp("com.wbd.stream", "Max"),
-            WebOsClient.TvApp("com.apple.atve.androidtv.appletv", "Apple TV"),
-            WebOsClient.TvApp("com.hulu.livingroomplus", "Hulu"),
-            WebOsClient.TvApp("com.peacocktv.peacockandroid", "Peacock"),
-            WebOsClient.TvApp("com.cbs.ott", "Paramount+"),
-            WebOsClient.TvApp("com.plexapp.android", "Plex"),
-            WebOsClient.TvApp("com.spotify.tv.android", "Spotify"),
-            WebOsClient.TvApp("com.google.android.youtube.tvunplugged", "YouTube TV"),
-            WebOsClient.TvApp("com.google.android.youtube.tvmusic", "YouTube Music"),
-            WebOsClient.TvApp("tv.twitch.android.app", "Twitch"),
-            WebOsClient.TvApp("com.tubitv", "Tubi"),
-            WebOsClient.TvApp("tv.pluto.android", "Pluto TV"),
-            WebOsClient.TvApp("com.crunchyroll.crunchyroid", "Crunchyroll"),
-            WebOsClient.TvApp("org.videolan.vlc", "VLC"),
-            WebOsClient.TvApp("com.android.vending", "Google Play Store"),
+        internal val ANDROID_TV_APPLINK_APPS: List<DeviceApp> = listOf(
+            DeviceApp("com.google.android.youtube.tv", "YouTube"),
+            DeviceApp("com.netflix.ninja", "Netflix"),
+            DeviceApp("com.amazon.amazonvideo.livingroom", "Prime Video"),
+            DeviceApp("com.disney.disneyplus", "Disney+"),
+            DeviceApp("com.wbd.stream", "Max"),
+            DeviceApp("com.apple.atve.androidtv.appletv", "Apple TV"),
+            DeviceApp("com.hulu.livingroomplus", "Hulu"),
+            DeviceApp("com.peacocktv.peacockandroid", "Peacock"),
+            DeviceApp("com.cbs.ott", "Paramount+"),
+            DeviceApp("com.plexapp.android", "Plex"),
+            DeviceApp("com.spotify.tv.android", "Spotify"),
+            DeviceApp("com.google.android.youtube.tvunplugged", "YouTube TV"),
+            DeviceApp("com.google.android.youtube.tvmusic", "YouTube Music"),
+            DeviceApp("tv.twitch.android.app", "Twitch"),
+            DeviceApp("com.tubitv", "Tubi"),
+            DeviceApp("tv.pluto.android", "Pluto TV"),
+            DeviceApp("com.crunchyroll.crunchyroid", "Crunchyroll"),
+            DeviceApp("org.videolan.vlc", "VLC"),
+            DeviceApp("com.android.vending", "Google Play Store"),
         )
 
         internal fun isExcluded(pkg: String): Boolean =
             pkg in EXCLUDED_PACKAGES || EXCLUDED_PREFIXES.any { pkg.startsWith(it) }
 
         /** Parses `cmd package query-activities` + `pm list packages -3` output into installed apps. */
-        internal fun parseInstalledApps(raw: String): List<WebOsClient.TvApp> {
+        internal fun parseInstalledApps(raw: String): List<DeviceApp> {
             val sections = raw.split("===LAUNCHER===", "===PKGS3===")
             val leanbackRaw = sections.getOrElse(0) { "" }
             val launcherRaw = sections.getOrElse(1) { "" }
@@ -471,7 +473,7 @@ internal class ShieldAdbClient(context: Context? = null) {
             }
 
             return labelsByPkg.entries
-                .map { (pkg, title) -> WebOsClient.TvApp(id = pkg, title = title) }
+                .map { (pkg, title) -> DeviceApp(id = pkg, title = title) }
                 .sortedBy { it.title.lowercase() }
         }
 
@@ -482,7 +484,7 @@ internal class ShieldAdbClient(context: Context? = null) {
             return chosen.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
         }
 
-        internal fun seedAppColors(prefs: SharedPreferences, apps: List<WebOsClient.TvApp>) {
+        internal fun seedAppColors(prefs: SharedPreferences, apps: List<DeviceApp>) {
             val edit = prefs.edit()
             apps.forEach { app ->
                 val known = KNOWN_APPS[app.id]?.second

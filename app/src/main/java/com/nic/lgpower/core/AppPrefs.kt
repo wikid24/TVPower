@@ -37,8 +37,34 @@ object AppPrefs {
         return false
     }
 
+    /** Device-agnostic mute reader with seamless fallback to legacy per-brand/IP keys. */
+    fun getMuted(prefs: SharedPreferences, device: TvStore.Tv?): Boolean {
+        if (device == null) return prefs.getBoolean(KEY_LAST_MUTED, false)
+        val idKey = muteKeyForDevice(device.id)
+        if (prefs.contains(idKey)) return prefs.getBoolean(idKey, false)
+        val legacyKey = when {
+            TvStore.isAndroidTvFamily(device) -> "shield_last_muted_${device.ip}"
+            TvStore.isSamsung(device) -> "samsung_last_muted_${device.ip}"
+            TvStore.isRoku(device) -> "roku_last_muted_${device.ip}"
+            else -> KEY_LAST_MUTED
+        }
+        return prefs.getBoolean(legacyKey, false)
+    }
+
     /** Persists mute state under stable [deviceId]. */
     fun setMuted(prefs: SharedPreferences, deviceId: String, muted: Boolean) {
         prefs.edit().putBoolean(muteKeyForDevice(deviceId), muted).apply()
+    }
+
+    /** Device-agnostic mute writer keyed by stable device ID (plus `last_muted` mirror for LG). */
+    fun setMuted(prefs: SharedPreferences, device: TvStore.Tv?, muted: Boolean) {
+        val ed = prefs.edit()
+        if (device != null) {
+            ed.putBoolean(muteKeyForDevice(device.id), muted)
+            if (TvStore.isLgTv(device)) ed.putBoolean(KEY_LAST_MUTED, muted)
+        } else {
+            ed.putBoolean(KEY_LAST_MUTED, muted)
+        }
+        ed.apply()
     }
 }

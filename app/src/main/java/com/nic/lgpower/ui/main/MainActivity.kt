@@ -2,10 +2,12 @@ package com.nic.lgpower.ui.main
 
 import android.animation.ValueAnimator
 import android.app.ActivityManager
+import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.hardware.ConsumerIrManager
 import android.os.Build
 import android.os.Bundle
@@ -17,43 +19,44 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.animation.LinearInterpolator
 import android.view.WindowManager
+import android.view.animation.LinearInterpolator
 import android.view.inputmethod.EditorInfo
-import androidx.appcompat.content.res.AppCompatResources
-import android.content.Context
-import android.graphics.drawable.GradientDrawable
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.widget.doAfterTextChanged
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.widget.doAfterTextChanged
+import com.nic.lgpower.BuildConfig
+import com.nic.lgpower.R
+import com.nic.lgpower.TestLog
 import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.AppUpdater
+import com.nic.lgpower.core.CommandResult
+import com.nic.lgpower.core.DeviceApp
+import com.nic.lgpower.core.DeviceInputSource
 import com.nic.lgpower.core.HeadlessIdleReaper
-import com.nic.lgpower.core.HoldTracker
-import com.nic.lgpower.core.HomeNetworkDetector
-import com.nic.lgpower.core.KeyFailGate
-import com.nic.lgpower.core.LowLatencyWifi
 import com.nic.lgpower.core.ReleaseNotes
-import com.nic.lgpower.core.RightPill
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.network.HomeNetworkDetector
+import com.nic.lgpower.core.network.LowLatencyWifi
+import com.nic.lgpower.core.toCommandResult
+import com.nic.lgpower.devices.RemoteDriverRegistry
+import com.nic.lgpower.devices.RemoteKey
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseProto
 import com.nic.lgpower.devices.androidtv.ShieldProto
-import com.nic.lgpower.devices.androidtv.ShieldSwipePadGesture
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.pc.PcExperimental
 import com.nic.lgpower.devices.pc.PcInputSink
-import com.nic.lgpower.devices.pc.PcTouchpadGesture
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.pc.WifiPcProto
 import com.nic.lgpower.devices.roku.RokuClient
@@ -62,32 +65,33 @@ import com.nic.lgpower.devices.samsung.SamsungProto
 import com.nic.lgpower.devices.samsung.SamsungTvClient
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeController
-import com.nic.lgpower.devices.smarthome.SmartHomeUi
-import com.nic.lgpower.devices.webos.TvDiscovery
-import com.nic.lgpower.devices.webos.TvIpHeal
+import com.nic.lgpower.devices.webos.LgIrCodes
 import com.nic.lgpower.devices.webos.WebOsClient
+import com.nic.lgpower.devices.webos.WebOsDiscovery
+import com.nic.lgpower.devices.webos.WebOsIpHeal
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
+import com.nic.lgpower.ui.gestures.PcTouchpadGesture
+import com.nic.lgpower.ui.gestures.ShieldSwipePadGesture
+import com.nic.lgpower.ui.gestures.ShieldTouchpadGesture
+import com.nic.lgpower.ui.gestures.TouchpadGesture
 import com.nic.lgpower.ui.settings.SettingsActivity
 import com.nic.lgpower.ui.settings.SettingsBackupUi
 import com.nic.lgpower.ui.settings.showReleaseNotesDialog
 import com.nic.lgpower.ui.setup.SetupActivity
+import com.nic.lgpower.ui.smarthome.SmartHomeUi
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.IconRenderer
 import com.nic.lgpower.ui.theme.SystemBars
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.LockRevealView
-import com.nic.lgpower.ui.views.ShieldTouchpadGesture
-import com.nic.lgpower.ui.views.TouchpadGesture
 import com.nic.lgpower.ui.views.UiKit
 import com.nic.lgpower.ui.views.showPickerSheet
 import com.nic.lgpower.ui.views.showWarningSheet
 import com.nic.lgpower.ui.widgets.WidgetRenderer
-import com.nic.lgpower.BuildConfig
-import com.nic.lgpower.R
-import com.nic.lgpower.TestLog
-import com.nic.lgpower.devices.webos.LgIrCodes
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
@@ -177,33 +181,56 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
-    internal fun bluetoothNotReadyError(): WebOsClient.Result.Error? {
+    internal fun bluetoothNotReadyError(): CommandResult.Error? {
         if (!pcMode || wifiPcMode || btHid.isConnected()) return null
         return when (btHid.state()) {
             is BluetoothHidClient.State.NotPaired ->
-                WebOsClient.Result.Error("PC not paired with this phone — tap status dot or banner to pair")
+                CommandResult.Error("PC not paired with this phone — tap status dot or banner to pair")
             BluetoothHidClient.State.NeedsPermission ->
-                WebOsClient.Result.Error("Grant Bluetooth permission to control this PC")
+                CommandResult.Error("Grant Bluetooth permission to control this PC")
             BluetoothHidClient.State.BluetoothOff ->
-                WebOsClient.Result.Error("Turn on Bluetooth to control this PC")
+                CommandResult.Error("Turn on Bluetooth to control this PC")
             else -> null
         }
     }
-    internal fun sendPcKeyResult(keyCode: Int, mods: Int = 0): WebOsClient.Result {
+    internal fun sendPcKeyResult(keyCode: Int, mods: Int = 0): CommandResult {
         bluetoothNotReadyError()?.let { return it }
         pcSink().sendKeyTap(keyCode, mods)
-        return WebOsClient.Result.Success
+        return CommandResult.Success
     }
-    internal fun sendPcConsumerResult(usage: Int): WebOsClient.Result {
+    internal fun sendPcConsumerResult(usage: Int): CommandResult {
         bluetoothNotReadyError()?.let { return it }
         pcSink().sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(usage))
-        return WebOsClient.Result.Success
+        return CommandResult.Success
     }
-    internal fun sendSamsungKeyResult(key: String): WebOsClient.Result =
-        when (val r = samsungClient.sendKey(key)) {
-            SamsungTvClient.Result.Success -> WebOsClient.Result.Success
-            is SamsungTvClient.Result.Error -> WebOsClient.Result.Error(r.message)
+    internal fun sendSamsungKeyResult(key: String): CommandResult =
+        samsungClient.sendKey(key).toCommandResult()
+
+    internal fun dispatchActiveRemoteKey(key: RemoteKey): CommandResult {
+        if (pcCouchMode) {
+            return when (key) {
+                RemoteKey.UP -> sendPcKeyResult(HidProtocol.KEY_UP)
+                RemoteKey.DOWN -> sendPcKeyResult(HidProtocol.KEY_DOWN)
+                RemoteKey.LEFT -> sendPcKeyResult(HidProtocol.KEY_LEFT)
+                RemoteKey.RIGHT -> sendPcKeyResult(HidProtocol.KEY_RIGHT)
+                RemoteKey.OK -> sendPcKeyResult(HidProtocol.KEY_ENTER)
+                RemoteKey.HOME -> sendPcKeyResult(HidProtocol.KEY_HOME)
+                RemoteKey.BACK -> sendPcKeyResult(HidProtocol.KEY_BACKSPACE)
+                RemoteKey.BACK_LONG -> sendPcKeyResult(HidProtocol.KEY_ESC)
+                RemoteKey.VOL_UP -> sendPcConsumerResult(HidProtocol.CONSUMER_VOL_UP)
+                RemoteKey.VOL_DOWN -> sendPcConsumerResult(HidProtocol.CONSUMER_VOL_DOWN)
+                RemoteKey.MUTE -> sendPcConsumerResult(HidProtocol.CONSUMER_MUTE)
+                RemoteKey.REWIND -> sendPcConsumerResult(HidProtocol.CONSUMER_PREV_TRACK)
+                RemoteKey.PLAY, RemoteKey.PAUSE, RemoteKey.PLAY_PAUSE ->
+                    sendPcConsumerResult(HidProtocol.CONSUMER_PLAY_PAUSE)
+                RemoteKey.FAST_FORWARD -> sendPcConsumerResult(HidProtocol.CONSUMER_NEXT_TRACK)
+                else -> CommandResult.Success
+            }
         }
+        val dev = TvStore.active(appPrefs) ?: return CommandResult.Error("No device configured")
+        return RemoteDriverRegistry.forDevice(dev)?.sendRemoteKey(this, appPrefs, dev, key)
+            ?: CommandResult.Success
+    }
     internal var pcTouchpadGesture: PcTouchpadGesture?
         get() = pcState.touchpadGesture
         set(value) { pcState.touchpadGesture = value }
@@ -283,8 +310,8 @@ class MainActivity : AppCompatActivity() {
     internal val keyGate = KeyFailGate()
     internal val holds = HoldTracker()
     internal val activeHoldReleases = mutableMapOf<View, () -> Unit>()
-    internal fun runKey(queuedAt: Long, block: () -> WebOsClient.Result): WebOsClient.Result? =
-        keyGate.run(queuedAt, { it !is WebOsClient.Result.Success }, block)
+    internal fun runKey(queuedAt: Long, block: () -> CommandResult): CommandResult? =
+        keyGate.run(queuedAt, { it !is CommandResult.Success }, block)
     internal var dragCarryX = 0f
     internal var dragCarryY = 0f
     internal var discovering = false
@@ -296,7 +323,7 @@ class MainActivity : AppCompatActivity() {
     internal val pillViewsById = LinkedHashMap<String, TextView>()
     internal val pillDevicesById = HashMap<String, TvStore.Tv>()
     internal val cachedShortcutGroups = LinkedHashMap<String, Pair<String, LinearLayout>>()
-    internal val pendingShortcutIcons = HashMap<String, MutableList<Pair<WebOsClient.TvApp, android.widget.ImageView>>>()
+    internal val pendingShortcutIcons = HashMap<String, MutableList<Pair<DeviceApp, android.widget.ImageView>>>()
     internal val shortcutIconLoadInFlight = java.util.Collections.synchronizedSet(HashSet<String>())
     internal var lastPcShortcutsSig: String
         get() = pcState.lastShortcutsSig
@@ -408,6 +435,8 @@ class MainActivity : AppCompatActivity() {
     internal var brightnessSentLevel = -1
     internal val brightnessSending = AtomicBoolean(false)
     internal var brightnessSendRunnable: Runnable? = null
+    internal var volumeSendRunnable: Runnable? = null
+    internal var volumeDragging = false
     // One write in flight at a time, latest level wins: a backlight write is two round
     // trips (createAlert + closeAlert) and a drag produces dozens of levels per second
     internal val brightnessSendLoop: Runnable = object : Runnable {
@@ -564,17 +593,17 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btn_screen_off).setOnClickListener {
             if (pcCouchMode || shieldMode || samsungMode || rokuMode || currentScreenOff) return@setOnClickListener
             setScreenOffButton(true)
-            sendCommand { client.turnOffScreen() }
+            sendCommand { client.turnOffScreen().toCommandResult() }
         }
 
         // D-pad
         val dpadHl = setupDpadHighlight()
-        setDpadRepeatListener(findViewById(R.id.btn_up),    0, dpadHl, ShieldProto.KEYCODE_DPAD_UP)    { when { pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_UP); samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_UP); rokuMode -> rokuClient.pressKey(RokuProto.KEY_UP); else -> client.pressUp() } }
-        setDpadRepeatListener(findViewById(R.id.btn_right), 1, dpadHl, ShieldProto.KEYCODE_DPAD_RIGHT) { when { pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_RIGHT); samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_RIGHT); rokuMode -> rokuClient.pressKey(RokuProto.KEY_RIGHT); else -> client.pressRight() } }
-        setDpadRepeatListener(findViewById(R.id.btn_down),  2, dpadHl, ShieldProto.KEYCODE_DPAD_DOWN)  { when { pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_DOWN); samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_DOWN); rokuMode -> rokuClient.pressKey(RokuProto.KEY_DOWN); else -> client.pressDown() } }
-        setDpadRepeatListener(findViewById(R.id.btn_left),  3, dpadHl, ShieldProto.KEYCODE_DPAD_LEFT)  { when { pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_LEFT); samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_LEFT); rokuMode -> rokuClient.pressKey(RokuProto.KEY_LEFT); else -> client.pressLeft() } }
+        setDpadRepeatListener(findViewById(R.id.btn_up),    0, dpadHl, ShieldProto.KEYCODE_DPAD_UP)    { dispatchActiveRemoteKey(RemoteKey.UP) }
+        setDpadRepeatListener(findViewById(R.id.btn_right), 1, dpadHl, ShieldProto.KEYCODE_DPAD_RIGHT) { dispatchActiveRemoteKey(RemoteKey.RIGHT) }
+        setDpadRepeatListener(findViewById(R.id.btn_down),  2, dpadHl, ShieldProto.KEYCODE_DPAD_DOWN)  { dispatchActiveRemoteKey(RemoteKey.DOWN) }
+        setDpadRepeatListener(findViewById(R.id.btn_left),  3, dpadHl, ShieldProto.KEYCODE_DPAD_LEFT)  { dispatchActiveRemoteKey(RemoteKey.LEFT) }
         setShieldHoldButton(findViewById(R.id.btn_ok), ShieldProto.KEYCODE_DPAD_CENTER) {
-            sendKeyCommand { when { pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_ENTER); samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_ENTER); rokuMode -> rokuClient.pressKey(RokuProto.KEY_SELECT); else -> client.pressEnter() } }
+            sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.OK) }
         }
 
         // Cycles navigation mode (fallback if btn_dpad is ever tapped)
@@ -585,45 +614,12 @@ class MainActivity : AppCompatActivity() {
 
         // Home / Back / Settings
         setShieldHoldButton(findViewById(R.id.btn_home), ShieldProto.KEYCODE_HOME) {
-            if (pcCouchMode) {
-                sendPcKeyResult(HidProtocol.KEY_HOME)
-            } else {
-                sendKeyCommand {
-                    when {
-                        samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_HOME)
-                        rokuMode -> rokuClient.pressKey(RokuProto.KEY_HOME)
-                        else -> client.pressKey("HOME")
-                    }
-                }
-            }
+            sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.HOME) }
         }
         setDualPressButton(
             view = findViewById(R.id.btn_back),
-            onShortPress = {
-                sendKeyCommand {
-                    when {
-                        pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_BACKSPACE)
-                        shieldMode -> shieldClient.pressBack()
-                        samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_RETURN)
-                        rokuMode -> rokuClient.pressKey(RokuProto.KEY_BACK)
-                        else -> client.pressKey("BACK")
-                    }
-                }
-            },
-            onLongPress = {
-                if (pcCouchMode) {
-                    sendPcKeyResult(HidProtocol.KEY_ESC)
-                } else {
-                    sendKeyCommand {
-                        when {
-                            shieldMode -> shieldClient.pressHome()
-                            samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_EXIT)
-                            rokuMode -> rokuClient.pressKey(RokuProto.KEY_HOME)
-                            else -> client.pressKey("EXIT")
-                        }
-                    }
-                }
-            },
+            onShortPress = { sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.BACK) } },
+            onLongPress = { sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.BACK_LONG) } },
         )
         findViewById<View>(R.id.btn_settings).setOnClickListener {
             if (pcCouchMode) {
@@ -633,16 +629,9 @@ class MainActivity : AppCompatActivity() {
             }
             if (shieldMode) releaseAllActiveHolds()
             if (shieldMode && !androidTvMode && !shieldClient.isServicePaired()) {
-                promptShieldMousePairing { sendKeyCommand { shieldClient.pressSettings() } }
+                promptShieldMousePairing { sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.MENU) } }
             } else {
-                sendKeyCommand {
-                    when {
-                        shieldMode -> shieldClient.pressSettings()
-                        samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_MENU)
-                        rokuMode -> rokuClient.pressKey(RokuProto.KEY_INFO)
-                        else -> client.pressKey("MENU")
-                    }
-                }
+                sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.MENU) }
             }
         }
         findViewById<View>(R.id.btn_settings).setOnLongClickListener {
@@ -655,14 +644,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 return@setOnLongClickListener true
             }
-            sendKeyCommand {
-                when {
-                    shieldMode -> shieldClient.pressMenu()
-                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_TOOLS)
-                    rokuMode -> rokuClient.pressKey(RokuProto.KEY_INSTANT_REPLAY)
-                    else -> client.pressKey("HOME")
-                }
-            }
+            sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.MENU_LONG) }
             true
         }
 
@@ -670,11 +652,9 @@ class MainActivity : AppCompatActivity() {
         var volumeDragLevel = 0
         var volumeSentLevel = -1
         val volumeSending = AtomicBoolean(false)
-        var volumeSendRunnable: Runnable? = null
         // With a receiver on ARC the drag is replayed as volume key presses, one step per
         // level, and the loop keeps going after release until it has caught up.
         var volumeStepping = false
-        var volumeDragging = false
         val volumeSendLoop: Runnable = object : Runnable {
             override fun run() {
                 if (volumeDragLevel != volumeSentLevel && volumeSending.compareAndSet(false, true)) {
@@ -685,13 +665,7 @@ class MainActivity : AppCompatActivity() {
                         keyExecutor.execute {
                             try {
                                 runKey(queuedAt) {
-                                    when {
-                                        pcCouchMode -> sendPcConsumerResult(if (up) HidProtocol.CONSUMER_VOL_UP else HidProtocol.CONSUMER_VOL_DOWN)
-                                        shieldMode -> if (up) shieldClient.volumeUp() else shieldClient.volumeDown()
-                                        samsungMode -> sendSamsungKeyResult(if (up) SamsungProto.KEY_VOLUP else SamsungProto.KEY_VOLDOWN)
-                                        rokuMode -> rokuClient.pressKey(if (up) RokuProto.KEY_VOLUME_UP else RokuProto.KEY_VOLUME_DOWN)
-                                        else -> if (up) client.volumeUp() else client.volumeDown()
-                                    }
+                                    dispatchActiveRemoteKey(if (up) RemoteKey.VOL_UP else RemoteKey.VOL_DOWN)
                                 }
                             }
                             finally { volumeSending.set(false) }
@@ -717,29 +691,13 @@ class MainActivity : AppCompatActivity() {
             onTapUp   = { currentVolume?.let { setVolumeState((it + 1).coerceIn(0, 100), currentMuted) }
                           val queuedAt = keyGate.now()
                           keyExecutor.execute {
-                              runKey(queuedAt) {
-                                  when {
-                                      pcCouchMode -> sendPcConsumerResult(HidProtocol.CONSUMER_VOL_UP)
-                                      shieldMode -> shieldClient.volumeUp()
-                                      samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_VOLUP)
-                                      rokuMode -> rokuClient.pressKey(RokuProto.KEY_VOLUME_UP)
-                                      else -> client.volumeUp()
-                                  }
-                              }
+                              runKey(queuedAt) { dispatchActiveRemoteKey(RemoteKey.VOL_UP) }
                               if (!pcCouchMode && !shieldMode && !samsungMode && !rokuMode) scheduleVolumeRefresh()
                           } },
             onTapDown = { currentVolume?.let { setVolumeState((it - 1).coerceIn(0, 100), currentMuted) }
                           val queuedAt = keyGate.now()
                           keyExecutor.execute {
-                              runKey(queuedAt) {
-                                  when {
-                                      pcCouchMode -> sendPcConsumerResult(HidProtocol.CONSUMER_VOL_DOWN)
-                                      shieldMode -> shieldClient.volumeDown()
-                                      samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_VOLDOWN)
-                                      rokuMode -> rokuClient.pressKey(RokuProto.KEY_VOLUME_DOWN)
-                                      else -> client.volumeDown()
-                                  }
-                              }
+                              runKey(queuedAt) { dispatchActiveRemoteKey(RemoteKey.VOL_DOWN) }
                               if (!pcCouchMode && !shieldMode && !samsungMode && !rokuMode) scheduleVolumeRefresh()
                           } },
             onDragEnd = { level ->
@@ -787,18 +745,12 @@ class MainActivity : AppCompatActivity() {
             val v = currentVolume
             if (v != null && !samsungMode && !rokuMode && !pcCouchMode) setVolumeState(v, nextMuted) else applyMuteUi(nextMuted)
             sendKeyCommand {
-                when {
-                    pcCouchMode -> sendPcConsumerResult(HidProtocol.CONSUMER_MUTE)
-                    shieldMode -> shieldClient.muteToggle()
-                    samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_MUTE)
-                    rokuMode -> rokuClient.pressKey(RokuProto.KEY_VOLUME_MUTE)
-                    else -> {
-                        val r = client.muteToggle()
-                        statusHandler.removeCallbacks(volumeRefreshRunnable)
-                        statusHandler.postDelayed(volumeRefreshRunnable, 1500)
-                        r
-                    }
+                val r = dispatchActiveRemoteKey(RemoteKey.MUTE)
+                if (!pcCouchMode && !shieldMode && !samsungMode && !rokuMode) {
+                    statusHandler.removeCallbacks(volumeRefreshRunnable)
+                    statusHandler.postDelayed(volumeRefreshRunnable, 1500)
                 }
+                r
             }
         }
 
@@ -807,8 +759,7 @@ class MainActivity : AppCompatActivity() {
         // Input / Source (PC Couch mode = PC keyboard Menu key; Android TV = TV Input; Roku = Input picker)
         findViewById<View>(R.id.btn_input).setOnClickListener {
             if (pcCouchMode) {
-                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                sendPcKeyResult(HidProtocol.KEY_MENU)
+                sendKeyCommand { sendPcKeyResult(HidProtocol.KEY_MENU) }
                 return@setOnClickListener
             }
             if (androidTvMode) {
@@ -828,11 +779,11 @@ class MainActivity : AppCompatActivity() {
                     val found = rokuClient.listInputs()
                     val inputs = found.ifEmpty {
                         listOf(
-                            WebOsClient.InputSource("tvinput.hdmi1", "HDMI 1"),
-                            WebOsClient.InputSource("tvinput.hdmi2", "HDMI 2"),
-                            WebOsClient.InputSource("tvinput.hdmi3", "HDMI 3"),
-                            WebOsClient.InputSource("tvinput.hdmi4", "HDMI 4"),
-                            WebOsClient.InputSource("tvinput.dtv", "Live TV"),
+                            DeviceInputSource("tvinput.hdmi1", "HDMI 1"),
+                            DeviceInputSource("tvinput.hdmi2", "HDMI 2"),
+                            DeviceInputSource("tvinput.hdmi3", "HDMI 3"),
+                            DeviceInputSource("tvinput.hdmi4", "HDMI 4"),
+                            DeviceInputSource("tvinput.dtv", "Live TV"),
                         )
                     }
                     runOnUiThread {
@@ -893,7 +844,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btn_more_actions).setOnClickListener {
             if (shieldMode || samsungMode || rokuMode) return@setOnClickListener
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            sendKeyCommand { client.openMoreActions() }
+            sendKeyCommand { client.openMoreActions().toCommandResult() }
         }
 
         // Color buttons — tap Colors to show; row stays up so colors can be spammed,
@@ -917,37 +868,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
         listOf(
-            Triple(R.id.btn_color_red, "RED", ShieldProto.KEYCODE_PROG_RED),
-            Triple(R.id.btn_color_green, "GREEN", ShieldProto.KEYCODE_PROG_GREEN),
-            Triple(R.id.btn_color_yellow, "YELLOW", ShieldProto.KEYCODE_PROG_YELLOW),
-            Triple(R.id.btn_color_blue, "BLUE", ShieldProto.KEYCODE_PROG_BLUE),
-            Triple(R.id.btn_media_rew, "REWIND", ShieldProto.KEYCODE_MEDIA_REWIND),
-            Triple(R.id.btn_media_play, "PLAY", ShieldProto.KEYCODE_MEDIA_PLAY),
-            Triple(R.id.btn_media_pause, "PAUSE", ShieldProto.KEYCODE_MEDIA_PAUSE),
-            Triple(R.id.btn_media_play_pause, "PLAY", ShieldProto.KEYCODE_MEDIA_PLAY_PAUSE),
-            Triple(R.id.btn_media_ff, "FASTFORWARD", ShieldProto.KEYCODE_MEDIA_FAST_FORWARD),
-        ).forEach { (id, webOsKey, shieldKey) ->
+            Triple(R.id.btn_color_red, RemoteKey.RED, ShieldProto.KEYCODE_PROG_RED),
+            Triple(R.id.btn_color_green, RemoteKey.GREEN, ShieldProto.KEYCODE_PROG_GREEN),
+            Triple(R.id.btn_color_yellow, RemoteKey.YELLOW, ShieldProto.KEYCODE_PROG_YELLOW),
+            Triple(R.id.btn_color_blue, RemoteKey.BLUE, ShieldProto.KEYCODE_PROG_BLUE),
+            Triple(R.id.btn_media_rew, RemoteKey.REWIND, ShieldProto.KEYCODE_MEDIA_REWIND),
+            Triple(R.id.btn_media_play, RemoteKey.PLAY, ShieldProto.KEYCODE_MEDIA_PLAY),
+            Triple(R.id.btn_media_pause, RemoteKey.PAUSE, ShieldProto.KEYCODE_MEDIA_PAUSE),
+            Triple(R.id.btn_media_play_pause, RemoteKey.PLAY_PAUSE, ShieldProto.KEYCODE_MEDIA_PLAY_PAUSE),
+            Triple(R.id.btn_media_ff, RemoteKey.FAST_FORWARD, ShieldProto.KEYCODE_MEDIA_FAST_FORWARD),
+        ).forEach { (id, remoteKey, shieldKey) ->
             setShieldHoldButton(findViewById(id), shieldKey) {
-                sendKeyCommand {
-                    when {
-                        pcCouchMode -> when (id) {
-                            R.id.btn_media_rew -> sendPcConsumerResult(HidProtocol.CONSUMER_PREV_TRACK)
-                            R.id.btn_media_play_pause, R.id.btn_media_play, R.id.btn_media_pause ->
-                                sendPcConsumerResult(HidProtocol.CONSUMER_PLAY_PAUSE)
-                            R.id.btn_media_ff -> sendPcConsumerResult(HidProtocol.CONSUMER_NEXT_TRACK)
-                            else -> WebOsClient.Result.Success
-                        }
-                        samsungMode -> sendSamsungKeyResult(SamsungProto.mapKey(webOsKey))
-                        rokuMode -> when (id) {
-                            R.id.btn_media_rew -> rokuClient.pressKey(RokuProto.KEY_REV)
-                            R.id.btn_media_play_pause, R.id.btn_media_play, R.id.btn_media_pause ->
-                                rokuClient.pressKey(RokuProto.KEY_PLAY)
-                            R.id.btn_media_ff -> rokuClient.pressKey(RokuProto.KEY_FWD)
-                            else -> WebOsClient.Result.Success
-                        }
-                        else -> client.pressKey(webOsKey)
-                    }
-                }
+                sendKeyCommand { dispatchActiveRemoteKey(remoteKey) }
             }
         }
 
@@ -1099,63 +1031,25 @@ class MainActivity : AppCompatActivity() {
                 }
                 pulseSwipeCue(cueId, 0.32f)
                 sendKeyCommand(haptic = false) {
-                    when (dir) {
-                        ShieldSwipePadGesture.Direction.UP -> when {
-                            pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_UP)
-                            shieldMode -> shieldClient.pressUp()
-                            samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_UP)
-                            rokuMode -> rokuClient.pressKey(RokuProto.KEY_UP)
-                            else -> client.pressUp()
-                        }
-                        ShieldSwipePadGesture.Direction.DOWN -> when {
-                            pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_DOWN)
-                            shieldMode -> shieldClient.pressDown()
-                            samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_DOWN)
-                            rokuMode -> rokuClient.pressKey(RokuProto.KEY_DOWN)
-                            else -> client.pressDown()
-                        }
-                        ShieldSwipePadGesture.Direction.LEFT -> when {
-                            pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_LEFT)
-                            shieldMode -> shieldClient.pressLeft()
-                            samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_LEFT)
-                            rokuMode -> rokuClient.pressKey(RokuProto.KEY_LEFT)
-                            else -> client.pressLeft()
-                        }
-                        ShieldSwipePadGesture.Direction.RIGHT -> when {
-                            pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_RIGHT)
-                            shieldMode -> shieldClient.pressRight()
-                            samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_RIGHT)
-                            rokuMode -> rokuClient.pressKey(RokuProto.KEY_RIGHT)
-                            else -> client.pressRight()
-                        }
+                    val key = when (dir) {
+                        ShieldSwipePadGesture.Direction.UP -> RemoteKey.UP
+                        ShieldSwipePadGesture.Direction.DOWN -> RemoteKey.DOWN
+                        ShieldSwipePadGesture.Direction.LEFT -> RemoteKey.LEFT
+                        ShieldSwipePadGesture.Direction.RIGHT -> RemoteKey.RIGHT
                     }
+                    dispatchActiveRemoteKey(key)
                 }
             },
             onOkTap = {
                 pulseSwipeCue(R.id.iv_swipe_center, 0.45f)
-                sendKeyCommand(haptic = false) {
-                    when {
-                        pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_ENTER)
-                        shieldMode -> shieldClient.pressOk()
-                        samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_ENTER)
-                        rokuMode -> rokuClient.pressKey(RokuProto.KEY_SELECT)
-                        else -> client.pressEnter()
-                    }
-                }
+                sendKeyCommand(haptic = false) { dispatchActiveRemoteKey(RemoteKey.OK) }
             },
             onOkHoldStart = {
                 pulseSwipeCue(R.id.iv_swipe_center, 0.45f)
                 if (shieldMode) {
                     sendKeyCommand(haptic = false) { shieldClient.sendKey(ShieldProto.KEYCODE_DPAD_CENTER, ShieldProto.DIR_START_LONG) }
                 } else {
-                    sendKeyCommand(haptic = false) {
-                        when {
-                            pcCouchMode -> sendPcKeyResult(HidProtocol.KEY_ENTER)
-                            samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_ENTER)
-                            rokuMode -> rokuClient.pressKey(RokuProto.KEY_SELECT)
-                            else -> client.pressEnter()
-                        }
-                    }
+                    sendKeyCommand(haptic = false) { dispatchActiveRemoteKey(RemoteKey.OK) }
                 }
             },
             onOkHoldEnd = {
@@ -1249,6 +1143,8 @@ class MainActivity : AppCompatActivity() {
             btnClick = ov.findViewById(R.id.btn_touchpad_click)
             btnRightClick = ov.findViewById(R.id.btn_touchpad_right_click)
             btnTpBack = ov.findViewById(R.id.btn_touchpad_back)
+            // Apply press animations BEFORE bindMouseButton / ov touch listener so mouse buttons aren't overwritten
+            applyPressAnimations(ov)
             ov.setOnTouchListener { v, event ->
                 isLocked && when {
                     pcCouchMode -> pcCouchOverlayGesture?.onTouch(v, event) == true
@@ -1267,7 +1163,6 @@ class MainActivity : AppCompatActivity() {
             btnClick?.let { bindMouseButton(it, ShieldMouseProto.BTN_LEFT) { client.pointerClick() } }
             btnRightClick?.let { bindMouseButton(it, ShieldMouseProto.BTN_RIGHT) }
             btnExit?.setOnClickListener { exitTouchpad() }
-            applyPressAnimations(ov)
             return ov
         }
 
@@ -1510,7 +1405,7 @@ class MainActivity : AppCompatActivity() {
             samsungMode || rokuMode -> Unit
             else -> {
                 client.resumeConnection()
-                TvIpHeal.begin()
+                WebOsIpHeal.begin()
             }
         }
         configureRightPill()
@@ -1521,17 +1416,15 @@ class MainActivity : AppCompatActivity() {
         maybePromptShortcutStyle()
         maybePromptShieldCompanionPairing()
         // Restore cached values immediately so bars aren't empty while network fetches
-        when {
-            shieldMode -> applyMuteUi(appPrefs.getBoolean("shield_last_muted_${shieldClient.deviceIp}", false))
-            samsungMode -> applyMuteUi(appPrefs.getBoolean("samsung_last_muted_${samsungClient.tvIp}", false))
-            rokuMode -> applyMuteUi(appPrefs.getBoolean("roku_last_muted_${rokuClient.deviceIp}", false))
-            else -> {
-                val cachedVolume = appPrefs.getInt("last_volume", -1)
-                val cachedMuted  = appPrefs.getBoolean("last_muted", false)
-                if (cachedVolume >= 0) setVolumeState(cachedVolume, cachedMuted)
-                val cachedBrightness = appPrefs.getInt("last_brightness", -1)
-                if (cachedBrightness >= 0) setBrightnessBar(cachedBrightness)
-            }
+        val activeDev = TvStore.active(appPrefs)
+        if (!shieldMode && !samsungMode && !rokuMode) {
+            val cachedVolume = appPrefs.getInt("last_volume", -1)
+            val cachedMuted = AppPrefs.getMuted(appPrefs, activeDev)
+            if (cachedVolume >= 0) setVolumeState(cachedVolume, cachedMuted)
+            val cachedBrightness = appPrefs.getInt("last_brightness", -1)
+            if (cachedBrightness >= 0) setBrightnessBar(cachedBrightness)
+        } else {
+            applyMuteUi(AppPrefs.getMuted(appPrefs, activeDev))
         }
         startWatching()
     }
@@ -1539,16 +1432,16 @@ class MainActivity : AppCompatActivity() {
     internal fun maybePromptShortcutStyle() {
         if (appPrefs.contains(PREF_SHORTCUT_STYLE)) return
         if (shortcutPromptDialog?.isShowing == true) return
-        val shortcuts = when {
-            shieldMode -> shieldClient.loadShortcuts()
-            samsungMode -> samsungClient.loadShortcuts()
-            rokuMode -> rokuClient.loadShortcuts()
-            else -> client.loadShortcuts()
-        }
+        val activeDev = TvStore.active(appPrefs)
+        val shortcuts = activeDev?.let { RemoteDriverRegistry.forDevice(it)?.loadShortcuts(this, it) }
+            ?: client.loadShortcuts()
         if (shortcuts.isEmpty()) return
 
+        val gen = switchGeneration
         findViewById<View>(R.id.main_root).postDelayed({
-            if (isFinishing || isDestroyed || appPrefs.contains(PREF_SHORTCUT_STYLE) || shortcutPromptDialog?.isShowing == true) return@postDelayed
+            if (isFinishing || isDestroyed || switchGeneration != gen || pcMode || smartHomeMode ||
+                appPrefs.contains(PREF_SHORTCUT_STYLE) || shortcutPromptDialog?.isShowing == true
+            ) return@postDelayed
             val theme = ThemeManager.getActiveTheme(this)
             val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("App Shortcut Style")
@@ -1675,7 +1568,7 @@ class MainActivity : AppCompatActivity() {
         LowLatencyWifi.release()
         demoReceiver?.let { runCatching { unregisterReceiver(it) }; demoReceiver = null }
         if (!isChangingConfigurations && pcMode && !wifiPcMode) {
-            com.nic.lgpower.devices.pc.BluetoothWidgetService.handoffFromForegroundIfConnected(
+            com.nic.lgpower.quickaccess.BluetoothWidgetService.handoffFromForegroundIfConnected(
                 this,
                 appPrefs,
                 TvStore.active(appPrefs),
@@ -1684,7 +1577,7 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         ++switchGeneration
         ++wakeHomeGen
-        TvIpHeal.end()
+        WebOsIpHeal.end()
         stopWatching?.invoke()
         stopWatching = null
         // Close warm foreground sockets asynchronously when leaving the app so battery isn't wasted.
@@ -1699,6 +1592,8 @@ class MainActivity : AppCompatActivity() {
         lockHandler.removeCallbacksAndMessages(null)
         readoutHandler.removeCallbacksAndMessages(null)
         brightnessSendRunnable = null
+        volumeSendRunnable = null
+        volumeDragging = false
     }
 
     override fun onStop() {
@@ -1732,7 +1627,7 @@ class MainActivity : AppCompatActivity() {
     internal var wakeHint: android.app.Dialog? = null
 
 
-    internal val appPrefs by lazy { getSharedPreferences("webos", MODE_PRIVATE) }
+    internal val appPrefs by lazy { AppPrefs.get(this) }
 
     // Debug-only: lets the store-video script animate a slider from adb
     // (am broadcast -a com.nic.lgpower.DEMO_DRAG --es pill volume --ei from 18 --ei to 90 --ei ms 700)
@@ -1801,27 +1696,13 @@ class MainActivity : AppCompatActivity() {
         return when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> {
                 if (!samsungMode && !rokuMode) currentVolume?.let { setVolumeState((it + 1).coerceIn(0, 100), currentMuted) }
-                sendKeyCommand {
-                    when {
-                        shieldMode -> shieldClient.volumeUp()
-                        samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_VOLUP)
-                        rokuMode -> rokuClient.pressKey(RokuProto.KEY_VOLUME_UP)
-                        else -> client.volumeUp()
-                    }
-                }
+                sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.VOL_UP) }
                 if (!shieldMode && !samsungMode && !rokuMode) scheduleVolumeRefresh()
                 true
             }
             KeyEvent.KEYCODE_VOLUME_DOWN -> {
                 if (!samsungMode && !rokuMode) currentVolume?.let { setVolumeState((it - 1).coerceIn(0, 100), currentMuted) }
-                sendKeyCommand {
-                    when {
-                        shieldMode -> shieldClient.volumeDown()
-                        samsungMode -> sendSamsungKeyResult(SamsungProto.KEY_VOLDOWN)
-                        rokuMode -> rokuClient.pressKey(RokuProto.KEY_VOLUME_DOWN)
-                        else -> client.volumeDown()
-                    }
-                }
+                sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.VOL_DOWN) }
                 if (!shieldMode && !samsungMode && !rokuMode) scheduleVolumeRefresh()
                 true
             }
@@ -1977,26 +1858,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    internal fun sendCommand(block: () -> WebOsClient.Result) = runCommand(block) { AppExecutors.io { it.run() } }
+    internal fun sendCommand(block: () -> CommandResult) = runCommand(block) { AppExecutors.io { it.run() } }
 
-    internal fun sendKeyCommand(block: () -> WebOsClient.Result) = sendKeyCommand(haptic = true, block = block)
+    internal fun sendKeyCommand(block: () -> CommandResult) = sendKeyCommand(haptic = true, block = block)
 
-    internal fun sendKeyCommand(haptic: Boolean, block: () -> WebOsClient.Result) {
+    internal fun sendKeyCommand(haptic: Boolean, block: () -> CommandResult) {
         keyBacklog.incrementAndGet()
         val queuedAt = keyGate.now()
         runCommand({ try { runKey(queuedAt, block) } finally { keyBacklog.decrementAndGet() } }, haptic = haptic) { keyExecutor.execute(it) }
     }
 
     // A null result is a press skipped behind a failed one, which already toasted
-    internal fun runCommand(block: () -> WebOsClient.Result?, haptic: Boolean = true, launch: (Runnable) -> Unit) {
+    internal fun runCommand(block: () -> CommandResult?, haptic: Boolean = true, launch: (Runnable) -> Unit) {
         if (haptic) window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         launch(Runnable {
             val result = block()
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 when (result) {
-                    is WebOsClient.Result.NeedsPairing ->
+                    is CommandResult.NeedsPairing ->
                         Toast.makeText(this, "Accept pairing on your TV, then try again", Toast.LENGTH_LONG).show()
-                    is WebOsClient.Result.Error ->
+                    is CommandResult.Error ->
                         Toast.makeText(this, result.message, Toast.LENGTH_SHORT).show()
                     else -> {}
                 }

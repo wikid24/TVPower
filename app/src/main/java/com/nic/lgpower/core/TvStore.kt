@@ -83,7 +83,16 @@ object TvStore {
         val accentOkButton: Boolean = false,
         val shortcutStyle: String? = null,
         val hiddenFromPills: Boolean = false,
-    )
+    ) {
+        /** Declarative feature capabilities for this device type. */
+        val capabilities: DeviceCapabilities get() = DeviceCapabilities.forDevice(this)
+
+        /** LAN host/IP for network-controlled devices (empty for Bluetooth PC / Smart Lights). */
+        val hostAddress: String get() = if (isBtPc(this) || isSmartHome(this)) "" else ip.trim()
+
+        /** Bluetooth Classic MAC address for Bluetooth PCs (empty for LAN devices). */
+        val bluetoothAddress: String get() = if (isBtPc(this)) ip.trim() else ""
+    }
 
     private const val LIST = "tvs"
     private const val ACTIVE = "active_tv"
@@ -97,9 +106,13 @@ object TvStore {
         cachedList = null
     }
 
-    /** Shortcuts are saved per TV; the pre-1.35 single list belongs to whichever TV was migrated. */
+    /** Shortcuts are saved per device; the pre-1.35 single list belongs to whichever TV was migrated. */
     fun shortcutsKey(prefs: SharedPreferences): String =
         prefs.getString(ACTIVE, null)?.let { "${SHORTCUTS}_$it" } ?: SHORTCUTS
+
+    /** Shortcuts key scoped explicitly to [deviceId] (safe for pinned non-active widgets/overlays). */
+    fun shortcutsKeyFor(deviceId: String?): String =
+        if (deviceId.isNullOrBlank()) SHORTCUTS else "${SHORTCUTS}_$deviceId"
 
     /** Returns a SharedPreferences key scoped to the currently active device ID. */
     fun devKey(prefs: SharedPreferences, baseKey: String): String =
@@ -411,6 +424,8 @@ object TvStore {
             .remove("${MainActivity.PREF_VOLUME_SWIPE}_$id")
             .remove("${MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER}_$id")
             .remove("${MainActivity.PREF_BRIGHTNESS_SWIPE}_$id")
+            .remove(AppPrefs.muteKeyForDevice(id))
+            .remove("samsung_frame_$id")
             .apply()
         PcShortcutStore.removeForDevice(prefs, id)
         PcExperimental.removeForDevice(prefs, id)

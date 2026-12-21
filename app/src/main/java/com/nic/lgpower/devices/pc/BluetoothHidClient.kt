@@ -378,9 +378,10 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
             return false
         }
         val norm = normalizeAddress(address)
+        if (norm.isBlank()) return false
         val cached = connectedDevice
         if (cached != null) {
-            if (norm.isBlank() || cached.address.equals(norm, ignoreCase = true)) {
+            if (cached.address.equals(norm, ignoreCase = true)) {
                 val live = runCatching { proxy.getConnectionState(cached) }
                     .getOrDefault(BluetoothProfile.STATE_DISCONNECTED) == BluetoothProfile.STATE_CONNECTED
                 if (live) return true
@@ -392,7 +393,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         // Fallback to live proxy.connectedDevices in case connectedDevice wasn't cached yet
         // or the user switched between apps / launcher pages right after HID registration.
         val liveMatch = runCatching { proxy.connectedDevices }.getOrDefault(emptyList()).firstOrNull { dev ->
-            norm.isBlank() || dev.address.equals(norm, ignoreCase = true)
+            dev.address.equals(norm, ignoreCase = true)
         }
         if (liveMatch != null) {
             connectedDevice = liveMatch

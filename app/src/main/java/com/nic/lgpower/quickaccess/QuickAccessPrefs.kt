@@ -4,12 +4,12 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.PcExperimental
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.ui.widgets.WidgetRenderer
-import org.json.JSONArray
 
 /**
  * Shared preferences & pure helper logic for the optional Lock Screen Remote notification
@@ -392,29 +392,18 @@ object QuickAccessPrefs {
      * Loads saved app shortcuts for [target] (Wi-Fi PC pinned apps, per-device TV shortcuts, or
      * LG webOS fallback shortcuts) from a single canonical JSON parser shared by widgets & overlays.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun loadSavedAppShortcuts(
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv?,
-    ): List<WebOsClient.TvApp> {
-        val key = if (target != null) "app_shortcuts_${target.id}" else TvStore.shortcutsKey(prefs)
-        val raw = prefs.getString(key, null)
-        if (!raw.isNullOrBlank()) {
-            val parsed = runCatching {
-                val arr = JSONArray(raw)
-                buildList {
-                    for (i in 0 until arr.length()) {
-                        val o = arr.getJSONObject(i)
-                        val id = o.optString("id")
-                        val title = o.optString("title", id)
-                        val icon = o.optString("iconUrl").ifBlank { o.optString("icon") }.ifBlank { null }
-                        if (id.isNotBlank()) add(WebOsClient.TvApp(id, title, icon))
-                    }
-                }
-            }.getOrDefault(emptyList())
-            if (parsed.isNotEmpty()) return parsed
+    ): List<DeviceApp> {
+        if (target != null) {
+            return com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(target)
+                ?.loadShortcuts(context, target)
+                .orEmpty()
         }
-        return if (target == null || TvStore.isLgTv(target)) WebOsClient(context).loadShortcuts() else emptyList()
+        return WebOsClient(context).loadShortcuts()
     }
 
     /**

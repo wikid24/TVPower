@@ -1,0 +1,1013 @@
+//! Native Win32 taskbar tray icon, context menu, and tray app lifecycle.
+
+#![allow(non_snake_case, non_camel_case_types)]
+
+use super::dialogs::*;
+use super::ffi::*;
+use super::input::WinDirectInjector;
+use super::service::*;
+use super::{hostname, service_tokens_path, user_tokens_path};
+use crate::auth::AuthStore;
+use crate::server::{local_lan_ip, start_server, LogBuffer, ServerHandle, ServerNotice};
+use crate::updater;
+use core::ffi::c_void;
+use std::ptr::{null, null_mut};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+// ── Native Win32 Taskbar Tray Icon, Persistent PIN Dialog & Log Viewer ───────
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum IconBadge {
+    Running,
+    Stopped,
+    Blocked,
+}
+
+pub(super) struct TrayAppState {
+    pub(super) hwnd: HWND,
+    pub(super) icon_running: HICON,
+    pub(super) icon_stopped: HICON,
+    pub(super) icon_blocked: HICON,
+    pub(super) auth: Arc<AuthStore>,
+    pub(super) log: Arc<LogBuffer>,
+    pub(super) local_server: Option<ServerHandle>,
+    pub(super) service_mode: bool,
+    pub(super) user_stopped: bool,
+    pub(super) connected_name: String,
+    pub(super) active_pin: String,
+    pub(super) active_pin_who: String,
+    pub(super) lan_ip: String,
+    pub(super) pin_hwnd: HWND,
+    pub(super) log_hwnd: HWND,
+    pub(super) log_edit_hwnd: HWND,
+    pub(super) log_last_text: String,
+}
+
+pub(super) static TRAY_STATE: Mutex<Option<TrayAppState>> = Mutex::new(None);
+unsafe impl Send for TrayAppState {}
+
+pub fn show_info_box(title: &str, text: &str) {
+    msg_box(title, text, 0x0000_0040 | 0x0001_0000);
+}
+
+fn spawn_local_server(
+    hwnd_raw: usize,
+    auth: Arc<AuthStore>,
+    log: Arc<LogBuffer>,
+) -> std::io::Result<ServerHandle> {
+    let backend = Arc::new(WinDirectInjector::new(false));
+    start_server(
+        auth,
+        backend,
+        hostname(),
+        "windows",
+        log,
+        Arc::new(move |notice| {
+            let mut guard = TRAY_STATE.lock().unwrap();
+            if let Some(ref mut st) = *guard {
+                match notice {
+                    ServerNotice::PairingPin { pin, client_name } => {
+                        st.active_pin = pin;
+                        st.active_pin_who = client_name;
+                        unsafe {
+                            PostMessageW(hwnd_raw as HWND, WM_NOTIFY_PIN, 0, 0);
+                        }
+                    }
+                    ServerNotice::ClientConnected { client_name } => {
+                        st.connected_name = client_name;
+                        st.active_pin.clear();
+                        unsafe {
+                            PostMessageW(hwnd_raw as HWND, WM_CLIENT_CONNECTED, 0, 0);
+                        }
+                    }
+                    ServerNotice::ClientDisconnected => {
+                        st.connected_name.clear();
+                    }
+                }
+            }
+        }),
+    )
+}
+
+pub(super) fn refresh_tray_visuals(modify: bool) {
+    let info = {
+        let guard = TRAY_STATE.lock().unwrap();
+        guard.as_ref().map(|st| {
+            let fw_blocked = is_firewall_blocking_exe();
+            let running = if st.service_mode {
+                query_service_ipc("STATUS").is_some()
+            } else {
+                st.local_server.is_some()
+            };
+            let icon = if fw_blocked {
+                st.icon_blocked
+            } else if running {
+                st.icon_running
+            } else {
+                st.icon_stopped
+            };
+            let tip = if fw_blocked {
+                format!("TV Power Server (Firewall Blocked!) · {}", st.lan_ip)
+            } else if !running {
+                format!("TV Power Server (Stopped) · {}", st.lan_ip)
+            } else if !st.connected_name.is_empty() {
+                format!("TV Power Server · Connected: {}", st.connected_name)
+            } else if st.service_mode {
+                format!("TV Power Server (Service: Full System Access) · {}", st.lan_ip)
+            } else {
+                format!("TV Power Server · {}", st.lan_ip)
+            };
+            (st.hwnd, icon, tip, fw_blocked)
+        })
+    };
+    if let Some((hwnd, icon, tip, fw_blocked)) = info {
+        if !modify && fw_blocked {
+            add_or_update_tray_icon(
+                hwnd,
+                icon,
+                &tip,
+                Some((
+                    "Windows Firewall Blocking TV Power",
+                    "Click this tray icon → Fix Windows Firewall so your phone can connect.",
+                )),
+                false,
+            );
+        } else {
+            add_or_update_tray_icon(hwnd, icon, &tip, None, modify);
+        }
+    }
+}
+
+pub fn run_tray_app() {
+    let class_name = to_wide("TVPowerTrayWindow");
+    // Avoid spawning a duplicate tray icon if one is already running — but if an older
+    // Windows Service is installed, offer to upgrade it in-place to this binary's version.
+    unsafe {
+        if !FindWindowW(class_name.as_ptr(), null()).is_null() {
+            if is_service_installed() {
+                let svc_ver = query_service_version();
+                if svc_ver.as_deref() != Some(updater::CURRENT_VERSION) {
+                    let current_desc = svc_ver.as_deref().unwrap_or("an older version (<= 2.1.7)");
+                    let msg = format!(
+                        "The installed TV Power Windows Service is running {}.\n\n\
+                         Update the Windows Service to v{} now?\n\n\
+                         This replaces C:\\ProgramData\\TVPowerServer\\tvpower-server.exe and restarts the service (paired devices stay connected).",
+                        current_desc,
+                        updater::CURRENT_VERSION
+                    );
+                    if ask_yes_no_box("TV Power PC Server — Update Windows Service", &msg) {
+                        run_elevated_self("--install-service --quiet");
+                    }
+                }
+            } else {
+                show_info_box(
+                    "TV Power PC Server Already Running",
+                    &format!(
+                        "Another TV Power PC Server instance is already running in the system tray.\n\n\
+                         Right-click the existing tray icon and click Exit, then launch v{} again.",
+                        updater::CURRENT_VERSION
+                    ),
+                );
+            }
+            return;
+        }
+    }
+
+    let service_installed = is_service_installed();
+    let service_active = service_installed || query_service_ipc("STATUS").is_some();
+    let lan_ip = local_lan_ip();
+
+    let hinst = unsafe { GetModuleHandleW(null()) };
+    unsafe {
+        register_window_class(hinst, "TVPowerTrayWindow", 0, tray_wnd_proc, null_mut());
+        register_window_class(hinst, PIN_WND_CLASS, 0x0003, pin_wnd_proc, null_mut());
+        register_window_class(hinst, LOG_WND_CLASS, 0x0003, log_wnd_proc, CreateSolidBrush(0x001E_1E1E));
+    }
+
+    let hwnd = unsafe {
+        CreateWindowExW(
+            0,
+            class_name.as_ptr(),
+            to_wide("TV Power PC Server").as_ptr(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            null_mut(),
+            null_mut(),
+            hinst,
+            null_mut(),
+        )
+    };
+    if hwnd.is_null() {
+        return;
+    }
+
+    let icon_running = create_tray_icon(IconBadge::Running);
+    let icon_stopped = create_tray_icon(IconBadge::Stopped);
+    let icon_blocked = create_tray_icon(IconBadge::Blocked);
+    let auth = Arc::new(AuthStore::new(user_tokens_path()));
+    auth.merge_from_file(&service_tokens_path());
+    let log = Arc::new(LogBuffer::new());
+    if is_firewall_blocking_exe() {
+        log.push("WARNING: Windows Firewall currently has a Block rule for tvpower-server.exe.");
+    }
+
+    let local_server = if service_active {
+        log.push("Attached to TVPowerPcService (Login Screen & UAC mode).");
+        None
+    } else {
+        match spawn_local_server(hwnd as usize, auth.clone(), log.clone()) {
+            Ok(handle) => {
+                if !has_tvpower_firewall_rules() {
+                    log.push("Note: No TV Power firewall allow rule found yet — if your phone cannot connect, right-click the tray icon and choose 'Allow Through Windows Firewall'.");
+                }
+                Some(handle)
+            }
+            Err(e) => {
+                show_info_box(
+                    "TV Power PC Server — Could Not Start",
+                    &format!(
+                        "TV Power PC Server could not bind TCP port 47891 / UDP port 47892:\n{}\n\n\
+                         Another instance or service may still be using those ports.",
+                        e
+                    ),
+                );
+                unsafe {
+                    DestroyIcon(icon_running);
+                    DestroyIcon(icon_stopped);
+                    DestroyIcon(icon_blocked);
+                    DestroyWindow(hwnd);
+                }
+                return;
+            }
+        }
+    };
+
+    *TRAY_STATE.lock().unwrap() = Some(TrayAppState {
+        hwnd,
+        icon_running,
+        icon_stopped,
+        icon_blocked,
+        auth,
+        log,
+        local_server,
+        service_mode: service_active,
+        user_stopped: false,
+        connected_name: String::new(),
+        active_pin: String::new(),
+        active_pin_who: String::new(),
+        lan_ip,
+        pin_hwnd: null_mut(),
+        log_hwnd: null_mut(),
+        log_edit_hwnd: null_mut(),
+        log_last_text: String::new(),
+    });
+
+    refresh_tray_visuals(false);
+    if service_active {
+        let hwnd_raw = hwnd as usize;
+        let _ = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(900));
+            let svc_ver = query_service_version();
+            if is_service_installed() && svc_ver.as_deref() != Some(updater::CURRENT_VERSION) {
+                let current_desc = svc_ver.as_deref().unwrap_or("an older version (<= 2.1.7)");
+                let msg = format!(
+                    "The installed TV Power Windows Service is running {}.\n\n\
+                     Update the Windows Service to v{} now so your phone can use the latest PC features?",
+                    current_desc,
+                    updater::CURRENT_VERSION
+                );
+                if ask_yes_no_box("TV Power PC Server — Update Windows Service", &msg) {
+                    install_service_keeping_tray(hwnd_raw);
+                }
+            }
+        });
+    } else {
+        maybe_prompt_first_run_service(hwnd as usize, service_active);
+    }
+
+    // Lightweight background poller keeps PIN dialog, status & tray badge synced in Service Mode
+    // (including seamless runtime switches between User Mode and Service Mode).
+    {
+        let hwnd_raw = hwnd as usize;
+        let _ = thread::Builder::new().name("tvp-tray-poll".into()).spawn(move || {
+            let mut last_notified_pin = String::new();
+            let mut was_connected = false;
+            let mut was_svc_running = false;
+            loop {
+                thread::sleep(Duration::from_millis(500));
+                let in_svc_mode = {
+                    let guard = TRAY_STATE.lock().unwrap();
+                    let Some(ref st) = *guard else { break };
+                    st.service_mode
+                };
+                if !in_svc_mode {
+                    was_svc_running = false;
+                    was_connected = false;
+                    last_notified_pin.clear();
+                    continue;
+                }
+                if let Some(resp) = query_service_ipc("STATUS") {
+                    if !was_svc_running {
+                        was_svc_running = true;
+                        unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+                    }
+                    let parts: Vec<&str> = resp.split('|').collect();
+                    if parts.len() >= 4 && parts[0] == "STATUS" {
+                        let conn = parts[1].to_string();
+                        let pin = parts[2].to_string();
+                        let who = parts[3].to_string();
+                        let mut notify_pin = false;
+                        let mut notify_connected = false;
+                        {
+                            let mut guard = TRAY_STATE.lock().unwrap();
+                            let Some(ref mut st) = *guard else { break };
+                            st.connected_name = conn.clone();
+                            st.active_pin = pin.clone();
+                            st.active_pin_who = who;
+                            if !pin.is_empty() && pin != last_notified_pin {
+                                last_notified_pin = pin;
+                                notify_pin = true;
+                            }
+                            if !conn.is_empty() && !was_connected {
+                                was_connected = true;
+                                notify_connected = true;
+                            } else if conn.is_empty() && was_connected {
+                                was_connected = false;
+                                unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+                            }
+                        }
+                        if notify_pin {
+                            unsafe { PostMessageW(hwnd_raw as HWND, WM_NOTIFY_PIN, 0, 0); }
+                        }
+                        if notify_connected {
+                            unsafe { PostMessageW(hwnd_raw as HWND, WM_CLIENT_CONNECTED, 0, 0); }
+                        }
+                    }
+                } else {
+                    if was_svc_running {
+                        was_svc_running = false;
+                        if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+                            st.connected_name.clear();
+                        }
+                        unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+                    }
+                    // Self-heal if the Windows Service was uninstalled while tray stayed alive
+                    if !is_service_installed() {
+                        resume_user_mode_after_service_removal(hwnd_raw);
+                    }
+                }
+            }
+        });
+    }
+
+    unsafe {
+        let mut msg: MSG = core::mem::zeroed();
+        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+
+    if let Some(st) = TRAY_STATE.lock().unwrap().take() {
+        if !st.pin_hwnd.is_null() {
+            unsafe { DestroyWindow(st.pin_hwnd); }
+        }
+        if !st.log_hwnd.is_null() {
+            unsafe { DestroyWindow(st.log_hwnd); }
+        }
+        remove_tray_icon(st.hwnd);
+        if let Some(srv) = st.local_server {
+            srv.stop();
+        }
+        unsafe {
+            DestroyIcon(st.icon_running);
+            DestroyIcon(st.icon_stopped);
+            DestroyIcon(st.icon_blocked);
+        }
+    }
+}
+
+unsafe extern "system" fn tray_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wParam: WPARAM,
+    lParam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_TRAYICON => {
+            let ev = (lParam & 0xFFFF) as u32;
+            if ev == WM_RBUTTONUP || ev == WM_LBUTTONUP || ev == WM_CONTEXTMENU || ev == WM_LBUTTONDBLCLK {
+                show_tray_menu(hwnd);
+            }
+            0
+        }
+        WM_NOTIFY_PIN => {
+            show_or_update_pin_window();
+            0
+        }
+        WM_CLIENT_CONNECTED => {
+            close_pin_window();
+            refresh_tray_visuals(true);
+            0
+        }
+        WM_REFRESH_TRAY => {
+            refresh_tray_visuals(true);
+            0
+        }
+        WM_QUIT_FOR_UPDATE => {
+            PostQuitMessage(0);
+            0
+        }
+        WM_COMMAND => {
+            let cmd = wParam & 0xFFFF;
+            match cmd {
+                IDM_TOGGLE_SERVER => {
+                    toggle_server_running();
+                }
+                IDM_SHOW_PIN => {
+                    show_or_update_pin_window();
+                }
+                IDM_VIEW_LOGS => {
+                    open_or_focus_log_window();
+                }
+                IDM_CHECK_UPDATES => {
+                    check_for_updates_async(Some(hwnd as usize));
+                }
+                IDM_INSTALL_SERVICE => {
+                    install_service_keeping_tray(hwnd as usize);
+                }
+                IDM_UNINSTALL_SERVICE => {
+                    uninstall_service_keeping_tray(hwnd as usize);
+                }
+                IDM_AUTOSTART => {
+                    set_autostart(!is_autostart_enabled());
+                }
+                IDM_CLEAR_TOKENS => {
+                    let guard = TRAY_STATE.lock().unwrap();
+                    if let Some(ref st) = *guard {
+                        if st.service_mode {
+                            let _ = query_service_ipc("CLEAR");
+                        } else {
+                            st.auth.clear_tokens();
+                            st.log.push("Cleared all paired devices.");
+                        }
+                    }
+                }
+                IDM_FIX_FIREWALL => {
+                    run_elevated_self("--fix-firewall --quiet");
+                    let hwnd_raw = hwnd as usize;
+                    let _ = thread::spawn(move || {
+                        for _ in 0..20 {
+                            thread::sleep(Duration::from_millis(500));
+                            if !is_firewall_blocking_exe() && has_tvpower_firewall_rules() {
+                                unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+                                break;
+                            }
+                        }
+                    });
+                }
+                IDM_REMOVE_FIREWALL => {
+                    run_elevated_self("--remove-firewall --quiet");
+                    let hwnd_raw = hwnd as usize;
+                    let _ = thread::spawn(move || {
+                        for _ in 0..20 {
+                            thread::sleep(Duration::from_millis(500));
+                            if !has_tvpower_firewall_rules() {
+                                unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+                                break;
+                            }
+                        }
+                    });
+                }
+                IDM_EXIT => {
+                    PostQuitMessage(0);
+                }
+                _ => {}
+            }
+            0
+        }
+        WM_DESTROY => {
+            PostQuitMessage(0);
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, wParam, lParam),
+    }
+}
+
+/// Installs the Windows Service while keeping the tray icon alive, seamlessly switching to
+/// Service Companion Mode once running (or restoring User Mode if the UAC prompt is cancelled).
+pub(super) fn install_service_keeping_tray(hwnd_raw: usize) {
+    let old_srv = {
+        let mut guard = TRAY_STATE.lock().unwrap();
+        let Some(ref mut st) = *guard else { return };
+        st.log.push("Installing Windows Service for Login Screen & UAC support...");
+        st.local_server.take()
+    };
+    if let Some(srv) = old_srv {
+        srv.stop();
+    }
+    refresh_tray_visuals(true);
+    let user_tok_arg = format!("--install-service --quiet --user-tokens \"{}\"", user_tokens_path().display());
+    run_elevated_self(&user_tok_arg);
+
+    let _ = thread::spawn(move || {
+        // Wait up to 25s for user to accept UAC and service to bind IPC
+        let mut installed = false;
+        for _ in 0..50 {
+            thread::sleep(Duration::from_millis(500));
+            if is_service_installed() && query_service_ipc("STATUS").is_some() {
+                installed = true;
+                break;
+            }
+        }
+        {
+            let mut guard = TRAY_STATE.lock().unwrap();
+            let Some(ref mut st) = *guard else { return };
+            if installed {
+                st.service_mode = true;
+                st.user_stopped = false;
+                st.log.push("Windows Service active — tray switched to Service Companion Mode.");
+            } else if st.local_server.is_none() && !st.user_stopped {
+                // User cancelled UAC or install failed: restore User Mode automatically
+                st.log.push("Service install not completed — resuming User Mode.");
+                if let Ok(handle) = spawn_local_server(hwnd_raw, st.auth.clone(), st.log.clone()) {
+                    st.local_server = Some(handle);
+                }
+            }
+        }
+        unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+    });
+}
+
+/// Switches a running tray process from Service Companion Mode back to live User Mode:
+/// reloads any tokens copied back by the elevated uninstaller (and merges if readable)
+/// and retries port binding briefly while SCM releases TCP/UDP sockets.
+fn resume_user_mode_after_service_removal(hwnd_raw: usize) {
+    let (auth, log) = {
+        let mut guard = TRAY_STATE.lock().unwrap();
+        let Some(ref mut st) = *guard else { return };
+        if !st.service_mode && st.local_server.is_some() {
+            return;
+        }
+        st.auth.reload_from_disk();
+        st.auth.merge_from_file(&service_tokens_path());
+        st.service_mode = false;
+        st.user_stopped = false;
+        st.connected_name.clear();
+        st.active_pin.clear();
+        (st.auth.clone(), st.log.clone())
+    };
+
+    let mut bound = None;
+    let mut last_err = String::new();
+    for _ in 0..14 {
+        match spawn_local_server(hwnd_raw, auth.clone(), log.clone()) {
+            Ok(handle) => {
+                bound = Some(handle);
+                break;
+            }
+            Err(e) => {
+                last_err = e.to_string();
+                thread::sleep(Duration::from_millis(350));
+            }
+        }
+    }
+
+    if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+        if let Some(handle) = bound {
+            st.local_server = Some(handle);
+            st.log.push("Windows Service removed — resumed User Mode seamlessly.");
+        } else {
+            st.log.push(format!("Service removed, User Mode bind error: {}", last_err));
+        }
+    }
+    unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+}
+
+/// Prompts the user with a warning explaining what changes when removing the Windows Service,
+/// then uninstalls it while keeping the tray icon alive and resuming User Mode seamlessly.
+fn uninstall_service_keeping_tray(hwnd_raw: usize) {
+    let _ = thread::spawn(move || {
+        let warning = "Are you sure you want to uninstall the TV Power Windows Service?\n\n\
+                       If you continue:\n\
+                       • TV Power will switch back to standard User Mode (paired devices stay connected)\n\
+                       • Your phone will no longer be able to control apps that require administrator rights, UAC prompts, or the Windows login screen\n\
+                       • Automatic startup on boot will stop unless you enable \"Start on Windows Boot\" in the tray menu\n\n\
+                       You can reinstall the Windows Service anytime from the tray icon.";
+        if !ask_warning_yes_no_box("TV Power PC Server — Uninstall Windows Service?", warning) {
+            return;
+        }
+
+        let was_running = is_service_running() || query_service_ipc("STATUS").is_some();
+        if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+            st.log.push("Uninstalling Windows Service...");
+        }
+        let user_tok_arg = format!("--uninstall-service --quiet --user-tokens \"{}\"", user_tokens_path().display());
+        run_elevated_self(&user_tok_arg);
+
+        let mut removed = false;
+        for _ in 0..50 {
+            thread::sleep(Duration::from_millis(500));
+            let gone = !is_service_installed()
+                || (was_running && !is_service_running() && query_service_ipc("STATUS").is_none());
+            if gone {
+                removed = true;
+                break;
+            }
+        }
+        if removed {
+            resume_user_mode_after_service_removal(hwnd_raw);
+        } else {
+            unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+        }
+    });
+}
+
+fn toggle_server_running() {
+    let action = {
+        let mut guard = TRAY_STATE.lock().unwrap();
+        let Some(ref mut st) = *guard else { return };
+        if st.service_mode {
+            let alive = query_service_ipc("STATUS").is_some();
+            if alive {
+                st.log.push("Requesting Windows Service stop...");
+                Some(("--stop-service", None, st.hwnd as usize))
+            } else {
+                st.log.push("Requesting Windows Service start...");
+                Some(("--start-service", None, st.hwnd as usize))
+            }
+        } else if let Some(srv) = st.local_server.take() {
+            st.user_stopped = true;
+            st.connected_name.clear();
+            st.active_pin.clear();
+            Some(("", Some(srv), st.hwnd as usize))
+        } else {
+            // Start server
+            let hwnd_raw = st.hwnd as usize;
+            let auth = st.auth.clone();
+            let log = st.log.clone();
+            match spawn_local_server(hwnd_raw, auth, log) {
+                Ok(handle) => {
+                    st.local_server = Some(handle);
+                    st.user_stopped = false;
+                }
+                Err(e) => {
+                    st.log.push(format!("Failed to start server: {}", e));
+                    show_info_box("TV Power PC Server", &format!("Could not start server:\n{}", e));
+                }
+            }
+            None
+        }
+    };
+
+    if let Some((svc_arg, maybe_srv, hwnd_raw)) = action {
+        if let Some(srv) = maybe_srv {
+            srv.stop();
+            close_pin_window();
+        } else if !svc_arg.is_empty() {
+            run_elevated_self(svc_arg);
+            let _ = thread::spawn(move || {
+                for _ in 0..16 {
+                    thread::sleep(Duration::from_millis(400));
+                    unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+                }
+            });
+        }
+    }
+    refresh_tray_visuals(true);
+}
+
+unsafe fn show_tray_menu(hwnd: HWND) {
+    let menu = CreatePopupMenu();
+    if menu.is_null() {
+        return;
+    }
+    let (svc_mode, local_running, conn, pin, ip) = {
+        let guard = TRAY_STATE.lock().unwrap();
+        if let Some(ref st) = *guard {
+            (
+                st.service_mode,
+                st.local_server.is_some(),
+                st.connected_name.clone(),
+                st.active_pin.clone(),
+                st.lan_ip.clone(),
+            )
+        } else {
+            (false, false, String::new(), String::new(), local_lan_ip())
+        }
+    };
+
+    let svc_running = if svc_mode {
+        query_service_ipc("STATUS").is_some()
+    } else {
+        false
+    };
+    let is_running = if svc_mode { svc_running } else { local_running };
+
+    let svc_ver = if svc_mode && svc_running {
+        query_service_version()
+    } else {
+        None
+    };
+    let svc_outdated = svc_mode && svc_running && svc_ver.as_deref() != Some(updater::CURRENT_VERSION);
+
+    let status_line = if !is_running {
+        format!("TV Power v{} · Stopped", updater::CURRENT_VERSION)
+    } else if svc_outdated {
+        format!(
+            "TV Power Service ({}) · Update to v{}",
+            svc_ver.as_deref().unwrap_or("old"),
+            updater::CURRENT_VERSION
+        )
+    } else if !conn.is_empty() {
+        format!("TV Power v{} · Connected: {}", updater::CURRENT_VERSION, conn)
+    } else if svc_mode {
+        format!("TV Power v{} · Service (Full System Access)", updater::CURRENT_VERSION)
+    } else {
+        format!("TV Power v{} · Running (User Mode)", updater::CURRENT_VERSION)
+    };
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&status_line).as_ptr());
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&format!("Wi-Fi IP: {} (Port 47891)", ip)).as_ptr());
+    if !pin.is_empty() {
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_SHOW_PIN,
+            to_wide(&format!("Show Pairing PIN ({})…", format_pin_spaced(&pin))).as_ptr(),
+        );
+    }
+    AppendMenuW(menu, MF_SEPARATOR, 0, null());
+
+    let toggle_label = if svc_mode {
+        if svc_running { "Stop Server (Service)" } else { "Start Server (Service)" }
+    } else if local_running {
+        "Stop Server"
+    } else {
+        "Start Server"
+    };
+    AppendMenuW(menu, MF_STRING, IDM_TOGGLE_SERVER, to_wide(toggle_label).as_ptr());
+    AppendMenuW(menu, MF_STRING, IDM_VIEW_LOGS, to_wide("View Connection Logs…").as_ptr());
+    AppendMenuW(menu, MF_STRING, IDM_CHECK_UPDATES, to_wide("Check for Updates…").as_ptr());
+    AppendMenuW(menu, MF_SEPARATOR, 0, null());
+
+    let fw_blocked = is_firewall_blocking_exe();
+    let fw_has_rules = has_tvpower_firewall_rules();
+    if fw_has_rules && !fw_blocked {
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_REMOVE_FIREWALL,
+            to_wide("Remove Windows Firewall Rules").as_ptr(),
+        );
+    } else {
+        let fw_label = if fw_blocked {
+            "Fix Windows Firewall (Blocked!)"
+        } else {
+            "Allow Through Windows Firewall"
+        };
+        AppendMenuW(menu, MF_STRING, IDM_FIX_FIREWALL, to_wide(fw_label).as_ptr());
+    }
+
+    let svc_installed = is_service_installed();
+    if svc_installed {
+        if svc_outdated {
+            AppendMenuW(
+                menu,
+                MF_STRING,
+                IDM_INSTALL_SERVICE,
+                to_wide(&format!("Update Windows Service to v{}", updater::CURRENT_VERSION)).as_ptr(),
+            );
+        }
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_UNINSTALL_SERVICE,
+            to_wide("Uninstall Windows Service").as_ptr(),
+        );
+    } else {
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_INSTALL_SERVICE,
+            to_wide("Install Windows Service (One-Time Setup)").as_ptr(),
+        );
+    }
+
+    if !svc_installed && !svc_mode {
+        let auto_flags = if is_autostart_enabled() {
+            MF_STRING | MF_CHECKED
+        } else {
+            MF_STRING
+        };
+        AppendMenuW(menu, auto_flags, IDM_AUTOSTART, to_wide("Start on Windows Boot").as_ptr());
+    }
+    AppendMenuW(menu, MF_STRING, IDM_CLEAR_TOKENS, to_wide("Clear All Paired Devices").as_ptr());
+    if !svc_mode && !svc_installed {
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        AppendMenuW(menu, MF_STRING, IDM_EXIT, to_wide("Exit").as_ptr());
+    }
+
+    let mut pt = POINT { x: 0, y: 0 };
+    GetCursorPos(&mut pt);
+    SetForegroundWindow(hwnd);
+    TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, hwnd, null());
+    DestroyMenu(menu);
+}
+
+
+pub(super) fn add_or_update_tray_icon(
+    hwnd: HWND,
+    icon: HICON,
+    tip: &str,
+    balloon: Option<(&str, &str)>,
+    modify: bool,
+) {
+    unsafe {
+        let mut nid: NOTIFYICONDATAW = core::mem::zeroed();
+        nid.cbSize = core::mem::size_of::<NOTIFYICONDATAW>() as u32;
+        nid.hWnd = hwnd;
+        nid.uID = 1;
+        nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        nid.uCallbackMessage = WM_TRAYICON;
+        nid.hIcon = icon;
+        copy_wide_buf(&mut nid.szTip, tip);
+        if let Some((title, body)) = balloon {
+            nid.uFlags |= NIF_INFO;
+            copy_wide_buf(&mut nid.szInfoTitle, title);
+            copy_wide_buf(&mut nid.szInfo, body);
+            nid.dwInfoFlags = NIIF_INFO;
+        }
+        Shell_NotifyIconW(if modify { NIM_MODIFY } else { NIM_ADD }, &nid);
+    }
+}
+
+pub(super) fn remove_tray_icon(hwnd: HWND) {
+    unsafe {
+        let mut nid: NOTIFYICONDATAW = core::mem::zeroed();
+        nid.cbSize = core::mem::size_of::<NOTIFYICONDATAW>() as u32;
+        nid.hWnd = hwnd;
+        nid.uID = 1;
+        Shell_NotifyIconW(NIM_DELETE, &nid);
+    }
+}
+
+/// Renders a crisp 32x32 4x-supersampled icon matching the Android TV Power launcher icon:
+/// dark OLED rounded tile + white 40°-tilted remote silhouette with dot button cutouts + status dot.
+pub(super) fn create_tray_icon(badge: IconBadge) -> HICON {
+    const W: i32 = 32;
+    const H: i32 = 32;
+    // Matches ic_launcher_foreground.xml: rotation = +40 deg around (54, 54) in 108x108 viewport
+    let angle = -40.0f32.to_radians(); // inverse rotation maps pixel -> remote local space
+    let cos_a = angle.cos();
+    let sin_a = angle.sin();
+
+    let (badge_r, badge_g, badge_b): (f32, f32, f32) = match badge {
+        IconBadge::Running => (52.0, 199.0, 89.0),  // #34C759 green
+        IconBadge::Stopped => (118.0, 118.0, 124.0), // muted grey
+        IconBadge::Blocked => (255.0, 159.0, 10.0),  // #FF9F0A amber
+    };
+
+    // Sample one sub-pixel (px, py) in [0, 32) -> (r, g, b, a) in 0..255
+    let sample = |px: f32, py: f32| -> (f32, f32, f32, f32) {
+        // 1. Rounded square tile background (radius 7px inside 32x32)
+        let cx = (px - 16.0).abs() - 9.0;
+        let cy = (py - 16.0).abs() - 9.0;
+        let dist_tile = (cx.max(0.0).hypot(cy.max(0.0))) + cx.max(cy).min(0.0) - 6.8;
+        if dist_tile > 0.0 {
+            return (0.0, 0.0, 0.0, 0.0);
+        }
+
+        // Base dark OLED tile (#121214) with subtle border (#303034)
+        let (mut r, mut g, mut b) = if dist_tile > -1.2 {
+            (52.0, 52.0, 56.0)
+        } else {
+            (18.0, 18.0, 20.0)
+        };
+
+        // 2. Map to Android icon 108x108 viewport (centered, scaled to fill tile cleanly)
+        let vx = (px - 16.0) * 2.55 + 54.0;
+        let vy = (py - 16.0) * 2.55 + 54.0;
+        let dx = vx - 54.0;
+        let dy = vy - 54.0;
+        let lx = dx * cos_a - dy * sin_a + 54.0;
+        let ly = dx * sin_a + dy * cos_a + 54.0;
+
+        // Remote body rounded rect: x in [37, 71], y in [26, 88], corner radius 9
+        let rx = (lx - 54.0).abs() - 8.0;
+        let ry = (ly - 57.0).abs() - 22.0;
+        let dist_remote = (rx.max(0.0).hypot(ry.max(0.0))) + rx.max(ry).min(0.0) - 9.0;
+
+        if dist_remote <= 0.0 {
+            // Check button cutouts from ic_launcher_foreground.xml
+            let cutouts: &[(f32, f32, f32)] = &[
+                (47.0, 38.0, 4.2), // top-left power cutout
+                (61.0, 38.0, 4.2), // top-right cutout
+                (44.0, 53.0, 3.1),
+                (54.0, 53.0, 3.1),
+                (64.0, 53.0, 3.1),
+                (44.0, 63.0, 3.1),
+                (54.0, 63.0, 3.1),
+                (64.0, 63.0, 3.1),
+                (44.0, 73.0, 3.1),
+                (54.0, 73.0, 3.1),
+                (64.0, 73.0, 3.1),
+            ];
+            let mut in_hole = false;
+            for &(hx, hy, hr) in cutouts {
+                if (lx - hx).hypot(ly - hy) <= hr {
+                    in_hole = true;
+                    break;
+                }
+            }
+            if !in_hole {
+                let tone = if badge == IconBadge::Stopped { 165.0 } else { 255.0 };
+                r = tone;
+                g = tone;
+                b = tone;
+            } else if (lx - 47.0).hypot(ly - 38.0) <= 3.0 {
+                // Subtle signature TV Power red power dot inside top-left button
+                r = 229.0;
+                g = 57.0;
+                b = 53.0;
+            }
+        }
+
+        // 3. Bottom-right status indicator dot with dark halo
+        let bdist = (px - 25.5).hypot(py - 25.5);
+        if bdist <= 4.3 {
+            r = 18.0;
+            g = 18.0;
+            b = 20.0;
+        }
+        if bdist <= 3.1 {
+            r = badge_r;
+            g = badge_g;
+            b = badge_b;
+        }
+
+        (r, g, b, 255.0)
+    };
+
+    unsafe {
+        let bmi = BITMAPINFOHEADER {
+            biSize: core::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: W,
+            biHeight: -H,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: 0,
+            biSizeImage: 0,
+            biXPelsPerMeter: 0,
+            biYPelsPerMeter: 0,
+            biClrUsed: 0,
+            biClrImportant: 0,
+        };
+        let mut bits: *mut c_void = null_mut();
+        let hbm_color = CreateDIBSection(null_mut(), &bmi, 0, &mut bits, null_mut(), 0);
+        if !bits.is_null() {
+            let pixels = core::slice::from_raw_parts_mut(bits as *mut u32, (W * H) as usize);
+            for y in 0..H {
+                for x in 0..W {
+                    let (mut sr, mut sg, mut sb, mut sa) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+                    for sy in 0..4 {
+                        for sx in 0..4 {
+                            let (r, g, b, a) = sample(
+                                x as f32 + (sx as f32 + 0.5) * 0.25,
+                                y as f32 + (sy as f32 + 0.5) * 0.25,
+                            );
+                            sr += r * (a / 255.0);
+                            sg += g * (a / 255.0);
+                            sb += b * (a / 255.0);
+                            sa += a;
+                        }
+                    }
+                    let a = (sa / 16.0).clamp(0.0, 255.0) as u32;
+                    let r = (sr / 16.0).clamp(0.0, 255.0) as u32;
+                    let g = (sg / 16.0).clamp(0.0, 255.0) as u32;
+                    let b = (sb / 16.0).clamp(0.0, 255.0) as u32;
+                    // Premultiplied BGRA in little-endian u32: 0xAARRGGBB
+                    pixels[(y * W + x) as usize] = (a << 24) | (r << 16) | (g << 8) | b;
+                }
+            }
+        }
+        let mask = [0u8; (W * H / 8) as usize];
+        let hbm_mask = CreateBitmap(W, H, 1, 1, mask.as_ptr() as *const c_void);
+        let ii = ICONINFO {
+            fIcon: 1,
+            xHotspot: 0,
+            yHotspot: 0,
+            hbmMask: hbm_mask,
+            hbmColor: hbm_color,
+        };
+        let hicon = CreateIconIndirect(&ii);
+        DeleteObject(hbm_color);
+        DeleteObject(hbm_mask);
+        hicon
+    }
+}
+

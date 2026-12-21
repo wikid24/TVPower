@@ -8,6 +8,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.PcShortcutStore
@@ -199,14 +200,14 @@ internal fun WidgetConfigActivity.openPcShortcutPicker(
     }
 }
 
-internal fun WidgetConfigActivity.loadShortcutsForTarget(): List<WebOsClient.TvApp> =
+internal fun WidgetConfigActivity.loadShortcutsForTarget(): List<DeviceApp> =
     QuickAccessPrefs.loadSavedAppShortcuts(
         this,
         prefs,
         QuickAccessPrefs.resolveControllableDevice(prefs, targetDeviceId),
     )
 
-internal fun WidgetConfigActivity.openAppPicker(theme: ThemeConfig, apps: List<WebOsClient.TvApp>) {
+internal fun WidgetConfigActivity.openAppPicker(theme: ThemeConfig, apps: List<DeviceApp>) {
     if (apps.isEmpty()) {
         Toast.makeText(this, "Open Settings › App Shortcuts on this device first", Toast.LENGTH_LONG).show()
         return

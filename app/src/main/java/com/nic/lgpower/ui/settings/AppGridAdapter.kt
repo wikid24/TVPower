@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.recyclerview.widget.RecyclerView
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.ui.theme.IconRenderer
 import com.nic.lgpower.ui.theme.ThemeManager
@@ -20,20 +21,20 @@ class AppGridAdapter(
     private val context: Context,
     private val client: WebOsClient,
     private val maxSelected: Int = 8,
-    private val onChanged: (List<WebOsClient.TvApp>) -> Unit = {}
+    private val onChanged: (List<DeviceApp>) -> Unit = {}
 ) : RecyclerView.Adapter<AppGridAdapter.VH>() {
 
     /** Set by the activity; a long-press on a selected app hands the holder to ItemTouchHelper. */
     var onStartDrag: ((VH) -> Unit)? = null
 
-    private val selected   = mutableListOf<WebOsClient.TvApp>()
-    private val unselected = mutableListOf<WebOsClient.TvApp>()
+    private val selected   = mutableListOf<DeviceApp>()
+    private val unselected = mutableListOf<DeviceApp>()
     private val uiHandler  = Handler(Looper.getMainLooper())
 
-    val selectedApps:  List<WebOsClient.TvApp> get() = selected.toList()
+    val selectedApps:  List<DeviceApp> get() = selected.toList()
     val selectedCount: Int get() = selected.size
 
-    fun setApps(all: List<WebOsClient.TvApp>, currentSelection: List<WebOsClient.TvApp>) {
+    fun setApps(all: List<DeviceApp>, currentSelection: List<DeviceApp>) {
         val selectedIds = currentSelection.map { it.id }.toSet()
         selected.clear()
         unselected.clear()
@@ -44,7 +45,7 @@ class AppGridAdapter(
 
     override fun getItemCount() = selected.size + unselected.size
 
-    fun getApp(pos: Int): WebOsClient.TvApp =
+    fun getApp(pos: Int): DeviceApp =
         if (pos < selected.size) selected[pos] else unselected[pos - selected.size]
 
     fun isSelected(pos: Int) = pos in 0 until selected.size

@@ -5,8 +5,9 @@ import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
-import org.json.JSONObject
+import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.TvStore
+import org.json.JSONObject
 
 /**
  * Loads and applies the built-in JSON themes (`assets/themes/<id>.json`) and per-device
@@ -89,7 +90,7 @@ object ThemeManager {
     }
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences("webos", Context.MODE_PRIVATE)
+        AppPrefs.get(context)
 
     /** Walk the view tree applying colors to any view that carries a theme tag. */
     fun applyToRoot(root: View, theme: ThemeConfig) = walkViews(root, theme)

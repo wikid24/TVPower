@@ -2,8 +2,18 @@ package com.nic.lgpower.core
 
 import android.content.Context
 import android.content.SharedPreferences
-import org.json.JSONArray
-import org.json.JSONObject
+import com.nic.lgpower.BuildConfig
+import com.nic.lgpower.core.network.HomeNetworkDetector
+import com.nic.lgpower.devices.androidtv.ShieldClient
+import com.nic.lgpower.devices.androidtv.ShieldMouseClient
+import com.nic.lgpower.devices.pc.BluetoothHidClient
+import com.nic.lgpower.devices.pc.WifiPcClient
+import com.nic.lgpower.devices.samsung.SamsungTvClient
+import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
+import com.nic.lgpower.devices.webos.WebOsClient
+import com.nic.lgpower.quickaccess.NotificationMiniRemote
+import com.nic.lgpower.quickaccess.QuickAccessPrefs
+import com.nic.lgpower.ui.widgets.WidgetRenderer
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -19,17 +29,8 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
-import com.nic.lgpower.BuildConfig
-import com.nic.lgpower.devices.androidtv.ShieldClient
-import com.nic.lgpower.devices.androidtv.ShieldMouseClient
-import com.nic.lgpower.devices.pc.BluetoothHidClient
-import com.nic.lgpower.devices.pc.WifiPcClient
-import com.nic.lgpower.devices.samsung.SamsungTvClient
-import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
-import com.nic.lgpower.devices.webos.WebOsClient
-import com.nic.lgpower.quickaccess.NotificationMiniRemote
-import com.nic.lgpower.quickaccess.QuickAccessPrefs
-import com.nic.lgpower.ui.widgets.WidgetRenderer
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Portable single-file backup & restore (`.tvpower`) for all TV Power settings,

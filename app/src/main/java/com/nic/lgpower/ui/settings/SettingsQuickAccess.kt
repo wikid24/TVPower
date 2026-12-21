@@ -13,7 +13,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.nic.lgpower.R
 import com.nic.lgpower.core.DeviceCapabilities
-import com.nic.lgpower.core.HomeNetworkDetector
+import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
@@ -84,7 +84,7 @@ internal fun SettingsActivity.setupQuickAccessControls() {
         if (QuickAccessPrefs.isKeepBtWidgetConnected(prefs) == checked) return@setOnCheckedChangeListener
         QuickAccessPrefs.setKeepBtWidgetConnected(prefs, checked)
         if (!checked) {
-            com.nic.lgpower.devices.pc.BluetoothWidgetService.stopIfRunning(this)
+            com.nic.lgpower.quickaccess.BluetoothWidgetService.stopIfRunning(this)
         }
     }
 

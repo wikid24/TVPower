@@ -11,6 +11,14 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(97, "1.57.1", "2026-12-21", listOf(
+            "Fixed fullscreen Touchpad Overlay click buttons not responding and NVIDIA Shield / Android TV Numpad digits & controls not firing on tap",
+            "Fixed volume slider dragging breaking after pausing or switching devices mid-drag, stale volume bars carrying across TVs, and rapid device-switch status/MAC races",
+            "Fixed Android 8.0 (API 26) crash when opening the floating Remote Pad, plus improved deleted-device, keyboard dismissal, and Open App handoff handling",
+            "Fixed newly saved widgets briefly flashing red due to main-thread probing, added BroadcastReceiver ANR timeout guards, prevented stale probes overwriting live taps, and stopped blind Wake-on-LAN from falsely marking devices connected",
+            "Fixed Lock Screen Remote unlock race and process-restart recovery, prevented Bluetooth widget idle timers from disconnecting active in-app sessions, isolated pinned Samsung & Shield widget targets, and surfaced Roku ECP permission guidance on HTTP 403",
+            "Completed device-agnostic RemoteDriver architecture across all 6 device ecosystems, cleaned up project layout, modernized Gradle for AGP 9/10, and expanded automated tests (264 Android + 23 PC Server tests)",
+        )),
         Release(96, "1.57.0", "2026-12-21", listOf(
             "Fixed Bluetooth PC widgets failing in the background on Android 12–16 by adding a connectedDevice bridge service with a toggleable Keep Bluetooth Connected mode for ~10 ms taps, seamless app-to-home handoff, and verified HID delivery with retry",
             "Added live green/red connection status dots next to the device name on all home-screen widgets, widget live previews, and the floating widget popup overlay across every device type",

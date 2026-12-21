@@ -12,12 +12,12 @@ import android.os.Vibrator
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.HeadlessIdleReaper
-import com.nic.lgpower.core.HomeNetworkDetector
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.pc.BluetoothHidClient
-import com.nic.lgpower.devices.pc.BluetoothWidgetService
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.samsung.SamsungProto
@@ -26,6 +26,7 @@ import com.nic.lgpower.devices.smarthome.SmartCommand
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.devices.webos.LgIrCodes
 import com.nic.lgpower.devices.webos.WebOsClient
+import com.nic.lgpower.quickaccess.BluetoothWidgetService
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.quickaccess.QuickActionExecutor
 import com.nic.lgpower.ui.main.MainActivity
@@ -42,7 +43,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         val appCtx = context.applicationContext
-        val prefs = appCtx.getSharedPreferences("webos", Context.MODE_PRIVATE)
+        val prefs = AppPrefs.get(appCtx)
 
         runCatching {
             appCtx.getSystemService(Vibrator::class.java)
@@ -153,7 +154,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
                 WidgetCommand.APP_SHORTCUTS -> QuickAccessPrefs.PadStartMode.APPS
                 else -> QuickAccessPrefs.PadStartMode.AUTO
             }
-            context.startActivity(com.nic.lgpower.quickaccess.QuickPadActivity.createIntent(context, targetId, mode))
+            context.startActivity(com.nic.lgpower.ui.quickpad.QuickPadActivity.createIntent(context, targetId, mode))
             return null
         }
 
@@ -232,16 +233,26 @@ class WidgetActionReceiver : BroadcastReceiver() {
         mode: LightsPowerMode,
     ): String? {
         val (label, bulbs) = QuickActionExecutor.resolveLightBulbs(prefs, profileId, groupId)
-        if (bulbs.isEmpty()) return "No Smart Lights found"
+        if (bulbs.isEmpty()) {
+            return if (groupId.isNotBlank()) "Light group no longer exists" else "No Smart Lights found"
+        }
+        val profiles = TvStore.list(prefs).filter { TvStore.isSmartHome(it) }
+        val effectiveProfileId = (profiles.firstOrNull { it.id == profileId } ?: profiles.firstOrNull())?.id.orEmpty()
         val turnOn = when (mode) {
             LightsPowerMode.ON -> true
             LightsPowerMode.OFF -> false
-            LightsPowerMode.TOGGLE -> !(QuickActionExecutor.queryBulbsAnyOn(context, bulbs, timeoutMs = 1_400L) ?: false)
+            LightsPowerMode.TOGGLE -> {
+                val anyOn = QuickActionExecutor.queryBulbsAnyOn(context, bulbs, timeoutMs = 1_400L)
+                if (anyOn == null) {
+                    if (effectiveProfileId.isNotBlank()) {
+                        WidgetConnectionStatus.recordResult(context, effectiveProfileId, connected = false)
+                    }
+                    return "Could not reach $label"
+                }
+                !anyOn
+            }
         }
         val ok = QuickActionExecutor.broadcastSmartCommand(context, bulbs, SmartCommand.SetPower(turnOn))
-        val effectiveProfileId = profileId.ifBlank {
-            TvStore.list(prefs).firstOrNull { TvStore.isSmartHome(it) }?.id.orEmpty()
-        }
         if (effectiveProfileId.isNotBlank()) {
             WidgetConnectionStatus.recordResult(context, effectiveProfileId, connected = ok)
         }

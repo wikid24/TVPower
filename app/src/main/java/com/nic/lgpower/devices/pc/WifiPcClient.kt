@@ -3,6 +3,12 @@ package com.nic.lgpower.devices.pc
 import android.content.Context
 import android.os.Build
 import android.os.Process
+import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.AppPrefs
+import com.nic.lgpower.core.DeviceApp
+import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.network.LanNetwork
+import com.nic.lgpower.ui.theme.IconRenderer
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.net.DatagramPacket
@@ -14,11 +20,6 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.LockSupport
-import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.LanNetwork
-import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.webos.WebOsClient
-import com.nic.lgpower.ui.theme.IconRenderer
 
 /**
  * Ultra-low-latency Wi-Fi PC Mouse & Keyboard client implementing [PcInputSink].
@@ -141,20 +142,21 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     private val appListLock = Any()
     private var appListBuffer = java.io.ByteArrayOutputStream()
     @Volatile private var appListLatch: java.util.concurrent.CountDownLatch? = null
-    @Volatile private var appListResult: List<WebOsClient.TvApp>? = null
+    @Volatile private var appListResult: List<DeviceApp>? = null
 
     private val iconRequestLock = Any()
     private val iconLock = Any()
     private var iconBuffer = java.io.ByteArrayOutputStream()
     @Volatile private var iconLatch: java.util.concurrent.CountDownLatch? = null
     @Volatile private var iconResult: ByteArray? = null
+    private val appListRequestLock = Any()
 
     override fun currentLedMask(): Int = ledMask
 
     fun supportsAppLauncher(): Boolean = (serverCaps and WifiPcProto.CAP_APP_LAUNCHER) != 0
 
     /** Queries installed PC apps & Steam games from `pc-server` (blocking; call on worker thread). */
-    fun fetchApps(timeoutMs: Long = 6000L): Result<List<WebOsClient.TvApp>> {
+    fun fetchApps(timeoutMs: Long = 6000L): Result<List<DeviceApp>> {
         if (!isConnected() && targetIp.isNotBlank() && targetToken.isNotBlank()) {
             val latch = java.util.concurrent.CountDownLatch(1)
             val listener: (State) -> Unit = { st ->
@@ -182,26 +184,29 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 )
             )
         }
-        val latch = java.util.concurrent.CountDownLatch(1)
-        synchronized(appListLock) {
-            appListBuffer = java.io.ByteArrayOutputStream()
-            appListResult = null
-            appListLatch = latch
-        }
-        val sent = sendTcpSafe(WifiPcProto.OP_LIST_APPS, WifiPcProto.EMPTY)
-        if (!sent) {
-            synchronized(appListLock) { appListLatch = null }
-            return Result.failure(IllegalStateException("Failed to request PC app list"))
-        }
-        val done = latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
-        val apps = synchronized(appListLock) {
-            appListLatch = null
-            appListResult
-        }
-        return if (done && apps != null) {
-            Result.success(apps)
-        } else {
-            Result.failure(IllegalStateException("Timed out waiting for PC app list"))
+        return synchronized(appListRequestLock) {
+            val latch = java.util.concurrent.CountDownLatch(1)
+            synchronized(appListLock) {
+                appListBuffer = java.io.ByteArrayOutputStream()
+                appListResult = null
+                appListLatch = latch
+            }
+            val sent = sendTcpSafe(WifiPcProto.OP_LIST_APPS, WifiPcProto.EMPTY)
+            if (!sent) {
+                synchronized(appListLock) { appListLatch = null }
+                return@synchronized Result.failure(IllegalStateException("Failed to request PC app list"))
+            }
+            val done = runCatching { latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                .getOrDefault(false)
+            val apps = synchronized(appListLock) {
+                appListLatch = null
+                appListResult
+            }
+            if (done && apps != null) {
+                Result.success(apps)
+            } else {
+                Result.failure(IllegalStateException("Timed out waiting for PC app list"))
+            }
         }
     }
 
@@ -264,8 +269,8 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         return bmp
     }
 
-    fun loadShortcuts(): List<WebOsClient.TvApp> {
-        val prefs = appContext.getSharedPreferences("webos", Context.MODE_PRIVATE)
+    fun loadShortcuts(): List<DeviceApp> {
+        val prefs = AppPrefs.get(appContext)
         val raw = prefs.getString(TvStore.shortcutsKey(prefs), null) ?: return emptyList()
         return runCatching {
             val arr = org.json.JSONArray(raw)
@@ -275,13 +280,13 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 val title = o.optString("title").trim()
                 if (id.isEmpty() || title.isEmpty()) return@mapNotNull null
                 val icon = o.optString("icon").ifBlank { null }
-                WebOsClient.TvApp(id, title, icon)
+                DeviceApp(id, title, icon)
             }
         }.getOrDefault(emptyList())
     }
 
-    fun saveShortcuts(apps: List<WebOsClient.TvApp>) {
-        val prefs = appContext.getSharedPreferences("webos", Context.MODE_PRIVATE)
+    fun saveShortcuts(apps: List<DeviceApp>) {
+        val prefs = AppPrefs.get(appContext)
         val arr = org.json.JSONArray()
         apps.forEach { app ->
             val obj = org.json.JSONObject()
@@ -303,28 +308,31 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     override fun isConnected(): Boolean = currentState is State.Connected && tcpOut != null
 
     fun isConnectedTo(ip: String): Boolean {
+        if (ip.isBlank()) return false
         val st = currentState as? State.Connected ?: return false
-        return tcpOut != null && (ip.isBlank() || st.ip.equals(ip, ignoreCase = true))
+        return tcpOut != null && st.ip.equals(ip, ignoreCase = true)
     }
 
     /** Opens a pairing session with [ip] so the PC shows its 6-digit PIN notification. */
     fun startPairing(ip: String): Result<PairingSession> = runCatching {
         val sock = openBoundTcpSocket(ip, WifiPcProto.TCP_PORT, TCP_CONNECT_TIMEOUT_MS)
-        sock.soTimeout = 15_000
-        val input = BufferedInputStream(sock.getInputStream())
-        val output = BufferedOutputStream(sock.getOutputStream())
-        val phoneName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
-        WifiPcProto.writeFrame(output, WifiPcProto.OP_PAIR_REQ, WifiPcProto.pairReqPayload(phoneName))
-        val reply = WifiPcProto.readFrame(input) ?: run {
+        try {
+            sock.soTimeout = 15_000
+            val input = BufferedInputStream(sock.getInputStream())
+            val output = BufferedOutputStream(sock.getOutputStream())
+            val phoneName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+            WifiPcProto.writeFrame(output, WifiPcProto.OP_PAIR_REQ, WifiPcProto.pairReqPayload(phoneName))
+            val reply = WifiPcProto.readFrame(input)
+                ?: error("PC closed connection before sending pairing challenge")
+            if (reply.op != WifiPcProto.OP_PAIR_CHALLENGE) {
+                error("Unexpected pairing response from PC")
+            }
+            sock.soTimeout = 120_000
+            PairingSession(sock, input, output)
+        } catch (t: Throwable) {
             runCatching { sock.close() }
-            error("PC closed connection before sending pairing challenge")
+            throw t
         }
-        if (reply.op != WifiPcProto.OP_PAIR_CHALLENGE) {
-            runCatching { sock.close() }
-            error("Unexpected pairing response from PC")
-        }
-        sock.soTimeout = 120_000
-        PairingSession(sock, input, output)
     }
 
     fun connect(ip: String, token: String, name: String) {
@@ -622,6 +630,14 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         udpSocket = null
         udpTargetAddr = null
         udpKey = null
+        synchronized(appListLock) {
+            appListLatch?.countDown()
+            appListLatch = null
+        }
+        synchronized(iconLock) {
+            iconLatch?.countDown()
+            iconLatch = null
+        }
         if (oldTcp != null || oldUdp != null) {
             AppExecutors.io {
                 runCatching { oldTcp?.close() }
