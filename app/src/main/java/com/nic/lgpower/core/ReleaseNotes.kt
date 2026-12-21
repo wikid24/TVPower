@@ -11,6 +11,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(94, "1.56.4", "2026-12-20", listOf(
+            "Fixed pinned LG webOS widgets and Lock Screen Remote Prev/Next Track and Input buttons, added a pointer-socket drain so key presses aren't dropped, and tightened unreachable timeouts",
+            "Fixed pinned Samsung TV Power widgets waking off/standby TVs in ~1 s via HTTP standby probe + Wake-on-LAN instead of waiting through WebSocket timeouts",
+            "Fixed floating Inputs picker on pinned non-active Roku TV widgets querying the active device's IP instead of the pinned Roku TV",
+            "Fixed multi-PC Wi-Fi widgets routing commands and Sleep to the exact pinned PC IP instead of reusing another connected PC's socket",
+        )),
         Release(93, "1.56.3", "2026-12-20", listOf(
             "Fixed NVIDIA Shield D-Pad widget OK button not working and queuing subsequent widget taps until opening the app by routing OK through Shield Companion (port 8987)",
             "Added FLAG_RECEIVER_FOREGROUND and a 4.5 s goAsync watchdog to widget and Lock Screen Remote broadcasts so a slow network call can never stall Android's broadcast queue",

@@ -113,7 +113,29 @@ class SamsungTvClient(context: Context) {
 
     /** Standalone key send to a specific Samsung TV IP without disturbing active device prefs. */
     fun sendKeyToTarget(ip: String, savedToken: String, key: String): Boolean =
-        sendJsonToTarget(ip, savedToken, SamsungProto.sendKeyJson(key))
+        sendJsonToTarget(ip, savedToken, SamsungProto.sendKeyJson(SamsungProto.mapKey(key)))
+
+    /**
+     * Fast power toggle for a pinned Samsung TV: probes HTTP 8001 (1 s) first so a sleeping/off
+     * TV wakes immediately via Wake-on-LAN instead of waiting through WebSocket timeouts.
+     */
+    fun togglePowerOnTarget(ip: String, savedToken: String, macStr: String): Result {
+        if (ip.isBlank() || !WebOsClient.isPrivateLanHost(ip)) return Result.Error("Invalid TV IP")
+        val info = SamsungDiscovery.probe(appContext, ip, timeoutMs = 1_000)?.info
+        if (info == null || info.isStandby) {
+            if (macList(macStr).isNotEmpty()) {
+                com.nic.lgpower.core.WakeOnLan.send(appContext, ip, macStr, repeats = 3, repeatDelayMs = 50L)
+                return Result.Success
+            }
+            if (info == null) return Result.Error("TV is off and no MAC address is saved for Wake-on-LAN")
+        }
+        if (sendKeyToTarget(ip, savedToken, SamsungProto.KEY_POWER)) return Result.Success
+        if (macList(macStr).isNotEmpty()) {
+            com.nic.lgpower.core.WakeOnLan.send(appContext, ip, macStr, repeats = 3, repeatDelayMs = 50L)
+            return Result.Success
+        }
+        return Result.Error("Could not reach TV")
+    }
 
     private fun sendJsonToTarget(ip: String, savedToken: String, json: String): Boolean {
         if (ip.isBlank() || !WebOsClient.isPrivateLanHost(ip)) return false
@@ -122,7 +144,10 @@ class SamsungTvClient(context: Context) {
         val warmWs = synchronized(lock) { if (activeReady && activeIp == ip) activeWs else null }
         if (warmWs != null && warmWs.send(json)) return true
 
+        val overallDeadline = System.currentTimeMillis() + 5_500L
         fun tryOnce(secure: Boolean): Boolean {
+            val rem = (overallDeadline - System.currentTimeMillis()).coerceAtMost(2_800L)
+            if (rem < 500L) return false
             val latch = CountDownLatch(1)
             val okRef = java.util.concurrent.atomic.AtomicBoolean(false)
             val url = SamsungProto.remoteUrl(ip, token = savedToken, secure = secure)
@@ -138,7 +163,7 @@ class SamsungTvClient(context: Context) {
                     latch.countDown()
                 }
             })
-            latch.await(4_000L, TimeUnit.MILLISECONDS)
+            latch.await(rem, TimeUnit.MILLISECONDS)
             if (okRef.get()) {
                 // Brief drain so the Samsung TV processes the WebSocket frame before TCP FIN
                 runCatching { Thread.sleep(150L) }
@@ -150,8 +175,11 @@ class SamsungTvClient(context: Context) {
         if (tryOnce(secure = true)) return true
         // Fallback to ws://8001 for 2016–2017 Tizen TVs without token auth, or single retry on wss://8002
         if (savedToken.isBlank() && tryOnce(secure = false)) return true
-        runCatching { Thread.sleep(250L) }
-        return tryOnce(secure = true)
+        if (overallDeadline - System.currentTimeMillis() > 800L) {
+            runCatching { Thread.sleep(200L) }
+            return tryOnce(secure = true)
+        }
+        return false
     }
 
     /**

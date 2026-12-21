@@ -112,6 +112,8 @@ private fun WebOsClient.sendQuickActionOnceImpl(ip: String, clientKey: String, m
     val resultRef = AtomicReference<WebOsClient.Result>(WebOsClient.Result.Error("Could not reach TV"))
     var reachable = false
 
+    val wsRef = AtomicReference<WebSocket?>(null)
+    val ptrWsRef = AtomicReference<WebSocket?>(null)
     val ws = http.newWebSocket(req, object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             reachable = true
@@ -144,7 +146,8 @@ private fun WebOsClient.sendQuickActionOnceImpl(ip: String, clientKey: String, m
                                     .put("payload", JSONObject().put("standbyMode", "active")).toString()
                             )
                         }
-                        "mute", "vol_up", "vol_down", "back", "home", "menu", "ok", "up", "down", "left", "right" -> {
+                        "mute", "vol_up", "vol_down", "prev_track", "next_track",
+                        "back", "home", "menu", "input", "ok", "up", "down", "left", "right" -> {
                             webSocket.send(
                                 JSONObject().put("id", "qa_ptr").put("type", "request")
                                     .put("uri", "ssap://com.webos.service.networkinput/getPointerInputSocket")
@@ -178,7 +181,9 @@ private fun WebOsClient.sendQuickActionOnceImpl(ip: String, clientKey: String, m
                             "mute" -> "MUTE"
                             "vol_up" -> "VOLUMEUP"
                             "vol_down" -> "VOLUMEDOWN"
-                            "home" -> "HOME"
+                            "prev_track" -> "REWIND"
+                            "next_track" -> "FASTFORWARD"
+                            "home", "input" -> "HOME"
                             "menu" -> "MENU"
                             "ok" -> "ENTER"
                             "up" -> "UP"
@@ -192,11 +197,10 @@ private fun WebOsClient.sendQuickActionOnceImpl(ip: String, clientKey: String, m
                             resultRef.set(WebOsClient.Result.Error("Invalid pointer socket"))
                             latch.countDown()
                         } else {
-                            http.newWebSocket(ptrReq, object : WebSocketListener() {
+                            val ptrWs = http.newWebSocket(ptrReq, object : WebSocketListener() {
                                 override fun onOpen(webSocket: WebSocket, response: Response) {
                                     webSocket.send("type:button\nname:$ptrKey\n\n")
                                     resultRef.set(WebOsClient.Result.Success)
-                                    webSocket.close(1000, "done")
                                     latch.countDown()
                                 }
                                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -204,6 +208,7 @@ private fun WebOsClient.sendQuickActionOnceImpl(ip: String, clientKey: String, m
                                     latch.countDown()
                                 }
                             })
+                            ptrWsRef.set(ptrWs)
                         }
                     }
                 }
@@ -224,9 +229,16 @@ private fun WebOsClient.sendQuickActionOnceImpl(ip: String, clientKey: String, m
             latch.countDown()
         }
     })
+    wsRef.set(ws)
 
-    latch.await(if (action == "power") 3500L else 6000L, TimeUnit.MILLISECONDS)
-    runCatching { ws.close(1000, "done") }
+    latch.await(3_000L, TimeUnit.MILLISECONDS)
+    val ptrWs = ptrWsRef.get()
+    if (ptrWs != null && resultRef.get() is WebOsClient.Result.Success) {
+        // Brief drain before closing the pointer socket so webOS reads the button frame before FIN
+        runCatching { Thread.sleep(120L) }
+    }
+    runCatching { ptrWs?.close(1000, "done") }
+    runCatching { wsRef.get()?.close(1000, "done") }
     val res = resultRef.get()
     if (action == "power" && !reachable && res is WebOsClient.Result.Error && macList(macStr).isNotEmpty()) {
         sendWakeOnLanTo(ip, macStr)

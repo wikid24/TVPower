@@ -101,14 +101,14 @@ object QuickActionExecutor {
         timeoutMs: Long = 2_200L,
     ): WifiPcClient? {
         val wifi = WifiPcClient.getInstance(context.applicationContext)
-        if (!wifi.isConnected() && pc.ip.isNotBlank() && pc.clientKey.isNotBlank()) {
+        if (!wifi.isConnectedTo(pc.ip) && pc.ip.isNotBlank() && pc.clientKey.isNotBlank()) {
             wifi.connect(pc.ip, pc.clientKey, pc.name)
             val until = System.currentTimeMillis() + timeoutMs
-            while (!wifi.isConnected() && System.currentTimeMillis() < until) {
+            while (!wifi.isConnectedTo(pc.ip) && System.currentTimeMillis() < until) {
                 runCatching { Thread.sleep(60) }
             }
         }
-        return if (wifi.isConnected()) wifi else null
+        return if (wifi.isConnectedTo(pc.ip)) wifi else null
     }
 
     /**
@@ -261,11 +261,13 @@ object QuickActionExecutor {
                 is SamsungTvClient.Result.Error -> ActionOutcome(false, tv.name, res.message)
             }
         }
-        val ok = samsung.sendKeyToTarget(tv.ip, tv.clientKey, key)
-        if (!ok && action == QuickAccessPrefs.MiniAction.POWER && macList(tv.mac).isNotEmpty()) {
-            WebOsClient(context).sendWakeOnLanTo(tv.ip, tv.mac)
-            return ActionOutcome(true, tv.name)
+        if (action == QuickAccessPrefs.MiniAction.POWER) {
+            return when (val res = samsung.togglePowerOnTarget(tv.ip, tv.clientKey, tv.mac)) {
+                is SamsungTvClient.Result.Success -> ActionOutcome(true, tv.name)
+                is SamsungTvClient.Result.Error -> ActionOutcome(false, tv.name, res.message)
+            }
         }
+        val ok = samsung.sendKeyToTarget(tv.ip, tv.clientKey, key)
         return if (ok) ActionOutcome(true, tv.name) else ActionOutcome(false, tv.name, "Could not reach ${tv.name}")
     }
 

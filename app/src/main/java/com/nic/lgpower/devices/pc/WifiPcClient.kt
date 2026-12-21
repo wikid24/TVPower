@@ -286,6 +286,11 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
 
     override fun isConnected(): Boolean = currentState is State.Connected && tcpOut != null
 
+    fun isConnectedTo(ip: String): Boolean {
+        val st = currentState as? State.Connected ?: return false
+        return tcpOut != null && (ip.isBlank() || st.ip.equals(ip, ignoreCase = true))
+    }
+
     /** Opens a pairing session with [ip] so the PC shows its 6-digit PIN notification. */
     fun startPairing(ip: String): Result<PairingSession> = runCatching {
         val sock = openBoundTcpSocket(ip, WifiPcProto.TCP_PORT, TCP_CONNECT_TIMEOUT_MS)

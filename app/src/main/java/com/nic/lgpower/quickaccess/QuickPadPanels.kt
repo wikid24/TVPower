@@ -629,7 +629,7 @@ internal fun QuickPadActivity.renderInputsPanel(theme: ThemeConfig) {
                     }
                 }
             }
-            TvStore.TYPE_ROKU -> RokuClient(this).listInputs().ifEmpty { initial }
+            TvStore.TYPE_ROKU -> RokuClient(this).listInputs(dev.ip).ifEmpty { initial }
             else -> emptyList()
         }
         runOnUiThread {
