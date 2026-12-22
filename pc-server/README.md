@@ -2,6 +2,8 @@
 
 A tiny, zero-dependency native Rust companion server that lets **TV Power** control your Windows or Linux PC's mouse and keyboard over Wi-Fi with sub-millisecond UDP pointer latency.
 
+> Looking for the full Android + PC feature walkthrough (Trackpad gestures, Air Mouse, Couch Remote, HDMI Link, Widgets)? See the **[TV Power User Guide](../docs/USER_GUIDE.md)**.
+
 ## Highlights
 
 - **Tiny & lightweight:** Single standalone native binary (~445 KB on Windows, zero runtime or framework dependencies, <5 MB RAM).
