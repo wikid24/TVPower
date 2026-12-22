@@ -1,5 +1,8 @@
 # TV Power PC Server Changelog
 
+## v2.2.4 (2026-12-21)
+- Updated the Windows taskbar tray icon and Linux desktop/AppIndicator SVG icon to match the new TV Power midnight-slate remote icon with wireless signal waves and crimson power dot.
+
 ## v2.2.3 (2026-12-21)
 - Blocked PIN pairing requests and verifications from any same-host local interface (in addition to loopback) to prevent local privilege escalation on multi-user systems.
 - Updated `clear_tokens()` to truncate `tokens.txt` in-place rather than deleting and recreating it, preserving restrictive Windows Service ACLs.

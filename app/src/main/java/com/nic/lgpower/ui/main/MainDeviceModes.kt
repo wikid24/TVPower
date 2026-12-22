@@ -784,14 +784,12 @@ internal fun MainActivity.scheduleIdlePrewarm(checkUpdates: Boolean = false) {
         if (isFinishing) return@addIdleHandler false
         // Deferred recents task icon (avoids allocating & drawing a 192x192 bitmap during onCreate)
         runCatching {
-            val iconDrawable = AppCompatResources.getDrawable(this, R.drawable.ic_launcher_foreground)
+            val iconDrawable = AppCompatResources.getDrawable(this, R.mipmap.ic_launcher)
             val iconBmp = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
             iconDrawable?.setBounds(0, 0, 192, 192)
-            val iconCanvas = Canvas(iconBmp)
-            iconCanvas.scale(1.5f, 1.5f, 96f, 96f)
-            iconDrawable?.draw(iconCanvas)
+            iconDrawable?.draw(Canvas(iconBmp))
             @Suppress("DEPRECATION")
-            setTaskDescription(ActivityManager.TaskDescription(getString(R.string.app_name), iconBmp, Color.TRANSPARENT))
+            setTaskDescription(ActivityManager.TaskDescription(getString(R.string.app_name), iconBmp, 0xFF0F172A.toInt()))
         }
         if (checkUpdates) {
             AppUpdater.checkSilentlyIfDue(this, appPrefs)

@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(102, "1.60.2", "2026-12-21", listOf(
+            "Updated the TV Power app launcher icon with a new 45°-tilted midnight-slate remote emblem, crimson power dot, segmented D-Pad, and wireless signal waves",
+            "Added a dedicated Android 13+ Material You monochrome themed icon and updated the Android Recents task icon to match",
+        )),
         Release(101, "1.60.1", "2026-12-21", listOf(
             "Fixed NVIDIA Shield & Android TV on-screen keyboard Send button not dismissing the dialog or reporting typing errors, and fixed Jellyfin session cache eviction and duplicate 4-second polling",
             "Hardened LAN host validation, WebSocket/pointer socket host checks, icon redirect & auth scoping, updater URL validation, Jellyfin/Plex/Samsung header & path sanitization, and backup restore guards",

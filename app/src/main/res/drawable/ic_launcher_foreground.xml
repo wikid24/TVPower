@@ -8,29 +8,41 @@
     <group
         android:pivotX="54"
         android:pivotY="54"
-        android:rotation="40">
+        android:rotation="45"
+        android:scaleX="0.90"
+        android:scaleY="0.90">
 
-        <!-- Remote body with dot button cutouts -->
+        <!-- Two crisp white wireless signal waves radiating from the top of the remote -->
+        <path
+            android:pathData="M48.91,31.85 A7.6,7.6 0 0 1 59.09,31.85"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="3.1"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M44.63,27.10 A14.0,14.0 0 0 1 63.37,27.10"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="3.1"
+            android:strokeLineCap="round" />
+
+        <!-- Sleek rounded-capsule remote body -->
         <path
             android:fillColor="#FFFFFF"
-            android:fillType="evenOdd"
+            android:pathData="M47,36 L61,36 Q67,36 67,42 L67,72 A13,13 0 0 1 41,72 L41,42 Q41,36 47,36 Z" />
+
+        <!-- Signature crimson power dot (top-left of remote face) -->
+        <path
+            android:fillColor="#F43F5E"
+            android:pathData="M49.5,39.8 A2.4,2.4 0 1 0 49.5,44.6 A2.4,2.4 0 1 0 49.5,39.8 Z" />
+
+        <!-- 4-segmented D-Pad ring + solid center OK dot in midnight slate -->
+        <path
+            android:fillColor="#0F172A"
             android:pathData="
-                M46,26 L62,26 Q71,26 71,35 L71,79 Q71,88 62,88 L46,88 Q37,88 37,79 L37,35 Q37,26 46,26 Z
-
-                M48,34 A4,4 0 1 0 48,42 A4,4 0 1 0 48,34 Z
-                M62,34 A4,4 0 1 0 62,42 A4,4 0 1 0 62,34 Z
-
-                M44,50 A3,3 0 1 0 44,56 A3,3 0 1 0 44,50 Z
-                M54,50 A3,3 0 1 0 54,56 A3,3 0 1 0 54,50 Z
-                M64,50 A3,3 0 1 0 64,56 A3,3 0 1 0 64,50 Z
-
-                M44,60 A3,3 0 1 0 44,66 A3,3 0 1 0 44,60 Z
-                M54,60 A3,3 0 1 0 54,66 A3,3 0 1 0 54,60 Z
-                M64,60 A3,3 0 1 0 64,66 A3,3 0 1 0 64,60 Z
-
-                M44,70 A3,3 0 1 0 44,76 A3,3 0 1 0 44,70 Z
-                M54,70 A3,3 0 1 0 54,76 A3,3 0 1 0 54,70 Z
-                M64,70 A3,3 0 1 0 64,76 A3,3 0 1 0 64,70 Z
+                M48.47,49.90 A9.4,9.4 0 0 1 59.53,49.90 L57.12,53.21 A5.3,5.3 0 0 0 50.88,53.21 Z
+                M61.60,51.97 A9.4,9.4 0 0 1 61.60,63.03 L58.29,60.62 A5.3,5.3 0 0 0 58.29,54.38 Z
+                M59.53,65.10 A9.4,9.4 0 0 1 48.47,65.10 L50.88,61.79 A5.3,5.3 0 0 0 57.12,61.79 Z
+                M46.40,63.03 A9.4,9.4 0 0 1 46.40,51.97 L49.71,54.38 A5.3,5.3 0 0 0 49.71,60.62 Z
+                M54,54.2 A3.3,3.3 0 1 0 54,60.8 A3.3,3.3 0 1 0 54,54.2 Z
             " />
 
     </group>
