@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(104, "1.61.1", "2026-12-22", listOf(
+            "Fixed the PC Trackpad Air Mouse button disappearing after switching from PC Couch Remote back to the regular Trackpad layout",
+            "Removed duplicate Show Air Mouse and Air Mouse Sensitivity rows from Settings › Controls & Gestures when a PC is in Couch Remote mode so PC Air Mouse settings always live in one place under PC Controls & Features",
+        )),
         Release(103, "1.61.0", "2026-12-21", listOf(
             "Added gyroscope Air Mouse cursor aiming for LG webOS, NVIDIA Shield, Wi-Fi PC, and Bluetooth PC — with gravity-compensated natural couch aim, touch-clutch pause, click stabilization, per-device sensitivity presets (long-press the Air button), and a per-device Show Air Mouse toggle in Settings",
             "Promoted PC Couch Remote from Experimental to a standard feature under Settings › PC Controls & Features for both Wi-Fi and Bluetooth PCs",

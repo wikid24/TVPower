@@ -759,6 +759,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
         }
         setStatus(MainActivity.TvStatus.CHECKING)
     }
+    refreshAirMouseUi()
 
     // 6. Frame-1 connection switch: runs immediately after the new UI frame commits so
     //    watchers, locks, and Bluetooth/network calls never delay UI rendering.

@@ -231,7 +231,9 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         if (hasTouchpadVis == View.VISIBLE && defaultNavPad == QuickAccessPrefs.PadStartMode.DPAD) View.VISIBLE else View.GONE
     findViewById<View>(R.id.row_touchpad_haptic).visibility = hasTouchpadVis
     val gyroSupported = com.nic.lgpower.ui.gestures.AirMouseController.isSupported(this)
-    val hasAirMouseDevice = gyroSupported && (hasTouchpadVis == View.VISIBLE || isPc)
+    // TVs/Shield configure Air Mouse under Controls & Gestures; PCs (both Trackpad and Couch Mode)
+    // always configure it in one place under PC Controls & Features so it never appears twice.
+    val hasTvAirMouse = gyroSupported && !isPc && hasTouchpadVis == View.VISIBLE
     val airMouseShown = com.nic.lgpower.ui.gestures.AirMouseEngine.isEnabled(prefs, activeDev.id)
     val airSensLabel = com.nic.lgpower.ui.gestures.AirMouseEngine.sensitivityLabel(
         com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(prefs, activeDev.id)
@@ -241,9 +243,9 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     val switchPcShowAir = findViewById<Switch>(R.id.switch_pc_show_air_mouse)
     fun applyAirMouseRowVisibility(enabled: Boolean) {
         findViewById<View>(R.id.row_show_air_mouse).visibility =
-            if (hasAirMouseDevice) View.VISIBLE else View.GONE
+            if (hasTvAirMouse) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_air_mouse_sensitivity).visibility =
-            if (hasAirMouseDevice && enabled) View.VISIBLE else View.GONE
+            if (hasTvAirMouse && enabled) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_pc_show_air_mouse).visibility =
             if (gyroSupported && isPc) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_pc_air_mouse_sensitivity).visibility =
