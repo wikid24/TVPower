@@ -2,7 +2,7 @@ package com.nic.lgpower.ui.main
 
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.pc.PcExperimental
+import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.testutil.InMemorySharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,11 +84,11 @@ class ActiveDeviceModeTest {
 
         assertFalse("Couch Remote defaults off on PC", ActiveDeviceMode.from(prefs, pc).isCouchMode)
 
-        PcExperimental.setCouchMode(prefs, pc.id, true)
+        PcModePrefs.setCouchMode(prefs, pc.id, true)
         assertTrue("Couch Remote activates directly without experimental gate", ActiveDeviceMode.from(prefs, pc).isCouchMode)
 
         // Never activates on non-PC devices even if pref exists
-        PcExperimental.setCouchMode(prefs, tv.id, true)
+        PcModePrefs.setCouchMode(prefs, tv.id, true)
         assertFalse(ActiveDeviceMode.from(prefs, tv).isCouchMode)
     }
 }

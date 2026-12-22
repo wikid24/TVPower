@@ -5,15 +5,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ShieldSwipePadGestureTest {
+class SwipePadGestureTest {
 
     private fun createGesture(
-        dirs: MutableList<ShieldSwipePadGesture.Direction>,
+        dirs: MutableList<SwipePadGesture.Direction>,
         taps: IntArray,
         holdStarts: IntArray,
         holdEnds: IntArray,
         scheduled: MutableList<Runnable> = mutableListOf(),
-    ): ShieldSwipePadGesture = ShieldSwipePadGesture(
+    ): SwipePadGesture = SwipePadGesture(
         density = 1f,
         onDirection = { dirs.add(it) },
         onOkTap = { taps[0]++ },
@@ -25,7 +25,7 @@ class ShieldSwipePadGestureTest {
 
     @Test
     fun singleTapSendsOk() {
-        val dirs = mutableListOf<ShieldSwipePadGesture.Direction>()
+        val dirs = mutableListOf<SwipePadGesture.Direction>()
         val taps = intArrayOf(0)
         val g = createGesture(dirs, taps, intArrayOf(0), intArrayOf(0))
 
@@ -40,7 +40,7 @@ class ShieldSwipePadGestureTest {
 
     @Test
     fun quickShortFlickEmitsSingleDirectionWithoutTap() {
-        val dirs = mutableListOf<ShieldSwipePadGesture.Direction>()
+        val dirs = mutableListOf<SwipePadGesture.Direction>()
         val taps = intArrayOf(0)
         val g = createGesture(dirs, taps, intArrayOf(0), intArrayOf(0))
 
@@ -50,12 +50,12 @@ class ShieldSwipePadGestureTest {
 
         assertFalse(tapped)
         assertEquals(0, taps[0])
-        assertEquals(listOf(ShieldSwipePadGesture.Direction.RIGHT), dirs)
+        assertEquals(listOf(SwipePadGesture.Direction.RIGHT), dirs)
     }
 
     @Test
     fun longSingleSwipeEmitsExactlyOneDirection() {
-        val dirs = mutableListOf<ShieldSwipePadGesture.Direction>()
+        val dirs = mutableListOf<SwipePadGesture.Direction>()
         val taps = intArrayOf(0)
         val g = createGesture(dirs, taps, intArrayOf(0), intArrayOf(0))
 
@@ -67,12 +67,12 @@ class ShieldSwipePadGestureTest {
         assertFalse(g.onUp(100f, 260f))
 
         assertEquals(0, taps[0])
-        assertEquals(listOf(ShieldSwipePadGesture.Direction.DOWN), dirs)
+        assertEquals(listOf(SwipePadGesture.Direction.DOWN), dirs)
     }
 
     @Test
     fun longPressTriggersOkHoldAndReleaseWithoutTap() {
-        val dirs = mutableListOf<ShieldSwipePadGesture.Direction>()
+        val dirs = mutableListOf<SwipePadGesture.Direction>()
         val taps = intArrayOf(0)
         val starts = intArrayOf(0)
         val ends = intArrayOf(0)
@@ -97,12 +97,12 @@ class ShieldSwipePadGestureTest {
 
     @Test
     fun staleHoldRunnableAfterTapOrSwipeNeverFiresOkHold() {
-        val dirs = mutableListOf<ShieldSwipePadGesture.Direction>()
+        val dirs = mutableListOf<SwipePadGesture.Direction>()
         val taps = intArrayOf(0)
         val starts = intArrayOf(0)
         val ends = intArrayOf(0)
         val captured = mutableListOf<Runnable>()
-        val g = ShieldSwipePadGesture(
+        val g = SwipePadGesture(
             density = 1f,
             onDirection = { dirs.add(it) },
             onOkTap = { taps[0]++ },
@@ -127,6 +127,6 @@ class ShieldSwipePadGestureTest {
         captured.forEach { it.run() }
         assertEquals(1, taps[0])
         assertEquals(0, starts[0])
-        assertEquals(listOf(ShieldSwipePadGesture.Direction.RIGHT), dirs)
+        assertEquals(listOf(SwipePadGesture.Direction.RIGHT), dirs)
     }
 }

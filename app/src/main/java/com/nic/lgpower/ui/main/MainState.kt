@@ -3,30 +3,10 @@ package com.nic.lgpower.ui.main
 import android.content.SharedPreferences
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.pc.PcExperimental
+import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.ui.gestures.PcTouchpadGesture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
-
-/** What the pill on the right of the d-pad does. */
-enum class RightPill(val key: String, val label: String) {
-    BRIGHTNESS("brightness", "Brightness"),
-    CHANNEL("channel", "Channel buttons");
-
-    companion object {
-        private const val PREF = "right_pill"
-
-        fun get(prefs: SharedPreferences): RightPill =
-            when (prefs.getString(TvStore.devKey(prefs, PREF), null)) {
-                CHANNEL.key -> CHANNEL
-                BRIGHTNESS.key, "brightness_slider", "brightness_buttons" -> BRIGHTNESS
-                else -> BRIGHTNESS
-            }
-
-        fun set(prefs: SharedPreferences, mode: RightPill) =
-            prefs.edit().putString(TvStore.devKey(prefs, PREF), mode.key).apply()
-    }
-}
 
 /**
  * A held button queues repeat ticks behind a slow connect or key press. Each tick carries its
@@ -140,7 +120,7 @@ internal data class ActiveDeviceMode(
         fun from(prefs: SharedPreferences, device: TvStore.Tv? = TvStore.active(prefs)): ActiveDeviceMode {
             val caps = DeviceCapabilities.forDevice(device)
             val isPc = TvStore.isPc(device)
-            val couch = isPc && PcExperimental.isCouchMode(prefs, device?.id)
+            val couch = isPc && PcModePrefs.isCouchMode(prefs, device?.id)
             return ActiveDeviceMode(device = device, caps = caps, isCouchMode = couch)
         }
     }

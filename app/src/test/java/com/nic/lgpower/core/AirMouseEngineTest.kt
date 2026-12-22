@@ -1,4 +1,4 @@
-package com.nic.lgpower.ui.gestures
+package com.nic.lgpower.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

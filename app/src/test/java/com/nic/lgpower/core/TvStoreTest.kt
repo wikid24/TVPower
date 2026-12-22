@@ -1,13 +1,10 @@
 package com.nic.lgpower.core
 
-import com.nic.lgpower.ui.main.RightPill
-
 import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import com.nic.lgpower.ui.main.MainActivity
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 
@@ -66,14 +63,14 @@ class TvStoreTest {
         val amber = 0xFFF59E0B.toInt()
         TvStore.updateAppearance(prefs, lg.id, accentColor = amber, themeId = "custom_1")
         TvStore.updateAccentOkButton(prefs, lg.id, true)
-        TvStore.updateShortcutStyle(prefs, lg.id, MainActivity.STYLE_BUTTONS)
+        TvStore.updateShortcutStyle(prefs, lg.id, RemotePrefs.STYLE_BUTTONS)
         TvStore.updateAppearance(prefs, shield.id, accentColor = TvStore.ACCENT_OFF, themeId = "nord")
 
         val after = TvStore.list(prefs).associateBy { it.id }
         assertEquals(amber, after[lg.id]?.accentColor)
         assertEquals("custom_1", after[lg.id]?.themeId)
         assertEquals(true, after[lg.id]?.accentOkButton)
-        assertEquals(MainActivity.STYLE_BUTTONS, after[lg.id]?.shortcutStyle)
+        assertEquals(RemotePrefs.STYLE_BUTTONS, after[lg.id]?.shortcutStyle)
         assertEquals(TvStore.ACCENT_OFF, after[shield.id]?.accentColor)
         assertEquals("nord", after[shield.id]?.themeId)
         assertEquals(false, after[shield.id]?.accentOkButton)
@@ -87,7 +84,7 @@ class TvStoreTest {
         assertNull(cleared[lg.id]?.themeId)
         assertEquals(amber, cleared[lg.id]?.accentColor)
         assertEquals(true, cleared[lg.id]?.accentOkButton)
-        assertEquals(MainActivity.STYLE_BUTTONS, cleared[lg.id]?.shortcutStyle)
+        assertEquals(RemotePrefs.STYLE_BUTTONS, cleared[lg.id]?.shortcutStyle)
         assertEquals("nord", cleared[shield.id]?.themeId)
     }
 
@@ -103,14 +100,14 @@ class TvStoreTest {
 
         // Configure Shield with touchpad default, haptic enabled, volume hidden
         TvStore.switchTo(prefs, shield.id)
-        TvStore.setDevBool(prefs, MainActivity.PREF_PAD_INSTEAD_OF_DPAD, true)
-        TvStore.setDevBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, true)
-        TvStore.setDevBool(prefs, MainActivity.PREF_SHOW_VOLUME_BUTTONS, false)
+        TvStore.setDevBool(prefs, RemotePrefs.PREF_PAD_INSTEAD_OF_DPAD, true)
+        TvStore.setDevBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, true)
+        TvStore.setDevBool(prefs, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, false)
 
         // Configure LG with channel pill and brightness slider hidden
         TvStore.switchTo(prefs, lg.id)
         RightPill.set(prefs, RightPill.CHANNEL)
-        TvStore.setDevBool(prefs, MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, false)
+        TvStore.setDevBool(prefs, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, false)
 
         // Configure PC with Large shortcut buttons
         TvStore.switchTo(prefs, pc.id)
@@ -118,20 +115,20 @@ class TvStoreTest {
 
         // Verify LG settings did not bleed from Shield
         TvStore.switchTo(prefs, lg.id)
-        assertEquals(false, TvStore.devBool(prefs, MainActivity.PREF_PAD_INSTEAD_OF_DPAD, false))
-        assertEquals(false, TvStore.devBool(prefs, MainActivity.PREF_FULLSCREEN_TOUCHPAD, false))
-        assertEquals(false, TvStore.devBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, false))
-        assertEquals(true, TvStore.devBool(prefs, MainActivity.PREF_SHOW_VOLUME_BUTTONS, true))
+        assertEquals(false, TvStore.devBool(prefs, RemotePrefs.PREF_PAD_INSTEAD_OF_DPAD, false))
+        assertEquals(false, TvStore.devBool(prefs, RemotePrefs.PREF_FULLSCREEN_TOUCHPAD, false))
+        assertEquals(false, TvStore.devBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, false))
+        assertEquals(true, TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, true))
         assertEquals(RightPill.CHANNEL, RightPill.get(prefs))
-        assertEquals(false, TvStore.devBool(prefs, MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, true))
+        assertEquals(false, TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, true))
 
         // Verify Shield kept its own settings independently
         TvStore.switchTo(prefs, shield.id)
-        assertEquals(true, TvStore.devBool(prefs, MainActivity.PREF_PAD_INSTEAD_OF_DPAD, false))
-        assertEquals(true, TvStore.devBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, false))
-        assertEquals(false, TvStore.devBool(prefs, MainActivity.PREF_SHOW_VOLUME_BUTTONS, true))
+        assertEquals(true, TvStore.devBool(prefs, RemotePrefs.PREF_PAD_INSTEAD_OF_DPAD, false))
+        assertEquals(true, TvStore.devBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, false))
+        assertEquals(false, TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, true))
         assertEquals(RightPill.BRIGHTNESS, RightPill.get(prefs))
-        assertEquals(true, TvStore.devBool(prefs, MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, true))
+        assertEquals(true, TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, true))
 
         // Verify PC button size is per-device
         TvStore.switchTo(prefs, pc.id)

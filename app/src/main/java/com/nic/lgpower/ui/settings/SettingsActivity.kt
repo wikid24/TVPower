@@ -34,7 +34,7 @@ import com.nic.lgpower.devices.androidtv.PlayStoreMetadata
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseClient
-import com.nic.lgpower.devices.pc.PcExperimental
+import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.roku.RokuClient
@@ -46,7 +46,8 @@ import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.ui.main.MainActivity
-import com.nic.lgpower.ui.main.RightPill
+import com.nic.lgpower.core.RemotePrefs
+import com.nic.lgpower.core.RightPill
 import com.nic.lgpower.ui.pc.showPcOrganizeShortcutsSheet
 import com.nic.lgpower.ui.setup.SetupActivity
 import com.nic.lgpower.ui.setup.showShieldServicePairDialog
@@ -165,11 +166,11 @@ class SettingsActivity : AppCompatActivity() {
         val switchChannelPill = findViewById<Switch>(R.id.switch_channel_pill)
         switchChannelPill.isChecked = RightPill.get(prefs) == RightPill.CHANNEL
         val switchFullscreenPad = findViewById<Switch>(R.id.switch_fullscreen_touchpad)
-        switchFullscreenPad.isChecked = TvStore.devBool(prefs, MainActivity.PREF_FULLSCREEN_TOUCHPAD, false)
+        switchFullscreenPad.isChecked = TvStore.devBool(prefs, RemotePrefs.PREF_FULLSCREEN_TOUCHPAD, false)
         fun refreshDefaultNavPadRow() {
             val activeDev = TvStore.active(prefs)
             val caps = activeDev?.let { DeviceCapabilities.forDevice(it) }
-            val isPcCouch = TvStore.isPc(activeDev) && PcExperimental.isCouchMode(prefs, activeDev?.id)
+            val isPcCouch = TvStore.isPc(activeDev) && PcModePrefs.isCouchMode(prefs, activeDev?.id)
             val hasTouchpad = isPcCouch || (!TvStore.isPc(activeDev) && DeviceCapabilities.forDevice(activeDev).supportsPointerTouchpad)
             val prefPad = QuickAccessPrefs.getInAppPreferredPadMode(prefs, activeDev)
             findViewById<TextView>(R.id.tv_default_nav_pad_value).text =
@@ -181,7 +182,7 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.row_pad_instead_of_dpad).setOnClickListener {
             val activeDev = TvStore.active(prefs) ?: return@setOnClickListener
             val caps = DeviceCapabilities.forDevice(activeDev)
-            val isPcCouch = TvStore.isPc(activeDev) && PcExperimental.isCouchMode(prefs, activeDev.id)
+            val isPcCouch = TvStore.isPc(activeDev) && PcModePrefs.isCouchMode(prefs, activeDev.id)
             val hasTouchpad = isPcCouch || (!TvStore.isPc(activeDev) && caps.supportsPointerTouchpad)
             val options = buildList {
                 add(QuickAccessPrefs.PadStartMode.DPAD)
@@ -201,33 +202,33 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         switchFullscreenPad.setOnCheckedChangeListener { _, v ->
-            TvStore.setDevBool(prefs, MainActivity.PREF_FULLSCREEN_TOUCHPAD, v)
+            TvStore.setDevBool(prefs, RemotePrefs.PREF_FULLSCREEN_TOUCHPAD, v)
         }
         val switchTouchpadHaptic = findViewById<Switch>(R.id.switch_touchpad_haptic)
-        switchTouchpadHaptic.isChecked = TvStore.devBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, false)
+        switchTouchpadHaptic.isChecked = TvStore.devBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, false)
         switchTouchpadHaptic.setOnCheckedChangeListener { _, v ->
-            TvStore.setDevBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, v)
+            TvStore.setDevBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, v)
         }
         val switchShowAirMouse = findViewById<Switch>(R.id.switch_show_air_mouse)
         val switchPcShowAirMouse = findViewById<Switch>(R.id.switch_pc_show_air_mouse)
         val tvAirMouseSens = findViewById<TextView>(R.id.tv_air_mouse_sensitivity_value)
         val tvPcAirMouseSens = findViewById<TextView>(R.id.tv_pc_air_mouse_sensitivity_value)
         fun refreshAirMouseSensLabels() {
-            val cur = com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(prefs, TvStore.activeId(prefs))
-            val label = com.nic.lgpower.ui.gestures.AirMouseEngine.sensitivityLabel(cur)
+            val cur = com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, TvStore.activeId(prefs))
+            val label = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(cur)
             tvAirMouseSens.text = label
             tvPcAirMouseSens.text = label
         }
         refreshAirMouseSensLabels()
         val openAirMousePicker = View.OnClickListener {
             val devId = TvStore.activeId(prefs)
-            val cur = com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(prefs, devId)
-            val items = com.nic.lgpower.ui.gestures.AirMouseEngine.SENSITIVITY_PRESETS.map { (v, label) ->
+            val cur = com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, devId)
+            val items = com.nic.lgpower.core.AirMouseEngine.SENSITIVITY_PRESETS.map { (v, label) ->
                 Triple(v.toString(), label, kotlin.math.abs(v - cur) < 0.05f)
             }
             showPickerSheet("Air Mouse Sensitivity", items) { picked ->
                 picked.toFloatOrNull()?.let { v ->
-                    com.nic.lgpower.ui.gestures.AirMouseEngine.setSensitivity(prefs, devId, v)
+                    com.nic.lgpower.core.AirMouseEngine.setSensitivity(prefs, devId, v)
                     refreshAirMouseSensLabels()
                 }
             }
@@ -235,16 +236,16 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.row_air_mouse_sensitivity).setOnClickListener(openAirMousePicker)
         findViewById<View>(R.id.row_pc_air_mouse_sensitivity).setOnClickListener(openAirMousePicker)
         val switchSwipePadHaptic = findViewById<Switch>(R.id.switch_swipe_pad_haptic)
-        switchSwipePadHaptic.isChecked = TvStore.devBool(prefs, MainActivity.PREF_SWIPE_PAD_HAPTIC, false)
+        switchSwipePadHaptic.isChecked = TvStore.devBool(prefs, RemotePrefs.PREF_SWIPE_PAD_HAPTIC, false)
         switchSwipePadHaptic.setOnCheckedChangeListener { _, v ->
-            TvStore.setDevBool(prefs, MainActivity.PREF_SWIPE_PAD_HAPTIC, v)
+            TvStore.setDevBool(prefs, RemotePrefs.PREF_SWIPE_PAD_HAPTIC, v)
         }
         val switchShowVolumeButtons = findViewById<Switch>(R.id.switch_show_volume_buttons)
-        switchShowVolumeButtons.isChecked = TvStore.devBool(prefs, MainActivity.PREF_SHOW_VOLUME_BUTTONS, true)
+        switchShowVolumeButtons.isChecked = TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, true)
         val switchVolumeSwipe = findViewById<Switch>(R.id.switch_volume_swipe)
-        switchVolumeSwipe.isChecked = TvStore.devBool(prefs, MainActivity.PREF_VOLUME_SWIPE, true)
+        switchVolumeSwipe.isChecked = TvStore.devBool(prefs, RemotePrefs.PREF_VOLUME_SWIPE, true)
         switchVolumeSwipe.setOnCheckedChangeListener { _, v ->
-            TvStore.setDevBool(prefs, MainActivity.PREF_VOLUME_SWIPE, v)
+            TvStore.setDevBool(prefs, RemotePrefs.PREF_VOLUME_SWIPE, v)
         }
         fun showVolumeSwipeRow(show: Boolean) {
             findViewById<View>(R.id.row_volume_swipe).visibility = if (show) View.VISIBLE else View.GONE
@@ -252,15 +253,15 @@ class SettingsActivity : AppCompatActivity() {
         }
         showVolumeSwipeRow(switchShowVolumeButtons.isChecked)
         switchShowVolumeButtons.setOnCheckedChangeListener { _, v ->
-            TvStore.setDevBool(prefs, MainActivity.PREF_SHOW_VOLUME_BUTTONS, v)
+            TvStore.setDevBool(prefs, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, v)
             showVolumeSwipeRow(v)
         }
         val switchShowBrightnessSlider = findViewById<Switch>(R.id.switch_show_brightness_slider)
-        switchShowBrightnessSlider.isChecked = TvStore.devBool(prefs, MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, true)
+        switchShowBrightnessSlider.isChecked = TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, true)
         val switchBrightnessSwipe = findViewById<Switch>(R.id.switch_brightness_swipe)
-        switchBrightnessSwipe.isChecked = TvStore.devBool(prefs, MainActivity.PREF_BRIGHTNESS_SWIPE, true)
+        switchBrightnessSwipe.isChecked = TvStore.devBool(prefs, RemotePrefs.PREF_BRIGHTNESS_SWIPE, true)
         switchBrightnessSwipe.setOnCheckedChangeListener { _, v ->
-            TvStore.setDevBool(prefs, MainActivity.PREF_BRIGHTNESS_SWIPE, v)
+            TvStore.setDevBool(prefs, RemotePrefs.PREF_BRIGHTNESS_SWIPE, v)
         }
         // Brightness slider and swipe only exist on LG TV when the right pill isn't Channel.
         fun refreshBrightnessRows() {
@@ -273,7 +274,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         refreshBrightnessRows()
         switchShowBrightnessSlider.setOnCheckedChangeListener { _, v ->
-            TvStore.setDevBool(prefs, MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, v)
+            TvStore.setDevBool(prefs, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, v)
             refreshBrightnessRows()
         }
         switchChannelPill.setOnCheckedChangeListener { _, v ->
@@ -293,7 +294,7 @@ class SettingsActivity : AppCompatActivity() {
             switchShowBrightnessSlider,
             switchBrightnessSwipe,
             findViewById(R.id.switch_accent_ok_button),
-            findViewById(R.id.switch_pc_auto_hdmi),
+            findViewById(R.id.switch_hdmi_auto_switch),
             findViewById(R.id.switch_pc_couch_mode),
         ).forEach { makeRowToggle(it) }
         switchKeepScreenOn.setOnCheckedChangeListener { sw, v ->
@@ -474,12 +475,12 @@ class SettingsActivity : AppCompatActivity() {
         refreshShortcutStyleLabel()
         findViewById<View>(R.id.row_shortcut_style).setOnClickListener {
             val active = TvStore.active(prefs) ?: return@setOnClickListener
-            val currentStyle = MainActivity.getShortcutStyle(prefs)
+            val currentStyle = RemotePrefs.getShortcutStyle(prefs)
             showPickerSheet(
                 title = "${active.name} Shortcut Style",
                 items = listOf(
-                    Triple(MainActivity.STYLE_ICONS, "Compact icons (saves space)", currentStyle == MainActivity.STYLE_ICONS),
-                    Triple(MainActivity.STYLE_BUTTONS, "Large buttons", currentStyle == MainActivity.STYLE_BUTTONS),
+                    Triple(RemotePrefs.STYLE_ICONS, "Compact icons (saves space)", currentStyle == RemotePrefs.STYLE_ICONS),
+                    Triple(RemotePrefs.STYLE_BUTTONS, "Large buttons", currentStyle == RemotePrefs.STYLE_BUTTONS),
                 )
             ) { choice ->
                 TvStore.updateShortcutStyle(prefs, active.id, choice)
@@ -847,7 +848,7 @@ class SettingsActivity : AppCompatActivity() {
             R.id.switch_keep_screen_on,
             R.id.switch_accent_ok_button,
             R.id.switch_pc_couch_mode,
-            R.id.switch_pc_auto_hdmi,
+            R.id.switch_hdmi_auto_switch,
             R.id.switch_mini_remote_enabled,
             R.id.switch_mini_remote_dpad,
             R.id.switch_qa_auto_hide_away,

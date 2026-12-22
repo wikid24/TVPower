@@ -4,7 +4,7 @@ package com.nic.lgpower.core
  * Declarative capability descriptor for every supported device type in TVPower.
  *
  * Centralizes per-ecosystem UI/feature traits so screens ([com.nic.lgpower.MainActivity],
- * [com.nic.lgpower.ui.settings.SettingsActivity], [com.nic.lgpower.devices.pc.PcExperimental],
+ * [com.nic.lgpower.ui.settings.SettingsActivity], [com.nic.lgpower.devices.TvHdmiLink],
  * [com.nic.lgpower.quickaccess.QuickAccessPrefs]) query capabilities instead of scattering
  * `isSamsung || isAndroidTv || isRoku` conditionals across the codebase.
  *

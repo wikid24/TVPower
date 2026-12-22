@@ -55,7 +55,8 @@ import com.nic.lgpower.devices.androidtv.ShieldMouseProto
 import com.nic.lgpower.devices.androidtv.ShieldProto
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.HidProtocol
-import com.nic.lgpower.devices.pc.PcExperimental
+import com.nic.lgpower.devices.TvHdmiLink
+import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.devices.pc.PcInputSink
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.pc.WifiPcProto
@@ -72,9 +73,9 @@ import com.nic.lgpower.devices.webos.WebOsIpHeal
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.ui.gestures.PcTouchpadGesture
-import com.nic.lgpower.ui.gestures.ShieldSwipePadGesture
+import com.nic.lgpower.ui.gestures.LgTouchpadGesture
 import com.nic.lgpower.ui.gestures.ShieldTouchpadGesture
-import com.nic.lgpower.ui.gestures.TouchpadGesture
+import com.nic.lgpower.ui.gestures.SwipePadGesture
 import com.nic.lgpower.ui.settings.SettingsActivity
 import com.nic.lgpower.ui.settings.SettingsBackupUi
 import com.nic.lgpower.ui.settings.showReleaseNotesDialog
@@ -170,17 +171,24 @@ class MainActivity : AppCompatActivity() {
             override fun sendKeyRepeat(keyCode: Int, count: Int, modifiers: Int) { maybeAutoSwitchLinkedTvOnInput(); raw().sendKeyRepeat(keyCode, count, modifiers) }
             override fun sendShortcut(parsed: HidProtocol.ParsedShortcut) { maybeAutoSwitchLinkedTvOnInput(); raw().sendShortcut(parsed) }
             override fun sendText(text: String) { maybeAutoSwitchLinkedTvOnInput(); raw().sendText(text) }
-            override fun sendSystemAction(actionId: Int): Boolean { maybeAutoSwitchLinkedTvOnInput(); return raw().sendSystemAction(actionId) }
+            override fun sendSystemAction(actionId: Int): Boolean {
+                if (actionId != WifiPcProto.SYS_LOCK &&
+                    actionId != WifiPcProto.SYS_SLEEP &&
+                    actionId != WifiPcProto.SYS_MONITOR_OFF &&
+                    actionId != WifiPcProto.SYS_SHUTDOWN
+                ) {
+                    maybeAutoSwitchLinkedTvOnInput()
+                }
+                return raw().sendSystemAction(actionId)
+            }
             override fun releaseAll() = raw().releaseAll()
         }
     }
     internal fun pcSink(): PcInputSink = pcDispatchSink
     @Volatile internal var autoSwitchHdmiEligible = false
     internal fun refreshAutoSwitchHdmiFlag() {
-        val activeId = if (pcMode) TvStore.activeId(appPrefs) else null
-        autoSwitchHdmiEligible = activeId != null &&
-            lastAutoHdmiPcId != activeId &&
-            PcExperimental.isAutoSwitchHdmi(appPrefs, activeId)
+        val activeId = TvStore.activeId(appPrefs)
+        autoSwitchHdmiEligible = TvHdmiLink.isAutoSwitchPending(appPrefs, activeId, fromHeadless = false)
     }
     internal var lastActiveDeviceId: String? = null
     internal var textInputDialog: android.app.Dialog? = null
@@ -190,16 +198,9 @@ class MainActivity : AppCompatActivity() {
         if (!autoSwitchHdmiEligible) return
         autoSwitchHdmiEligible = false
         val curActiveId = TvStore.activeId(appPrefs) ?: return
-        if (lastAutoHdmiPcId == curActiveId) return
-        if (!PcExperimental.isAutoSwitchHdmi(appPrefs, curActiveId)) return
-        lastAutoHdmiPcId = curActiveId
-        PcExperimental.switchLinkedTvIfConfigured(this, appPrefs, curActiveId) { ok, switched, msg ->
+        TvHdmiLink.maybeTriggerAutoSwitch(this, appPrefs, curActiveId, fromHeadless = false) { ok, switched, msg ->
             if (!ok) {
-                // Allow retry on subsequent input if the linked TV was temporarily unreachable/booting
-                if (lastAutoHdmiPcId == curActiveId) {
-                    lastAutoHdmiPcId = null
-                    refreshAutoSwitchHdmiFlag()
-                }
+                refreshAutoSwitchHdmiFlag()
             }
             if (!ok || switched) {
                 runOnUiThread {
@@ -322,23 +323,6 @@ class MainActivity : AppCompatActivity() {
         set(value) { pcState.bannerRevealRunnable = value }
 
     companion object {
-        @Volatile internal var lastAutoHdmiPcId: String? = null
-        fun resetAutoHdmiTracker() { lastAutoHdmiPcId = null }
-        const val PREF_PAD_INSTEAD_OF_DPAD = "touchpad_instead_of_dpad"
-        const val PREF_FULLSCREEN_TOUCHPAD = "fullscreen_touchpad"
-        const val PREF_TOUCHPAD_HAPTIC = "touchpad_haptic"
-        const val PREF_SWIPE_PAD_HAPTIC = "swipe_pad_haptic"
-        const val PREF_SHOW_VOLUME_BUTTONS = "show_volume_buttons"
-        const val PREF_VOLUME_SWIPE = "volume_swipe"
-        const val PREF_SHOW_BRIGHTNESS_SLIDER = "show_brightness_slider"
-        const val PREF_BRIGHTNESS_SWIPE = "brightness_swipe"
-        const val PREF_SHORTCUT_STYLE = "shortcut_style"
-        const val STYLE_ICONS = "icons"
-        const val STYLE_BUTTONS = "buttons"
-        fun getShortcutStyle(prefs: android.content.SharedPreferences): String =
-            TvStore.active(prefs)?.shortcutStyle
-                ?: prefs.getString(PREF_SHORTCUT_STYLE, STYLE_ICONS)
-                ?: STYLE_ICONS
         internal const val MAX_KEY_BACKLOG = 2
         internal const val REQ_BT_PERMS = 501
     }
@@ -695,7 +679,7 @@ class MainActivity : AppCompatActivity() {
             if (pcCouchMode) {
                 val id = TvStore.activeId(appPrefs)
                 if (id != null) {
-                    PcExperimental.setCouchMode(appPrefs, id, false)
+                    PcModePrefs.setCouchMode(appPrefs, id, false)
                     switchActiveDeviceInPlace(null)
                 }
                 return@setOnLongClickListener true
@@ -732,7 +716,7 @@ class MainActivity : AppCompatActivity() {
                 androidTvMode != TvStore.activeIsAndroidTv(appPrefs) ||
                 pcMode != TvStore.activeIsPc(appPrefs) ||
                 wifiPcMode != TvStore.activeIsWifiPc(appPrefs) ||
-                pcCouchMode != (TvStore.activeIsPc(appPrefs) && PcExperimental.isCouchMode(appPrefs)) ||
+                pcCouchMode != (TvStore.activeIsPc(appPrefs) && PcModePrefs.isCouchMode(appPrefs)) ||
                 smartHomeMode != TvStore.activeIsSmartHome(appPrefs)
         if (modeChanged) {
             // Apply device/mode changes in-place (instant, zero Activity recreation flash)
@@ -742,13 +726,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tv_main_title).text = TvStore.activeName(appPrefs)
         refreshQuickSwitch()
         airMouseController.setSensitivity(
-            com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(appPrefs, TvStore.activeId(appPrefs))
+            com.nic.lgpower.core.AirMouseEngine.getSensitivity(appPrefs, TvStore.activeId(appPrefs))
         )
         airMouseController.setBaseGain(airMouseBaseGainForActiveDevice())
         refreshAirMouseUi()
-        if (!pcMode) {
-            lastAutoHdmiPcId = null
-        }
+        TvHdmiLink.notifyDeviceActivity(activeIdNow)
         refreshAutoSwitchHdmiFlag()
         if (BuildConfig.DEBUG && demoReceiver == null) {
             demoReceiver = object : android.content.BroadcastReceiver() {
@@ -839,7 +821,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun maybePromptShortcutStyle() {
-        if (appPrefs.contains(PREF_SHORTCUT_STYLE)) return
+        if (appPrefs.contains(com.nic.lgpower.core.RemotePrefs.PREF_SHORTCUT_STYLE)) return
         if (shortcutPromptDialog?.isShowing == true) return
         val activeDev = TvStore.active(appPrefs)
         val shortcuts = activeDev?.let { RemoteDriverRegistry.forDevice(it)?.loadShortcuts(this, it) }
@@ -849,18 +831,18 @@ class MainActivity : AppCompatActivity() {
         val gen = switchGeneration
         findViewById<View>(R.id.main_root).postDelayed({
             if (isFinishing || isDestroyed || switchGeneration != gen || pcMode || smartHomeMode ||
-                appPrefs.contains(PREF_SHORTCUT_STYLE) || shortcutPromptDialog?.isShowing == true
+                appPrefs.contains(com.nic.lgpower.core.RemotePrefs.PREF_SHORTCUT_STYLE) || shortcutPromptDialog?.isShowing == true
             ) return@postDelayed
             val theme = ThemeManager.getActiveTheme(this)
             val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("App Shortcut Style")
                 .setMessage("Choose how app shortcuts appear on the remote. You can change this anytime in Settings.")
                 .setPositiveButton("Compact Icons") { _, _ ->
-                    appPrefs.edit().putString(PREF_SHORTCUT_STYLE, STYLE_ICONS).apply()
+                    appPrefs.edit().putString(com.nic.lgpower.core.RemotePrefs.PREF_SHORTCUT_STYLE, com.nic.lgpower.core.RemotePrefs.STYLE_ICONS).apply()
                     refreshShortcuts()
                 }
                 .setNegativeButton("Large Buttons") { _, _ ->
-                    appPrefs.edit().putString(PREF_SHORTCUT_STYLE, STYLE_BUTTONS).apply()
+                    appPrefs.edit().putString(com.nic.lgpower.core.RemotePrefs.PREF_SHORTCUT_STYLE, com.nic.lgpower.core.RemotePrefs.STYLE_BUTTONS).apply()
                     refreshShortcuts()
                 }
                 .setCancelable(true)
@@ -1177,6 +1159,7 @@ class MainActivity : AppCompatActivity() {
     // A null result is a press skipped behind a failed one, which already toasted
     internal fun runCommand(block: () -> CommandResult?, haptic: Boolean = true, launch: (Runnable) -> Unit) {
         if (haptic) window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        maybeAutoSwitchLinkedTvOnInput()
         launch(Runnable {
             val result = block()
             runOnUiThread {

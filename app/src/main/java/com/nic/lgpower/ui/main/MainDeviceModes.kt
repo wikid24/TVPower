@@ -27,7 +27,8 @@ import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.pc.BluetoothHidClient
-import com.nic.lgpower.devices.pc.PcExperimental
+import com.nic.lgpower.devices.TvHdmiLink
+import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.pc.WifiPcProto
 import com.nic.lgpower.devices.smarthome.SmartHomeController
@@ -653,7 +654,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     lastActiveDeviceId = activeDev?.id
     refreshActiveMode(activeDev)
     airMouseController.setSensitivity(
-        com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(appPrefs, activeDev?.id)
+        com.nic.lgpower.core.AirMouseEngine.getSensitivity(appPrefs, activeDev?.id)
     )
     airMouseController.setBaseGain(airMouseBaseGainForActiveDevice())
     // Stop background keepalive pings/reconnects when switching away from Wi-Fi PC or Shield
@@ -669,7 +670,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     lastPadDefaultMode = null
     pcShortcutsEditMode = false
     pcState.resetSession()
-    if (!pcMode) MainActivity.lastAutoHdmiPcId = null
+    TvHdmiLink.notifyDeviceActivity(activeDev?.id)
     refreshAutoSwitchHdmiFlag()
 
     val usePcTrackpadLayout = pcMode && !pcCouchMode
@@ -908,11 +909,11 @@ internal fun MainActivity.updateSmartHomeStatusDot(onlineCount: Int, totalCount:
 
 internal fun MainActivity.showPcCouchPowerSheet() {
     val activeId = TvStore.activeId(appPrefs)
-    val linkedTvId = PcExperimental.getLinkedTvId(appPrefs, activeId)
+    val linkedTvId = TvHdmiLink.getLinkedTvId(appPrefs, activeId)
     val linkedTv = linkedTvId?.let { id -> TvStore.list(appPrefs).firstOrNull { it.id == id } }
     val items = ArrayList<Triple<String, String, Boolean>>()
     if (linkedTv != null) {
-        val hdmi = PcExperimental.hdmiLabel(PcExperimental.getLinkedHdmiInput(appPrefs, activeId))
+        val hdmi = TvHdmiLink.hdmiLabel(TvHdmiLink.getLinkedHdmiInput(appPrefs, activeId))
         items.add(Triple("switch_hdmi", "Switch ${linkedTv.name} to $hdmi", false))
     }
     items.add(Triple("more", "Display, Power & Shortcuts…", false))
@@ -927,12 +928,12 @@ internal fun MainActivity.showPcCouchPowerSheet() {
     }
     showPickerSheet("PC Power & Mode", items) { action ->
         when (action) {
-            "switch_hdmi" -> PcExperimental.switchLinkedTvIfConfigured(this, appPrefs, activeId) { _, _, msg ->
+            "switch_hdmi" -> TvHdmiLink.switchLinkedTvIfConfigured(this, appPrefs, activeId) { _, _, msg ->
                 runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
             }
             "more" -> showPcMoreCategoriesSheet()
             "trackpad" -> if (activeId != null) {
-                PcExperimental.setCouchMode(appPrefs, activeId, false)
+                PcModePrefs.setCouchMode(appPrefs, activeId, false)
                 switchActiveDeviceInPlace(null)
             }
             "wol" -> {

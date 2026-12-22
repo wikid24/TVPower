@@ -8,7 +8,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import com.nic.lgpower.R
-import com.nic.lgpower.ui.gestures.AirMouseEngine
+import com.nic.lgpower.core.AirMouseEngine
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.showPickerSheet
@@ -49,7 +49,10 @@ internal fun MainActivity.dispatchAirMouseMove(dx: Int, dy: Int) {
             if (pcSink().isConnected()) pcSink().move(dx, dy)
         }
         shieldMode -> {
-            if (shieldMouseClient.isReady()) shieldMouseClient.move(dx, dy)
+            if (shieldMouseClient.isReady()) {
+                maybeAutoSwitchLinkedTvOnInput()
+                shieldMouseClient.move(dx, dy)
+            }
         }
         lgMode -> {
             if (tvConnected) client.pointerMove(dx, dy)

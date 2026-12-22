@@ -30,7 +30,6 @@ import androidx.core.view.doOnPreDraw
 import com.nic.lgpower.R
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.pc.PcExperimental
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.webos.WebOsClient

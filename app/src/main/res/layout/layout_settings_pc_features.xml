@@ -182,9 +182,9 @@
 
 </LinearLayout>
 
-<!-- ─── PC TV HDMI LINK (GRADUATED STANDARD FEATURE) ─── -->
+<!-- ─── TV HDMI LINK (PCs & EXTERNAL STREAMING / MEDIA DEVICES) ─── -->
 <TextView
-    android:id="@+id/tv_section_pc_features"
+    android:id="@+id/tv_section_tv_hdmi_link"
     android:tag="section_label"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -197,7 +197,7 @@
     android:visibility="gone" />
 
 <LinearLayout
-    android:id="@+id/group_pc_features"
+    android:id="@+id/group_tv_hdmi_link"
     android:tag="surface_bg"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -249,7 +249,7 @@
     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
 
     <LinearLayout
-        android:id="@+id/row_pc_linked_tv"
+        android:id="@+id/row_hdmi_linked_tv"
         android:layout_width="match_parent"
         android:layout_height="52dp"
         android:orientation="horizontal"
@@ -270,7 +270,7 @@
             android:textSize="15sp" />
 
         <TextView
-            android:id="@+id/tv_pc_linked_tv_value"
+            android:id="@+id/tv_hdmi_linked_tv_value"
             android:tag="row_value"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -291,7 +291,7 @@
     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
 
     <LinearLayout
-        android:id="@+id/row_pc_linked_hdmi"
+        android:id="@+id/row_hdmi_linked_input"
         android:layout_width="match_parent"
         android:layout_height="52dp"
         android:orientation="horizontal"
@@ -313,7 +313,7 @@
             android:textSize="15sp" />
 
         <TextView
-            android:id="@+id/tv_pc_linked_hdmi_value"
+            android:id="@+id/tv_hdmi_linked_input_value"
             android:tag="row_value"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -334,7 +334,7 @@
     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="16dp" />
 
     <LinearLayout
-        android:id="@+id/row_pc_auto_hdmi"
+        android:id="@+id/row_hdmi_auto_switch"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:minHeight="52dp"
@@ -364,14 +364,14 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Switch the linked TV to this HDMI input on your first button press or input on the PC remote"
+                android:text="Switch the linked TV to this HDMI input on your first button press or input from the app, widgets, or QuickPad"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
         </LinearLayout>
 
         <Switch
-            android:id="@+id/switch_pc_auto_hdmi"
+            android:id="@+id/switch_hdmi_auto_switch"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"

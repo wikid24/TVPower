@@ -28,8 +28,8 @@ Lcom/nic/lgpower/ui/theme/IconRenderer;
 HSPLcom/nic/lgpower/ui/theme/IconRenderer;->**(**)**
 Lcom/nic/lgpower/core/AppExecutors;
 HSPLcom/nic/lgpower/core/AppExecutors;->**(**)**
-Lcom/nic/lgpower/ui/views/TouchpadGesture;
-HSPLcom/nic/lgpower/ui/views/TouchpadGesture;->**(**)**
+Lcom/nic/lgpower/ui/gestures/LgTouchpadGesture;
+HSPLcom/nic/lgpower/ui/gestures/LgTouchpadGesture;->**(**)**
 Lcom/nic/lgpower/devices/pc/PcTouchpadGesture;
 HSPLcom/nic/lgpower/devices/pc/PcTouchpadGesture;->**(**)**
 Lcom/nic/lgpower/devices/webos/WebOsClient;

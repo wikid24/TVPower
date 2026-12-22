@@ -10,7 +10,7 @@ import kotlin.math.hypot
  * Turns touches on a surface into LG webOS pointer moves, taps, and two-finger scrolls.
  * Shared across the full-screen overlay, the in-place touchpad, and QuickPadActivity.
  */
-internal class TouchpadGesture(
+internal class LgTouchpadGesture(
     private val client: WebOsClient,
     density: Float,
     private val hapticMovePx: Float,

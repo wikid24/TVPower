@@ -55,7 +55,6 @@ import com.nic.lgpower.devices.androidtv.ShieldMouseProto
 import com.nic.lgpower.devices.androidtv.ShieldProto
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.HidProtocol
-import com.nic.lgpower.devices.pc.PcExperimental
 import com.nic.lgpower.devices.pc.PcInputSink
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.pc.WifiPcProto
@@ -72,9 +71,9 @@ import com.nic.lgpower.devices.webos.WebOsIpHeal
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.ui.gestures.PcTouchpadGesture
-import com.nic.lgpower.ui.gestures.ShieldSwipePadGesture
+import com.nic.lgpower.ui.gestures.LgTouchpadGesture
 import com.nic.lgpower.ui.gestures.ShieldTouchpadGesture
-import com.nic.lgpower.ui.gestures.TouchpadGesture
+import com.nic.lgpower.ui.gestures.SwipePadGesture
 import com.nic.lgpower.ui.settings.SettingsActivity
 import com.nic.lgpower.ui.settings.SettingsBackupUi
 import com.nic.lgpower.ui.settings.showReleaseNotesDialog
@@ -90,11 +89,11 @@ import com.nic.lgpower.ui.views.UiKit
 import com.nic.lgpower.ui.views.showPickerSheet
 import com.nic.lgpower.ui.views.showWarningSheet
 import com.nic.lgpower.ui.widgets.WidgetRenderer
-import com.nic.lgpower.ui.main.MainActivity.Companion.PREF_BRIGHTNESS_SWIPE
-import com.nic.lgpower.ui.main.MainActivity.Companion.PREF_FULLSCREEN_TOUCHPAD
-import com.nic.lgpower.ui.main.MainActivity.Companion.PREF_SWIPE_PAD_HAPTIC
-import com.nic.lgpower.ui.main.MainActivity.Companion.PREF_TOUCHPAD_HAPTIC
-import com.nic.lgpower.ui.main.MainActivity.Companion.PREF_VOLUME_SWIPE
+import com.nic.lgpower.core.RemotePrefs.PREF_BRIGHTNESS_SWIPE
+import com.nic.lgpower.core.RemotePrefs.PREF_FULLSCREEN_TOUCHPAD
+import com.nic.lgpower.core.RemotePrefs.PREF_SWIPE_PAD_HAPTIC
+import com.nic.lgpower.core.RemotePrefs.PREF_TOUCHPAD_HAPTIC
+import com.nic.lgpower.core.RemotePrefs.PREF_VOLUME_SWIPE
 import com.nic.lgpower.ui.main.MainActivity.NavPadMode
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -368,7 +367,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
 
     // Overlay & pad-surface multi-touch gestures (haptics per-device, off by default)
     val touchpadHaptic = { TvStore.devBool(appPrefs, PREF_TOUCHPAD_HAPTIC, false) }
-    val overlayGesture = TouchpadGesture(client, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
+    val overlayGesture = LgTouchpadGesture(client, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
     val shieldOverlayMouseGesture = ShieldTouchpadGesture(shieldMouseClient, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
     val shieldPadMouseGesture = ShieldTouchpadGesture(shieldMouseClient, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
     val shieldStepPx = 28f * resources.displayMetrics.density
@@ -439,23 +438,23 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             .start()
     }
     val swipePadHaptic = { TvStore.devBool(appPrefs, PREF_SWIPE_PAD_HAPTIC, false) }
-    val swipePadGesture = ShieldSwipePadGesture(
+    val swipePadGesture = SwipePadGesture(
         density = resources.displayMetrics.density,
         hapticEnabled = swipePadHaptic,
         onDirection = { dir ->
             val cueId = when (dir) {
-                ShieldSwipePadGesture.Direction.UP -> R.id.iv_swipe_up
-                ShieldSwipePadGesture.Direction.DOWN -> R.id.iv_swipe_down
-                ShieldSwipePadGesture.Direction.LEFT -> R.id.iv_swipe_left
-                ShieldSwipePadGesture.Direction.RIGHT -> R.id.iv_swipe_right
+                SwipePadGesture.Direction.UP -> R.id.iv_swipe_up
+                SwipePadGesture.Direction.DOWN -> R.id.iv_swipe_down
+                SwipePadGesture.Direction.LEFT -> R.id.iv_swipe_left
+                SwipePadGesture.Direction.RIGHT -> R.id.iv_swipe_right
             }
             pulseSwipeCue(cueId, 0.32f)
             sendKeyCommand(haptic = false) {
                 val key = when (dir) {
-                    ShieldSwipePadGesture.Direction.UP -> RemoteKey.UP
-                    ShieldSwipePadGesture.Direction.DOWN -> RemoteKey.DOWN
-                    ShieldSwipePadGesture.Direction.LEFT -> RemoteKey.LEFT
-                    ShieldSwipePadGesture.Direction.RIGHT -> RemoteKey.RIGHT
+                    SwipePadGesture.Direction.UP -> RemoteKey.UP
+                    SwipePadGesture.Direction.DOWN -> RemoteKey.DOWN
+                    SwipePadGesture.Direction.LEFT -> RemoteKey.LEFT
+                    SwipePadGesture.Direction.RIGHT -> RemoteKey.RIGHT
                 }
                 dispatchActiveRemoteKey(key)
             }
@@ -480,7 +479,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
     )
 
     // Pad that stands in for the d-pad in Touchpad or Swipe Pad mode
-    val padGesture = TouchpadGesture(client, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
+    val padGesture = LgTouchpadGesture(client, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
     findViewById<View>(R.id.btn_pad_air_mouse)?.apply {
         setOnClickListener { toggleAirMouse(it) }
         setOnLongClickListener { showAirMouseSensitivityPicker(it); true }
@@ -518,6 +517,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         when {
             pcCouchMode -> pcCouchPadGesture?.onTouch(v, event) == true
             shieldMode -> {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) maybeAutoSwitchLinkedTvOnInput()
                 if (shieldMouseClient.isReady()) shieldPadMouseGesture.onTouch(v, event)
                 else handleShieldPadTouch(v, event)
             }
@@ -537,6 +537,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                         pcSink().setMouseButton(pcBtn, true)
                     } else if (shieldMode) {
                         if (shieldMouseClient.isReady()) {
+                            maybeAutoSwitchLinkedTvOnInput()
                             shieldMouseClient.button(buttonCode, true)
                         } else if (!shieldMouseClient.isPaired(shieldClient.deviceIp)) {
                             promptShieldMousePairing()
@@ -591,7 +592,10 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             }
             isLocked && when {
                 pcCouchMode -> pcCouchOverlayGesture?.onTouch(v, event) == true
-                shieldMode -> handleShieldPadTouch(v, event)
+                shieldMode -> {
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) maybeAutoSwitchLinkedTvOnInput()
+                    handleShieldPadTouch(v, event)
+                }
                 else -> overlayGesture.onTouch(v, event)
             }
         }

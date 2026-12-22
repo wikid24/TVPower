@@ -400,7 +400,7 @@
 
                     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="64dp" />
 
-                    <!-- TV HDMI Link & Experimental (PC only) -->
+                    <!-- PC Controls & Features (PCs) / TV HDMI Link (external streaming & media devices) -->
                     <LinearLayout
                         android:id="@+id/hub_row_pc_features"
                         android:layout_width="match_parent"
@@ -432,6 +432,7 @@
                             android:orientation="vertical">
 
                             <TextView
+                                android:id="@+id/tv_hub_pc_features_title"
                                 android:tag="row_label"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
@@ -965,7 +966,7 @@
         <include layout="@layout/layout_settings_shortcuts" />
 
         <!-- ══════════════════════════════════════════════════════════════════ -->
-        <!-- ─── SUB-PAGE 5B: TV HDMI LINK & EXPERIMENTAL (PC) ───            -->
+        <!-- ─── SUB-PAGE 5B: PC CONTROLS & TV HDMI LINK ───                  -->
         <!-- ══════════════════════════════════════════════════════════════════ -->
         <include layout="@layout/layout_settings_pc_features" />
 

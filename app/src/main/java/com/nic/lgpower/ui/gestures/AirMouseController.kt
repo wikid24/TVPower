@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Display
 import android.view.Surface
+import com.nic.lgpower.core.AirMouseEngine
 
 /**
  * Lifecycle-safe Android [SensorManager] controller for Air Mouse mode.

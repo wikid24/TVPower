@@ -27,6 +27,8 @@ import androidx.appcompat.content.res.AppCompatResources
 import com.nic.lgpower.BuildConfig
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.RemotePrefs
+import com.nic.lgpower.core.RightPill
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.ShieldProto
 import com.nic.lgpower.devices.pc.HidProtocol
@@ -37,6 +39,7 @@ import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.SystemBars
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
+import com.nic.lgpower.ui.views.DpadHighlightView
 import com.nic.lgpower.ui.widgets.WidgetRenderer
 import kotlin.math.abs
 
@@ -55,34 +58,6 @@ internal fun MainActivity.highlightColor(): Int {
         return ColorUtil.withAlpha(accent, if (theme.statusBarLightIcons) 0x38 else 0x48)
     }
     return if (!theme.statusBarLightIcons) 0x33FFFFFF.toInt() else 0x20000000.toInt()
-}
-
-internal class DpadHighlightView @JvmOverloads constructor(
-    ctx: Context,
-    color: Int = 0,
-) : View(ctx) {
-    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    private val oval = android.graphics.RectF()
-    private val sectorPath = android.graphics.Path()
-    private val clipPath = android.graphics.Path()
-    private val startAngles = floatArrayOf(225f, 315f, 45f, 135f) // up, right, down, left
-    var sector = -1
-
-    init {
-        isClickable = false; isFocusable = false
-        paint.color = color
-    }
-
-    override fun onDraw(canvas: android.graphics.Canvas) {
-        if (sector < 0) return
-        val cx = width / 2f; val cy = height / 2f; val r = minOf(cx, cy)
-        oval.set(cx - r, cy - r, cx + r, cy + r)
-        clipPath.reset(); clipPath.addOval(oval, android.graphics.Path.Direction.CW)
-        canvas.clipPath(clipPath)
-        sectorPath.reset(); sectorPath.moveTo(cx, cy)
-        sectorPath.arcTo(oval, startAngles[sector], 90f); sectorPath.close()
-        canvas.drawPath(sectorPath, paint)
-    }
 }
 
 internal fun MainActivity.setupDpadHighlight(): DpadHighlightView {
@@ -407,7 +382,7 @@ internal fun MainActivity.applyPadMode() {
         navPadMode = padDefault
     }
     val useFullscreen = hasPointerTouchpad() &&
-        TvStore.devBool(appPrefs, MainActivity.PREF_FULLSCREEN_TOUCHPAD, false) &&
+        TvStore.devBool(appPrefs, RemotePrefs.PREF_FULLSCREEN_TOUCHPAD, false) &&
         padDefault == MainActivity.NavPadMode.DPAD
     if (useFullscreen || (!hasPointerTouchpad() && navPadMode == MainActivity.NavPadMode.TOUCHPAD)) {
         navPadMode = MainActivity.NavPadMode.DPAD
@@ -459,7 +434,7 @@ internal fun MainActivity.applyPadMode() {
 }
 
 internal fun MainActivity.applyVolumeVisibility() {
-    val vis = if (TvStore.devBool(appPrefs, MainActivity.PREF_SHOW_VOLUME_BUTTONS, true)) View.VISIBLE else View.INVISIBLE
+    val vis = if (TvStore.devBool(appPrefs, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, true)) View.VISIBLE else View.INVISIBLE
     v<View>(R.id.volume_col).visibility = vis
     v<View>(R.id.volume_pill).visibility = vis
     applyBrightnessVisibility()
@@ -471,7 +446,7 @@ internal fun MainActivity.applyBrightnessVisibility() {
         pcMode -> false
         shieldMode && !androidTvMode -> false
         caps.supportsBrightnessPill && RightPill.get(appPrefs) != RightPill.CHANNEL ->
-            TvStore.devBool(appPrefs, MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER, true)
+            TvStore.devBool(appPrefs, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, true)
         caps.supportsChannelPill -> true
         else -> false
     }
@@ -523,7 +498,7 @@ internal fun MainActivity.setupBrightnessPill() {
             }
         },
         sliderEnabled = { true },
-        swipeEnabled = { TvStore.devBool(appPrefs, MainActivity.PREF_BRIGHTNESS_SWIPE, true) },
+        swipeEnabled = { TvStore.devBool(appPrefs, RemotePrefs.PREF_BRIGHTNESS_SWIPE, true) },
         onActionUp = { scheduleBrightnessRefresh() }
     )
 }

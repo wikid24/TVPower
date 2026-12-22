@@ -7,7 +7,7 @@ import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.pc.PcExperimental
+import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.ui.widgets.WidgetRenderer
 
 /**
@@ -266,7 +266,7 @@ object QuickAccessPrefs {
         if (device == null) return PadStartMode.DPAD
         val caps = DeviceCapabilities.forDevice(device)
         if (caps.isPc) {
-            if (!PcExperimental.isCouchMode(prefs, device.id)) return PadStartMode.TOUCHPAD
+            if (!PcModePrefs.isCouchMode(prefs, device.id)) return PadStartMode.TOUCHPAD
             return readSavedOrLegacyPadMode(prefs, device.id)
         }
         return when (readSavedOrLegacyPadMode(prefs, device.id)) {

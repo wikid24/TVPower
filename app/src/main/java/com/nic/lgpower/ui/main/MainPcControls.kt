@@ -37,7 +37,6 @@ import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.HidProtocol
-import com.nic.lgpower.devices.pc.PcExperimental
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.pc.WifiPcDiscovery
@@ -53,7 +52,7 @@ import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.PcKeyEditText
-import com.nic.lgpower.ui.views.PcKeyboardLogic
+import com.nic.lgpower.devices.pc.PcKeyboardLogic
 import com.nic.lgpower.ui.views.WrapLayout
 import com.nic.lgpower.ui.views.createDraggableBottomSheet
 import com.nic.lgpower.ui.views.showPickerSheet

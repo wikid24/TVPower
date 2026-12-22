@@ -99,7 +99,7 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
     fun flushPendingEdit() {
         cancelPendingEdit()
         val now = input.text?.toString().orEmpty()
-        val edit = com.nic.lgpower.ui.views.PcKeyboardLogic.computeCursorEdit(
+        val edit = com.nic.lgpower.devices.pc.PcKeyboardLogic.computeCursorEdit(
             previous = lastSent,
             current = now,
             previousCursor = cursorPos,
@@ -168,7 +168,7 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
     input.doAfterTextChanged { editable ->
         if (resetting) return@doAfterTextChanged
         val now = editable?.toString().orEmpty()
-        val preview = com.nic.lgpower.ui.views.PcKeyboardLogic.computeCursorEdit(
+        val preview = com.nic.lgpower.devices.pc.PcKeyboardLogic.computeCursorEdit(
             previous = lastSent,
             current = now,
             previousCursor = cursorPos,

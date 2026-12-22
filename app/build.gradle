@@ -21,8 +21,8 @@ android {
         applicationId "com.nic.lgpower"
         minSdk 26
         targetSdk 36
-        versionCode 104
-        versionName "1.61.1"
+        versionCode 105
+        versionName "1.62.0"
         // Strip ~80 unused AppCompat/AndroidX locale string tables from resources.arsc
         resourceConfigurations += ["en"]
     }

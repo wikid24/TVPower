@@ -32,12 +32,13 @@ TVPower/
 `TvPowerApp.kt` is the single root `Application` class; every other production file lives cleanly inside one of 4 top-level feature domains:
 
 ### 1. `core/` — App-Wide Infrastructure
-- **`core/`** — app-wide primitives & maintenance: `TvStore.kt`, `DeviceCapabilities.kt`, `RemoteExtras.kt`, `DemoMode.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`, `DeviceShortcutCodec`), `AppIconCache.kt`, `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`, `AppUpdater.kt`, `ReleaseNotes.kt`
+- **`core/`** — app-wide primitives & maintenance: `TvStore.kt`, `RemotePrefs.kt` (`RemotePrefs`, `RightPill`), `AirMouseEngine.kt`, `DeviceCapabilities.kt`, `RemoteExtras.kt`, `DemoMode.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`, `DeviceShortcutCodec`), `AppIconCache.kt`, `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`, `AppUpdater.kt`, `ReleaseNotes.kt`
 - **`core/network/`** — all LAN, HTTP, Wi-Fi, WoL & home-network detection: `AppHttp.kt`, `NoDelaySocketFactory.kt`, `LanNetwork.kt`, `LanHostValidator.kt`, `NetworkIdentifiers.kt` (`macList`, `sameUdn`, `scrubAddresses`), `LowLatencyWifi.kt`, `WakeOnLan.kt`, `HomeNetworkDetector.kt`
 
 ### 2. `devices/` — Pure Device Protocols, Discovery, Clients & Drivers (Zero UI)
 Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Proto`, `<Brand>Discovery` layout across every ecosystem — with zero cross-brand coupling (Samsung, Roku, and Android TV clients return `CommandResult` and `DeviceApp`/`DeviceInputSource` directly without importing `WebOsClient`):
 - `RemoteDriver.kt` — polymorphic driver interface (`executeAction`, `togglePower`, `listInputs`, `switchInput`, `listApps`, `sendText`, `sendDigit`, `sendNumpadKey`, `launchApp`, `loadShortcuts`, `hasLiveSession`, `probePorts`) & `RemoteDriverRegistry`
+- `TvHdmiLink.kt` — cross-device TV HDMI Link & Auto-Switch coordinator (PCs, Shield, Fire TV, Kodi, Plex, Jellyfin, and Roku streaming sticks → LG, Samsung, Sony, Vizio, Roku TV, Android TV) shared across `MainActivity`, Home-Screen Widgets, Lock Screen Remote, and `QuickPad`
 - `devices/webos/` — `WebOsDriver.kt`, `WebOsClient.kt`, `WebOsCommands.kt`, `WebOsSession.kt`, `WebOsDiscovery.kt`, `WebOsIpHeal.kt`, `WebOsIconCache.kt`, `LgIrCodes.kt`, `TypingSupport.kt`, `WakeAction.kt`
 - `devices/samsung/` — `SamsungDriver.kt`, `SamsungTvClient.kt`, `SamsungProto.kt`, `SamsungDiscovery.kt`
 - `devices/roku/` — `RokuDriver.kt`, `RokuClient.kt`, `RokuProto.kt`, `RokuDiscovery.kt`
@@ -48,7 +49,7 @@ Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Prot
 - `devices/kodi/` — `KodiDriver.kt`, `KodiClient.kt`, `KodiProto.kt`, `KodiDiscovery.kt`
 - `devices/plex/` — `PlexDriver.kt`, `PlexClient.kt`, `PlexProto.kt`, `PlexDiscovery.kt`
 - `devices/jellyfin/` — `JellyfinDriver.kt`, `JellyfinClient.kt`, `JellyfinProto.kt`, `JellyfinDiscovery.kt`
-- `devices/pc/` — `WifiPcDriver.kt`, `BluetoothPcDriver.kt`, `WifiPcClient.kt`, `WifiPcProto.kt`, `WifiPcDiscovery.kt`, `BluetoothHidClient.kt`, `HidProtocol.kt`, `PcInputSink.kt`, `PcShortcutStore.kt`, `PcExperimental.kt`
+- `devices/pc/` — `WifiPcDriver.kt`, `BluetoothPcDriver.kt`, `WifiPcClient.kt`, `WifiPcProto.kt`, `WifiPcDiscovery.kt`, `BluetoothHidClient.kt`, `HidProtocol.kt`, `PcInputSink.kt`, `PcKeyboardLogic.kt`, `PcModePrefs.kt`, `PcShortcutStore.kt`
 - `devices/smarthome/` — `SmartHomeModels.kt`, `SmartHomeStore.kt`, `SmartHomeController.kt`, `YeelightDriver.kt`, `YeelightProto.kt`
 
 ### 3. `quickaccess/` — Headless Background Controls & Services
@@ -61,7 +62,7 @@ Shared background execution & services backing home-screen widgets and the Lock 
 ### 4. `ui/` — Presentation Layer
 All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen Widgets:
 - `ui/main/` — `MainActivity.kt`, `MainState.kt`, `MainDeviceModes.kt`, `MainAirMouse.kt`, `MainExtrasBar.kt`, `MainPillsAndTheme.kt`, `MainPillsInput.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainPcControls.kt`, `MainPcSheets.kt`
-- `ui/gestures/` — touch-surface & gyroscope handlers: `LgTouchpadGesture.kt`, `ShieldTouchpadGesture.kt`, `ShieldSwipePadGesture.kt`, `PcTouchpadGesture.kt`, `AirMouseEngine.kt`, `AirMouseController.kt`
+- `ui/gestures/` — touch-surface & gyroscope handlers: `LgTouchpadGesture.kt`, `ShieldTouchpadGesture.kt`, `SwipePadGesture.kt`, `PcTouchpadGesture.kt`, `AirMouseController.kt`
 - `ui/quickpad/` — floating bottom-sheet overlay launched from widgets & Lock Screen Remote: `QuickPadActivity.kt`, `QuickPadPanels.kt`
 - `ui/widgets/` — unified home-screen widgets: `WidgetModels.kt`, `WidgetProviders.kt`, `WidgetActionReceiver.kt`, `WidgetConnectionStatus.kt`, `WidgetConfigActivity.kt`, `WidgetConfigPreviews.kt`, `WidgetConfigPickers.kt`
 - `ui/pc/` — PC dialogs & visual shortcut editor: `PcAppPickerDialog.kt`, `PcShortcutDialog.kt`, `PcShortcutsVisualEditor.kt`
@@ -69,7 +70,7 @@ All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen
 - `ui/settings/` — `SettingsActivity.kt`, `SettingsHub.kt`, `SettingsAppearance.kt`, `SettingsDeviceControls.kt`, `SettingsQuickAccess.kt`, `SettingsBackupUi.kt`, `TvDetailActivity.kt`, `DeviceOrderAdapter.kt`, `AppGridAdapter.kt`, `ReleaseNotesDialog.kt`, `ContactMail.kt`
 - `ui/setup/` — `SetupActivity.kt`, `SetupDiscovery.kt`, `SetupPairingFlows.kt`, `SetupBluetoothPc.kt`, `ShieldPairDialog.kt`
 - `ui/theme/` — `ThemeConfig.kt`, `ThemeManager.kt`, `ColorUtil.kt`, `ColorPickerDialog.kt`, `IconRenderer.kt`, `SystemBars.kt`
-- `ui/views/` — reusable custom Views & sheets: `UiKit.kt`, `DraggableBottomSheet.kt`, `ExtraButtonsSheet.kt`, `PickerSheet.kt`, `WarningSheet.kt`, `LockRevealView.kt`, `PcKeyEditText.kt`, `WrapLayout.kt`
+- `ui/views/` — reusable custom Views & sheets: `UiKit.kt`, `DraggableBottomSheet.kt`, `ExtraButtonsSheet.kt`, `PickerSheet.kt`, `WarningSheet.kt`, `DpadHighlightView.kt`, `LockRevealView.kt`, `PcKeyEditText.kt`, `WrapLayout.kt`
 
 ---
 

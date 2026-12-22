@@ -27,24 +27,27 @@ import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.HeadlessIdleReaper
+import com.nic.lgpower.core.RemotePrefs
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseClient
+import com.nic.lgpower.devices.TvHdmiLink
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.pc.PcInputSink
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.pc.WifiPcClient
+import com.nic.lgpower.devices.pc.WifiPcProto
 import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.samsung.SamsungTvClient
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.quickaccess.QuickActionExecutor
 import com.nic.lgpower.ui.gestures.PcTouchpadGesture
-import com.nic.lgpower.ui.gestures.ShieldSwipePadGesture
+import com.nic.lgpower.ui.gestures.LgTouchpadGesture
 import com.nic.lgpower.ui.gestures.ShieldTouchpadGesture
-import com.nic.lgpower.ui.gestures.TouchpadGesture
+import com.nic.lgpower.ui.gestures.SwipePadGesture
 import com.nic.lgpower.ui.main.MainActivity
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.IconRenderer
@@ -119,6 +122,7 @@ class QuickPadActivity : AppCompatActivity() {
         }
         targetDevice = resolved
         caps = DeviceCapabilities.forDevice(resolved)
+        refreshAutoSwitchFlag()
         val savedApps = loadSavedAppsForTarget()
 
         availableModes = buildList {
@@ -169,6 +173,8 @@ class QuickPadActivity : AppCompatActivity() {
             lgClientCache = null
             targetDevice = resolved
             caps = DeviceCapabilities.forDevice(resolved)
+            TvHdmiLink.notifyDeviceActivity(resolved.id)
+            refreshAutoSwitchFlag()
             val savedApps = loadSavedAppsForTarget()
             availableModes = buildList {
                 if (caps.supportsPointerTouchpad) add(PadMode.TOUCHPAD)
@@ -208,6 +214,8 @@ class QuickPadActivity : AppCompatActivity() {
                 return
             }
             targetDevice = latest
+            TvHdmiLink.notifyDeviceActivity(latest.id)
+            refreshAutoSwitchFlag()
         }
         warmTargetConnection()
     }
@@ -273,11 +281,62 @@ class QuickPadActivity : AppCompatActivity() {
         }
     }
 
-    internal fun pcSink(): PcInputSink = if (TvStore.isWifiPc(targetDevice)) {
-        WifiPcClient.getInstance(this)
-    } else {
-        BluetoothHidClient.getInstance(this)
+    @Volatile private var autoSwitchHdmiEligible = false
+
+    internal fun refreshAutoSwitchFlag() {
+        autoSwitchHdmiEligible = TvHdmiLink.isAutoSwitchPending(prefs, targetDevice.id, fromHeadless = true)
     }
+
+    internal fun maybeAutoSwitchLinkedTv() {
+        if (!autoSwitchHdmiEligible) return
+        autoSwitchHdmiEligible = false
+        val devId = targetDevice.id
+        TvHdmiLink.maybeTriggerAutoSwitch(this, prefs, devId, fromHeadless = true) { ok, switched, msg ->
+            if (!ok) {
+                refreshAutoSwitchFlag()
+            }
+            if (!ok || switched) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private val quickPadPcSink: PcInputSink by lazy {
+        object : PcInputSink {
+            private fun raw(): PcInputSink = if (TvStore.isWifiPc(targetDevice)) {
+                WifiPcClient.getInstance(this@QuickPadActivity)
+            } else {
+                BluetoothHidClient.getInstance(this@QuickPadActivity)
+            }
+            override fun isConnected(): Boolean = raw().isConnected()
+            override fun wakeLink() = raw().wakeLink()
+            override fun currentLedMask(): Int = raw().currentLedMask()
+            override fun move(dx: Int, dy: Int) { maybeAutoSwitchLinkedTv(); raw().move(dx, dy) }
+            override fun scroll(wheel: Int, pan: Int) { maybeAutoSwitchLinkedTv(); raw().scroll(wheel, pan) }
+            override fun setMouseButton(buttonBit: Int, down: Boolean) { if (down) maybeAutoSwitchLinkedTv(); raw().setMouseButton(buttonBit, down) }
+            override fun click(buttonBit: Int) { maybeAutoSwitchLinkedTv(); raw().click(buttonBit) }
+            override fun setModifier(modBit: Int, down: Boolean) { if (down) maybeAutoSwitchLinkedTv(); raw().setModifier(modBit, down) }
+            override fun sendKeyTap(keyCode: Int, modifiers: Int) { maybeAutoSwitchLinkedTv(); raw().sendKeyTap(keyCode, modifiers) }
+            override fun sendKeyRepeat(keyCode: Int, count: Int, modifiers: Int) { maybeAutoSwitchLinkedTv(); raw().sendKeyRepeat(keyCode, count, modifiers) }
+            override fun sendShortcut(parsed: HidProtocol.ParsedShortcut) { maybeAutoSwitchLinkedTv(); raw().sendShortcut(parsed) }
+            override fun sendText(text: String) { maybeAutoSwitchLinkedTv(); raw().sendText(text) }
+            override fun sendSystemAction(actionId: Int): Boolean {
+                if (actionId != WifiPcProto.SYS_LOCK &&
+                    actionId != WifiPcProto.SYS_SLEEP &&
+                    actionId != WifiPcProto.SYS_MONITOR_OFF &&
+                    actionId != WifiPcProto.SYS_SHUTDOWN
+                ) {
+                    maybeAutoSwitchLinkedTv()
+                }
+                return raw().sendSystemAction(actionId)
+            }
+            override fun releaseAll() = raw().releaseAll()
+        }
+    }
+
+    internal fun pcSink(): PcInputSink = quickPadPcSink
 
     private fun setHeaderStatus(text: String, dotColor: Int) {
         statusBadge?.text = text
@@ -941,15 +1000,15 @@ class QuickPadActivity : AppCompatActivity() {
                         Gravity.CENTER,
                     )
                 })
-                val swipeGesture = ShieldSwipePadGesture(
+                val swipeGesture = SwipePadGesture(
                     density = d,
-                    hapticEnabled = { TvStore.devBool(prefs, MainActivity.PREF_SWIPE_PAD_HAPTIC, false) },
+                    hapticEnabled = { TvStore.devBool(prefs, RemotePrefs.PREF_SWIPE_PAD_HAPTIC, false) },
                     onDirection = { dir ->
                         val act = when (dir) {
-                            ShieldSwipePadGesture.Direction.UP -> QuickAccessPrefs.MiniAction.UP
-                            ShieldSwipePadGesture.Direction.DOWN -> QuickAccessPrefs.MiniAction.DOWN
-                            ShieldSwipePadGesture.Direction.LEFT -> QuickAccessPrefs.MiniAction.LEFT
-                            ShieldSwipePadGesture.Direction.RIGHT -> QuickAccessPrefs.MiniAction.RIGHT
+                            SwipePadGesture.Direction.UP -> QuickAccessPrefs.MiniAction.UP
+                            SwipePadGesture.Direction.DOWN -> QuickAccessPrefs.MiniAction.DOWN
+                            SwipePadGesture.Direction.LEFT -> QuickAccessPrefs.MiniAction.LEFT
+                            SwipePadGesture.Direction.RIGHT -> QuickAccessPrefs.MiniAction.RIGHT
                         }
                         fireAction(act)
                     },
@@ -1008,7 +1067,7 @@ class QuickPadActivity : AppCompatActivity() {
                             mouse = mouse,
                             density = d,
                             hapticMovePx = 28f * d,
-                            hapticEnabled = { TvStore.devBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, false) },
+                            hapticEnabled = { TvStore.devBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, false) },
                         )
                         surface.setOnTouchListener { v, ev ->
                             if (!mouse.isPaired(targetDevice.ip)) {
@@ -1017,6 +1076,7 @@ class QuickPadActivity : AppCompatActivity() {
                                 }
                                 true
                             } else {
+                                if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) maybeAutoSwitchLinkedTv()
                                 gesture.onTouch(v, ev)
                             }
                         }
@@ -1024,6 +1084,7 @@ class QuickPadActivity : AppCompatActivity() {
                             theme = theme,
                             onLeft = {
                                 if (mouse.isPaired(targetDevice.ip)) {
+                                    maybeAutoSwitchLinkedTv()
                                     mouse.click(com.nic.lgpower.devices.androidtv.ShieldMouseProto.BTN_LEFT)
                                 } else {
                                     Toast.makeText(this, "Pair Shield Mouse in TV Power app first", Toast.LENGTH_SHORT).show()
@@ -1031,6 +1092,7 @@ class QuickPadActivity : AppCompatActivity() {
                             },
                             onRight = {
                                 if (mouse.isPaired(targetDevice.ip)) {
+                                    maybeAutoSwitchLinkedTv()
                                     mouse.click(com.nic.lgpower.devices.androidtv.ShieldMouseProto.BTN_RIGHT)
                                 } else {
                                     Toast.makeText(this, "Pair Shield Mouse in TV Power app first", Toast.LENGTH_SHORT).show()
@@ -1042,11 +1104,11 @@ class QuickPadActivity : AppCompatActivity() {
                         // Reuse the warm LG WebOsClient (active or pinnedTarget) without switching active device!
                         val webOs = lgWebOsClientFor(targetDevice)
                         AppExecutors.io { webOs.warmCommandAndPointer() }
-                        val gesture = TouchpadGesture(
+                        val gesture = LgTouchpadGesture(
                             client = webOs,
                             density = d,
                             hapticMovePx = 28f * d,
-                            hapticEnabled = { TvStore.devBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, false) },
+                            hapticEnabled = { TvStore.devBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, false) },
                         )
                         surface.setOnTouchListener { v, ev -> gesture.onTouch(v, ev) }
                     }

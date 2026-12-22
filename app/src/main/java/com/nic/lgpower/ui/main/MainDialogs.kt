@@ -175,7 +175,7 @@ internal fun MainActivity.showTextInputDialog() {
         cancelPcDialogPendingEdit()
         if (!pcMode) return true
         val current = editText.text?.toString() ?: ""
-        val edit = com.nic.lgpower.ui.views.PcKeyboardLogic.computeCursorEdit(
+        val edit = com.nic.lgpower.devices.pc.PcKeyboardLogic.computeCursorEdit(
             previous = syncedText,
             current = current,
             previousCursor = pcDialogCursorPos,
@@ -419,7 +419,7 @@ internal fun MainActivity.showTextInputDialog() {
         if (!shieldMode && !pcMode) return@doAfterTextChanged
         val current = editable?.toString() ?: ""
         if (pcMode) {
-            val preview = com.nic.lgpower.ui.views.PcKeyboardLogic.computeCursorEdit(
+            val preview = com.nic.lgpower.devices.pc.PcKeyboardLogic.computeCursorEdit(
                 previous = syncedText,
                 current = current,
                 previousCursor = pcDialogCursorPos,

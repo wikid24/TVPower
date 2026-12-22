@@ -9,13 +9,13 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * TV-style gesture Swipe Pad:
+ * Device-agnostic gesture Swipe Pad shared across all TVs, streaming boxes, PC Couch Mode, and QuickPad:
  * - One swipe gesture (Up / Down / Left / Right) triggers exactly one D-pad directional action,
  *   firing immediately once movement crosses the swipe threshold (no double-triggers on long swipes).
  * - Single tap sends OK (`DPAD_CENTER` / Enter).
  * - Press & hold (450 ms) sends a held OK (`keyDown` / `keyUp`) for context menus.
  */
-class ShieldSwipePadGesture(
+class SwipePadGesture(
     density: Float,
     private val hapticEnabled: () -> Boolean = { false },
     private val onDirection: (Direction) -> Unit,

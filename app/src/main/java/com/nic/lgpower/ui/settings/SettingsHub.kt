@@ -11,14 +11,15 @@ import androidx.core.widget.NestedScrollView
 import com.nic.lgpower.BuildConfig
 import com.nic.lgpower.R
 import com.nic.lgpower.core.DeviceCapabilities
-import com.nic.lgpower.ui.main.RightPill
+import com.nic.lgpower.core.RemotePrefs
+import com.nic.lgpower.core.RightPill
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.pc.PcExperimental
+import com.nic.lgpower.devices.TvHdmiLink
+import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
-import com.nic.lgpower.ui.main.MainActivity
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.views.UiKit
 
@@ -161,6 +162,8 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
                 "Keyboard Shortcuts"
             page == SettingsPage.SHORTCUTS && activeDev != null && TvStore.isKodi(activeDev) ->
                 "Kodi Add-ons"
+            page == SettingsPage.PC_FEATURES && activeDev != null && !TvStore.isPc(activeDev) ->
+                "TV HDMI Link"
             else -> page.title
         }
 
@@ -191,13 +194,14 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
         }
         if (activeDev != null) {
             val isPc = TvStore.isPc(activeDev)
-            val isPcCouch = isPc && PcExperimental.isCouchMode(prefs, activeDev.id)
+            val isPcCouch = isPc && PcModePrefs.isCouchMode(prefs, activeDev.id)
             val isSmartHome = TvStore.isSmartHome(activeDev)
             val controlsValid = (!isPc || isPcCouch) && !isSmartHome
             val shortcutsValid = !isSmartHome
+            val pcFeaturesValid = isPc || TvHdmiLink.supportsTvHdmiLink(activeDev, prefs)
             if ((currentPage == SettingsPage.CONTROLS && !controlsValid) ||
                 (currentPage == SettingsPage.SHORTCUTS && !shortcutsValid) ||
-                (currentPage == SettingsPage.PC_FEATURES && !isPc) ||
+                (currentPage == SettingsPage.PC_FEATURES && !pcFeaturesValid) ||
                 (currentPage == SettingsPage.SMART_HOME && !isSmartHome)
             ) {
                 openPage(SettingsPage.HUB, restoreScroll = false)
@@ -216,7 +220,7 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
         if (activeDev != null) {
             val caps = DeviceCapabilities.forDevice(activeDev)
             val isPc = TvStore.isPc(activeDev)
-            val isPcCouch = isPc && PcExperimental.isCouchMode(prefs, activeDev.id)
+            val isPcCouch = isPc && PcModePrefs.isCouchMode(prefs, activeDev.id)
             val isSmartHome = TvStore.isSmartHome(activeDev)
             val isLgTv = TvStore.isLgTv(activeDev)
 
@@ -226,7 +230,7 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
             val showControls = (!isPc || isPcCouch) && !isSmartHome
             val showPcApps = TvStore.isWifiPc(activeDev)
             val showShortcuts = !isSmartHome
-            val showPcFeatures = isPc
+            val showPcFeatures = isPc || TvHdmiLink.supportsTvHdmiLink(activeDev, prefs)
             val showSmartHome = isSmartHome
 
             activity.findViewById<View>(R.id.hub_row_controls).visibility =
@@ -251,7 +255,7 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
                     if (isLgTv) {
                         add(if (RightPill.get(prefs) == RightPill.CHANNEL) "Channel pill" else "Brightness pill")
                     }
-                    if (!TvStore.devBool(prefs, MainActivity.PREF_SHOW_VOLUME_BUTTONS, true)) {
+                    if (!TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, true)) {
                         add("Volume hidden")
                     }
                 }
@@ -294,29 +298,41 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
                 }
             }
 
-            // PC Controls & Features summary (PC only)
+            // PC Controls & Features (PCs) or TV HDMI Link (external streaming/media devices)
             if (showPcFeatures) {
-                val autoHdmi = PcExperimental.isAutoSwitchHdmi(prefs, activeDev.id)
-                val linkedTvId = PcExperimental.getLinkedTvId(prefs, activeDev.id)
+                val titleTv = activity.findViewById<TextView>(R.id.tv_hub_pc_features_title)
+                val sumTv = activity.findViewById<TextView>(R.id.tv_hub_pc_features_summary)
+                val autoHdmi = TvHdmiLink.isAutoSwitchHdmi(prefs, activeDev.id)
+                val linkedTvId = TvHdmiLink.getLinkedTvId(prefs, activeDev.id)
                 val linkedTvName = linkedTvId?.let { id -> devices.firstOrNull { it.id == id }?.name }
-                val parts = buildList {
-                    if (com.nic.lgpower.ui.gestures.AirMouseController.isSupported(activity)) {
-                        if (com.nic.lgpower.ui.gestures.AirMouseEngine.isEnabled(prefs, activeDev.id)) {
-                            val sens = com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(prefs, activeDev.id)
-                            val label = com.nic.lgpower.ui.gestures.AirMouseEngine.sensitivityLabel(sens)
-                                .substringBefore(" (")
-                            add("Air Mouse: $label")
-                        } else {
-                            add("Air Mouse off")
+                if (isPc) {
+                    titleTv.text = "PC Controls & Features"
+                    val parts = buildList {
+                        if (com.nic.lgpower.ui.gestures.AirMouseController.isSupported(activity)) {
+                            if (com.nic.lgpower.core.AirMouseEngine.isEnabled(prefs, activeDev.id)) {
+                                val sens = com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, activeDev.id)
+                                val label = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(sens)
+                                    .substringBefore(" (")
+                                add("Air Mouse: $label")
+                            } else {
+                                add("Air Mouse off")
+                            }
                         }
+                        if (autoHdmi && linkedTvName != null) add("Auto-HDMI: $linkedTvName")
+                        else if (linkedTvName != null) add("Linked: $linkedTvName")
+                        else add("Auto-HDMI off")
+                        add(if (isPcCouch) "Couch Remote on" else "Couch Remote off")
                     }
-                    if (autoHdmi && linkedTvName != null) add("Auto-HDMI: $linkedTvName")
-                    else if (linkedTvName != null) add("Linked: $linkedTvName")
-                    else add("Auto-HDMI off")
-                    add(if (isPcCouch) "Couch Remote on" else "Couch Remote off")
+                    sumTv.text = parts.joinToString(" · ")
+                } else {
+                    titleTv.text = "TV HDMI Link"
+                    val hdmiLabel = TvHdmiLink.hdmiLabel(TvHdmiLink.getLinkedHdmiInput(prefs, activeDev.id))
+                    sumTv.text = when {
+                        autoHdmi && linkedTvName != null -> "Auto-HDMI: $linkedTvName ($hdmiLabel)"
+                        linkedTvName != null -> "Linked: $linkedTvName ($hdmiLabel)"
+                        else -> "Auto-switch your TV's HDMI input"
+                    }
                 }
-                activity.findViewById<TextView>(R.id.tv_hub_pc_features_summary).text =
-                    parts.joinToString(" · ")
             }
 
             // Smart Lights summary

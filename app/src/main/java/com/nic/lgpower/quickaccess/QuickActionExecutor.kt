@@ -8,6 +8,7 @@ import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.core.network.WakeOnLan
 import com.nic.lgpower.devices.RemoteDriverRegistry
+import com.nic.lgpower.devices.TvHdmiLink
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.pc.PcInputSink
@@ -70,6 +71,7 @@ object QuickActionExecutor {
         val appCtx = context.applicationContext
         HeadlessIdleReaper.onBackgroundCommandStarted(appCtx)
         try {
+            TvHdmiLink.maybeTriggerAutoSwitch(appCtx, prefs, target.id, fromHeadless = true)
             val driver = RemoteDriverRegistry.forDevice(target)
             val outcome = driver?.executeAction(appCtx, prefs, target, action, deadlineMs)
                 ?: ActionOutcome(false, target.name, "Unsupported device type")
@@ -277,6 +279,7 @@ object QuickActionExecutor {
         val appCtx = context.applicationContext
         HeadlessIdleReaper.onBackgroundCommandStarted(appCtx)
         try {
+            TvHdmiLink.maybeTriggerAutoSwitch(appCtx, prefs, target.id, fromHeadless = true)
             val driver = RemoteDriverRegistry.forDevice(target)
             val outcome = driver?.launchApp(appCtx, prefs, target, appId, appTitle)
                 ?: ActionOutcome(false, target.name, "App launching isn't supported on ${target.name}")
@@ -310,6 +313,13 @@ object QuickActionExecutor {
                 return ActionOutcome(false, target.name, "Key shortcuts are only supported on PC devices")
             }
             val sys = PcShortcutStore.SystemAction.fromSpec(spec)
+            val isPowerDownAction = sys == PcShortcutStore.SystemAction.LOCK ||
+                sys == PcShortcutStore.SystemAction.SLEEP ||
+                sys == PcShortcutStore.SystemAction.MONITOR_OFF ||
+                sys == PcShortcutStore.SystemAction.SHUTDOWN
+            if (!isPowerDownAction) {
+                TvHdmiLink.maybeTriggerAutoSwitch(appCtx, prefs, target.id, fromHeadless = true)
+            }
             if (sys == PcShortcutStore.SystemAction.WAKE_ON_LAN) {
                 if (macList(target.mac).isEmpty()) {
                     return ActionOutcome(false, target.name, "No MAC address saved for ${target.name}")

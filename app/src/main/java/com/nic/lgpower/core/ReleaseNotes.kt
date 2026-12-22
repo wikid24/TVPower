@@ -11,6 +11,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(105, "1.62.0", "2026-12-22", listOf(
+            "Expanded TV HDMI Link & Auto-Switch HDMI beyond PCs to all external streaming and media devices (NVIDIA Shield, Amazon Fire TV, Kodi, Plex, Jellyfin, and Roku streaming sticks) via Settings › TV HDMI Link",
+            "Fixed Auto-Switch TV HDMI not triggering from Home-Screen Widgets, the Lock Screen Remote, or floating QuickPad, with smart session deduplication, automatic reset when switching to the TV, and skip guards for PC Sleep/Shutdown/Lock actions",
+            "Refactored graduated PC & HDMI modules into clean architecture boundaries (TvHdmiLink, PcModePrefs, RemotePrefs, core AirMouseEngine, PcKeyboardLogic, DpadHighlightView, SwipePadGesture, and LgTouchpadGesture)",
+        )),
         Release(104, "1.61.1", "2026-12-22", listOf(
             "Fixed the PC Trackpad Air Mouse button disappearing after switching from PC Couch Remote back to the regular Trackpad layout",
             "Removed duplicate Show Air Mouse and Air Mouse Sensitivity rows from Settings › Controls & Gestures when a PC is in Couch Remote mode so PC Air Mouse settings always live in one place under PC Controls & Features",

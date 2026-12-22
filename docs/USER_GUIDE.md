@@ -186,10 +186,10 @@ Prefer a TV-style living-room remote for your HTPC or gaming PC?
 3. Tap the **Menu** button to open your **More** PC shortcuts sheet, or **long-press Menu** anytime to jump straight back to the full PC Trackpad & Keyboard layout.
 
 ### TV HDMI Link (Auto-Switch TV Input)
-If your PC is plugged into an LG, Samsung, Sony, Vizio, Roku, or Android TV / Google TV:
-1. Open **Settings › PC Controls & Features › TV HDMI Link**.
+If your PC or external streaming/media device (**NVIDIA Shield, Amazon Fire TV, Kodi, Plex, Jellyfin, or Roku streaming stick**) is plugged into an LG, Samsung, Sony, Vizio, Roku, or Android TV / Google TV:
+1. Open **Settings › PC Controls & Features** (for PCs) or **Settings › TV HDMI Link** (for streaming/media devices).
 2. Pick your **Linked TV** and its **TV HDMI Input** (e.g., `HDMI 2`).
-3. Toggle **Auto-switch TV HDMI** on — on your first button press or trackpad input on the PC remote, TV Power automatically switches the linked TV to that HDMI port (skipping the switch on LG/Roku if the TV is already on that input).
+3. Toggle **Auto-switch TV HDMI** on — on your first button press, app launch, or trackpad/Air Mouse input from the main app, **Home-Screen Widgets**, **Lock Screen Remote**, or **QuickPad**, TV Power automatically switches the linked TV to that HDMI port (skipping the switch on LG/Roku if the TV is already on that input, and skipping PC sleep/shutdown/lock actions).
 
 ---
 

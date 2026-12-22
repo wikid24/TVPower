@@ -1,11 +1,11 @@
-package com.nic.lgpower.ui.gestures
+package com.nic.lgpower.core
 
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
- * Pure, JVM-testable gyroscope-to-cursor DSP engine for LG Magic Remote–style Air Mouse aiming.
+ * Pure, JVM-testable gyroscope-to-cursor DSP engine for Air Mouse aiming.
  *
  * Uses the device's gravity unit vector (when available) to project 3-axis angular velocity onto
  * true world-horizontal yaw and world-vertical pitch — so aiming stays natural whether the phone
@@ -135,7 +135,7 @@ class AirMouseEngine(
         val effPitch = smoothPitch * activeScale
         val effSpeed = speed - DEADZONE_RAD_S
 
-        // 5. Gentle Magic Remote–style acceleration curve (precise slow aim + quick flicks)
+        // 5. Gentle acceleration curve (precise slow aim + quick cross-screen flicks)
         val accel = 1f + (effSpeed * ACCEL_SLOPE).coerceAtMost(MAX_ACCEL_BOOST)
         val gain = baseGainPxPerRad * sensitivity.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY) * accel
 

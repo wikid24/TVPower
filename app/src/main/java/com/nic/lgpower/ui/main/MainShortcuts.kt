@@ -17,6 +17,7 @@ import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppIconCache
 import com.nic.lgpower.core.DeviceApp
+import com.nic.lgpower.core.RemotePrefs
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.PlayStoreMetadata
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
@@ -32,7 +33,7 @@ internal fun MainActivity.refreshShortcuts() {
     val outer = findViewById<LinearLayout>(R.id.shortcuts_row)
     val activeId = TvStore.activeId(appPrefs) ?: "_default"
     val baseSig = ThemeManager.getActiveBaseThemeSignature(this)
-    val style = MainActivity.getShortcutStyle(appPrefs)
+    val style = RemotePrefs.getShortcutStyle(appPrefs)
     val rawShortcuts = when {
         pcCouchMode -> if (wifiPcMode) appPrefs.getString(TvStore.shortcutsKey(appPrefs), "") else ""
         else -> appPrefs.getString(TvStore.shortcutsKey(appPrefs), null) ?: "_defaults"
@@ -93,7 +94,7 @@ internal fun MainActivity.refreshShortcuts() {
 
     val density = resources.displayMetrics.density
     val theme = ThemeManager.getActiveTheme(this)
-    val useIcons = style == MainActivity.STYLE_ICONS
+    val useIcons = style == RemotePrefs.STYLE_ICONS
     val isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val compactSingleRow = pcCouchMode || isLandscape
 

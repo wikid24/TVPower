@@ -4,8 +4,8 @@ import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
-import com.nic.lgpower.ui.main.MainActivity
-import com.nic.lgpower.devices.pc.PcExperimental
+import com.nic.lgpower.devices.TvHdmiLink
+import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.core.network.sameUdn
@@ -496,21 +496,22 @@ object TvStore {
             .remove("${SHORTCUTS}_$id")
             .remove("wake_action_$id")
             .remove("right_pill_$id")
-            .remove("${MainActivity.PREF_PAD_INSTEAD_OF_DPAD}_$id")
+            .remove("${RemotePrefs.PREF_PAD_INSTEAD_OF_DPAD}_$id")
             .remove("${QuickAccessPrefs.PREF_DEFAULT_NAV_PAD}_$id")
-            .remove("${MainActivity.PREF_FULLSCREEN_TOUCHPAD}_$id")
-            .remove("${MainActivity.PREF_TOUCHPAD_HAPTIC}_$id")
-            .remove("${MainActivity.PREF_SWIPE_PAD_HAPTIC}_$id")
-            .remove("${MainActivity.PREF_SHOW_VOLUME_BUTTONS}_$id")
-            .remove("${MainActivity.PREF_VOLUME_SWIPE}_$id")
-            .remove("${MainActivity.PREF_SHOW_BRIGHTNESS_SLIDER}_$id")
-            .remove("${MainActivity.PREF_BRIGHTNESS_SWIPE}_$id")
+            .remove("${RemotePrefs.PREF_FULLSCREEN_TOUCHPAD}_$id")
+            .remove("${RemotePrefs.PREF_TOUCHPAD_HAPTIC}_$id")
+            .remove("${RemotePrefs.PREF_SWIPE_PAD_HAPTIC}_$id")
+            .remove("${RemotePrefs.PREF_SHOW_VOLUME_BUTTONS}_$id")
+            .remove("${RemotePrefs.PREF_VOLUME_SWIPE}_$id")
+            .remove("${RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER}_$id")
+            .remove("${RemotePrefs.PREF_BRIGHTNESS_SWIPE}_$id")
             .remove(AppPrefs.muteKeyForDevice(id))
             .remove("samsung_frame_$id")
             .apply()
         PcShortcutStore.removeForDevice(prefs, id)
-        PcExperimental.removeForDevice(prefs, id)
-        com.nic.lgpower.ui.gestures.AirMouseEngine.removeForDevice(prefs, id)
+        PcModePrefs.removeForDevice(prefs, id)
+        TvHdmiLink.removeForDevice(prefs, id)
+        AirMouseEngine.removeForDevice(prefs, id)
         SmartHomeStore.removeForProfile(prefs, id)
         RemoteExtraButton.resetToDefaults(prefs, id)
         if (prefs.getString(ACTIVE, null) == id) {

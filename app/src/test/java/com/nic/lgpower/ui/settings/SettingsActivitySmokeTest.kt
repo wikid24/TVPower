@@ -63,6 +63,22 @@ class SettingsActivitySmokeTest {
             assertEquals(View.VISIBLE, activity.findViewById<View>(page.containerId).visibility)
         }
 
+        // Switch active device to Demo NVIDIA Shield and verify TV HDMI Link is exposed without PC Controls
+        val shield = TvStore.list(activity.prefs).first { TvStore.isShield(it) }
+        TvStore.switchTo(activity.prefs, shield.id)
+        activity.refreshDeviceSpecificUi()
+        activity.hubController.openPage(SettingsPage.HUB)
+        ShadowLooper.idleMainLooper()
+        assertEquals(View.VISIBLE, activity.findViewById<View>(com.nic.lgpower.R.id.hub_row_pc_features).visibility)
+        assertEquals(
+            "TV HDMI Link",
+            activity.findViewById<android.widget.TextView>(com.nic.lgpower.R.id.tv_hub_pc_features_title).text.toString(),
+        )
+        activity.hubController.openPage(SettingsPage.PC_FEATURES)
+        ShadowLooper.idleMainLooper()
+        assertEquals(View.GONE, activity.findViewById<View>(com.nic.lgpower.R.id.group_pc_controls).visibility)
+        assertEquals(View.VISIBLE, activity.findViewById<View>(com.nic.lgpower.R.id.group_tv_hdmi_link).visibility)
+
         controller.pause().stop().destroy()
     }
 
