@@ -435,7 +435,7 @@
                                 android:tag="row_label"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="TV HDMI Link &amp; Experimental"
+                                android:text="PC Controls &amp; Features"
                                 android:textColor="#FFFFFF"
                                 android:textSize="15.5sp" />
 
@@ -445,7 +445,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="Auto-switch TV HDMI input &amp; Couch Mode"
+                                android:text="Air Mouse, Couch Remote &amp; TV HDMI link"
                                 android:textColor="#8E8E93"
                                 android:textSize="12.5sp"
                                 android:maxLines="1"

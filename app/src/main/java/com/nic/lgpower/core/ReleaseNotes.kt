@@ -11,6 +11,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(103, "1.61.0", "2026-12-21", listOf(
+            "Added gyroscope Air Mouse cursor aiming for LG webOS, NVIDIA Shield, Wi-Fi PC, and Bluetooth PC — with gravity-compensated natural couch aim, touch-clutch pause, click stabilization, per-device sensitivity presets (long-press the Air button), and a per-device Show Air Mouse toggle in Settings",
+            "Promoted PC Couch Remote from Experimental to a standard feature under Settings › PC Controls & Features for both Wi-Fi and Bluetooth PCs",
+            "Upgraded PC Couch Remote and floating QuickPad keyboards to responsive mid-string cursor editing so fixing words mid-sentence moves the cursor instead of erasing and retyping the whole line",
+            "Hardened Air Mouse lifecycle and performance: zero-IPC cached display rotation across portrait & landscape flips, automatic pause when modal sheets or dialogs open, Back button to turn Air Mouse off, and full preference cleanup on device deletion",
+        )),
         Release(102, "1.60.2", "2026-12-21", listOf(
             "Updated the TV Power app launcher icon with a new 45°-tilted midnight-slate remote emblem, crimson power dot, segmented D-Pad, and wireless signal waves",
             "Added a dedicated Android 13+ Material You monochrome themed icon and updated the Android Recents task icon to match",

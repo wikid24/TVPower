@@ -525,6 +525,54 @@
 
                     </FrameLayout>
 
+                    <TextView
+                        android:id="@+id/tv_pad_air_hint"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:gravity="center"
+                        android:paddingHorizontal="14dp"
+                        android:text="Move phone to aim\nHold pad to pause\nLong-press Air for sensitivity"
+                        android:textColor="#88FFFFFF"
+                        android:textSize="11.5sp"
+                        android:lineSpacingExtra="2dp"
+                        android:visibility="gone" />
+
+                    <LinearLayout
+                        android:id="@+id/btn_pad_air_mouse"
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:layout_gravity="top|end"
+                        android:layout_marginTop="10dp"
+                        android:layout_marginEnd="10dp"
+                        android:paddingHorizontal="10dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:contentDescription="Toggle Air Mouse"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:id="@+id/iv_pad_air_mouse"
+                            android:layout_width="14dp"
+                            android:layout_height="14dp"
+                            android:src="@drawable/ic_air_mouse"
+                            android:scaleType="fitCenter"
+                            android:importantForAccessibility="no" />
+
+                        <TextView
+                            android:id="@+id/tv_pad_air_mouse"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:text="Air"
+                            android:textColor="#FFFFFF"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+
+                    </LinearLayout>
+
                     <LinearLayout
                         android:id="@+id/pad_mouse_buttons"
                         android:layout_width="match_parent"

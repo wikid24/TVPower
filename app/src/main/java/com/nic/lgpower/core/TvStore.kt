@@ -510,6 +510,7 @@ object TvStore {
             .apply()
         PcShortcutStore.removeForDevice(prefs, id)
         PcExperimental.removeForDevice(prefs, id)
+        com.nic.lgpower.ui.gestures.AirMouseEngine.removeForDevice(prefs, id)
         SmartHomeStore.removeForProfile(prefs, id)
         RemoteExtraButton.resetToDefaults(prefs, id)
         if (prefs.getString(ACTIVE, null) == id) {

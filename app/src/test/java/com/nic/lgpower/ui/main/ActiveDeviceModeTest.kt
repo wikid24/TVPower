@@ -77,19 +77,17 @@ class ActiveDeviceModeTest {
     }
 
     @Test
-    fun `couch mode requires both experimental toggle and couch preference on PC devices only`() {
+    fun `couch remote activates directly on PC devices only`() {
         val prefs = InMemorySharedPreferences()
         val pc = dev(TvStore.TYPE_WIFI_PC)
         val tv = dev(TvStore.TYPE_WEBOS)
 
+        assertFalse("Couch Remote defaults off on PC", ActiveDeviceMode.from(prefs, pc).isCouchMode)
+
         PcExperimental.setCouchMode(prefs, pc.id, true)
-        assertFalse("Couch mode stays off while experimental is off", ActiveDeviceMode.from(prefs, pc).isCouchMode)
+        assertTrue("Couch Remote activates directly without experimental gate", ActiveDeviceMode.from(prefs, pc).isCouchMode)
 
-        PcExperimental.setExperimentalEnabled(prefs, pc.id, true)
-        assertTrue("Couch mode activates once experimental + couch enabled", ActiveDeviceMode.from(prefs, pc).isCouchMode)
-
-        // Never activates on non-PC devices even if flags exist
-        PcExperimental.setExperimentalEnabled(prefs, tv.id, true)
+        // Never activates on non-PC devices even if pref exists
         PcExperimental.setCouchMode(prefs, tv.id, true)
         assertFalse(ActiveDeviceMode.from(prefs, tv).isCouchMode)
     }

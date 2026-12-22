@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Pointer cursor arrow -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M5.5,3.5 L5.5,18.2 L9.4,14.6 L12.2,20.2 L14.5,19.1 L11.7,13.5 L16.8,13.5 Z" />
+    <!-- Subtle motion wave arcs -->
+    <path
+        android:pathData="M15.2,4.5 A5.5,5.5 0 0 1 19.5,8.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M16.2,1.8 A8.8,8.8 0 0 1 22.2,7.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round" />
+</vector>

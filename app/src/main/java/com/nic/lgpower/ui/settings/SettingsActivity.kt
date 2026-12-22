@@ -208,6 +208,32 @@ class SettingsActivity : AppCompatActivity() {
         switchTouchpadHaptic.setOnCheckedChangeListener { _, v ->
             TvStore.setDevBool(prefs, MainActivity.PREF_TOUCHPAD_HAPTIC, v)
         }
+        val switchShowAirMouse = findViewById<Switch>(R.id.switch_show_air_mouse)
+        val switchPcShowAirMouse = findViewById<Switch>(R.id.switch_pc_show_air_mouse)
+        val tvAirMouseSens = findViewById<TextView>(R.id.tv_air_mouse_sensitivity_value)
+        val tvPcAirMouseSens = findViewById<TextView>(R.id.tv_pc_air_mouse_sensitivity_value)
+        fun refreshAirMouseSensLabels() {
+            val cur = com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(prefs, TvStore.activeId(prefs))
+            val label = com.nic.lgpower.ui.gestures.AirMouseEngine.sensitivityLabel(cur)
+            tvAirMouseSens.text = label
+            tvPcAirMouseSens.text = label
+        }
+        refreshAirMouseSensLabels()
+        val openAirMousePicker = View.OnClickListener {
+            val devId = TvStore.activeId(prefs)
+            val cur = com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(prefs, devId)
+            val items = com.nic.lgpower.ui.gestures.AirMouseEngine.SENSITIVITY_PRESETS.map { (v, label) ->
+                Triple(v.toString(), label, kotlin.math.abs(v - cur) < 0.05f)
+            }
+            showPickerSheet("Air Mouse Sensitivity", items) { picked ->
+                picked.toFloatOrNull()?.let { v ->
+                    com.nic.lgpower.ui.gestures.AirMouseEngine.setSensitivity(prefs, devId, v)
+                    refreshAirMouseSensLabels()
+                }
+            }
+        }
+        findViewById<View>(R.id.row_air_mouse_sensitivity).setOnClickListener(openAirMousePicker)
+        findViewById<View>(R.id.row_pc_air_mouse_sensitivity).setOnClickListener(openAirMousePicker)
         val switchSwipePadHaptic = findViewById<Switch>(R.id.switch_swipe_pad_haptic)
         switchSwipePadHaptic.isChecked = TvStore.devBool(prefs, MainActivity.PREF_SWIPE_PAD_HAPTIC, false)
         switchSwipePadHaptic.setOnCheckedChangeListener { _, v ->
@@ -259,6 +285,8 @@ class SettingsActivity : AppCompatActivity() {
             switchChannelPill,
             switchFullscreenPad,
             switchTouchpadHaptic,
+            switchShowAirMouse,
+            switchPcShowAirMouse,
             switchSwipePadHaptic,
             switchShowVolumeButtons,
             switchVolumeSwipe,
@@ -266,7 +294,6 @@ class SettingsActivity : AppCompatActivity() {
             switchBrightnessSwipe,
             findViewById(R.id.switch_accent_ok_button),
             findViewById(R.id.switch_pc_auto_hdmi),
-            findViewById(R.id.switch_pc_experimental_enable),
             findViewById(R.id.switch_pc_couch_mode),
         ).forEach { makeRowToggle(it) }
         switchKeepScreenOn.setOnCheckedChangeListener { sw, v ->
@@ -810,6 +837,8 @@ class SettingsActivity : AppCompatActivity() {
             R.id.switch_channel_pill,
             R.id.switch_fullscreen_touchpad,
             R.id.switch_touchpad_haptic,
+            R.id.switch_show_air_mouse,
+            R.id.switch_pc_show_air_mouse,
             R.id.switch_swipe_pad_haptic,
             R.id.switch_show_volume_buttons,
             R.id.switch_volume_swipe,
@@ -817,7 +846,6 @@ class SettingsActivity : AppCompatActivity() {
             R.id.switch_brightness_swipe,
             R.id.switch_keep_screen_on,
             R.id.switch_accent_ok_button,
-            R.id.switch_pc_experimental_enable,
             R.id.switch_pc_couch_mode,
             R.id.switch_pc_auto_hdmi,
             R.id.switch_mini_remote_enabled,

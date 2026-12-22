@@ -13,8 +13,8 @@ import com.nic.lgpower.devices.webos.WebOsClient
 
 /**
  * Per-PC extended features:
- * - Graduated (standard): Linked TV + HDMI Input auto-switch, and PC Apps & Steam Games picker.
- * - Experimental (opt-in): Shield-style Couch Remote layout toggle for PCs.
+ * - Couch Remote layout toggle (D-pad, in-place touchpad, and pinned app/game shortcuts).
+ * - Linked TV + HDMI Input auto-switch, and PC Apps & Steam Games picker.
  */
 object PcExperimental {
 
@@ -31,18 +31,8 @@ object PcExperimental {
         "HDMI_4" to "HDMI 4",
     )
 
-    fun isExperimentalEnabled(prefs: SharedPreferences, pcId: String? = TvStore.activeId(prefs)): Boolean {
-        val id = pcId ?: return false
-        return prefs.getBoolean("$PREF_EXP_ENABLED$id", false)
-    }
-
-    fun setExperimentalEnabled(prefs: SharedPreferences, pcId: String, enabled: Boolean) {
-        prefs.edit().putBoolean("$PREF_EXP_ENABLED$pcId", enabled).apply()
-    }
-
     fun isCouchMode(prefs: SharedPreferences, pcId: String? = TvStore.activeId(prefs)): Boolean {
         val id = pcId ?: return false
-        if (!isExperimentalEnabled(prefs, id)) return false
         return prefs.getBoolean("$PREF_COUCH_MODE$id", false)
     }
 

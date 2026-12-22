@@ -633,6 +633,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     wifiRepairDialog = null
     shieldMousePairDialog?.dismiss()
     shieldMousePairDialog = null
+    stopAirMouse()
     exitTouchpadFn?.invoke()
     numpadDialog?.dismiss()
     numpadDialog = null
@@ -651,6 +652,10 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     val activeDev = TvStore.active(appPrefs)
     lastActiveDeviceId = activeDev?.id
     refreshActiveMode(activeDev)
+    airMouseController.setSensitivity(
+        com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(appPrefs, activeDev?.id)
+    )
+    airMouseController.setBaseGain(airMouseBaseGainForActiveDevice())
     // Stop background keepalive pings/reconnects when switching away from Wi-Fi PC or Shield
     if (wasWifiPc && !wifiPcMode) wifiPc.disconnect()
     if (wasShield && !shieldMode) {
@@ -1016,7 +1021,7 @@ internal fun MainActivity.applyDeviceMode() {
     }
 
     if (pcCouchMode) {
-        // Shield-style Couch Remote for PCs: top app/Steam shortcuts, Power + Touchpad + Keyboard,
+        // Couch Remote for PCs: top app/Steam shortcuts, Power + Touchpad + Keyboard,
         // D-pad/in-place multi-touch PC trackpad with Left/Right click, Volume pill, and Media row.
         v<View>(R.id.col_media).visibility = View.INVISIBLE
         v<View>(R.id.brightness_col).visibility = View.INVISIBLE

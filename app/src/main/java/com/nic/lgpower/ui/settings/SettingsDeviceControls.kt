@@ -167,8 +167,8 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     findViewById<TextView>(R.id.tv_section_device_appearance).text = "$devPrefix · APPEARANCE"
     findViewById<TextView>(R.id.tv_section_controls).text = "$devPrefix · CONTROLS"
     findViewById<TextView>(R.id.tv_section_smart_home).text = "$devPrefix · SMART LIGHTS"
+    findViewById<TextView>(R.id.tv_section_pc_controls).text = "$devPrefix · PC CONTROLS"
     findViewById<TextView>(R.id.tv_section_pc_features).text = "$devPrefix · TV HDMI LINK"
-    findViewById<TextView>(R.id.tv_section_pc_experimental).text = "$devPrefix · EXPERIMENTAL"
     findViewById<TextView>(R.id.tv_section_shortcuts).text = when {
         isPc -> "$devPrefix · PC KEYBOARD SHORTCUTS"
         isKodi -> "$devPrefix · KODI ADD-ONS"
@@ -189,10 +189,10 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     findViewById<View>(R.id.group_controls).visibility = tvOrShieldVis
     findViewById<View>(R.id.tv_section_smart_home).visibility = smartHomeVis
     findViewById<View>(R.id.group_smart_home).visibility = smartHomeVis
+    findViewById<View>(R.id.tv_section_pc_controls).visibility = pcVis
+    findViewById<View>(R.id.group_pc_controls).visibility = pcVis
     findViewById<View>(R.id.tv_section_pc_features).visibility = pcVis
     findViewById<View>(R.id.group_pc_features).visibility = pcVis
-    findViewById<View>(R.id.tv_section_pc_experimental).visibility = pcVis
-    findViewById<View>(R.id.group_pc_experimental).visibility = pcVis
     findViewById<View>(R.id.tv_section_shortcuts).visibility = shortcutsSectionVis
     findViewById<View>(R.id.group_shortcuts).visibility = shortcutsSectionVis
     findViewById<View>(R.id.row_channel_pill).visibility = lgOnlyVis
@@ -230,6 +230,49 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     findViewById<View>(R.id.row_fullscreen_touchpad).visibility =
         if (hasTouchpadVis == View.VISIBLE && defaultNavPad == QuickAccessPrefs.PadStartMode.DPAD) View.VISIBLE else View.GONE
     findViewById<View>(R.id.row_touchpad_haptic).visibility = hasTouchpadVis
+    val gyroSupported = com.nic.lgpower.ui.gestures.AirMouseController.isSupported(this)
+    val hasAirMouseDevice = gyroSupported && (hasTouchpadVis == View.VISIBLE || isPc)
+    val airMouseShown = com.nic.lgpower.ui.gestures.AirMouseEngine.isEnabled(prefs, activeDev.id)
+    val airSensLabel = com.nic.lgpower.ui.gestures.AirMouseEngine.sensitivityLabel(
+        com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(prefs, activeDev.id)
+    )
+
+    val switchShowAir = findViewById<Switch>(R.id.switch_show_air_mouse)
+    val switchPcShowAir = findViewById<Switch>(R.id.switch_pc_show_air_mouse)
+    fun applyAirMouseRowVisibility(enabled: Boolean) {
+        findViewById<View>(R.id.row_show_air_mouse).visibility =
+            if (hasAirMouseDevice) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_air_mouse_sensitivity).visibility =
+            if (hasAirMouseDevice && enabled) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_pc_show_air_mouse).visibility =
+            if (gyroSupported && isPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_pc_air_mouse_sensitivity).visibility =
+            if (gyroSupported && isPc && enabled) View.VISIBLE else View.GONE
+        syncCardDividers(findViewById(R.id.group_controls))
+        syncCardDividers(findViewById(R.id.group_pc_controls))
+    }
+    switchShowAir.setOnCheckedChangeListener(null)
+    switchPcShowAir.setOnCheckedChangeListener(null)
+    switchShowAir.isChecked = airMouseShown
+    switchPcShowAir.isChecked = airMouseShown
+    var syncingAirToggle = false
+    val airToggleListener = android.widget.CompoundButton.OnCheckedChangeListener { _, checked ->
+        if (syncingAirToggle) return@OnCheckedChangeListener
+        syncingAirToggle = true
+        try {
+            com.nic.lgpower.ui.gestures.AirMouseEngine.setEnabled(prefs, activeDev.id, checked)
+            if (switchShowAir.isChecked != checked) switchShowAir.isChecked = checked
+            if (switchPcShowAir.isChecked != checked) switchPcShowAir.isChecked = checked
+            applyAirMouseRowVisibility(checked)
+        } finally {
+            syncingAirToggle = false
+        }
+    }
+    switchShowAir.setOnCheckedChangeListener(airToggleListener)
+    switchPcShowAir.setOnCheckedChangeListener(airToggleListener)
+    findViewById<TextView>(R.id.tv_air_mouse_sensitivity_value).text = airSensLabel
+    findViewById<TextView>(R.id.tv_pc_air_mouse_sensitivity_value).text = airSensLabel
+    applyAirMouseRowVisibility(airMouseShown)
     findViewById<View>(R.id.row_swipe_pad_haptic).visibility = swipePadVis
     findViewById<View>(R.id.row_show_volume_buttons).visibility = tvOrShieldVis
     val volSwipeVis = if (tvOrShieldVis == View.VISIBLE && showVolume) View.VISIBLE else View.GONE
@@ -372,30 +415,16 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         }
         refreshPcFeaturesCard()
 
-        // Remaining experimental feature: Shield-style Couch Remote layout
-        fun refreshPcExperimentalCard() {
-            val expEnabled = PcExperimental.isExperimentalEnabled(prefs, pcId)
-            val expSwitch = findViewById<Switch>(R.id.switch_pc_experimental_enable)
-            expSwitch.setOnCheckedChangeListener(null)
-            expSwitch.isChecked = expEnabled
-            expSwitch.setOnCheckedChangeListener { _, checked ->
-                PcExperimental.setExperimentalEnabled(prefs, pcId, checked)
-                refreshDeviceSpecificUi()
-            }
-
-            findViewById<View>(R.id.row_pc_couch_mode).visibility = if (expEnabled) View.VISIBLE else View.GONE
-            if (expEnabled) {
-                val couchSwitch = findViewById<Switch>(R.id.switch_pc_couch_mode)
-                couchSwitch.setOnCheckedChangeListener(null)
-                couchSwitch.isChecked = PcExperimental.isCouchMode(prefs, pcId)
-                couchSwitch.setOnCheckedChangeListener { _, checked ->
-                    PcExperimental.setCouchMode(prefs, pcId, checked)
-                    refreshDeviceSpecificUi()
-                }
-            }
-            syncCardDividers(findViewById(R.id.group_pc_experimental))
+        // Standard Couch Remote layout toggle for PCs
+        val couchSwitch = findViewById<Switch>(R.id.switch_pc_couch_mode)
+        couchSwitch.setOnCheckedChangeListener(null)
+        couchSwitch.isChecked = PcExperimental.isCouchMode(prefs, pcId)
+        couchSwitch.setOnCheckedChangeListener { _, checked ->
+            PcExperimental.setCouchMode(prefs, pcId, checked)
+            refreshDeviceSpecificUi()
+            hubController.refreshSummaries()
         }
-        refreshPcExperimentalCard()
+        syncCardDividers(findViewById(R.id.group_pc_controls))
 
         findViewById<View>(R.id.row_shortcut_style).visibility = if (isPcCouch) View.VISIBLE else View.GONE
         findViewById<View>(R.id.divider_shortcut_style).visibility = if (isPcCouch) View.VISIBLE else View.GONE

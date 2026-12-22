@@ -73,7 +73,9 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
     }
 
     var lastSent = ""
+    var cursorPos = 0
     var resetting = false
+    var pendingEdit: Runnable? = null
 
     val input = PcKeyEditText(this).apply {
         hint = "Type to send to ${targetDevice.name}…"
@@ -89,18 +91,57 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
     }
     activeKeyboardInput = input
 
+    fun cancelPendingEdit() {
+        pendingEdit?.let { input.removeCallbacks(it) }
+        pendingEdit = null
+    }
+
+    fun flushPendingEdit() {
+        cancelPendingEdit()
+        val now = input.text?.toString().orEmpty()
+        val edit = com.nic.lgpower.ui.views.PcKeyboardLogic.computeCursorEdit(
+            previous = lastSent,
+            current = now,
+            previousCursor = cursorPos,
+            currentSelectionEnd = input.selectionEnd,
+        )
+        if (edit.isNoOp) return
+        if (!sink.isConnected()) {
+            lastSent = now
+            cursorPos = now.length
+            return
+        }
+        if (edit.cursorDelta < 0) {
+            sink.sendKeyRepeat(HidProtocol.KEY_LEFT, -edit.cursorDelta)
+        } else if (edit.cursorDelta > 0) {
+            sink.sendKeyRepeat(HidProtocol.KEY_RIGHT, edit.cursorDelta)
+        }
+        if (edit.backspaces > 0) {
+            sink.sendKeyRepeat(HidProtocol.KEY_BACKSPACE, edit.backspaces)
+        }
+        if (edit.textToType.isNotEmpty()) {
+            sink.sendText(edit.textToType)
+        }
+        lastSent = now
+        cursorPos = edit.newCursor
+    }
+
     fun clearBuffer() {
+        cancelPendingEdit()
         resetting = true
         lastSent = ""
+        cursorPos = 0
         input.setText("")
         resetting = false
     }
 
     input.onEmptyBackspace = {
+        flushPendingEdit()
         if (sink.isConnected()) sink.sendKeyTap(HidProtocol.KEY_BACKSPACE)
     }
     input.setOnEditorActionListener { _, actionId, _ ->
         if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
+            flushPendingEdit()
             if (sink.isConnected()) sink.sendKeyTap(HidProtocol.KEY_ENTER)
             clearBuffer()
             true
@@ -110,10 +151,12 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
         if (ev.action == KeyEvent.ACTION_DOWN) {
             when (keyCode) {
                 KeyEvent.KEYCODE_DEL -> if (input.text.isNullOrEmpty()) {
+                    flushPendingEdit()
                     if (sink.isConnected()) sink.sendKeyTap(HidProtocol.KEY_BACKSPACE)
                     return@setOnKeyListener true
                 }
                 KeyEvent.KEYCODE_ENTER -> {
+                    flushPendingEdit()
                     if (sink.isConnected()) sink.sendKeyTap(HidProtocol.KEY_ENTER)
                     clearBuffer()
                     return@setOnKeyListener true
@@ -125,20 +168,38 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
     input.doAfterTextChanged { editable ->
         if (resetting) return@doAfterTextChanged
         val now = editable?.toString().orEmpty()
-        if (now == lastSent) return@doAfterTextChanged
-        if (!sink.isConnected()) {
-            lastSent = now
+        val preview = com.nic.lgpower.ui.views.PcKeyboardLogic.computeCursorEdit(
+            previous = lastSent,
+            current = now,
+            previousCursor = cursorPos,
+            currentSelectionEnd = input.selectionEnd,
+        )
+        if (preview.isNoOp) {
+            cancelPendingEdit()
             return@doAfterTextChanged
         }
-        var common = 0
-        val minLen = minOf(lastSent.length, now.length)
-        while (common < minLen && lastSent[common] == now[common]) common++
-        val deletes = lastSent.length - common
-        val additions = now.substring(common)
-        repeat(deletes) { sink.sendKeyTap(HidProtocol.KEY_BACKSPACE) }
-        if (additions.isNotEmpty()) sink.sendText(additions)
-        lastSent = now
+        if (preview.shouldCoalesce || pendingEdit != null) {
+            cancelPendingEdit()
+            val task = Runnable {
+                pendingEdit = null
+                flushPendingEdit()
+            }
+            pendingEdit = task
+            input.postDelayed(task, 220L)
+        } else {
+            flushPendingEdit()
+        }
     }
+    input.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) = Unit
+        override fun onViewDetachedFromWindow(v: View) {
+            if (pendingEdit != null) {
+                flushPendingEdit()
+            } else {
+                cancelPendingEdit()
+            }
+        }
+    })
     inputRow.addView(input)
 
     val clearBtn = ImageButton(this).apply {
@@ -182,10 +243,19 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 if (sink.isConnected()) {
+                    if (hidCode == HidProtocol.KEY_BACKSPACE && !input.text.isNullOrEmpty()) {
+                        input.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+                        input.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+                        return@setOnClickListener
+                    }
+                    flushPendingEdit()
                     if (hidCode == -1) {
                         sink.sendKeyTap(0, HidProtocol.MOD_LEFT_GUI)
                     } else {
                         sink.sendKeyTap(hidCode)
+                        if (hidCode == HidProtocol.KEY_ENTER) {
+                            clearBuffer()
+                        }
                     }
                 } else {
                     Toast.makeText(this@renderPcKeyboardPanel, "${targetDevice.name} is not connected", Toast.LENGTH_SHORT).show()

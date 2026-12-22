@@ -35,7 +35,7 @@ internal enum class SettingsPage(
     DEVICES(R.id.page_devices, "Manage Devices"),
     CONTROLS(R.id.page_controls, "Controls & Gestures", deviceScoped = true),
     SHORTCUTS(R.id.page_shortcuts, "App Shortcuts", deviceScoped = true),
-    PC_FEATURES(R.id.page_pc_features, "TV HDMI Link & Experimental", deviceScoped = true),
+    PC_FEATURES(R.id.page_pc_features, "PC Controls & Features", deviceScoped = true),
     SMART_HOME(R.id.page_smart_home, "Smart Lights", deviceScoped = true),
     DEVICE_APPEARANCE(R.id.page_device_appearance, "Theme & Accent", deviceScoped = true),
     QUICK_ACCESS(R.id.page_quick_access, "Lock Screen Remote"),
@@ -294,16 +294,26 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
                 }
             }
 
-            // TV HDMI Link & Experimental summary (PC only)
+            // PC Controls & Features summary (PC only)
             if (showPcFeatures) {
                 val autoHdmi = PcExperimental.isAutoSwitchHdmi(prefs, activeDev.id)
                 val linkedTvId = PcExperimental.getLinkedTvId(prefs, activeDev.id)
                 val linkedTvName = linkedTvId?.let { id -> devices.firstOrNull { it.id == id }?.name }
                 val parts = buildList {
+                    if (com.nic.lgpower.ui.gestures.AirMouseController.isSupported(activity)) {
+                        if (com.nic.lgpower.ui.gestures.AirMouseEngine.isEnabled(prefs, activeDev.id)) {
+                            val sens = com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(prefs, activeDev.id)
+                            val label = com.nic.lgpower.ui.gestures.AirMouseEngine.sensitivityLabel(sens)
+                                .substringBefore(" (")
+                            add("Air Mouse: $label")
+                        } else {
+                            add("Air Mouse off")
+                        }
+                    }
                     if (autoHdmi && linkedTvName != null) add("Auto-HDMI: $linkedTvName")
                     else if (linkedTvName != null) add("Linked: $linkedTvName")
                     else add("Auto-HDMI off")
-                    add(if (isPcCouch) "Couch Mode on" else "Couch Mode off")
+                    add(if (isPcCouch) "Couch Remote on" else "Couch Remote off")
                 }
                 activity.findViewById<TextView>(R.id.tv_hub_pc_features_summary).text =
                     parts.joinToString(" · ")

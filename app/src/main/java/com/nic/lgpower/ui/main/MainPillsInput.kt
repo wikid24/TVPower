@@ -350,9 +350,11 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         }
         btnTpBack?.backgroundTintList = android.content.res.ColorStateList.valueOf(th.surfaceBg)
         btnTpBack?.imageTintList = android.content.res.ColorStateList.valueOf(th.primaryText)
+        refreshAirMouseUi()
     }
 
     fun exitTouchpad() {
+        stopAirMouse()
         lockHandler.removeCallbacksAndMessages(null)
         resetBorder()
         isLocked = false
@@ -360,6 +362,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         touchpadOverlay?.visibility = View.GONE
         btnExit?.visibility = View.GONE
         touchpadHint?.visibility = View.GONE
+        refreshAirMouseUi()
     }
     exitTouchpadFn = ::exitTouchpad
 
@@ -478,9 +481,22 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
 
     // Pad that stands in for the d-pad in Touchpad or Swipe Pad mode
     val padGesture = TouchpadGesture(client, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
+    findViewById<View>(R.id.btn_pad_air_mouse)?.apply {
+        setOnClickListener { toggleAirMouse(it) }
+        setOnLongClickListener { showAirMouseSensitivityPicker(it); true }
+    }
     findViewById<View>(R.id.pad_surface).setOnTouchListener { v, event ->
         if (navPadMode == NavPadMode.SWIPE_PAD) {
             return@setOnTouchListener swipePadGesture.onTouch(v, event)
+        }
+        if (airMouseController.isActive) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> airMouseController.setPaused(true)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    airMouseController.setPaused(false)
+                    airMouseController.stabilizeForClick()
+                }
+            }
         }
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             // The remote sits in a ScrollView that would otherwise take over a vertical drag
@@ -513,6 +529,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    airMouseController.stabilizeForClick()
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     animPress(v)
                     if (pcCouchMode) {
@@ -563,13 +580,27 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         // Apply press animations BEFORE bindMouseButton / ov touch listener so mouse buttons aren't overwritten
         applyPressAnimations(ov)
         ov.setOnTouchListener { v, event ->
+            if (isLocked && airMouseController.isActive) {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> airMouseController.setPaused(true)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        airMouseController.setPaused(false)
+                        airMouseController.stabilizeForClick()
+                    }
+                }
+            }
             isLocked && when {
                 pcCouchMode -> pcCouchOverlayGesture?.onTouch(v, event) == true
                 shieldMode -> handleShieldPadTouch(v, event)
                 else -> overlayGesture.onTouch(v, event)
             }
         }
+        ov.findViewById<View>(R.id.btn_touchpad_air_mouse)?.apply {
+            setOnClickListener { toggleAirMouse(it) }
+            setOnLongClickListener { showAirMouseSensitivityPicker(it); true }
+        }
         btnTpBack?.setOnClickListener {
+            airMouseController.stabilizeForClick()
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             when {
                 pcCouchMode -> pcSink().sendKeyTap(HidProtocol.KEY_ESC, 0)

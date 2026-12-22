@@ -75,13 +75,27 @@ internal fun MainActivity.setupPcModeControls() {
             dragBadge.visibility = if (dragging) View.VISIBLE else View.GONE
         },
         onMouseClick = {
+            airMouseController.stabilizeForClick()
             flushPendingPcTextEdit()
             clearPcKeyboardBuffer()
         },
     ).also {
         it.isCtrlLocked = { (pcLockedMods and HidProtocol.MOD_LEFT_CTRL) != 0 }
     }
+    findViewById<View>(R.id.btn_pc_air_mouse)?.apply {
+        setOnClickListener { toggleAirMouse(it) }
+        setOnLongClickListener { showAirMouseSensitivityPicker(it); true }
+    }
     surface.setOnTouchListener { v, ev ->
+        if (airMouseController.isActive) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> airMouseController.setPaused(true)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    airMouseController.setPaused(false)
+                    airMouseController.stabilizeForClick()
+                }
+            }
+        }
         pcTouchpadGesture?.onTouch(v, ev) ?: false
     }
     findViewById<View>(R.id.pc_status_banner).setOnClickListener {

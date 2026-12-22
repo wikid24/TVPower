@@ -1,0 +1,156 @@
+package com.nic.lgpower.ui.gestures
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AirMouseEngineTest {
+
+    @Test
+    fun deadzone_filtersMicroTremorNoise() {
+        val engine = AirMouseEngine(sensitivity = 1.0f)
+        engine.updateGravity(0f, 0f, 9.81f) // flat face-up
+        assertNull(engine.onGyroSample(0f, 0f, 0f, 1_000_000_000L, 1000L))
+        // 0.02 rad/s is below DEADZONE_RAD_S (0.038)
+        assertNull(engine.onGyroSample(0.015f, 0.01f, -0.02f, 1_020_000_000L, 1020L))
+        assertNull(engine.onGyroSample(-0.01f, 0.005f, 0.02f, 1_040_000_000L, 1040L))
+    }
+
+    @Test
+    fun yawRight_movesCursorRightAcrossFlatCouchAndUprightHolds() {
+        // 1. Flat face-up: turning right is negative Z rotation
+        val flat = AirMouseEngine()
+        flat.updateGravity(0f, 0f, 9.81f)
+        flat.onGyroSample(0f, 0f, 0f, 1_000_000_000L, 1000L)
+        val dFlat = flat.onGyroSample(0f, 0f, -0.8f, 1_020_000_000L, 1020L)
+        assertNotNull(dFlat)
+        assertTrue("Expected dx > 0 when turning right flat, got $dFlat", dFlat!!.first > 0)
+        assertEquals(0, dFlat.second)
+
+        // 2. Upright portrait: turning right is negative Y rotation
+        val upright = AirMouseEngine()
+        upright.updateGravity(0f, 9.81f, 0f)
+        upright.onGyroSample(0f, 0f, 0f, 1_000_000_000L, 1000L)
+        val dUp = upright.onGyroSample(0f, -0.8f, 0f, 1_020_000_000L, 1020L)
+        assertNotNull(dUp)
+        assertTrue("Expected dx > 0 when turning right upright, got $dUp", dUp!!.first > 0)
+        assertEquals(0, dUp.second)
+    }
+
+    @Test
+    fun pitchUp_movesCursorUpwardEvenWhenPhoneIsRolled() {
+        val engine = AirMouseEngine()
+        // Phone held upright and rolled ~30° (gravity has X and Y components)
+        engine.updateGravity(-4.9f, 8.5f, 0f)
+        engine.onGyroSample(0f, 0f, 0f, 1_000_000_000L, 1000L)
+        // Pure pitch up around horizontal right axis should produce dy < 0 and minimal dx drift
+        val d = engine.onGyroSample(0.866f, 0.5f, 0f, 1_020_000_000L, 1020L)
+        assertNotNull(d)
+        assertTrue("Expected dy < 0 when pitching up, got $d", d!!.second < 0)
+        assertEquals(0, d.first)
+    }
+
+    @Test
+    fun clutchPause_andClickStabilization_suppressMotionCleanly() {
+        val engine = AirMouseEngine()
+        engine.updateGravity(0f, 0f, 9.81f)
+        engine.onGyroSample(0f, 0f, 0f, 1_000_000_000L, 1000L)
+
+        // Clutch pause blocks motion
+        engine.setPaused(true)
+        assertNull(engine.onGyroSample(0f, 0f, -1.5f, 1_020_000_000L, 1020L))
+        engine.setPaused(false)
+
+        // Click stabilization blocks jitter for 120ms, then resumes cleanly
+        engine.suppressForClick(nowMs = 2000L, durationMs = 120L)
+        assertNull(engine.onGyroSample(0.5f, 0f, -1.2f, 2_050_000_000L, 2050L))
+        assertNull(engine.onGyroSample(0.5f, 0f, -1.2f, 2_100_000_000L, 2100L))
+        val resumed = engine.onGyroSample(0f, 0f, -1.0f, 2_140_000_000L, 2140L)
+        assertNotNull(resumed)
+        assertTrue(resumed!!.first > 0)
+    }
+
+    @Test
+    fun remapForDisplayRotation_mapsAllFourOrientations() {
+        assertEquals(Triple(1f, 2f, 3f), AirMouseEngine.remapForDisplayRotation(1f, 2f, 3f, 0))
+        assertEquals(Triple(2f, -1f, 3f), AirMouseEngine.remapForDisplayRotation(1f, 2f, 3f, 1))
+        assertEquals(Triple(-1f, -2f, 3f), AirMouseEngine.remapForDisplayRotation(1f, 2f, 3f, 2))
+        assertEquals(Triple(-2f, 1f, 3f), AirMouseEngine.remapForDisplayRotation(1f, 2f, 3f, 3))
+    }
+
+    @Test
+    fun sensitivityLabel_andPerDevicePrefs_workCorrectly() {
+        assertEquals("Low (Precise)", AirMouseEngine.sensitivityLabel(0.65f))
+        assertEquals("Balanced (Default)", AirMouseEngine.sensitivityLabel(1.0f))
+        assertEquals("Fast", AirMouseEngine.sensitivityLabel(1.4f))
+        assertEquals("Very Fast", AirMouseEngine.sensitivityLabel(1.85f))
+        assertEquals("Ultra", AirMouseEngine.sensitivityLabel(2.35f))
+
+        val prefs = com.nic.lgpower.testutil.InMemorySharedPreferences()
+        assertEquals(AirMouseEngine.DEFAULT_SENSITIVITY, AirMouseEngine.getSensitivity(prefs, "pc-1"), 0.001f)
+        AirMouseEngine.setSensitivity(prefs, "pc-1", 1.85f)
+        assertEquals(1.85f, AirMouseEngine.getSensitivity(prefs, "pc-1"), 0.001f)
+        assertEquals(AirMouseEngine.DEFAULT_SENSITIVITY, AirMouseEngine.getSensitivity(prefs, "lg-1"), 0.001f)
+
+        assertTrue(AirMouseEngine.isEnabled(prefs, "pc-1"))
+        AirMouseEngine.setEnabled(prefs, "pc-1", false)
+        assertEquals(false, AirMouseEngine.isEnabled(prefs, "pc-1"))
+        assertTrue(AirMouseEngine.isEnabled(prefs, "lg-1"))
+
+        AirMouseEngine.removeForDevice(prefs, "pc-1")
+        assertTrue(AirMouseEngine.isEnabled(prefs, "pc-1"))
+        assertEquals(AirMouseEngine.DEFAULT_SENSITIVITY, AirMouseEngine.getSensitivity(prefs, "pc-1"), 0.001f)
+    }
+
+    @Test
+    fun resumeAfterPause_doesNotJumpOnFirstSample() {
+        val engine = AirMouseEngine(sensitivity = 1.0f)
+        engine.updateGravity(0f, 0f, 9.81f)
+        engine.onGyroSample(0f, 0f, 0f, 1_000_000_000L, 1000L)
+
+        engine.setPaused(true)
+        assertNull(engine.onGyroSample(0f, 0f, -2.0f, 1_500_000_000L, 1500L))
+        engine.setPaused(false)
+
+        // First sample after unpausing establishes fresh timestamp baseline (no huge dt jump)
+        assertNull(engine.onGyroSample(0f, 0f, -1.5f, 2_000_000_000L, 2000L))
+        // Next sample moves smoothly
+        val moved = engine.onGyroSample(0f, 0f, -1.5f, 2_020_000_000L, 2020L)
+        assertNotNull(moved)
+        assertTrue(moved!!.first in 1..AirMouseEngine.MAX_STEP_PX)
+    }
+
+    @Test
+    fun concurrentAccess_isThreadSafe() {
+        val engine = AirMouseEngine(sensitivity = 1.4f, baseGainPxPerRad = 1750f)
+        val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val t1 = Thread {
+            runCatching {
+                var ts = 1_000_000_000L
+                repeat(2_000) { i ->
+                    engine.updateGravity(0f, 6.9f, 6.9f)
+                    val delta = engine.onGyroSample(0.1f, -0.5f, -0.3f, ts, 1000L + i)
+                    if (delta != null) {
+                        assertTrue(delta.first in -AirMouseEngine.MAX_STEP_PX..AirMouseEngine.MAX_STEP_PX)
+                        assertTrue(delta.second in -AirMouseEngine.MAX_STEP_PX..AirMouseEngine.MAX_STEP_PX)
+                    }
+                    ts += 10_000_000L
+                }
+            }.onFailure { errors.add(it) }
+        }
+        val t2 = Thread {
+            runCatching {
+                repeat(500) { i ->
+                    engine.setPaused(i % 2 == 0)
+                    engine.suppressForClick(1000L + i * 2L, 30L)
+                }
+                engine.setPaused(false)
+            }.onFailure { errors.add(it) }
+        }
+        t1.start(); t2.start()
+        t1.join(); t2.join()
+        assertTrue("Unexpected thread errors: $errors", errors.isEmpty())
+    }
+}

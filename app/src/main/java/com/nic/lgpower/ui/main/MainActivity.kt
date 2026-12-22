@@ -108,6 +108,20 @@ class MainActivity : AppCompatActivity() {
     internal val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
     internal val btHid by lazy { BluetoothHidClient.getInstance(this) }
     internal val wifiPc by lazy { WifiPcClient.getInstance(this) }
+    internal val airMouseSupported: Boolean by lazy {
+        com.nic.lgpower.ui.gestures.AirMouseController.isSupported(this)
+    }
+    internal val airMouseController: com.nic.lgpower.ui.gestures.AirMouseController by lazy {
+        com.nic.lgpower.ui.gestures.AirMouseController(this) { dx, dy ->
+            dispatchAirMouseMove(dx, dy)
+        }.also { ctrl ->
+            ctrl.setOnStateChanged {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) refreshAirMouseUi()
+                }
+            }
+        }
+    }
     internal var activeMode: ActiveDeviceMode = ActiveDeviceMode.EMPTY
     internal val samsungMode: Boolean get() = activeMode.isSamsung
     internal val rokuMode: Boolean get() = activeMode.isRoku
@@ -434,6 +448,7 @@ class MainActivity : AppCompatActivity() {
         override fun handleOnBackPressed() {
             when {
                 isLocked -> exitTouchpadFn?.invoke()
+                airMouseController.isActive -> stopAirMouse()
                 pcShortcutsEditMode -> {
                     pcShortcutsEditMode = false
                     refreshPcShortcuts()
@@ -452,7 +467,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
     internal fun updateBackCallback() {
-        backCallback.isEnabled = isLocked || pcShortcutsEditMode || pcInputFocused || colorRowOpen || isNavPadNonDefault()
+        backCallback.isEnabled = isLocked ||
+            airMouseController.isActive ||
+            pcShortcutsEditMode ||
+            pcInputFocused ||
+            colorRowOpen ||
+            isNavPadNonDefault()
     }
     internal val lockHandler = Handler(Looper.getMainLooper())
     internal val moveThresholdPx = 12f
@@ -721,6 +741,11 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<TextView>(R.id.tv_main_title).text = TvStore.activeName(appPrefs)
         refreshQuickSwitch()
+        airMouseController.setSensitivity(
+            com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(appPrefs, TvStore.activeId(appPrefs))
+        )
+        airMouseController.setBaseGain(airMouseBaseGainForActiveDevice())
+        refreshAirMouseUi()
         if (!pcMode) {
             lastAutoHdmiPcId = null
         }
@@ -753,6 +778,7 @@ class MainActivity : AppCompatActivity() {
                 applyDeviceAccentViews(ThemeManager.getActiveTheme(this))
             }
             refreshQuickSwitch()
+            refreshAirMouseUi()
         }
         // A phone parked as a dedicated remote shouldn't dim to black between presses
         if (appPrefs.getBoolean("keep_screen_on", false))
@@ -908,12 +934,14 @@ class MainActivity : AppCompatActivity() {
         statusHandler.removeCallbacksAndMessages(null)
         lockHandler.removeCallbacksAndMessages(null)
         readoutHandler.removeCallbacksAndMessages(null)
+        stopAirMouse()
         LowLatencyWifi.release()
         super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        airMouseController.setFocusPaused(!hasFocus)
         if (!hasFocus) releaseAllActiveHolds()
     }
 
@@ -949,6 +977,7 @@ class MainActivity : AppCompatActivity() {
         pcCouchPadGesture?.cancelActiveState()
         clearPcKeyboardModifiers()
         releaseAllActiveHolds()
+        stopAirMouse()
         LowLatencyWifi.release()
         demoReceiver?.let { runCatching { unregisterReceiver(it) }; demoReceiver = null }
         if (!isChangingConfigurations && pcMode && !wifiPcMode) {

@@ -1,0 +1,162 @@
+package com.nic.lgpower.ui.gestures
+
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Display
+import android.view.Surface
+
+/**
+ * Lifecycle-safe Android [SensorManager] controller for Air Mouse mode.
+ *
+ * - Zero permissions required (uses `SENSOR_DELAY_GAME`).
+ * - Zero battery drain when inactive: listeners are only registered while [isActive] is true and
+ *   unregistered immediately on [stop] (including `Activity.onPause()`).
+ * - Automatically remaps gyro + gravity vectors for portrait & landscape display rotations with
+ *   a cached rotation updated via [DisplayManager.DisplayListener] (zero Binder IPC in sensor loop).
+ */
+class AirMouseController(
+    context: Context,
+    private val onMove: (dx: Int, dy: Int) -> Unit,
+) : SensorEventListener {
+
+    private val appContext = context.applicationContext
+    private val sensorManager = appContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    private val displayManager = appContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val gyroSensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+    private val gravitySensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
+        ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+
+    private val engine = AirMouseEngine()
+
+    @Volatile var isActive: Boolean = false
+        private set
+
+    @Volatile private var clutchPaused: Boolean = false
+    @Volatile private var focusPaused: Boolean = false
+    @Volatile private var cachedDisplayRotation: Int = Surface.ROTATION_0
+
+    private var onStateChanged: ((Boolean) -> Unit)? = null
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY && isActive) {
+                refreshDisplayRotation()
+            }
+        }
+    }
+
+    fun setOnStateChanged(listener: ((Boolean) -> Unit)?) {
+        onStateChanged = listener
+    }
+
+    fun setSensitivity(sensitivity: Float) {
+        engine.sensitivity = sensitivity
+    }
+
+    fun setBaseGain(gainPxPerRad: Float) {
+        engine.baseGainPxPerRad = gainPxPerRad
+    }
+
+    fun isAvailable(): Boolean = gyroSensor != null
+
+    fun refreshDisplayRotation() {
+        cachedDisplayRotation = readDisplayRotation()
+    }
+
+    fun start(sensitivity: Float = engine.sensitivity, gainPxPerRad: Float = engine.baseGainPxPerRad): Boolean {
+        val sm = sensorManager ?: return false
+        val gyro = gyroSensor ?: return false
+        engine.sensitivity = sensitivity
+        engine.baseGainPxPerRad = gainPxPerRad
+        if (isActive) {
+            refreshDisplayRotation()
+            return true
+        }
+        clutchPaused = false
+        focusPaused = false
+        engine.reset()
+        refreshDisplayRotation()
+        val ok = sm.registerListener(this, gyro, SensorManager.SENSOR_DELAY_GAME)
+        if (!ok) return false
+        gravitySensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+        runCatching { displayManager?.registerDisplayListener(displayListener, mainHandler) }
+        isActive = true
+        onStateChanged?.invoke(true)
+        return true
+    }
+
+    fun stop() {
+        if (!isActive) return
+        isActive = false
+        clutchPaused = false
+        focusPaused = false
+        runCatching { sensorManager?.unregisterListener(this) }
+        runCatching { displayManager?.unregisterDisplayListener(displayListener) }
+        engine.reset()
+        onStateChanged?.invoke(false)
+    }
+
+    /** Touch-clutch pause (e.g. holding finger on touchpad to reposition wrist). */
+    fun setPaused(paused: Boolean) {
+        if (!isActive) return
+        clutchPaused = paused
+        engine.setPaused(clutchPaused || focusPaused)
+    }
+
+    /** Window-focus pause (e.g. while a modal picker sheet or dialog is open above the remote). */
+    fun setFocusPaused(paused: Boolean) {
+        if (!isActive) return
+        focusPaused = paused
+        if (!paused) refreshDisplayRotation()
+        engine.setPaused(clutchPaused || focusPaused)
+    }
+
+    fun stabilizeForClick() {
+        if (isActive) engine.suppressForClick(SystemClock.uptimeMillis())
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        if (!isActive || event.values.size < 3) return
+        val rot = cachedDisplayRotation
+        when (event.sensor.type) {
+            Sensor.TYPE_GRAVITY, Sensor.TYPE_ACCELEROMETER -> {
+                val (gx, gy, gz) = AirMouseEngine.remapForDisplayRotation(
+                    event.values[0], event.values[1], event.values[2], rot,
+                )
+                engine.updateGravity(gx, gy, gz)
+            }
+            Sensor.TYPE_GYROSCOPE -> {
+                val (wx, wy, wz) = AirMouseEngine.remapForDisplayRotation(
+                    event.values[0], event.values[1], event.values[2], rot,
+                )
+                val delta = engine.onGyroSample(wx, wy, wz, event.timestamp, SystemClock.uptimeMillis())
+                if (delta != null) {
+                    onMove(delta.first, delta.second)
+                }
+            }
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    private fun readDisplayRotation(): Int = runCatching {
+        displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
+    }.getOrDefault(Surface.ROTATION_0)
+
+    companion object {
+        fun isSupported(context: Context): Boolean {
+            val sm = context.applicationContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            return sm?.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
+        }
+    }
+}

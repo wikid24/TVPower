@@ -163,13 +163,56 @@ internal fun MainActivity.showTextInputDialog() {
     // Once the TV has refused typing, Send opens the text as a web search on the TV instead
     var error: String? = null
     var syncedText = ""
+    var pcDialogCursorPos = 0
+    var pcDialogPendingEdit: Runnable? = null
+
+    fun cancelPcDialogPendingEdit() {
+        pcDialogPendingEdit?.let { statusHandler.removeCallbacks(it) }
+        pcDialogPendingEdit = null
+    }
+
+    fun flushPcDialogEdit(): Boolean {
+        cancelPcDialogPendingEdit()
+        if (!pcMode) return true
+        val current = editText.text?.toString() ?: ""
+        val edit = com.nic.lgpower.ui.views.PcKeyboardLogic.computeCursorEdit(
+            previous = syncedText,
+            current = current,
+            previousCursor = pcDialogCursorPos,
+            currentSelectionEnd = editText.selectionEnd,
+        )
+        if (edit.isNoOp) return true
+        if (isDemoActive()) {
+            syncedText = current
+            pcDialogCursorPos = edit.newCursor
+            return true
+        }
+        if (!pcSink().isConnected()) {
+            error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
+            return false
+        }
+        if (edit.cursorDelta < 0) {
+            pcSink().sendKeyRepeat(HidProtocol.KEY_LEFT, -edit.cursorDelta)
+        } else if (edit.cursorDelta > 0) {
+            pcSink().sendKeyRepeat(HidProtocol.KEY_RIGHT, edit.cursorDelta)
+        }
+        if (edit.backspaces > 0) {
+            pcSink().sendKeyRepeat(HidProtocol.KEY_BACKSPACE, edit.backspaces)
+        }
+        if (edit.textToType.isNotEmpty()) {
+            pcSink().sendText(edit.textToType)
+        }
+        syncedText = current
+        pcDialogCursorPos = edit.newCursor
+        return true
+    }
     var focus = when {
         !lgMode && !shieldMode -> KeyboardFocus.FIELD
         shieldMode -> if (shieldClient.hasActiveImeField()) KeyboardFocus.FIELD else KeyboardFocus.NO_FIELD
         else -> KeyboardFocus.UNKNOWN
     }
     var searchOnly = lgMode && TypingSupport.isRefused(appPrefs)
-    if (pcMode && !pcSink().isConnected()) {
+    if (pcMode && !isDemoActive() && !pcSink().isConnected()) {
         error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
     }
     fun showStatus() {
@@ -223,12 +266,12 @@ internal fun MainActivity.showTextInputDialog() {
                 reconnectActivePc()
                 return
             }
-            val pending = if (text.length > syncedText.length && text.startsWith(syncedText)) {
-                text.substring(syncedText.length)
-            } else ""
-            syncedText = text
+            if (!flushPcDialogEdit()) {
+                showStatus()
+                reconnectActivePc()
+                return
+            }
             window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            if (pending.isNotEmpty()) pcSink().sendText(pending)
             pcSink().sendKeyTap(HidProtocol.KEY_ENTER)
             dialog.dismiss()
             return
@@ -333,8 +376,15 @@ internal fun MainActivity.showTextInputDialog() {
     }
     editText.onEmptyBackspace = {
         if (pcMode) {
-            pcSink().sendKeyTap(HidProtocol.KEY_BACKSPACE)
-        } else if (shieldMode) {
+            if (!isDemoActive()) {
+                if (flushPcDialogEdit() && pcSink().isConnected()) {
+                    pcSink().sendKeyTap(HidProtocol.KEY_BACKSPACE)
+                } else {
+                    error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
+                    showStatus()
+                }
+            }
+        } else if (shieldMode && !isDemoActive()) {
             keyExecutor.execute { shieldClient.sendBackspace(1) }
         }
     }
@@ -342,8 +392,18 @@ internal fun MainActivity.showTextInputDialog() {
         if ((shieldMode || pcMode) && event.action == KeyEvent.ACTION_DOWN) {
             when (keyCode) {
                 KeyEvent.KEYCODE_DEL -> if (editText.text.isNullOrEmpty()) {
-                    if (pcMode) pcSink().sendKeyTap(HidProtocol.KEY_BACKSPACE)
-                    else keyExecutor.execute { shieldClient.sendBackspace(1) }
+                    if (pcMode) {
+                        if (!isDemoActive()) {
+                            if (flushPcDialogEdit() && pcSink().isConnected()) {
+                                pcSink().sendKeyTap(HidProtocol.KEY_BACKSPACE)
+                            } else {
+                                error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
+                                showStatus()
+                            }
+                        }
+                    } else if (!isDemoActive()) {
+                        keyExecutor.execute { shieldClient.sendBackspace(1) }
+                    }
                     return@setOnKeyListener true
                 }
                 KeyEvent.KEYCODE_ENTER -> {
@@ -358,6 +418,30 @@ internal fun MainActivity.showTextInputDialog() {
         if (error != null) { error = null; showStatus() }
         if (!shieldMode && !pcMode) return@doAfterTextChanged
         val current = editable?.toString() ?: ""
+        if (pcMode) {
+            val preview = com.nic.lgpower.ui.views.PcKeyboardLogic.computeCursorEdit(
+                previous = syncedText,
+                current = current,
+                previousCursor = pcDialogCursorPos,
+                currentSelectionEnd = editText.selectionEnd,
+            )
+            if (preview.isNoOp) {
+                cancelPcDialogPendingEdit()
+                return@doAfterTextChanged
+            }
+            if (preview.shouldCoalesce || pcDialogPendingEdit != null) {
+                cancelPcDialogPendingEdit()
+                val task = Runnable {
+                    pcDialogPendingEdit = null
+                    if (!flushPcDialogEdit() && dialog.isShowing) showStatus()
+                }
+                pcDialogPendingEdit = task
+                statusHandler.postDelayed(task, 220L)
+            } else if (!flushPcDialogEdit()) {
+                showStatus()
+            }
+            return@doAfterTextChanged
+        }
         val prev = syncedText
         if (current == prev) return@doAfterTextChanged
         syncedText = current
@@ -366,16 +450,6 @@ internal fun MainActivity.showTextInputDialog() {
         while (prefix < minLen && prev[prefix] == current[prefix]) prefix++
         val deletes = prev.length - prefix
         val inserts = current.substring(prefix)
-        if (pcMode) {
-            if (!pcSink().isConnected()) {
-                error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
-                showStatus()
-                return@doAfterTextChanged
-            }
-            repeat(deletes) { pcSink().sendKeyTap(HidProtocol.KEY_BACKSPACE) }
-            if (inserts.isNotEmpty()) pcSink().sendText(inserts)
-            return@doAfterTextChanged
-        }
         keyExecutor.execute {
             if (deletes > 0) shieldClient.sendBackspace(deletes)
             if (inserts.isNotEmpty()) {
@@ -420,6 +494,10 @@ internal fun MainActivity.showTextInputDialog() {
     textInputDialog?.dismiss()
     textInputDialog = dialog
     dialog.setOnDismissListener {
+        if (pcMode && pcDialogPendingEdit != null) {
+            flushPcDialogEdit()
+        }
+        cancelPcDialogPendingEdit()
         if (textInputDialog === dialog) textInputDialog = null
         stopFocusWatch()
         stopKeyboardFocus = null

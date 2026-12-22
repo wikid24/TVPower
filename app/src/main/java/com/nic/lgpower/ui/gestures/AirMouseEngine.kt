@@ -1,0 +1,232 @@
+package com.nic.lgpower.ui.gestures
+
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+/**
+ * Pure, JVM-testable gyroscope-to-cursor DSP engine for LG Magic Remote–style Air Mouse aiming.
+ *
+ * Uses the device's gravity unit vector (when available) to project 3-axis angular velocity onto
+ * true world-horizontal yaw and world-vertical pitch — so aiming stays natural whether the phone
+ * is held flat, upright, at a relaxed couch angle, or tilted slightly sideways.
+ *
+ * Features:
+ * - Micro-tremor deadzone so holding steady over small UI buttons doesn't jitter.
+ * - Gentle nonlinear acceleration for precise fine aiming + effortless cross-screen flicks.
+ * - Low-pass smoothing + sub-pixel fractional carry.
+ * - Brief click-stabilization freeze so tapping Click never nudges the cursor off target.
+ */
+class AirMouseEngine(
+    @Volatile var sensitivity: Float = DEFAULT_SENSITIVITY,
+    @Volatile var baseGainPxPerRad: Float = DEFAULT_GAIN_PX_PER_RAD,
+) {
+    // Normalized world-UP vector in phone display coordinates (defaults to 45° natural couch hold)
+    private var upX = 0f
+    private var upY = 0.7071f
+    private var upZ = 0.7071f
+
+    // Smoothed angular velocities (rad/s)
+    private var smoothYaw = 0f
+    private var smoothPitch = 0f
+
+    // Sub-pixel carry across samples
+    private var carryX = 0f
+    private var carryY = 0f
+
+    private var lastTimestampNs: Long = 0L
+    @Volatile private var paused: Boolean = false
+    @Volatile private var suppressUntilMs: Long = 0L
+
+    /** Updates world-UP direction from a gravity or low-pass accelerometer reading (display-aligned). */
+    @Synchronized
+    fun updateGravity(gx: Float, gy: Float, gz: Float) {
+        val norm = hypot(hypot(gx.toDouble(), gy.toDouble()), gz.toDouble()).toFloat()
+        if (norm < 1e-3f) return
+        upX = gx / norm
+        upY = gy / norm
+        upZ = gz / norm
+    }
+
+    /** Clutch pause (e.g., while holding finger to reposition wrist). Clears carry cleanly. */
+    @Synchronized
+    fun setPaused(isPaused: Boolean) {
+        paused = isPaused
+        smoothYaw = 0f
+        smoothPitch = 0f
+        carryX = 0f
+        carryY = 0f
+        lastTimestampNs = 0L
+    }
+
+    /** Temporarily freezes cursor motion so tapping a Click button never jerks the cursor. */
+    @Synchronized
+    fun suppressForClick(nowMs: Long, durationMs: Long = CLICK_STABILIZE_MS) {
+        suppressUntilMs = maxOf(suppressUntilMs, nowMs + durationMs)
+        smoothYaw = 0f
+        smoothPitch = 0f
+        carryX = 0f
+        carryY = 0f
+    }
+
+    @Synchronized
+    fun reset() {
+        smoothYaw = 0f
+        smoothPitch = 0f
+        carryX = 0f
+        carryY = 0f
+        lastTimestampNs = 0L
+        paused = false
+        suppressUntilMs = 0L
+    }
+
+    /**
+     * Processes one display-aligned gyroscope sample (`wx, wy, wz` in rad/s) and returns integer
+     * pointer deltas `(dx, dy)` in screen pixels, or `null` if no movement should be emitted.
+     */
+    @Synchronized
+    fun onGyroSample(
+        wx: Float,
+        wy: Float,
+        wz: Float,
+        timestampNs: Long,
+        nowMs: Long,
+    ): Pair<Int, Int>? {
+        if (paused || nowMs < suppressUntilMs) {
+            lastTimestampNs = timestampNs
+            return null
+        }
+
+        val prev = lastTimestampNs
+        lastTimestampNs = timestampNs
+        if (prev == 0L || timestampNs <= prev) return null
+
+        // Clamp dt to protect against sensor pauses or thread stalls
+        val dt = ((timestampNs - prev) / 1_000_000_000.0f).coerceIn(0.001f, 0.05f)
+
+        // 1. Horizontal aiming: yaw around world-UP vector (right-hand rule: turning right = -dot(w, up))
+        val rawYawRight = -(wx * upX + wy * upY + wz * upZ)
+
+        // 2. Vertical aiming: pitch around world-horizontal right axis (screen +X orthogonalized against up)
+        //    Handles natural phone roll without tilting cursor trajectory diagonally.
+        var rx = 1f - upX * upX
+        var ry = -upX * upY
+        var rz = -upX * upZ
+        val rNorm = hypot(hypot(rx.toDouble(), ry.toDouble()), rz.toDouble()).toFloat()
+        val rawPitchDown = if (rNorm > 0.15f) {
+            rx /= rNorm; ry /= rNorm; rz /= rNorm
+            -(wx * rx + wy * ry + wz * rz)
+        } else {
+            // Degenerate case (phone held completely sideways): fall back to local X
+            -wx
+        }
+
+        // 3. Exponential smoothing to suppress MEMS jitter while keeping <10 ms responsiveness
+        smoothYaw += SMOOTH_ALPHA * (rawYawRight - smoothYaw)
+        smoothPitch += SMOOTH_ALPHA * (rawPitchDown - smoothPitch)
+
+        // 4. Radial deadzone so resting hand tremor produces zero drift
+        val speed = hypot(smoothYaw.toDouble(), smoothPitch.toDouble()).toFloat()
+        if (speed <= DEADZONE_RAD_S) {
+            return null
+        }
+        val activeScale = (speed - DEADZONE_RAD_S) / speed
+        val effYaw = smoothYaw * activeScale
+        val effPitch = smoothPitch * activeScale
+        val effSpeed = speed - DEADZONE_RAD_S
+
+        // 5. Gentle Magic Remote–style acceleration curve (precise slow aim + quick flicks)
+        val accel = 1f + (effSpeed * ACCEL_SLOPE).coerceAtMost(MAX_ACCEL_BOOST)
+        val gain = baseGainPxPerRad * sensitivity.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY) * accel
+
+        val deltaX = effYaw * dt * gain + carryX
+        val deltaY = effPitch * dt * gain + carryY
+        val outX = deltaX.roundToInt().coerceIn(-MAX_STEP_PX, MAX_STEP_PX)
+        val outY = deltaY.roundToInt().coerceIn(-MAX_STEP_PX, MAX_STEP_PX)
+        carryX = deltaX - outX
+        carryY = deltaY - outY
+
+        if (outX == 0 && outY == 0) return null
+        return outX to outY
+    }
+
+    companion object {
+        const val PREF_ENABLED = "air_mouse_enabled"
+        const val PREF_SENSITIVITY = "air_mouse_sensitivity"
+        const val DEFAULT_SENSITIVITY = 1.0f
+        const val MIN_SENSITIVITY = 0.4f
+        const val MAX_SENSITIVITY = 2.5f
+
+        const val DEFAULT_GAIN_PX_PER_RAD = 920f
+        const val DEADZONE_RAD_S = 0.038f
+        const val SMOOTH_ALPHA = 0.48f
+        const val ACCEL_SLOPE = 0.42f
+        const val MAX_ACCEL_BOOST = 1.35f
+        const val MAX_STEP_PX = 127
+        const val CLICK_STABILIZE_MS = 120L
+
+        val SENSITIVITY_PRESETS: List<Pair<Float, String>> = listOf(
+            0.65f to "Low (Precise)",
+            1.0f to "Balanced (Default)",
+            1.4f to "Fast",
+            1.85f to "Very Fast",
+            2.35f to "Ultra",
+        )
+
+        fun isEnabled(prefs: android.content.SharedPreferences, deviceId: String?): Boolean {
+            if (!deviceId.isNullOrBlank()) {
+                val devKey = "${PREF_ENABLED}_$deviceId"
+                if (prefs.contains(devKey)) return prefs.getBoolean(devKey, true)
+            }
+            return prefs.getBoolean(PREF_ENABLED, true)
+        }
+
+        fun setEnabled(prefs: android.content.SharedPreferences, deviceId: String?, enabled: Boolean) {
+            val key = if (!deviceId.isNullOrBlank()) "${PREF_ENABLED}_$deviceId" else PREF_ENABLED
+            prefs.edit().putBoolean(key, enabled).apply()
+        }
+
+        fun getSensitivity(prefs: android.content.SharedPreferences, deviceId: String?): Float {
+            if (!deviceId.isNullOrBlank()) {
+                val devKey = "${PREF_SENSITIVITY}_$deviceId"
+                if (prefs.contains(devKey)) {
+                    return prefs.getFloat(devKey, DEFAULT_SENSITIVITY).coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
+                }
+            }
+            return prefs.getFloat(PREF_SENSITIVITY, DEFAULT_SENSITIVITY).coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
+        }
+
+        fun setSensitivity(prefs: android.content.SharedPreferences, deviceId: String?, value: Float) {
+            val clamped = value.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
+            val key = if (!deviceId.isNullOrBlank()) "${PREF_SENSITIVITY}_$deviceId" else PREF_SENSITIVITY
+            prefs.edit().putFloat(key, clamped).apply()
+        }
+
+        fun removeForDevice(prefs: android.content.SharedPreferences, deviceId: String) {
+            if (deviceId.isBlank()) return
+            prefs.edit()
+                .remove("${PREF_ENABLED}_$deviceId")
+                .remove("${PREF_SENSITIVITY}_$deviceId")
+                .apply()
+        }
+
+        fun sensitivityLabel(value: Float): String =
+            SENSITIVITY_PRESETS.minByOrNull { abs(it.first - value) }?.second ?: "Balanced (Default)"
+
+        /**
+         * Remaps hardware `(x, y, z)` sensor coordinates into the current display orientation
+         * (`Surface.ROTATION_0/90/180/270`) so Air Mouse works identically in portrait & landscape.
+         */
+        fun remapForDisplayRotation(
+            x: Float,
+            y: Float,
+            z: Float,
+            surfaceRotation: Int,
+        ): Triple<Float, Float, Float> = when (surfaceRotation) {
+            1 -> Triple(y, -x, z)   // ROTATION_90 (landscape counter-clockwise)
+            2 -> Triple(-x, -y, z)  // ROTATION_180
+            3 -> Triple(-y, x, z)   // ROTATION_270 (landscape clockwise)
+            else -> Triple(x, y, z) // ROTATION_0 (portrait)
+        }
+    }
+}
