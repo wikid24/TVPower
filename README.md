@@ -107,6 +107,10 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 - **Android app** (JDK 17+): `./gradlew assembleDebug`
 - **PC Server** (Rust): `cd pc-server && cargo build --release` *(see [pc-server/README.md](pc-server/README.md) for advanced options)*
 
+## Credits & License
+
+Originally forked from [Nicsilver/LGPower](https://github.com/Nicsilver/LGPower) by Nicolaj Jensen; licensed under [AGPL-3.0](LICENSE).
+
 ## Disclaimer
 
 TV Power is an independent hobby project and is not affiliated with, endorsed by, or connected to LG Electronics, Samsung Electronics, Sony, Vizio, Roku, Amazon, Google, NVIDIA, Kodi, Plex, Jellyfin, or Yeelight. All brand names and trademarks belong to their respective owners.
