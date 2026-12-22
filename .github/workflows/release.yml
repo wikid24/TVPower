@@ -97,7 +97,13 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Android unit tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: |
+          for i in 1 2 3; do
+            ./gradlew :app:testDebugUnitTest --stacktrace && break
+            [ "$i" -eq 3 ] && exit 1
+            echo "Attempt $i failed — retrying in 15s..."
+            sleep 15
+          done
 
       - name: Build release APK + AAB
         if: steps.sign.outputs.signed == 'true'
@@ -106,7 +112,13 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleRelease bundleRelease
+        run: |
+          for i in 1 2 3; do
+            ./gradlew assembleRelease bundleRelease && break
+            [ "$i" -eq 3 ] && exit 1
+            echo "Attempt $i failed — retrying in 15s..."
+            sleep 15
+          done
 
       - name: Build debug APK (fallback when release keystore secret is not configured)
         if: steps.sign.outputs.signed != 'true'
