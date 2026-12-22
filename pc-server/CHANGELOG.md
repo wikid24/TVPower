@@ -1,5 +1,8 @@
 # TV Power PC Server Changelog
 
+## v2.2.5 (2026-12-21)
+- Redesigned the Windows taskbar tray icon as a full-bleed, optically thickened 45°-tilted remote glyph with a subtle midnight-slate outline (and enlarged the Linux SVG glyph) for crisp legibility at 16×16 and 24×24 taskbar sizes on both dark and light themes.
+
 ## v2.2.4 (2026-12-21)
 - Updated the Windows taskbar tray icon and Linux desktop/AppIndicator SVG icon to match the new TV Power midnight-slate remote icon with wireless signal waves and crimson power dot.
 

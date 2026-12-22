@@ -856,132 +856,124 @@ pub(super) fn remove_tray_icon(hwnd: HWND) {
     }
 }
 
-/// Renders a crisp 32x32 4x-supersampled icon matching the Android TV Power launcher icon:
-/// deep midnight-slate rounded tile (#0F172A) + 45°-tilted white capsule remote with crimson
-/// power dot, 4-segmented D-Pad ring, two white wireless signal waves, and bottom-right status dot.
+/// Renders a crisp, high-legibility 32x32 4x-supersampled Windows tray icon matching the
+/// Prototype Q TV Power remote emblem: full-bleed 45°-tilted white capsule remote (no tiny
+/// dark tile wasting space), bold crimson power dot, crisp slate D-Pad ring, two chunky white
+/// wireless waves, subtle midnight-slate outline (for light & dark taskbars), and a clear
+/// bottom-right status badge dot.
 pub(super) fn create_tray_icon(badge: IconBadge) -> HICON {
     const W: i32 = 32;
     const H: i32 = 32;
-    // Matches ic_launcher_foreground.xml: rotation = +45 deg around (54, 54) in 108x108 viewport
-    let angle = -45.0f32.to_radians(); // inverse rotation maps pixel -> remote local space
+    let angle = -45.0f32.to_radians(); // inverse rotation maps pixel -> upright local space
     let cos_a = angle.cos();
     let sin_a = angle.sin();
-    let wave_half_angle = 42.0f32.to_radians();
+    let wave_half_angle = 40.0f32.to_radians();
 
     let (badge_r, badge_g, badge_b): (f32, f32, f32) = match badge {
         IconBadge::Running => (52.0, 199.0, 89.0),   // #34C759 green
-        IconBadge::Stopped => (118.0, 118.0, 124.0), // muted grey
+        IconBadge::Stopped => (130.0, 134.0, 142.0), // muted grey
         IconBadge::Blocked => (255.0, 159.0, 10.0),  // #FF9F0A amber
     };
 
-    // Distance from point (lx, ly) to a circular arc centered at (54, 37.5) with radius `rad`
+    // Distance from point (lx, ly) to a circular arc centered at (54, 36.0) with radius `rad`
     // spanning [-wave_half_angle, +wave_half_angle] around straight up (-Y).
-    let in_wave_arc = |lx: f32, ly: f32, rad: f32, half_w: f32| -> bool {
+    let wave_arc_dist = |lx: f32, ly: f32, rad: f32| -> f32 {
         let wx = lx - 54.0;
-        let wy = 37.5 - ly; // +Y points up toward the wave apex
+        let wy = 36.0 - ly;
         let r_pt = wx.hypot(wy);
-        let theta = wx.atan2(wy); // 0 = straight up
+        let theta = wx.atan2(wy);
         if theta.abs() <= wave_half_angle {
-            (r_pt - rad).abs() <= half_w
+            (r_pt - rad).abs()
         } else {
             let sign = if theta >= 0.0 { 1.0 } else { -1.0 };
             let ex = sign * rad * wave_half_angle.sin();
             let ey = rad * wave_half_angle.cos();
-            (wx - ex).hypot(wy - ey) <= half_w
+            (wx - ex).hypot(wy - ey)
+        }
+    };
+
+    // Signed distance to the chunky optical capsule remote body:
+    // x in [39, 69] (width 30), y in [34, 86] (top corner radius 6.5, bottom pill radius 15)
+    let remote_sdf = |lx: f32, ly: f32| -> f32 {
+        let ax = (lx - 54.0).abs();
+        if ly <= 71.0 {
+            let rx = ax - 8.5;
+            let ry = (ly - 55.5).abs() - 15.0;
+            if ly < 40.5 {
+                let cx = ax - 8.5;
+                let cy = 40.5 - ly;
+                cx.max(0.0).hypot(cy.max(0.0)) + cx.max(cy).min(0.0) - 6.5
+            } else {
+                let _ = (rx, ry);
+                ax - 15.0
+            }
+        } else {
+            (lx - 54.0).hypot(ly - 71.0) - 15.0
         }
     };
 
     // Sample one sub-pixel (px, py) in [0, 32) -> (r, g, b, a) in 0..255
     let sample = |px: f32, py: f32| -> (f32, f32, f32, f32) {
-        // 1. Rounded square tile background (radius ~7px inside 32x32)
-        let cx = (px - 16.0).abs() - 9.0;
-        let cy = (py - 16.0).abs() - 9.0;
-        let dist_tile = (cx.max(0.0).hypot(cy.max(0.0))) + cx.max(cy).min(0.0) - 6.8;
-        if dist_tile > 0.0 {
-            return (0.0, 0.0, 0.0, 0.0);
+        let white_tone = if badge == IconBadge::Stopped { 182.0 } else { 255.0 };
+
+        // 1. Bottom-right status badge dot (always crisp and on top)
+        let bdist = (px - 25.0).hypot(py - 25.0);
+        if bdist <= 4.6 {
+            return (badge_r, badge_g, badge_b, 255.0);
+        }
+        if bdist <= 6.1 {
+            return (15.0, 23.0, 42.0, 255.0);
         }
 
-        // Base midnight slate tile (#0F172A) with subtle slate border (#25324B)
-        let (mut r, mut g, mut b) = if dist_tile > -1.2 {
-            (37.0, 50.0, 75.0)
-        } else {
-            (15.0, 23.0, 42.0)
-        };
-
-        // 2. Map to Android icon 108x108 viewport (centered, scaled to fill the 32x32 tile cleanly)
-        let vx = (px - 16.0) * 2.45 + 54.0;
-        let vy = (py - 16.0) * 2.45 + 54.0;
+        // 2. Map full 32x32 canvas into upright 108x108 icon space at optical tray scale (1.88)
+        //    Shifted slightly up-left (-1.2, +0.4) to balance against bottom-right status badge.
+        let vx = (px - 14.8) * 1.88 + 54.0;
+        let vy = (py - 16.4) * 1.88 + 54.0;
         let dx = vx - 54.0;
         let dy = vy - 54.0;
         let lx = dx * cos_a - dy * sin_a + 54.0;
         let ly = dx * sin_a + dy * cos_a + 54.0;
 
-        let white_tone = if badge == IconBadge::Stopped { 170.0 } else { 255.0 };
+        let d_wave1 = wave_arc_dist(lx, ly, 7.8) - 2.3;
+        let d_wave2 = wave_arc_dist(lx, ly, 15.4) - 2.3;
+        let d_waves = d_wave1.min(d_wave2);
+        let d_rem = remote_sdf(lx, ly);
 
-        // 2a. Two crisp white wireless signal waves radiating from top of remote
-        if in_wave_arc(lx, ly, 7.6, 1.75) || in_wave_arc(lx, ly, 14.0, 1.75) {
-            r = white_tone;
-            g = white_tone;
-            b = white_tone;
+        // 2a. Crisp white wireless signal waves
+        if d_waves <= 0.0 {
+            return (white_tone, white_tone, white_tone, 255.0);
         }
 
-        // 2b. Remote rounded-capsule body: x in [41, 67], y in [36, 85] (top radius 6, bottom pill radius 13)
-        let ax = (lx - 54.0).abs();
-        let in_remote = if ly <= 72.0 {
-            ly >= 36.0
-                && ax <= 13.0
-                && (ly >= 42.0 || ax <= 7.0 || (ax - 7.0).hypot(42.0 - ly) <= 6.0)
-        } else {
-            (lx - 54.0).hypot(ly - 72.0) <= 13.0
-        };
-
-        if in_remote {
-            // Default crisp white remote body
-            r = white_tone;
-            g = white_tone;
-            b = white_tone;
-
-            // Signature crimson power dot at top-left (49.5, 42.2)
-            if (lx - 49.5).hypot(ly - 42.2) <= 2.6 {
-                if badge == IconBadge::Stopped {
-                    r = 180.0;
-                    g = 68.0;
-                    b = 82.0;
+        // 2b. Crisp white remote body with bold optical crimson power dot & midnight-slate D-Pad
+        if d_rem <= 0.0 {
+            // Bold crimson power dot near top-left (48.5, 41.8)
+            if (lx - 48.5).hypot(ly - 41.8) <= 3.5 {
+                return if badge == IconBadge::Stopped {
+                    (192.0, 74.0, 90.0, 255.0)
                 } else {
-                    r = 244.0;
-                    g = 63.0;
-                    b = 94.0;
-                }
-            } else {
-                // 4-segmented D-Pad ring + solid center OK dot centered at (54.0, 57.5)
-                let dpx = lx - 54.0;
-                let dpy = ly - 57.5;
-                let dpr = dpx.hypot(dpy);
-                let diag_clearance = (dpx.abs() - dpy.abs()).abs() * core::f32::consts::FRAC_1_SQRT_2;
-                let in_dpad_center = dpr <= 3.4;
-                let in_dpad_ring = (5.2..=9.5).contains(&dpr) && diag_clearance > 1.15;
-                if in_dpad_center || in_dpad_ring {
-                    r = 15.0;
-                    g = 23.0;
-                    b = 42.0;
-                }
+                    (244.0, 63.0, 94.0, 255.0)
+                };
             }
+            // Bold optical D-Pad ring + center dot at (54.0, 58.5)
+            let dpx = lx - 54.0;
+            let dpy = ly - 58.5;
+            let dpr = dpx.hypot(dpy);
+            let diag_clearance = (dpx.abs() - dpy.abs()).abs() * core::f32::consts::FRAC_1_SQRT_2;
+            let in_center = dpr <= 3.8;
+            let in_ring = (6.0..=11.0).contains(&dpr) && diag_clearance > 1.35;
+            if in_center || in_ring {
+                return (15.0, 23.0, 42.0, 255.0);
+            }
+            return (white_tone, white_tone, white_tone, 255.0);
         }
 
-        // 3. Bottom-right status indicator dot with midnight-slate halo
-        let bdist = (px - 25.5).hypot(py - 25.5);
-        if bdist <= 4.3 {
-            r = 15.0;
-            g = 23.0;
-            b = 42.0;
-        }
-        if bdist <= 3.1 {
-            r = badge_r;
-            g = badge_g;
-            b = badge_b;
+        // 2c. Crisp midnight-slate silhouette outline (~1.4px) so white icon pops cleanly on
+        //     BOTH light and dark Windows 10/11 taskbars.
+        if d_rem.min(d_waves) <= 2.6 {
+            return (15.0, 23.0, 42.0, 235.0);
         }
 
-        (r, g, b, 255.0)
+        (0.0, 0.0, 0.0, 0.0)
     };
 
     unsafe {
