@@ -21,14 +21,14 @@
 
 ## Features
 
-- **One Instant Remote for Every TV, Streamer & Media Center** — Control **LG webOS**, **Samsung Tizen**, **Sony Bravia**, **Vizio SmartCast**, **Roku**, **Amazon Fire TV**, **Android TV / Google TV**, **NVIDIA Shield**, **Kodi**, **Plex**, and **Jellyfin** from a single app. Every remote adapts strictly to that device's real capabilities — with instant switching, Wake-on-LAN, direct phone keyboard typing, live HDMI input & Jellyfin player pickers, compact bottom-sheet Numpad, brand-accurate icons, and customizable per-device extra buttons (long-press any extra button, use the header device menu, or open Settings to hide extras you don't use).
-- **Adaptive Portrait, Landscape & Tablet Layouts** — Rotate any phone for a zero-scroll 2-column remote layout or side-by-side PC trackpad + keyboard dock, with tablet-proportioned margins and touch targets on large screens and foldables.
-- **Home-Screen Widgets & Floating QuickPad** — Control any TV, streamer, Kodi, or PC straight from your home screen with live connection dots. Customize **Shortcut Button**, **Remote Bar**, and **3×3 D-Pad Remote** widgets on a live drag-and-drop preview with brand-specific 1-tap actions (`Screen Off`, `Ambient Mode`, `Find Remote`, `Instant Replay`, `Captions/Subtitles`, `TV Guide`, `Channel +/−`, `Stop`), or pop up a floating trackpad, swipe pad, or TV/PC keyboard overlay without opening the full app.
-- **D-Pad, Touchpad & Eyes-Free Swipe Pad** — Switch on the fly between a classic D-pad, pointer touchpad (including LG webOS and NVIDIA Shield's native on-screen mouse cursor), and eyes-free Swipe Pad gestures.
-- **PC Trackpad, Keyboard, App Launcher & TV HDMI Auto-Switch** — Turn your phone into a low-latency multi-touch trackpad and full PC keyboard (`Ctrl`, `Alt`, `Win`, `F1`–`F12`, phone volume keys) with live drag-and-drop shortcut organization. Connect over **Bluetooth** (Windows, macOS & Linux — no PC software needed) or over **Wi-Fi** with the lightweight [TV Power PC Server](pc-server/README.md) to launch Windows apps & Steam games and automatically switch your TV to your PC's HDMI input.
-- **Clean Themes & Per-Device Identity** — Choose from 8 built-in dark and light themes with per-device accent colors and layout preferences so you always know which remote you're holding at a glance.
-- **Account-Free Backup & Restore** — Export your saved devices, shortcuts, and preferences to a portable `.tvpower` file (with optional AES-256-GCM passphrase encryption) to restore on any phone without an account or cloud login.
-- **Smart Lights (Yeelight LAN)** — Optional local Wi-Fi control for Yeelight bulbs with room groups, brightness & color temperature sliders, and custom presets.
+- **All your TVs, streamers & media centers** — One app that adapts its buttons, inputs, apps, and volume controls to each device.
+- **D-Pad, Touchpad & Swipe Pad** — Switch anytime between classic navigation, native on-screen cursors (LG & Shield), and eyes-free gestures.
+- **PC over Bluetooth or Wi-Fi** — Multi-touch trackpad, full keyboard, app/Steam launcher, and automatic TV HDMI switching (via Bluetooth or [TV Power PC Server](pc-server/README.md)).
+- **Home-screen widgets & floating QuickPad** — Three customizable widget styles with live connection dots, plus a Lock Screen Remote.
+- **Portrait, landscape & tablet layouts** — Zero-scroll 2-column landscape remote and side-by-side PC trackpad/keyboard view.
+- **Themes & per-device identity** — Eight dark and light themes with custom device accents and hideable extra buttons.
+- **Offline encrypted backup** — Move all devices and shortcuts to a new phone via a single `.tvpower` file, no account needed.
+- **Yeelight LAN support** — Optional local Wi-Fi control for Yeelight bulbs, rooms, brightness, and color temperature.
 
 ## Download
 
