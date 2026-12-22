@@ -183,6 +183,7 @@ fun Activity.createDraggableBottomSheet(
         setDimAmount(0.55f)
         attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
     }
+    UiKit.applyBottomSheetInsets(dialog, sheetRoot)
 
     return DraggableBottomSheet(
         dialog = dialog,

@@ -348,7 +348,7 @@ internal fun MainActivity.startWatching() {
             when (res) {
                 is com.nic.lgpower.core.CommandResult.Success -> {
                     if (switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
-                        val active = jellyfinClient.getActiveSessionState()
+                        val active = jellyfinClient.pickActiveSession(sessions)
                         val vol = active?.volumeLevel
                         if (vol != null) {
                             runOnUiThread {

@@ -96,6 +96,7 @@ fun android.app.Activity.showWarningSheet(
         setDimAmount(0.55f)
         attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
     }
+    UiKit.applyBottomSheetInsets(dialog, content)
     dialog.setOnCancelListener { onCancel?.invoke(); if (cancelClosesScreen) finish() }
     if (isAlive()) dialog.show()
     return dialog

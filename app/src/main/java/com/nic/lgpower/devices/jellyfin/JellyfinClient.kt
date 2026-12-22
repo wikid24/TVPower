@@ -39,7 +39,11 @@ class JellyfinClient(
         private val resolvedSessionCache = ConcurrentHashMap<String, CachedSession>()
 
         fun clearSessionCache(address: String? = null) {
-            if (address == null) resolvedSessionCache.clear() else resolvedSessionCache.remove(address)
+            if (address == null) {
+                resolvedSessionCache.clear()
+            } else {
+                resolvedSessionCache.keys.removeIf { it.startsWith("$address|") }
+            }
         }
     }
 
@@ -138,6 +142,12 @@ class JellyfinClient(
         return pickBestSession(sessions, cfg)
     }
 
+    /** Picks the active target session from an already-fetched [sessions] list (avoids duplicate `/Sessions` HTTP calls). */
+    fun pickActiveSession(
+        sessions: List<JellyfinProto.RemoteSession>,
+        authRaw: String = rawAuth,
+    ): JellyfinProto.RemoteSession? = pickBestSession(sessions, JellyfinProto.decodeAuth(authRaw))
+
     private fun pickBestSession(
         sessions: List<JellyfinProto.RemoteSession>,
         cfg: JellyfinProto.AuthConfig,
@@ -183,13 +193,13 @@ class JellyfinClient(
     ): CommandResult {
         val cfg = JellyfinProto.decodeAuth(authRaw)
         val (sid, sidRes) = resolveSessionId(address, authRaw, forceRefresh = false)
-        if (sid == null) return sidRes
+        if (sid == null || !JellyfinProto.isValidSessionId(sid)) return sidRes
         val body = JellyfinProto.commandBody(name, arguments)
         var (code, _) = request("POST", "/Sessions/$sid/Command", bodyJson = body, address = address, token = cfg.token)
         if (code == 404 || code == 400) {
             // Session ID may have rotated after player restart — refresh once and retry
             val (freshSid, freshRes) = resolveSessionId(address, authRaw, forceRefresh = true)
-            if (freshSid == null) return freshRes
+            if (freshSid == null || !JellyfinProto.isValidSessionId(freshSid)) return freshRes
             code = request("POST", "/Sessions/$freshSid/Command", bodyJson = body, address = address, token = cfg.token).first
         }
         return mapHttpResult(code)
@@ -202,11 +212,11 @@ class JellyfinClient(
     ): CommandResult {
         val cfg = JellyfinProto.decodeAuth(authRaw)
         val (sid, sidRes) = resolveSessionId(address, authRaw, forceRefresh = false)
-        if (sid == null) return sidRes
+        if (sid == null || !JellyfinProto.isValidSessionId(sid)) return sidRes
         var (code, _) = request("POST", "/Sessions/$sid/Playing/$command", address = address, token = cfg.token)
         if (code == 404 || code == 400) {
             val (freshSid, freshRes) = resolveSessionId(address, authRaw, forceRefresh = true)
-            if (freshSid == null) return freshRes
+            if (freshSid == null || !JellyfinProto.isValidSessionId(freshSid)) return freshRes
             code = request("POST", "/Sessions/$freshSid/Playing/$command", address = address, token = cfg.token).first
         }
         return mapHttpResult(code)

@@ -514,11 +514,10 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
                     if (AppIconCache.loadCachedIcon(this, app.id) != null) return@forEach
                     var url = app.iconUrl
                     if (url.isNullOrBlank()) {
-                        if (freshUrls == null) {
-                            val (allAddons, _) = kodiClient.listAddons()
-                            freshUrls = allAddons.associate { it.id to it.iconUrl }
-                        }
-                        url = freshUrls?.get(app.id)
+                        val urls = freshUrls ?: kodiClient.listAddons().first
+                            .associate { it.id to it.iconUrl }
+                            .also { freshUrls = it }
+                        url = urls[app.id]
                     }
                     if (!url.isNullOrBlank() && AppIconCache.cacheIcon(this, app.id, url, auth) != null) {
                         runOnUiThread {

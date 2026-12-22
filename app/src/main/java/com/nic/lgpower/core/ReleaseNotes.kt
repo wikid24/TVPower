@@ -11,6 +11,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(101, "1.60.1", "2026-12-21", listOf(
+            "Fixed NVIDIA Shield & Android TV on-screen keyboard Send button not dismissing the dialog or reporting typing errors, and fixed Jellyfin session cache eviction and duplicate 4-second polling",
+            "Hardened LAN host validation, WebSocket/pointer socket host checks, icon redirect & auth scoping, updater URL validation, Jellyfin/Plex/Samsung header & path sanitization, and backup restore guards",
+            "Improved Android 8–16 compatibility: prevented Bluetooth widget foreground service crashes when permission is revoked, added API 26–27 Bluetooth HID guards, added edge-to-edge bottom-sheet & QuickPad insets, enabled Predictive Back in Setup, and improved rotation/landscape layout handling",
+            "Hardened NSD discovery shutdown against race crashes, cleaned up Fire TV pause lifecycle & compiler warnings, and expanded automated security & compatibility tests",
+        )),
         Release(100, "1.60.0", "2026-12-21", listOf(
             "Added local-LAN Plex client remote (GDM UDP + TCP port 32500 discovery, D-Pad, Play/Pause/Stop/Rewind/FF, OSD, Context Menu, and exact 0–100 volume slider)",
             "Added local-LAN Jellyfin client remote (UDP 7359 + TCP 8096 discovery with Docker bridge IP handling, username/password or API key sign-in, live Player switcher, direct keyboard typing, exact 0–100 volume slider, and playback controls)",

@@ -41,6 +41,7 @@ object BluetoothPcDriver : RemoteDriver {
     override fun hasLiveSession(context: Context, target: TvStore.Tv): Boolean {
         val bt = BluetoothHidClient.getInstance(context)
         return bt.isBluetoothEnabled() &&
+            BluetoothHidClient.isSupported() &&
             BluetoothHidClient.hasConnectPermission(context) &&
             bt.isLiveConnectedTo(target.bluetoothAddress)
     }

@@ -29,6 +29,13 @@ object AppIconCache {
             .readTimeout(10, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(false)
+            .addNetworkInterceptor { chain ->
+                val req = chain.request()
+                if (LanHostValidator.isPrivateLanHost(req.url.host)) {
+                    throw java.io.IOException("Blocked redirect from public icon URL to private LAN host")
+                }
+                chain.proceed(req)
+            }
             .build()
     }
 
@@ -123,13 +130,25 @@ object AppIconCache {
                 trustAll = true,
                 connectTimeoutMs = 6_000L,
                 readTimeoutMs = 10_000L,
-            )
+            ).newBuilder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
         } else {
             publicIconHttpShared
         }
         val reqBuilder = Request.Builder().url(requestUrl)
         if (isLan && !authHeader.isNullOrBlank()) {
-            reqBuilder.header("Authorization", authHeader)
+            // Attach Basic Auth only when the target URL matches the authenticated device's own origin
+            val originUri = relativeLanOrigin?.let { runCatching { URI(it) }.getOrNull() }
+            val sameOrigin = originUri == null || (
+                originUri.host.equals(host, ignoreCase = true) &&
+                    originUri.scheme.equals(scheme, ignoreCase = true) &&
+                    originUri.port == parsed.port
+                )
+            if (sameOrigin) {
+                reqBuilder.header("Authorization", authHeader)
+            }
         }
         httpClient.newCall(reqBuilder.build()).execute().use { response ->
             if (!response.isSuccessful) return@runCatching null

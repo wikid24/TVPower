@@ -614,6 +614,9 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     }
 
     private fun openBoundTcpSocket(ip: String, port: Int, timeoutMs: Int): Socket {
+        if (!com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)) {
+            throw java.io.IOException("Refused non-LAN host: $ip")
+        }
         val net = if (LanNetwork.isTethered(appContext, ip)) null else LanNetwork.get(appContext)
         val sock = net?.socketFactory?.createSocket() ?: Socket()
         sock.tcpNoDelay = true

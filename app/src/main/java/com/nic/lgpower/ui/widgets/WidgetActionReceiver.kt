@@ -186,7 +186,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
         action: String,
         intent: Intent,
     ): Boolean {
-        if (!BluetoothHidClient.hasConnectPermission(appCtx)) return false
+        if (!BluetoothHidClient.isSupported() || !BluetoothHidClient.hasConnectPermission(appCtx)) return false
         val targetId = intent.getStringExtra(EXTRA_TARGET_ID).orEmpty()
         val target = QuickAccessPrefs.resolveControllableDevice(prefs, targetId) ?: return false
         if (!TvStore.isBtPc(target)) return false

@@ -360,7 +360,7 @@ internal fun SetupActivity.registerBtReceiver() {
         this,
         btStateReceiver,
         filter,
-        androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+        androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
     )
     btReceiverRegistered = true
 }

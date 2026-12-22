@@ -204,11 +204,16 @@ object SettingsBackupUi {
         }
     }
 
-    /** Rejects unsupported URI schemes or `file://` URIs pointing into app-private storage. */
+    /** Rejects unsupported URI schemes, own FileProvider authority, or `file://` URIs pointing into app-private storage. */
     private fun validateRestoreUri(context: Activity, uri: Uri) {
         val scheme = uri.scheme?.lowercase(java.util.Locale.US)
         when (scheme) {
-            "content" -> return
+            "content" -> {
+                if (uri.authority.equals("${context.packageName}.fileprovider", ignoreCase = true)) {
+                    throw SecurityException("Cannot restore from internal app cache URI.")
+                }
+                return
+            }
             "file" -> {
                 val path = uri.path ?: throw SecurityException("Invalid backup file path.")
                 val targetCanon = java.io.File(path).canonicalPath

@@ -68,13 +68,18 @@ object AppUpdater {
             .build()
     }
 
-    /** Returns true only for HTTPS URLs hosted on official GitHub domains (no userinfo/non-443 ports). */
+    private val VALID_HOST_RE = Regex("^[a-z0-9.-]+$")
+
+    /** Returns true only for HTTPS URLs hosted on official GitHub domains (no userinfo/backslashes/non-443 ports). */
     fun isTrustedGitHubUrl(url: String): Boolean {
         val trimmed = url.trim()
+        if (trimmed.any { it.isWhitespace() || it.isISOControl() }) return false
         if (!trimmed.startsWith("https://")) return false
         val rest = trimmed.removePrefix("https://")
         val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#')
-        if (authority.isEmpty() || authority.contains('@')) return false
+        if (authority.isEmpty() || authority.contains('@') || authority.contains('\\')) {
+            return false
+        }
         val host: String
         val colon = authority.lastIndexOf(':')
         if (colon >= 0) {
@@ -85,6 +90,7 @@ object AppUpdater {
             host = authority
         }
         val lower = host.lowercase(java.util.Locale.US)
+        if (!VALID_HOST_RE.matches(lower) || lower.contains("..")) return false
         return lower == "github.com" ||
             lower == "api.github.com" ||
             lower.endsWith(".githubusercontent.com")

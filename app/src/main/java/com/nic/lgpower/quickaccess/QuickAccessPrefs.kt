@@ -443,7 +443,6 @@ object QuickAccessPrefs {
      * Loads saved app shortcuts for [target] (Wi-Fi PC pinned apps, per-device TV shortcuts, or
      * LG webOS fallback shortcuts) from a single canonical JSON parser shared by widgets & overlays.
      */
-    @Suppress("UNUSED_PARAMETER")
     fun loadSavedAppShortcuts(
         context: Context,
         prefs: SharedPreferences,

@@ -136,9 +136,17 @@ class QuickPadActivity : AppCompatActivity() {
         }.ifEmpty { listOf(PadMode.DPAD) }
 
         val requested = QuickAccessPrefs.PadStartMode.fromId(intent.getStringExtra(EXTRA_START_MODE))
-        activeMode = pickInitialMode(requested)
+        val restoredMode = savedInstanceState?.getString("quickpad_active_mode")?.let { name ->
+            availableModes.firstOrNull { it.name == name }
+        }
+        activeMode = restoredMode ?: pickInitialMode(requested)
 
         buildUi()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("quickpad_active_mode", activeMode.name)
     }
 
     private var openingMainApp = false
@@ -628,6 +636,11 @@ class QuickPadActivity : AppCompatActivity() {
         val theme = ThemeManager.getActiveTheme(this)
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = theme.statusBarLightIcons
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+            controller.isAppearanceLightNavigationBars = theme.statusBarLightIcons
+        }
 
         val outer = FrameLayout(this).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -637,21 +650,24 @@ class QuickPadActivity : AppCompatActivity() {
             setOnClickListener { finishAndRemoveTask() }
         }
 
+        val sheetWidth = minOf(resources.displayMetrics.widthPixels, dp(560))
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = UiKit.sheetSurfaceBg(theme.surfaceBg, 24f * d)
             setPadding(dp(16), dp(10), dp(16), dp(16))
             isClickable = true
             layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
+                sheetWidth,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
             )
         }
 
-        // Lift the entire floating sheet cleanly above both the navigation bar and the soft keyboard (IME)
+        // Lift the entire floating sheet cleanly above navigation bar, display cutouts, and soft keyboard (IME)
         ViewCompat.setOnApplyWindowInsetsListener(outer) { v, insets ->
-            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val sys = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            )
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
             v.setPadding(sys.left, sys.top, sys.right, maxOf(sys.bottom, ime.bottom))
@@ -760,11 +776,15 @@ class QuickPadActivity : AppCompatActivity() {
         }
         sheet.addView(modeTabsRow)
 
-        // Interactive Surface Container
+        // Interactive Surface Container (adapts cleanly to phone landscape & split-screen multi-window heights)
+        val adaptivePadHeight = minOf(
+            dp(250),
+            (resources.displayMetrics.heightPixels * 0.38f).toInt().coerceAtLeast(dp(124)),
+        )
         padHost = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(250),
+                adaptivePadHeight,
             )
         }
         sheet.addView(padHost)

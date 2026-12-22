@@ -110,18 +110,23 @@ class BluetoothWidgetService : Service() {
             (resolvedTarget == null || TvStore.isBtPc(resolvedTarget))
 
         // Android requires startForeground() promptly after startForegroundService().
-        // Only enter connectedDevice foreground when BLUETOOTH_CONNECT is granted (API 34+ enforces this).
-        val initiallyConnected = lastTargetAddress.isNotBlank() &&
+        // Only enter connectedDevice foreground when API 28+ and BLUETOOTH_CONNECT is granted.
+        val initiallyConnected = BluetoothHidClient.isSupported() &&
+            lastTargetAddress.isNotBlank() &&
             BluetoothHidClient.getInstance(appCtx).isLiveConnectedTo(lastTargetAddress)
         if (!enterConnectedDeviceForeground(keepConnectedMode, lastTargetName, initiallyConnected)) {
+            // Satisfy Android's mandatory startForeground() contract via shortService before stopping
+            // so a revoked permission or stale widget PendingIntent never triggers ForegroundServiceDidNotStartInTimeException.
+            enterFallbackShortServiceAndStop(appCtx)
+            com.nic.lgpower.ui.widgets.WidgetRenderer.refreshAllAsync(appCtx)
             mainHandler.post {
-                Toast.makeText(
-                    appCtx,
-                    "Bluetooth permission required — open TV Power",
-                    Toast.LENGTH_LONG,
-                ).show()
+                val msg = if (!BluetoothHidClient.isSupported()) {
+                    "Bluetooth PC mode requires Android 9 or newer"
+                } else {
+                    "Bluetooth permission required — open TV Power"
+                }
+                Toast.makeText(appCtx, msg, Toast.LENGTH_LONG).show()
             }
-            stopSelf()
             return START_NOT_STICKY
         }
 
@@ -260,7 +265,7 @@ class BluetoothWidgetService : Service() {
         deviceName: String,
         connected: Boolean,
     ): Boolean {
-        if (!BluetoothHidClient.hasConnectPermission(this)) return false
+        if (!BluetoothHidClient.isSupported() || !BluetoothHidClient.hasConnectPermission(this)) return false
         ensureChannel(this)
         val notification = buildNotification(this, persistent, deviceName, connected)
         val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -274,6 +279,22 @@ class BluetoothWidgetService : Service() {
             if (persistent && connected) holdingPersistentConnection.set(true)
             true
         }.getOrDefault(false)
+    }
+
+    private fun enterFallbackShortServiceAndStop(appCtx: Context) {
+        ensureChannel(appCtx)
+        val notification = buildNotification(appCtx, persistent = false, deviceName = lastTargetName, connected = false)
+        val fallbackType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
+        } else {
+            0
+        }
+        runCatching {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fallbackType)
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
+        foregroundActive = false
+        stopSelf()
     }
 
     private fun updateNotification(deviceName: String, connected: Boolean) {
@@ -388,7 +409,7 @@ class BluetoothWidgetService : Service() {
             if (device == null || !TvStore.isBtPc(device)) return
             if (!QuickAccessPrefs.isKeepBtWidgetConnected(prefs)) return
             val appCtx = context.applicationContext
-            if (!BluetoothHidClient.hasConnectPermission(appCtx)) return
+            if (!BluetoothHidClient.isSupported() || !BluetoothHidClient.hasConnectPermission(appCtx)) return
             val bt = BluetoothHidClient.getInstance(appCtx)
             val isLiveOrConnecting = bt.isLiveConnectedTo(device.ip) ||
                 (bt.state() is BluetoothHidClient.State.Connecting && bt.isHostBonded(device.ip))

@@ -510,12 +510,12 @@ internal fun WebOsClient.watchForPairingImpl(
             currentLatch.set(latch)
 
             val ws = http.newWebSocket(req, object : WebSocketListener() {
-                override fun onOpen(ws: WebSocket, response: Response) {
-                    if (!running.get()) { ws.close(1000, null); latch.countDown(); return }
-                    ws.send(buildRegistration(savedKey))
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    if (!running.get()) { webSocket.close(1000, null); latch.countDown(); return }
+                    webSocket.send(buildRegistration(savedKey))
                 }
-                override fun onMessage(ws: WebSocket, text: String) {
-                    if (!running.get()) { ws.close(1000, null); latch.countDown(); return }
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (!running.get()) { webSocket.close(1000, null); latch.countDown(); return }
                     val json = runCatching { JSONObject(text) }.getOrNull() ?: return
                     when {
                         json.optString("type") == "registered" -> {
@@ -528,7 +528,7 @@ internal fun WebOsClient.watchForPairingImpl(
                                     }
                                 }
                             }
-                            ws.close(1000, null)
+                            webSocket.close(1000, null)
                             latch.countDown()
                             if (stillWanted) onPaired()
                         }
@@ -537,8 +537,8 @@ internal fun WebOsClient.watchForPairingImpl(
                         }
                     }
                 }
-                override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) { latch.countDown() }
-                override fun onClosed(ws: WebSocket, code: Int, reason: String) { latch.countDown() }
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { latch.countDown() }
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { latch.countDown() }
             })
 
             val stoppedEarly = synchronized(stopLock) {

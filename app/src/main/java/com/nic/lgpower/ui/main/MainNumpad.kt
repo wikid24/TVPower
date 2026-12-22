@@ -288,6 +288,7 @@ internal fun MainActivity.showNumpadSheet() {
         addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         setDimAmount(0.55f)
     }
+    com.nic.lgpower.ui.views.UiKit.applyBottomSheetInsets(dialog, root)
     numpadDialog = dialog
     dialog.show()
 }

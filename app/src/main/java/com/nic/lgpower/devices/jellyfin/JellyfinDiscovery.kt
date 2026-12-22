@@ -163,16 +163,4 @@ internal object JellyfinDiscovery {
 
         return LinkedHashMap(found).values.toList()
     }
-
-    /** Probes a known LAN IP on default port 8096 via `/System/Info/Public`. */
-    fun probeHost(context: Context, hostIp: String): FoundJellyfin? {
-        val ep = JellyfinProto.parseEndpoint(hostIp) ?: return null
-        val client = JellyfinClient(context)
-        val info = client.probePublicInfo(ep.formatted()) ?: return null
-        return FoundJellyfin(
-            address = ep.formatted(),
-            name = info.first,
-            serverId = info.second,
-        )
-    }
 }

@@ -234,29 +234,34 @@ internal object KodiDiscovery {
             context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
         }.getOrNull() ?: return
 
+        val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
         val resolveWorker = Executors.newSingleThreadExecutor()
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(regType: String) {}
             override fun onServiceFound(service: NsdServiceInfo) {
-                resolveWorker.submit {
-                    val done = CountDownLatch(1)
-                    runCatching {
-                        nsd.resolveService(service, object : NsdManager.ResolveListener {
-                            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                                done.countDown()
-                            }
-                            override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-                                val host = serviceInfo.host?.hostAddress
-                                val port = serviceInfo.port
-                                if (!host.isNullOrBlank() && !host.contains(':') && port in 1..65535) {
-                                    val friendly = serviceInfo.serviceName?.trim()?.takeIf { it.isNotEmpty() }
-                                    onFound(host, port, friendly)
+                if (stopped.get()) return
+                runCatching {
+                    resolveWorker.submit {
+                        if (stopped.get()) return@submit
+                        val done = CountDownLatch(1)
+                        runCatching {
+                            nsd.resolveService(service, object : NsdManager.ResolveListener {
+                                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                                    done.countDown()
                                 }
-                                done.countDown()
-                            }
-                        })
-                    }.onFailure { done.countDown() }
-                    done.await(900L, TimeUnit.MILLISECONDS)
+                                override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                                    val host = serviceInfo.host?.hostAddress
+                                    val port = serviceInfo.port
+                                    if (!host.isNullOrBlank() && !host.contains(':') && port in 1..65535) {
+                                        val friendly = serviceInfo.serviceName?.trim()?.takeIf { it.isNotEmpty() }
+                                        onFound(host, port, friendly)
+                                    }
+                                    done.countDown()
+                                }
+                            })
+                        }.onFailure { done.countDown() }
+                        done.await(900L, TimeUnit.MILLISECONDS)
+                    }
                 }
             }
             override fun onServiceLost(service: NsdServiceInfo) {}
@@ -270,6 +275,7 @@ internal object KodiDiscovery {
             Thread.sleep(SCAN_MS)
         } catch (_: Exception) {
         } finally {
+            stopped.set(true)
             runCatching { nsd.stopServiceDiscovery(listener) }
             resolveWorker.shutdownNow()
         }

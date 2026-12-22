@@ -70,7 +70,7 @@ internal object ShieldDiscovery {
             AppExecutors.runParallel(ipList, timeoutMs = 1_200L) { ip ->
                 val info = names[ip]
                 val nameLooksShield = classifyAsShield(info?.first, info?.second, false)
-                val portOpen = if (nameLooksShield) true else isPortOpen(context, ip, SHIELD_COMPANION_PORT, 800)
+                val portOpen = if (nameLooksShield) true else isCompanionPortOpen(context, ip)
                 shieldFlags[ip] = classifyAsShield(info?.first, info?.second, portOpen)
             }
         }
@@ -81,13 +81,10 @@ internal object ShieldDiscovery {
         }
     }
 
-    fun isShieldReachable(context: Context, ip: String): Boolean =
-        isPortOpen(context, ip, REMOTE_PORT, 400)
-
-    private fun isPortOpen(context: Context, ip: String, port: Int, timeoutMs: Int): Boolean = try {
+    private fun isCompanionPortOpen(context: Context, ip: String): Boolean = try {
         val network = if (LanNetwork.isTethered(context, ip)) null else LanNetwork.get(context)
         val socket = network?.socketFactory?.createSocket() ?: Socket()
-        socket.use { it.connect(InetSocketAddress(ip, port), timeoutMs) }
+        socket.use { it.connect(InetSocketAddress(ip, SHIELD_COMPANION_PORT), 800) }
         true
     } catch (_: Exception) {
         false
@@ -103,36 +100,39 @@ internal object ShieldDiscovery {
             context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
         }.getOrNull() ?: return
 
-        val pending = Collections.synchronizedList(ArrayList<NsdServiceInfo>())
+        val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
         val resolveWorker = Executors.newSingleThreadExecutor()
 
         fun resolveNext(info: NsdServiceInfo) {
-            resolveWorker.submit {
-                val done = CountDownLatch(1)
-                runCatching {
-                    nsd.resolveService(info, object : NsdManager.ResolveListener {
-                        override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                            done.countDown()
-                        }
-                        override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-                            val host = serviceInfo.host?.hostAddress
-                            if (!host.isNullOrBlank() && !host.contains(':')) {
-                                outIps.add(host)
-                                val friendly = serviceInfo.serviceName?.trim()?.takeIf { it.isNotEmpty() }
-                                names[host] = friendly to serviceInfo.serviceName
+            if (stopped.get()) return
+            runCatching {
+                resolveWorker.submit {
+                    if (stopped.get()) return@submit
+                    val done = CountDownLatch(1)
+                    runCatching {
+                        nsd.resolveService(info, object : NsdManager.ResolveListener {
+                            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                                done.countDown()
                             }
-                            done.countDown()
-                        }
-                    })
-                }.onFailure { done.countDown() }
-                done.await(1000L, TimeUnit.MILLISECONDS)
+                            override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                                val host = serviceInfo.host?.hostAddress
+                                if (!host.isNullOrBlank() && !host.contains(':')) {
+                                    outIps.add(host)
+                                    val friendly = serviceInfo.serviceName?.trim()?.takeIf { it.isNotEmpty() }
+                                    names[host] = friendly to serviceInfo.serviceName
+                                }
+                                done.countDown()
+                            }
+                        })
+                    }.onFailure { done.countDown() }
+                    done.await(1000L, TimeUnit.MILLISECONDS)
+                }
             }
         }
 
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(regType: String) {}
             override fun onServiceFound(service: NsdServiceInfo) {
-                pending.add(service)
                 resolveNext(service)
             }
             override fun onServiceLost(service: NsdServiceInfo) {}
@@ -146,6 +146,7 @@ internal object ShieldDiscovery {
             Thread.sleep(SCAN_MS)
         } catch (_: Exception) {
         } finally {
+            stopped.set(true)
             runCatching { nsd.stopServiceDiscovery(listener) }
             resolveWorker.shutdownNow()
         }

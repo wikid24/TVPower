@@ -410,7 +410,7 @@ internal fun SettingsActivity.openDeviceAccentDialog() {
             swatchGrid.addView(row)
         }
 
-        val isCustom = effective != null && TvStore.ACCENT_SWATCHES.none { it.second == effective }
+        val customColor = effective?.takeIf { c -> TvStore.ACCENT_SWATCHES.none { it.second == c } }
         val customRow = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
@@ -420,7 +420,7 @@ internal fun SettingsActivity.openDeviceAccentDialog() {
             background = GradientDrawable().apply {
                 cornerRadius = 10f * d
                 setColor(ColorUtil.mix(theme.surfaceBg, theme.primaryText, 0.06f))
-                if (isCustom && effective != null) setStroke(dp(1.5f), effective)
+                if (customColor != null) setStroke(dp(1.5f), customColor)
             }
             layoutParams = android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
@@ -436,9 +436,9 @@ internal fun SettingsActivity.openDeviceAccentDialog() {
             layoutParams = android.widget.LinearLayout.LayoutParams(dp(18f), dp(18f))
         })
         customRow.addView(TextView(this).apply {
-            text = if (isCustom) "Custom (${ColorUtil.toHex(effective!!)})" else "Pick a custom color…"
+            text = if (customColor != null) "Custom (${ColorUtil.toHex(customColor)})" else "Pick a custom color…"
             textSize = 13f
-            setTextColor(if (isCustom) theme.primaryText else theme.secondaryText)
+            setTextColor(if (customColor != null) theme.primaryText else theme.secondaryText)
             layoutParams = android.widget.LinearLayout.LayoutParams(
                 0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
             ).also { it.marginStart = dp(10f) }

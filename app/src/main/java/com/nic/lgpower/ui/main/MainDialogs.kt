@@ -1,6 +1,5 @@
 package com.nic.lgpower.ui.main
 
-import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -17,7 +16,6 @@ import androidx.core.widget.doAfterTextChanged
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.CommandResult
-import com.nic.lgpower.core.DeviceInputSource
 import com.nic.lgpower.core.toCommandResult
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.roku.RokuProto
@@ -117,13 +115,6 @@ internal fun MainActivity.promptShieldMousePairing(onPaired: () -> Unit = {}) {
         onDialogShown = { shieldMousePairDialog = it },
         onPaired = onPaired,
     )
-}
-
-internal fun MainActivity.showInputPicker(inputs: List<DeviceInputSource>) {
-    if (isFinishing || isDestroyed) return
-    showPickerSheet("Input Source", inputs.map { Triple(it.id, it.label, false) }) { id ->
-        sendCommand { client.switchInput(id).toCommandResult() }
-    }
 }
 
 internal fun MainActivity.showTextInputDialog() {
@@ -254,11 +245,16 @@ internal fun MainActivity.showTextInputDialog() {
                 val res = shieldClient.sendEnter()
                 runOnUiThread {
                     sendBtn.isEnabled = true
-                    if (res is WebOsClient.Result.Success) {
-                        dialog.dismiss()
-                    } else if (res is WebOsClient.Result.Error && dialog.isShowing) {
-                        error = res.message
-                        showStatus()
+                    when (res) {
+                        is com.nic.lgpower.core.CommandResult.Success -> dialog.dismiss()
+                        is com.nic.lgpower.core.CommandResult.Error -> if (dialog.isShowing) {
+                            error = res.message
+                            showStatus()
+                        }
+                        is com.nic.lgpower.core.CommandResult.NeedsPairing -> if (dialog.isShowing) {
+                            error = "Accept pairing on your device, then try again"
+                            showStatus()
+                        }
                     }
                 }
             }
@@ -384,7 +380,7 @@ internal fun MainActivity.showTextInputDialog() {
             if (deletes > 0) shieldClient.sendBackspace(deletes)
             if (inserts.isNotEmpty()) {
                 val res = shieldClient.sendTextDelta(inserts)
-                if (res is WebOsClient.Result.Error) {
+                if (res is com.nic.lgpower.core.CommandResult.Error) {
                     runOnUiThread {
                         if (dialog.isShowing) {
                             error = res.message

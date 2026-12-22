@@ -513,8 +513,15 @@ class SamsungTvClient(
         if (wsOk) return Result.Success
         // REST fallback: POST http://<ip>:8001/api/v2/applications/<appId>
         return runCatching {
+            val url = okhttp3.HttpUrl.Builder()
+                .scheme("http")
+                .host(ip)
+                .port(SamsungProto.PORT_WS)
+                .addPathSegments("api/v2/applications")
+                .addPathSegment(appId)
+                .build()
             val req = Request.Builder()
-                .url("http://$ip:${SamsungProto.PORT_WS}/api/v2/applications/$appId")
+                .url(url)
                 .post("".toRequestBody("text/plain".toMediaType()))
                 .build()
             lanClientFor(ip).newCall(req).execute().use { resp ->

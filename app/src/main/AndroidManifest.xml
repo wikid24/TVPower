@@ -154,7 +154,7 @@
         <service
             android:name=".quickaccess.BluetoothWidgetService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:foregroundServiceType="connectedDevice|shortService" />
 
         <!-- FileProvider for in-app APK update installation -->
         <provider

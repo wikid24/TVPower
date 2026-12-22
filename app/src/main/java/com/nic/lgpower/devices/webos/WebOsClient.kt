@@ -145,9 +145,12 @@ class WebOsClient(
         })
     }.toString()
 
-    // A hand-edited address that is not a valid host would make the builder throw
-    internal fun buildWsRequest(): Request? =
-        if (tvIp.isBlank()) null else runCatching { Request.Builder().url("wss://$tvIp:$TV_PORT").build() }.getOrNull()
+    // A hand-edited address that is not a valid private LAN host is refused before opening TLS
+    internal fun buildWsRequest(): Request? {
+        val host = tvIp.trim()
+        if (host.isEmpty() || !com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(host)) return null
+        return runCatching { Request.Builder().url("wss://$host:$TV_PORT").build() }.getOrNull()
+    }
 
     // ── Persistent command session ────────────────────────────────────────────
     // One shared WebSocket connection for all SSAP commands. Requests are multiplexed
@@ -221,14 +224,14 @@ class WebOsClient(
                 if (state == CmdState.DEAD) return
                 TestLog.sock("cmd", sid, "connect")
                 socket = client.newWebSocket(req, object : WebSocketListener() {
-                    override fun onOpen(ws: WebSocket, response: Response) {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
                         opened = true
                         TestLog.sock("cmd", sid, "open")
-                        if (state == CmdState.DEAD) { ws.close(1000, null); return }
-                        this@CommandSession.ws = ws
-                        ws.send(buildRegistration(savedKey))
+                        if (state == CmdState.DEAD) { webSocket.close(1000, null); return }
+                        this@CommandSession.ws = webSocket
+                        webSocket.send(buildRegistration(savedKey))
                     }
-                    override fun onMessage(ws: WebSocket, text: String) {
+                    override fun onMessage(webSocket: WebSocket, text: String) {
                         lastActiveAt = System.currentTimeMillis()
                         lastRxAt = lastActiveAt
                         val json = runCatching { JSONObject(text) }.getOrNull() ?: return
@@ -250,7 +253,7 @@ class WebOsClient(
                                 if (current) sharedPointerSession?.pairingDone()
                                 // Fewer than two means a pairing from before both MACs were kept
                                 if (current && macList(tvMac).size < 2) {
-                                    ws.send(JSONObject().apply {
+                                    webSocket.send(JSONObject().apply {
                                         put("id", "s_mac"); put("type", "request")
                                         put("uri", "ssap://com.webos.service.connectionmanager/getinfo")
                                     }.toString())
@@ -271,7 +274,7 @@ class WebOsClient(
                                 pairingRejected = state == CmdState.NEEDS_PAIRING
                                 deadReason = json.optString("error").ifEmpty { null }
                                 die(CmdReply.Err(deadReason ?: "Pairing failed"), "registration error: ${scrubAddresses(deadReason)}")
-                                ws.close(1000, null)
+                                webSocket.close(1000, null)
                             }
                             type == "response" && id == "s_mac" -> {
                                 if (ip == tvIp) mergeMacs(macsFrom(json.optJSONObject("payload")))
@@ -298,20 +301,20 @@ class WebOsClient(
                             }
                         }
                     }
-                    override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                         TestLog.sock("cmd", sid, "fail", reason = t.message)
                         deadReason = t.message
                         die(CmdReply.Err(t.message ?: "Connection failed"), "failure ${t.javaClass.simpleName}: ${scrubAddresses(t.message)}")
                     }
-                    override fun onClosing(ws: WebSocket, code: Int, reason: String) {
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                         TestLog.sock("cmd", sid, "closing", code, reason.ifEmpty { null })
                         // A TV in standby accepts the upgrade and then closes with
                         // "Try Again Later (EWS)"; finish the handshake so onClosed fires promptly
                         deadReason = reason.ifEmpty { null }
                         peerClose = "peer closed code=$code reason=${reason.ifEmpty { "none" }}"
-                        ws.close(1000, null)
+                        webSocket.close(1000, null)
                     }
-                    override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                         TestLog.sock("cmd", sid, "close", code, reason.ifEmpty { null })
                         die(CmdReply.Err("Connection closed"), peerClose ?: "closed code=$code reason=${reason.ifEmpty { "none" }}")
                     }
@@ -616,15 +619,15 @@ class WebOsClient(
             TestLog.sock("reg", sid, "connect")
             regSocket = client.newWebSocket(req,
                 object : WebSocketListener() {
-                    override fun onOpen(ws: WebSocket, response: Response) {
-                        if (state == PtrState.DEAD || !attempts.markOpened(attempt)) { ws.close(1000, null); return }
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        if (state == PtrState.DEAD || !attempts.markOpened(attempt)) { webSocket.close(1000, null); return }
                         regOpen = true
                         TestLog.sock("reg", sid, "open")
                         // Waits on its own thread: blocking this one would hold back the close a
                         // TV in standby sends straight after the upgrade
-                        gateExecutor.execute { registerWhenCommandHas(ws) }
+                        gateExecutor.execute { registerWhenCommandHas(webSocket) }
                     }
-                    override fun onMessage(ws: WebSocket, text: String) {
+                    override fun onMessage(webSocket: WebSocket, text: String) {
                         if (!attempts.isCurrent(attempt)) return
                         val json = runCatching { JSONObject(text) }.getOrNull() ?: return
                         when (json.optString("type")) {
@@ -635,7 +638,7 @@ class WebOsClient(
                                     prefs.edit().putString("client_key", key).apply()
                                     TvStore.syncFromLive(prefs)
                                 }
-                                ws.send(JSONObject().apply {
+                                webSocket.send(JSONObject().apply {
                                     put("id", "ptr_req")
                                     put("type", "request")
                                     put("uri", "ssap://com.webos.service.networkinput/getPointerInputSocket")
@@ -646,7 +649,7 @@ class WebOsClient(
                                 "ptr_req" -> {
                                     val socketPath = json.optJSONObject("payload")?.optString("socketPath")
                                     handedOff = true
-                                    ws.close(1000, null)
+                                    webSocket.close(1000, null)
                                     if (!socketPath.isNullOrEmpty()) openPointerSocket(client, socketPath, attempt)
                                     else fail()
                                 }
@@ -654,23 +657,23 @@ class WebOsClient(
                                 "reg_0" -> {
                                     TestLog.sock("reg", sid, "prompt")
                                     markPairingMissing()
-                                    ws.close(1000, null)
+                                    webSocket.close(1000, null)
                                     fail()
                                 }
                             }
                             // Any other error is an ordinary failure: only the prompt itself blocks retries
                             "error" -> {
-                                ws.close(1000, null)
+                                webSocket.close(1000, null)
                                 fail()
                             }
                         }
                     }
-                    override fun onClosing(ws: WebSocket, code: Int, reason: String) {
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                         TestLog.sock("reg", sid, "closing", code, reason.ifEmpty { null })
-                        ws.close(1000, null)
+                        webSocket.close(1000, null)
                         if (!handedOff && attempts.isCurrent(attempt)) fail()
                     }
-                    override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                         TestLog.sock("reg", sid, "fail", reason = t.message)
                         if (handedOff || !attempts.isCurrent(attempt)) return
                         // No reply at all (refused, reset, TLS, timeout) is left to the pending
@@ -704,35 +707,49 @@ class WebOsClient(
             }
         }
 
+        private fun isTrustedPointerSocketPath(socketPath: String): Boolean {
+            val uri = runCatching { java.net.URI(socketPath.trim()) }.getOrNull() ?: return false
+            val scheme = uri.scheme?.lowercase(java.util.Locale.US) ?: return false
+            if (scheme != "ws" && scheme != "wss") return false
+            val host = uri.host?.trim() ?: return false
+            return host.equals(ip, ignoreCase = true) &&
+                com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(host)
+        }
+
         private fun openPointerSocket(client: OkHttpClient, socketPath: String, attempt: Int) {
+            if (!isTrustedPointerSocketPath(socketPath)) {
+                TestLog.sock("ptr", sid, "blocked_untrusted_path")
+                fail()
+                return
+            }
             TestLog.sock("ptr", sid, "connect")
             ptrSocket = client.newWebSocket(
                 Request.Builder().url(socketPath).build(),
                 object : WebSocketListener() {
-                    override fun onOpen(pws: WebSocket, response: Response) {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
                         synchronized(lock) {
-                            if (state == PtrState.DEAD || !attempts.isCurrent(attempt)) { pws.close(1000, null); return }
-                            pointerWs = pws
+                            if (state == PtrState.DEAD || !attempts.isCurrent(attempt)) { webSocket.close(1000, null); return }
+                            pointerWs = webSocket
                             state = PtrState.READY
                             lastActiveAt = System.currentTimeMillis()
                             val queued = queue.size
                             val out = queue.drain()
-                            out.forEach { pws.send(it) }
+                            out.forEach { webSocket.send(it) }
                             TestLog.sock("ptr", sid, "open")
                             if (queued > 0) TestLog.flush(sid, queued, out.size)
                         }
                         readyLatch.countDown()
                     }
-                    override fun onClosing(pws: WebSocket, code: Int, reason: String) {
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                         TestLog.sock("ptr", sid, "closing", code, reason.ifEmpty { null })
-                        pws.close(1000, null)
+                        webSocket.close(1000, null)
                         fail()
                     }
-                    override fun onClosed(pws: WebSocket, code: Int, reason: String) {
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                         TestLog.sock("ptr", sid, "close", code, reason.ifEmpty { null })
                         fail()
                     }
-                    override fun onFailure(pws: WebSocket, t: Throwable, response: Response?) {
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                         TestLog.sock("ptr", sid, "fail", reason = t.message)
                         fail()
                     }

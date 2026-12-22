@@ -37,7 +37,7 @@ internal object PlayStoreMetadata {
                 .build()
             http.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
-                val html = resp.body?.string() ?: return null
+                val html = com.nic.lgpower.core.network.AppHttp.readBoundedUtf8(resp.body, 512 * 1024) ?: return null
                 val meta = parseHtml(html) ?: return null
                 cache[packageName] = meta
                 meta

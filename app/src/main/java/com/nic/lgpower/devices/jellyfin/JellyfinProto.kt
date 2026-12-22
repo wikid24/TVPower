@@ -132,14 +132,19 @@ object JellyfinProto {
         return AuthConfig(token = s)
     }
 
-    /** Standard Jellyfin `Authorization` header (works on Jellyfin 10.7 through 10.10+). */
+    private val SESSION_ID_RE = Regex("^[a-zA-Z0-9_-]{1,128}$")
+
+    fun isValidSessionId(id: String?): Boolean = id != null && SESSION_ID_RE.matches(id)
+
+    /** Standard Jellyfin `Authorization` header (sanitizes token to prevent header-parameter injection). */
     fun authHeader(token: String = ""): String = buildString {
         append("MediaBrowser Client=\"").append(CLIENT_NAME).append("\", ")
         append("Device=\"").append(DEVICE_NAME).append("\", ")
         append("DeviceId=\"").append(DEVICE_ID).append("\", ")
         append("Version=\"").append(CLIENT_VERSION).append("\"")
-        if (token.isNotBlank()) {
-            append(", Token=\"").append(token).append("\"")
+        val safeToken = token.filter { it.code in 0x21..0x7E && it != '"' && it != '\\' }
+        if (safeToken.isNotBlank()) {
+            append(", Token=\"").append(safeToken).append("\"")
         }
     }
 
@@ -201,7 +206,7 @@ object JellyfinProto {
         for (i in 0 until arr.length()) {
             val s = arr.optJSONObject(i) ?: continue
             val id = s.optString("Id", "")
-            if (id.isBlank()) continue
+            if (!isValidSessionId(id)) continue
             val supportsRemote = s.optBoolean("SupportsRemoteControl", false)
             val client = s.optString("Client", "")
             // Exclude TV Power's own API client session if listed

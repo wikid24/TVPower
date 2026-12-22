@@ -472,13 +472,15 @@ fn handle_tcp_client(
         };
 
         if !authenticated {
+            let is_same_host = addr.ip().is_loopback()
+                || stream.local_addr().map(|la| la.ip() == addr.ip()).unwrap_or(false);
             match op {
                 OP_PAIR_REQ => {
-                    // Reject loopback pairing to prevent unprivileged local processes from
-                    // self-pairing with an elevated TVPowerPcService instance.
-                    if addr.ip().is_loopback() {
-                        log.push("Rejected pairing request from loopback address");
-                        let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Loopback pairing not permitted");
+                    // Reject same-host pairing (loopback OR local LAN interface) so unprivileged
+                    // local processes cannot self-pair with an elevated TVPowerPcService instance.
+                    if is_same_host {
+                        log.push("Rejected pairing request from local machine");
+                        let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Local pairing not permitted");
                         break;
                     }
                     if let Some(name) = parse_client_name(&payload) {
@@ -513,8 +515,8 @@ fn handle_tcp_client(
                     }
                 }
                 OP_PAIR_VERIFY => {
-                    if addr.ip().is_loopback() {
-                        let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Loopback pairing not permitted");
+                    if is_same_host {
+                        let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Local pairing not permitted");
                         break;
                     }
                     if payload.len() < 6 {

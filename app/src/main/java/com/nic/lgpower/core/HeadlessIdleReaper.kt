@@ -86,7 +86,7 @@ internal class IdleReaperCoordinator(
 /**
  * Process-wide idle socket reaper for background battery hygiene.
  *
- * Tears down all persistent LAN sockets and WebSocket ping timers 8 seconds after the app goes
+ * Tears down all persistent LAN sockets and WebSocket ping timers 25 seconds after the app goes
  * to the background or after the last headless widget or Lock Screen Remote tap.
  */
 object HeadlessIdleReaper {

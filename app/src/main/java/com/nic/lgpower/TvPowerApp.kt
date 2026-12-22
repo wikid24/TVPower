@@ -41,40 +41,49 @@ class TvPowerApp : Application() {
         })
 
         val appCtx = applicationContext
+        // Purge any stale backup export/share temp files left in cacheDir/backups
+        AppExecutors.io {
+            runCatching {
+                java.io.File(appCtx.cacheDir, "backups").listFiles()?.forEach { it.delete() }
+            }
+        }
         val startupPrefs = AppPrefs.get(appCtx)
         // Re-register lightweight lock-screen & home-network monitors after OS process restarts
         NotificationMiniRemote.syncLockScreenMonitor(appCtx, startupPrefs)
         HomeNetworkDetector.syncNetworkMonitor(appCtx, startupPrefs)
 
-        BluetoothHidClient.getInstance(appCtx).addStateListener { state ->
-            when (state) {
-                is BluetoothHidClient.State.Connected -> {
-                    AppExecutors.io {
-                        val prefs = AppPrefs.get(appCtx)
-                        TvStore.list(prefs)
-                            .filter { TvStore.isBtPc(it) }
-                            .forEach { dev ->
-                                val matches = dev.bluetoothAddress.isNotBlank() &&
-                                    dev.bluetoothAddress.equals(state.address, ignoreCase = true)
-                                WidgetConnectionStatus.recordResult(appCtx, dev.id, connected = matches)
-                            }
+        // BluetoothHidDevice was added in API 28; avoid loading BluetoothHidClient on API 26–27
+        if (BluetoothHidClient.isSupported()) {
+            BluetoothHidClient.getInstance(appCtx).addStateListener { state ->
+                when (state) {
+                    is BluetoothHidClient.State.Connected -> {
+                        AppExecutors.io {
+                            val prefs = AppPrefs.get(appCtx)
+                            TvStore.list(prefs)
+                                .filter { TvStore.isBtPc(it) }
+                                .forEach { dev ->
+                                    val matches = dev.bluetoothAddress.isNotBlank() &&
+                                        dev.bluetoothAddress.equals(state.address, ignoreCase = true)
+                                    WidgetConnectionStatus.recordResult(appCtx, dev.id, connected = matches)
+                                }
+                        }
                     }
-                }
-                BluetoothHidClient.State.Disconnected,
-                BluetoothHidClient.State.BluetoothOff,
-                BluetoothHidClient.State.NeedsPermission,
-                BluetoothHidClient.State.Unsupported,
-                is BluetoothHidClient.State.NotPaired -> {
-                    AppExecutors.io {
-                        val prefs = AppPrefs.get(appCtx)
-                        TvStore.list(prefs)
-                            .filter { TvStore.isBtPc(it) }
-                            .forEach { dev ->
-                                WidgetConnectionStatus.recordResult(appCtx, dev.id, connected = false)
-                            }
+                    BluetoothHidClient.State.Disconnected,
+                    BluetoothHidClient.State.BluetoothOff,
+                    BluetoothHidClient.State.NeedsPermission,
+                    BluetoothHidClient.State.Unsupported,
+                    is BluetoothHidClient.State.NotPaired -> {
+                        AppExecutors.io {
+                            val prefs = AppPrefs.get(appCtx)
+                            TvStore.list(prefs)
+                                .filter { TvStore.isBtPc(it) }
+                                .forEach { dev ->
+                                    WidgetConnectionStatus.recordResult(appCtx, dev.id, connected = false)
+                                }
+                        }
                     }
+                    BluetoothHidClient.State.Connecting -> Unit
                 }
-                BluetoothHidClient.State.Connecting -> Unit
             }
         }
     }

@@ -41,11 +41,24 @@ class JellyfinProtoTest {
     }
 
     @Test
-    fun authHeader_includesMediaBrowserFieldsAndToken() {
+    fun authHeader_includesMediaBrowserFieldsAndTokenAndStripsInjectionChars() {
         val header = JellyfinProto.authHeader("tok-42")
         assertTrue(header.startsWith("MediaBrowser "))
         assertTrue(header.contains("""Client="TV Power""""))
         assertTrue(header.contains("""Token="tok-42""""))
+
+        val injected = JellyfinProto.authHeader("tok\"evil\\r\nX-Injected: 1")
+        assertTrue(injected.contains("""Token="tokevilrX-Injected:1""""))
+    }
+
+    @Test
+    fun isValidSessionId_blocksPathTraversalAndControlChars() {
+        assertTrue(JellyfinProto.isValidSessionId("a1b2c3d4_ef-99"))
+        assertEquals(false, JellyfinProto.isValidSessionId(""))
+        assertEquals(false, JellyfinProto.isValidSessionId("../System/Shutdown"))
+        assertEquals(false, JellyfinProto.isValidSessionId("sess/../../admin"))
+        assertEquals(false, JellyfinProto.isValidSessionId("sess?api_key=1"))
+        assertEquals(false, JellyfinProto.isValidSessionId("sess#frag"))
     }
 
     @Test

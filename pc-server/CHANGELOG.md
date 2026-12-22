@@ -1,5 +1,10 @@
 # TV Power PC Server Changelog
 
+## v2.2.3 (2026-12-21)
+- Blocked PIN pairing requests and verifications from any same-host local interface (in addition to loopback) to prevent local privilege escalation on multi-user systems.
+- Updated `clear_tokens()` to truncate `tokens.txt` in-place rather than deleting and recreating it, preserving restrictive Windows Service ACLs.
+- Tightened GitHub self-updater URL validation against backslash/whitespace tricks and added post-redirect effective URL verification (`url_effective`) for Linux `curl` downloads.
+
 ## v2.2.2 (2026-12-21)
 - Replaced blocking TCP frame reads with a timeout-safe incremental `FrameReader` so partial frames across read timeouts never desynchronize the stream and pipelined commands are handled cleanly.
 - Fixed multi-client tracking (`ConnectedClients`) so disconnecting one phone no longer drops LED/input state for another connected phone, joined client worker threads cleanly on shutdown, and made `ipconfig` MAC parsing locale-independent.

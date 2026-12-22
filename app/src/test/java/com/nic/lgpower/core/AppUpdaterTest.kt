@@ -28,6 +28,8 @@ class AppUpdaterTest {
         assertFalse(AppUpdater.isTrustedGitHubUrl("http://github.com/wikid24/TVPower"))
         assertFalse(AppUpdater.isTrustedGitHubUrl("https://github.com.evil.com/tvpower.apk"))
         assertFalse(AppUpdater.isTrustedGitHubUrl("https://github.com@evil.com/tvpower.apk"))
+        assertFalse(AppUpdater.isTrustedGitHubUrl("https://evil.com\\.githubusercontent.com/tvpower.apk"))
+        assertFalse(AppUpdater.isTrustedGitHubUrl("https://github.com/wikid24/TVPower/releases/download/v1/a b.apk"))
         assertFalse(AppUpdater.isTrustedGitHubUrl("https://example.com/tvpower-android-1.46.0.apk"))
     }
 

@@ -216,8 +216,6 @@ class MainActivity : AppCompatActivity() {
         pcSink().sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(usage))
         return CommandResult.Success
     }
-    internal fun sendSamsungKeyResult(key: String): CommandResult =
-        samsungClient.sendKey(key).toCommandResult()
 
     private var demoPreviewToast: Toast? = null
 
@@ -542,7 +540,7 @@ class MainActivity : AppCompatActivity() {
         if (incomingBackupUri != null) {
             intent.data = null
             SettingsBackupUi.handleRestoreUri(this, appPrefs, incomingBackupUri)
-        } else if (shouldCheckUpdatesOnIdle) {
+        } else {
             maybeShowWhatsNew()
         }
         setupTitlePicker()
@@ -735,8 +733,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val filter = android.content.IntentFilter("com.nic.lgpower.DEMO_DRAG")
-            if (Build.VERSION.SDK_INT >= 33) registerReceiver(demoReceiver, filter, android.content.Context.RECEIVER_EXPORTED)
-            else registerReceiver(demoReceiver, filter)
+            androidx.core.content.ContextCompat.registerReceiver(
+                this,
+                demoReceiver,
+                filter,
+                androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+            )
         }
         val currentBaseSig = ThemeManager.getActiveBaseThemeSignature(this)
         val currentVisualSig = ThemeManager.getActiveVisualSignature(this)
@@ -893,9 +895,6 @@ class MainActivity : AppCompatActivity() {
         wifiRepairDialog = null
         shieldMousePairDialog?.dismiss()
         shieldMousePairDialog = null
-        if (isFinishing && !isChangingConfigurations) {
-            shieldMouseClient.disconnect()
-        }
         shortcutPromptDialog?.dismiss()
         shortcutPromptDialog = null
         shieldCompanionPromptDialog?.dismiss()
@@ -969,6 +968,7 @@ class MainActivity : AppCompatActivity() {
         shieldClient.disconnect()
         shieldMouseClient.disconnect()
         SamsungTvClient.resetConnection()
+        com.nic.lgpower.devices.firetv.FireTvClient.resetConnection()
         wifiPc.disconnect()
         SmartDriverRegistry.closeAll()
         lockAnimator?.cancel()
@@ -1017,7 +1017,6 @@ class MainActivity : AppCompatActivity() {
     // Debug-only: lets the store-video script animate a slider from adb
     // (am broadcast -a com.nic.lgpower.DEMO_DRAG --es pill volume --ei from 18 --ei to 90 --ei ms 700)
     internal val demoDrags = mutableMapOf<Int, (Int, Int, Long) -> Unit>()
-    internal val LOCK_HOLD_MS = 600L   // hold on the Touchpad button before it locks
     internal var demoReceiver: android.content.BroadcastReceiver? = null
 
     // Once per update, covering every release since the app was last opened. No marker

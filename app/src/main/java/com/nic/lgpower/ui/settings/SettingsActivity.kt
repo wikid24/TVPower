@@ -707,9 +707,10 @@ class SettingsActivity : AppCompatActivity() {
         row.accessibilityDelegate = object : View.AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
-                info.className = Switch::class.java.name
-                info.isCheckable = true
-                info.isChecked = sw.isChecked
+                val compat = androidx.core.view.accessibility.AccessibilityNodeInfoCompat.wrap(info)
+                compat.className = Switch::class.java.name
+                compat.isCheckable = true
+                compat.isChecked = sw.isChecked
             }
         }
     }

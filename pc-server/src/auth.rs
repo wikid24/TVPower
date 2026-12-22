@@ -145,7 +145,11 @@ impl AuthStore {
     pub fn clear_tokens(&self) {
         let mut tokens = self.tokens.lock().unwrap();
         tokens.clear();
-        let _ = fs::remove_file(&self.tokens_path);
+        // Truncate in-place instead of removing the file so restrictive Windows service ACLs
+        // on tokens.txt are preserved across clear/re-pair cycles.
+        if self.tokens_path.exists() {
+            self.save_locked(&tokens);
+        }
     }
 
     /// Reloads any newly added tokens from `self.tokens_path` on disk (e.g. after an elevated

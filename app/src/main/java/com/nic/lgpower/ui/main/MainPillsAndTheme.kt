@@ -338,10 +338,9 @@ internal fun MainActivity.applyDeviceAccentViews(theme: ThemeConfig) {
         }
     }
     val okBtn = vOrNull<Button>(R.id.btn_ok)
-    val accentOk = deviceAccent != null && ThemeManager.isAccentOkButtonEnabled(this)
     okBtn?.background = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        if (accentOk && deviceAccent != null) {
+        if (deviceAccent != null && ThemeManager.isAccentOkButtonEnabled(this@applyDeviceAccentViews)) {
             setColor(ColorUtil.mix(theme.dpadOkBg, deviceAccent, if (theme.statusBarLightIcons) 0.10f else 0.14f))
             setStroke((2.5f * pcD).toInt().coerceAtLeast(2), ColorUtil.withAlpha(deviceAccent, 0xCC))
         } else {

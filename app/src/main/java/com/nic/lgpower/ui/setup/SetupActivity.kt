@@ -112,6 +112,19 @@ class SetupActivity : AppCompatActivity() {
         val type: String,
     )
 
+    private var setupBackCallback: androidx.activity.OnBackPressedCallback? = null
+    private var repairModeActive: Boolean = false
+
+    private fun updateBackCallback() {
+        setupBackCallback?.isEnabled = !repairModeActive &&
+            (currentScreen == Screen.PAIRING || currentScreen == Screen.BT_PC)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("setup_screen", currentScreen.name)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_setup)
@@ -165,13 +178,12 @@ class SetupActivity : AppCompatActivity() {
                 startDiscovery()
             }
         }
-        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+        repairModeActive = repairTarget != null || repairShieldTarget != null || repairVizioId != null
+        val backCb = object : androidx.activity.OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
-                when {
-                    currentScreen == Screen.PAIRING && repairTarget == null && repairShieldTarget == null && repairVizioId == null -> {
-                        returnFromPairingToList()
-                    }
-                    currentScreen == Screen.BT_PC && repairTarget == null -> {
+                when (currentScreen) {
+                    Screen.PAIRING -> returnFromPairingToList()
+                    Screen.BT_PC -> {
                         btPairingPending = false
                         btHid.cancelPendingConnection()
                         btHid.onAnyHostConnected = null
@@ -185,8 +197,11 @@ class SetupActivity : AppCompatActivity() {
                     }
                 }
             }
-        })
+        }
+        setupBackCallback = backCb
+        onBackPressedDispatcher.addCallback(this, backCb)
         val repairVizioTarget = repairVizioId?.let { id -> TvStore.list(prefs).firstOrNull { it.id == id } }
+        val restoredScreen = savedInstanceState?.getString("setup_screen")
         if (repairTarget != null) {
             openBluetoothPcSetup()
         } else if (repairShieldTarget != null && repairShieldTarget.ip.isNotBlank()) {
@@ -194,6 +209,8 @@ class SetupActivity : AppCompatActivity() {
         } else if (repairVizioTarget != null && repairVizioTarget.ip.isNotBlank()) {
             findViewById<TextView>(R.id.setup_subtitle).text = "Re-pair ${repairVizioTarget.name}"
             selectVizio(repairVizioTarget.ip, repairVizioTarget.name)
+        } else if (restoredScreen == Screen.BT_PC.name) {
+            openBluetoothPcSetup()
         } else {
             startDiscovery()
             // If user tapped a .tvpower file on a fresh install, open the restore sheet immediately
@@ -368,6 +385,7 @@ class SetupActivity : AppCompatActivity() {
             if (s == Screen.SEARCHING || s == Screen.TV_LIST) View.VISIBLE else View.GONE
         findViewById<View>(R.id.btn_restore_backup).visibility =
             if (!addMode && (s == Screen.SEARCHING || s == Screen.TV_LIST)) View.VISIBLE else View.GONE
+        updateBackCallback()
     }
 
     internal fun applyButton(btn: View, theme: ThemeConfig, accent: Boolean) {

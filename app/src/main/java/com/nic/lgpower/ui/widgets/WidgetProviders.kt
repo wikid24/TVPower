@@ -771,7 +771,9 @@ object WidgetRenderer {
         // Bluetooth HID requires foreground importance (AOSP HidDeviceService.registerApp rejects
         // background BroadcastReceivers). Direct getForegroundService() from an AppWidget tap is
         // zero-hop and permanently exempted on Android 12–16 / GrapheneOS.
-        if (resolvedTarget != null && TvStore.isBtPc(resolvedTarget) && BluetoothHidClient.hasConnectPermission(context)) {
+        if (resolvedTarget != null && TvStore.isBtPc(resolvedTarget) &&
+            BluetoothHidClient.isSupported() && BluetoothHidClient.hasConnectPermission(context)
+        ) {
             val svcIntent = BluetoothWidgetService.createDeviceCmdIntent(context, targetDeviceId, cmd)
             return PendingIntent.getForegroundService(
                 context,
@@ -852,7 +854,9 @@ object WidgetRenderer {
                     QuickAccessPrefs.PadStartMode.INPUTS,
                 )
             }
-            if (resolvedTarget != null && TvStore.isBtPc(resolvedTarget) && BluetoothHidClient.hasConnectPermission(context)) {
+            if (resolvedTarget != null && TvStore.isBtPc(resolvedTarget) &&
+            BluetoothHidClient.isSupported() && BluetoothHidClient.hasConnectPermission(context)
+        ) {
                 val svcIntent = BluetoothWidgetService.createDeviceCmdIntent(context, targetDeviceId, action.command)
                 return PendingIntent.getForegroundService(
                     context,
@@ -865,7 +869,8 @@ object WidgetRenderer {
         if (action is WidgetAction.PcKeyShortcut &&
             resolvedTarget != null &&
             TvStore.isBtPc(resolvedTarget) &&
-            BluetoothHidClient.hasConnectPermission(context) &&
+            BluetoothHidClient.isSupported() &&
+                BluetoothHidClient.hasConnectPermission(context) &&
             PcShortcutStore.SystemAction.fromSpec(action.spec) != PcShortcutStore.SystemAction.WAKE_ON_LAN
         ) {
             val svcIntent = BluetoothWidgetService.createPcShortcutIntent(

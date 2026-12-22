@@ -38,6 +38,7 @@ fun Activity.showPickerSheet(
         val r = 20 * d
         cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
     }
+    UiKit.applyBottomSheetInsets(dialog, root)
 
     dialog.findViewById<TextView>(R.id.dialog_picker_title).apply {
         text = title.uppercase()

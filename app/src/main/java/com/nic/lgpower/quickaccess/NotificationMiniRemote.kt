@@ -392,7 +392,9 @@ object NotificationMiniRemote {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
-        if (resolvedTarget != null && TvStore.isBtPc(resolvedTarget) && BluetoothHidClient.hasConnectPermission(context)) {
+        if (resolvedTarget != null && TvStore.isBtPc(resolvedTarget) &&
+            BluetoothHidClient.isSupported() && BluetoothHidClient.hasConnectPermission(context)
+        ) {
             val svcIntent = BluetoothWidgetService.createMiniActionIntent(context, targetDeviceId, action)
             return PendingIntent.getForegroundService(
                 context,
@@ -453,7 +455,9 @@ class MiniRemoteActionReceiver : BroadcastReceiver() {
 
         val targetId = QuickAccessPrefs.getMiniRemoteTargetId(prefs)
         val resolved = QuickAccessPrefs.resolveControllableDevice(prefs, targetId)
-        if (resolved != null && TvStore.isBtPc(resolved) && BluetoothHidClient.hasConnectPermission(appCtx)) {
+        if (resolved != null && TvStore.isBtPc(resolved) &&
+            BluetoothHidClient.isSupported() && BluetoothHidClient.hasConnectPermission(appCtx)
+        ) {
             val forwarded = runCatching {
                 ContextCompat.startForegroundService(
                     appCtx,

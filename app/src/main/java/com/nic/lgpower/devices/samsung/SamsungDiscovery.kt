@@ -81,8 +81,10 @@ object SamsungDiscovery {
             val conn = (lan?.openConnection(url) ?: url.openConnection()) as java.net.HttpURLConnection
             conn.connectTimeout = timeoutMs
             conn.readTimeout = timeoutMs
+            conn.instanceFollowRedirects = false
             try {
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val bytes = conn.inputStream.use { com.nic.lgpower.core.AppIconCache.readBounded(it, 64 * 1024) } ?: return null
+                val body = String(bytes, Charsets.UTF_8)
                 SamsungProto.parseDeviceInfo(body)?.let { FoundSamsung(ip, it) }
             } finally {
                 runCatching { conn.disconnect() }

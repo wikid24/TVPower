@@ -54,8 +54,9 @@ class PlexClient(
             .header("X-Plex-Device-Name", PlexProto.CLIENT_NAME)
             .header("X-Plex-Product", PlexProto.CLIENT_PRODUCT)
             .header("X-Plex-Version", PlexProto.CLIENT_VERSION)
-        if (targetId.isNotBlank()) {
-            rb.header("X-Plex-Target-Client-Identifier", targetId)
+        val safeTargetId = targetId.filter { it.code in 0x21..0x7E }
+        if (safeTargetId.isNotBlank()) {
+            rb.header("X-Plex-Target-Client-Identifier", safeTargetId)
         }
         lanClientFor(host, timeoutMs).newCall(rb.build()).execute().use { resp ->
             resp.code to AppHttp.readBoundedUtf8(resp.body, MAX_BODY_BYTES)

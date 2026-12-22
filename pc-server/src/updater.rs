@@ -279,18 +279,28 @@ const MAX_DOWNLOAD_BYTES: usize = 32 * 1024 * 1024; // 32 MiB
 /// Verifies that a URL uses HTTPS on an official GitHub domain (blocking userinfo tricks,
 /// HTTP downgrades, and third-party redirect/asset hosts).
 pub fn is_trusted_github_url(url: &str) -> bool {
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
     let Some(rest) = url.strip_prefix("https://") else {
         return false;
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if authority.is_empty() || authority.contains('@') {
+    if authority.is_empty()
+        || authority.contains('@')
+        || authority.contains('\\')
+    {
         return false;
     }
     let (host, port_ok) = match authority.rsplit_once(':') {
         Some((h, p)) => (h, p == "443"),
         None => (authority, true),
     };
-    if !port_ok {
+    if !port_ok
+        || host.is_empty()
+        || host.contains("..")
+        || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+    {
         return false;
     }
     let h = host.to_ascii_lowercase();
@@ -586,6 +596,7 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
     if !is_trusted_github_url(url) {
         return Err("Refusing request to untrusted URL".into());
     }
+    let marker = "\n__TVPOWER_EFFECTIVE_URL__:";
     let mut cmd = Command::new("curl");
     cmd.args([
         "-fsSL",
@@ -599,6 +610,8 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
         "10",
         "--max-time",
         "60",
+        "-w",
+        &format!("{}%{{url_effective}}", marker),
         "-A",
         &format!("TVPower-Server/{}", CURRENT_VERSION),
     ]);
@@ -616,10 +629,23 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
             String::from_utf8_lossy(&out.stderr).trim()
         ));
     }
-    if out.stdout.len() > max_bytes {
+    let marker_bytes = marker.as_bytes();
+    let split_pos = out
+        .stdout
+        .windows(marker_bytes.len())
+        .rposition(|w| w == marker_bytes)
+        .ok_or_else(|| "Could not verify post-redirect download URL".to_string())?;
+    let effective_url = std::str::from_utf8(&out.stdout[split_pos + marker_bytes.len()..])
+        .unwrap_or("")
+        .trim();
+    if !is_trusted_github_url(effective_url) {
+        return Err(format!("Refused untrusted redirect host: {}", effective_url));
+    }
+    let body = out.stdout[..split_pos].to_vec();
+    if body.len() > max_bytes {
         return Err("Downloaded payload exceeded maximum allowed size".into());
     }
-    Ok(out.stdout)
+    Ok(body)
 }
 
 #[cfg(test)]
@@ -638,6 +664,8 @@ mod tests {
         assert!(!is_trusted_github_url("http://github.com/wikid24/TVPower"));
         assert!(!is_trusted_github_url("https://github.com.evil.com/x.exe"));
         assert!(!is_trusted_github_url("https://github.com@evil.com/x.exe"));
+        assert!(!is_trusted_github_url("https://evil.com\\.githubusercontent.com/x.exe"));
+        assert!(!is_trusted_github_url("https://github.com/wikid24/TVPower/a b.exe"));
         assert!(!is_trusted_github_url("https://evil.com/tvpower-server.exe"));
     }
 

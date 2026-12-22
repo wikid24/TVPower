@@ -34,13 +34,25 @@ object LanHostValidator {
             a == 127
     }
 
-    /** Returns true only for private RFC1918, loopback, link-local, CGNAT, IPv6 ULA/link-local, or mDNS `.local` hosts. */
+    private val MDNS_LOCAL_HOST_RE =
+        Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\\.local$")
+    private val IPV6_HEX_COLON_RE = Regex("^[0-9a-f:]{2,39}$")
+
+    /** Returns true only for private RFC1918, loopback, link-local, CGNAT, IPv6 ULA/link-local, or valid mDNS `.local` hosts. */
     fun isPrivateLanHost(rawHost: String): Boolean {
         val h = rawHost.trim().lowercase().removePrefix("[").removeSuffix("]")
         if (h.isEmpty()) return false
-        if (h == "localhost" || h == "::1" || h.endsWith(".local")) return true
-        if (h.contains(':') && (h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd"))) {
-            return true
+        // Reject any URL authority/path/query/fragment/whitespace delimiters to prevent SSRF bypasses
+        if (h.any { it.isWhitespace() || it == '@' || it == '/' || it == '\\' || it == '?' || it == '#' }) {
+            return false
+        }
+        if (h == "localhost" || h == "::1") return true
+        if (h.endsWith(".local")) return h.length <= 253 && MDNS_LOCAL_HOST_RE.matches(h)
+        if (h.contains(':')) {
+            if (!IPV6_HEX_COLON_RE.matches(h) || h.indexOf("::") != h.lastIndexOf("::")) return false
+            val firstGroup = h.substringBefore(':')
+            return firstGroup.equals("fe80", ignoreCase = true) ||
+                (firstGroup.length == 4 && (firstGroup.startsWith("fc") || firstGroup.startsWith("fd")))
         }
         return isPrivateIpv4(h)
     }

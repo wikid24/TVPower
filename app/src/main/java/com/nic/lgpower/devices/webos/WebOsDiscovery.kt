@@ -70,15 +70,27 @@ object WebOsDiscovery {
         response.lines().firstOrNull { it.startsWith("LOCATION", ignoreCase = true) }
             ?.substringAfter(":")?.trim()?.takeIf { it.isNotEmpty() }
 
-    private fun udnFrom(context: Context, location: String): String? = try {
-        val url = URL(location)
-        // Unbound, this goes over mobile data whenever Android prefers it to a Wi-Fi without internet;
-        // a hotspot subnet is not a Network and is routed fine unbound
-        val lan = if (LanNetwork.isTethered(context, url.host)) null else LanNetwork.get(context)
-        val conn = (lan?.openConnection(url) ?: url.openConnection()).apply { connectTimeout = 800; readTimeout = 800 }
-        val xml = conn.getInputStream().bufferedReader().use { it.readText() }
-        Regex("<UDN>\\s*(?:uuid:)?([^<]+?)\\s*</UDN>", RegexOption.IGNORE_CASE).find(xml)?.groupValues?.get(1)?.trim()
-    } catch (_: Exception) { null }
+    private fun udnFrom(context: Context, location: String): String? {
+        return try {
+            val url = URL(location)
+            val scheme = url.protocol?.lowercase(java.util.Locale.US)
+            if (scheme != "http" && scheme != "https") return null
+            if (!com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(url.host.orEmpty())) return null
+            // Unbound, this goes over mobile data whenever Android prefers it to a Wi-Fi without internet;
+            // a hotspot subnet is not a Network and is routed fine unbound
+            val lan = if (LanNetwork.isTethered(context, url.host)) null else LanNetwork.get(context)
+            val conn = (lan?.openConnection(url) ?: url.openConnection()).apply {
+                connectTimeout = 800
+                readTimeout = 800
+                if (this is java.net.HttpURLConnection) instanceFollowRedirects = false
+            }
+            val bytes = conn.getInputStream().use { com.nic.lgpower.core.AppIconCache.readBounded(it, 64 * 1024) } ?: return null
+            val xml = String(bytes, Charsets.UTF_8)
+            Regex("<UDN>\\s*(?:uuid:)?([^<]+?)\\s*</UDN>", RegexOption.IGNORE_CASE).find(xml)?.groupValues?.get(1)?.trim()
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private fun discoverIps(context: Context, locations: MutableMap<String, String>, lanOnly: Boolean): List<String> {
         val results  = Collections.synchronizedSet(LinkedHashSet<String>())
@@ -180,9 +192,13 @@ object WebOsDiscovery {
 
     private fun extractIp(response: String, locations: MutableMap<String, String>): String? {
         val location = locationOf(response) ?: return null
-        return runCatching { URL(location).host }
-            .getOrNull()?.takeIf { it.isNotEmpty() }
-            ?.also { locations[it] = location }
+        val url = runCatching { URL(location) }.getOrNull() ?: return null
+        val scheme = url.protocol?.lowercase(java.util.Locale.US)
+        if (scheme != "http" && scheme != "https") return null
+        val host = url.host?.takeIf { it.isNotEmpty() && com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(it) }
+            ?: return null
+        locations[host] = location
+        return host
     }
 
     // ── Port scan ─────────────────────────────────────────────────────────────

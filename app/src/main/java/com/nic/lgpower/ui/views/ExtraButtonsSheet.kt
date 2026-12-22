@@ -284,5 +284,6 @@ fun Activity.showExtraButtonsSheet(
         addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         setDimAmount(0.65f)
     }
+    UiKit.applyBottomSheetInsets(dialog, root)
     dialog.show()
 }

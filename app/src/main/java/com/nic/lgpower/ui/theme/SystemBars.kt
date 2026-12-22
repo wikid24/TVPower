@@ -39,13 +39,23 @@ object SystemBars {
         ViewCompat.requestApplyInsets(root)
     }
 
-    /** Colors the status & navigation bars and sets light/dark status-bar icons for [theme]. */
+    /** Colors the status & navigation bars and sets light/dark bar icons for [theme]. */
     @Suppress("DEPRECATION")
     fun styleWindow(activity: Activity, theme: ThemeConfig) {
         val w = activity.window
-        w.statusBarColor = theme.windowBg
-        w.navigationBarColor = theme.windowBg
-        WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightStatusBars =
-            theme.statusBarLightIcons
+        if (Build.VERSION.SDK_INT < 35) {
+            w.statusBarColor = theme.windowBg
+            // API 26 lacks LIGHT_NAVIGATION_BAR, so keep the nav bar dark on light themes to keep icons visible
+            w.navigationBarColor = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 && theme.statusBarLightIcons) {
+                0xFF1A1A1A.toInt()
+            } else {
+                theme.windowBg
+            }
+        }
+        val controller = WindowCompat.getInsetsController(w, w.decorView)
+        controller.isAppearanceLightStatusBars = theme.statusBarLightIcons
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            controller.isAppearanceLightNavigationBars = theme.statusBarLightIcons
+        }
     }
 }

@@ -108,6 +108,39 @@ internal object UiKit {
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(theme.secondaryText)
     }
 
+    /**
+     * Applies Android 15–16 edge-to-edge navigation-bar, cutout, and IME insets to bottom-sheet
+     * dialog content so bottom action buttons never sit behind 3-button nav bars.
+     */
+    fun applyBottomSheetInsets(dialog: Dialog, content: View) {
+        val baseL = content.paddingLeft
+        val baseT = content.paddingTop
+        val baseR = content.paddingRight
+        val baseB = content.paddingBottom
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
+            val sys = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.navigationBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout(),
+            )
+            val imeBottom = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+            v.setPadding(
+                baseL + sys.left,
+                baseT,
+                baseR + sys.right,
+                baseB + maxOf(sys.bottom, imeBottom),
+            )
+            insets
+        }
+        dialog.window?.let { w ->
+            val theme = com.nic.lgpower.ui.theme.ThemeManager.getActiveTheme(dialog.context)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+                androidx.core.view.WindowCompat.getInsetsController(w, w.decorView)
+                    .isAppearanceLightNavigationBars = theme.statusBarLightIcons
+            }
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(content)
+    }
+
     fun showBottomSheetDialog(
         dialog: Dialog,
         content: View,
@@ -129,6 +162,7 @@ internal object UiKit {
             }
             attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
         }
+        applyBottomSheetInsets(dialog, content)
         dialog.show()
     }
 
