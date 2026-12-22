@@ -215,7 +215,9 @@ class WebOsClient(
             if (state == CmdState.DEAD) return
             val req = buildWsRequest()
             if (req == null) {
-                state = CmdState.DEAD; readyLatch.countDown()
+                state = CmdState.DEAD
+                readyLatch.countDown()
+                deathLatch.countDown()
             } else {
                 val savedKey = savedClientKey()
                 // Pings surface a dead TV (unplugged, Wi-Fi dropped) within a couple of intervals
@@ -228,8 +230,18 @@ class WebOsClient(
                     override fun onOpen(webSocket: WebSocket, response: Response) {
                         opened = true
                         TestLog.sock("cmd", sid, "open")
-                        if (state == CmdState.DEAD) { webSocket.close(1000, null); return }
-                        this@CommandSession.ws = webSocket
+                        val accepted = synchronized(this@CommandSession) {
+                            if (state == CmdState.DEAD) {
+                                false
+                            } else {
+                                this@CommandSession.ws = webSocket
+                                true
+                            }
+                        }
+                        if (!accepted) {
+                            webSocket.close(1000, null)
+                            return
+                        }
                         webSocket.send(buildRegistration(savedKey))
                     }
                     override fun onMessage(webSocket: WebSocket, text: String) {
@@ -724,7 +736,7 @@ class WebOsClient(
                 return
             }
             TestLog.sock("ptr", sid, "connect")
-            ptrSocket = client.newWebSocket(
+            val created = client.newWebSocket(
                 Request.Builder().url(socketPath).build(),
                 object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -756,6 +768,12 @@ class WebOsClient(
                     }
                 }
             )
+            synchronized(lock) {
+                ptrSocket = created
+                if (state == PtrState.DEAD || !attempts.isCurrent(attempt)) {
+                    created.cancel()
+                }
+            }
         }
 
         private fun fail(deliberate: Boolean = false) {

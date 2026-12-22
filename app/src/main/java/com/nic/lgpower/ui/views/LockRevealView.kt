@@ -42,11 +42,18 @@ class LockRevealView @JvmOverloads constructor(
             invalidate()
         }
 
-    init { setLayerType(LAYER_TYPE_SOFTWARE, null); paint.color = scrimColor; solid.color = scrimColor }
+    init { paint.color = scrimColor; solid.color = scrimColor }
 
     fun setCenter(x: Float, y: Float) { cx = x; cy = y; invalidate() }
 
-    fun setProgress(p: Float) { progress = p.coerceIn(0f, 1f); invalidate() }
+    fun setProgress(p: Float) {
+        progress = p.coerceIn(0f, 1f)
+        // Only allocate a software blur layer while the radial reveal animation is mid-flight;
+        // at 0f (hidden) and 1f (solid fill) keep hardware rendering so we don't pin an ~18 MB bitmap.
+        val wantLayer = if (progress > 0f && progress < 1f) LAYER_TYPE_SOFTWARE else LAYER_TYPE_NONE
+        if (layerType != wantLayer) setLayerType(wantLayer, null)
+        invalidate()
+    }
 
     fun getProgress() = progress
 

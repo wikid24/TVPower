@@ -113,6 +113,7 @@ class DraggableBottomSheet(
     fun show() {
         val act = dialog.context as? Activity
         if (act != null && !act.isAlive()) return
+        UiKit.bindDestroyAutoDismiss(dialog)
         dialog.show()
     }
 }

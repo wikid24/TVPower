@@ -18,10 +18,12 @@ import com.nic.lgpower.ui.theme.IconRenderer
 import com.nic.lgpower.ui.theme.ThemeManager
 
 class AppGridAdapter(
-    private val context: Context,
+    context: Context,
     private val maxSelected: Int = 8,
     private val onChanged: (List<DeviceApp>) -> Unit = {}
 ) : RecyclerView.Adapter<AppGridAdapter.VH>() {
+
+    private val appContext: Context = context.applicationContext
 
     /** Set by the activity; a long-press on a selected app hands the holder to ItemTouchHelper. */
     var onStartDrag: ((VH) -> Unit)? = null
@@ -32,6 +34,11 @@ class AppGridAdapter(
 
     val selectedApps:  List<DeviceApp> get() = selected.toList()
     val selectedCount: Int get() = selected.size
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        uiHandler.removeCallbacksAndMessages(null)
+        super.onDetachedFromRecyclerView(recyclerView)
+    }
 
     fun setApps(all: List<DeviceApp>, currentSelection: List<DeviceApp>) {
         val selectedIds = currentSelection.map { it.id }.toSet()
@@ -89,7 +96,7 @@ class AppGridAdapter(
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-        VH(LayoutInflater.from(context).inflate(R.layout.item_app_grid, parent, false))
+        VH(LayoutInflater.from(parent.context).inflate(R.layout.item_app_grid, parent, false))
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val app = getApp(position)
@@ -101,16 +108,24 @@ class AppGridAdapter(
         holder.itemView.scaleX = 1f; holder.itemView.scaleY = 1f; holder.itemView.alpha = 1f
         bindBadge(holder, position)
 
-        val theme = ThemeManager.getActiveTheme(context)
-        holder.icon.setImageBitmap(
-            IconRenderer.makeLetterCircle(app.title, bgColor = theme.windowBg, size = 160, textColor = theme.secondaryText)
-        )
-
-        AppExecutors.io {
-            val bmp = AppIconCache.loadCachedIcon(context, app.id) ?: return@io
-            val circle = IconRenderer.toCircle(bmp, cacheKey = app.id)
-            uiHandler.post {
-                if (holder.bindingAdapterPosition == position) holder.icon.setImageBitmap(circle)
+        val memBmp = AppIconCache.loadCachedIconMemoryOnly(appContext, app.id)
+        if (memBmp != null) {
+            holder.icon.setImageBitmap(IconRenderer.toCircle(memBmp, cacheKey = app.id))
+        } else {
+            val theme = ThemeManager.getActiveTheme(appContext)
+            holder.icon.setImageBitmap(
+                IconRenderer.makeLetterCircle(app.title, bgColor = theme.windowBg, size = 160, textColor = theme.secondaryText)
+            )
+            val boundAppId = app.id
+            AppExecutors.io {
+                val bmp = AppIconCache.loadCachedIcon(appContext, boundAppId) ?: return@io
+                val circle = IconRenderer.toCircle(bmp, cacheKey = boundAppId)
+                uiHandler.post {
+                    val curPos = holder.bindingAdapterPosition
+                    if (curPos in 0 until itemCount && getApp(curPos).id == boundAppId) {
+                        holder.icon.setImageBitmap(circle)
+                    }
+                }
             }
         }
 
@@ -122,21 +137,31 @@ class AppGridAdapter(
         }
         holder.itemView.setOnClickListener {
             val pos = holder.bindingAdapterPosition
-            if (pos < 0) return@setOnClickListener
+            if (pos < 0 || pos >= itemCount) return@setOnClickListener
             val clickedApp = getApp(pos)
+            val newPos: Int
             if (isSelected(pos)) {
-                selected.remove(clickedApp)
+                selected.removeAt(pos)
                 val idx = unselected.indexOfFirst { it.title.lowercase() > clickedApp.title.lowercase() }
-                unselected.add(if (idx == -1) unselected.size else idx, clickedApp)
+                val insertAt = if (idx == -1) unselected.size else idx
+                unselected.add(insertAt, clickedApp)
+                newPos = selected.size + insertAt
             } else {
                 if (selected.size >= maxSelected) {
-                    Toast.makeText(context, context.getString(R.string.settings_max_shortcuts_fmt, maxSelected), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(appContext, appContext.getString(R.string.settings_max_shortcuts_fmt, maxSelected), Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                unselected.remove(clickedApp)
+                unselected.removeAt(pos - selected.size)
                 selected.add(clickedApp)
+                newPos = selected.size - 1
             }
-            notifyDataSetChanged()
+            if (pos != newPos) {
+                notifyItemMoved(pos, newPos)
+            }
+            notifyItemChanged(newPos)
+            if (selected.isNotEmpty()) {
+                notifyItemRangeChanged(0, selected.size, PAYLOAD_BADGE)
+            }
             onChanged(selected.toList())
         }
     }

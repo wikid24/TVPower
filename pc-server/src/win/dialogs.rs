@@ -22,7 +22,7 @@ use std::time::Duration;
 pub(super) const PIN_WND_CLASS: &str = "TVPowerPinDialog";
 
 pub(super) fn format_pin_spaced(pin: &str) -> String {
-    if pin.len() == 6 {
+    if pin.is_ascii() && pin.len() == 6 {
         format!("{}  {}", &pin[..3], &pin[3..])
     } else {
         pin.to_string()
@@ -54,7 +54,7 @@ pub(super) unsafe fn register_window_class(
 
 pub(super) fn show_or_update_pin_window() {
     let (existing, icon, has_pin) = {
-        let guard = TRAY_STATE.lock().unwrap();
+        let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(ref st) = *guard else { return };
         (st.pin_hwnd, st.icon_running, !st.active_pin.is_empty())
     };
@@ -116,8 +116,14 @@ pub(super) fn show_or_update_pin_window() {
             SendMessageW(btn, WM_SETFONT, btn_font as WPARAM, 1);
         }
 
-        if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+        if let Some(ref mut st) = *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
+            if !st.pin_btn_font.is_null() {
+                DeleteObject(st.pin_btn_font);
+            }
             st.pin_hwnd = hwnd;
+            st.pin_btn_font = btn_font;
+        } else if !btn_font.is_null() {
+            DeleteObject(btn_font);
         }
         ShowWindow(hwnd, SW_SHOW);
         UpdateWindow(hwnd);
@@ -128,7 +134,7 @@ pub(super) fn show_or_update_pin_window() {
 
 pub(super) fn close_pin_window() {
     let hwnd = {
-        let mut guard = TRAY_STATE.lock().unwrap();
+        let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ref mut st) = *guard {
             let h = st.pin_hwnd;
             st.pin_hwnd = null_mut();
@@ -153,7 +159,7 @@ pub(super) unsafe extern "system" fn pin_wnd_proc(
     match msg {
         WM_PAINT => {
             let (pin, who, ip) = {
-                let guard = TRAY_STATE.lock().unwrap();
+                let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(ref st) = *guard {
                     (st.active_pin.clone(), st.active_pin_who.clone(), st.lan_ip.clone())
                 } else {
@@ -241,9 +247,13 @@ pub(super) unsafe extern "system" fn pin_wnd_proc(
             0
         }
         WM_DESTROY => {
-            if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+            if let Some(ref mut st) = *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
                 if st.pin_hwnd == hwnd {
                     st.pin_hwnd = null_mut();
+                    if !st.pin_btn_font.is_null() {
+                        DeleteObject(st.pin_btn_font);
+                        st.pin_btn_font = null_mut();
+                    }
                 }
             }
             0
@@ -258,7 +268,7 @@ pub(super) const LOG_WND_CLASS: &str = "TVPowerLogWindow";
 
 fn fetch_current_logs_text() -> String {
     let (svc_mode, local_log) = {
-        let guard = TRAY_STATE.lock().unwrap();
+        let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(ref st) = *guard else {
             return String::new();
         };
@@ -275,7 +285,7 @@ fn fetch_current_logs_text() -> String {
 pub(super) fn refresh_log_edit_box(force: bool) {
     let text = fetch_current_logs_text();
     let edit = {
-        let mut guard = TRAY_STATE.lock().unwrap();
+        let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(ref mut st) = *guard else { return };
         if st.log_edit_hwnd.is_null() {
             return;
@@ -297,7 +307,7 @@ pub(super) fn refresh_log_edit_box(force: bool) {
 
 pub(super) fn open_or_focus_log_window() {
     let (existing, icon) = {
-        let guard = TRAY_STATE.lock().unwrap();
+        let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(ref st) = *guard else { return };
         (st.log_hwnd, st.icon_running)
     };
@@ -381,10 +391,25 @@ pub(super) fn open_or_focus_log_window() {
             }
         }
 
-        if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+        if let Some(ref mut st) = *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
+            if !st.log_mono_font.is_null() {
+                DeleteObject(st.log_mono_font);
+            }
+            if !st.log_ui_font.is_null() {
+                DeleteObject(st.log_ui_font);
+            }
             st.log_hwnd = hwnd;
             st.log_edit_hwnd = edit;
+            st.log_mono_font = mono_font;
+            st.log_ui_font = ui_font;
             st.log_last_text.clear();
+        } else {
+            if !mono_font.is_null() {
+                DeleteObject(mono_font);
+            }
+            if !ui_font.is_null() {
+                DeleteObject(ui_font);
+            }
         }
         layout_log_window(hwnd);
         refresh_log_edit_box(true);
@@ -403,7 +428,7 @@ unsafe fn layout_log_window(hwnd: HWND) {
     let edit_h = (h - 58).max(80);
     let btn_y = h - 38;
     let edit = {
-        TRAY_STATE.lock().unwrap().as_ref().map(|s| s.log_edit_hwnd).unwrap_or(null_mut())
+        TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| s.log_edit_hwnd).unwrap_or(null_mut())
     };
     if !edit.is_null() {
         MoveWindow(edit, 10, 10, w - 20, edit_h, 1);
@@ -435,7 +460,11 @@ unsafe fn copy_text_to_clipboard(hwnd: HWND, text: &str) {
         if !ptr.is_null() {
             core::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
             GlobalUnlock(hmem);
-            SetClipboardData(CF_UNICODETEXT, hmem);
+            if SetClipboardData(CF_UNICODETEXT, hmem).is_null() {
+                GlobalFree(hmem);
+            }
+        } else {
+            GlobalFree(hmem);
         }
     }
     CloseClipboard();
@@ -466,7 +495,7 @@ pub(super) unsafe extern "system" fn log_wnd_proc(
                     copy_text_to_clipboard(hwnd, &txt);
                 }
                 IDC_LOG_CLEAR => {
-                    let guard = TRAY_STATE.lock().unwrap();
+                    let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(ref st) = *guard {
                         if st.service_mode {
                             let _ = query_service_ipc("CLEAR_LOGS");
@@ -490,10 +519,18 @@ pub(super) unsafe extern "system" fn log_wnd_proc(
         }
         WM_DESTROY => {
             KillTimer(hwnd, LOG_TIMER_ID);
-            if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+            if let Some(ref mut st) = *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
                 if st.log_hwnd == hwnd {
                     st.log_hwnd = null_mut();
                     st.log_edit_hwnd = null_mut();
+                    if !st.log_mono_font.is_null() {
+                        DeleteObject(st.log_mono_font);
+                        st.log_mono_font = null_mut();
+                    }
+                    if !st.log_ui_font.is_null() {
+                        DeleteObject(st.log_ui_font);
+                        st.log_ui_font = null_mut();
+                    }
                     st.log_last_text.clear();
                 }
             }

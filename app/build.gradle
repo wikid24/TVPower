@@ -21,8 +21,8 @@ android {
         applicationId "com.nic.lgpower"
         minSdk 26
         targetSdk 36
-        versionCode 105
-        versionName "1.62.0"
+        versionCode 106
+        versionName "1.62.1"
     }
 
     androidResources {
@@ -31,8 +31,15 @@ android {
         // in Android Studio's Translations Editor is automatically packaged & exposed to Android 13+.
         def supportedLocales = ["en"]
         file("src/main/res").listFiles()?.each { dir ->
-            if (dir.isDirectory() && dir.name.startsWith("values-") && new File(dir, "strings.xml").exists()) {
-                supportedLocales << dir.name.substring("values-".length())
+            if (dir.isDirectory() && new File(dir, "strings.xml").exists()) {
+                def m = (dir.name =~ /^values-([a-z]{2,3})(?:-r([A-Z]{2}))?$/)
+                if (m.matches()) {
+                    def lang = m.group(1)
+                    def region = m.group(2)
+                    supportedLocales << (region ? "${lang}-${region}" : lang)
+                } else if (dir.name.startsWith("values-b+")) {
+                    supportedLocales << dir.name.substring("values-b+".length()).replace('+', '-')
+                }
             }
         }
         localeFilters += supportedLocales.unique()

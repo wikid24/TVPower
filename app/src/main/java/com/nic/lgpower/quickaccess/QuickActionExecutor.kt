@@ -146,12 +146,12 @@ object QuickActionExecutor {
         timeoutMs: Long = 5_000L,
     ): BluetoothHidClient? {
         val appCtx = context.applicationContext
-        val bt = BluetoothHidClient.getInstance(appCtx)
         val addr = pc.bluetoothAddress
-        if (bt.isLiveConnectedTo(addr)) return bt
         if (addr.isBlank() || !BluetoothHidClient.isSupported() || !BluetoothHidClient.hasConnectPermission(appCtx)) {
             return null
         }
+        val bt = BluetoothHidClient.getInstance(appCtx)
+        if (bt.isLiveConnectedTo(addr)) return bt
         val until = System.currentTimeMillis() + timeoutMs
         val retriedWithReset = AtomicBoolean(false)
         val latch = CountDownLatch(1)
@@ -196,7 +196,8 @@ object QuickActionExecutor {
     }
 
     private fun btFailureMessage(context: Context, pc: TvStore.Tv): String {
-        val bt = BluetoothHidClient.getInstance(context.applicationContext)
+        if (!BluetoothHidClient.isSupported()) return "Bluetooth PC mode requires Android 9 or newer"
+        val bt = BluetoothHidClient.peekInstance() ?: BluetoothHidClient.getInstance(context.applicationContext)
         return when (bt.state()) {
             BluetoothHidClient.State.BluetoothOff -> "Bluetooth is off"
             BluetoothHidClient.State.NeedsPermission -> "Bluetooth permission required — open TV Power"

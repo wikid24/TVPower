@@ -52,7 +52,7 @@ impl AuthStore {
     /// due to repeated failed attempts. Returns `Err(remaining_cooldown)` while locked out.
     pub fn try_issue_pin(&self) -> Result<String, Duration> {
         let now = Instant::now();
-        let mut guard = self.pin_state.lock().unwrap();
+        let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(until) = guard.locked_until {
             if now < until {
                 return Err(until.saturating_duration_since(now));
@@ -76,7 +76,7 @@ impl AuthStore {
     }
 
     pub fn active_pin(&self) -> Option<String> {
-        let mut guard = self.pin_state.lock().unwrap();
+        let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ref p) = guard.pending {
             if Instant::now() < p.expires_at {
                 return Some(p.pin.clone());
@@ -90,7 +90,7 @@ impl AuthStore {
     /// the active PIN is immediately invalidated and pairing enters a 30-second cooldown.
     pub fn verify_pin_and_issue_token(&self, pin: &str) -> Option<String> {
         let now = Instant::now();
-        let mut guard = self.pin_state.lock().unwrap();
+        let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(until) = guard.locked_until {
             if now < until {
                 return None;
@@ -122,7 +122,7 @@ impl AuthStore {
         drop(guard);
 
         let token = generate_secret_hex();
-        let mut tokens = self.tokens.lock().unwrap();
+        let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         tokens.insert(token.clone());
         self.save_locked(&tokens);
         Some(token)
@@ -132,7 +132,7 @@ impl AuthStore {
         if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return false;
         }
-        let tokens = self.tokens.lock().unwrap();
+        let tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         let mut matched = false;
         for stored in tokens.iter() {
             if constant_time_eq(stored.as_bytes(), token.as_bytes()) {
@@ -143,7 +143,7 @@ impl AuthStore {
     }
 
     pub fn clear_tokens(&self) {
-        let mut tokens = self.tokens.lock().unwrap();
+        let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         tokens.clear();
         // Truncate in-place instead of removing the file so restrictive Windows service ACLs
         // on tokens.txt are preserved across clear/re-pair cycles.
@@ -159,7 +159,7 @@ impl AuthStore {
         let Ok(contents) = fs::read_to_string(&self.tokens_path) else {
             return;
         };
-        let mut tokens = self.tokens.lock().unwrap();
+        let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         for line in contents.lines() {
             let t = line.trim();
             if t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -175,14 +175,15 @@ impl AuthStore {
         let Ok(contents) = fs::read_to_string(other_path) else {
             return;
         };
-        let mut tokens = self.tokens.lock().unwrap();
+        let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         let mut added = false;
         for line in contents.lines() {
             let t = line.trim();
-            if t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()) {
-                if tokens.insert(t.to_string()) {
-                    added = true;
-                }
+            if t.len() == 64
+                && t.bytes().all(|b| b.is_ascii_hexdigit())
+                && tokens.insert(t.to_string())
+            {
+                added = true;
             }
         }
         if added {
@@ -191,7 +192,7 @@ impl AuthStore {
     }
 
     pub fn paired_count(&self) -> usize {
-        self.tokens.lock().unwrap().len()
+        self.tokens.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 
     fn save_locked(&self, tokens: &HashSet<String>) {
@@ -229,7 +230,21 @@ impl AuthStore {
             }
             return;
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+            // Refuse to follow symlinks/junctions on Windows during elevated service installs
+            if let Ok(meta) = fs::symlink_metadata(&self.tokens_path) {
+                if meta.file_type().is_symlink()
+                    || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+                {
+                    return;
+                }
+            }
+            let _ = fs::write(&self.tokens_path, body);
+        }
+        #[cfg(not(any(unix, windows)))]
         {
             let _ = fs::write(&self.tokens_path, body);
         }

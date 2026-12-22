@@ -51,8 +51,9 @@ object NotificationMiniRemote {
     const val ACTION_MINI_COMMAND = "com.nic.lgpower.ACTION_MINI_REMOTE_CMD"
     const val EXTRA_ACTION_ID = "action_id"
 
+    private val receiverLock = Any()
     private val lockReceiverRegistered = AtomicBoolean(false)
-    private var lockScreenReceiver: BroadcastReceiver? = null
+    @Volatile private var lockScreenReceiver: BroadcastReceiver? = null
     // Starts true so the first cancel() after process start clears any stale notification;
     // subsequent cancel() calls while unlocked become 0-IPC no-ops.
     private val maybePosted = AtomicBoolean(true)
@@ -87,56 +88,59 @@ object NotificationMiniRemote {
 
     internal fun syncLockScreenMonitor(appCtx: Context, prefs: SharedPreferences) {
         val want = QuickAccessPrefs.isMiniRemoteEnabled(prefs) && hasNotificationPermission(appCtx)
-        if (!want) {
-            if (lockReceiverRegistered.compareAndSet(true, false)) {
-                val r = lockScreenReceiver
-                lockScreenReceiver = null
-                if (r != null) runCatching { appCtx.unregisterReceiver(r) }
+        synchronized(receiverLock) {
+            if (!want) {
+                if (lockReceiverRegistered.compareAndSet(true, false)) {
+                    val r = lockScreenReceiver
+                    lockScreenReceiver = null
+                    if (r != null) runCatching { appCtx.unregisterReceiver(r) }
+                }
+                return
             }
-            return
-        }
-        if (!lockReceiverRegistered.compareAndSet(false, true)) return
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent?) {
-                val ctx = context.applicationContext
-                val p = AppPrefs.get(ctx)
-                when (intent?.action) {
-                    Intent.ACTION_SCREEN_OFF -> {
-                        val gen = cancelGen.get()
-                        AppExecutors.io {
-                            sync(ctx, p, allowQuickProbe = false, forceShowForLock = true, expectedGen = gen)
+            if (lockReceiverRegistered.get()) return
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent?) {
+                    val ctx = context.applicationContext
+                    val p = AppPrefs.get(ctx)
+                    when (intent?.action) {
+                        Intent.ACTION_SCREEN_OFF -> {
+                            val gen = cancelGen.get()
+                            AppExecutors.io {
+                                sync(ctx, p, allowQuickProbe = false, forceShowForLock = true, expectedGen = gen)
+                            }
                         }
-                    }
-                    Intent.ACTION_SCREEN_ON -> {
-                        // Handles Smart Lock / Extend Unlock / no-keyguard / quick-wake before lock delay
-                        // where ACTION_USER_PRESENT is never broadcast by Android.
-                        val km = ctx.getSystemService(KeyguardManager::class.java)
-                        if (km?.isKeyguardLocked != true) {
+                        Intent.ACTION_SCREEN_ON -> {
+                            // Handles Smart Lock / Extend Unlock / no-keyguard / quick-wake before lock delay
+                            // where ACTION_USER_PRESENT is never broadcast by Android.
+                            val km = ctx.getSystemService(KeyguardManager::class.java)
+                            if (km?.isKeyguardLocked != true) {
+                                cancel(ctx)
+                            }
+                        }
+                        Intent.ACTION_USER_PRESENT -> {
                             cancel(ctx)
                         }
                     }
-                    Intent.ACTION_USER_PRESENT -> {
-                        cancel(ctx)
-                    }
                 }
             }
-        }
-        lockScreenReceiver = receiver
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_USER_PRESENT)
-        }
-        try {
-            ContextCompat.registerReceiver(
-                appCtx,
-                receiver,
-                filter,
-                ContextCompat.RECEIVER_NOT_EXPORTED,
-            )
-        } catch (_: Exception) {
-            lockScreenReceiver = null
-            lockReceiverRegistered.set(false)
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            try {
+                ContextCompat.registerReceiver(
+                    appCtx,
+                    receiver,
+                    filter,
+                    ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+                lockScreenReceiver = receiver
+                lockReceiverRegistered.set(true)
+            } catch (_: Exception) {
+                lockScreenReceiver = null
+                lockReceiverRegistered.set(false)
+            }
         }
     }
 

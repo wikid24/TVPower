@@ -84,7 +84,11 @@ object WebOsDiscovery {
                 readTimeout = 800
                 if (this is java.net.HttpURLConnection) instanceFollowRedirects = false
             }
-            val bytes = conn.getInputStream().use { com.nic.lgpower.core.AppIconCache.readBounded(it, 64 * 1024) } ?: return null
+            val bytes = try {
+                conn.getInputStream().use { com.nic.lgpower.core.AppIconCache.readBounded(it, 64 * 1024) }
+            } finally {
+                if (conn is java.net.HttpURLConnection) conn.disconnect()
+            } ?: return null
             val xml = String(bytes, Charsets.UTF_8)
             Regex("<UDN>\\s*(?:uuid:)?([^<]+?)\\s*</UDN>", RegexOption.IGNORE_CASE).find(xml)?.groupValues?.get(1)?.trim()
         } catch (_: Exception) {
@@ -117,67 +121,67 @@ object WebOsDiscovery {
     // ── SSDP ──────────────────────────────────────────────────────────────────
 
     private fun ssdpScan(context: Context, network: Network?, out: MutableSet<String>, locations: MutableMap<String, String>) {
-        val wm   = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        val lock = wm.createMulticastLock("lg_power_ssdp").also { it.acquire() }
+        val wm   = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val lock = runCatching { wm?.createMulticastLock("lg_power_ssdp")?.also { it.acquire() } }.getOrNull()
         try {
-            val socket = DatagramSocket().apply { soTimeout = 500 }
-            network?.bindSocket(socket)
-            val addr = InetAddress.getByName(SSDP_ADDR)
-            // Ask only for the webOS service — ssdp:all/DIAL make every UPnP device
-            // on the network respond (PCs, routers, phones). Sent twice: UDP.
-            repeat(2) {
-                val data = ssdpSearch("urn:lge-com:service:webos-second-screen:1").toByteArray()
-                socket.send(DatagramPacket(data, data.size, addr, SSDP_PORT))
+            DatagramSocket().use { socket ->
+                socket.soTimeout = 500
+                network?.bindSocket(socket)
+                val addr = InetAddress.getByName(SSDP_ADDR)
+                // Ask only for the webOS service — ssdp:all/DIAL make every UPnP device
+                // on the network respond (PCs, routers, phones). Sent twice: UDP.
+                repeat(2) {
+                    val data = ssdpSearch("urn:lge-com:service:webos-second-screen:1").toByteArray()
+                    socket.send(DatagramPacket(data, data.size, addr, SSDP_PORT))
+                }
+                val buf      = ByteArray(2048)
+                val deadline = System.currentTimeMillis() + SCAN_MS
+                val checked  = HashSet<String>()
+                while (System.currentTimeMillis() < deadline) {
+                    try {
+                        val pkt = DatagramPacket(buf, buf.size)
+                        socket.receive(pkt)
+                        extractIp(String(pkt.data, 0, pkt.length), locations)
+                            ?.takeIf { checked.add(it) && isWebOsTv(it, network) }
+                            ?.let { out.add(it) }
+                    } catch (_: SocketTimeoutException) { }
+                }
             }
-            val buf      = ByteArray(2048)
-            val deadline = System.currentTimeMillis() + SCAN_MS
-            val checked  = HashSet<String>()
-            while (System.currentTimeMillis() < deadline) {
-                try {
-                    val pkt = DatagramPacket(buf, buf.size)
-                    socket.receive(pkt)
-                    extractIp(String(pkt.data, 0, pkt.length), locations)
-                        ?.takeIf { checked.add(it) && isWebOsTv(it, network) }
-                        ?.let { out.add(it) }
-                } catch (_: SocketTimeoutException) { }
-            }
-            socket.close()
         } catch (_: Exception) {
         } finally {
-            lock.release()
+            if (lock != null && lock.isHeld) runCatching { lock.release() }
         }
     }
 
     // Same search, sent out of a hotspot interface instead of the LAN network
     private fun ssdpScanFrom(context: Context, local: Inet4Address, out: MutableSet<String>, locations: MutableMap<String, String>) {
-        val wm   = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        val lock = wm.createMulticastLock("lg_power_ssdp_ap").also { it.acquire() }
+        val wm   = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val lock = runCatching { wm?.createMulticastLock("lg_power_ssdp_ap")?.also { it.acquire() } }.getOrNull()
         try {
-            val socket = MulticastSocket(InetSocketAddress(local, 0)).apply {
-                soTimeout = 500
-                networkInterface = NetworkInterface.getByInetAddress(local)
+            MulticastSocket(InetSocketAddress(local, 0)).use { socket ->
+                socket.soTimeout = 500
+                socket.networkInterface = NetworkInterface.getByInetAddress(local)
+                val addr = InetAddress.getByName(SSDP_ADDR)
+                repeat(2) {
+                    val data = ssdpSearch("urn:lge-com:service:webos-second-screen:1").toByteArray()
+                    socket.send(DatagramPacket(data, data.size, addr, SSDP_PORT))
+                }
+                val buf      = ByteArray(2048)
+                val deadline = System.currentTimeMillis() + SCAN_MS
+                val checked  = HashSet<String>()
+                while (System.currentTimeMillis() < deadline) {
+                    try {
+                        val pkt = DatagramPacket(buf, buf.size)
+                        socket.receive(pkt)
+                        extractIp(String(pkt.data, 0, pkt.length), locations)
+                            ?.takeIf { checked.add(it) && isWebOsTv(it, null) }
+                            ?.let { out.add(it) }
+                    } catch (_: SocketTimeoutException) { }
+                }
             }
-            val addr = InetAddress.getByName(SSDP_ADDR)
-            repeat(2) {
-                val data = ssdpSearch("urn:lge-com:service:webos-second-screen:1").toByteArray()
-                socket.send(DatagramPacket(data, data.size, addr, SSDP_PORT))
-            }
-            val buf      = ByteArray(2048)
-            val deadline = System.currentTimeMillis() + SCAN_MS
-            val checked  = HashSet<String>()
-            while (System.currentTimeMillis() < deadline) {
-                try {
-                    val pkt = DatagramPacket(buf, buf.size)
-                    socket.receive(pkt)
-                    extractIp(String(pkt.data, 0, pkt.length), locations)
-                        ?.takeIf { checked.add(it) && isWebOsTv(it, null) }
-                        ?.let { out.add(it) }
-                } catch (_: SocketTimeoutException) { }
-            }
-            socket.close()
         } catch (_: Exception) {
         } finally {
-            lock.release()
+            if (lock != null && lock.isHeld) runCatching { lock.release() }
         }
     }
 

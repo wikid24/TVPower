@@ -290,6 +290,8 @@ class SetupActivity : AppCompatActivity() {
         pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
         clearBtRetryRunnables()
         timeoutHandler.removeCallbacksAndMessages(null)
+        stopPairing?.invoke()
+        stopPairing = null
         if (!isChangingConfigurations) {
             btHid.stopDiscoveryScan()
             if (!added) {
@@ -299,7 +301,6 @@ class SetupActivity : AppCompatActivity() {
                     btHid.cancelPendingConnection()
                 }
             }
-            stopPairing?.invoke()
             cancelAddIfAbandoned()
         }
     }

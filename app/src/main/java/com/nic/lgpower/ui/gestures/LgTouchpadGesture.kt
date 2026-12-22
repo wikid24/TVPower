@@ -30,7 +30,7 @@ internal class LgTouchpadGesture(
     private var lastScrollY = 0f
     private var scrollCarry = 0f
     private val tapThresholdPx = 12 * density
-    private val scrollSensitivity = 18f  // px per scroll unit
+    private val scrollSensitivity = 16f * density  // dp-scaled px per scroll unit
 
     fun onTouch(v: View, event: MotionEvent): Boolean {
         when (event.actionMasked) {

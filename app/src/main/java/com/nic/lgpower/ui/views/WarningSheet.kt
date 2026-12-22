@@ -98,6 +98,9 @@ fun android.app.Activity.showWarningSheet(
     }
     UiKit.applyBottomSheetInsets(dialog, content)
     dialog.setOnCancelListener { onCancel?.invoke(); if (cancelClosesScreen) finish() }
-    if (isAlive()) dialog.show()
+    if (isAlive()) {
+        UiKit.bindDestroyAutoDismiss(dialog)
+        dialog.show()
+    }
     return dialog
 }

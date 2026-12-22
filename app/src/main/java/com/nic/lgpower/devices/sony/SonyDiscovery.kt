@@ -43,8 +43,7 @@ internal object SonyDiscovery {
 
         val found = Collections.synchronizedList(mutableListOf<FoundSony>())
         AppExecutors.runParallel(candidateIps, timeoutMs = 2_500L) { ip ->
-            val probed = probe(context, ip)
-            found.add(probed ?: FoundSony(ip = ip, name = "Sony Bravia"))
+            probe(context, ip)?.let { found.add(it) }
         }
         return found.distinctBy { it.ip }.sortedBy { it.name.lowercase() }
     }
@@ -100,6 +99,9 @@ internal object SonyDiscovery {
                     val rx = DatagramPacket(buf, buf.size)
                     sock.receive(rx)
                     val text = String(rx.data, 0, rx.length)
+                    if (!text.contains("sony", ignoreCase = true) && !text.contains("IRCC", ignoreCase = true)) {
+                        continue
+                    }
                     val host = SonyProto.parseSsdpLocationHost(text) ?: rx.address.hostAddress
                     if (!host.isNullOrBlank() && LanHostValidator.isPrivateLanHost(host)) {
                         out.add(host)

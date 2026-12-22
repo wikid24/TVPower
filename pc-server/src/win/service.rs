@@ -14,14 +14,14 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 // ── Windows Service Entry (--service / --install-service / --uninstall-service) ──
 
-static mut SERVICE_STATUS_HANDLE_GLOBAL: SERVICE_STATUS_HANDLE = null_mut();
+static SERVICE_STATUS_HANDLE_GLOBAL: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(null_mut());
 pub(super) static SERVICE_RUNNING_FLAG: AtomicBool = AtomicBool::new(false);
 
 pub fn run_windows_service() {
@@ -43,17 +43,18 @@ pub fn run_windows_service() {
 
 unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
     let name_w = to_wide(SERVICE_NAME);
-    SERVICE_STATUS_HANDLE_GLOBAL = RegisterServiceCtrlHandlerW(name_w.as_ptr(), service_ctrl_handler);
-    if SERVICE_STATUS_HANDLE_GLOBAL.is_null() {
+    let handle = RegisterServiceCtrlHandlerW(name_w.as_ptr(), service_ctrl_handler);
+    if handle.is_null() {
         return;
     }
+    SERVICE_STATUS_HANDLE_GLOBAL.store(handle, Ordering::SeqCst);
     report_service_status(SERVICE_START_PENDING);
     SERVICE_RUNNING_FLAG.store(true, Ordering::SeqCst);
 
     let running = Arc::new(AtomicBool::new(true));
     let svc_tokens = service_tokens_path();
     if let Some(dir) = svc_tokens.parent() {
-        harden_service_directory_acls(dir, &svc_tokens);
+        let _ = harden_service_directory_acls(dir, &svc_tokens);
     }
     let auth = Arc::new(AuthStore::new(svc_tokens));
     let log = Arc::new(LogBuffer::new());
@@ -70,7 +71,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
         log.clone(),
         Arc::new(move |notice| {
             if let ServerNotice::PairingPin { pin, client_name } = notice {
-                *last_pin_cb.lock().unwrap() = Some((pin, client_name));
+                *last_pin_cb.lock().unwrap_or_else(|e| e.into_inner()) = Some((pin, client_name));
             }
         }),
     ) {
@@ -95,6 +96,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                 match l.accept() {
                     Ok((mut s, _)) => {
                         let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+                        let _ = s.set_write_timeout(Some(Duration::from_millis(500)));
                         let mut line = String::new();
                         if let Ok(cloned) = s.try_clone() {
                             let mut br = BufReader::new(cloned.take(128));
@@ -103,7 +105,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                         match line.trim() {
                             "CLEAR" => {
                                 auth_ipc.clear_tokens();
-                log_ipc.push("Cleared all paired devices.");
+                                log_ipc.push("Cleared all paired devices.");
                                 let _ = writeln!(s, "OK");
                             }
                             "CLEAR_LOGS" => {
@@ -115,16 +117,22 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                             }
                             "LOGS" => {
                                 for entry in log_ipc.lines() {
-                                    let _ = writeln!(s, "{}", entry);
+                                    if writeln!(s, "{}", entry).is_err() {
+                                        break;
+                                    }
                                 }
                                 let _ = writeln!(s, "__END_LOGS__");
                             }
                             _ => {
-                                let conn = srv_ipc.lock().unwrap().connected_name().unwrap_or_default();
+                                let conn = srv_ipc
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .connected_name()
+                                    .unwrap_or_default();
                                 let pin = auth_ipc.active_pin().unwrap_or_default();
                                 let pin_who = pin_ipc
                                     .lock()
-                                    .unwrap()
+                                    .unwrap_or_else(|e| e.into_inner())
                                     .as_ref()
                                     .filter(|(p, _)| *p == pin && !pin.is_empty())
                                     .map(|(_, c)| c.clone())
@@ -157,7 +165,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
 
     report_service_status(SERVICE_STOP_PENDING);
     running.store(false, Ordering::SeqCst);
-    connected_ref.lock().unwrap().stop();
+    connected_ref.lock().unwrap_or_else(|e| e.into_inner()).stop();
     thread::sleep(Duration::from_millis(300));
     report_service_status(SERVICE_STOPPED);
 }
@@ -169,7 +177,8 @@ unsafe extern "system" fn service_ctrl_handler(ctrl: u32) {
 }
 
 unsafe fn report_service_status(state: u32) {
-    if SERVICE_STATUS_HANDLE_GLOBAL.is_null() {
+    let handle = SERVICE_STATUS_HANDLE_GLOBAL.load(Ordering::SeqCst);
+    if handle.is_null() {
         return;
     }
     let st = SERVICE_STATUS {
@@ -185,18 +194,26 @@ unsafe fn report_service_status(state: u32) {
         dwCheckPoint: 0,
         dwWaitHint: 0,
     };
-    SetServiceStatus(SERVICE_STATUS_HANDLE_GLOBAL, &st);
+    SetServiceStatus(handle, &st);
 }
 
 pub fn install_windows_service(user_tokens: Option<PathBuf>) -> Result<(), String> {
     let cur_exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let target_dir = service_tokens_path().parent().unwrap().to_path_buf();
+    let svc_tok = service_tokens_path();
+    let target_dir = svc_tok
+        .parent()
+        .ok_or_else(|| "Invalid service directory path".to_string())?
+        .to_path_buf();
     std::fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
+
+    // Lock down C:\ProgramData\TVPowerServer ACLs BEFORE copying the LocalSystem binary or
+    // merging service tokens so a standard user cannot tamper with files during install.
+    harden_service_directory_acls(&target_dir, &svc_tok)?;
+
     let target_exe = target_dir.join("tvpower-server.exe");
 
     // Merge any paired user tokens into service token store so phones don't need to re-pair
     let user_tok = user_tokens.unwrap_or_else(user_tokens_path);
-    let svc_tok = service_tokens_path();
     if user_tok.exists() {
         let svc_auth = AuthStore::new(svc_tok.clone());
         svc_auth.merge_from_file(&user_tok);
@@ -208,9 +225,8 @@ pub fn install_windows_service(user_tokens: Option<PathBuf>) -> Result<(), Strin
         replace_exe_safe(&cur_exe, &target_exe)?;
     }
 
-    // Lock down C:\ProgramData\TVPowerServer ACLs so standard users cannot modify the
-    // LocalSystem binary or read/modify service auth tokens.
-    harden_service_directory_acls(&target_dir, &svc_tok);
+    // Re-verify ACLs on the copied binary and token file
+    harden_service_directory_acls(&target_dir, &svc_tok)?;
 
     // Open Windows Firewall ports (and clear any auto-generated Windows Block rules)
     let _ = fix_windows_firewall();
@@ -377,7 +393,7 @@ const FIREWALL_RULES: [(&str, &str, &str); 3] = [
 ];
 
 fn run_netsh(args: &[&str]) -> std::io::Result<std::process::Output> {
-    Command::new("netsh")
+    Command::new(system32_exe("netsh.exe"))
         .creation_flags(CREATE_NO_WINDOW)
         .args(args)
         .output()
@@ -623,7 +639,7 @@ fn read_reg_string(root: HKEY, subkey: &str, val_name: &str) -> Option<String> {
             RegCloseKey(hkey);
             return None;
         }
-        let mut buf = vec![0u16; ((sz as usize) + 1) / 2];
+        let mut buf = vec![0u16; (sz as usize).div_ceil(2)];
         let rc2 = RegQueryValueExW(
             hkey,
             val_w.as_ptr(),
@@ -822,9 +838,24 @@ pub(super) fn run_elevated_self(arg: &str) {
 ///   so the unprivileged tray companion can run `tvpower-server.exe` without write access.
 /// - `tokens.txt`: SYSTEM (Full) & Administrators (Full) only — blocks standard users from
 ///   reading or injecting paired device tokens for the LocalSystem service.
-pub(super) fn harden_service_directory_acls(dir: &std::path::Path, tokens_path: &std::path::Path) {
-    let _ = std::fs::create_dir_all(dir);
-    let _ = Command::new("icacls")
+pub(super) fn harden_service_directory_acls(
+    dir: &std::path::Path,
+    tokens_path: &std::path::Path,
+) -> Result<(), String> {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+
+    std::fs::create_dir_all(dir).map_err(|e| format!("Failed to create service dir: {}", e))?;
+    if let Ok(meta) = std::fs::symlink_metadata(dir) {
+        if meta.file_type().is_symlink()
+            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        {
+            return Err("Refusing to install service into a symlink/junction directory".into());
+        }
+    }
+
+    let icacls = system32_exe("icacls.exe");
+    let st_dir = Command::new(&icacls)
         .creation_flags(CREATE_NO_WINDOW)
         .args([
             &dir.to_string_lossy(),
@@ -836,15 +867,26 @@ pub(super) fn harden_service_directory_acls(dir: &std::path::Path, tokens_path: 
             "/grant:r",
             "*S-1-5-32-545:(OI)(CI)RX",
         ])
-        .status();
+        .status()
+        .map_err(|e| format!("Failed to run icacls on service dir: {}", e))?;
+    if !st_dir.success() {
+        return Err("Failed to harden service directory ACLs".into());
+    }
 
-    if !tokens_path.exists() {
+    if let Ok(meta) = std::fs::symlink_metadata(tokens_path) {
+        if meta.file_type().is_symlink()
+            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        {
+            return Err("Refusing to harden symlink/junction tokens file".into());
+        }
+    } else {
         let _ = std::fs::OpenOptions::new()
             .create(true)
             .write(true)
+            .truncate(false)
             .open(tokens_path);
     }
-    let _ = Command::new("icacls")
+    let st_tok = Command::new(&icacls)
         .creation_flags(CREATE_NO_WINDOW)
         .args([
             &tokens_path.to_string_lossy(),
@@ -854,6 +896,11 @@ pub(super) fn harden_service_directory_acls(dir: &std::path::Path, tokens_path: 
             "/grant:r",
             "*S-1-5-32-544:F",
         ])
-        .status();
+        .status()
+        .map_err(|e| format!("Failed to run icacls on tokens.txt: {}", e))?;
+    if !st_tok.success() {
+        return Err("Failed to harden service tokens ACLs".into());
+    }
+    Ok(())
 }
 

@@ -28,18 +28,8 @@ object YeelightProto {
             "ST: wifi_bulb\r\n\r\n"
 
     /** Validates that [host] is a literal private/local IPv4 address to prevent unintended WAN connections. */
-    fun isPrivateIpv4(host: String): Boolean {
-        val parts = host.trim().split('.')
-        if (parts.size != 4) return false
-        val octets = parts.map { it.toIntOrNull() ?: return false }
-        if (octets.any { it !in 0..255 }) return false
-        val (a, b, _, _) = octets
-        return a == 10 ||
-            (a == 172 && b in 16..31) ||
-            (a == 192 && b == 168) ||
-            (a == 169 && b == 254) ||
-            (a == 100 && b in 64..127)
-    }
+    fun isPrivateIpv4(host: String): Boolean =
+        com.nic.lgpower.core.network.LanHostValidator.isPrivateIpv4(host)
 
     /**
      * Parses a Yeelight SSDP UDP discovery response into a [SmartDiscoveredDevice].

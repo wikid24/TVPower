@@ -123,6 +123,16 @@ class SamsungTvClient(
             pingIntervalSecs = 15L,
         )
 
+    private fun restClientFor(ip: String): OkHttpClient =
+        AppHttp.lanClientFor(
+            context = appContext,
+            targetIp = ip,
+            trustAll = false,
+            connectTimeoutMs = 3_000L,
+            readTimeoutMs = 4_000L,
+            pingIntervalSecs = 0L,
+        )
+
     /** Standalone key send to a specific Samsung TV IP without disturbing active device prefs. */
     fun sendKeyToTarget(ip: String, savedToken: String, key: String): Boolean =
         sendJsonToTarget(ip, savedToken, SamsungProto.sendKeyJson(SamsungProto.mapKey(key)))
@@ -201,6 +211,9 @@ class SamsungTvClient(
      * currently active device's saved key.
      */
     fun pair(ip: String, timeoutMs: Long = 35_000L): PairResult {
+        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) {
+            return PairResult.Error("Invalid TV IP")
+        }
         resetConnection()
         val info = SamsungDiscovery.probe(appContext, ip, timeoutMs = 1500)?.info
         val useSecure = info?.tokenAuthSupport ?: true
@@ -240,6 +253,9 @@ class SamsungTvClient(
         timeoutMs: Long,
         persistToken: Boolean = true,
     ): PairResult {
+        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) {
+            return PairResult.Error("Invalid TV IP")
+        }
         val latch = CountDownLatch(1)
         val resultRef = AtomicReference<PairResult?>(null)
         val url = SamsungProto.remoteUrl(ip, token = existingToken, secure = secure)
@@ -268,10 +284,14 @@ class SamsungTvClient(
                         latch.countDown()
                     }
                     SamsungProto.IncomingEvent.Unauthorized -> {
+                        synchronized(lock) { if (pendingWs === webSocket) pendingWs = null }
+                        runCatching { webSocket.close(1000, "denied") }
                         resultRef.compareAndSet(null, PairResult.Denied("Pairing denied on TV"))
                         latch.countDown()
                     }
                     SamsungProto.IncomingEvent.Timeout -> {
+                        synchronized(lock) { if (pendingWs === webSocket) pendingWs = null }
+                        runCatching { webSocket.close(1000, "timeout") }
                         resultRef.compareAndSet(null, PairResult.Error("Pairing timed out on TV"))
                         latch.countDown()
                     }
@@ -329,7 +349,7 @@ class SamsungTvClient(
     /** Ensures the persistent WebSocket is connected for the active Samsung TV. */
     private fun ensureConnected(): Result {
         val ip = tvIp
-        if (ip.isBlank()) return Result.Error("No TV IP configured")
+        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) return Result.Error("No TV IP configured")
         synchronized(lock) {
             if (activeWs != null && activeReady && activeIp == ip) return Result.Success
         }
@@ -472,7 +492,7 @@ class SamsungTvClient(
 
     private fun probePopularAppsViaRest(): List<SamsungProto.InstalledApp> {
         val ip = tvIp
-        if (ip.isBlank()) return emptyList()
+        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) return emptyList()
         val installed = Collections.synchronizedList(mutableListOf<SamsungProto.InstalledApp>())
         val catalog = SamsungProto.POPULAR_TIZEN_APPS
         val lan = if (LanNetwork.isTethered(appContext, ip)) null else LanNetwork.get(appContext)
@@ -480,12 +500,16 @@ class SamsungTvClient(
             runCatching {
                 val url = URL("http://$ip:${SamsungProto.PORT_WS}/api/v2/applications/${app.id}")
                 val conn = (lan?.openConnection(url) ?: url.openConnection()) as java.net.HttpURLConnection
-                conn.requestMethod = "GET"
-                conn.connectTimeout = 450
-                conn.readTimeout = 450
-                val code = conn.responseCode
-                conn.disconnect()
-                if (code in 200..299) installed.add(app)
+                try {
+                    conn.requestMethod = "GET"
+                    conn.connectTimeout = 450
+                    conn.readTimeout = 450
+                    conn.instanceFollowRedirects = false
+                    val code = conn.responseCode
+                    if (code in 200..299) installed.add(app)
+                } finally {
+                    conn.disconnect()
+                }
             }
         }
         return installed.sortedBy { it.title.lowercase() }
@@ -524,7 +548,7 @@ class SamsungTvClient(
                 .url(url)
                 .post("".toRequestBody("text/plain".toMediaType()))
                 .build()
-            lanClientFor(ip).newCall(req).execute().use { resp ->
+            restClientFor(ip).newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) Result.Success else Result.Error("HTTP ${resp.code}")
             }
         }.getOrElse { Result.Error(it.message ?: "Failed to launch app") }

@@ -78,7 +78,12 @@ internal fun MainActivity.setDpadRepeatListener(
     commandBlock: () -> CommandResult,
 ) {
     val repeatHandler = Handler(Looper.getMainLooper())
-    val vibrator = getSystemService(Vibrator::class.java)
+    val vibrator = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+    } else {
+        @Suppress("DEPRECATION")
+        getSystemService(Vibrator::class.java)
+    }
     var hold = 0L
     var shieldHeld = false
     val longPressHaptic = Runnable {
@@ -112,6 +117,14 @@ internal fun MainActivity.setDpadRepeatListener(
                 }
             }
             repeatHandler.postDelayed(this, 120L)
+        }
+    }
+    // Enables TalkBack, Switch Access, and keyboard activation without double-firing on touch
+    view.setOnClickListener {
+        if (shieldMode) {
+            sendKeyCommand { shieldClient.sendKey(shieldKeyCode, ShieldProto.DIR_SHORT) }
+        } else {
+            sendKeyCommand(commandBlock)
         }
     }
     view.setOnTouchListener { v, event ->
@@ -667,6 +680,34 @@ internal fun MainActivity.setupPillDrag(
         holdRepeating = false
     }
 
+    // Expose increment/decrement actions to TalkBack & Switch Access
+    androidx.core.view.ViewCompat.setAccessibilityDelegate(
+        pill,
+        object : androidx.core.view.AccessibilityDelegateCompat() {
+            override fun onInitializeAccessibilityNodeInfo(
+                host: View,
+                info: androidx.core.view.accessibility.AccessibilityNodeInfoCompat,
+            ) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.addAction(androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD)
+                info.addAction(androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD)
+            }
+
+            override fun performAccessibilityAction(host: View, action: Int, args: android.os.Bundle?): Boolean =
+                when (action) {
+                    androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD -> {
+                        onTapUp()
+                        true
+                    }
+                    androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD -> {
+                        onTapDown()
+                        true
+                    }
+                    else -> super.performAccessibilityAction(host, action, args)
+                }
+        },
+    )
+
     pill.setOnTouchListener { v, event ->
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -697,8 +738,9 @@ internal fun MainActivity.setupPillDrag(
                     if (isDragging) {
                         val level = ((1f - event.y / pillHeightPx) * 100).toInt().coerceIn(0, 100)
                         val targetHeight = (pillHeightPx * level / 100f).toInt()
-                        bar.layoutParams = bar.layoutParams.also { it.height = targetHeight }
-                        bar.requestLayout()
+                        if (bar.layoutParams.height != targetHeight) {
+                            bar.layoutParams = bar.layoutParams.also { it.height = targetHeight }
+                        }
                         onDragMove?.invoke(level)
                         val parent = pill.parent as? android.view.ViewGroup
                         (parent?.getChildAt(0) as? TextView)?.text = level.toString()

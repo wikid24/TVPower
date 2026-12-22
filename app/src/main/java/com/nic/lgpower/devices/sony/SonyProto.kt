@@ -66,16 +66,21 @@ internal object SonyProto {
 
     fun serviceUrl(ip: String, service: String): String = "http://$ip/sony/$service"
 
-    fun buildIrccEnvelope(irccCode: String): String =
-        "<?xml version=\"1.0\"?>" +
+    private val IRCC_BASE64_REGEX = Regex("^[A-Za-z0-9+/=]{4,128}$")
+
+    fun buildIrccEnvelope(irccCode: String): String {
+        val clean = irccCode.trim()
+        require(IRCC_BASE64_REGEX.matches(clean)) { "Invalid IRCC code" }
+        return "<?xml version=\"1.0\"?>" +
             "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
             "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
             "<s:Body>" +
             "<u:X_SendIRCC xmlns:u=\"urn:schemas-sony-com:service:IRCC:1\">" +
-            "<IRCCCode>$irccCode</IRCCCode>" +
+            "<IRCCCode>$clean</IRCCCode>" +
             "</u:X_SendIRCC>" +
             "</s:Body>" +
             "</s:Envelope>"
+    }
 
     private fun rpcBody(method: String, params: JSONArray = JSONArray(), version: String = "1.0"): String =
         JSONObject()

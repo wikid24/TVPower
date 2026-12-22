@@ -186,7 +186,7 @@ object SmartDriverRegistry {
             AppExecutors.io {
                 try {
                     results.addAll(driver.discover(context, timeoutMs))
-                } catch (_: Throwable) {
+                } catch (_: Exception) {
                 } finally {
                     latch.countDown()
                 }

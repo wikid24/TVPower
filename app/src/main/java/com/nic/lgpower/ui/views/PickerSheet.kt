@@ -55,6 +55,7 @@ fun Activity.showPickerSheet(
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
     }
 
+    val picked = java.util.concurrent.atomic.AtomicBoolean(false)
     items.forEachIndexed { i, (id, label, isActive) ->
         if (i > 0) {
             card.addView(android.view.View(this).apply {
@@ -88,12 +89,11 @@ fun Activity.showPickerSheet(
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
             })
         }
-        // Let the ripple show before the sheet goes away (guarded against double-taps)
-        val picked = java.util.concurrent.atomic.AtomicBoolean(false)
+        // Let the ripple show before the sheet goes away (guarded across all rows against double-taps)
         row.setOnClickListener {
             if (!picked.compareAndSet(false, true)) return@setOnClickListener
             row.postDelayed({
-                if (dialog.isShowing) {
+                if (isAlive() && dialog.isShowing) {
                     dialog.dismiss()
                     onSelect(id)
                 }
@@ -102,7 +102,7 @@ fun Activity.showPickerSheet(
         if (onLongPress != null) row.setOnLongClickListener {
             if (!picked.compareAndSet(false, true)) return@setOnLongClickListener true
             it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-            if (dialog.isShowing) {
+            if (isAlive() && dialog.isShowing) {
                 dialog.dismiss()
                 onLongPress(id)
             }
@@ -112,5 +112,6 @@ fun Activity.showPickerSheet(
     }
 
     dialog.findViewById<LinearLayout>(R.id.inputs_container).addView(card)
+    UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
 }

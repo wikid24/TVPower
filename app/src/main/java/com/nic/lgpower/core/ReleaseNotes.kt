@@ -11,6 +11,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(106, "1.62.1", "2026-12-22", listOf(
+            "Prepared the app for multi-locale translation (extracted XML, Kotlin UI, manifest, and notification strings with Android <plurals>, BCP-47 localeFilters, per-app language config, and Locale.ROOT protocol safety)",
+            "Hardened LAN & security controls: enforced private-LAN-only trust-all TLS with redirects disabled, verified stored Shield/Android TV certificates on port 6466, excluded credentials from Android 12+ device-to-device transfers, and moved APK update signature verification off the main thread",
+            "Improved reliability, battery life, and UI polish: fixed Kodi/Plex/Jellyfin home-network detection, prevented socket/dialog/pairing leaks on rotation, made long picker sheets scrollable, moved icon decoding off the main thread, improved TalkBack/RTL support, and cleared all Android Lint errors",
+        )),
         Release(105, "1.62.0", "2026-12-22", listOf(
             "Expanded TV HDMI Link & Auto-Switch HDMI beyond PCs to all external streaming and media devices (NVIDIA Shield, Amazon Fire TV, Kodi, Plex, Jellyfin, and Roku streaming sticks) via Settings › TV HDMI Link",
             "Fixed Auto-Switch TV HDMI not triggering from Home-Screen Widgets, the Lock Screen Remote, or floating QuickPad, with smart session deduplication, automatic reset when switching to the TV, and skip guards for PC Sleep/Shutdown/Lock actions",

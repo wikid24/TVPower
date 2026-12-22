@@ -22,6 +22,7 @@ internal object PlayStoreMetadata {
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(4, TimeUnit.SECONDS)
             .followRedirects(true)
+            .followSslRedirects(false)
             .build()
     }
 

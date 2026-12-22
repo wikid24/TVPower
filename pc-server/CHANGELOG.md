@@ -1,5 +1,10 @@
 # TV Power PC Server Changelog
 
+## v2.2.6 (2026-12-22)
+- Security hardening (Windows Service & Auth): blocked same-host pairing across all local network interfaces (including multi-homed Wi-Fi/WSL2/VPN/Docker setups), impersonated the active desktop user and rejected UNC/reparse paths before Shell icon extraction, enforced ACL hardening before writing service binaries/tokens with checked `icacls` status and System32 absolute paths, and blocked Windows symlink/junction writes in `AuthStore`.
+- Security hardening (Linux): disabled arbitrary desktop app launching when running as `root` under systemd, added `NoNewPrivileges=yes` and `PrivateTmp=yes` to `tvpower-server.service`, and reaped spawned child processes to prevent zombie accumulation.
+- Self-updater & stability: fixed silent WinHTTP download truncation (`WinHttpReadData == 0`), made post-redirect domain validation fail-closed with explicit WinHTTP timeouts, switched the Windows Session-0 input agent to incremental `FrameReader`, populated the desktop user's environment block via `CreateEnvironmentBlock`, fixed GDI `HFONT`/clipboard handle leaks, dropped tray locks before blocking I/O, hardened mutex poison handling, and resolved all Clippy warnings.
+
 ## v2.2.5 (2026-12-21)
 - Redesigned the Windows taskbar tray icon as a full-bleed, optically thickened 45°-tilted remote glyph with a subtle midnight-slate outline (and enlarged the Linux SVG glyph) for crisp legibility at 16×16 and 24×24 taskbar sizes on both dark and light themes.
 

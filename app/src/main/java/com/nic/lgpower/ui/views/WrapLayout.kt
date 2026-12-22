@@ -50,7 +50,9 @@ class WrapLayout @JvmOverloads constructor(
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val maxWidth = (r - l) - paddingLeft - paddingRight
+        val width = r - l
+        val isRtl = layoutDirection == LAYOUT_DIRECTION_RTL
+        val maxWidth = width - paddingLeft - paddingRight
         var x = 0
         var y = 0
         var rowHeight = 0
@@ -66,7 +68,7 @@ class WrapLayout @JvmOverloads constructor(
                 rowHeight = 0
             }
             if (x > 0) x += hGapPx
-            val left = paddingLeft + x
+            val left = if (isRtl) width - paddingRight - x - cw else paddingLeft + x
             val top = paddingTop + y
             child.layout(left, top, left + cw, top + ch)
             x += cw

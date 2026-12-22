@@ -93,17 +93,19 @@ internal fun WebOsClient.adjustBrightnessImpl(delta: Int): WebOsClient.Result {
 internal fun WebOsClient.getTvStateImpl(): WebOsClient.TvState? {
     if (buildWsRequest() == null) return null
     val session = commandSession()
-    var brightness: Int? = null
-    var volume: Int? = null
-    var muted = false
+    val brightnessRef = AtomicReference<Int?>(null)
+    val volumeRef = AtomicReference<Int?>(null)
+    val mutedRef = java.util.concurrent.atomic.AtomicBoolean(false)
 
     val latch = CountDownLatch(2)
     AppExecutors.io {
         try {
             val r = session.send("ssap://settings/getSystemSettings",
                 JSONObject().put("category", "picture").put("keys", JSONArray().put("backlight")))
-            brightness = (r as? WebOsClient.CmdReply.Ok)?.payload
-                ?.optJSONObject("settings")?.optString("backlight")?.toIntOrNull()
+            brightnessRef.set(
+                (r as? WebOsClient.CmdReply.Ok)?.payload
+                    ?.optJSONObject("settings")?.optString("backlight")?.toIntOrNull()
+            )
         } finally {
             latch.countDown()
         }
@@ -116,9 +118,11 @@ internal fun WebOsClient.getTvStateImpl(): WebOsClient.TvState? {
                 val nested = p?.optJSONObject("volumeStatus")
                 noteSoundOutput(nested)
                 val src = nested ?: p
-                volume = src?.optInt("volume", -1)?.takeIf { it >= 0 }
-                muted = if (nested != null) nested.optBoolean("muteStatus", false)
-                        else p?.optBoolean("muted", false) ?: false
+                volumeRef.set(src?.optInt("volume", -1)?.takeIf { it >= 0 })
+                mutedRef.set(
+                    if (nested != null) nested.optBoolean("muteStatus", false)
+                    else p?.optBoolean("muted", false) ?: false
+                )
             }
         } finally {
             latch.countDown()
@@ -126,7 +130,9 @@ internal fun WebOsClient.getTvStateImpl(): WebOsClient.TvState? {
     }
     latch.await(5000, TimeUnit.MILLISECONDS)
 
-    return if (brightness == null && volume == null) null else WebOsClient.TvState(brightness, volume, muted)
+    val brightness = brightnessRef.get()
+    val volume = volumeRef.get()
+    return if (brightness == null && volume == null) null else WebOsClient.TvState(brightness, volume, mutedRef.get())
 }
 
 internal fun WebOsClient.getExternalInputListImpl(): Pair<List<DeviceInputSource>, String?> {
@@ -476,10 +482,18 @@ internal fun WebOsClient.switchInputForLinkedTvImpl(
             resultRef.set(WebOsClient.Result.Error(t.message ?: "Connection failed") to false)
             latch.countDown()
         }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            latch.countDown()
+        }
+
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            latch.countDown()
+        }
     })
 
-    runCatching { latch.await(6000L, TimeUnit.MILLISECONDS) }
-    runCatching { ws.close(1000, "done") }
+    val finished = runCatching { latch.await(6000L, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+    if (finished) runCatching { ws.close(1000, "done") } else runCatching { ws.cancel() }
     return resultRef.get()
 }
 
@@ -495,6 +509,9 @@ internal fun WebOsClient.watchForPairingImpl(
     onPromptShown: () -> Unit,
     onPaired: () -> Unit,
 ): () -> Unit {
+    if (ip.isBlank() || !com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)) {
+        return {}
+    }
     val running = java.util.concurrent.atomic.AtomicBoolean(true)
     val promptShown = java.util.concurrent.atomic.AtomicBoolean(false)
     val stopLock = Any()

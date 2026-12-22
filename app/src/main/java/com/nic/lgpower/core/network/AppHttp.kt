@@ -110,11 +110,22 @@ internal object AppHttp {
     }
 
     /**
-     * Builder for strictly private-LAN TV endpoints (LG webOS port 3001, Samsung Tizen port 8002)
-     * that serve local self-signed certificates. Never use for public internet hosts.
+     * Builder for strictly private-LAN TV endpoints (LG webOS port 3001, Samsung Tizen port 8002,
+     * Vizio, Jellyfin LAN) that serve local self-signed certificates. Disables HTTP/SSL redirects
+     * and enforces [LanHostValidator.isPrivateLanHost] in an interceptor so trust-all TLS can
+     * never be abused against public internet hosts.
      */
     fun newLanTrustAllBuilder(): OkHttpClient.Builder =
         base.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .addInterceptor { chain ->
+                val host = chain.request().url.host
+                if (!LanHostValidator.isPrivateLanHost(host)) {
+                    throw java.io.IOException("Blocked trust-all TLS request to non-LAN host: $host")
+                }
+                chain.proceed(chain.request())
+            }
             .sslSocketFactory(lanSslContext.socketFactory, lanTrustAllManager)
             .hostnameVerifier { _, _ -> true }
 }

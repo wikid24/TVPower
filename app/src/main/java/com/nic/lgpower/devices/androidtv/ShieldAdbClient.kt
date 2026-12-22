@@ -272,13 +272,22 @@ internal class ShieldAdbClient(context: Context? = null) {
 
         val output = ByteArrayOutputStream()
         var remoteId = 0
+        val deadline = System.currentTimeMillis() + (readTimeoutMs.toLong() * 3L).coerceAtLeast(15_000L)
         while (true) {
+            if (System.currentTimeMillis() > deadline) {
+                throw java.net.SocketTimeoutException("ADB shell command exceeded deadline")
+            }
             val pkt = readPacket(session.inp)
             when (pkt.command) {
                 CMD_OKAY -> if (pkt.arg1 == localId && remoteId == 0) remoteId = pkt.arg0
                 CMD_WRTE -> {
                     if (pkt.arg1 == localId) {
-                        if (pkt.data.isNotEmpty()) output.write(pkt.data)
+                        if (pkt.data.isNotEmpty()) {
+                            if (output.size() + pkt.data.size > MAX_SHELL_OUTPUT_BYTES) {
+                                throw java.io.IOException("ADB shell output exceeded maximum size")
+                            }
+                            output.write(pkt.data)
+                        }
                         val target = if (remoteId != 0) remoteId else pkt.arg0
                         writePacket(session.out, CMD_OKAY, localId, target, ByteArray(0))
                     }
@@ -332,10 +341,15 @@ internal class ShieldAdbClient(context: Context? = null) {
             if (LanNetwork.isTethered(it, ip)) null else LanNetwork.get(it)
         }
         val socket = network?.socketFactory?.createSocket() ?: Socket()
-        socket.tcpNoDelay = true
-        socket.soTimeout = 3_000
-        socket.connect(InetSocketAddress(ip, ADB_PORT), 2_500)
-        return socket
+        try {
+            socket.tcpNoDelay = true
+            socket.soTimeout = 3_000
+            socket.connect(InetSocketAddress(ip, ADB_PORT), 2_500)
+            return socket
+        } catch (t: Throwable) {
+            runCatching { socket.close() }
+            throw t
+        }
     }
 
     companion object {
@@ -369,6 +383,8 @@ internal class ShieldAdbClient(context: Context? = null) {
 
         private const val VERSION = 0x01000000
         private const val MAX_DATA = 256 * 1024
+        private const val MAX_PACKET_BYTES = 1024 * 1024
+        private const val MAX_SHELL_OUTPUT_BYTES = 2 * 1024 * 1024
 
         private const val AUTH_TOKEN = 1
         private const val AUTH_SIGNATURE = 2
@@ -410,7 +426,7 @@ internal class ShieldAdbClient(context: Context? = null) {
             bb.int // checksum
             val magic = bb.int
             if (magic != cmd.inv()) throw IllegalStateException("Corrupt ADB packet header")
-            if (len < 0 || len > 16 * 1024 * 1024) throw IllegalStateException("Invalid ADB payload size: $len")
+            if (len < 0 || len > MAX_PACKET_BYTES) throw IllegalStateException("Invalid ADB payload size: $len")
             val data = if (len > 0) readExact(inp, len) else ByteArray(0)
             return Packet(cmd, arg0, arg1, data)
         }

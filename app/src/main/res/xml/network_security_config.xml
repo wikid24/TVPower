@@ -3,9 +3,11 @@
     <!-- Local LG webOS TVs use LAN ws:// / http:// on user-configured private IP addresses. -->
     <base-config cleartextTrafficPermitted="true" />
 
-    <!-- Enforce HTTPS-only (no cleartext downgrade) for GitHub API & update downloads. -->
+    <!-- Enforce HTTPS-only (no cleartext downgrade) for GitHub updates & Play Store metadata. -->
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">github.com</domain>
         <domain includeSubdomains="true">githubusercontent.com</domain>
+        <domain includeSubdomains="true">play.google.com</domain>
+        <domain includeSubdomains="true">googleusercontent.com</domain>
     </domain-config>
 </network-security-config>

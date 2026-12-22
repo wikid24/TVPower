@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.core.widget.NestedScrollView
     xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/settings_root"
     android:tag="window_bg"
     android:layout_width="match_parent"
@@ -155,7 +156,7 @@
                         android:layout_marginStart="8dp"
                         android:src="@drawable/ic_chevron_right"
                         android:scaleType="fitCenter"
-                        android:tint="#555555" />
+                        app:tint="#555555" />
 
                 </LinearLayout>
 
@@ -264,7 +265,7 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            android:tint="#555555" />
+                            app:tint="#555555" />
 
                     </LinearLayout>
 
@@ -329,7 +330,7 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            android:tint="#555555" />
+                            app:tint="#555555" />
 
                     </LinearLayout>
 
@@ -394,7 +395,7 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            android:tint="#555555" />
+                            app:tint="#555555" />
 
                     </LinearLayout>
 
@@ -460,7 +461,7 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            android:tint="#555555" />
+                            app:tint="#555555" />
 
                     </LinearLayout>
 
@@ -525,7 +526,7 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            android:tint="#555555" />
+                            app:tint="#555555" />
 
                     </LinearLayout>
 
@@ -589,7 +590,7 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            android:tint="#555555" />
+                            app:tint="#555555" />
 
                     </LinearLayout>
 
@@ -653,7 +654,7 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            android:tint="#555555" />
+                            app:tint="#555555" />
 
                     </LinearLayout>
 
@@ -740,7 +741,7 @@
                         android:layout_marginStart="8dp"
                         android:src="@drawable/ic_chevron_right"
                         android:scaleType="fitCenter"
-                        android:tint="#555555" />
+                        app:tint="#555555" />
 
                 </LinearLayout>
 
@@ -804,7 +805,7 @@
                         android:layout_marginStart="8dp"
                         android:src="@drawable/ic_chevron_right"
                         android:scaleType="fitCenter"
-                        android:tint="#555555" />
+                        app:tint="#555555" />
 
                 </LinearLayout>
 
@@ -868,7 +869,7 @@
                         android:layout_marginStart="8dp"
                         android:src="@drawable/ic_chevron_right"
                         android:scaleType="fitCenter"
-                        android:tint="#555555" />
+                        app:tint="#555555" />
 
                 </LinearLayout>
 
@@ -932,7 +933,7 @@
                         android:layout_marginStart="8dp"
                         android:src="@drawable/ic_chevron_right"
                         android:scaleType="fitCenter"
-                        android:tint="#555555" />
+                        app:tint="#555555" />
 
                 </LinearLayout>
 

@@ -252,81 +252,86 @@ object TvHdmiLink {
         deviceId: String?,
         onDone: ((ok: Boolean, switched: Boolean, message: String) -> Unit)? = null,
     ) {
-        val id = deviceId ?: return
-        val linkedTvId = getLinkedTvId(prefs, id) ?: return
-        if (linkedTvId == id) return
-        val linkedTv = TvStore.list(prefs).firstOrNull { it.id == linkedTvId } ?: return
-        if (DemoMode.isDemoDevice(linkedTv)) return
+        val id = deviceId ?: run { onDone?.invoke(false, false, ""); return }
+        val linkedTvId = getLinkedTvId(prefs, id) ?: run { onDone?.invoke(false, false, ""); return }
+        if (linkedTvId == id) { onDone?.invoke(false, false, ""); return }
+        val linkedTv = TvStore.list(prefs).firstOrNull { it.id == linkedTvId }
+            ?: run { onDone?.invoke(false, false, ""); return }
+        if (DemoMode.isDemoDevice(linkedTv)) { onDone?.invoke(false, false, ""); return }
         val hdmiId = getLinkedHdmiInput(prefs, id)
         val appCtx = context.applicationContext
 
         AppExecutors.io {
-            val (ok, switched, msg) = when {
-                TvStore.isLgTv(linkedTv) -> {
-                    val (res, alreadyOn) = WebOsClient(appCtx).switchInputForLinkedTv(linkedTv.ip, linkedTv.clientKey, hdmiId)
-                    when (res) {
-                        is WebOsClient.Result.Success ->
-                            if (alreadyOn) Triple(true, false, "${linkedTv.name} is already on ${hdmiLabel(hdmiId)}")
-                            else Triple(true, true, "Switched ${linkedTv.name} to ${hdmiLabel(hdmiId)}")
-                        is WebOsClient.Result.NeedsPairing -> Triple(false, false, "${linkedTv.name} needs pairing")
-                        is WebOsClient.Result.Error -> Triple(false, false, res.message)
+            val (ok, switched, msg) = try {
+                when {
+                    TvStore.isLgTv(linkedTv) -> {
+                        val (res, alreadyOn) = WebOsClient(appCtx).switchInputForLinkedTv(linkedTv.ip, linkedTv.clientKey, hdmiId)
+                        when (res) {
+                            is WebOsClient.Result.Success ->
+                                if (alreadyOn) Triple(true, false, "${linkedTv.name} is already on ${hdmiLabel(hdmiId)}")
+                                else Triple(true, true, "Switched ${linkedTv.name} to ${hdmiLabel(hdmiId)}")
+                            is WebOsClient.Result.NeedsPairing -> Triple(false, false, "${linkedTv.name} needs pairing")
+                            is WebOsClient.Result.Error -> Triple(false, false, res.message)
+                        }
                     }
-                }
-                TvStore.isSamsung(linkedTv) -> {
-                    val key = when (hdmiId.uppercase(Locale.ROOT)) {
-                        "HDMI_1" -> "KEY_HDMI1"
-                        "HDMI_2" -> "KEY_HDMI2"
-                        "HDMI_3" -> "KEY_HDMI3"
-                        "HDMI_4" -> "KEY_HDMI4"
-                        else -> "KEY_HDMI"
+                    TvStore.isSamsung(linkedTv) -> {
+                        val key = when (hdmiId.uppercase(Locale.ROOT)) {
+                            "HDMI_1" -> "KEY_HDMI1"
+                            "HDMI_2" -> "KEY_HDMI2"
+                            "HDMI_3" -> "KEY_HDMI3"
+                            "HDMI_4" -> "KEY_HDMI4"
+                            else -> "KEY_HDMI"
+                        }
+                        // Best-effort Samsung discrete HDMI switch via WebSocket
+                        val okSend = SamsungTvClient(appCtx).sendKeyToTarget(linkedTv.ip, linkedTv.clientKey, key)
+                        if (okSend) Triple(true, true, "Sent ${hdmiLabel(hdmiId)} to ${linkedTv.name}")
+                        else Triple(false, false, "Could not reach ${linkedTv.name}")
                     }
-                    // Best-effort Samsung discrete HDMI switch via WebSocket
-                    val okSend = SamsungTvClient(appCtx).sendKeyToTarget(linkedTv.ip, linkedTv.clientKey, key)
-                    if (okSend) Triple(true, true, "Sent ${hdmiLabel(hdmiId)} to ${linkedTv.name}")
-                    else Triple(false, false, "Could not reach ${linkedTv.name}")
-                }
-                TvStore.isAndroidTv(linkedTv) -> {
-                    val keyCode = when (hdmiId.uppercase(Locale.ROOT)) {
-                        "HDMI_1" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_1
-                        "HDMI_2" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_2
-                        "HDMI_3" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_3
-                        "HDMI_4" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_4
-                        else -> ShieldProto.KEYCODE_TV_INPUT
+                    TvStore.isAndroidTv(linkedTv) -> {
+                        val keyCode = when (hdmiId.uppercase(Locale.ROOT)) {
+                            "HDMI_1" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_1
+                            "HDMI_2" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_2
+                            "HDMI_3" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_3
+                            "HDMI_4" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_4
+                            else -> ShieldProto.KEYCODE_TV_INPUT
+                        }
+                        // Best-effort Android TV / Google TV discrete HDMI switch via Remote Protocol v2
+                        val okSend = ShieldClient(appCtx).sendKeyToTarget(linkedTv.ip, keyCode)
+                        if (okSend) Triple(true, true, "Sent ${hdmiLabel(hdmiId)} to ${linkedTv.name}")
+                        else Triple(false, false, "Could not reach ${linkedTv.name}")
                     }
-                    // Best-effort Android TV / Google TV discrete HDMI switch via Remote Protocol v2
-                    val okSend = ShieldClient(appCtx).sendKeyToTarget(linkedTv.ip, keyCode)
-                    if (okSend) Triple(true, true, "Sent ${hdmiLabel(hdmiId)} to ${linkedTv.name}")
-                    else Triple(false, false, "Could not reach ${linkedTv.name}")
-                }
-                TvStore.isRoku(linkedTv) -> {
-                    val (res, alreadyOn) = RokuClient(appCtx, pinnedTarget = linkedTv).switchInputForLinkedTv(linkedTv.ip, hdmiId)
-                    when (res) {
-                        is CommandResult.Success ->
-                            if (alreadyOn) Triple(true, false, "${linkedTv.name} is already on ${hdmiLabel(hdmiId)}")
-                            else Triple(true, true, "Switched ${linkedTv.name} to ${hdmiLabel(hdmiId)}")
-                        is CommandResult.NeedsPairing -> Triple(false, false, "${linkedTv.name} needs pairing")
-                        is CommandResult.Error -> Triple(false, false, res.message)
+                    TvStore.isRoku(linkedTv) -> {
+                        val (res, alreadyOn) = RokuClient(appCtx, pinnedTarget = linkedTv).switchInputForLinkedTv(linkedTv.ip, hdmiId)
+                        when (res) {
+                            is CommandResult.Success ->
+                                if (alreadyOn) Triple(true, false, "${linkedTv.name} is already on ${hdmiLabel(hdmiId)}")
+                                else Triple(true, true, "Switched ${linkedTv.name} to ${hdmiLabel(hdmiId)}")
+                            is CommandResult.NeedsPairing -> Triple(false, false, "${linkedTv.name} needs pairing")
+                            is CommandResult.Error -> Triple(false, false, res.message)
+                        }
                     }
-                }
-                TvStore.isVizio(linkedTv) -> {
-                    val res = VizioClient(appCtx, pinnedTarget = linkedTv)
-                        .switchInputForLinkedTv(linkedTv.ip, linkedTv.clientKey, hdmiId)
-                    when (res) {
-                        is CommandResult.Success -> Triple(true, true, "Switched ${linkedTv.name} to ${hdmiLabel(hdmiId)}")
-                        is CommandResult.NeedsPairing -> Triple(false, false, "${linkedTv.name} needs PIN pairing")
-                        is CommandResult.Error -> Triple(false, false, res.message)
+                    TvStore.isVizio(linkedTv) -> {
+                        val res = VizioClient(appCtx, pinnedTarget = linkedTv)
+                            .switchInputForLinkedTv(linkedTv.ip, linkedTv.clientKey, hdmiId)
+                        when (res) {
+                            is CommandResult.Success -> Triple(true, true, "Switched ${linkedTv.name} to ${hdmiLabel(hdmiId)}")
+                            is CommandResult.NeedsPairing -> Triple(false, false, "${linkedTv.name} needs PIN pairing")
+                            is CommandResult.Error -> Triple(false, false, res.message)
+                        }
                     }
-                }
-                TvStore.isSony(linkedTv) -> {
-                    val res = SonyClient(appCtx, pinnedTarget = linkedTv)
-                        .switchInputForLinkedTv(linkedTv.ip, linkedTv.clientKey, hdmiId)
-                    when (res) {
-                        is CommandResult.Success -> Triple(true, true, "Switched ${linkedTv.name} to ${hdmiLabel(hdmiId)}")
-                        is CommandResult.NeedsPairing -> Triple(false, false, "Check Pre-Shared Key on ${linkedTv.name}")
-                        is CommandResult.Error -> Triple(false, false, res.message)
+                    TvStore.isSony(linkedTv) -> {
+                        val res = SonyClient(appCtx, pinnedTarget = linkedTv)
+                            .switchInputForLinkedTv(linkedTv.ip, linkedTv.clientKey, hdmiId)
+                        when (res) {
+                            is CommandResult.Success -> Triple(true, true, "Switched ${linkedTv.name} to ${hdmiLabel(hdmiId)}")
+                            is CommandResult.NeedsPairing -> Triple(false, false, "Check Pre-Shared Key on ${linkedTv.name}")
+                            is CommandResult.Error -> Triple(false, false, res.message)
+                        }
                     }
+                    else -> Triple(false, false, "Auto-switch not supported on ${TvStore.deviceTypeLabel(linkedTv.type)}")
                 }
-                else -> Triple(false, false, "Auto-switch not supported on ${TvStore.deviceTypeLabel(linkedTv.type)}")
+            } catch (e: Exception) {
+                Triple(false, false, e.message ?: "Auto-switch failed")
             }
             onDone?.invoke(ok, switched, msg)
         }

@@ -183,7 +183,8 @@ object YeelightDriver : SmartDeviceDriver {
             }
             if (result != null) return result
             // Socket may have gone stale or been closed by the bulb; drop and retry once
-            if (pool.remove(key, conn)) conn.closeQuietly() else conn.closeQuietly()
+            pool.remove(key, conn)
+            conn.closeQuietly()
             if (attempt == 1) return null
         }
         return null
@@ -206,8 +207,9 @@ object YeelightDriver : SmartDeviceDriver {
                 pool.remove(key, again)
                 again.closeQuietly()
             }
+            var sock: Socket? = null
             return try {
-                val sock = Socket()
+                sock = Socket()
                 val ctx = appContext
                 if (ctx != null && !LanNetwork.isTethered(ctx, host)) {
                     LanNetwork.get(ctx)?.let { net -> runCatching { net.bindSocket(sock) } }
@@ -223,6 +225,7 @@ object YeelightDriver : SmartDeviceDriver {
                 pool[key] = conn
                 conn
             } catch (_: Exception) {
+                runCatching { sock?.close() }
                 null
             }
         }
@@ -257,6 +260,8 @@ object YeelightDriver : SmartDeviceDriver {
                 out[count++] = b.toByte()
             }
         }
-        return String(out, 0, count, StandardCharsets.UTF_8).trim()
+        // Oversized line without newline would leave unread remainder in the pooled stream;
+        // return null so exchangeLine drops and replaces the socket cleanly.
+        return null
     }
 }

@@ -791,22 +791,40 @@ impl XTestState {
     }
 }
 
+fn spawn_and_reap(mut cmd: Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        let _ = thread::Builder::new().name("tvp-reap".into()).spawn(move || {
+            let _ = child.wait();
+        });
+    }
+}
+
 fn execute_linux_system_action(action: u8) {
     match action {
         SYS_LOCK => {
-            let _ = Command::new("loginctl").arg("lock-session").spawn();
+            let mut cmd = Command::new("loginctl");
+            cmd.arg("lock-session");
+            spawn_and_reap(cmd);
         }
         SYS_SLEEP => {
-            let _ = Command::new("systemctl").arg("suspend").spawn();
+            let mut cmd = Command::new("systemctl");
+            cmd.arg("suspend");
+            spawn_and_reap(cmd);
         }
         SYS_SHUTDOWN => {
-            let _ = Command::new("systemctl").arg("poweroff").spawn();
+            let mut cmd = Command::new("systemctl");
+            cmd.arg("poweroff");
+            spawn_and_reap(cmd);
         }
         SYS_REBOOT => {
-            let _ = Command::new("systemctl").arg("reboot").spawn();
+            let mut cmd = Command::new("systemctl");
+            cmd.arg("reboot");
+            spawn_and_reap(cmd);
         }
         SYS_MONITOR_OFF => {
-            let _ = Command::new("xset").args(["dpms", "force", "off"]).spawn();
+            let mut cmd = Command::new("xset");
+            cmd.args(["dpms", "force", "off"]);
+            spawn_and_reap(cmd);
         }
         SYS_DISPLAY_INTERNAL | SYS_DISPLAY_CLONE | SYS_DISPLAY_EXTEND | SYS_DISPLAY_EXTERNAL => {
             // Best-effort X11 xrandr multi-display preset switcher
@@ -885,7 +903,7 @@ impl LinuxInputBackend {
 
 impl InputBackend for LinuxInputBackend {
     fn inject(&self, ev: &InputEvent) {
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         match &mut *guard {
             LinuxInjector::Uinput(u) => u.inject(ev),
             LinuxInjector::XTest(x) => x.inject(ev),
@@ -930,9 +948,9 @@ fn read_linux_lock_leds() -> Option<u8> {
 // ============================================================================
 
 fn send_desktop_notification(title: &str, body: &str) {
-    let _ = Command::new("notify-send")
-        .args(["-a", "TV Power PC Server", title, body])
-        .spawn();
+    let mut cmd = Command::new("notify-send");
+    cmd.args(["-a", "TV Power PC Server", title, body]);
+    spawn_and_reap(cmd);
 }
 
 unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {

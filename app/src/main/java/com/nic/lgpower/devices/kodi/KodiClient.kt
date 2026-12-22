@@ -197,7 +197,8 @@ class KodiClient(
             if (!it.iconUrl.isNullOrBlank()) o.put("icon", it.iconUrl)
             arr.put(o)
         }
-        prefs.edit().putString(TvStore.shortcutsKey(prefs), arr.toString()).apply()
+        val key = pinnedTarget?.let { TvStore.shortcutsKeyFor(it.id) } ?: TvStore.shortcutsKey(prefs)
+        prefs.edit().putString(key, arr.toString()).apply()
     }
 
     private fun mapRpcResult(code: Int, text: String?): CommandResult = when {

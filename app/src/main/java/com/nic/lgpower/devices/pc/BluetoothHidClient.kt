@@ -66,11 +66,28 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         internal fun normalizeAddress(address: String): String = address.trim().uppercase(Locale.ROOT)
 
         @Volatile private var instance: BluetoothHidClient? = null
+        @Volatile private var onInstanceCreated: ((BluetoothHidClient) -> Unit)? = null
 
-        fun getInstance(context: Context): BluetoothHidClient =
-            instance ?: synchronized(this) {
-                instance ?: BluetoothHidClient(context.applicationContext).also { instance = it }
+        fun peekInstance(): BluetoothHidClient? = instance
+
+        /** Registers a callback invoked whenever the singleton is initialized (without creating it eagerly). */
+        fun setOnInstanceCreated(listener: (BluetoothHidClient) -> Unit) {
+            onInstanceCreated = listener
+            instance?.let(listener)
+        }
+
+        fun getInstance(context: Context): BluetoothHidClient {
+            instance?.let { return it }
+            var created: BluetoothHidClient? = null
+            val resolved = synchronized(this) {
+                instance ?: BluetoothHidClient(context.applicationContext).also {
+                    instance = it
+                    created = it
+                }
             }
+            created?.let { inst -> onInstanceCreated?.invoke(inst) }
+            return resolved
+        }
 
         fun isSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
@@ -283,12 +300,22 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
 
     /** Runs [callback] immediately if the HID profile is registered, or as soon as registration finishes. */
     fun whenRegistered(callback: () -> Unit) {
-        if (isAppRegistered()) {
+        val readyNow = synchronized(lock) {
+            if (isAppRegistered()) {
+                true
+            } else {
+                pendingRegisteredCallbacks.add(callback)
+                false
+            }
+        }
+        if (readyNow) {
             callback()
             return
         }
-        pendingRegisteredCallbacks.add(callback)
         start()
+        if (isAppRegistered() && pendingRegisteredCallbacks.remove(callback)) {
+            callback()
+        }
     }
 
     @SuppressLint("MissingPermission")

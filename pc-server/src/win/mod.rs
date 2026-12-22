@@ -1,8 +1,8 @@
 //! Windows implementation split into focused submodules:
-//! - fi: Win32 types, constants, extern blocks, and UTF-16 helpers
+//! - ffi: Win32 types, constants, extern blocks, and UTF-16 helpers
 //! - input: Direct Win32 SendInput, Session-0 console input agent, app launch, and icon extraction
 //! - service: Windows Service (SCM), Firewall rules, Auto-Start, and Steam/Store registry queries
-//! - 	ray: Native Win32 taskbar tray icon, menu, and user-mode server coordinator
+//! - tray: Native Win32 taskbar tray icon, menu, and user-mode server coordinator
 //! - dialogs: Always-on-top PIN dialog, live logs viewer, and WinHTTP self-updater
 
 mod dialogs;

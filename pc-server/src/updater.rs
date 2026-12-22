@@ -77,7 +77,7 @@ pub fn parse_github_release(json: &str) -> Option<ReleaseInfo> {
         find_top_json_string(json, "html_url").unwrap_or_else(|| RELEASES_PAGE_URL.to_string());
 
     let mut assets = Vec::new();
-    if let Some(assets_pos) = json.find("\"assets\"") {
+    if let Some(assets_pos) = find_top_json_array_key(json, "assets") {
         let slice = &json[assets_pos..];
         if let Some(arr_start) = slice.find('[') {
             let mut rest = &slice[arr_start + 1..];
@@ -304,9 +304,66 @@ pub fn is_trusted_github_url(url: &str) -> bool {
         return false;
     }
     let h = host.to_ascii_lowercase();
-    h == "github.com"
-        || h == "api.github.com"
-        || h.ends_with(".githubusercontent.com")
+    matches!(
+        h.as_str(),
+        "github.com"
+            | "api.github.com"
+            | "objects.githubusercontent.com"
+            | "release-assets.githubusercontent.com"
+            | "github-releases.githubusercontent.com"
+            | "raw.githubusercontent.com"
+    )
+}
+
+/// Finds the byte offset of a top-level JSON key whose value is an array (ignoring mentions inside strings).
+fn find_top_json_array_key(json: &str, key: &str) -> Option<usize> {
+    let target = format!("\"{}\"", key);
+    let bytes = json.as_bytes();
+    let mut i = 0usize;
+    let mut depth = 0i32;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' | b'[' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' | b']' => {
+                depth -= 1;
+                i += 1;
+            }
+            b'"' => {
+                let start = i;
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                    } else if bytes[i] == b'"' {
+                        i += 1;
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
+                if depth == 1 && json[start..i] == target {
+                    let mut j = i;
+                    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    if j < bytes.len() && bytes[j] == b':' {
+                        j += 1;
+                        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                            j += 1;
+                        }
+                        if j < bytes.len() && bytes[j] == b'[' {
+                            return Some(j);
+                        }
+                    }
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    None
 }
 
 pub fn fetch_latest_release() -> Result<ReleaseInfo, String> {
@@ -360,7 +417,9 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
         return Err("Refusing request to untrusted URL".into());
     }
 
+    #[allow(clippy::upper_case_acronyms)]
     type HINTERNET = *mut c_void;
+    #[allow(clippy::upper_case_acronyms)]
     type BOOL = i32;
 
     const WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY: u32 = 4;
@@ -380,6 +439,13 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
             pszProxyBypassW: *const u16,
             dwFlags: u32,
         ) -> HINTERNET;
+        fn WinHttpSetTimeouts(
+            hInternet: HINTERNET,
+            nResolveTimeout: i32,
+            nConnectTimeout: i32,
+            nSendTimeout: i32,
+            nReceiveTimeout: i32,
+        ) -> BOOL;
         fn WinHttpConnect(
             hSession: HINTERNET,
             pswzServerName: *const u16,
@@ -468,6 +534,8 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
         if h_session.is_null() {
             return Err("WinHttpOpen failed".into());
         }
+        // Bound DNS/connect/send/receive so stalled networks can never wedge the update thread
+        WinHttpSetTimeouts(h_session, 10_000, 10_000, 15_000, 30_000);
 
         let host_w = wide(host);
         let h_connect = WinHttpConnect(h_session, host_w.as_ptr(), port, 0);
@@ -516,27 +584,35 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
             return Err("Network request to GitHub failed — check internet connection".into());
         }
 
-        // Verify the final post-redirect URL stayed on a trusted GitHub HTTPS domain.
+        // Fail closed: verify the final post-redirect URL stayed on a trusted GitHub HTTPS domain.
         let mut final_url_bytes: u32 = 0;
         WinHttpQueryOption(h_req, WINHTTP_OPTION_URL, null_mut(), &mut final_url_bytes);
-        if final_url_bytes >= 2 {
-            let mut url_buf = vec![0u16; (final_url_bytes as usize) / 2 + 1];
-            if WinHttpQueryOption(
-                h_req,
-                WINHTTP_OPTION_URL,
-                url_buf.as_mut_ptr() as *mut c_void,
-                &mut final_url_bytes,
-            ) != 0
-            {
-                let nul = url_buf.iter().position(|&c| c == 0).unwrap_or(url_buf.len());
-                let final_url = String::from_utf16_lossy(&url_buf[..nul]);
-                if !is_trusted_github_url(&final_url) {
-                    WinHttpCloseHandle(h_req);
-                    WinHttpCloseHandle(h_connect);
-                    WinHttpCloseHandle(h_session);
-                    return Err("Refusing update redirect to untrusted domain".into());
-                }
-            }
+        if final_url_bytes < 2 {
+            WinHttpCloseHandle(h_req);
+            WinHttpCloseHandle(h_connect);
+            WinHttpCloseHandle(h_session);
+            return Err("Could not verify post-redirect download URL".into());
+        }
+        let mut url_buf = vec![0u16; (final_url_bytes as usize) / 2 + 1];
+        if WinHttpQueryOption(
+            h_req,
+            WINHTTP_OPTION_URL,
+            url_buf.as_mut_ptr() as *mut c_void,
+            &mut final_url_bytes,
+        ) == 0
+        {
+            WinHttpCloseHandle(h_req);
+            WinHttpCloseHandle(h_connect);
+            WinHttpCloseHandle(h_session);
+            return Err("Could not read post-redirect download URL".into());
+        }
+        let nul = url_buf.iter().position(|&c| c == 0).unwrap_or(url_buf.len());
+        let final_url = String::from_utf16_lossy(&url_buf[..nul]);
+        if !is_trusted_github_url(&final_url) {
+            WinHttpCloseHandle(h_req);
+            WinHttpCloseHandle(h_connect);
+            WinHttpCloseHandle(h_session);
+            return Err("Refusing update redirect to untrusted domain".into());
         }
 
         let mut status: u32 = 0;
@@ -549,7 +625,7 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
             &mut status_len,
             null_mut(),
         );
-        if status < 200 || status >= 300 {
+        if !(200..300).contains(&status) {
             WinHttpCloseHandle(h_req);
             WinHttpCloseHandle(h_connect);
             WinHttpCloseHandle(h_session);
@@ -567,7 +643,10 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
                 &mut read,
             ) == 0
             {
-                break;
+                WinHttpCloseHandle(h_req);
+                WinHttpCloseHandle(h_connect);
+                WinHttpCloseHandle(h_session);
+                return Err("Download interrupted before completion".into());
             }
             if read == 0 {
                 break;

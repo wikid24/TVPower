@@ -70,13 +70,21 @@ class SmartHomeController(
         for (dev in list) {
             executor.execute {
                 val driver = SmartDriverRegistry.byId(dev.driverId)
+                val startedAtMs = System.currentTimeMillis()
                 val fetched = runCatching { driver?.fetchState(dev) }.getOrNull()
-                if (fetched != null) {
-                    states[dev.id] = fetched
-                    onlineCount.incrementAndGet()
-                } else {
+                if (!closed && gen == refreshGeneration.get()) {
                     val prev = states[dev.id]
-                    states[dev.id] = prev?.copy(online = false) ?: SmartDeviceState(online = false)
+                    // Never overwrite a newer optimistic user toggle/slider update with a stale poll result
+                    if (prev == null || prev.updatedAtMs <= startedAtMs) {
+                        if (fetched != null) {
+                            states[dev.id] = fetched
+                            onlineCount.incrementAndGet()
+                        } else {
+                            states[dev.id] = prev?.copy(online = false) ?: SmartDeviceState(online = false)
+                        }
+                    } else if (fetched != null) {
+                        onlineCount.incrementAndGet()
+                    }
                 }
                 if (remaining.decrementAndGet() == 0 && !closed && gen == refreshGeneration.get()) {
                     mainHandler.post {
@@ -92,12 +100,14 @@ class SmartHomeController(
 
     /** Instant 1-tap toggle for a single device with optimistic UI feedback. */
     fun toggleDevice(device: SmartDevice) {
+        if (closed) return
         val current = states[device.id]
         val nextOn = !(current?.isOn ?: false)
         setDevicePower(device, nextOn)
     }
 
     fun setDevicePower(device: SmartDevice, on: Boolean) {
+        if (closed) return
         val prev = states[device.id] ?: SmartDeviceState(online = true)
         states[device.id] = prev.copy(online = true, isOn = on, updatedAtMs = System.currentTimeMillis())
         notifyUi()
@@ -121,7 +131,7 @@ class SmartHomeController(
     }
 
     fun setDevicesPower(targets: List<SmartDevice>, on: Boolean) {
-        if (targets.isEmpty()) return
+        if (closed || targets.isEmpty()) return
         val now = System.currentTimeMillis()
         for (dev in targets) {
             val prev = states[dev.id] ?: SmartDeviceState(online = true)
@@ -154,8 +164,9 @@ class SmartHomeController(
                 for (dev in toTurnOn) {
                     submit {
                         val driver = SmartDriverRegistry.byId(dev.driverId) ?: return@submit
-                        driver.sendCommand(dev, SmartCommand.SetPower(true, 150))
-                        driver.sendCommand(dev, SmartCommand.SetBrightness(clamped, 150))
+                        val ok1 = runCatching { driver.sendCommand(dev, SmartCommand.SetPower(true, 150)) }.getOrDefault(false)
+                        val ok2 = ok1 && runCatching { driver.sendCommand(dev, SmartCommand.SetBrightness(clamped, 150)) }.getOrDefault(false)
+                        if (!ok2 && !closed) markOffline(dev.id)
                     }
                 }
                 val alreadyOn = targets.filter { it !in toTurnOn }
@@ -195,7 +206,8 @@ class SmartHomeController(
                     val bright = states[dev.id]?.brightness?.coerceIn(1, 100) ?: 100
                     // Atomic set_scene turns bulb on and sets CT in 1 command
                     val scene = SmartScene("ct_live", "CT", powerOn = true, brightness = bright, colorTemp = ct)
-                    driver.sendCommand(dev, SmartCommand.ApplyScene(scene, 180))
+                    val ok = runCatching { driver.sendCommand(dev, SmartCommand.ApplyScene(scene, 180)) }.getOrDefault(false)
+                    if (!ok && !closed) markOffline(dev.id)
                 }
             }
         }
@@ -224,14 +236,15 @@ class SmartHomeController(
                 val driver = SmartDriverRegistry.byId(dev.driverId) ?: return@submit
                 val bright = states[dev.id]?.brightness?.coerceIn(1, 100) ?: 100
                 val scene = SmartScene("rgb_live", "RGB", powerOn = true, brightness = bright, rgb = rgb)
-                driver.sendCommand(dev, SmartCommand.ApplyScene(scene, 200))
+                val ok = runCatching { driver.sendCommand(dev, SmartCommand.ApplyScene(scene, 200)) }.getOrDefault(false)
+                if (!ok && !closed) markOffline(dev.id)
             }
         }
     }
 
     /** Applies a 1-tap scene across [targets] (defaults to all lights in the profile). */
     fun applyScene(scene: SmartScene, targets: List<SmartDevice> = devices()) {
-        if (targets.isEmpty()) return
+        if (closed || targets.isEmpty()) return
         val now = System.currentTimeMillis()
         for (dev in targets) {
             val prev = states[dev.id] ?: SmartDeviceState(online = true)
@@ -262,6 +275,12 @@ class SmartHomeController(
         }
     }
 
+    private fun markOffline(deviceId: String) {
+        val prev = states[deviceId] ?: return
+        states[deviceId] = prev.copy(online = false)
+        notifyUi()
+    }
+
     private fun dispatchToDevices(targets: List<SmartDevice>, command: SmartCommand) {
         if (closed) return
         for (dev in targets) {
@@ -269,11 +288,7 @@ class SmartHomeController(
                 val driver = SmartDriverRegistry.byId(dev.driverId) ?: return@submit
                 val ok = runCatching { driver.sendCommand(dev, command) }.getOrDefault(false)
                 if (!ok && !closed) {
-                    val prev = states[dev.id]
-                    if (prev != null) {
-                        states[dev.id] = prev.copy(online = false)
-                        notifyUi()
-                    }
+                    markOffline(dev.id)
                 }
             }
         }
@@ -290,8 +305,9 @@ class SmartHomeController(
             action()
         } else {
             val delay = (SLIDER_THROTTLE_MS - elapsed).coerceAtLeast(30L)
-            val job = Runnable {
-                pendingSliderJobs.remove(slot)
+            lateinit var job: Runnable
+            job = Runnable {
+                pendingSliderJobs.remove(slot, job)
                 lastSliderSentAt[slot] = System.currentTimeMillis()
                 if (!closed) action()
             }

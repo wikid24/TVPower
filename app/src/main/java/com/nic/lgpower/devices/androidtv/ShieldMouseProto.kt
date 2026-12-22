@@ -166,6 +166,7 @@ internal object ShieldMouseProto {
 
     fun readPacket(inp: InputStream): Pair<Int, ByteArray> {
         var service: Int? = null
+        var skippedFields = 0
         while (true) {
             val tag = readVarint(inp).toInt()
             when (tag) {
@@ -176,16 +177,21 @@ internal object ShieldMouseProto {
                     if (size < 0 || size > 2 * 1024 * 1024) throw IllegalStateException("Shield message too large: $size")
                     return s to readExact(inp, size)
                 }
-                else -> when (tag and 0x07) {
-                    0 -> readVarint(inp)
-                    1 -> readExact(inp, 8)
-                    2 -> {
-                        val size = readVarint(inp).toInt()
-                        if (size < 0 || size > 2 * 1024 * 1024) throw IllegalStateException("Shield field too large: $size")
-                        readExact(inp, size)
+                else -> {
+                    if (++skippedFields > 64) {
+                        throw IllegalStateException("Too many unknown Shield protobuf fields")
                     }
-                    5 -> readExact(inp, 4)
-                    else -> throw IllegalStateException("Unrecognized Shield framing tag: $tag")
+                    when (tag and 0x07) {
+                        0 -> readVarint(inp)
+                        1 -> readExact(inp, 8)
+                        2 -> {
+                            val size = readVarint(inp).toInt()
+                            if (size < 0 || size > 2 * 1024 * 1024) throw IllegalStateException("Shield field too large: $size")
+                            readExact(inp, size)
+                        }
+                        5 -> readExact(inp, 4)
+                        else -> throw IllegalStateException("Unrecognized Shield framing tag: $tag")
+                    }
                 }
             }
         }

@@ -47,8 +47,13 @@ class WidgetActionReceiver : BroadcastReceiver() {
         val prefs = AppPrefs.get(appCtx)
 
         runCatching {
-            appCtx.getSystemService(Vibrator::class.java)
-                ?.vibrate(VibrationEffect.createOneShot(35, VibrationEffect.DEFAULT_AMPLITUDE))
+            val vibrator = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                appCtx.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                appCtx.getSystemService(Vibrator::class.java)
+            }
+            vibrator?.vibrate(VibrationEffect.createOneShot(35, VibrationEffect.DEFAULT_AMPLITUDE))
         }
 
         if (action == ACTION_OPEN_REMOTE) {

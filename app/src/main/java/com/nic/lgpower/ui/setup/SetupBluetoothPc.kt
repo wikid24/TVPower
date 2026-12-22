@@ -65,12 +65,12 @@ internal fun SetupActivity.startBluetoothHidSetup() {
     btPairingPending = true
     btHid.onRegistrationChanged = {
         runOnUiThread {
-            if (!isFinishing && currentScreen == SetupActivity.Screen.BT_PC) updateBluetoothStatusBanner()
+            if (!isFinishing && currentScreen == SetupActivity.Screen.BT_PC && !isDestroyed) updateBluetoothStatusBanner()
         }
     }
     btHid.onAnyHostConnected = { address, name ->
         runOnUiThread {
-            if (!btPairingPending || isFinishing || addCancelled) return@runOnUiThread
+            if (!btPairingPending || isFinishing || addCancelled || isDestroyed) return@runOnUiThread
             val repairTarget = repairBtId?.let { id -> TvStore.list(prefs).firstOrNull { it.id == id } }
             if (repairTarget != null) {
                 finishBluetoothPcRepair(repairTarget, address)
@@ -125,7 +125,7 @@ internal fun SetupActivity.beginNearbyPcScan() {
     refreshNearbyBluetoothDevices()
     btHid.whenRegistered {
         timeoutHandler.post {
-            if (isFinishing || currentScreen != SetupActivity.Screen.BT_PC) return@post
+            if (isFinishing || currentScreen != SetupActivity.Screen.BT_PC || isDestroyed) return@post
             updateBluetoothStatusBanner()
             if (!btHid.startDiscoveryScan()) {
                 btScanning = false
@@ -240,7 +240,7 @@ internal fun SetupActivity.launchDiscoverableWhenReady() {
     updateBluetoothStatusBanner()
     var launched = false
     val fire = Runnable {
-        if (launched || isFinishing || currentScreen != SetupActivity.Screen.BT_PC) return@Runnable
+        if (launched || isFinishing || currentScreen != SetupActivity.Screen.BT_PC || isDestroyed) return@Runnable
         launched = true
         updateBluetoothStatusBanner()
         launchDiscoverablePrompt()
@@ -465,7 +465,7 @@ internal fun SetupActivity.confirmUnpairBluetoothHost(address: String, name: Str
             if (started) {
                 Toast.makeText(this, getString(R.string.setup_bt_unpairing_fmt, name), Toast.LENGTH_SHORT).show()
                 timeoutHandler.postDelayed({
-                    if (!isFinishing && currentScreen == SetupActivity.Screen.BT_PC) {
+                    if (!isFinishing && currentScreen == SetupActivity.Screen.BT_PC && !isDestroyed) {
                         refreshBluetoothDevices()
                         if (nearbyBtDevices.isNotEmpty()) refreshNearbyBluetoothDevices()
                     }
@@ -527,7 +527,7 @@ internal fun SetupActivity.selectBluetoothPc(address: String, name: String, init
         } else {
             btHid.connectAddress(address)
             runOnUiThread {
-                if (btPairingPending && !isFinishing && !addCancelled && !btHid.isConnected()) {
+                if (btPairingPending && !isFinishing && !isDestroyed && !addCancelled && !btHid.isConnected()) {
                     scheduleBtConnectRetries(address, delaysMs = longArrayOf(2500L, 5500L, 9000L))
                 }
             }
@@ -546,7 +546,7 @@ internal fun SetupActivity.armBluetoothPairingTimeout(
     val backBtn = findViewById<android.widget.Button>(R.id.btn_pairing_search)
     pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
     pairingTimeout = Runnable {
-        if (!btPairingPending || isFinishing || addCancelled) return@Runnable
+        if (!btPairingPending || isFinishing || addCancelled || isDestroyed) return@Runnable
         if (btHid.syncConnectedHost() != null) return@Runnable
         clearBtRetryRunnables()
         btHid.cancelPendingConnection(address)
@@ -576,7 +576,7 @@ internal fun SetupActivity.scheduleBtConnectRetries(address: String, delaysMs: L
     clearBtRetryRunnables()
     for (delay in delaysMs) {
         val r = Runnable {
-            if (btPairingPending && !isFinishing && !addCancelled && !btHid.isConnected()) {
+            if (btPairingPending && !isFinishing && !isDestroyed && !addCancelled && !btHid.isConnected()) {
                 btHid.connectAddress(address)
             }
         }

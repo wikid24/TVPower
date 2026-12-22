@@ -40,8 +40,11 @@ pub(super) struct TrayAppState {
     pub(super) active_pin_who: String,
     pub(super) lan_ip: String,
     pub(super) pin_hwnd: HWND,
+    pub(super) pin_btn_font: *mut c_void,
     pub(super) log_hwnd: HWND,
     pub(super) log_edit_hwnd: HWND,
+    pub(super) log_mono_font: *mut c_void,
+    pub(super) log_ui_font: *mut c_void,
     pub(super) log_last_text: String,
 }
 
@@ -65,7 +68,7 @@ fn spawn_local_server(
         "windows",
         log,
         Arc::new(move |notice| {
-            let mut guard = TRAY_STATE.lock().unwrap();
+            let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(ref mut st) = *guard {
                 match notice {
                     ServerNotice::PairingPin { pin, client_name } => {
@@ -92,36 +95,50 @@ fn spawn_local_server(
 }
 
 pub(super) fn refresh_tray_visuals(modify: bool) {
-    let info = {
-        let guard = TRAY_STATE.lock().unwrap();
+    // Snapshot state and drop TRAY_STATE lock BEFORE running blocking netsh / TCP IPC checks
+    let snap = {
+        let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         guard.as_ref().map(|st| {
-            let fw_blocked = is_firewall_blocking_exe();
-            let running = if st.service_mode {
-                query_service_ipc("STATUS").is_some()
-            } else {
-                st.local_server.is_some()
-            };
-            let icon = if fw_blocked {
-                st.icon_blocked
-            } else if running {
-                st.icon_running
-            } else {
-                st.icon_stopped
-            };
-            let tip = if fw_blocked {
-                format!("TV Power Server (Firewall Blocked!) · {}", st.lan_ip)
-            } else if !running {
-                format!("TV Power Server (Stopped) · {}", st.lan_ip)
-            } else if !st.connected_name.is_empty() {
-                format!("TV Power Server · Connected: {}", st.connected_name)
-            } else if st.service_mode {
-                format!("TV Power Server (Service: Full System Access) · {}", st.lan_ip)
-            } else {
-                format!("TV Power Server · {}", st.lan_ip)
-            };
-            (st.hwnd, icon, tip, fw_blocked)
+            (
+                st.hwnd,
+                st.icon_blocked,
+                st.icon_running,
+                st.icon_stopped,
+                st.service_mode,
+                st.local_server.is_some(),
+                st.lan_ip.clone(),
+                st.connected_name.clone(),
+            )
         })
     };
+    let Some((hwnd, icon_blocked, icon_running, icon_stopped, service_mode, has_local, lan_ip, connected_name)) = snap else {
+        return;
+    };
+    let fw_blocked = is_firewall_blocking_exe();
+    let running = if service_mode {
+        query_service_ipc("STATUS").is_some()
+    } else {
+        has_local
+    };
+    let icon = if fw_blocked {
+        icon_blocked
+    } else if running {
+        icon_running
+    } else {
+        icon_stopped
+    };
+    let tip = if fw_blocked {
+        format!("TV Power Server (Firewall Blocked!) · {}", lan_ip)
+    } else if !running {
+        format!("TV Power Server (Stopped) · {}", lan_ip)
+    } else if !connected_name.is_empty() {
+        format!("TV Power Server · Connected: {}", connected_name)
+    } else if service_mode {
+        format!("TV Power Server (Service: Full System Access) · {}", lan_ip)
+    } else {
+        format!("TV Power Server · {}", lan_ip)
+    };
+    let info = Some((hwnd, icon, tip, fw_blocked));
     if let Some((hwnd, icon, tip, fw_blocked)) = info {
         if !modify && fw_blocked {
             add_or_update_tray_icon(
@@ -247,7 +264,7 @@ pub fn run_tray_app() {
         }
     };
 
-    *TRAY_STATE.lock().unwrap() = Some(TrayAppState {
+    *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(TrayAppState {
         hwnd,
         icon_running,
         icon_stopped,
@@ -262,8 +279,11 @@ pub fn run_tray_app() {
         active_pin_who: String::new(),
         lan_ip,
         pin_hwnd: null_mut(),
+        pin_btn_font: null_mut(),
         log_hwnd: null_mut(),
         log_edit_hwnd: null_mut(),
+        log_mono_font: null_mut(),
+        log_ui_font: null_mut(),
         log_last_text: String::new(),
     });
 
@@ -301,7 +321,7 @@ pub fn run_tray_app() {
             loop {
                 thread::sleep(Duration::from_millis(500));
                 let in_svc_mode = {
-                    let guard = TRAY_STATE.lock().unwrap();
+                    let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
                     let Some(ref st) = *guard else { break };
                     st.service_mode
                 };
@@ -324,7 +344,7 @@ pub fn run_tray_app() {
                         let mut notify_pin = false;
                         let mut notify_connected = false;
                         {
-                            let mut guard = TRAY_STATE.lock().unwrap();
+                            let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
                             let Some(ref mut st) = *guard else { break };
                             st.connected_name = conn.clone();
                             st.active_pin = pin.clone();
@@ -351,7 +371,7 @@ pub fn run_tray_app() {
                 } else {
                     if was_svc_running {
                         was_svc_running = false;
-                        if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+                        if let Some(ref mut st) = *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
                             st.connected_name.clear();
                         }
                         unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
@@ -373,7 +393,7 @@ pub fn run_tray_app() {
         }
     }
 
-    if let Some(st) = TRAY_STATE.lock().unwrap().take() {
+    if let Some(st) = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()).take() {
         if !st.pin_hwnd.is_null() {
             unsafe { DestroyWindow(st.pin_hwnd); }
         }
@@ -448,7 +468,7 @@ unsafe extern "system" fn tray_wnd_proc(
                     set_autostart(!is_autostart_enabled());
                 }
                 IDM_CLEAR_TOKENS => {
-                    let guard = TRAY_STATE.lock().unwrap();
+                    let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(ref st) = *guard {
                         if st.service_mode {
                             let _ = query_service_ipc("CLEAR");
@@ -503,7 +523,7 @@ unsafe extern "system" fn tray_wnd_proc(
 /// Service Companion Mode once running (or restoring User Mode if the UAC prompt is cancelled).
 pub(super) fn install_service_keeping_tray(hwnd_raw: usize) {
     let old_srv = {
-        let mut guard = TRAY_STATE.lock().unwrap();
+        let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(ref mut st) = *guard else { return };
         st.log.push("Installing Windows Service for Login Screen & UAC support...");
         st.local_server.take()
@@ -526,7 +546,7 @@ pub(super) fn install_service_keeping_tray(hwnd_raw: usize) {
             }
         }
         {
-            let mut guard = TRAY_STATE.lock().unwrap();
+            let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
             let Some(ref mut st) = *guard else { return };
             if installed {
                 st.service_mode = true;
@@ -549,7 +569,7 @@ pub(super) fn install_service_keeping_tray(hwnd_raw: usize) {
 /// and retries port binding briefly while SCM releases TCP/UDP sockets.
 fn resume_user_mode_after_service_removal(hwnd_raw: usize) {
     let (auth, log) = {
-        let mut guard = TRAY_STATE.lock().unwrap();
+        let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(ref mut st) = *guard else { return };
         if !st.service_mode && st.local_server.is_some() {
             return;
@@ -578,7 +598,7 @@ fn resume_user_mode_after_service_removal(hwnd_raw: usize) {
         }
     }
 
-    if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+    if let Some(ref mut st) = *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
         if let Some(handle) = bound {
             st.local_server = Some(handle);
             st.log.push("Windows Service removed — resumed User Mode seamlessly.");
@@ -604,7 +624,7 @@ fn uninstall_service_keeping_tray(hwnd_raw: usize) {
         }
 
         let was_running = is_service_running() || query_service_ipc("STATUS").is_some();
-        if let Some(ref mut st) = *TRAY_STATE.lock().unwrap() {
+        if let Some(ref mut st) = *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
             st.log.push("Uninstalling Windows Service...");
         }
         let user_tok_arg = format!("--uninstall-service --quiet --user-tokens \"{}\"", user_tokens_path().display());
@@ -630,7 +650,7 @@ fn uninstall_service_keeping_tray(hwnd_raw: usize) {
 
 fn toggle_server_running() {
     let action = {
-        let mut guard = TRAY_STATE.lock().unwrap();
+        let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(ref mut st) = *guard else { return };
         if st.service_mode {
             let alive = query_service_ipc("STATUS").is_some();
@@ -688,7 +708,7 @@ unsafe fn show_tray_menu(hwnd: HWND) {
         return;
     }
     let (svc_mode, local_running, conn, pin, ip) = {
-        let guard = TRAY_STATE.lock().unwrap();
+        let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ref st) = *guard {
             (
                 st.service_mode,

@@ -578,20 +578,39 @@ internal fun QuickPadActivity.renderAppsPanel(theme: ThemeConfig) {
                 launchSavedApp(app)
             }
         }
-        val rawIcon = if (isWifiPc) {
-            wifiPc?.loadCachedAppIcon(app.id)
+        val memIcon = if (isWifiPc) {
+            wifiPc?.loadCachedAppIconMemoryOnly(app.id)
         } else {
-            com.nic.lgpower.core.AppIconCache.loadCachedIcon(this, app.id)
+            com.nic.lgpower.core.AppIconCache.loadCachedIconMemoryOnly(this, app.id)
         }
-        val iconBmp = if (rawIcon != null) {
-            IconRenderer.toCircle(rawIcon, cacheKey = "qpad_${app.id}")
+        val iconBmp = if (memIcon != null) {
+            IconRenderer.toCircle(memIcon, cacheKey = "qpad_${app.id}")
         } else {
             IconRenderer.makeLetterCircle(app.title, accent, dp(26))
         }
-        chip.addView(ImageView(this).apply {
+        val iconView = ImageView(this).apply {
             setImageBitmap(iconBmp)
             layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(8) }
-        })
+        }
+        chip.addView(iconView)
+        if (memIcon == null) {
+            val appCtx = applicationContext
+            val appId = app.id
+            val pcRef = wifiPc
+            AppExecutors.io {
+                val diskIcon = if (isWifiPc) {
+                    pcRef?.loadCachedAppIcon(appId)
+                } else {
+                    com.nic.lgpower.core.AppIconCache.loadCachedIcon(appCtx, appId)
+                } ?: return@io
+                val circle = IconRenderer.toCircle(diskIcon, cacheKey = "qpad_$appId")
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && iconView.isAttachedToWindow) {
+                        iconView.setImageBitmap(circle)
+                    }
+                }
+            }
+        }
         chip.addView(TextView(this).apply {
             text = app.title
             textSize = 13f

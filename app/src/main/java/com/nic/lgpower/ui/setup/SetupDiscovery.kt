@@ -526,7 +526,7 @@ internal fun SetupActivity.addManualSmartLight(ip: String, field: android.widget
         YeelightDriver.bindContext(this)
         val probed = YeelightDriver.probeManual(ip)
         runOnUiThread {
-            if (addCancelled || isFinishing) return@runOnUiThread
+            if (addCancelled || isFinishing || isDestroyed) return@runOnUiThread
             if (probed != null) {
                 openSmartLightsSetup(listOf(probed))
             } else {

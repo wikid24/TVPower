@@ -135,6 +135,9 @@ internal fun MainActivity.setupPcInlineKeyboard() {
         var downY = 0f
         var cancelledByScroll = false
         var didRepeat = false
+        view.setOnClickListener {
+            sendPcKeyWithActiveMods(hidCode)
+        }
         view.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -182,6 +185,7 @@ internal fun MainActivity.setupPcInlineKeyboard() {
                         if (dist > keyTouchSlop) {
                             cancelledByScroll = true
                             v.isPressed = false
+                            activeHoldReleases.remove(v)
                             pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
                             pcKeyRepeatRunnable = null
                         }
@@ -191,18 +195,20 @@ internal fun MainActivity.setupPcInlineKeyboard() {
                 MotionEvent.ACTION_CANCEL -> {
                     cancelledByScroll = true
                     v.isPressed = false
+                    activeHoldReleases.remove(v)
                     pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
                     pcKeyRepeatRunnable = null
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     v.isPressed = false
+                    activeHoldReleases.remove(v)
                     pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
                     pcKeyRepeatRunnable = null
                     if (!cancelledByScroll) {
                         if (!didRepeat) {
                             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                            sendPcKeyWithActiveMods(hidCode)
+                            v.performClick()
                         } else {
                             consumePcOneShotModifiers()
                         }

@@ -539,7 +539,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
                     }
                 }
                 runOnUiThread {
-                    if (!isFinishing && activeId == TvStore.activeId(prefs)) {
+                    if (!isFinishing && !isDestroyed && activeId == TvStore.activeId(prefs)) {
                         if (changed) {
                             adapter.setApps(enriched, enriched)
                             updateSummary(enriched)
@@ -564,7 +564,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
                     }
                     if (!url.isNullOrBlank() && AppIconCache.cacheIcon(this, app.id, url, auth) != null) {
                         runOnUiThread {
-                            if (!isFinishing && activeId == TvStore.activeId(prefs)) {
+                            if (!isFinishing && !isDestroyed && activeId == TvStore.activeId(prefs)) {
                                 adapter.refreshItem(app.id)
                             }
                         }

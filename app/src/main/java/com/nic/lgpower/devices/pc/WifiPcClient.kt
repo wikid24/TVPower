@@ -76,6 +76,8 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
 
         @Volatile private var instance: WifiPcClient? = null
 
+        fun peekInstance(): WifiPcClient? = instance
+
         fun getInstance(context: Context): WifiPcClient =
             instance ?: synchronized(this) {
                 instance ?: WifiPcClient(context.applicationContext).also { instance = it }
@@ -593,6 +595,12 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
             }
 
             if (!wantConnected || connectionGen != gen) break
+            if (stateListeners.isEmpty() && consecutiveFailures >= 2) {
+                // Stop endless background reconnect loops when no UI/widget is observing this PC
+                wantConnected = false
+                publishState(State.Disconnected)
+                break
+            }
             consecutiveFailures++
             // On the first transient blip (e.g. Wi-Fi waking from Doze right as the app regains
             // focus), retry quickly once while staying in Connecting so we never flash an error banner.
@@ -608,7 +616,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 break
             }
             if (consecutiveFailures > 1) {
-                backoffMs = (backoffMs * 2).coerceAtMost(4000L)
+                backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
             }
         }
     }
@@ -619,10 +627,15 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         }
         val net = if (LanNetwork.isTethered(appContext, ip)) null else LanNetwork.get(appContext)
         val sock = net?.socketFactory?.createSocket() ?: Socket()
-        sock.tcpNoDelay = true
-        sock.keepAlive = true
-        sock.connect(InetSocketAddress(ip, port), timeoutMs)
-        return sock
+        try {
+            sock.tcpNoDelay = true
+            sock.keepAlive = true
+            sock.connect(InetSocketAddress(ip, port), timeoutMs)
+            return sock
+        } catch (t: Throwable) {
+            runCatching { sock.close() }
+            throw t
+        }
     }
 
     private fun closeSocketsLocked() {
@@ -759,13 +772,14 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     private val tcpWriteLock = Any()
 
     private fun sendTcpSafe(op: Int, payload: ByteArray): Boolean {
+        val sock = tcpSocket
         val out = tcpOut ?: return false
         return synchronized(tcpWriteLock) {
             try {
                 WifiPcProto.writeFrame(out, op, payload)
                 true
             } catch (_: Exception) {
-                runCatching { tcpSocket?.close() }
+                if (tcpSocket === sock) runCatching { sock?.close() }
                 false
             }
         }

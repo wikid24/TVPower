@@ -361,11 +361,15 @@ object SettingsBackup {
         val appCtx = context.applicationContext
         // Disconnect & tear down any live singleton sessions so restored credentials take effect cleanly
         runCatching { WebOsClient(appCtx).forceResetConnection() }
-        runCatching { WifiPcClient.getInstance(appCtx).disconnect() }
-        runCatching { BluetoothHidClient.getInstance(appCtx).stopAndUnregister() }
+        runCatching { WifiPcClient.peekInstance()?.disconnect() }
+        if (BluetoothHidClient.isSupported()) {
+            runCatching { BluetoothHidClient.peekInstance()?.stopAndUnregister() }
+        }
         runCatching { SamsungTvClient.resetConnection() }
         runCatching { ShieldClient(appCtx).disconnect() }
-        runCatching { ShieldMouseClient.getInstance(appCtx).disconnect() }
+        runCatching { ShieldMouseClient.peekInstance()?.disconnect() }
+        runCatching { com.nic.lgpower.devices.firetv.FireTvClient.resetConnection() }
+        runCatching { com.nic.lgpower.devices.jellyfin.JellyfinClient.clearSessionCache() }
         runCatching { SmartDriverRegistry.closeAll() }
 
         val ok = applyPrefs(prefs, backup.prefs, currentVersionCode)

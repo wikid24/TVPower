@@ -204,7 +204,7 @@ class MainActivity : AppCompatActivity() {
             }
             if (!ok || switched) {
                 runOnUiThread {
-                    if (!isFinishing) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                    if (!isFinishing && !isDestroyed) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -459,11 +459,11 @@ class MainActivity : AppCompatActivity() {
             isNavPadNonDefault()
     }
     internal val lockHandler = Handler(Looper.getMainLooper())
-    internal val moveThresholdPx = 12f
+    internal val moveThresholdPx: Float get() = 4f * resources.displayMetrics.density
     internal var lockAnimator: ValueAnimator? = null
     internal var exitTouchpadFn: (() -> Unit)? = null
     internal var moveAccumulator = 0f
-    internal val hapticMovePx = 32f
+    internal val hapticMovePx: Float get() = 11f * resources.displayMetrics.density
     internal var brightnessDragLevel = 0
     internal var brightnessSentLevel = -1
     internal val brightnessSending = AtomicBoolean(false)
@@ -918,6 +918,7 @@ class MainActivity : AppCompatActivity() {
         readoutHandler.removeCallbacksAndMessages(null)
         stopAirMouse()
         LowLatencyWifi.release()
+        keyExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -1006,7 +1007,7 @@ class MainActivity : AppCompatActivity() {
             AppExecutors.io {
                 val s = client.getTvState() ?: return@io
                 runOnUiThread {
-                    if (isFinishing || switchGeneration != gen || !lgMode) return@runOnUiThread
+                    if (isFinishing || switchGeneration != gen || !lgMode || isDestroyed) return@runOnUiThread
                     s.brightness?.let { setBrightnessBar(it) }
                     s.volume?.let { setVolumeState(it, s.muted) }
                 }
@@ -1054,7 +1055,7 @@ class MainActivity : AppCompatActivity() {
         AppExecutors.io {
             val state = client.getVolume()
             if (state != null) runOnUiThread {
-                if (!isFinishing && switchGeneration == gen && lgMode) {
+                if (!isFinishing && switchGeneration == gen && lgMode && !isDestroyed) {
                     setVolumeState(state.volume, state.muted)
                 }
             }
@@ -1068,7 +1069,7 @@ class MainActivity : AppCompatActivity() {
         AppExecutors.io {
             val level = client.getBrightness()
             if (level != null) runOnUiThread {
-                if (!isFinishing && switchGeneration == gen && lgMode) {
+                if (!isFinishing && switchGeneration == gen && lgMode && !isDestroyed) {
                     setBrightnessBar(level)
                 }
             }

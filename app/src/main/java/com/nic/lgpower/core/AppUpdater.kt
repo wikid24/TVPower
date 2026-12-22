@@ -446,12 +446,22 @@ object AppUpdater {
             }
             .show()
 
+        val destroyObserver = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_DESTROY) {
+                cancelled.set(true)
+                runCatching { activeCallRef.get()?.cancel() }
+                if (dialog.isShowing) runCatching { dialog.dismiss() }
+            }
+        }
+        activity.lifecycle.addObserver(destroyObserver)
+        dialog.setOnDismissListener { activity.lifecycle.removeObserver(destroyObserver) }
+
         var lastUiUpdateMs = 0L
         var lastPct = -1
         AppExecutors.io {
             try {
                 val res = downloadApk(
-                    context = activity,
+                    context = activity.applicationContext,
                     url = apkUrl,
                     onProgress = { dl, total ->
                         val now = System.currentTimeMillis()
@@ -477,10 +487,15 @@ object AppUpdater {
                     isCancelled = { cancelled.get() },
                     activeCallRef = activeCallRef,
                 )
+                val file = res.getOrNull()
+                // Verify signing certificates off the main thread before invoking the installer UI
+                val sigMatches = file != null && !cancelled.get() && hasMatchingSignature(activity.applicationContext, file)
+                if (file != null && !sigMatches) {
+                    runCatching { file.delete() }
+                }
                 activity.runOnUiThread {
                     if (dialog.isShowing) dialog.dismiss()
                     if (cancelled.get() || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                    val file = res.getOrNull()
                     if (file == null) {
                         Toast.makeText(
                             activity,
@@ -489,7 +504,7 @@ object AppUpdater {
                         ).show()
                         return@runOnUiThread
                     }
-                    launchApkInstaller(activity, file)
+                    launchApkInstaller(activity, file, sigMatches)
                 }
             } finally {
                 downloadInFlight.set(false)
@@ -497,9 +512,8 @@ object AppUpdater {
         }
     }
 
-    private fun launchApkInstaller(activity: AppCompatActivity, apkFile: File) {
-        if (!hasMatchingSignature(activity, apkFile)) {
-            apkFile.delete()
+    private fun launchApkInstaller(activity: AppCompatActivity, apkFile: File, sigMatches: Boolean) {
+        if (!sigMatches) {
             AlertDialog.Builder(activity)
                 .setTitle(R.string.updater_reinstall_title)
                 .setMessage(
@@ -514,9 +528,7 @@ object AppUpdater {
             return
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !activity.packageManager.canRequestPackageInstalls()
-        ) {
+        if (!activity.packageManager.canRequestPackageInstalls()) {
             AlertDialog.Builder(activity)
                 .setTitle(R.string.updater_allow_installs_title)
                 .setMessage(
@@ -554,7 +566,7 @@ object AppUpdater {
 
     /**
      * Fails closed: requires the downloaded APK to declare our exact [Context.getPackageName]
-     * and carry a signing certificate matching our installed app's SHA-256 certificate digest.
+     * and carry the exact same set of signing certificates as our installed app.
      */
     @Suppress("DEPRECATION")
     private fun hasMatchingSignature(context: Context, apkFile: File): Boolean = runCatching {
@@ -586,7 +598,8 @@ object AppUpdater {
                 .digest(bytes)
                 .joinToString("") { "%02x".format(it) }
         val installedDigests = installedSigs.map { sha256Hex(it.toByteArray()) }.toSet()
-        archiveSigs.any { sha256Hex(it.toByteArray()) in installedDigests }
+        val archiveDigests = archiveSigs.map { sha256Hex(it.toByteArray()) }.toSet()
+        installedDigests == archiveDigests
     }.getOrDefault(false)
 
     private fun openUrl(activity: AppCompatActivity, url: String) {

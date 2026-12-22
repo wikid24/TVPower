@@ -55,6 +55,7 @@ class BluetoothWidgetService : Service() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val inFlight = AtomicInteger(0)
+    @Volatile private var lastStartId: Int = -1
     @Volatile private var startedAtMs: Long = 0L
     @Volatile private var foregroundActive: Boolean = false
     @Volatile private var keepConnectedMode: Boolean = false
@@ -66,14 +67,14 @@ class BluetoothWidgetService : Service() {
         if (inFlight.get() == 0) {
             // Never tear down a live BT HID session if the user opened MainActivity or QuickPadActivity
             val shouldDisconnect = !keepConnectedMode && !HeadlessIdleReaper.isUiForeground
-            stopGracefully(disconnectHost = shouldDisconnect)
+            stopGracefully(disconnectHost = shouldDisconnect, useStartId = true)
         }
     }
 
     private val disconnectGraceRunnable = Runnable {
-        val bt = BluetoothHidClient.getInstance(applicationContext)
-        if (inFlight.get() == 0 && !bt.isLiveConnectedTo(lastTargetAddress)) {
-            stopGracefully(disconnectHost = false)
+        val bt = if (BluetoothHidClient.isSupported()) BluetoothHidClient.peekInstance() else null
+        if (inFlight.get() == 0 && (bt == null || !bt.isLiveConnectedTo(lastTargetAddress))) {
+            stopGracefully(disconnectHost = false, useStartId = true)
         }
     }
 
@@ -87,7 +88,16 @@ class BluetoothWidgetService : Service() {
         serviceRunning.set(true)
     }
 
+    override fun onTimeout(startId: Int) {
+        stopGracefully(disconnectHost = false)
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopGracefully(disconnectHost = false)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         val appCtx = applicationContext
         val prefs = AppPrefs.get(appCtx)
         val action = intent?.action
@@ -148,8 +158,13 @@ class BluetoothWidgetService : Service() {
 
         if (intent.getBooleanExtra(EXTRA_VIBRATE, true)) {
             runCatching {
-                appCtx.getSystemService(Vibrator::class.java)
-                    ?.vibrate(VibrationEffect.createOneShot(35, VibrationEffect.DEFAULT_AMPLITUDE))
+                val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    appCtx.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    appCtx.getSystemService(Vibrator::class.java)
+                }
+                vibrator?.vibrate(VibrationEffect.createOneShot(35, VibrationEffect.DEFAULT_AMPLITUDE))
             }
         }
 
@@ -197,11 +212,14 @@ class BluetoothWidgetService : Service() {
                 }
             } finally {
                 HeadlessIdleReaper.onBackgroundCommandFinished(appCtx)
-                if (inFlight.decrementAndGet() <= 0) {
-                    val stillWantKeepAlive = QuickAccessPrefs.isKeepBtWidgetConnected(prefs) &&
-                        (resolvedTarget == null || TvStore.isBtPc(resolvedTarget))
+                val remaining = inFlight.decrementAndGet()
+                val okResult = commandOk
+                val stillWantKeepAlive = QuickAccessPrefs.isKeepBtWidgetConnected(prefs) &&
+                    (resolvedTarget == null || TvStore.isBtPc(resolvedTarget))
+                mainHandler.post {
+                    if (!serviceRunning.get() || remaining > 0 || inFlight.get() > 0) return@post
                     keepConnectedMode = stillWantKeepAlive
-                    if (stillWantKeepAlive && commandOk) {
+                    if (stillWantKeepAlive && okResult) {
                         holdingPersistentConnection.set(true)
                         updateNotification(lastTargetName, connected = true)
                     } else if (stillWantKeepAlive) {
@@ -322,14 +340,15 @@ class BluetoothWidgetService : Service() {
         mainHandler.postDelayed(disconnectGraceRunnable, DISCONNECT_AUTO_STOP_GRACE_MS)
     }
 
-    private fun stopGracefully(disconnectHost: Boolean) {
+    private fun stopGracefully(disconnectHost: Boolean, useStartId: Boolean = false) {
         mainHandler.removeCallbacks(stopSelfRunnable)
         mainHandler.removeCallbacks(disconnectGraceRunnable)
         holdingPersistentConnection.set(false)
+        val bt = if (BluetoothHidClient.isSupported()) BluetoothHidClient.peekInstance() else null
         if (disconnectHost) {
             // Send a clean HID disconnect before dropping foreground importance so Windows
             // hidbth.sys tears down cleanly instead of stalling on an abrupt OS unregisterApp().
-            runCatching { BluetoothHidClient.getInstance(applicationContext).disconnectHost() }
+            runCatching { bt?.disconnectHost() }
         }
         if (foregroundActive) {
             foregroundActive = false
@@ -338,18 +357,26 @@ class BluetoothWidgetService : Service() {
         val devId = lastTargetDeviceId
         if (devId.isNotBlank()) {
             val stillLive = lastTargetAddress.isNotBlank() &&
-                BluetoothHidClient.getInstance(applicationContext).isLiveConnectedTo(lastTargetAddress)
+                bt?.isLiveConnectedTo(lastTargetAddress) == true
             if (!stillLive) {
                 WidgetConnectionStatus.recordResult(applicationContext, devId, connected = false)
             }
         }
-        stopSelf()
+        if (useStartId && lastStartId > 0) {
+            stopSelf(lastStartId)
+        } else {
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(stopSelfRunnable)
         mainHandler.removeCallbacks(disconnectGraceRunnable)
-        btListener?.let { BluetoothHidClient.getInstance(applicationContext).removeStateListener(it) }
+        btListener?.let {
+            if (BluetoothHidClient.isSupported()) {
+                BluetoothHidClient.peekInstance()?.removeStateListener(it)
+            }
+        }
         btListener = null
         foregroundActive = false
         holdingPersistentConnection.set(false)

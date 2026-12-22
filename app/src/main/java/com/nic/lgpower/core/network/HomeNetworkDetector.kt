@@ -318,6 +318,7 @@ object HomeNetworkDetector {
         prefs: SharedPreferences,
         target: TvStore.Tv,
     ): Reachability {
+        if (!BluetoothHidClient.isSupported()) return Reachability.BT_UNAVAILABLE
         val bt = BluetoothHidClient.getInstance(appCtx)
         if (!bt.isBluetoothEnabled()) return Reachability.BT_UNAVAILABLE
         if (bt.isConnected()) return Reachability.AVAILABLE
@@ -346,8 +347,8 @@ object HomeNetworkDetector {
                 .filter { it.isNotEmpty() }
                 .distinct()
         }
-        val ip = target.ip.trim()
-        return if (ip.isNotEmpty()) listOf(ip) else emptyList()
+        val host = target.hostAddress.trim()
+        return if (host.isNotEmpty()) listOf(host) else emptyList()
     }
 
     internal fun readWifiSnapshot(context: Context): WifiSnapshot {
@@ -501,73 +502,67 @@ object HomeNetworkDetector {
             unregisterNetworkMonitor(appCtx)
             return
         }
-        if (!monitorRegistered.compareAndSet(false, true)) return
+        val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
 
-        val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        if (cm == null) {
-            monitorRegistered.set(false)
-            return
-        }
+        synchronized(monitorLock) {
+            if (monitorRegistered.get()) return
+            val initialSnap = readWifiSnapshot(appCtx)
+            val initialOnWifi = initialSnap.network != null
+            val initialHandle = initialSnap.network?.networkHandle ?: 0L
+            lastMonitorTransportKey = "$initialHandle:$initialOnWifi"
+            lastMonitorNetKey = "$initialHandle:$initialOnWifi:${initialSnap.fingerprint.orEmpty()}"
 
-        val initialSnap = readWifiSnapshot(appCtx)
-        val initialOnWifi = initialSnap.network != null
-        val initialHandle = initialSnap.network?.networkHandle ?: 0L
-        lastMonitorTransportKey = "$initialHandle:$initialOnWifi"
-        lastMonitorNetKey = "$initialHandle:$initialOnWifi:${initialSnap.fingerprint.orEmpty()}"
-
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = scheduleRefreshIfChanged(appCtx)
-            override fun onLost(network: Network) = scheduleRefreshIfChanged(appCtx, force = true)
-            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                // Zero-IPC fast path: Wi-Fi RSSI / cellular signal ticks fire frequently on the same
-                // network. Include Ethernet alongside Wi-Fi and normalize non-LAN transports to "0:false".
-                val hasLan = !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-                    (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
-                val transportKey = if (hasLan) "${network.networkHandle}:true" else "0:false"
-                if (transportKey != lastMonitorTransportKey) {
-                    lastMonitorTransportKey = transportKey
-                    scheduleRefreshIfChanged(appCtx)
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = scheduleRefreshIfChanged(appCtx)
+                override fun onLost(network: Network) = scheduleRefreshIfChanged(appCtx, force = true)
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    // Zero-IPC fast path: Wi-Fi RSSI / cellular signal ticks fire frequently on the same
+                    // network. Include Ethernet alongside Wi-Fi and normalize non-LAN transports to "0:false".
+                    val hasLan = !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                        (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+                    val transportKey = if (hasLan) "${network.networkHandle}:true" else "0:false"
+                    if (transportKey != lastMonitorTransportKey) {
+                        lastMonitorTransportKey = transportKey
+                        scheduleRefreshIfChanged(appCtx)
+                    }
                 }
-            }
-            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-                // Use the already-provided LinkProperties directly (zero extra Binder IPC)
-                val onWifi = lastMonitorTransportKey?.startsWith("${network.networkHandle}:true") == true ||
-                    LanNetwork.get(appCtx)?.networkHandle == network.networkHandle
-                if (!onWifi) {
-                    if (lastMonitorNetKey != "0:false:") {
-                        lastMonitorNetKey = "0:false:"
-                        lastMonitorTransportKey = "0:false"
+                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                    // Use the already-provided LinkProperties directly (zero extra Binder IPC)
+                    val onWifi = lastMonitorTransportKey?.startsWith("${network.networkHandle}:true") == true ||
+                        LanNetwork.get(appCtx)?.networkHandle == network.networkHandle
+                    if (!onWifi) {
+                        if (lastMonitorNetKey != "0:false:") {
+                            lastMonitorNetKey = "0:false:"
+                            lastMonitorTransportKey = "0:false"
+                            scheduleRefresh(appCtx)
+                        }
+                        return
+                    }
+                    val snap = buildSnapshotFromLinkProperties(network, linkProperties)
+                    val key = "${network.networkHandle}:true:${snap.fingerprint.orEmpty()}"
+                    if (key != lastMonitorNetKey) {
+                        lastMonitorNetKey = key
+                        lastMonitorTransportKey = "${network.networkHandle}:true"
                         scheduleRefresh(appCtx)
                     }
-                    return
-                }
-                val snap = buildSnapshotFromLinkProperties(network, linkProperties)
-                val key = "${network.networkHandle}:true:${snap.fingerprint.orEmpty()}"
-                if (key != lastMonitorNetKey) {
-                    lastMonitorNetKey = key
-                    lastMonitorTransportKey = "${network.networkHandle}:true"
-                    scheduleRefresh(appCtx)
                 }
             }
-        }
-        synchronized(monitorLock) {
-            activeCallback = callback
-        }
-        try {
-            cm.registerDefaultNetworkCallback(callback)
-        } catch (_: Exception) {
-            synchronized(monitorLock) {
-                if (activeCallback === callback) activeCallback = null
+            try {
+                cm.registerDefaultNetworkCallback(callback)
+                activeCallback = callback
+                monitorRegistered.set(true)
+            } catch (_: Exception) {
+                activeCallback = null
+                monitorRegistered.set(false)
             }
-            monitorRegistered.set(false)
         }
     }
 
     fun unregisterNetworkMonitor(context: Context) {
-        if (!monitorRegistered.compareAndSet(true, false)) return
         val cb: ConnectivityManager.NetworkCallback?
         synchronized(monitorLock) {
+            if (!monitorRegistered.compareAndSet(true, false)) return
             cb = activeCallback
             activeCallback = null
             lastMonitorNetKey = null
@@ -610,8 +605,11 @@ object HomeNetworkDetector {
                     // If Wi-Fi dropped completely, clear stale probe cache & reap idle LAN sockets
                     if (LanNetwork.get(appCtx) == null) {
                         clearProbeCache()
+                        val btConnected = BluetoothHidClient.isSupported() &&
+                            BluetoothHidClient.peekInstance()?.isConnected() == true
                         if (QuickAccessPrefs.isAutoHideWhenAway(prefs) &&
-                            !BluetoothHidClient.getInstance(appCtx).isConnected()
+                            BluetoothWidgetService.isHoldingConnection() &&
+                            !btConnected
                         ) {
                             BluetoothWidgetService.stopIfRunning(appCtx)
                         }

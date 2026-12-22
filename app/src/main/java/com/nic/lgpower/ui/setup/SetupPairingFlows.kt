@@ -822,14 +822,14 @@ internal fun SetupActivity.selectShield(ip: String, suggestedName: String?, devi
         onPinPrompt = { session ->
             pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
             runOnUiThread {
-                if (addCancelled || isFinishing) { session.close(); return@runOnUiThread }
+                if (addCancelled || isFinishing || isDestroyed) { session.close(); return@runOnUiThread }
                 showShieldPinPrompt(ip, session, suggestedName, deviceType)
             }
         },
         onError = { _ ->
             pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
             runOnUiThread {
-                if (!addCancelled && !isFinishing) {
+                if (!addCancelled && !isFinishing && !isDestroyed) {
                     showPairingFailed(ip, deviceType = deviceType, suggestedName = suggestedName)
                 }
             }
@@ -877,7 +877,7 @@ internal fun SetupActivity.showShieldPinPrompt(
             AppExecutors.io {
                 val res = session.submitPin(pin)
                 runOnUiThread {
-                    if (addCancelled || isFinishing) return@runOnUiThread
+                    if (addCancelled || isFinishing || isDestroyed) return@runOnUiThread
                     when (res) {
                         is ShieldClient.PinResult.Success -> {
                             (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
@@ -989,7 +989,7 @@ internal fun SetupActivity.showWifiPcPinPrompt(
             AppExecutors.io {
                 val res = session.submitPin(pin)
                 runOnUiThread {
-                    if (addCancelled || isFinishing) {
+                    if (addCancelled || isFinishing || isDestroyed) {
                         session.close()
                         return@runOnUiThread
                     }

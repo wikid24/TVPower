@@ -39,7 +39,7 @@ impl AppCatalog {
     /// Scans Steam libraries and installed desktop apps, updates the allowlist, and returns the list.
     pub fn refresh(&self) -> Vec<PcApp> {
         let apps = discover_all_apps();
-        let mut guard = self.by_id.lock().unwrap();
+        let mut guard = self.by_id.lock().unwrap_or_else(|e| e.into_inner());
         guard.clear();
         for a in &apps {
             guard.insert(a.id.clone(), a.clone());
@@ -63,7 +63,7 @@ impl AppCatalog {
             if !appid.is_empty() && appid.len() <= 12 && appid.bytes().all(|b| b.is_ascii_digit()) {
                 let uri = format!("steam://rungameid/{}", appid);
                 let label = {
-                    let guard = self.by_id.lock().unwrap();
+                    let guard = self.by_id.lock().unwrap_or_else(|e| e.into_inner());
                     guard
                         .get(id)
                         .map(|a| a.name.clone())
@@ -77,7 +77,7 @@ impl AppCatalog {
 
         // Desktop app IDs must exist in the server's locally scanned allowlist
         let found = {
-            let guard = self.by_id.lock().unwrap();
+            let guard = self.by_id.lock().unwrap_or_else(|e| e.into_inner());
             guard.get(id).cloned()
         };
         let app = match found {
@@ -85,7 +85,7 @@ impl AppCatalog {
             None => {
                 // Re-scan once in case the client has a pinned shortcut from a prior session
                 let _ = self.refresh();
-                let guard = self.by_id.lock().unwrap();
+                let guard = self.by_id.lock().unwrap_or_else(|e| e.into_inner());
                 guard
                     .get(id)
                     .cloned()
@@ -130,12 +130,12 @@ impl AppCatalog {
         }
 
         let (target, icon_path) = {
-            let guard = self.by_id.lock().unwrap();
+            let guard = self.by_id.lock().unwrap_or_else(|e| e.into_inner());
             guard.get(id).map(|a| (a.target.clone(), a.icon_path.clone()))
         }
         .or_else(|| {
             let _ = self.refresh();
-            let guard = self.by_id.lock().unwrap();
+            let guard = self.by_id.lock().unwrap_or_else(|e| e.into_inner());
             guard.get(id).map(|a| (a.target.clone(), a.icon_path.clone()))
         })?;
 
@@ -480,7 +480,7 @@ fn is_shortcut_noise(name: &str) -> bool {
 fn discover_all_apps() -> Vec<PcApp> {
     let mut result = Vec::new();
     let mut steam_games = discover_steam_games();
-    steam_games.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+    steam_games.sort_by_key(|a| a.name.to_ascii_lowercase());
 
     if !steam_games.is_empty() || steam_install_exists() {
         result.push(PcApp {
@@ -495,7 +495,7 @@ fn discover_all_apps() -> Vec<PcApp> {
     result.extend(steam_games);
 
     let mut desktop_apps = discover_desktop_apps();
-    desktop_apps.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+    desktop_apps.sort_by_key(|a| a.name.to_ascii_lowercase());
     result.extend(desktop_apps);
     result.truncate(MAX_TOTAL_APPS);
     result
@@ -769,9 +769,14 @@ fn resolve_store_display_name(pkg_full_name: &str, app_id: &str, raw: &str) -> S
 #[cfg(windows)]
 fn resolve_appx_logo_file(pkg_root: &Path, logo_rel: &str) -> Option<PathBuf> {
     const MAX_LOGO_BYTES: u64 = 60 * 1024;
+    let canon_root = fs::canonicalize(pkg_root).ok()?;
     let rel_norm = logo_rel.replace('/', "\\");
     let direct = pkg_root.join(&rel_norm);
     let parent = direct.parent()?;
+    let canon_parent = fs::canonicalize(parent).ok()?;
+    if !canon_parent.starts_with(&canon_root) {
+        return None;
+    }
     let stem = direct.file_stem()?.to_str()?;
     let ext = direct.extension().and_then(|e| e.to_str()).unwrap_or("png");
 
@@ -1131,24 +1136,36 @@ fn launch_target(target: &str) -> Result<(), String> {
     }
     #[cfg(not(windows))]
     {
+        extern "C" {
+            fn geteuid() -> u32;
+        }
+        // Refuse launching arbitrary desktop apps as root under systemd headless service
+        if unsafe { geteuid() } == 0 {
+            return Err("App launching is disabled while running as root".into());
+        }
+        let spawn_and_reap = |mut cmd: std::process::Command| -> std::io::Result<()> {
+            let mut child = cmd.spawn()?;
+            let _ = std::thread::Builder::new()
+                .name("tvp-reap".into())
+                .spawn(move || {
+                    let _ = child.wait();
+                });
+            Ok(())
+        };
         if target.ends_with(".desktop") {
             let desktop_id = Path::new(target)
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or(target);
-            if std::process::Command::new("gtk-launch")
-                .arg(desktop_id)
-                .spawn()
-                .is_ok()
-            {
+            let mut cmd = std::process::Command::new("gtk-launch");
+            cmd.arg(desktop_id);
+            if spawn_and_reap(cmd).is_ok() {
                 return Ok(());
             }
         }
-        std::process::Command::new("xdg-open")
-            .arg(target)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("Failed to launch: {}", e))
+        let mut cmd = std::process::Command::new("xdg-open");
+        cmd.arg(target);
+        spawn_and_reap(cmd).map_err(|e| format!("Failed to launch: {}", e))
     }
 }
 

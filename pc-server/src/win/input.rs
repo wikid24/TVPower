@@ -81,7 +81,7 @@ impl InputBackend for WinDirectInjector {
             }
             InputEvent::MouseButton { button_bit, down } => {
                 {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                     if *down {
                         st.mouse_buttons |= *button_bit;
                     } else {
@@ -104,7 +104,7 @@ impl InputBackend for WinDirectInjector {
             }
             InputEvent::KeyModifier { mod_bit, down } => {
                 {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                     if *down {
                         st.key_mods |= *mod_bit;
                     } else {
@@ -122,7 +122,7 @@ impl InputBackend for WinDirectInjector {
                 ) else {
                     return;
                 };
-                let held = self.state.lock().unwrap().key_mods;
+                let held = self.state.lock().unwrap_or_else(|e| e.into_inner()).key_mods;
                 let extra = *mods & !held;
                 if extra != 0 {
                     let mut mod_down = Vec::new();
@@ -151,7 +151,7 @@ impl InputBackend for WinDirectInjector {
                 ) else {
                     return;
                 };
-                let held = self.state.lock().unwrap().key_mods;
+                let held = self.state.lock().unwrap_or_else(|e| e.into_inner()).key_mods;
                 let extra = *mods & !held;
                 if extra != 0 {
                     let mut mod_down = Vec::new();
@@ -186,7 +186,7 @@ impl InputBackend for WinDirectInjector {
                 }
             }
             InputEvent::KeyCombo { mods, hid_codes } => {
-                let held = self.state.lock().unwrap().key_mods;
+                let held = self.state.lock().unwrap_or_else(|e| e.into_inner()).key_mods;
                 let extra = *mods & !held;
                 if extra != 0 {
                     let mut mod_down = Vec::new();
@@ -219,7 +219,7 @@ impl InputBackend for WinDirectInjector {
                 }
             }
             InputEvent::TextUtf8(text) => {
-                let held = self.state.lock().unwrap().key_mods;
+                let held = self.state.lock().unwrap_or_else(|e| e.into_inner()).key_mods;
                 let hold_ms = if text.chars().count() == 1 { KEY_HOLD_MS } else { 10 };
                 let caps_on = unsafe { (GetKeyState(VK_CAPITAL as i32) & 1) != 0 };
                 let shift_held = (held & (MOD_LEFT_SHIFT | MOD_RIGHT_SHIFT)) != 0;
@@ -265,7 +265,7 @@ impl InputBackend for WinDirectInjector {
             }
             InputEvent::ReleaseAll => {
                 let (btns, mods) = {
-                    let mut st = self.state.lock().unwrap();
+                    let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                     let out = (st.mouse_buttons, st.key_mods);
                     st.mouse_buttons = 0;
                     st.key_mods = 0;
@@ -316,27 +316,29 @@ fn read_windows_lock_leds() -> u8 {
 }
 
 fn execute_windows_system_action(action: u8) {
+    let display_switch = system32_exe("DisplaySwitch.exe");
+    let shutdown_exe = system32_exe("shutdown.exe");
     match action {
         SYS_DISPLAY_INTERNAL => {
-            let _ = Command::new("DisplaySwitch.exe")
+            let _ = Command::new(&display_switch)
                 .creation_flags(CREATE_NO_WINDOW)
                 .arg("/internal")
                 .spawn();
         }
         SYS_DISPLAY_CLONE => {
-            let _ = Command::new("DisplaySwitch.exe")
+            let _ = Command::new(&display_switch)
                 .creation_flags(CREATE_NO_WINDOW)
                 .arg("/clone")
                 .spawn();
         }
         SYS_DISPLAY_EXTEND => {
-            let _ = Command::new("DisplaySwitch.exe")
+            let _ = Command::new(&display_switch)
                 .creation_flags(CREATE_NO_WINDOW)
                 .arg("/extend")
                 .spawn();
         }
         SYS_DISPLAY_EXTERNAL => {
-            let _ = Command::new("DisplaySwitch.exe")
+            let _ = Command::new(&display_switch)
                 .creation_flags(CREATE_NO_WINDOW)
                 .arg("/external")
                 .spawn();
@@ -350,13 +352,13 @@ fn execute_windows_system_action(action: u8) {
             });
         }
         SYS_SHUTDOWN => {
-            let _ = Command::new("shutdown.exe")
+            let _ = Command::new(&shutdown_exe)
                 .creation_flags(CREATE_NO_WINDOW)
                 .args(["/s", "/t", "0"])
                 .spawn();
         }
         SYS_REBOOT => {
-            let _ = Command::new("shutdown.exe")
+            let _ = Command::new(&shutdown_exe)
                 .creation_flags(CREATE_NO_WINDOW)
                 .args(["/r", "/t", "0"])
                 .spawn();
@@ -513,12 +515,13 @@ impl SessionAgentBackend {
                                     let led_ref = b_accept.led_mask.clone();
                                     let r_led = r_accept.clone();
                                     let _ = thread::Builder::new().name("tvp-agent-leds".into()).spawn(move || {
+                                        let mut fr = crate::protocol::FrameReader::new();
                                         while r_led.load(Ordering::Relaxed) {
-                                            match read_frame(&mut reader) {
-                                                Ok((OP_LED_STATE, p)) if !p.is_empty() => {
+                                            match fr.next_frame(&mut reader) {
+                                                Ok(Some((OP_LED_STATE, p))) if !p.is_empty() => {
                                                     led_ref.store(p[0], Ordering::Relaxed);
                                                 }
-                                                Ok(_) => {}
+                                                Ok(Some(_)) | Ok(None) => {}
                                                 Err(e)
                                                     if e.kind() == std::io::ErrorKind::WouldBlock
                                                         || e.kind() == std::io::ErrorKind::TimedOut =>
@@ -530,7 +533,7 @@ impl SessionAgentBackend {
                                         }
                                     });
                                 }
-                                *b_accept.conn.lock().unwrap() = Some(s);
+                                *b_accept.conn.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
                             }
                         }
                     }
@@ -562,7 +565,7 @@ impl SessionAgentBackend {
                             CloseHandle(active_proc);
                         }
                         active_proc = null_mut();
-                        *b_mon.conn.lock().unwrap() = None;
+                        *b_mon.conn.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     }
                     if let Some(h) = spawn_input_agent_in_session(cur_session, port, &secret) {
                         active_proc = h;
@@ -586,7 +589,7 @@ impl SessionAgentBackend {
 impl InputBackend for SessionAgentBackend {
     fn inject(&self, ev: &InputEvent) {
         let (op, payload) = encode_input_event(ev);
-        let mut guard = self.conn.lock().unwrap();
+        let mut guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ref mut s) = *guard {
             if write_frame(s, op, &payload).is_err() {
                 *guard = None;
@@ -689,12 +692,16 @@ pub fn launch_target_as_user(target: &str) -> Result<(), String> {
             if ok_dup == 0 || primary_token.is_null() {
                 return Err("Could not duplicate user token".into());
             }
+            let explorer_path = windows_root().join("explorer.exe");
+            let explorer_str = explorer_path.to_string_lossy();
             let mut desktop_w = to_wide("winsta0\\default");
-            let explorer_app = to_wide(r"C:\Windows\explorer.exe");
-            let mut cmd_w = to_wide(&format!(r#""C:\Windows\explorer.exe" "{}""#, target));
+            let explorer_app = to_wide(&explorer_str);
+            let mut cmd_w = to_wide(&format!("\"{}\" \"{}\"", explorer_str, target));
             let mut si: STARTUPINFOW = core::mem::zeroed();
             si.cb = core::mem::size_of::<STARTUPINFOW>() as u32;
             si.lpDesktop = desktop_w.as_mut_ptr();
+            let mut env_block: *mut c_void = null_mut();
+            let has_env = CreateEnvironmentBlock(&mut env_block, primary_token, 0) != 0 && !env_block.is_null();
             let mut pi: PROCESS_INFORMATION = core::mem::zeroed();
             let ok = CreateProcessAsUserW(
                 primary_token,
@@ -703,12 +710,15 @@ pub fn launch_target_as_user(target: &str) -> Result<(), String> {
                 null(),
                 null(),
                 0,
-                0,
-                null(),
+                if has_env { CREATE_UNICODE_ENVIRONMENT } else { 0 },
+                if has_env { env_block } else { null() },
                 null(),
                 &si,
                 &mut pi,
             );
+            if has_env {
+                DestroyEnvironmentBlock(env_block);
+            }
             CloseHandle(primary_token);
             if ok == 0 {
                 return Err("CreateProcessAsUserW failed".into());
@@ -732,12 +742,43 @@ pub fn launch_target_as_user(target: &str) -> Result<(), String> {
 
 /// Extracts the native Windows Shell icon for a `.lnk` shortcut or `.exe` file as a 32-bit RGBA PNG.
 pub fn extract_file_icon_png(path: &str) -> Option<Vec<u8>> {
+    use std::os::windows::fs::MetadataExt;
     const SHGFI_ICON: u32 = 0x0000_0100;
     const SHGFI_LARGEICON: u32 = 0x0000_0000;
     const COINIT_APARTMENTTHREADED: u32 = 0x2;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+
+    // Never pass UNC/network paths or reparse points to Shell icon extraction (prevents NTLM/symlink abuse)
+    if path.starts_with(r"\\") || path.starts_with("//") {
+        return None;
+    }
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+        return None;
+    }
 
     let path_w = to_wide(path);
     unsafe {
+        // In LocalSystem Windows Service mode, never invoke SHGetFileInfoW as SYSTEM on
+        // standard-user-writable paths; impersonate the active console desktop user instead.
+        let mut impersonated = false;
+        if super::service::SERVICE_RUNNING_FLAG.load(Ordering::Relaxed) {
+            let sess = WTSGetActiveConsoleSessionId();
+            if sess == 0xFFFF_FFFF {
+                return None;
+            }
+            let mut user_token: HANDLE = null_mut();
+            if WTSQueryUserToken(sess, &mut user_token) == 0 || user_token.is_null() {
+                return None;
+            }
+            let ok = ImpersonateLoggedOnUser(user_token) != 0;
+            CloseHandle(user_token);
+            if !ok {
+                return None;
+            }
+            impersonated = true;
+        }
+
         let hr = CoInitializeEx(null_mut(), COINIT_APARTMENTTHREADED);
         let did_init = hr == 0 || hr == 1;
 
@@ -749,6 +790,9 @@ pub fn extract_file_icon_png(path: &str) -> Option<Vec<u8>> {
             core::mem::size_of::<SHFILEINFOW>() as u32,
             SHGFI_ICON | SHGFI_LARGEICON,
         );
+        if impersonated {
+            RevertToSelf();
+        }
         if res == 0 || shfi.hIcon.is_null() {
             if did_init {
                 CoUninitialize();
@@ -782,73 +826,85 @@ pub fn extract_file_icon_png(path: &str) -> Option<Vec<u8>> {
         let h = bmp.bmHeight;
         let png = if got_obj != 0 && w > 0 && h > 0 && w <= 128 && h <= 128 {
             let screen_dc = GetDC(null_mut());
-            let mem_dc = CreateCompatibleDC(screen_dc);
-            let mut bmi = BITMAPINFOHEADER {
-                biSize: core::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h, // top-down
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: 0, // BI_RGB
-                biSizeImage: 0,
-                biXPelsPerMeter: 0,
-                biYPelsPerMeter: 0,
-                biClrUsed: 0,
-                biClrImportant: 0,
+            let mem_dc = if !screen_dc.is_null() {
+                CreateCompatibleDC(screen_dc)
+            } else {
+                null_mut()
             };
-            let pixel_count = (w as usize) * (h as usize);
-            let mut bgra = vec![0u8; pixel_count * 4];
-            let rows = GetDIBits(
-                mem_dc,
-                ii.hbmColor,
-                0,
-                h as u32,
-                bgra.as_mut_ptr() as *mut c_void,
-                &mut bmi,
-                0, // DIB_RGB_COLORS
-            );
+            let out = if !mem_dc.is_null() {
+                let mut bmi = BITMAPINFOHEADER {
+                    biSize: core::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w,
+                    biHeight: -h, // top-down
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: 0, // BI_RGB
+                    biSizeImage: 0,
+                    biXPelsPerMeter: 0,
+                    biYPelsPerMeter: 0,
+                    biClrUsed: 0,
+                    biClrImportant: 0,
+                };
+                let pixel_count = (w as usize) * (h as usize);
+                let mut bgra = vec![0u8; pixel_count * 4];
+                let rows = GetDIBits(
+                    mem_dc,
+                    ii.hbmColor,
+                    0,
+                    h as u32,
+                    bgra.as_mut_ptr() as *mut c_void,
+                    &mut bmi,
+                    0, // DIB_RGB_COLORS
+                );
 
-            let out = if rows > 0 {
-                let any_alpha = bgra.chunks_exact(4).any(|px| px[3] != 0);
-                let mut mask_bgra = if !any_alpha && !ii.hbmMask.is_null() {
-                    let mut m = vec![0u8; pixel_count * 4];
-                    let mut mbmi = bmi;
-                    let mrows = GetDIBits(
-                        mem_dc,
-                        ii.hbmMask,
-                        0,
-                        h as u32,
-                        m.as_mut_ptr() as *mut c_void,
-                        &mut mbmi,
-                        0,
-                    );
-                    if mrows > 0 { Some(m) } else { None }
+                if rows > 0 {
+                    let any_alpha = bgra.as_chunks::<4>().0.iter().any(|px| px[3] != 0);
+                    let mut mask_bgra = if !any_alpha && !ii.hbmMask.is_null() {
+                        let mut m = vec![0u8; pixel_count * 4];
+                        let mut mbmi = bmi;
+                        let mrows = GetDIBits(
+                            mem_dc,
+                            ii.hbmMask,
+                            0,
+                            h as u32,
+                            m.as_mut_ptr() as *mut c_void,
+                            &mut mbmi,
+                            0,
+                        );
+                        if mrows > 0 { Some(m) } else { None }
+                    } else {
+                        None
+                    };
+                    let mut rgba = Vec::with_capacity(pixel_count * 4);
+                    for i in 0..pixel_count {
+                        let b = bgra[i * 4];
+                        let g = bgra[i * 4 + 1];
+                        let r = bgra[i * 4 + 2];
+                        let a = if any_alpha {
+                            bgra[i * 4 + 3]
+                        } else if let Some(ref mut m) = mask_bgra {
+                            if m[i * 4] == 0 && m[i * 4 + 1] == 0 && m[i * 4 + 2] == 0 { 255 } else { 0 }
+                        } else {
+                            255
+                        };
+                        rgba.push(r);
+                        rgba.push(g);
+                        rgba.push(b);
+                        rgba.push(a);
+                    }
+                    crate::apps::encode_rgba_png(w as u32, h as u32, &rgba)
                 } else {
                     None
-                };
-                let mut rgba = Vec::with_capacity(pixel_count * 4);
-                for i in 0..pixel_count {
-                    let b = bgra[i * 4];
-                    let g = bgra[i * 4 + 1];
-                    let r = bgra[i * 4 + 2];
-                    let a = if any_alpha {
-                        bgra[i * 4 + 3]
-                    } else if let Some(ref mut m) = mask_bgra {
-                        if m[i * 4] == 0 && m[i * 4 + 1] == 0 && m[i * 4 + 2] == 0 { 255 } else { 0 }
-                    } else {
-                        255
-                    };
-                    rgba.push(r);
-                    rgba.push(g);
-                    rgba.push(b);
-                    rgba.push(a);
                 }
-                crate::apps::encode_rgba_png(w as u32, h as u32, &rgba)
             } else {
                 None
             };
-            DeleteDC(mem_dc);
-            ReleaseDC(null_mut(), screen_dc);
+            if !mem_dc.is_null() {
+                DeleteDC(mem_dc);
+            }
+            if !screen_dc.is_null() {
+                ReleaseDC(null_mut(), screen_dc);
+            }
             out
         } else {
             None
@@ -894,9 +950,10 @@ pub fn run_input_agent(port: u16, secret: &str) {
         true
     };
     let _ = push_agent_leds(&mut stream, &injector, &mut last_led);
+    let mut frame_reader = crate::protocol::FrameReader::new();
     loop {
-        match read_frame(&mut stream) {
-            Ok((op, payload)) => {
+        match frame_reader.next_frame(&mut stream) {
+            Ok(Some((op, payload))) => {
                 if let Some(ev) = decode_input_event(op, &payload) {
                     let is_lock_key = matches!(
                         ev,
@@ -909,6 +966,11 @@ pub fn run_input_agent(port: u16, secret: &str) {
                             break;
                         }
                     }
+                }
+            }
+            Ok(None) => {
+                if !push_agent_leds(&mut stream, &injector, &mut last_led) {
+                    break;
                 }
             }
             Err(e)

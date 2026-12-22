@@ -254,6 +254,7 @@ class VizioClient(
         apps.forEach {
             arr.put(JSONObject().put("id", it.id).put("title", it.title))
         }
-        prefs.edit().putString(TvStore.shortcutsKey(prefs), arr.toString()).apply()
+        val key = pinnedTarget?.let { TvStore.shortcutsKeyFor(it.id) } ?: TvStore.shortcutsKey(prefs)
+        prefs.edit().putString(key, arr.toString()).apply()
     }
 }

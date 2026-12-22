@@ -472,7 +472,7 @@ fn handle_tcp_client(
         };
 
         if !authenticated {
-            let is_same_host = addr.ip().is_loopback()
+            let is_same_host = is_local_interface_ip(addr.ip())
                 || stream.local_addr().map(|la| la.ip() == addr.ip()).unwrap_or(false);
             match op {
                 OP_PAIR_REQ => {
@@ -634,7 +634,7 @@ fn handle_tcp_client(
                     break;
                 }
             } else {
-                let total_chunks = (json.len() + CHUNK_SIZE - 1) / CHUNK_SIZE;
+                let total_chunks = json.len().div_ceil(CHUNK_SIZE);
                 let mut ok = true;
                 for (idx, chunk) in json.chunks(CHUNK_SIZE).enumerate() {
                     let flags = if idx + 1 == total_chunks { 0x01 } else { 0x00 };
@@ -658,16 +658,18 @@ fn handle_tcp_client(
             match app_catalog.launch(id) {
                 Ok(label) => {
                     log.push(format!("Launched '{}' ({}) for '{}'", label, id, client_name));
-                    let mut resp = Vec::with_capacity(1 + label.len());
+                    let truncated = truncate_utf8_bytes(&label, crate::protocol::MAX_FRAME_LEN - 2);
+                    let mut resp = Vec::with_capacity(1 + truncated.len());
                     resp.push(0x00);
-                    resp.extend_from_slice(label.as_bytes());
+                    resp.extend_from_slice(truncated.as_bytes());
                     let _ = write_frame(&mut stream, OP_LAUNCH_RESULT, &resp);
                 }
                 Err(err) => {
                     log.push(format!("Launch rejected for '{}': {}", id, err));
-                    let mut resp = Vec::with_capacity(1 + err.len());
+                    let truncated = truncate_utf8_bytes(&err, crate::protocol::MAX_FRAME_LEN - 2);
+                    let mut resp = Vec::with_capacity(1 + truncated.len());
                     resp.push(0x01);
-                    resp.extend_from_slice(err.as_bytes());
+                    resp.extend_from_slice(truncated.as_bytes());
                     let _ = write_frame(&mut stream, OP_LAUNCH_RESULT, &resp);
                 }
             }
@@ -683,7 +685,7 @@ fn handle_tcp_client(
                     break;
                 }
             } else {
-                let total_chunks = (bytes.len() + CHUNK_SIZE - 1) / CHUNK_SIZE;
+                let total_chunks = bytes.len().div_ceil(CHUNK_SIZE);
                 let mut ok = true;
                 for (idx, chunk) in bytes.chunks(CHUNK_SIZE).enumerate() {
                     let flags = if idx + 1 == total_chunks { 0x01 } else { 0x00 };
@@ -747,6 +749,23 @@ fn handle_tcp_client(
     }
 }
 
+/// Returns true when `ip` belongs to ANY local network interface on this host (loopback,
+/// Wi-Fi, Ethernet, WSL2, Hyper-V, VPN, Docker), blocking multi-homed local self-pairing.
+fn is_local_interface_ip(ip: std::net::IpAddr) -> bool {
+    ip.is_loopback() || UdpSocket::bind((ip, 0)).is_ok()
+}
+
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
 fn parse_client_name(buf: &[u8]) -> Option<String> {
     if buf.is_empty() {
         return None;
@@ -755,9 +774,9 @@ fn parse_client_name(buf: &[u8]) -> Option<String> {
     let slice = if buf.len() > 1 && (buf[0] as usize) == buf.len() - 1 && buf[0] < 0x20 {
         &buf[1..]
     } else {
-        &buf[..buf.len().min(64)]
+        buf
     };
-    let raw = String::from_utf8(slice.to_vec()).ok()?;
+    let raw = std::str::from_utf8(slice).ok()?;
     // Strip control chars and '|' to prevent log forging or IPC field injection
     let clean: String = raw
         .chars()

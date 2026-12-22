@@ -156,9 +156,23 @@ object AppIconCache {
             val body = response.body ?: return@runCatching null
             if (body.contentLength() > MAX_ICON_BYTES) return@runCatching null
             val bytes = readBounded(body.byteStream(), MAX_ICON_BYTES) ?: return@runCatching null
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            decodeBoundedBitmap(bytes, maxDimPx = 512)
         }
     }.getOrNull()
+
+    private fun decodeBoundedBitmap(bytes: ByteArray, maxDimPx: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val w = bounds.outWidth
+        val h = bounds.outHeight
+        if (w <= 0 || h <= 0 || w > 8192 || h > 8192) return null
+        var sample = 1
+        while (w / sample > maxDimPx || h / sample > maxDimPx) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
 
     fun cacheIcon(
         context: Context,
@@ -171,7 +185,12 @@ object AppIconCache {
         val bmp = fetchIcon(appCtx, url, authHeader, relativeLanOrigin) ?: return null
         val file = iconFile(appCtx, appId)
         runCatching {
-            file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val tmp = File(file.parentFile, "${file.name}.${Thread.currentThread().id}.tmp")
+            tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
             IconRenderer.putCachedFile(file, bmp)
         }
         runCatching {

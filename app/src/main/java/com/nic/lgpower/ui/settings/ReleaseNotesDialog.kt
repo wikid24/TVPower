@@ -168,5 +168,7 @@ fun Activity.showReleaseNotesDialog(
         setDimAmount(0.7f)
     }
     if (onDismiss != null) dialog.setOnDismissListener { onDismiss() }
+    if (isFinishing || isDestroyed) return
+    com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
 }

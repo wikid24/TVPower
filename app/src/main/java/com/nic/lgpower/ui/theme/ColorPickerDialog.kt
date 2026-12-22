@@ -158,6 +158,7 @@ fun Activity.showColorPicker(
     }
 
     dialog.setContentView(root)
+    com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
 }
 
@@ -209,9 +210,15 @@ class SatValView @JvmOverloads constructor(context: Context, attrs: android.util
         canvas.drawCircle(cx, cy, 10.5f * d, ringInner)
     }
 
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
     override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
         when (e.action) {
             android.view.MotionEvent.ACTION_DOWN -> parent?.requestDisallowInterceptTouchEvent(true)
+            android.view.MotionEvent.ACTION_UP -> performClick()
         }
         sat = (e.x / width).coerceIn(0f, 1f)
         value = (1f - e.y / height).coerceIn(0f, 1f)
@@ -235,6 +242,7 @@ class HueView @JvmOverloads constructor(context: Context, attrs: android.util.At
     private val thumbFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private var shader: LinearGradient? = null
     private val rect = RectF()
+    private val hsvTmp = FloatArray(3)
 
     init { setLayerType(LAYER_TYPE_SOFTWARE, null) }
 
@@ -253,14 +261,23 @@ class HueView @JvmOverloads constructor(context: Context, attrs: android.util.At
         canvas.drawRoundRect(rect, r, r, barPaint)
         val cx = (hue / 360f) * width
         val cy = height / 2f
-        thumbFill.color = Color.HSVToColor(floatArrayOf(hue, 1f, 1f))
+        hsvTmp[0] = hue
+        hsvTmp[1] = 1f
+        hsvTmp[2] = 1f
+        thumbFill.color = Color.HSVToColor(hsvTmp)
         canvas.drawCircle(cx.coerceIn(r, width - r), cy, r - 1.5f * d, thumbFill)
         canvas.drawCircle(cx.coerceIn(r, width - r), cy, r - 1.5f * d, thumbStroke)
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
     }
 
     override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
         when (e.action) {
             android.view.MotionEvent.ACTION_DOWN -> parent?.requestDisallowInterceptTouchEvent(true)
+            android.view.MotionEvent.ACTION_UP -> performClick()
         }
         hue = ((e.x / width) * 360f).coerceIn(0f, 360f)
         onChange?.invoke(hue)

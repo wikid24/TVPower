@@ -32,15 +32,7 @@ internal fun Activity.isAlive(): Boolean = !isFinishing && !isDestroyed
  */
 internal fun AppCompatActivity.showManagedDialog(dialog: Dialog): Boolean {
     if (!isAlive()) return false
-    val observer = LifecycleEventObserver { _, event ->
-        if (event == Lifecycle.Event.ON_DESTROY && dialog.isShowing) {
-            runCatching { dialog.dismiss() }
-        }
-    }
-    lifecycle.addObserver(observer)
-    dialog.setOnDismissListener {
-        lifecycle.removeObserver(observer)
-    }
+    UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
     return true
 }
@@ -141,6 +133,26 @@ internal object UiKit {
         androidx.core.view.ViewCompat.requestApplyInsets(content)
     }
 
+    /**
+     * Attaches an `ON_DESTROY` observer to the host Activity's [Lifecycle] so [dialog] is always
+     * dismissed before teardown without overwriting any caller `OnDismissListener`.
+     */
+    fun bindDestroyAutoDismiss(dialog: Dialog) {
+        val owner = unwrapActivity(dialog.context) as? androidx.lifecycle.LifecycleOwner ?: return
+        val lifecycle = owner.lifecycle
+        val ref = java.lang.ref.WeakReference(dialog)
+        lateinit var observer: LifecycleEventObserver
+        observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_DESTROY) {
+                lifecycle.removeObserver(observer)
+                ref.get()?.let { d ->
+                    if (d.isShowing) runCatching { d.dismiss() }
+                }
+            }
+        }
+        lifecycle.addObserver(observer)
+    }
+
     fun showBottomSheetDialog(
         dialog: Dialog,
         content: View,
@@ -163,6 +175,7 @@ internal object UiKit {
             attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
         }
         applyBottomSheetInsets(dialog, content)
+        bindDestroyAutoDismiss(dialog)
         dialog.show()
     }
 

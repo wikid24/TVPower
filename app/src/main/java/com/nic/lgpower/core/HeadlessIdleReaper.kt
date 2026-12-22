@@ -140,11 +140,11 @@ object HeadlessIdleReaper {
         runCatching { WebOsClient(appCtx).forceResetConnection() }
         runCatching { SamsungTvClient.resetConnection() }
         runCatching { ShieldClient(appCtx).disconnect() }
-        runCatching { ShieldMouseClient.getInstance(appCtx).disconnect() }
+        runCatching { ShieldMouseClient.peekInstance()?.disconnect() }
         runCatching { FireTvClient.resetConnection() }
-        runCatching { WifiPcClient.getInstance(appCtx).disconnect() }
-        if (!BluetoothWidgetService.isHoldingConnection()) {
-            runCatching { BluetoothHidClient.getInstance(appCtx).cancelPendingConnection() }
+        runCatching { WifiPcClient.peekInstance()?.disconnect() }
+        if (BluetoothHidClient.isSupported() && !BluetoothWidgetService.isHoldingConnection()) {
+            runCatching { BluetoothHidClient.peekInstance()?.cancelPendingConnection() }
         }
         runCatching { SmartDriverRegistry.closeAll() }
         runCatching { AppHttp.base.connectionPool.evictAll() }

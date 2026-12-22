@@ -232,7 +232,7 @@ object AndroidTvDriver : RemoteDriver {
 
     override fun hasLiveSession(context: Context, target: TvStore.Tv): Boolean =
         ShieldClient.isConnectedTo(target.ip) ||
-            (TvStore.isShield(target) && ShieldMouseClient.getInstance(context).isReadyFor(target.ip))
+            (TvStore.isShield(target) && ShieldMouseClient.peekInstance()?.isReadyFor(target.ip) == true)
 
     override fun probePorts(target: TvStore.Tv): IntArray =
         if (TvStore.isShield(target)) intArrayOf(ShieldClient.REMOTE_PORT, 8987) else intArrayOf(ShieldClient.REMOTE_PORT)

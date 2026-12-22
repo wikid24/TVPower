@@ -37,6 +37,8 @@ class ShieldMouseClient(context: Context) {
     companion object {
         @Volatile private var instance: ShieldMouseClient? = null
 
+        fun peekInstance(): ShieldMouseClient? = instance
+
         fun getInstance(context: Context): ShieldMouseClient {
             return instance ?: synchronized(this) {
                 instance ?: ShieldMouseClient(context.applicationContext).also { instance = it }
@@ -501,6 +503,7 @@ class ShieldMouseClient(context: Context) {
     }
 
     private fun sendRaw(packet: ByteArray): Boolean {
+        val sock = socket
         val out = outStream ?: return false
         return try {
             synchronized(sendLock) {
@@ -508,7 +511,9 @@ class ShieldMouseClient(context: Context) {
             }
             true
         } catch (_: Exception) {
-            synchronized(sessionLock) { closeSessionLocked() }
+            synchronized(sessionLock) {
+                if (socket === sock) closeSessionLocked()
+            }
             false
         }
     }
@@ -688,8 +693,13 @@ class ShieldMouseClient(context: Context) {
         }
         val network = if (LanNetwork.isTethered(appContext, ip)) null else LanNetwork.get(appContext)
         val s = network?.socketFactory?.createSocket() ?: Socket()
-        s.connect(InetSocketAddress(ip, port), timeoutMs)
-        return s
+        try {
+            s.connect(InetSocketAddress(ip, port), timeoutMs)
+            return s
+        } catch (t: Throwable) {
+            runCatching { s.close() }
+            throw t
+        }
     }
 
     private fun certKey(ip: String) = "shield_mouse_cert_$ip"

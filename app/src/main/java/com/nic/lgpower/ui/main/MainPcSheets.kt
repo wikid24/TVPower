@@ -374,7 +374,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                             layoutParams = LinearLayout.LayoutParams(chipIconPx, chipIconPx).also { it.marginEnd = dp(6) }
                         }
-                        val cached = wifiPc.loadCachedAppIcon(app.id)
+                        val cached = wifiPc.loadCachedAppIconMemoryOnly(app.id)
                         if (cached != null) {
                             iconView.setImageBitmap(cached)
                             iconView.visibility = View.VISIBLE

@@ -82,7 +82,7 @@ object WifiPcDriver : RemoteDriver {
     }
 
     override fun hasLiveSession(context: Context, target: TvStore.Tv): Boolean =
-        WifiPcClient.getInstance(context).isConnectedTo(target.ip)
+        WifiPcClient.peekInstance()?.isConnectedTo(target.ip) == true
 
     override fun probePorts(target: TvStore.Tv): IntArray = intArrayOf(WifiPcProto.TCP_PORT)
 }

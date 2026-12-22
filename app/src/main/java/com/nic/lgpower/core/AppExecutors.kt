@@ -21,10 +21,18 @@ object AppExecutors {
     private val scanId = AtomicInteger(1)
     private val schedId = AtomicInteger(1)
 
-    val io: ExecutorService = Executors.newCachedThreadPool { runnable ->
+    val io: ExecutorService = ThreadPoolExecutor(
+        48,
+        48,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(),
+    ) { runnable ->
         Thread(runnable, "tvpower-io-${ioId.getAndIncrement()}").apply {
             isDaemon = true
         }
+    }.apply {
+        allowCoreThreadTimeOut(true)
     }
 
     /**

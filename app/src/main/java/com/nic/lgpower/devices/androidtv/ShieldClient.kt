@@ -199,10 +199,11 @@ class ShieldClient(
                     throw e
                 }
                 sock = ssl
+                activeSocket.set(sock)
+                if (cancelled.get()) { sock.close(); return@Thread }
                 ssl.soTimeout = 15_000
                 ssl.useClientMode = true
                 ssl.startHandshake()
-                activeSocket.set(sock)
                 if (cancelled.get()) { sock.close(); return@Thread }
 
                 val serverCert = (serverCertRef.get()
@@ -383,7 +384,9 @@ class ShieldClient(
                 var sock: SSLSocket? = null
                 try {
                     val identity = ShieldCert.getOrCreate(prefs)
-                    val ctx = ShieldCert.sslContext(identity)
+                    val expectedFp = expectedFingerprintFor(targetIp)
+                    val serverCertRef = AtomicReference<X509Certificate?>(null)
+                    val ctx = ShieldCert.sslContext(identity) { serverCertRef.set(it) }
                     val raw = openBoundSocket(targetIp, REMOTE_PORT, timeoutMs = 4_000)
                     val ssl = try {
                         ctx.socketFactory.createSocket(raw, targetIp, REMOTE_PORT, true) as SSLSocket
@@ -393,10 +396,13 @@ class ShieldClient(
                     }
                     sock = ssl
                     ssl.tcpNoDelay = true
+                    ssl.keepAlive = true
                     ssl.soTimeout = 10_000
                     ssl.useClientMode = true
                     ssl.startHandshake()
-                    ssl.soTimeout = 0
+                    verifyPeerCertificate(ssl, serverCertRef.get(), expectedFp)
+                    // Android TV sends keepalive pings every ~5–10 s; 45 s timeout detects half-open drops
+                    ssl.soTimeout = 45_000
                     synchronized(sessionLock) {
                         if (!watching || readerGeneration != gen) {
                             AppExecutors.io { runCatching { sock.close() } }
@@ -625,12 +631,15 @@ class ShieldClient(
         if (targetIp.isBlank() || !LanHostValidator.isPrivateLanHost(targetIp)) return false
 
         // Fast path: reuse warm shared session if it is already connected to this exact Shield IP
-        if (connectedIp == targetIp && handshakeReady && remoteOut != null && remoteSocket?.isClosed == false) {
+        val warmSock = remoteSocket
+        if (connectedIp == targetIp && handshakeReady && remoteOut != null && warmSock != null && !warmSock.isClosed) {
             val sentWarm = runCatching {
                 writeFrameRaw(payload)
                 true
             }.getOrElse {
-                synchronized(sessionLock) { closeSocketLocked() }
+                synchronized(sessionLock) {
+                    if (remoteSocket === warmSock) closeSocketLocked()
+                }
                 false
             }
             if (sentWarm) return true
@@ -644,7 +653,9 @@ class ShieldClient(
         }
 
         val identity = runCatching { ShieldCert.getOrCreate(prefs) }.getOrNull() ?: return false
-        val ctx = runCatching { ShieldCert.sslContext(identity) }.getOrNull() ?: return false
+        val expectedFp = expectedFingerprintFor(targetIp)
+        val serverCertRef = AtomicReference<X509Certificate?>(null)
+        val ctx = runCatching { ShieldCert.sslContext(identity) { serverCertRef.set(it) } }.getOrNull() ?: return false
         val appVersion = runCatching {
             appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: "1.0"
         }.getOrDefault("1.0")
@@ -655,6 +666,7 @@ class ShieldClient(
             val attemptDeadline = System.currentTimeMillis() + remaining.coerceAtMost(3_200)
             var sock: SSLSocket? = null
             try {
+                serverCertRef.set(null)
                 val connectTimeout = (attemptDeadline - System.currentTimeMillis()).toInt().coerceIn(500, 2_200)
                 val raw = openBoundSocket(targetIp, REMOTE_PORT, timeoutMs = connectTimeout)
                 val hsTimeout = (attemptDeadline - System.currentTimeMillis()).toInt().coerceIn(500, 2_500)
@@ -669,6 +681,7 @@ class ShieldClient(
                 ssl.soTimeout = hsTimeout
                 ssl.useClientMode = true
                 ssl.startHandshake()
+                verifyPeerCertificate(ssl, serverCertRef.get(), expectedFp)
                 val inp = sock.inputStream
                 val out = sock.outputStream
                 var features = ShieldProto.FEATURES_ALL
@@ -1113,13 +1126,48 @@ class ShieldClient(
         }.getOrElse { emptyList() }
     }
 
+    private fun expectedFingerprintFor(targetIp: String): String? {
+        val fromStore = TvStore.list(prefs).firstOrNull {
+            it.ip.equals(targetIp, ignoreCase = true) && it.clientKey.isNotBlank()
+        }?.clientKey
+        if (!fromStore.isNullOrBlank()) return fromStore
+        if (targetIp.equals(prefs.getString("tv_ip", "").orEmpty(), ignoreCase = true)) {
+            return prefs.getString("client_key", null)?.takeIf { it.isNotBlank() }
+        }
+        return null
+    }
+
+    private fun verifyPeerCertificate(
+        ssl: SSLSocket,
+        captured: X509Certificate?,
+        expectedFp: String?,
+    ) {
+        if (expectedFp.isNullOrBlank()) return
+        val serverCert = (captured
+            ?: ssl.session.peerCertificates.firstOrNull() as? X509Certificate)
+            ?: throw IllegalStateException("Android TV did not present a certificate")
+        val fp = ShieldCert.certFingerprint(serverCert)
+        if (!java.security.MessageDigest.isEqual(
+                expectedFp.toByteArray(Charsets.US_ASCII),
+                fp.toByteArray(Charsets.US_ASCII),
+            )
+        ) {
+            throw IllegalStateException("Android TV certificate changed — re-pair device")
+        }
+    }
+
     private fun openBoundSocket(ip: String, port: Int, timeoutMs: Int): java.net.Socket {
         if (!com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)) {
             throw java.io.IOException("Refused non-LAN host: $ip")
         }
         val network = if (LanNetwork.isTethered(appContext, ip)) null else LanNetwork.get(appContext)
         val socket = network?.socketFactory?.createSocket() ?: java.net.Socket()
-        socket.connect(InetSocketAddress(ip, port), timeoutMs)
-        return socket
+        try {
+            socket.connect(InetSocketAddress(ip, port), timeoutMs)
+            return socket
+        } catch (t: Throwable) {
+            runCatching { socket.close() }
+            throw t
+        }
     }
 }

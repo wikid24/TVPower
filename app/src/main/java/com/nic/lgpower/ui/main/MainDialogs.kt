@@ -489,6 +489,7 @@ internal fun MainActivity.showTextInputDialog() {
         }
     }
 
+    val priorSoftInputMode = window.attributes?.softInputMode ?: WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED
     window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
     stopKeyboardFocus = stopFocusWatch
     textInputDialog?.dismiss()
@@ -501,14 +502,24 @@ internal fun MainActivity.showTextInputDialog() {
         if (textInputDialog === dialog) textInputDialog = null
         stopFocusWatch()
         stopKeyboardFocus = null
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED)
+        window.setSoftInputMode(priorSoftInputMode)
+        lastAppliedWindowModeKey = null
+        applyWindowModeForCurrentDevice()
     }
 
-    // Also dismiss the dialog whenever the soft keyboard is hidden (e.g., Android gesture Back
-    // or the keyboard's down-arrow dismiss button) so the dimmed textbox never lingers alone.
+    // Pad dialog content for nav-bar / IME edge-to-edge insets AND auto-dismiss when the soft
+    // keyboard is hidden (e.g., gesture Back or keyboard down-arrow) so the textbox never lingers.
     var imeWasVisible = false
+    val kbRoot = dialog.findViewById<View>(R.id.keyboard_root)
+    val basePadL = kbRoot?.paddingLeft ?: 0
+    val basePadT = kbRoot?.paddingTop ?: 0
+    val basePadR = kbRoot?.paddingRight ?: 0
+    val basePadB = kbRoot?.paddingBottom ?: 0
     dialog.window?.decorView?.let { decor ->
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(decor) { v, insets ->
+            val nav = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
+            val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
+            kbRoot?.setPadding(basePadL + nav.left, basePadT, basePadR + nav.right, basePadB + maxOf(nav.bottom, ime.bottom))
             val imeVisible = insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
             if (imeVisible) {
                 imeWasVisible = true
@@ -520,6 +531,7 @@ internal fun MainActivity.showTextInputDialog() {
     }
 
     if (isFinishing || isDestroyed) return
+    com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
     editText.requestFocus()
 }

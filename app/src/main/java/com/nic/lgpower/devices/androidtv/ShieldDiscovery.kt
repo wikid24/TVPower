@@ -81,13 +81,16 @@ internal object ShieldDiscovery {
         }
     }
 
-    private fun isCompanionPortOpen(context: Context, ip: String): Boolean = try {
-        val network = if (LanNetwork.isTethered(context, ip)) null else LanNetwork.get(context)
-        val socket = network?.socketFactory?.createSocket() ?: Socket()
-        socket.use { it.connect(InetSocketAddress(ip, SHIELD_COMPANION_PORT), 800) }
-        true
-    } catch (_: Exception) {
-        false
+    private fun isCompanionPortOpen(context: Context, ip: String): Boolean {
+        if (!com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)) return false
+        return try {
+            val network = if (LanNetwork.isTethered(context, ip)) null else LanNetwork.get(context)
+            val socket = network?.socketFactory?.createSocket() ?: Socket()
+            socket.use { it.connect(InetSocketAddress(ip, SHIELD_COMPANION_PORT), 800) }
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -116,7 +119,10 @@ internal object ShieldDiscovery {
                             }
                             override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
                                 val host = serviceInfo.host?.hostAddress
-                                if (!host.isNullOrBlank() && !host.contains(':')) {
+                                if (!host.isNullOrBlank() &&
+                                    !host.contains(':') &&
+                                    com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(host)
+                                ) {
                                     outIps.add(host)
                                     val friendly = serviceInfo.serviceName?.trim()?.takeIf { it.isNotEmpty() }
                                     names[host] = friendly to serviceInfo.serviceName

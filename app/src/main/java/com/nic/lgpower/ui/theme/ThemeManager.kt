@@ -86,7 +86,7 @@ object ThemeManager {
 
     private fun loadTheme(context: Context, id: String): ThemeConfig {
         cache[id]?.let { return it }
-        val text = context.assets.open("themes/$id.json").bufferedReader().readText()
+        val text = context.assets.open("themes/$id.json").bufferedReader().use { it.readText() }
         return ThemeConfig.fromJson(JSONObject(text)).also { cache[id] = it }
     }
 

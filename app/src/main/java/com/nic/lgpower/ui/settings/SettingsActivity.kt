@@ -491,13 +491,15 @@ class SettingsActivity : AppCompatActivity() {
         fun downloadMissingIcons(apps: List<DeviceApp>, forDeviceId: String?) {
             val authHeader = if (TvStore.activeIsKodi(prefs)) kodiClient.authHeader() else null
             val lgOrigin = if (TvStore.activeIsLgTv(prefs)) client.tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" } else null
+            val appCtx = applicationContext
             apps.forEach { app ->
                 val url = app.iconUrl
                 if (url.isNullOrEmpty()) return@forEach
-                if (com.nic.lgpower.core.AppIconCache.loadCachedIcon(this, app.id) != null) return@forEach
+                if (com.nic.lgpower.core.AppIconCache.loadCachedIconMemoryOnly(appCtx, app.id) != null) return@forEach
                 AppExecutors.io {
                     if (isFinishing || isDestroyed || TvStore.activeId(prefs) != forDeviceId) return@io
-                    com.nic.lgpower.core.AppIconCache.cacheIcon(this, app.id, url, authHeader, lgOrigin)
+                    if (com.nic.lgpower.core.AppIconCache.loadCachedIcon(appCtx, app.id) != null) return@io
+                    com.nic.lgpower.core.AppIconCache.cacheIcon(appCtx, app.id, url, authHeader, lgOrigin)
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed && TvStore.activeId(prefs) == forDeviceId) {
                             adapter.refreshItem(app.id)

@@ -1,6 +1,6 @@
 //! Win32 FFI types, constants, extern blocks, and UTF-16 helpers.
 
-#![allow(non_snake_case, non_camel_case_types, dead_code)]
+#![allow(non_snake_case, non_camel_case_types, dead_code, clippy::upper_case_acronyms)]
 
 use core::ffi::c_void;
 
@@ -550,10 +550,25 @@ extern "system" {
     pub(super) fn GlobalAlloc(uFlags: u32, dwBytes: usize) -> HANDLE;
     pub(super) fn GlobalLock(hMem: HANDLE) -> *mut c_void;
     pub(super) fn GlobalUnlock(hMem: HANDLE) -> BOOL;
+    pub(super) fn GlobalFree(hMem: HANDLE) -> HANDLE;
+}
+
+pub(super) const CREATE_UNICODE_ENVIRONMENT: u32 = 0x0000_0400;
+
+#[link(name = "userenv")]
+extern "system" {
+    pub(super) fn CreateEnvironmentBlock(
+        lpEnvironment: *mut *mut c_void,
+        hToken: HANDLE,
+        bInherit: BOOL,
+    ) -> BOOL;
+    pub(super) fn DestroyEnvironmentBlock(lpEnvironment: *mut c_void) -> BOOL;
 }
 
 #[link(name = "advapi32")]
 extern "system" {
+    pub(super) fn ImpersonateLoggedOnUser(hToken: HANDLE) -> BOOL;
+    pub(super) fn RevertToSelf() -> BOOL;
     pub(super) fn OpenProcessToken(ProcessHandle: HANDLE, DesiredAccess: u32, TokenHandle: *mut HANDLE) -> BOOL;
     pub(super) fn DuplicateTokenEx(
         hExistingToken: HANDLE,
@@ -649,6 +664,17 @@ extern "system" {
         cchOutBuf: u32,
         ppvReserved: *mut *mut c_void,
     ) -> i32;
+}
+
+pub(super) fn windows_root() -> std::path::PathBuf {
+    std::env::var_os("SystemRoot")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"))
+}
+
+pub(super) fn system32_exe(name: &str) -> std::path::PathBuf {
+    windows_root().join("System32").join(name)
 }
 
 pub(super) fn to_wide(s: &str) -> Vec<u16> {
