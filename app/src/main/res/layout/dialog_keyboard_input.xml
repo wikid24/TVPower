@@ -37,7 +37,7 @@
             android:inputType="text"
             android:imeOptions="actionSend"
             android:singleLine="true"
-            android:hint="Type here…" />
+            android:hint="@string/remote_keyboard_hint" />
 
         <ImageButton
             android:id="@+id/keyboard_send"
@@ -46,7 +46,7 @@
             android:src="@drawable/ic_send"
             android:scaleType="center"
             android:stateListAnimator="@null"
-            android:contentDescription="Send" />
+            android:contentDescription="@string/common_send" />
 
     </LinearLayout>
 

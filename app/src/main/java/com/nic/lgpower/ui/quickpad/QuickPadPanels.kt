@@ -206,7 +206,7 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
         setImageResource(R.drawable.ic_close)
         imageTintList = ColorStateList.valueOf(theme.secondaryText)
         background = null
-        contentDescription = "Clear"
+        contentDescription = getString(R.string.common_clear)
         layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
         setOnClickListener { clearBuffer() }
     }
@@ -231,7 +231,7 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
     specialKeys.forEachIndexed { idx, (label, hidCode) ->
         keysRow.addView(TextView(this).apply {
             text = label
-            contentDescription = if (hidCode == HidProtocol.KEY_BACKSPACE) "Backspace" else label
+            contentDescription = if (hidCode == HidProtocol.KEY_BACKSPACE) getString(R.string.pc_key_backspace_desc) else label
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -258,7 +258,7 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
                         }
                     }
                 } else {
-                    Toast.makeText(this@renderPcKeyboardPanel, "${targetDevice.name} is not connected", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@renderPcKeyboardPanel, getString(R.string.quickpad_device_not_connected_fmt, targetDevice.name), Toast.LENGTH_SHORT).show()
                 }
             }
         })
@@ -274,10 +274,10 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
         ).apply { topMargin = dp(8) }
     }
     val arrows = listOf(
-        Triple(R.drawable.ic_arrow_left, HidProtocol.KEY_LEFT, "Left Arrow"),
-        Triple(R.drawable.ic_arrow_down, HidProtocol.KEY_DOWN, "Down Arrow"),
-        Triple(R.drawable.ic_arrow_up, HidProtocol.KEY_UP, "Up Arrow"),
-        Triple(R.drawable.ic_arrow_right, HidProtocol.KEY_RIGHT, "Right Arrow"),
+        Triple(R.drawable.ic_arrow_left, HidProtocol.KEY_LEFT, getString(R.string.pc_key_left_desc)),
+        Triple(R.drawable.ic_arrow_down, HidProtocol.KEY_DOWN, getString(R.string.pc_key_down_desc)),
+        Triple(R.drawable.ic_arrow_up, HidProtocol.KEY_UP, getString(R.string.pc_key_up_desc)),
+        Triple(R.drawable.ic_arrow_right, HidProtocol.KEY_RIGHT, getString(R.string.pc_key_right_desc)),
     )
     arrows.forEachIndexed { idx, (iconRes, hidCode, desc) ->
         arrowRow.addView(ImageButton(this).apply {
@@ -294,7 +294,7 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
                 if (sink.isConnected()) {
                     sink.sendKeyTap(hidCode)
                 } else {
-                    Toast.makeText(this@renderPcKeyboardPanel, "${targetDevice.name} is not connected", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@renderPcKeyboardPanel, getString(R.string.quickpad_device_not_connected_fmt, targetDevice.name), Toast.LENGTH_SHORT).show()
                 }
             }
         })
@@ -395,12 +395,12 @@ internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
                 when (res) {
                     is com.nic.lgpower.core.CommandResult.Success -> {
                         input.setText("")
-                        statusText.text = "Sent to ${dev.name}"
+                        statusText.text = getString(R.string.quickpad_sent_to_fmt, dev.name)
                         statusText.setTextColor(theme.secondaryText)
                         statusText.visibility = View.VISIBLE
                     }
                     is com.nic.lgpower.core.CommandResult.NeedsPairing -> {
-                        statusText.text = "Pair or authenticate ${dev.name} first"
+                        statusText.text = getString(R.string.quickpad_pair_auth_first_fmt, dev.name)
                         statusText.setTextColor(0xFFE05555.toInt())
                         statusText.visibility = View.VISIBLE
                     }
@@ -893,7 +893,7 @@ internal fun QuickPadActivity.switchInputOnTarget(inp: DeviceInputSource) {
         }
         runOnUiThread {
             if (isFinishing) return@runOnUiThread
-            Toast.makeText(this, err ?: "Switching to ${inp.label}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, err ?: getString(R.string.quickpad_switching_to_fmt, inp.label), Toast.LENGTH_SHORT).show()
             if (err == null) finishAndRemoveTask()
         }
     }

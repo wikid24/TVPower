@@ -75,11 +75,11 @@ internal fun MainActivity.setStatus(status: MainActivity.TvStatus) {
         MainActivity.TvStatus.DISCONNECTED -> 0xFFF44336.toInt()
     }
     dot.contentDescription = when (status) {
-        MainActivity.TvStatus.CHECKING     -> "Checking connection"
-        MainActivity.TvStatus.CONNECTED    -> "Connected"
-        MainActivity.TvStatus.SEARCHING    -> "Searching for device"
-        MainActivity.TvStatus.PAIRING      -> "Authentication or pairing required — tap to retry"
-        MainActivity.TvStatus.DISCONNECTED -> "Disconnected — tap to reconnect"
+        MainActivity.TvStatus.CHECKING     -> getString(R.string.status_checking)
+        MainActivity.TvStatus.CONNECTED    -> getString(R.string.status_connected)
+        MainActivity.TvStatus.SEARCHING    -> getString(R.string.status_searching)
+        MainActivity.TvStatus.PAIRING      -> getString(R.string.status_pairing_retry)
+        MainActivity.TvStatus.DISCONNECTED -> getString(R.string.pc_status_disconnected)
     }
     dot.background = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
@@ -474,7 +474,7 @@ internal fun MainActivity.showWakeHint() {
         (if (hasIr) "\n\nThis phone has an infrared blaster: hold Power to turn the TV on with that instead." else "")
     wakeHint = showWarningSheet(
         chipText = "NO ANSWER FROM TV",
-        title = "Is the TV not turning on?",
+        title = getString(R.string.dialog_wake_help_title),
         body = body,
         buttonText = "Got it",
         cancelClosesScreen = false,
@@ -704,7 +704,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     }
 
     // 5. Frame-0 UI swap (title, in-place pill highlight, remote body, shortcuts)
-    findViewById<TextView>(R.id.tv_main_title).text = activeDev?.name ?: "TV Power"
+    findViewById<TextView>(R.id.tv_main_title).text = activeDev?.name ?: getString(R.string.app_name)
     refreshQuickSwitch()
     updateBackCallback()
 
@@ -914,19 +914,19 @@ internal fun MainActivity.showPcCouchPowerSheet() {
     val items = ArrayList<Triple<String, String, Boolean>>()
     if (linkedTv != null) {
         val hdmi = TvHdmiLink.hdmiLabel(TvHdmiLink.getLinkedHdmiInput(appPrefs, activeId))
-        items.add(Triple("switch_hdmi", "Switch ${linkedTv.name} to $hdmi", false))
+        items.add(Triple("switch_hdmi", getString(R.string.pc_switch_hdmi_fmt, linkedTv.name, hdmi), false))
     }
-    items.add(Triple("more", "Display, Power & Shortcuts…", false))
-    items.add(Triple("trackpad", "Switch to Trackpad & Keyboard layout", false))
+    items.add(Triple("more", getString(R.string.pc_more_actions_item), false))
+    items.add(Triple("trackpad", getString(R.string.pc_switch_to_trackpad), false))
     if (wifiPcMode) {
-        items.add(Triple("wol", "Wake PC (Wake-on-LAN)", false))
-        items.add(Triple("lock", "Lock Screen", false))
-        items.add(Triple("sleep", "Sleep PC", false))
-        items.add(Triple("screen_off", "Turn Monitor Off", false))
-        items.add(Triple("reboot", "Restart PC", false))
-        items.add(Triple("shutdown", "Shut Down PC", false))
+        items.add(Triple("wol", getString(R.string.pc_action_wol), false))
+        items.add(Triple("lock", getString(R.string.pc_action_lock), false))
+        items.add(Triple("sleep", getString(R.string.pc_action_sleep), false))
+        items.add(Triple("screen_off", getString(R.string.pc_action_monitor_off), false))
+        items.add(Triple("reboot", getString(R.string.pc_action_reboot), false))
+        items.add(Triple("shutdown", getString(R.string.pc_action_shutdown), false))
     }
-    showPickerSheet("PC Power & Mode", items) { action ->
+    showPickerSheet(getString(R.string.pc_power_mode_title), items) { action ->
         when (action) {
             "switch_hdmi" -> TvHdmiLink.switchLinkedTvIfConfigured(this, appPrefs, activeId) { _, _, msg ->
                 runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
@@ -1005,21 +1005,21 @@ internal fun MainActivity.applyDeviceMode() {
         btnSettings,
         if (pcCouchMode) R.drawable.ic_more_actions else RemoteExtraButton.menuIconFor(activeMode.caps.type),
     )
-    btnHome.contentDescription = "Home"
-    btnBack.contentDescription = if (pcCouchMode) "Backspace" else "Back"
+    btnHome.contentDescription = getString(R.string.remote_home)
+    btnBack.contentDescription = getString(if (pcCouchMode) R.string.pc_key_backspace_desc else R.string.remote_back)
     btnSettings.contentDescription = when {
-        pcCouchMode -> "More PC Actions"
-        rokuMode -> "Options (*)"
-        sonyMode -> "Options"
-        kodiMode || plexMode || jellyfinMode -> "Context Menu"
-        else -> "Menu"
+        pcCouchMode -> getString(R.string.remote_more_pc_actions)
+        rokuMode -> getString(R.string.remote_options_star)
+        sonyMode -> getString(R.string.common_options)
+        kodiMode || plexMode || jellyfinMode -> getString(R.string.remote_context_menu)
+        else -> getString(R.string.remote_menu)
     }
-    v<TextView>(R.id.tv_home_label).text = "Home"
-    v<TextView>(R.id.tv_back_label).text = if (pcCouchMode) "Backspace" else "Back"
+    v<TextView>(R.id.tv_home_label).text = getString(R.string.remote_home)
+    v<TextView>(R.id.tv_back_label).text = getString(if (pcCouchMode) R.string.pc_key_backspace_desc else R.string.remote_back)
     v<TextView>(R.id.tv_settings_label).text = when {
-        pcCouchMode -> "More"
-        rokuMode || sonyMode -> "Options"
-        else -> "Menu"
+        pcCouchMode -> getString(R.string.common_more)
+        rokuMode || sonyMode -> getString(R.string.common_options)
+        else -> getString(R.string.remote_menu)
     }
 
     if (pcCouchMode) {
@@ -1029,11 +1029,11 @@ internal fun MainActivity.applyDeviceMode() {
         v<View>(R.id.brightness_col).visibility = View.INVISIBLE
         (btnInput.parent as? View)?.visibility = View.VISIBLE
         setImgRes(btnInput, R.drawable.ic_menu)
-        btnInput.contentDescription = "PC Menu Key"
-        v<TextView>(R.id.tv_input_label).text = "Menu"
+        btnInput.contentDescription = getString(R.string.remote_pc_menu_key)
+        v<TextView>(R.id.tv_input_label).text = getString(R.string.remote_menu)
         v<View>(R.id.pad_mouse_buttons).visibility =
             if (navPadMode == MainActivity.NavPadMode.TOUCHPAD) View.VISIBLE else View.GONE
-        vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Left"
+        vOrNull<Button>(R.id.btn_touchpad_click)?.text = getString(R.string.remote_left)
         vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.VISIBLE
 
         normalRow.visibility = View.GONE
@@ -1050,15 +1050,15 @@ internal fun MainActivity.applyDeviceMode() {
             v<View>(R.id.dpad_btn_col).visibility = View.GONE
             (btnInput.parent as? View)?.visibility = View.VISIBLE
             setImgRes(btnInput, R.drawable.ic_input)
-            btnInput.contentDescription = "Input Source"
-            v<TextView>(R.id.tv_input_label).text = "Input"
+            btnInput.contentDescription = getString(R.string.remote_input_source)
+            v<TextView>(R.id.tv_input_label).text = getString(R.string.remote_input)
             v<View>(R.id.pad_mouse_buttons).visibility = View.GONE
         } else {
             v<View>(R.id.brightness_col).visibility = View.INVISIBLE
             (btnInput.parent as? View)?.visibility = View.INVISIBLE
             v<View>(R.id.pad_mouse_buttons).visibility =
                 if (navPadMode == MainActivity.NavPadMode.TOUCHPAD) View.VISIBLE else View.GONE
-            vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Left"
+            vOrNull<Button>(R.id.btn_touchpad_click)?.text = getString(R.string.remote_left)
             vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.VISIBLE
         }
 
@@ -1071,10 +1071,10 @@ internal fun MainActivity.applyDeviceMode() {
 
         (btnInput.parent as? View)?.visibility = View.VISIBLE
         setImgRes(btnInput, R.drawable.ic_input)
-        btnInput.contentDescription = "Input Source"
-        v<TextView>(R.id.tv_input_label).text = "Input"
+        btnInput.contentDescription = getString(R.string.remote_input_source)
+        v<TextView>(R.id.tv_input_label).text = getString(R.string.remote_input)
         v<View>(R.id.pad_mouse_buttons).visibility = View.GONE
-        vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Click"
+        vOrNull<Button>(R.id.btn_touchpad_click)?.text = getString(R.string.remote_touchpad_click)
         vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.GONE
 
         mediaRow.visibility = View.GONE
@@ -1087,13 +1087,13 @@ internal fun MainActivity.applyDeviceMode() {
         if (jellyfinMode) {
             (btnInput.parent as? View)?.visibility = View.VISIBLE
             setImgRes(btnInput, R.drawable.ic_input)
-            btnInput.contentDescription = "Switch Jellyfin Player"
-            v<TextView>(R.id.tv_input_label).text = "Player"
+            btnInput.contentDescription = getString(R.string.remote_switch_jellyfin_player)
+            v<TextView>(R.id.tv_input_label).text = getString(R.string.remote_player)
         } else {
             (btnInput.parent as? View)?.visibility = View.INVISIBLE
         }
         v<View>(R.id.pad_mouse_buttons).visibility = View.GONE
-        vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Click"
+        vOrNull<Button>(R.id.btn_touchpad_click)?.text = getString(R.string.remote_touchpad_click)
         vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.GONE
 
         mediaRow.visibility = View.GONE
@@ -1105,10 +1105,10 @@ internal fun MainActivity.applyDeviceMode() {
 
         (btnInput.parent as? View)?.visibility = View.VISIBLE
         setImgRes(btnInput, R.drawable.ic_input)
-        btnInput.contentDescription = "Input Source"
-        v<TextView>(R.id.tv_input_label).text = "Input"
+        btnInput.contentDescription = getString(R.string.remote_input_source)
+        v<TextView>(R.id.tv_input_label).text = getString(R.string.remote_input)
         v<View>(R.id.pad_mouse_buttons).visibility = View.GONE
-        vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Click"
+        vOrNull<Button>(R.id.btn_touchpad_click)?.text = getString(R.string.remote_touchpad_click)
         vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.GONE
 
         v<View>(R.id.col_media_play).visibility = View.VISIBLE
@@ -1125,10 +1125,10 @@ internal fun MainActivity.applyDeviceMode() {
 
         (btnInput.parent as? View)?.visibility = View.VISIBLE
         setImgRes(btnInput, R.drawable.ic_input)
-        btnInput.contentDescription = "Source"
-        v<TextView>(R.id.tv_input_label).text = "Source"
+        btnInput.contentDescription = getString(R.string.common_source)
+        v<TextView>(R.id.tv_input_label).text = getString(R.string.common_source)
         v<View>(R.id.pad_mouse_buttons).visibility = View.GONE
-        vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Click"
+        vOrNull<Button>(R.id.btn_touchpad_click)?.text = getString(R.string.remote_touchpad_click)
         vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.GONE
 
         v<View>(R.id.col_media_play).visibility = View.VISIBLE
@@ -1141,10 +1141,10 @@ internal fun MainActivity.applyDeviceMode() {
 
         (btnInput.parent as? View)?.visibility = View.VISIBLE
         setImgRes(btnInput, R.drawable.ic_input)
-        btnInput.contentDescription = "Input Source"
-        v<TextView>(R.id.tv_input_label).text = "Input"
+        btnInput.contentDescription = getString(R.string.remote_input_source)
+        v<TextView>(R.id.tv_input_label).text = getString(R.string.remote_input)
         v<View>(R.id.pad_mouse_buttons).visibility = View.GONE
-        vOrNull<Button>(R.id.btn_touchpad_click)?.text = "Click"
+        vOrNull<Button>(R.id.btn_touchpad_click)?.text = getString(R.string.remote_touchpad_click)
         vOrNull<View>(R.id.btn_touchpad_right_click)?.visibility = View.GONE
 
         v<View>(R.id.col_media_play).visibility = View.VISIBLE
@@ -1162,8 +1162,8 @@ internal fun MainActivity.showTvActions(id: String) {
     val pillToggleLabel = if (tv.hiddenFromPills) "Show on pill bar" else "Hide from pill bar"
     val actions = listOf(
         Triple("toggle_pill", pillToggleLabel, false),
-        Triple("rename", "Rename", false),
-        Triple("remove", "Remove", false),
+        Triple("rename", getString(R.string.common_rename), false),
+        Triple("remove", getString(R.string.common_remove), false),
     )
     showPickerSheet(tv.name, actions) { action ->
         when (action) {
@@ -1174,7 +1174,7 @@ internal fun MainActivity.showTvActions(id: String) {
             "rename" -> showRenameDialog(tv)
             "remove" -> showWarningSheet(
                 chipText = if (TvStore.isSmartHome(tv)) "REMOVE LIGHTS" else "REMOVE DEVICE",
-                title = "Remove ${tv.name}?",
+                title = getString(R.string.dialog_remove_device_title_fmt, tv.name),
                 body = if (TvStore.isSmartHome(tv)) {
                     "This Lights profile and its saved smart lights and groups are removed from TV Power."
                 } else {
@@ -1218,15 +1218,15 @@ internal fun MainActivity.showRenameDialog(tv: TvStore.Tv) {
         addView(field)
     }
     val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-        .setTitle("Rename device")
+        .setTitle(R.string.dialog_rename_device_title)
         .setView(wrap)
-        .setPositiveButton("Save") { _, _ ->
+        .setPositiveButton(R.string.common_save) { _, _ ->
             TvStore.rename(appPrefs, tv.id, field.text.toString())
             findViewById<TextView>(R.id.tv_main_title).text = TvStore.activeName(appPrefs)
             refreshQuickSwitch()
             QuickAccessPrefs.notifyActiveDeviceChanged(this, appPrefs)
         }
-        .setNegativeButton("Cancel", null)
+        .setNegativeButton(R.string.common_cancel, null)
         .create()
     dialog.window?.setBackgroundDrawable(GradientDrawable().apply { setColor(theme.surfaceBg); cornerRadius = 16 * d })
     dialog.show()

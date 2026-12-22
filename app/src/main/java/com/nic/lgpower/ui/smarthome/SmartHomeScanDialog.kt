@@ -72,7 +72,7 @@ fun SmartHomeUi.showScanAndAddDialog(
     scroll.addView(root)
 
     root.addView(TextView(activity).apply {
-        text = "Add Smart Lights"
+        text = activity.getString(R.string.lights_add_title)
         textSize = 19f
         setTypeface(null, Typeface.BOLD)
         setTextColor(theme.primaryText)
@@ -103,13 +103,13 @@ fun SmartHomeUi.showScanAndAddDialog(
         layoutParams = LinearLayout.LayoutParams(dp(20f), dp(20f)).also { it.marginEnd = dp(10f) }
     }
     val statusText = TextView(activity).apply {
-        text = "Scanning Wi-Fi for smart lights…"
+        text = activity.getString(R.string.lights_scanning_wifi)
         textSize = 13f
         setTextColor(theme.secondaryText)
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
     val rescanBtn = TextView(activity).apply {
-        text = "Scan again"
+        text = activity.getString(R.string.lights_scan_again)
         textSize = 13f
         setTypeface(null, Typeface.BOLD)
         setTextColor(accent)
@@ -133,7 +133,7 @@ fun SmartHomeUi.showScanAndAddDialog(
     root.addView(resultsBox)
 
     root.addView(TextView(activity).apply {
-        text = "OR ADD BY IP (YEELIGHT PORT 55443)"
+        text = activity.getString(R.string.lights_add_by_ip_header)
         textSize = 11f
         letterSpacing = 0.06f
         setTypeface(null, Typeface.BOLD)
@@ -149,7 +149,7 @@ fun SmartHomeUi.showScanAndAddDialog(
         gravity = Gravity.CENTER_VERTICAL
     }
     val ipField = EditText(activity).apply {
-        hint = "192.168.1.x"
+        hint = activity.getString(R.string.hint_ip_address)
         inputType = InputType.TYPE_CLASS_TEXT
         setSingleLine()
         setTextColor(theme.primaryText)
@@ -163,7 +163,7 @@ fun SmartHomeUi.showScanAndAddDialog(
         layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).also { it.marginEnd = dp(8f) }
     }
     val addIpBtn = Button(activity).apply {
-        text = "Add"
+        text = activity.getString(R.string.common_add)
         isAllCaps = false
         setTypeface(null, Typeface.BOLD)
         setTextColor(accentFg)
@@ -175,7 +175,7 @@ fun SmartHomeUi.showScanAndAddDialog(
     root.addView(manualRow)
 
     root.addView(Button(activity).apply {
-        text = "Done"
+        text = activity.getString(R.string.common_done)
         isAllCaps = false
         setTextColor(theme.primaryText)
         background = GradientDrawable().apply {
@@ -191,7 +191,7 @@ fun SmartHomeUi.showScanAndAddDialog(
     fun runScan() {
         spinner.visibility = View.VISIBLE
         rescanBtn.visibility = View.GONE
-        statusText.text = "Scanning Wi-Fi for smart lights…"
+        statusText.text = activity.getString(R.string.lights_scanning_wifi)
         resultsBox.removeAllViews()
         AppExecutors.io {
             val found = SmartDriverRegistry.discoverAll(activity, timeoutMs = 2400L)
@@ -200,16 +200,16 @@ fun SmartHomeUi.showScanAndAddDialog(
                 spinner.visibility = View.GONE
                 rescanBtn.visibility = View.VISIBLE
                 if (found.isEmpty()) {
-                    statusText.text = "No lights found automatically. Ensure LAN Control is enabled or enter IP below."
+                    statusText.text = activity.getString(R.string.lights_none_found_auto)
                     return@runOnUiThread
                 }
                 val existingIds = SmartHomeStore.loadDevices(prefs, profileId).map { it.id }.toSet()
-                statusText.text = "Found ${found.size} ${if (found.size == 1) "light" else "lights"}"
+                statusText.text = activity.resources.getQuantityString(R.plurals.lights_found_count, found.size, found.size)
 
                 val unadded = found.filter { it.device.id !in existingIds }
                 if (unadded.size >= 2) {
                     resultsBox.addView(Button(activity).apply {
-                        text = "Add All (${unadded.size} new)"
+                        text = activity.getString(R.string.lights_add_all_new_fmt, unadded.size)
                         isAllCaps = false
                         setTypeface(null, Typeface.BOLD)
                         setTextColor(accentFg)
@@ -224,7 +224,7 @@ fun SmartHomeUi.showScanAndAddDialog(
                                 dvc.initialState?.let { controller?.seedState(dvc.device.id, it) }
                             }
                             onSaved()
-                            Toast.makeText(activity, "Added ${unadded.size} lights", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(activity, activity.resources.getQuantityString(R.plurals.lights_added_count, unadded.size, unadded.size), Toast.LENGTH_SHORT).show()
                             dialog.dismiss()
                         }
                     })
@@ -263,7 +263,7 @@ fun SmartHomeUi.showScanAndAddDialog(
                         setTextColor(theme.secondaryText)
                     })
                     val actionBtn = TextView(activity).apply {
-                        text = if (already) "Added" else "Add"
+                        text = activity.getString(if (already) R.string.lights_added_badge else R.string.common_add)
                         textSize = 12.5f
                         setTypeface(null, Typeface.BOLD)
                         setTextColor(if (already) theme.secondaryText else accentFg)
@@ -279,7 +279,7 @@ fun SmartHomeUi.showScanAndAddDialog(
                                 SmartHomeStore.upsertDevice(prefs, profileId, item.device)
                                 item.initialState?.let { st -> controller?.seedState(item.device.id, st) }
                                 onSaved()
-                                text = "Added"
+                                text = activity.getString(R.string.lights_added_badge)
                                 setTextColor(theme.secondaryText)
                                 background = GradientDrawable().apply {
                                     cornerRadius = 10f * d
@@ -312,12 +312,12 @@ fun SmartHomeUi.showScanAndAddDialog(
             activity.runOnUiThread {
                 if (!dialog.isShowing) return@runOnUiThread
                 addIpBtn.isEnabled = true
-                addIpBtn.text = "Add"
+                addIpBtn.text = activity.getString(R.string.common_add)
                 if (probed != null) {
                     SmartHomeStore.upsertDevice(prefs, profileId, probed.device)
                     probed.initialState?.let { controller?.seedState(probed.device.id, it) }
                     onSaved()
-                    Toast.makeText(activity, "Added ${probed.device.name}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(activity, activity.getString(R.string.lights_added_name_fmt, probed.device.name), Toast.LENGTH_SHORT).show()
                     dialog.dismiss()
                 } else {
                     ipField.error = "No Yeelight LAN response on $ip:55443"
@@ -367,7 +367,7 @@ fun SmartHomeUi.showGroupEditorDialog(
     scroll.addView(root)
 
     root.addView(TextView(activity).apply {
-        text = if (existing == null) "New Light Group" else "Edit Group"
+        text = activity.getString(if (existing == null) R.string.lights_group_new_title else R.string.lights_group_edit_title)
         textSize = 19f
         setTypeface(null, Typeface.BOLD)
         setTextColor(theme.primaryText)
@@ -388,7 +388,7 @@ fun SmartHomeUi.showGroupEditorDialog(
     val selectedIds = LinkedHashSet<String>(existing?.deviceIds ?: emptyList())
     if (devices.isNotEmpty()) {
         root.addView(TextView(activity).apply {
-            text = "LIGHTS IN GROUP (OR DRAG LATER)"
+            text = activity.getString(R.string.lights_section_in_group_drag)
             textSize = 11f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
@@ -422,7 +422,7 @@ fun SmartHomeUi.showGroupEditorDialog(
     }
     if (existing != null) {
         btnRow.addView(Button(activity).apply {
-            text = "Delete"
+            text = activity.getString(R.string.common_delete)
             isAllCaps = false
             setTextColor(SmartHomeUi.REMOVE_RED)
             background = GradientDrawable().apply {
@@ -437,7 +437,7 @@ fun SmartHomeUi.showGroupEditorDialog(
         })
     }
     btnRow.addView(Button(activity).apply {
-        text = "Cancel"
+        text = activity.getString(R.string.common_cancel)
         isAllCaps = false
         setTextColor(theme.secondaryText)
         background = GradientDrawable().apply {
@@ -447,7 +447,7 @@ fun SmartHomeUi.showGroupEditorDialog(
         setOnClickListener { dialog.dismiss() }
     })
     btnRow.addView(Button(activity).apply {
-        text = "Save"
+        text = activity.getString(R.string.common_save)
         isAllCaps = false
         setTypeface(null, Typeface.BOLD)
         setTextColor(accentFg)

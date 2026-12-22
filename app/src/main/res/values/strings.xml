@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">TV Power</string>
+    <string name="app_name" translatable="false">TV Power</string>
     <string name="widget_quick_action_label">Shortcut Button</string>
     <string name="widget_quick_action_desc">1-tap home-screen button for Power, Mute, Screen Off, D-Pad / Swipe / Trackpad, Keyboard, PC Keys, Apps, or Smart Lights</string>
     <string name="widget_quick_action_default_title">Power</string>
@@ -9,15 +9,31 @@
     <string name="widget_dpad_remote_label">D-Pad Remote</string>
     <string name="widget_dpad_remote_desc">Home-screen D-Pad with OK, Back, Home, Volume, and 1-tap Touchpad / Swipe Pad overlay</string>
     <string name="widget_pad_short">Pad</string>
-    <string name="widget_ok_short">OK</string>
+
+    <!-- Activity Labels (AndroidManifest) -->
+    <string name="manifest_label_settings">Settings</string>
+    <string name="manifest_label_tv">TV</string>
+    <string name="manifest_label_setup">Setup</string>
+    <string name="manifest_label_configure_widget">Configure Widget</string>
+    <string name="manifest_label_remote_pad">Remote Pad</string>
+
+    <!-- Notifications & Background Services -->
+    <string name="notif_lock_screen_channel_name">Lock Screen Remote</string>
+    <string name="notif_lock_screen_channel_desc">Remote control buttons on your lock screen and notification shade</string>
+    <string name="notif_lock_screen_content">Tap to open full remote</string>
+    <string name="notif_bt_widget_channel_name">Bluetooth Widget Connection</string>
+    <string name="notif_bt_widget_channel_desc">Minimal silent status while Bluetooth PC widgets stay connected</string>
+    <string name="notif_bt_widget_connected_fmt">%1$s · Bluetooth connected</string>
+    <string name="notif_bt_widget_connecting_fmt">Connecting to %1$s…</string>
+    <string name="notif_bt_widget_ready_text">Widgets ready · Auto-stops when PC disconnects</string>
+    <string name="notif_bt_widget_sending_text">Sending command to PC</string>
+    <string name="notif_bt_widget_disconnect">Disconnect</string>
 
     <!-- Extra Remote Buttons Sheet & Quick Toggle -->
     <string name="extras_sheet_title">Extra Buttons · %1$s</string>
     <string name="extras_sheet_subtitle">Hide extras you don\'t use to keep this remote clean. Changes apply only to %1$s.</string>
     <string name="extras_show_all">Show all</string>
     <string name="extras_hide_all">Hide all</string>
-    <string name="extras_reset">Reset</string>
-    <string name="extras_done">Done</string>
     <string name="extras_hidden_hint">Extra buttons hidden — re-enable from the device menu or Settings › Controls</string>
     <string name="device_picker_customize_extras">Customize extra buttons…</string>
     <string name="device_picker_add_device">Add TV, Streamer, Kodi, Plex, Jellyfin, PC, or Lights…</string>
@@ -25,7 +41,827 @@
 
     <!-- Compact Numpad Bottom Sheet -->
     <string name="numpad_title">Number Pad</string>
-    <string name="numpad_done">Done</string>
 
-    <color name="power_icon">#FFFFFFFF</color>
+    <!-- Common & Brand Labels (Non-Translatable) -->
+    <string name="common_ok" translatable="false">OK</string>
+    <string name="hint_ip_address" translatable="false">192.168.1.x</string>
+    <string name="hint_mac_address" translatable="false">AA:BB:CC:DD:EE:FF</string>
+    <string name="hint_pairing_code" translatable="false">A1B2C3</string>
+    <string name="hint_kodi_username" translatable="false">kodi</string>
+    <string name="brand_lg_tv" translatable="false">LG TV</string>
+    <string name="brand_samsung" translatable="false">Samsung</string>
+    <string name="brand_roku" translatable="false">Roku</string>
+    <string name="brand_android_tv" translatable="false">Android TV</string>
+    <string name="brand_fire_tv" translatable="false">Fire TV</string>
+    <string name="brand_vizio" translatable="false">Vizio</string>
+    <string name="brand_sony" translatable="false">Sony</string>
+    <string name="brand_kodi" translatable="false">Kodi</string>
+    <string name="brand_plex" translatable="false">Plex</string>
+    <string name="brand_jellyfin" translatable="false">Jellyfin</string>
+    <string name="brand_shield" translatable="false">Shield</string>
+    <string name="default_hdmi_1" translatable="false">HDMI 1</string>
+    <string name="pc_key_ctrl" translatable="false">Ctrl</string>
+    <string name="pc_key_shift" translatable="false">Shift</string>
+    <string name="pc_key_alt" translatable="false">Alt</string>
+    <string name="pc_key_win" translatable="false">Win</string>
+    <string name="pc_key_tab" translatable="false">Tab</string>
+    <string name="pc_key_esc" translatable="false">Esc</string>
+    <string name="pc_key_bksp" translatable="false">Bksp</string>
+    <string name="pc_key_del" translatable="false">Del</string>
+    <string name="pc_key_fn" translatable="false">Fn ▴</string>
+    <string name="symbol_arrow_left" translatable="false">←</string>
+    <string name="symbol_arrow_up" translatable="false">↑</string>
+    <string name="symbol_arrow_right" translatable="false">→</string>
+    <string name="symbol_arrow_down" translatable="false">↓</string>
+    <string name="symbol_enter" translatable="false">↵</string>
+    <string name="symbol_close" translatable="false">✕</string>
+
+    <!-- Common Actions -->
+    <string name="common_done">Done</string>
+    <string name="common_connect">Connect</string>
+    <string name="common_pair">Pair</string>
+    <string name="common_refresh">Refresh</string>
+    <string name="common_show">Show</string>
+    <string name="common_off">Off</string>
+    <string name="common_none">None</string>
+    <string name="common_send">Send</string>
+    <string name="common_exit">Exit</string>
+    <string name="common_try_again">Try again</string>
+    <string name="common_search_again">Search again</string>
+    <string name="common_settings">Settings</string>
+    <string name="common_device">Device</string>
+    <string name="common_name">Name</string>
+    <string name="hint_device_name_living_room">Living room</string>
+
+    <!-- Main Remote Controls -->
+    <string name="remote_power">Power</string>
+    <string name="remote_touchpad">Touchpad</string>
+    <string name="remote_dpad">D-pad</string>
+    <string name="remote_dpad_title">D-Pad</string>
+    <string name="remote_keyboard">Keyboard</string>
+    <string name="remote_home">Home</string>
+    <string name="remote_mute">Mute</string>
+    <string name="remote_input">Input</string>
+    <string name="remote_input_source">Input Source</string>
+    <string name="remote_volume_up">Volume Up</string>
+    <string name="remote_volume_down">Volume Down</string>
+    <string name="remote_brightness_up">Brightness Up</string>
+    <string name="remote_brightness_down">Brightness Down</string>
+    <string name="remote_up">Up</string>
+    <string name="remote_down">Down</string>
+    <string name="remote_left">Left</string>
+    <string name="remote_right">Right</string>
+    <string name="remote_back">Back</string>
+    <string name="remote_media">Media</string>
+    <string name="remote_media_keys">Media keys</string>
+    <string name="remote_menu">Menu</string>
+    <string name="remote_rewind">Rewind</string>
+    <string name="remote_play">Play</string>
+    <string name="remote_pause">Pause</string>
+    <string name="remote_play_pause">Play/Pause</string>
+    <string name="remote_play_or_pause">Play or pause</string>
+    <string name="remote_forward">Forward</string>
+    <string name="remote_fast_forward">Fast forward</string>
+    <string name="remote_color_red">Red</string>
+    <string name="remote_color_green">Green</string>
+    <string name="remote_color_yellow">Yellow</string>
+    <string name="remote_color_blue">Blue</string>
+    <string name="remote_app_settings">App Settings</string>
+    <string name="remote_swipe_hint">Swipe · Tap OK</string>
+    <string name="remote_air_short">Air</string>
+    <string name="remote_air_mouse">Air Mouse</string>
+    <string name="remote_toggle_air_mouse">Toggle Air Mouse</string>
+    <string name="remote_air_mouse_pad_hint">Move phone to aim\nHold pad to pause\nLong-press Air for sensitivity</string>
+    <string name="remote_touchpad_click">Click</string>
+    <string name="remote_touchpad_drag_hint">Drag to move cursor</string>
+    <string name="remote_keyboard_hint">Type here…</string>
+
+    <!-- PC Trackpad & Keyboard -->
+    <string name="pc_trackpad_hint">1-finger drag — Move cursor\n1-finger tap — Left mouse click\n2-finger tap — Right mouse click\n2-finger drag — Scroll\nPinch — Zoom in / out\nLong-press &amp; drag — Click &amp; drag (tap to release)\nPhone volume buttons — PC volume</string>
+    <string name="pc_drag_badge">Dragging — tap to release</string>
+    <string name="pc_status_disconnected">Disconnected — tap to reconnect</string>
+    <string name="pc_key_backspace_desc">Backspace</string>
+    <string name="pc_clear_text_desc">Clear text</string>
+    <string name="pc_key_up_desc">Up Arrow</string>
+    <string name="pc_key_down_desc">Down Arrow</string>
+    <string name="pc_key_left_desc">Left Arrow</string>
+    <string name="pc_key_right_desc">Right Arrow</string>
+    <string name="pc_fn_toggle_desc">Show F1 to F12 and special keys</string>
+    <string name="pc_keyboard_placeholder">Type to PC…</string>
+
+    <!-- Setup & Device Discovery -->
+    <string name="setup_subtitle">Connect to your TV, Streamer, Kodi, Plex, Jellyfin, PC, or Lights</string>
+    <string name="setup_searching">Searching for TVs, Streamers, Kodi, Plex, Jellyfin, PCs, and Smart Lights…</string>
+    <string name="setup_none_found">No TVs, Streamers, Kodi, Plex, Jellyfin, or Wi-Fi PCs found on this network</string>
+    <string name="setup_manual_ip_button">Enter IP address manually</string>
+    <string name="setup_type_pc_wifi">PC (Wi-Fi)</string>
+    <string name="setup_type_lights">Lights</string>
+    <string name="setup_label_device_ip">DEVICE IP ADDRESS</string>
+    <string name="setup_manual_ip_help">Find it under Settings › General › Network on the TV. The phone must be able to reach the TV on port 3001.</string>
+    <string name="setup_connecting">Connecting…</string>
+    <string name="setup_label_pairing_code">PAIRING CODE</string>
+    <string name="setup_back_to_devices">Back to devices</string>
+    <string name="setup_label_username">USERNAME</string>
+    <string name="setup_label_password">PASSWORD</string>
+    <string name="setup_hint_password">Password (leave blank if none)</string>
+    <string name="setup_label_name_tv">NAME THIS TV</string>
+    <string name="setup_bt_preparing">Preparing Bluetooth Mouse &amp; Keyboard…</string>
+    <string name="setup_bt_scan_pcs">Scan for PCs</string>
+    <string name="setup_bt_make_discoverable">Make Discoverable</string>
+    <string name="setup_bt_nearby_devices">NEARBY DEVICES</string>
+    <string name="setup_bt_paired_devices">PAIRED DEVICES</string>
+    <string name="setup_bt_pair_help">Pair from here so Windows installs the Mouse &amp; Keyboard driver. If already paired via phone settings, unpair on both devices first.</string>
+    <string name="setup_back_to_network_scan">Back to network scan (TV, Streamer, Kodi, Plex, Jellyfin &amp; Wi-Fi PC)</string>
+    <string name="setup_connect_pc_bt">Connect PC via Bluetooth</string>
+    <string name="setup_add_smart_lights">Add Smart Lights (Wi-Fi)</string>
+    <string name="setup_restore_backup">Restore from Backup</string>
+
+    <!-- Device Details Screen -->
+    <string name="detail_section_device_info">DEVICE INFO</string>
+    <string name="detail_device_type">Device Type</string>
+    <string name="detail_default_device_type">LG TV (webOS · Wi-Fi)</string>
+    <string name="detail_ip_address">IP Address</string>
+    <string name="detail_mac_address">MAC Address</string>
+    <string name="detail_show_on_pill_bar">Show on device pill bar</string>
+    <string name="detail_mac_help_lg">Filled in when the TV was paired: one address for Wi-Fi, one for the network cable. These are what wake the TV from standby. On the TV, enable Turn on via Wi-Fi (Settings › General › Devices › External Devices › TV On With Mobile; on 2025 and newer sets Support › IP control settings › Wake on LAN). If waking only works for a few minutes after switching off, also enable Quick Start+ (Always Ready on 2022+ models) so the network stays awake.</string>
+    <string name="detail_use_this_tv">Use this TV</string>
+    <string name="detail_repair">Pair / Re-pair with this phone</string>
+    <string name="detail_remove_tv">Remove this TV</string>
+
+    <!-- Settings Hub -->
+    <string name="settings_back_desc">Back to Settings</string>
+    <string name="settings_section_devices">DEVICES</string>
+    <string name="settings_hub_manage_devices">Manage Devices</string>
+    <string name="settings_hub_manage_devices_sub">Add, reorder, hide, or edit TVs, PCs, and lights</string>
+    <string name="settings_section_device_settings">DEVICE SETTINGS</string>
+    <string name="settings_hub_controls">Controls &amp; Gestures</string>
+    <string name="settings_hub_controls_sub">D-Pad, Touchpad, Swipe Pad, volume &amp; haptics</string>
+    <string name="settings_hub_app_shortcuts">App Shortcuts</string>
+    <string name="settings_hub_pc_apps_sub">Pin PC apps &amp; Steam games</string>
+    <string name="settings_hub_shortcuts_sub">Manage pinned apps and shortcut style</string>
+    <string name="settings_hub_pc_features">PC Controls &amp; Features</string>
+    <string name="settings_hub_pc_features_sub">Air Mouse, Couch Remote &amp; TV HDMI link</string>
+    <string name="settings_hub_smart_home">Lights, Groups &amp; Presets</string>
+    <string name="settings_hub_smart_home_sub">Scan bulbs, organize groups, and edit scenes</string>
+    <string name="settings_hub_device_appearance">Theme &amp; Accent</string>
+    <string name="settings_hub_follow_app_default">Follow app default</string>
+    <string name="settings_hub_device_info">Connection &amp; Device Info</string>
+    <string name="settings_hub_device_info_sub">Edit name, IP address, or remove device</string>
+    <string name="settings_section_app_settings">APP SETTINGS</string>
+    <string name="settings_hub_lock_screen">Lock Screen Remote</string>
+    <string name="settings_hub_lock_screen_sub">Quick remote bar on your lock screen</string>
+    <string name="settings_hub_appearance">Appearance &amp; Display</string>
+    <string name="settings_hub_appearance_sub">Default app theme &amp; keep screen on</string>
+    <string name="settings_hub_backup">Backup &amp; Restore</string>
+    <string name="settings_hub_backup_sub">Export or import a .tvpower settings file</string>
+    <string name="settings_hub_about">About &amp; Updates</string>
+    <string name="settings_hub_about_sub">Version, release notes &amp; feedback</string>
+
+    <!-- Settings Sub-Pages: Devices, Controls & Appearance -->
+    <string name="settings_section_saved_devices">SAVED DEVICES</string>
+    <string name="settings_add_device">Add TV, Streamer, Kodi, Plex, Jellyfin, PC, or Lights</string>
+    <string name="settings_saved_devices_help">Tap a device to edit or remove it. Drag ≡ to reorder, or tap the eye icon to show/hide a device on the remote\'s top pill bar.</string>
+    <string name="settings_section_controls">CONTROLS</string>
+    <string name="settings_wake_action">After waking the TV</string>
+    <string name="settings_wake_action_home">Home screen</string>
+    <string name="settings_channel_pill">Channel buttons instead of brightness</string>
+    <string name="settings_default_nav_pad">Default navigation pad</string>
+    <string name="settings_fullscreen_touchpad">Fullscreen touchpad</string>
+    <string name="settings_fullscreen_touchpad_sub">Open a fullscreen overlay instead of toggling the D-pad</string>
+    <string name="settings_touchpad_haptic">Touchpad vibration</string>
+    <string name="settings_touchpad_haptic_sub">Vibrate while dragging or tapping the touchpad</string>
+    <string name="settings_show_air_mouse">Show Air Mouse</string>
+    <string name="settings_show_air_mouse_touchpad_sub">Show the Air Mouse tilt-to-aim button on the touchpad</string>
+    <string name="settings_show_air_mouse_trackpad_sub">Show the Air Mouse tilt-to-aim button on the trackpad</string>
+    <string name="settings_air_mouse_sensitivity">Air Mouse sensitivity</string>
+    <string name="settings_air_mouse_balanced">Balanced (Default)</string>
+    <string name="settings_swipe_pad_haptic">Swipe pad vibration</string>
+    <string name="settings_swipe_pad_haptic_sub">Vibrate while swiping or tapping the swipe pad</string>
+    <string name="settings_show_volume_buttons">Show volume buttons</string>
+    <string name="settings_show_volume_buttons_sub">Show or hide the volume up &amp; down buttons on the remote</string>
+    <string name="settings_volume_swipe">Swipe to change volume</string>
+    <string name="settings_volume_swipe_sub">Turn off to stop accidental volume jumps</string>
+    <string name="settings_show_brightness_slider">Show brightness slider</string>
+    <string name="settings_show_brightness_slider_sub">Show or hide the brightness slider on the remote</string>
+    <string name="settings_brightness_swipe">Swipe to change brightness</string>
+    <string name="settings_brightness_swipe_sub">Turn off to stop accidental brightness jumps</string>
+    <string name="settings_extra_buttons">Extra remote buttons</string>
+    <string name="settings_extra_buttons_sub">Show or hide optional bottom-row buttons (or long-press any extra button on the remote)</string>
+    <string name="settings_extra_buttons_all_shown">All shown</string>
+    <string name="settings_section_device_appearance">DEVICE APPEARANCE</string>
+    <string name="settings_remote_theme">Remote Theme</string>
+    <string name="settings_follow_app_theme">Follow app theme</string>
+    <string name="settings_accent_color">Accent Color</string>
+    <string name="settings_accent_color_sub">Off by default — tints pill &amp; top glow for this device</string>
+    <string name="settings_accent_ok_button">Accent Color on OK Button</string>
+    <string name="settings_accent_ok_button_sub">Show this device\'s accent ring on the D-pad OK button</string>
+    <string name="settings_section_appearance">APPEARANCE</string>
+    <string name="settings_default_app_theme">Default App Theme</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_section_general">GENERAL</string>
+    <string name="settings_keep_screen_on">Keep Screen On</string>
+    <string name="settings_keep_screen_on_sub">Prevents your phone from sleeping while using any remote</string>
+
+    <!-- Settings Sub-Pages: PC Controls, TV HDMI Link & Shortcuts -->
+    <string name="settings_section_pc_controls">PC CONTROLS</string>
+    <string name="settings_pc_couch_remote">Couch Remote</string>
+    <string name="settings_pc_couch_remote_sub">Use a TV-style D-pad, in-place touchpad, and app/game shortcuts layout</string>
+    <string name="settings_section_tv_hdmi_link">TV HDMI LINK</string>
+    <string name="settings_pc_apps_games">PC Apps &amp; Steam Games</string>
+    <string name="settings_pc_apps_pinned_default">0/8 pinned</string>
+    <string name="settings_hdmi_linked_tv">Linked TV</string>
+    <string name="settings_hdmi_linked_input">TV HDMI Input</string>
+    <string name="settings_hdmi_auto_switch">Auto-switch TV HDMI</string>
+    <string name="settings_hdmi_auto_switch_sub">Switch the linked TV to this HDMI input on your first button press or input from the app, widgets, or QuickPad</string>
+    <string name="settings_section_app_shortcuts">APP SHORTCUTS</string>
+    <string name="settings_shortcut_style">Shortcut Style</string>
+    <string name="settings_shortcut_style_icons">Icons</string>
+    <string name="settings_pc_organize_shortcuts">Edit &amp; Arrange Shortcuts</string>
+    <string name="settings_pc_shortcut_size">Shortcut Button Size</string>
+    <string name="settings_pc_shortcut_size_medium">Medium</string>
+    <string name="settings_pc_reset_defaults">Reset Default Categories</string>
+    <string name="settings_load_apps_from_tv">Load Apps from TV</string>
+    <string name="settings_add_app_manually">Add App Manually</string>
+
+    <!-- Settings Sub-Pages: Smart Lights, Quick Access, Backup & About -->
+    <string name="settings_section_smart_lights">SMART LIGHTS</string>
+    <string name="settings_lights_scan_add">Scan &amp; Add Lights</string>
+    <string name="settings_lights_count_default">0 lights</string>
+    <string name="settings_lights_create_group">Create Light Group</string>
+    <string name="settings_lights_groups_default">0 groups</string>
+    <string name="settings_lights_manage_presets">Manage Light Presets</string>
+    <string name="settings_lights_presets_default">4 presets</string>
+    <string name="settings_lights_protocols_note">Supported protocols: Yeelight (LAN Control). Built on an extensible local driver architecture for future smart-home devices.</string>
+    <string name="settings_section_lock_screen">LOCK SCREEN REMOTE</string>
+    <string name="settings_lock_screen_sub">Appears automatically when your phone locks and hides when unlocked</string>
+    <string name="settings_lock_screen_target">Target Device</string>
+    <string name="settings_follow_active_device">Follow active device</string>
+    <string name="settings_lock_screen_buttons">Remote Buttons</string>
+    <string name="settings_lock_screen_buttons_default">Power, Mute, Vol −, Vol +, Play</string>
+    <string name="settings_lock_screen_dpad">Show D-Pad When Expanded</string>
+    <string name="settings_lock_screen_dpad_sub">Adds directional arrows, OK, Back, Home, and Remote Pad launcher in expanded view</string>
+    <string name="settings_section_away_from_home">AWAY FROM HOME</string>
+    <string name="settings_away_hide">Hide When Away From Home</string>
+    <string name="settings_away_hide_sub">Hides the lock screen remote and pauses home-screen widgets when away from home Wi-Fi or unreachable (saves battery)</string>
+    <string name="settings_bt_keep_connected">Keep Bluetooth Connected for Widgets</string>
+    <string name="settings_bt_keep_connected_sub">Keeps Bluetooth PCs connected for instant widget taps (shows a minimal silent status bar with Disconnect; stops automatically when PC disconnects)</string>
+    <string name="settings_section_backup">BACKUP &amp; RESTORE</string>
+    <string name="settings_backup_now">Backup Settings</string>
+    <string name="settings_backup_now_sub">Save or share a .tvpower file with all devices, themes, and shortcuts</string>
+    <string name="settings_restore_now">Restore Settings</string>
+    <string name="settings_restore_now_sub">Import a .tvpower backup file from this phone or cloud storage</string>
+    <string name="settings_section_about">ABOUT</string>
+    <string name="settings_installed_version">Installed version</string>
+    <string name="settings_check_updates">Check for updates</string>
+    <string name="settings_release_notes">Release notes</string>
+    <string name="settings_report_issue">Report an issue on GitHub</string>
+    <string name="settings_report_issue_sub">Send feedback or open an issue on wikid24/TVPower</string>
+    <string name="settings_section_developer">DEVELOPER</string>
+    <string name="settings_demo_mode">Developer Preview Mode</string>
+    <string name="settings_demo_mode_sub">Add offline sample devices for all 12 ecosystems to preview layouts, extra buttons &amp; widgets. Turning off removes only demo devices.</string>
+
+    <!-- Main Remote Runtime UI, Dialogs & Status -->
+    <string name="common_save">Save</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_delete">Delete</string>
+    <string name="common_rename">Rename</string>
+    <string name="common_remove">Remove</string>
+    <string name="common_close">Close</string>
+    <string name="common_clear">Clear</string>
+    <string name="common_more">More</string>
+    <string name="common_options">Options</string>
+    <string name="common_source">Source</string>
+    <string name="common_not_now">Not Now</string>
+
+    <string name="main_demo_preview_fmt">Preview · %1$s → %2$s</string>
+    <string name="main_reconnecting_fmt">Reconnecting to %1$s…</string>
+    <string name="main_sending_wol_pc">Sending Wake-on-LAN to PC…</string>
+    <string name="main_sent_wol_fmt">Sent Wake-on-LAN to %1$s</string>
+    <string name="main_powering_off_frame">Powering off Frame TV…</string>
+    <string name="main_shortcut_style_title">App Shortcut Style</string>
+    <string name="main_shortcut_style_message">Choose how app shortcuts appear on the remote. You can change this anytime in Settings.</string>
+    <string name="main_shortcut_style_icons">Compact Icons</string>
+    <string name="main_shortcut_style_buttons">Large Buttons</string>
+    <string name="main_shield_companion_title">Enable Native Shield Controls</string>
+    <string name="main_shield_companion_message">Pair Shield Companion Control once so OK long-press, Back, Settings, Trackpad, and installed apps work identically to the official Shield app.</string>
+    <string name="main_shield_companion_pair_now">Pair Now</string>
+
+    <string name="err_kodi_login">Kodi rejected login — update credentials in Device Details</string>
+    <string name="err_plex_rejected">Plex player rejected request — check Advertise as player</string>
+    <string name="err_jellyfin_login">Jellyfin login expired — update credentials in Device Details</string>
+    <string name="err_sony_psk">Sony TV rejected Pre-Shared Key — update it in Device Details</string>
+    <string name="err_vizio_pin">Vizio pairing expired — re-pair PIN in Device Details</string>
+    <string name="err_fire_tv_adb">Accept the ADB debugging prompt on your Fire TV</string>
+    <string name="err_roku_control">Enable Control by mobile apps in Roku Network settings</string>
+    <string name="err_tv_accept_pairing">Accept pairing on your TV, then try again</string>
+
+    <string name="air_mouse_unavailable">Gyroscope unavailable on this phone</string>
+    <string name="air_mouse_sensitivity_title">Air Mouse Sensitivity</string>
+    <string name="air_mouse_pc_hint">Air Mouse active — move phone to aim\n1-finger tap — Left click · 2-finger tap — Right click\nHold pad — Pause aiming or fine-adjust\nLong-press Air — Adjust sensitivity\nPhone volume buttons — PC volume</string>
+    <string name="air_mouse_overlay_hint">Move phone to aim · Hold screen to pause\nLong-press Air Mouse for sensitivity</string>
+
+    <string name="status_checking">Checking connection</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_searching">Searching for device</string>
+    <string name="status_pairing_retry">Authentication or pairing required — tap to retry</string>
+
+    <string name="remote_swipe_pad">Swipe Pad</string>
+    <string name="remote_channel_up">Channel Up</string>
+    <string name="remote_channel_down">Channel Down</string>
+    <string name="remote_channel_list">Channel List</string>
+    <string name="remote_live_tv">Live TV</string>
+    <string name="remote_ch_down_short">Ch −</string>
+    <string name="remote_ch_up_short">Ch +</string>
+    <string name="remote_list_short">List</string>
+    <string name="remote_close_numpad">Close Numpad</string>
+    <string name="remote_more_pc_actions">More PC Actions</string>
+    <string name="remote_options_star">Options (*)</string>
+    <string name="remote_context_menu">Context Menu</string>
+    <string name="remote_pc_menu_key">PC Menu Key</string>
+    <string name="remote_switch_jellyfin_player">Switch Jellyfin Player</string>
+    <string name="remote_player">Player</string>
+    <string name="remote_picture_mode">Picture Mode</string>
+    <string name="remote_sound_mode">Sound Mode</string>
+    <string name="remote_no_inputs_found">No inputs found</string>
+    <string name="remote_jellyfin_players">Jellyfin Players</string>
+    <string name="remote_brand_inputs_fmt">%1$s Inputs</string>
+    <string name="remote_lg_typing_blocked">Newer LG TVs (webOS 25 and 26) block typing from apps. Send searches the web on the TV instead.</string>
+
+    <string name="dialog_wake_help_title">Is the TV not turning on?</string>
+    <string name="dialog_rename_device_title">Rename device</string>
+    <string name="dialog_remove_device_title_fmt">Remove %1$s?</string>
+
+    <string name="pc_power_mode_title">PC Power &amp; Mode</string>
+    <string name="pc_switch_hdmi_fmt">Switch %1$s to %2$s</string>
+    <string name="pc_more_actions_item">Display, Power &amp; Shortcuts…</string>
+    <string name="pc_switch_to_trackpad">Switch to Trackpad &amp; Keyboard layout</string>
+    <string name="pc_action_wol">Wake PC (Wake-on-LAN)</string>
+    <string name="pc_action_lock">Lock Screen</string>
+    <string name="pc_action_sleep">Sleep PC</string>
+    <string name="pc_action_monitor_off">Turn Monitor Off</string>
+    <string name="pc_action_reboot">Restart PC</string>
+    <string name="pc_action_shutdown">Shut Down PC</string>
+
+    <string name="pc_banner_bt_permission">Tap to grant Bluetooth permission</string>
+    <string name="pc_banner_bt_off">Bluetooth is off — tap to enable</string>
+    <string name="pc_banner_bt_not_paired">PC not paired with this phone — tap to pair</string>
+    <string name="pc_banner_bt_android9">Bluetooth HID requires Android 9+</string>
+    <string name="pc_banner_wifi_pair">Pairing required — tap to enter 6-digit PIN</string>
+    <string name="pc_banner_wifi_unreachable">PC unreachable over Wi-Fi — tap to reconnect</string>
+    <string name="pc_requesting_pin_fmt">Requesting pairing PIN from %1$s…</string>
+    <string name="pc_cant_reach_server_fmt">Can\'t reach TV Power PC Server at %1$s</string>
+    <string name="pc_pair_with_fmt">Pair with %1$s</string>
+    <string name="pc_pair_pin_message">Enter the 6-digit PIN shown in your PC\'s taskbar notification.</string>
+    <string name="pc_pair_pin_mismatch">PIN didn\'t match — try again</string>
+    <string name="pc_connecting">Connecting to PC…</string>
+    <string name="pc_not_connected_wifi">PC not connected over Wi-Fi</string>
+    <string name="pc_not_connected_wifi_reconnecting">PC not connected over Wi-Fi — reconnecting…</string>
+    <string name="pc_shortcut_arrange">Arrange shortcuts (drag &amp; drop)</string>
+    <string name="pc_shortcut_edit">Edit shortcut</string>
+    <string name="pc_add_shortcut_top_desc">Add shortcut to Top Bar</string>
+    <string name="pc_organize_categories_desc">Organize all shortcut categories</string>
+    <string name="pc_finish_organizing_desc">Finish organizing shortcuts</string>
+    <string name="pc_more_categories_desc">More PC categories (Media, Miscellaneous, Display, Power)</string>
+    <string name="pc_organize_shortcuts_title">Organize Shortcuts</string>
+    <string name="pc_organize_button">≡ Organize</string>
+    <string name="pc_size_small">Size: S</string>
+    <string name="pc_size_medium">Size: M</string>
+    <string name="pc_size_large">Size: L</string>
+
+    <!-- QuickPad Floating Overlay -->
+    <string name="quickpad_no_device">No controllable device saved</string>
+    <string name="quickpad_connected_fmt">Connected · %1$s</string>
+    <string name="quickpad_connecting_fmt">Connecting to %1$s…</string>
+    <string name="quickpad_connecting_bt">Connecting via Bluetooth…</string>
+    <string name="quickpad_bt_off">Bluetooth is off</string>
+    <string name="quickpad_bt_perm_open_app">Bluetooth permission required — open app</string>
+    <string name="quickpad_bt_not_paired_open_app">Not paired — tap Open App to pair</string>
+    <string name="quickpad_wifi_pair_open_app">Pairing required — tap Open App</string>
+    <string name="quickpad_not_connected_retry">Not connected · Tap to retry</string>
+    <string name="quickpad_accept_pairing_tv">Accept pairing on TV</string>
+    <string name="quickpad_accept_adb_fire_tv">Accept ADB prompt on Fire TV</string>
+    <string name="quickpad_check_kodi_login">Check Kodi login in Settings</string>
+    <string name="quickpad_open_plex_player">Not connected · Open Plex player</string>
+    <string name="quickpad_check_jellyfin_login">Check Jellyfin login in Settings</string>
+    <string name="quickpad_no_jellyfin_player">No active Jellyfin player</string>
+    <string name="quickpad_dragging_release">Dragging · Tap to release</string>
+    <string name="quickpad_pc_touchpad_hint">1-finger move · Tap click · 2-finger scroll / right-click</string>
+    <string name="quickpad_shield_pair_hint">Pair Shield Mouse inside the main app to use Touchpad</string>
+    <string name="quickpad_shield_pair_toast">Pair Shield Mouse in TV Power app first</string>
+    <string name="quickpad_device_not_connected_fmt">%1$s is not connected</string>
+    <string name="quickpad_sent_to_fmt">Sent to %1$s</string>
+    <string name="quickpad_pair_auth_first_fmt">Pair or authenticate %1$s first</string>
+    <string name="quickpad_switching_to_fmt">Switching to %1$s</string>
+
+    <!-- App Updater -->
+    <string name="updater_checking">Checking for updates…</string>
+    <string name="updater_check_failed_fmt">Update check failed: %1$s</string>
+    <string name="updater_available_title_fmt">Update available — v%1$s</string>
+    <string name="updater_download_install">Download &amp; Install</string>
+    <string name="updater_open_release">Open Release</string>
+    <string name="updater_later">Later</string>
+    <string name="updater_skip_version_fmt">Skip v%1$s</string>
+    <string name="updater_view_github">View on GitHub</string>
+    <string name="updater_already_downloading">Download already in progress…</string>
+    <string name="updater_connecting_github">Connecting to GitHub…</string>
+    <string name="updater_downloading_title_fmt">Downloading TV Power v%1$s</string>
+    <string name="updater_progress_mb_fmt">%1$.1f / %2$.1f MB</string>
+    <string name="updater_downloaded_mb_fmt">Downloaded %1$.1f MB…</string>
+    <string name="updater_reinstall_title">Reinstall required once</string>
+    <string name="updater_open_github_release">Open GitHub Release</string>
+    <string name="updater_allow_installs_title">Allow app installs</string>
+    <string name="updater_open_settings">Open Settings</string>
+    <string name="updater_installer_error">Could not open package installer</string>
+
+    <!-- Settings Runtime UI, Backup & Device Details -->
+    <string name="common_add">Add</string>
+    <string name="common_hide">Hide</string>
+    <string name="common_share">Share</string>
+    <string name="common_reset">Reset</string>
+    <string name="settings_max_shortcuts_fmt">Max %1$d shortcuts</string>
+    <string name="settings_no_browser_copied_fmt">No browser found. URL copied: %1$s</string>
+    <string name="settings_drag_reorder_desc">Drag to reorder</string>
+    <string name="settings_device_in_use">In use</string>
+    <string name="settings_release_latest">Latest</string>
+    <string name="settings_backup_temp_expired">Backup temporary file expired</string>
+    <string name="settings_default_nav_pad_title">Default Navigation Pad</string>
+    <string name="settings_oled_warning_title">Careful with OLED screens</string>
+    <string name="settings_installed_version_fmt">Installed: v%1$s</string>
+    <string name="settings_backup_prepare_failed">Could not prepare backup file</string>
+    <string name="settings_file_picker_failed">Could not open file picker</string>
+    <string name="settings_shortcut_style_title_fmt">%1$s Shortcut Style</string>
+    <string name="settings_shortcut_style_icons_desc">Compact icons (saves space)</string>
+    <string name="settings_shortcut_style_icons_short">Compact icons</string>
+    <string name="settings_shortcut_style_buttons">Large buttons</string>
+    <string name="settings_no_apps_samsung">No apps returned by Samsung TV</string>
+    <string name="settings_no_apps_roku">No apps returned by Roku</string>
+    <string name="settings_no_apps_sony">No apps returned by Sony TV</string>
+    <string name="settings_no_addons_kodi">No add-ons installed on Kodi</string>
+    <string name="settings_no_apps_tv">No apps returned by TV</string>
+    <string name="settings_turn_tv_on_inputs">Turn the TV on once to list its inputs here</string>
+    <string name="settings_shortcuts_selected_fmt">Tap to add or remove · Long-press to reorder · %1$d/8 selected</string>
+    <string name="settings_follow_app_theme_fmt">Follow app theme (%1$s)</string>
+    <string name="settings_device_theme_title_fmt">%1$s Theme</string>
+    <string name="settings_add_device_accent_first">Add a device first to customize its accent color</string>
+    <string name="settings_device_accent_colors">Device Accent Colors</string>
+    <string name="settings_device_accent_colors_sub">Off by default. Choose a color per device so each remote stands out.</string>
+    <string name="settings_custom_color_fmt">Custom (%1$s)</string>
+    <string name="settings_pick_custom_color">Pick a custom color…</string>
+    <string name="backup_sheet_desc">Exports all devices, pairing keys, themes, shortcuts, and smart lights into one .tvpower file.</string>
+    <string name="backup_passphrase_optional_hint">Passphrase (optional)</string>
+    <string name="backup_passphrase_help">Leave blank for 1-tap restore, or add a passphrase to encrypt (recommended for cloud storage — backups include TV &amp; PC pairing keys).</string>
+    <string name="backup_encrypting">Encrypting…</string>
+    <string name="backup_save_file">Save File</string>
+    <string name="backup_create_failed">Failed to create backup</string>
+    <string name="backup_share_prepare_failed">Could not prepare backup to share</string>
+    <string name="backup_share_no_app">No app available to share backup</string>
+    <string name="backup_encrypted_title">Encrypted Backup</string>
+    <string name="backup_unlock_prompt_fmt">Enter the passphrase to unlock this backup (%1$s).</string>
+    <string name="backup_passphrase_hint">Passphrase</string>
+    <string name="backup_enter_passphrase_err">Enter your backup passphrase.</string>
+    <string name="backup_unlocking">Unlocking…</string>
+    <string name="backup_unlock">Unlock</string>
+    <string name="backup_wrong_passphrase">Wrong passphrase. Please try again.</string>
+    <string name="backup_restore_title">Restore Settings?</string>
+    <string name="backup_restore_warning">This will replace your current devices, themes, and settings.</string>
+    <string name="backup_restore_bt_note">Note: Bluetooth PC pairings don\'t transfer between phones — after restoring, tap the status banner on your Bluetooth PC remote to pair this phone (all your shortcuts and settings are kept).</string>
+    <string name="backup_restore_lockscreen_note">Note: Lock Screen Remote is enabled in this backup. After restoring, toggle it in Settings › Lock Screen Remote to grant notification permission on this phone.</string>
+    <string name="backup_restoring">Restoring…</string>
+    <string name="backup_restored_ok">Settings restored</string>
+    <string name="backup_restore_failed">Failed to restore settings</string>
+    <string name="backup_show_passphrase_desc">Show passphrase</string>
+    <string name="backup_hide_passphrase_desc">Hide passphrase</string>
+    <string name="settings_add_android_tv_app">Add Android TV App</string>
+    <string name="settings_add_shield_app">Add Shield App</string>
+    <string name="settings_linked_tv_for_fmt">Linked TV for %1$s</string>
+    <string name="settings_hdmi_input_on_fmt">HDMI Input on %1$s</string>
+    <string name="settings_pc_apps_pinned_fmt">%1$d/8 pinned</string>
+    <string name="settings_reset_categories_title">Reset Default Categories?</string>
+    <string name="settings_reset_categories_done">Default categories reset</string>
+    <string name="settings_load_apps_shield">Load Apps from Shield</string>
+    <string name="settings_browse_apps_android_tv">Browse Android TV Apps</string>
+    <string name="settings_load_channels_roku">Load Channels from Roku</string>
+    <string name="settings_load_apps_fire_tv">Load Apps from Fire TV</string>
+    <string name="settings_browse_apps_vizio">Browse Vizio Apps</string>
+    <string name="settings_load_apps_sony">Load Apps from Sony TV</string>
+    <string name="settings_load_addons_kodi">Load Kodi Add-ons</string>
+    <string name="settings_no_shortcuts_shield">No shortcuts configured — load apps from Shield to pick some</string>
+    <string name="settings_no_shortcuts_android_tv">No shortcuts configured — browse Android TV apps to pick some</string>
+    <string name="settings_no_shortcuts_roku">No shortcuts configured — load channels from Roku to pick some</string>
+    <string name="settings_no_shortcuts_fire_tv">No shortcuts configured — load apps from Fire TV to pick some</string>
+    <string name="settings_no_shortcuts_vizio">No shortcuts configured — browse Vizio apps to pick some</string>
+    <string name="settings_no_shortcuts_sony">No shortcuts configured — load apps from Sony TV to pick some</string>
+    <string name="settings_no_addons_kodi_empty">No add-ons configured — load add-ons from Kodi to pick some</string>
+    <string name="settings_no_shortcuts_tv">No shortcuts configured — load apps from TV to pick some</string>
+    <string name="settings_hub_no_devices">No devices saved — tap to add one</string>
+    <plurals name="settings_hub_devices_summary">
+        <item quantity="one">%1$d device · %2$s</item>
+        <item quantity="other">%1$d devices · Active: %2$s</item>
+    </plurals>
+    <string name="settings_hub_device_section_fmt">%1$s · SETTINGS</string>
+    <string name="settings_hub_channel_pill">Channel pill</string>
+    <string name="settings_hub_brightness_pill">Brightness pill</string>
+    <string name="settings_hub_volume_hidden">Volume hidden</string>
+    <string name="settings_hub_pc_apps_default_count">0/8 pinned</string>
+    <string name="settings_hub_pc_apps_summary_fmt">%1$s · PC apps &amp; Steam games</string>
+    <string name="settings_hub_shortcuts_pinned_fmt">%1$s pinned · Style &amp; layout</string>
+    <string name="settings_hub_kodi_addons_sub">Pin favorite Kodi add-ons and choose shortcut style</string>
+    <string name="settings_hub_app_shortcuts_sub">Pin favorite apps and choose shortcut style</string>
+    <string name="settings_hub_keyboard_shortcuts">Keyboard Shortcuts</string>
+    <plurals name="settings_hub_keyboard_shortcuts_summary">
+        <item quantity="one">%1$d shortcut · %2$s buttons</item>
+        <item quantity="other">%1$d shortcuts · %2$s buttons</item>
+    </plurals>
+    <string name="settings_hub_kodi_addons">Kodi Add-ons</string>
+    <string name="settings_hub_tv_hdmi_link">TV HDMI Link</string>
+    <string name="settings_hub_auto_hdmi_fmt">Auto-HDMI: %1$s (%2$s)</string>
+    <string name="settings_hub_linked_hdmi_fmt">Linked: %1$s (%2$s)</string>
+    <string name="settings_hub_auto_hdmi_off_sub">Auto-switch your TV\'s HDMI input</string>
+    <string name="settings_hub_tap_edit_remove">Tap to edit or remove</string>
+    <string name="settings_lock_screen_device_title">Lock Screen Remote Device</string>
+    <string name="settings_lock_screen_buttons_title">Lock Screen Remote Buttons (up to 5)</string>
+    <string name="settings_lock_screen_pad_default_fmt">Opens %1$s by default (matches in-app)</string>
+    <string name="detail_open_lights">Open Lights</string>
+    <string name="detail_remove_lights">Remove Lights profile</string>
+    <string name="detail_bt_address">Bluetooth Address</string>
+    <string name="detail_pc_ip_address">PC IP Address</string>
+    <string name="detail_use_pc">Use this PC</string>
+    <string name="detail_remove_pc">Remove this PC</string>
+    <string name="detail_use_shield">Use this Shield</string>
+    <string name="detail_remove_shield">Remove this Shield</string>
+    <string name="detail_use_roku">Use this Roku</string>
+    <string name="detail_remove_roku">Remove this Roku</string>
+    <string name="detail_use_fire_tv">Use this Fire TV</string>
+    <string name="detail_remove_fire_tv">Remove this Fire TV</string>
+    <string name="detail_use_vizio">Use this Vizio TV</string>
+    <string name="detail_use_sony">Use this Sony TV</string>
+    <string name="detail_kodi_address">Kodi Address</string>
+    <string name="detail_use_kodi">Use this Kodi</string>
+    <string name="detail_remove_kodi">Remove Kodi</string>
+    <string name="detail_plex_address">Plex Player Address</string>
+    <string name="detail_use_plex">Use this Plex</string>
+    <string name="detail_remove_plex">Remove Plex</string>
+    <string name="detail_jellyfin_address">Jellyfin Server Address</string>
+    <string name="detail_use_jellyfin">Use this Jellyfin</string>
+    <string name="detail_remove_jellyfin">Remove Jellyfin</string>
+    <string name="detail_update_kodi_login">Update Kodi login</string>
+    <string name="detail_update_jellyfin_key">Update Jellyfin API key</string>
+    <string name="detail_update_sony_psk">Update Pre-Shared Key</string>
+    <string name="detail_remove_badge_lights">REMOVE LIGHTS</string>
+    <string name="detail_remove_badge_pc">REMOVE PC</string>
+    <string name="detail_remove_badge_shield">REMOVE SHIELD</string>
+    <string name="detail_remove_badge_roku">REMOVE ROKU</string>
+    <string name="detail_remove_badge_fire_tv">REMOVE FIRE TV</string>
+    <string name="detail_remove_badge_kodi">REMOVE KODI</string>
+    <string name="detail_remove_badge_plex">REMOVE PLEX</string>
+    <string name="detail_remove_badge_jellyfin">REMOVE JELLYFIN</string>
+    <string name="detail_remove_badge_tv">REMOVE TV</string>
+    <string name="detail_remove_msg_lights">This Lights profile and its saved smart lights and groups are removed from TV Power. Your bulbs themselves are unaffected.</string>
+    <string name="detail_remove_msg_bt_pc">This PC and its custom shortcuts are removed from TV Power. Your phone\'s system Bluetooth pairing is unchanged.</string>
+    <string name="detail_remove_msg_wifi_pc">This Wi-Fi PC and its custom shortcuts are removed from TV Power. Pairing again will ask for a 6-digit PIN from the PC taskbar.</string>
+    <string name="detail_remove_msg_shield">The pairing with this NVIDIA Shield is forgotten. Adding it again asks for a new pairing code on the screen.</string>
+    <string name="detail_remove_msg_roku">This Roku and its saved channel shortcuts are removed from TV Power. You can re-add it anytime with one tap.</string>
+    <string name="detail_remove_msg_fire_tv">This Fire TV and its saved app shortcuts are removed from TV Power.</string>
+    <string name="detail_remove_msg_sony">This Sony TV and its saved Pre-Shared Key and shortcuts are removed from TV Power.</string>
+    <string name="detail_remove_msg_kodi">This Kodi media center and its saved add-on shortcuts are removed from TV Power.</string>
+    <string name="detail_remove_msg_plex">This Plex player is removed from TV Power. You can re-add it anytime.</string>
+    <string name="detail_remove_msg_jellyfin">This Jellyfin server profile and saved token are removed from TV Power.</string>
+    <string name="detail_remove_msg_tv">The pairing with this TV is forgotten. Adding it again asks the TV to pair once more.</string>
+    <string name="detail_invalid_mac_kept">Invalid MAC address — kept previous value</string>
+    <string name="detail_kodi_login_title">Kodi Web Server Login</string>
+    <string name="detail_kodi_login_updated">Kodi login updated</string>
+    <string name="detail_jellyfin_token_hint">Access Token or Jellyfin API Key</string>
+    <string name="detail_jellyfin_token_title">Jellyfin API Key / Token</string>
+    <string name="detail_jellyfin_updated">Jellyfin credentials updated</string>
+    <string name="detail_sony_psk_hint">Pre-Shared Key (e.g. 0000)</string>
+    <string name="detail_sony_psk_title">Sony Pre-Shared Key</string>
+    <string name="detail_sony_psk_updated">Pre-Shared Key updated</string>
+
+    <!-- Setup & Pairing Runtime UI -->
+    <string name="setup_pair_phone_with_fmt">Pair this phone with %1$s</string>
+    <string name="setup_repair_device_fmt">Re-pair %1$s</string>
+    <string name="setup_add_device_subtitle">Add a TV, Streamer, Kodi, Plex, Jellyfin, PC, or Lights</string>
+    <string name="setup_bt_perm_required">Bluetooth permission is required to connect as a PC mouse &amp; keyboard</string>
+    <string name="setup_bt_android9">Bluetooth HID requires Android 9 or newer</string>
+    <string name="setup_bt_scanning">Scanning…</string>
+    <string name="setup_bt_scan_failed">Could not start Bluetooth scan — check Bluetooth permissions</string>
+    <string name="setup_bt_searching_help">Searching… Make sure Bluetooth is open on your Windows PC.</string>
+    <string name="setup_bt_paired_tap_fmt">%1$s · Paired (tap to connect)</string>
+    <string name="setup_bt_tap_to_pair_fmt">%1$s · Tap to pair as Mouse &amp; Keyboard</string>
+    <string name="setup_bt_open_android_settings">Open Android Bluetooth settings to pair your PC</string>
+    <string name="setup_bt_preparing_profile">Preparing Bluetooth Mouse &amp; Keyboard profile…</string>
+    <string name="setup_bt_discoverable_as_fmt">Discoverable as \"%1$s\" (HID Mouse &amp; Keyboard active)</string>
+    <string name="setup_bt_ready_as_fmt">HID Mouse &amp; Keyboard ready · Name: \"%1$s\"</string>
+    <string name="setup_bt_none_paired">No paired Bluetooth devices found yet.\nTap \"Make Phone Discoverable\" above, then add this phone from your PC\'s Bluetooth settings.</string>
+    <string name="setup_bt_unpair_desc_fmt">Unpair %1$s</string>
+    <string name="setup_bt_forget_title_fmt">Forget %1$s on this phone?</string>
+    <string name="setup_bt_unpairing_fmt">Unpairing %1$s…</string>
+    <string name="setup_bt_connect_failed_fmt">Could not connect HID Mouse &amp; Keyboard to %1$s.\nIf %1$s has an older \"TV Power Remote\" or phone pairing in Windows Bluetooth settings, remove all old entries on both devices, then pair from here.\n\n(%2$s)</string>
+    <string name="setup_bt_back_to_list">Back to Bluetooth list</string>
+    <string name="setup_bt_paired_ok_fmt">Paired %1$s with this phone</string>
+    <string name="setup_device_found_one">DEVICE FOUND</string>
+    <string name="setup_devices_found_many">DEVICES FOUND</string>
+    <string name="setup_connecting_yeelight_fmt">Connecting to Yeelight at %1$s…</string>
+    <string name="setup_vizio_pin_4_digits">Enter all 4 digits shown on your Vizio TV</string>
+    <string name="setup_pairing">Pairing…</string>
+    <string name="setup_repaired_fmt">Re-paired %1$s</string>
+    <string name="setup_vizio_wrong_pin">Wrong PIN — check your TV and try again</string>
+    <string name="setup_sony_enter_psk">Enter your Sony TV\'s Pre-Shared Key</string>
+    <string name="setup_checking">Checking…</string>
+    <string name="setup_sony_psk_verify_failed">Could not verify Pre-Shared Key</string>
+    <string name="setup_kodi_enter_user">Enter your Kodi web server username</string>
+    <string name="setup_kodi_wrong_creds">Wrong username or password — check Kodi Control settings</string>
+    <string name="setup_jellyfin_user_or_key">USERNAME OR API KEY</string>
+    <string name="setup_jellyfin_user_hint">Jellyfin username (or API key)</string>
+    <string name="setup_jellyfin_pass_hint">Password (optional for API key)</string>
+    <string name="setup_jellyfin_enter_user">Enter your Jellyfin username or API key</string>
+    <string name="setup_signing_in">Signing in…</string>
+    <string name="setup_jellyfin_invalid_creds">Invalid Jellyfin username, password, or API key</string>
+    <string name="setup_jellyfin_signin_failed">Could not sign in to Jellyfin</string>
+    <string name="setup_shield_code_prompt">Enter the 6-character code\nshown on your TV</string>
+    <string name="setup_shield_enter_6_chars">Enter all 6 characters shown on your TV</string>
+    <string name="setup_shield_code_mismatch">Code didn\'t match — check your TV and try again</string>
+    <string name="setup_pc_pin_prompt">Enter the 6-digit PIN shown\nin your PC\'s taskbar notification</string>
+    <string name="setup_pc_enter_6_digits">Enter the 6-digit PIN shown on your PC</string>
+    <string name="setup_samsung_allow_prompt">Accept the Allow prompt\non your Samsung TV to pair</string>
+    <string name="setup_vizio_starting_pin">Starting SmartCast PIN pairing…</string>
+    <string name="setup_accept_tv_pairing">Accept the pairing prompt\non your TV to continue</string>
+    <string name="setup_connected_bang">Connected!</string>
+    <string name="setup_name_this_shield">NAME THIS SHIELD</string>
+    <string name="setup_name_this_fire_tv">NAME THIS FIRE TV</string>
+    <string name="setup_name_this_kodi">NAME THIS KODI</string>
+    <string name="setup_name_this_plex">NAME THIS PLEX</string>
+    <string name="setup_name_this_jellyfin">NAME THIS JELLYFIN</string>
+    <string name="setup_name_this_roku">NAME THIS ROKU</string>
+    <string name="setup_name_this_pc">NAME THIS PC</string>
+    <string name="setup_setting_up">Setting up…</string>
+    <string name="setup_shield_requesting_pin">Requesting pairing PIN from your NVIDIA Shield…</string>
+    <string name="setup_shield_pin_hint">PIN shown on Shield</string>
+    <string name="setup_verifying_pin">Verifying PIN…</string>
+
+    <!-- PC App Picker, Shortcut Dialog & Visual Editor -->
+    <string name="pc_apps_picker_subtitle">Pick up to 8 apps or Steam games to pin on your PC Couch Remote.</string>
+    <string name="pc_apps_filter_hint">Filter apps &amp; Steam games…</string>
+    <string name="pc_apps_loading">Loading apps &amp; Steam games from PC…</string>
+    <string name="pc_apps_reconnecting">Reconnecting to PC…</string>
+    <string name="pc_apps_empty">No PC apps or Steam games loaded yet.</string>
+    <string name="pc_apps_no_matches_fmt">No matches for \"%1$s\"</string>
+    <string name="pc_apps_max_8">Maximum 8 shortcuts</string>
+    <string name="pc_apps_pinned_hint_fmt">%1$d/8 pinned · Tap to select or unselect</string>
+    <string name="pc_apps_reconnect_retry">Reconnect &amp; Retry</string>
+    <string name="pc_apps_found_fmt">Found %1$d Steam &amp; %2$d PC apps</string>
+    <string name="pc_apps_connect_wifi_err">Connect to PC over Wi-Fi to load apps</string>
+    <string name="pc_categories_show_hide">Show / Hide Categories</string>
+    <string name="pc_category_add_title">Add Custom Category</string>
+    <string name="pc_category_edit_title">Edit Category</string>
+    <string name="pc_category_delete_title">Delete Category</string>
+    <string name="pc_category_enter_name">Please enter a category name.</string>
+    <string name="pc_category_exists_fmt">A category named \"%1$s\" already exists.</string>
+    <string name="pc_insert_special_key">Insert special key (Arrows, F1–F12, Nav…) ▾</string>
+    <string name="pc_hide_special_keys">Hide special keys ▴</string>
+    <string name="pc_shortcut_add_title">Add PC Shortcut</string>
+    <string name="pc_shortcut_edit_title">Edit PC Shortcut</string>
+    <string name="pc_shortcut_unrecognized">Unrecognized key or action. Try e.g. Alt+F4, Next, Prev, or pick a preset.</string>
+    <string name="pc_editor_drag_item_desc_fmt">Drag %1$s</string>
+    <string name="pc_editor_drag_cat_desc_fmt">Drag to reorder %1$s</string>
+    <string name="pc_editor_shown_above_trackpad">Shown above trackpad</string>
+    <string name="pc_editor_hidden_top_bar">Hidden from top bar (shown in More)</string>
+    <string name="pc_editor_hidden_more">Hidden from More menu</string>
+    <string name="pc_editor_windows_steam_sub">Windows apps &amp; Steam games</string>
+    <string name="pc_editor_stays_open">Stays open after tapping</string>
+    <string name="pc_editor_hide_cat_desc_fmt">Hide %1$s</string>
+    <string name="pc_editor_show_cat_desc_fmt">Show %1$s</string>
+    <string name="pc_editor_manage_apps_desc">Manage PC Apps &amp; Games</string>
+    <string name="pc_editor_add_to_cat_desc_fmt">Add shortcut to %1$s</string>
+    <string name="pc_editor_tap_plus_apps">Tap + to pin PC apps &amp; Steam games</string>
+    <string name="pc_editor_manage_apps_menu">Manage PC Apps &amp; Steam Games…</string>
+    <string name="pc_editor_remove_pinned_app">Remove from pinned apps</string>
+    <string name="pc_editor_drop_or_plus">Drop a shortcut here or tap +</string>
+    <string name="pc_editor_new_category">+ New Category</string>
+    <string name="pc_editor_help_hint">Drag any shortcut (or ≡ on categories) to arrange · Hold a shortcut to edit or delete</string>
+
+    <!-- Smart Lights UI, Sheets & Presets -->
+    <string name="common_on">On</string>
+    <string name="lights_turn_on">Turn On</string>
+    <string name="lights_turn_off">Turn Off</string>
+    <string name="lights_turn_on_desc">Turn on</string>
+    <string name="lights_turn_off_desc">Turn off</string>
+    <string name="lights_section_color">COLOR</string>
+    <string name="lights_section_presets_hint">PRESETS (LONG-PRESS TO EDIT)</string>
+    <string name="lights_manage">Manage</string>
+    <string name="lights_save_preset">+ Save Preset</string>
+    <string name="lights_section_in_group">LIGHTS IN GROUP</string>
+    <string name="lights_delete_group">Delete Group</string>
+    <string name="lights_remove_light">Remove Light</string>
+    <string name="lights_preset_new_title">New Light Preset</string>
+    <string name="lights_preset_edit_title">Edit Light Preset</string>
+    <string name="lights_white_temp">White Temp</string>
+    <string name="lights_color_rgb">Color (RGB)</string>
+    <string name="lights_presets_title">Light Presets</string>
+    <string name="lights_presets_sub">Tap any preset to edit its name, brightness, color temperature, or color.</string>
+    <string name="lights_presets_empty">No presets yet. Tap + New Preset below to create one.</string>
+    <string name="lights_power_on">Power on</string>
+    <string name="lights_edit_chevron">Edit ›</string>
+    <string name="lights_new_preset_btn">+ New Preset</string>
+    <string name="lights_reset_defaults">Reset Defaults</string>
+    <string name="lights_add_title">Add Smart Lights</string>
+    <string name="lights_scanning_wifi">Scanning Wi-Fi for smart lights…</string>
+    <string name="lights_scan_again">Scan again</string>
+    <string name="lights_add_by_ip_header">OR ADD BY IP (YEELIGHT PORT 55443)</string>
+    <string name="lights_none_found_auto">No lights found automatically. Ensure LAN Control is enabled or enter IP below.</string>
+    <plurals name="lights_found_count">
+        <item quantity="one">Found %1$d light</item>
+        <item quantity="other">Found %1$d lights</item>
+    </plurals>
+    <string name="lights_add_all_new_fmt">Add All (%1$d new)</string>
+    <plurals name="lights_added_count">
+        <item quantity="one">Added %1$d light</item>
+        <item quantity="other">Added %1$d lights</item>
+    </plurals>
+    <string name="lights_added_badge">Added</string>
+    <string name="lights_added_name_fmt">Added %1$s</string>
+    <string name="lights_group_new_title">New Light Group</string>
+    <string name="lights_group_edit_title">Edit Group</string>
+    <string name="lights_section_in_group_drag">LIGHTS IN GROUP (OR DRAG LATER)</string>
+    <string name="lights_all_on">All On</string>
+    <string name="lights_all_off">All Off</string>
+    <string name="lights_refresh_desc">Refresh light states</string>
+    <string name="lights_group_tip">Tap + Group to create a group, then drag lights straight into it.</string>
+    <string name="lights_drop_remove_group">Drop here to remove from group</string>
+    <string name="lights_header_count_fmt">LIGHTS (%1$d)  %2$s</string>
+    <string name="lights_add_light_btn">+ Add Light</string>
+    <string name="lights_drop_pull_out_fmt">Drop here to pull %1$s out of %2$s</string>
+    <string name="lights_empty_title">No Smart Lights Yet</string>
+    <string name="lights_empty_body">Scan your Wi-Fi network for Yeelight bulbs, or add one by IP.\n\nTip: Enable LAN Control for each bulb in the Yeelight app first.</string>
+    <string name="lights_scan_btn">Scan for Lights</string>
+    <string name="lights_drag_to_group_toast_fmt">Drag a light onto %1$s to add it</string>
+    <string name="lights_edit_group_desc_fmt">Edit &amp; adjust %1$s</string>
+    <string name="lights_bright_short">Bright</string>
+    <string name="lights_temp_short">Temp</string>
+    <string name="lights_create_preset_desc">Create new light preset</string>
+    <string name="lights_drag_drop_here">Drag ≡ on any light below and drop it here</string>
+    <string name="lights_drag_into_group_desc_fmt">Drag %1$s into a group</string>
+    <string name="lights_color_settings_desc_fmt">Color &amp; settings for %1$s</string>
+    <string name="lights_group_empty">Empty · drop lights here</string>
+    <string name="lights_group_all_on_fmt">All on · %1$d%%</string>
+    <string name="lights_group_some_on_fmt">%1$d/%2$d on · %3$d%%</string>
+    <plurals name="lights_group_off_count">
+        <item quantity="one">Off · %1$d light</item>
+        <item quantity="other">Off · %1$d lights</item>
+    </plurals>
+    <string name="lights_status_checking_fmt">Checking · %1$s</string>
+    <string name="lights_status_offline_fmt">Offline · %1$s</string>
+    <string name="lights_status_on_bright_fmt">On · %1$d%%</string>
+
+    <!-- Home-Screen Widgets Configuration & Status -->
+    <string name="widget_accept_pairing_fmt">Accept pairing on %1$s, then tap again</string>
+    <string name="widget_config_mini_title">Configure Remote Bar</string>
+    <string name="widget_config_dpad_title">Configure D-Pad Remote</string>
+    <string name="widget_config_quick_title">Configure Shortcut Button</string>
+    <string name="widget_config_mini_sub">Tap any button to edit or remove · Drag horizontally to reorder</string>
+    <string name="widget_config_dpad_sub">Tap any button to customize · Drag buttons to swap or reorder</string>
+    <string name="widget_config_quick_sub">Preview updates live as you pick a device and action</string>
+    <string name="widget_save_btn">Save Widget</string>
+    <string name="widget_header_overlay_btn">Header Overlay Button</string>
+    <string name="widget_row_command">Command</string>
+    <string name="widget_row_pc_device">PC Device</string>
+    <string name="widget_row_key_shortcut">Key Shortcut</string>
+    <string name="widget_row_app_shortcut">App Shortcut</string>
+    <string name="widget_row_lights_group">Lights / Group</string>
+    <string name="widget_row_lights_action">Lights Action</string>
+    <string name="widget_row_device_to_open">Device to Open</string>
+    <string name="widget_custom_label_hint">Leave blank for automatic label</string>
+    <string name="widget_choose_pc_shortcut_first">Choose a PC shortcut first</string>
+    <string name="widget_choose_app_shortcut_first">Choose an app shortcut first</string>
+    <string name="widget_slot_title_fmt">%1$s Slot</string>
+    <string name="widget_remove_button_fmt">Remove \"%1$s\"</string>
+    <string name="widget_edit_button_title">Edit Button</string>
+    <string name="widget_all_buttons_added">All supported buttons are already added</string>
+    <string name="widget_add_button_title">Add Button</string>
+    <string name="widget_select_device_title">Select Device</string>
+    <string name="widget_select_command_title">Select Command</string>
+    <string name="widget_no_pc_shortcuts">No PC shortcuts saved yet</string>
+    <string name="widget_select_pc_shortcut_title">Select PC Shortcut</string>
+    <string name="widget_open_app_shortcuts_first">Open Settings › App Shortcuts on this device first</string>
+    <string name="widget_select_app_title">Select App</string>
+    <string name="widget_all_lights_fmt">All lights (%1$s)</string>
+    <string name="widget_select_lights_group_title">Select Lights / Group</string>
+    <string name="widget_preset_fmt">Preset: %1$s</string>
+    <string name="widget_select_lights_action_title">Select Lights Action</string>
+    <string name="widget_bottom_bar_header">BOTTOM BAR · SHOWN WHEN RESIZED TALLER</string>
+    <string name="widget_reset_default_layout">Reset to default layout</string>
+    <string name="widget_add_button_chip">+ Add button</string>
+    <string name="widget_tap_to_setup">Tap to setup</string>
+    <string name="widget_screen_off_lg_only">Screen Off is supported on LG webOS TVs</string>
+    <string name="widget_slot_top_left">Top-Left</string>
+    <string name="widget_slot_top_center">Top-Center</string>
+    <string name="widget_slot_top_right">Top-Right</string>
+    <string name="widget_slot_middle_left">Middle-Left</string>
+    <string name="widget_slot_center">Center</string>
+    <string name="widget_slot_middle_right">Middle-Right</string>
+    <string name="widget_slot_bottom_left">Bottom-Left</string>
+    <string name="widget_slot_bottom_center">Bottom-Center</string>
+    <string name="widget_slot_bottom_right">Bottom-Right</string>
+    <string name="widget_slot_button_fallback">Button</string>
+    <string name="widget_pad_default_suffix_fmt">%1$s (default: %2$s)</string>
 </resources>

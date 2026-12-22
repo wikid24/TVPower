@@ -96,7 +96,7 @@ class SettingsActivity : AppCompatActivity() {
                 } else {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
-                            Toast.makeText(this, "Backup temporary file expired", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, getString(R.string.settings_backup_temp_expired), Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -193,7 +193,7 @@ class SettingsActivity : AppCompatActivity() {
             val items = options.map { mode ->
                 Triple(mode.id, QuickAccessPrefs.padModeFullLabel(mode, caps), mode == current)
             }
-            showPickerSheet("Default Navigation Pad", items) { id ->
+            showPickerSheet(getString(R.string.settings_default_nav_pad_title), items) { id ->
                 QuickAccessPrefs.setInAppPreferredPadMode(prefs, activeDev.id, QuickAccessPrefs.PadStartMode.fromId(id))
                 refreshDefaultNavPadRow()
                 refreshQuickAccessUi()
@@ -226,7 +226,7 @@ class SettingsActivity : AppCompatActivity() {
             val items = com.nic.lgpower.core.AirMouseEngine.SENSITIVITY_PRESETS.map { (v, label) ->
                 Triple(v.toString(), label, kotlin.math.abs(v - cur) < 0.05f)
             }
-            showPickerSheet("Air Mouse Sensitivity", items) { picked ->
+            showPickerSheet(getString(R.string.air_mouse_sensitivity_title), items) { picked ->
                 picked.toFloatOrNull()?.let { v ->
                     com.nic.lgpower.core.AirMouseEngine.setSensitivity(prefs, devId, v)
                     refreshAirMouseSensLabels()
@@ -303,7 +303,7 @@ class SettingsActivity : AppCompatActivity() {
             // A static remote left on for hours is exactly what burns in an OLED phone
             showWarningSheet(
                 chipText = "SCREEN STAYS ON",
-                title = "Careful with OLED screens",
+                title = getString(R.string.settings_oled_warning_title),
                 body = "The remote will keep the screen awake for as long as it's open, even if you put the phone down. " +
                     "On an OLED phone that can burn the remote layout into the panel over time, and it drains the battery. " +
                     "Meant for a spare phone used as a dedicated remote.",
@@ -387,7 +387,7 @@ class SettingsActivity : AppCompatActivity() {
 
         findViewById<TextView>(R.id.tv_app_status).text =
             "Version ${BuildConfig.VERSION_NAME} · free, open source, no ads"
-        findViewById<TextView>(R.id.tv_current_version).text = "Installed: v${BuildConfig.VERSION_NAME}"
+        findViewById<TextView>(R.id.tv_current_version).text = getString(R.string.settings_installed_version_fmt, BuildConfig.VERSION_NAME)
         findViewById<View>(R.id.row_check_updates).setOnClickListener {
             AppUpdater.checkInteractive(this, prefs)
         }
@@ -403,7 +403,7 @@ class SettingsActivity : AppCompatActivity() {
                     java.io.File(dir, "pending_export.tvpower").apply { writeBytes(bytes) }
                 }.getOrNull()
                 if (staged == null) {
-                    Toast.makeText(this, "Could not prepare backup file", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.settings_backup_prepare_failed), Toast.LENGTH_SHORT).show()
                     return@showBackupSheet
                 }
                 pendingBackupPath = staged.absolutePath
@@ -412,7 +412,7 @@ class SettingsActivity : AppCompatActivity() {
                 }.onFailure {
                     pendingBackupPath = null
                     runCatching { staged.delete() }
-                    Toast.makeText(this, "Could not open file picker", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.settings_file_picker_failed), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -420,7 +420,7 @@ class SettingsActivity : AppCompatActivity() {
             runCatching {
                 restoreBackupLauncher.launch(SettingsBackupUi.createOpenDocumentIntent())
             }.onFailure {
-                Toast.makeText(this, "Could not open file picker", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.settings_file_picker_failed), Toast.LENGTH_SHORT).show()
             }
         }
         findViewById<View>(R.id.row_contact).setOnClickListener { ContactMail.open(this) }
@@ -477,10 +477,10 @@ class SettingsActivity : AppCompatActivity() {
             val active = TvStore.active(prefs) ?: return@setOnClickListener
             val currentStyle = RemotePrefs.getShortcutStyle(prefs)
             showPickerSheet(
-                title = "${active.name} Shortcut Style",
+                title = getString(R.string.settings_shortcut_style_title_fmt, active.name),
                 items = listOf(
-                    Triple(RemotePrefs.STYLE_ICONS, "Compact icons (saves space)", currentStyle == RemotePrefs.STYLE_ICONS),
-                    Triple(RemotePrefs.STYLE_BUTTONS, "Large buttons", currentStyle == RemotePrefs.STYLE_BUTTONS),
+                    Triple(RemotePrefs.STYLE_ICONS, getString(R.string.settings_shortcut_style_icons_desc), currentStyle == RemotePrefs.STYLE_ICONS),
+                    Triple(RemotePrefs.STYLE_BUTTONS, getString(R.string.settings_shortcut_style_buttons), currentStyle == RemotePrefs.STYLE_BUTTONS),
                 )
             ) { choice ->
                 TvStore.updateShortcutStyle(prefs, active.id, choice)
@@ -567,7 +567,7 @@ class SettingsActivity : AppCompatActivity() {
                         loadAppsSpinner.visibility = View.GONE
                         loadBtn.isEnabled = true
                         if (apps.isEmpty()) {
-                            Toast.makeText(this, "No apps returned by Samsung TV", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, getString(R.string.settings_no_apps_samsung), Toast.LENGTH_SHORT).show()
                             return@runOnUiThread
                         }
                         adapter.setApps(apps, adapter.selectedApps.ifEmpty { samsungClient.loadShortcuts() })
@@ -591,7 +591,7 @@ class SettingsActivity : AppCompatActivity() {
                             return@runOnUiThread
                         }
                         if (apps.isEmpty()) {
-                            Toast.makeText(this, "No apps returned by Roku", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, getString(R.string.settings_no_apps_roku), Toast.LENGTH_SHORT).show()
                             return@runOnUiThread
                         }
                         adapter.setApps(apps, adapter.selectedApps.ifEmpty { rokuClient.loadShortcuts() })
@@ -640,7 +640,7 @@ class SettingsActivity : AppCompatActivity() {
                             return@runOnUiThread
                         }
                         if (apps.isEmpty()) {
-                            Toast.makeText(this, "No apps returned by Sony TV", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, getString(R.string.settings_no_apps_sony), Toast.LENGTH_SHORT).show()
                             return@runOnUiThread
                         }
                         adapter.setApps(apps, adapter.selectedApps.ifEmpty { sonyClient.loadShortcuts() })
@@ -665,7 +665,7 @@ class SettingsActivity : AppCompatActivity() {
                             return@runOnUiThread
                         }
                         if (addons.isEmpty()) {
-                            Toast.makeText(this, "No add-ons installed on Kodi", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, getString(R.string.settings_no_addons_kodi), Toast.LENGTH_SHORT).show()
                             return@runOnUiThread
                         }
                         adapter.setApps(addons, adapter.selectedApps.ifEmpty { kodiClient.loadShortcuts() })
@@ -689,7 +689,7 @@ class SettingsActivity : AppCompatActivity() {
                         return@runOnUiThread
                     }
                     if (apps.isEmpty()) {
-                        Toast.makeText(this, "No apps returned by TV", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, getString(R.string.settings_no_apps_tv), Toast.LENGTH_SHORT).show()
                         return@runOnUiThread
                     }
                     adapter.setApps(apps, adapter.selectedApps.ifEmpty { client.loadShortcuts() })
@@ -756,7 +756,7 @@ class SettingsActivity : AppCompatActivity() {
             val apps = client.loadShortcuts()
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (inputs.isEmpty()) Toast.makeText(this, "Turn the TV on once to list its inputs here", Toast.LENGTH_LONG).show()
+                if (inputs.isEmpty()) Toast.makeText(this, getString(R.string.settings_turn_tv_on_inputs), Toast.LENGTH_LONG).show()
                 showWakeActionPicker(inputs, apps)
             }
         }
@@ -955,7 +955,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     internal fun updateSummary(chosen: List<DeviceApp>) {
-        tvShortcutsSummary.text = "Tap to add or remove · Long-press to reorder · ${chosen.size}/8 selected"
+        tvShortcutsSummary.text = getString(R.string.settings_shortcuts_selected_fmt, chosen.size)
     }
 
     companion object {

@@ -116,7 +116,7 @@ class QuickPadActivity : AppCompatActivity() {
         val configuredTargetId = intent.getStringExtra(EXTRA_TARGET_ID).orEmpty()
         val resolved = QuickAccessPrefs.resolveControllableDevice(prefs, configuredTargetId)
         if (resolved == null) {
-            Toast.makeText(this, "No controllable device saved", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.quickpad_no_device), Toast.LENGTH_SHORT).show()
             finish()
             return
         }
@@ -349,29 +349,29 @@ class QuickPadActivity : AppCompatActivity() {
     private fun applyBtOverlayState(st: BluetoothHidClient.State) {
         when (st) {
             is BluetoothHidClient.State.Connected -> {
-                setHeaderStatus("Connected · Bluetooth PC", WidgetConnectionStatus.COLOR_CONNECTED)
+                setHeaderStatus(getString(R.string.quickpad_connected_fmt, "Bluetooth PC"), WidgetConnectionStatus.COLOR_CONNECTED)
                 WidgetConnectionStatus.recordResult(this, targetDevice.id, connected = true)
             }
             BluetoothHidClient.State.Connecting ->
-                setHeaderStatus("Connecting via Bluetooth…", WidgetConnectionStatus.COLOR_CONNECTING)
+                setHeaderStatus(getString(R.string.quickpad_connecting_bt), WidgetConnectionStatus.COLOR_CONNECTING)
             BluetoothHidClient.State.BluetoothOff -> {
-                setHeaderStatus("Bluetooth is off", WidgetConnectionStatus.COLOR_DISCONNECTED)
+                setHeaderStatus(getString(R.string.quickpad_bt_off), WidgetConnectionStatus.COLOR_DISCONNECTED)
                 WidgetConnectionStatus.recordResult(this, targetDevice.id, connected = false)
             }
             BluetoothHidClient.State.NeedsPermission -> {
-                setHeaderStatus("Bluetooth permission required — open app", WidgetConnectionStatus.COLOR_DISCONNECTED)
+                setHeaderStatus(getString(R.string.quickpad_bt_perm_open_app), WidgetConnectionStatus.COLOR_DISCONNECTED)
                 WidgetConnectionStatus.recordResult(this, targetDevice.id, connected = false)
             }
             is BluetoothHidClient.State.NotPaired -> {
-                setHeaderStatus("Not paired — tap Open App to pair", WidgetConnectionStatus.COLOR_PAIRING)
+                setHeaderStatus(getString(R.string.quickpad_bt_not_paired_open_app), WidgetConnectionStatus.COLOR_PAIRING)
                 WidgetConnectionStatus.recordResult(this, targetDevice.id, connected = false)
             }
             BluetoothHidClient.State.Unsupported -> {
-                setHeaderStatus("Bluetooth HID requires Android 9+", WidgetConnectionStatus.COLOR_DISCONNECTED)
+                setHeaderStatus(getString(R.string.pc_banner_bt_android9), WidgetConnectionStatus.COLOR_DISCONNECTED)
                 WidgetConnectionStatus.recordResult(this, targetDevice.id, connected = false)
             }
             BluetoothHidClient.State.Disconnected -> {
-                setHeaderStatus("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED)
+                setHeaderStatus(getString(R.string.quickpad_not_connected_retry), WidgetConnectionStatus.COLOR_DISCONNECTED)
                 WidgetConnectionStatus.recordResult(this, targetDevice.id, connected = false)
             }
         }
@@ -380,17 +380,17 @@ class QuickPadActivity : AppCompatActivity() {
     private fun applyWifiOverlayState(st: WifiPcClient.State) {
         when (st) {
             is WifiPcClient.State.Connected -> {
-                setHeaderStatus("Connected · Wi-Fi PC", WidgetConnectionStatus.COLOR_CONNECTED)
+                setHeaderStatus(getString(R.string.quickpad_connected_fmt, "Wi-Fi PC"), WidgetConnectionStatus.COLOR_CONNECTED)
                 WidgetConnectionStatus.recordResult(this, targetDevice.id, connected = true)
             }
             WifiPcClient.State.Connecting ->
-                setHeaderStatus("Connecting to Wi-Fi PC…", WidgetConnectionStatus.COLOR_CONNECTING)
+                setHeaderStatus(getString(R.string.quickpad_connecting_fmt, "Wi-Fi PC"), WidgetConnectionStatus.COLOR_CONNECTING)
             WifiPcClient.State.NeedsPairing -> {
-                setHeaderStatus("Pairing required — tap Open App", WidgetConnectionStatus.COLOR_PAIRING)
+                setHeaderStatus(getString(R.string.quickpad_wifi_pair_open_app), WidgetConnectionStatus.COLOR_PAIRING)
                 WidgetConnectionStatus.recordResult(this, targetDevice.id, connected = false)
             }
             WifiPcClient.State.Disconnected -> {
-                setHeaderStatus("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED)
+                setHeaderStatus(getString(R.string.quickpad_not_connected_retry), WidgetConnectionStatus.COLOR_DISCONNECTED)
                 WidgetConnectionStatus.recordResult(this, targetDevice.id, connected = false)
             }
         }
@@ -423,7 +423,7 @@ class QuickPadActivity : AppCompatActivity() {
                 if (!forceReconnect && wifi.isConnectedTo(dev.ip)) {
                     applyWifiOverlayState(wifi.state())
                 } else {
-                    setHeaderStatus("Connecting to Wi-Fi PC…", 0xFF888888.toInt())
+                    setHeaderStatus(getString(R.string.quickpad_connecting_fmt, "Wi-Fi PC"), 0xFF888888.toInt())
                 }
                 AppExecutors.io {
                     if (dev.ip.isNotBlank() && dev.clientKey.isNotBlank()) {
@@ -455,7 +455,7 @@ class QuickPadActivity : AppCompatActivity() {
                 ) {
                     applyBtOverlayState(cur)
                 } else {
-                    setHeaderStatus("Connecting via Bluetooth…", 0xFF888888.toInt())
+                    setHeaderStatus(getString(R.string.quickpad_connecting_bt), 0xFF888888.toInt())
                     AppExecutors.io {
                         if (!isFinishing && !isDestroyed && TvStore.isBtPc(targetDevice) && dev.ip.isNotBlank()) {
                             if (forceReconnect) {
@@ -470,9 +470,9 @@ class QuickPadActivity : AppCompatActivity() {
             TvStore.isLgTv(dev) -> {
                 val lgClient = lgWebOsClientFor(dev)
                 if (!forceReconnect && lgClient.commandMaybeUp()) {
-                    setHeaderStatus("Connected · LG TV", WidgetConnectionStatus.COLOR_CONNECTED)
+                    setHeaderStatus(getString(R.string.quickpad_connected_fmt, "LG TV"), WidgetConnectionStatus.COLOR_CONNECTED)
                 } else {
-                    setHeaderStatus("Connecting to LG TV…", WidgetConnectionStatus.COLOR_CONNECTING)
+                    setHeaderStatus(getString(R.string.quickpad_connecting_fmt, "LG TV"), WidgetConnectionStatus.COLOR_CONNECTING)
                 }
                 AppExecutors.io {
                     if (forceReconnect) {
@@ -484,16 +484,16 @@ class QuickPadActivity : AppCompatActivity() {
                         if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
                             when (probeRes) {
                                 WebOsClient.Result.Success -> {
-                                    setHeaderStatus("Connected · LG TV", WidgetConnectionStatus.COLOR_CONNECTED)
+                                    setHeaderStatus(getString(R.string.quickpad_connected_fmt, "LG TV"), WidgetConnectionStatus.COLOR_CONNECTED)
                                     HomeNetworkDetector.recordHomeNetwork(this, prefs)
                                     WidgetConnectionStatus.recordResult(this, dev.id, connected = true)
                                 }
                                 WebOsClient.Result.NeedsPairing -> {
-                                    setHeaderStatus("Accept pairing on TV", WidgetConnectionStatus.COLOR_PAIRING)
+                                    setHeaderStatus(getString(R.string.quickpad_accept_pairing_tv), WidgetConnectionStatus.COLOR_PAIRING)
                                     WidgetConnectionStatus.recordResult(this, dev.id, connected = false)
                                 }
                                 is WebOsClient.Result.Error -> {
-                                    setHeaderStatus("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED)
+                                    setHeaderStatus(getString(R.string.quickpad_not_connected_retry), WidgetConnectionStatus.COLOR_DISCONNECTED)
                                     WidgetConnectionStatus.recordResult(this, dev.id, connected = false)
                                 }
                             }
@@ -507,7 +507,7 @@ class QuickPadActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
                             if (ready || ShieldClient.isConnectedTo(dev.ip)) {
-                                setHeaderStatus("Connected · NVIDIA Shield", WidgetConnectionStatus.COLOR_CONNECTED)
+                                setHeaderStatus(getString(R.string.quickpad_connected_fmt, "NVIDIA Shield"), WidgetConnectionStatus.COLOR_CONNECTED)
                                 WidgetConnectionStatus.recordResult(this, dev.id, connected = true)
                             }
                         }
@@ -516,9 +516,9 @@ class QuickPadActivity : AppCompatActivity() {
                 shieldMouseCallback = cb
                 mouse.addConnectionListener(cb)
                 if (!forceReconnect && (mouse.isReadyFor(dev.ip) || ShieldClient.isConnectedTo(dev.ip))) {
-                    setHeaderStatus("Connected · NVIDIA Shield", WidgetConnectionStatus.COLOR_CONNECTED)
+                    setHeaderStatus(getString(R.string.quickpad_connected_fmt, "NVIDIA Shield"), WidgetConnectionStatus.COLOR_CONNECTED)
                 } else {
-                    setHeaderStatus("Connecting to Shield…", WidgetConnectionStatus.COLOR_CONNECTING)
+                    setHeaderStatus(getString(R.string.quickpad_connecting_fmt, "Shield"), WidgetConnectionStatus.COLOR_CONNECTING)
                 }
                 AppExecutors.io {
                     val shield = if (dev.id == TvStore.activeId(prefs)) {
@@ -536,11 +536,11 @@ class QuickPadActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
                             if (ready) {
-                                setHeaderStatus("Connected · NVIDIA Shield", WidgetConnectionStatus.COLOR_CONNECTED)
+                                setHeaderStatus(getString(R.string.quickpad_connected_fmt, "NVIDIA Shield"), WidgetConnectionStatus.COLOR_CONNECTED)
                                 HomeNetworkDetector.recordHomeNetwork(this, prefs)
                                 WidgetConnectionStatus.recordResult(this, dev.id, connected = true)
                             } else {
-                                setHeaderStatus("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED)
+                                setHeaderStatus(getString(R.string.quickpad_not_connected_retry), WidgetConnectionStatus.COLOR_DISCONNECTED)
                                 WidgetConnectionStatus.recordResult(this, dev.id, connected = false)
                             }
                         }
@@ -549,9 +549,9 @@ class QuickPadActivity : AppCompatActivity() {
             }
             TvStore.isAndroidTv(dev) -> {
                 if (!forceReconnect && ShieldClient.isConnectedTo(dev.ip)) {
-                    setHeaderStatus("Connected · Android TV", WidgetConnectionStatus.COLOR_CONNECTED)
+                    setHeaderStatus(getString(R.string.quickpad_connected_fmt, "Android TV"), WidgetConnectionStatus.COLOR_CONNECTED)
                 } else {
-                    setHeaderStatus("Connecting to Android TV…", WidgetConnectionStatus.COLOR_CONNECTING)
+                    setHeaderStatus(getString(R.string.quickpad_connecting_fmt, "Android TV"), WidgetConnectionStatus.COLOR_CONNECTING)
                 }
                 AppExecutors.io {
                     val shield = if (dev.id == TvStore.activeId(prefs)) {
@@ -564,11 +564,11 @@ class QuickPadActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
                             if (ready) {
-                                setHeaderStatus("Connected · Android TV", WidgetConnectionStatus.COLOR_CONNECTED)
+                                setHeaderStatus(getString(R.string.quickpad_connected_fmt, "Android TV"), WidgetConnectionStatus.COLOR_CONNECTED)
                                 HomeNetworkDetector.recordHomeNetwork(this, prefs)
                                 WidgetConnectionStatus.recordResult(this, dev.id, connected = true)
                             } else {
-                                setHeaderStatus("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED)
+                                setHeaderStatus(getString(R.string.quickpad_not_connected_retry), WidgetConnectionStatus.COLOR_DISCONNECTED)
                                 WidgetConnectionStatus.recordResult(this, dev.id, connected = false)
                             }
                         }
@@ -577,9 +577,9 @@ class QuickPadActivity : AppCompatActivity() {
             }
             TvStore.isSamsung(dev) -> {
                 if (!forceReconnect && SamsungTvClient.isConnectedTo(dev.ip)) {
-                    setHeaderStatus("Connected · Samsung TV", WidgetConnectionStatus.COLOR_CONNECTED)
+                    setHeaderStatus(getString(R.string.quickpad_connected_fmt, "Samsung TV"), WidgetConnectionStatus.COLOR_CONNECTED)
                 } else {
-                    setHeaderStatus("Connecting to Samsung TV…", WidgetConnectionStatus.COLOR_CONNECTING)
+                    setHeaderStatus(getString(R.string.quickpad_connecting_fmt, "Samsung TV"), WidgetConnectionStatus.COLOR_CONNECTING)
                 }
                 AppExecutors.io {
                     val samsung = if (dev.id == TvStore.activeId(prefs)) {
@@ -593,11 +593,11 @@ class QuickPadActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
                             if (online) {
-                                setHeaderStatus("Connected · Samsung TV", WidgetConnectionStatus.COLOR_CONNECTED)
+                                setHeaderStatus(getString(R.string.quickpad_connected_fmt, "Samsung TV"), WidgetConnectionStatus.COLOR_CONNECTED)
                                 HomeNetworkDetector.recordHomeNetwork(this, prefs)
                                 WidgetConnectionStatus.recordResult(this, dev.id, connected = true)
                             } else {
-                                setHeaderStatus("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED)
+                                setHeaderStatus(getString(R.string.quickpad_not_connected_retry), WidgetConnectionStatus.COLOR_DISCONNECTED)
                                 WidgetConnectionStatus.recordResult(this, dev.id, connected = false)
                             }
                         }
@@ -605,18 +605,18 @@ class QuickPadActivity : AppCompatActivity() {
                 }
             }
             TvStore.isRoku(dev) -> {
-                setHeaderStatus("Connecting to Roku…", WidgetConnectionStatus.COLOR_CONNECTING)
+                setHeaderStatus(getString(R.string.quickpad_connecting_fmt, "Roku"), WidgetConnectionStatus.COLOR_CONNECTING)
                 AppExecutors.io {
                     val info = RokuClient(this).probeInfo(dev.ip)
                     val online = info?.isPoweredOn == true
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
                             if (online) {
-                                setHeaderStatus("Connected · Roku", WidgetConnectionStatus.COLOR_CONNECTED)
+                                setHeaderStatus(getString(R.string.quickpad_connected_fmt, "Roku"), WidgetConnectionStatus.COLOR_CONNECTED)
                                 HomeNetworkDetector.recordHomeNetwork(this, prefs)
                                 WidgetConnectionStatus.recordResult(this, dev.id, connected = true)
                             } else {
-                                setHeaderStatus("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED)
+                                setHeaderStatus(getString(R.string.quickpad_not_connected_retry), WidgetConnectionStatus.COLOR_DISCONNECTED)
                                 WidgetConnectionStatus.recordResult(this, dev.id, connected = false)
                             }
                         }
@@ -626,58 +626,58 @@ class QuickPadActivity : AppCompatActivity() {
             TvStore.isFireTv(dev) || TvStore.isVizio(dev) || TvStore.isSony(dev) ||
                 TvStore.isKodi(dev) || TvStore.isPlex(dev) || TvStore.isJellyfin(dev) -> {
                 val brand = caps.displayLabel
-                setHeaderStatus("Connecting to $brand…", WidgetConnectionStatus.COLOR_CONNECTING)
+                setHeaderStatus(getString(R.string.quickpad_connecting_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTING)
                 AppExecutors.io {
                     val (statusText, statusColor, connected) = when (dev.type) {
                         TvStore.TYPE_FIRE_TV -> {
                             if (com.nic.lgpower.devices.firetv.FireTvClient.isConnectedTo(dev.ip)) {
-                                Triple("Connected · $brand", WidgetConnectionStatus.COLOR_CONNECTED, true)
+                                Triple(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED, true)
                             } else when (com.nic.lgpower.devices.firetv.FireTvClient(this, pinnedTarget = dev).probe()) {
                                 is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.Connected ->
-                                    Triple("Connected · $brand", WidgetConnectionStatus.COLOR_CONNECTED, true)
+                                    Triple(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED, true)
                                 is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.AuthRejected ->
-                                    Triple("Accept ADB prompt on Fire TV", WidgetConnectionStatus.COLOR_PAIRING, false)
+                                    Triple(getString(R.string.quickpad_accept_adb_fire_tv), WidgetConnectionStatus.COLOR_PAIRING, false)
                                 else ->
-                                    Triple("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED, false)
+                                    Triple(getString(R.string.quickpad_not_connected_retry), WidgetConnectionStatus.COLOR_DISCONNECTED, false)
                             }
                         }
                         TvStore.TYPE_VIZIO -> {
                             val on = com.nic.lgpower.devices.vizio.VizioClient(this, pinnedTarget = dev).probePowerMode() == true
-                            if (on) Triple("Connected · $brand", WidgetConnectionStatus.COLOR_CONNECTED, true)
-                            else Triple("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED, false)
+                            if (on) Triple(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED, true)
+                            else Triple(getString(R.string.quickpad_not_connected_retry), WidgetConnectionStatus.COLOR_DISCONNECTED, false)
                         }
                         TvStore.TYPE_SONY -> {
                             val on = com.nic.lgpower.devices.sony.SonyClient(this, pinnedTarget = dev).getPowerStatus() == true
-                            if (on) Triple("Connected · $brand", WidgetConnectionStatus.COLOR_CONNECTED, true)
-                            else Triple("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED, false)
+                            if (on) Triple(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED, true)
+                            else Triple(getString(R.string.quickpad_not_connected_retry), WidgetConnectionStatus.COLOR_DISCONNECTED, false)
                         }
                         TvStore.TYPE_KODI -> {
                             when (com.nic.lgpower.devices.kodi.KodiClient(this, pinnedTarget = dev).ping()) {
                                 is com.nic.lgpower.core.CommandResult.Success ->
-                                    Triple("Connected · $brand", WidgetConnectionStatus.COLOR_CONNECTED, true)
+                                    Triple(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED, true)
                                 is com.nic.lgpower.core.CommandResult.NeedsPairing ->
-                                    Triple("Check Kodi login in Settings", WidgetConnectionStatus.COLOR_PAIRING, false)
+                                    Triple(getString(R.string.quickpad_check_kodi_login), WidgetConnectionStatus.COLOR_PAIRING, false)
                                 else ->
-                                    Triple("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED, false)
+                                    Triple(getString(R.string.quickpad_not_connected_retry), WidgetConnectionStatus.COLOR_DISCONNECTED, false)
                             }
                         }
                         TvStore.TYPE_PLEX -> {
                             val ok = com.nic.lgpower.devices.plex.PlexClient(this, pinnedTarget = dev).pollTimeline() != null
-                            if (ok) Triple("Connected · $brand", WidgetConnectionStatus.COLOR_CONNECTED, true)
-                            else Triple("Not connected · Open Plex player", WidgetConnectionStatus.COLOR_DISCONNECTED, false)
+                            if (ok) Triple(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED, true)
+                            else Triple(getString(R.string.quickpad_open_plex_player), WidgetConnectionStatus.COLOR_DISCONNECTED, false)
                         }
                         TvStore.TYPE_JELLYFIN -> {
                             val (sessions, res) = com.nic.lgpower.devices.jellyfin.JellyfinClient(this, pinnedTarget = dev).listControllableSessions()
                             when {
                                 res is com.nic.lgpower.core.CommandResult.Success && sessions.isNotEmpty() ->
-                                    Triple("Connected · $brand", WidgetConnectionStatus.COLOR_CONNECTED, true)
+                                    Triple(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED, true)
                                 res is com.nic.lgpower.core.CommandResult.NeedsPairing ->
-                                    Triple("Check Jellyfin login in Settings", WidgetConnectionStatus.COLOR_PAIRING, false)
+                                    Triple(getString(R.string.quickpad_check_jellyfin_login), WidgetConnectionStatus.COLOR_PAIRING, false)
                                 else ->
-                                    Triple("No active Jellyfin player", WidgetConnectionStatus.COLOR_DISCONNECTED, false)
+                                    Triple(getString(R.string.quickpad_no_jellyfin_player), WidgetConnectionStatus.COLOR_DISCONNECTED, false)
                             }
                         }
-                        else -> Triple("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED, false)
+                        else -> Triple(getString(R.string.quickpad_not_connected_retry), WidgetConnectionStatus.COLOR_DISCONNECTED, false)
                     }
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
@@ -818,7 +818,7 @@ class QuickPadActivity : AppCompatActivity() {
             setImageResource(R.drawable.ic_close)
             imageTintList = ColorStateList.valueOf(theme.secondaryText)
             background = null
-            contentDescription = "Close"
+            contentDescription = getString(R.string.common_close)
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(6) }
             setOnClickListener { finishAndRemoveTask() }
         }
@@ -924,7 +924,7 @@ class QuickPadActivity : AppCompatActivity() {
         availableModes.forEachIndexed { idx, mode ->
             val selected = mode == activeMode
             val labelText = when {
-                mode == PadMode.TOUCHPAD && !caps.isPc -> "Touchpad"
+                mode == PadMode.TOUCHPAD && !caps.isPc -> getString(R.string.remote_touchpad)
                 else -> mode.label
             }
             val pill = TextView(this).apply {
@@ -1046,7 +1046,7 @@ class QuickPadActivity : AppCompatActivity() {
                             hid = sink,
                             density = d,
                             onDragLockChanged = { locked ->
-                                hint.text = if (locked) "Dragging · Tap to release" else "1-finger move · Tap click · 2-finger scroll / right-click"
+                                hint.text = getString(if (locked) R.string.quickpad_dragging_release else R.string.quickpad_pc_touchpad_hint)
                             },
                         )
                         pcTouchpad = gesture
@@ -1061,7 +1061,7 @@ class QuickPadActivity : AppCompatActivity() {
                         val mouse = ShieldMouseClient.getInstance(this)
                         val paired = mouse.isPaired(targetDevice.ip)
                         if (!paired) {
-                            hint.text = "Pair Shield Mouse inside the main app to use Touchpad"
+                            hint.text = getString(R.string.quickpad_shield_pair_hint)
                         }
                         val gesture = ShieldTouchpadGesture(
                             mouse = mouse,
@@ -1072,7 +1072,7 @@ class QuickPadActivity : AppCompatActivity() {
                         surface.setOnTouchListener { v, ev ->
                             if (!mouse.isPaired(targetDevice.ip)) {
                                 if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) {
-                                    Toast.makeText(this, "Pair Shield Mouse in TV Power app first", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(this, getString(R.string.quickpad_shield_pair_toast), Toast.LENGTH_SHORT).show()
                                 }
                                 true
                             } else {
@@ -1087,7 +1087,7 @@ class QuickPadActivity : AppCompatActivity() {
                                     maybeAutoSwitchLinkedTv()
                                     mouse.click(com.nic.lgpower.devices.androidtv.ShieldMouseProto.BTN_LEFT)
                                 } else {
-                                    Toast.makeText(this, "Pair Shield Mouse in TV Power app first", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(this, getString(R.string.quickpad_shield_pair_toast), Toast.LENGTH_SHORT).show()
                                 }
                             },
                             onRight = {
@@ -1095,7 +1095,7 @@ class QuickPadActivity : AppCompatActivity() {
                                     maybeAutoSwitchLinkedTv()
                                     mouse.click(com.nic.lgpower.devices.androidtv.ShieldMouseProto.BTN_RIGHT)
                                 } else {
-                                    Toast.makeText(this, "Pair Shield Mouse in TV Power app first", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(this, getString(R.string.quickpad_shield_pair_toast), Toast.LENGTH_SHORT).show()
                                 }
                             },
                         )
@@ -1126,9 +1126,9 @@ class QuickPadActivity : AppCompatActivity() {
             runOnUiThread {
                 if (!isFinishing && !isDestroyed && targetDevice.id == devId) {
                     if (outcome.ok) {
-                        setHeaderStatus("Connected · ${caps.displayLabel}", WidgetConnectionStatus.COLOR_CONNECTED)
+                        setHeaderStatus(getString(R.string.quickpad_connected_fmt, caps.displayLabel), WidgetConnectionStatus.COLOR_CONNECTED)
                     } else {
-                        setHeaderStatus("Not connected · Tap to retry", WidgetConnectionStatus.COLOR_DISCONNECTED)
+                        setHeaderStatus(getString(R.string.quickpad_not_connected_retry), WidgetConnectionStatus.COLOR_DISCONNECTED)
                         if (outcome.message != null) {
                             Toast.makeText(this, outcome.message, Toast.LENGTH_SHORT).show()
                         }

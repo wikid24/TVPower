@@ -2,6 +2,7 @@ package com.nic.lgpower.devices.roku
 
 import java.net.URI
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 
 /**
  * Pure-Kotlin Roku External Control Protocol (ECP, local HTTP port 8060) builders & XML parsers.
@@ -132,7 +133,7 @@ object RokuProto {
     }
 
     /** Maps a normalized HDMI input ID (e.g. `HDMI_1`) to its Roku ECP keypress or launch app ID. */
-    fun hdmiKeyFor(hdmiId: String): String = when (hdmiId.uppercase()) {
+    fun hdmiKeyFor(hdmiId: String): String = when (hdmiId.uppercase(Locale.ROOT)) {
         "HDMI_1" -> KEY_INPUT_HDMI1
         "HDMI_2" -> KEY_INPUT_HDMI2
         "HDMI_3" -> KEY_INPUT_HDMI3
@@ -141,7 +142,7 @@ object RokuProto {
         else -> KEY_INPUT_HDMI1
     }
 
-    fun hdmiAppIdFor(hdmiId: String): String = when (hdmiId.uppercase()) {
+    fun hdmiAppIdFor(hdmiId: String): String = when (hdmiId.uppercase(Locale.ROOT)) {
         "HDMI_1" -> "tvinput.hdmi1"
         "HDMI_2" -> "tvinput.hdmi2"
         "HDMI_3" -> "tvinput.hdmi3"
@@ -231,7 +232,7 @@ object RokuProto {
     }
 
     private fun normalizeMac(raw: String): String {
-        val hex = raw.filter { it.isDigit() || it.lowercaseChar() in 'a'..'f' }.uppercase()
+        val hex = raw.filter { it.isDigit() || it.lowercaseChar() in 'a'..'f' }.uppercase(Locale.ROOT)
         if (hex.length != 12) return ""
         return hex.chunked(2).joinToString(":")
     }

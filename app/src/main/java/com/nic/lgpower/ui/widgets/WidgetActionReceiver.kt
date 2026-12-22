@@ -11,6 +11,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.HeadlessIdleReaper
@@ -171,11 +172,11 @@ class WidgetActionReceiver : BroadcastReceiver() {
         }
 
         if (cmd == WidgetCommand.SCREEN_OFF) {
-            if (!TvStore.isLgTv(target)) return "Screen Off is supported on LG webOS TVs"
+            if (!TvStore.isLgTv(target)) return context.getString(R.string.widget_screen_off_lg_only)
             val client = if (isActive) WebOsClient(context) else WebOsClient(context, pinnedTarget = target)
             val res = QuickActionExecutor.runActiveLgWithRetry(client) { client.turnOffScreen() }
             WidgetConnectionStatus.recordResult(context, target.id, connected = (res is WebOsClient.Result.Success))
-            return webOsError(res, target.name)
+            return webOsError(context, res, target.name)
         }
         return null
     }
@@ -305,9 +306,9 @@ class WidgetActionReceiver : BroadcastReceiver() {
         return runCatching { ir.transmit(LgIrCodes.CARRIER_HZ, LgIrCodes.LG_OK_PATTERN); true }.getOrDefault(false)
     }
 
-    private fun webOsError(res: WebOsClient.Result, label: String): String? = when (res) {
+    private fun webOsError(context: Context, res: WebOsClient.Result, label: String): String? = when (res) {
         is WebOsClient.Result.Success -> null
-        is WebOsClient.Result.NeedsPairing -> "Accept pairing on $label, then tap again"
+        is WebOsClient.Result.NeedsPairing -> context.getString(R.string.widget_accept_pairing_fmt, label)
         is WebOsClient.Result.Error -> res.message
     }
 

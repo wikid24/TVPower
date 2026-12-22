@@ -8,6 +8,7 @@ import android.widget.TextView
 import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.TvStore
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * Loads and applies the built-in JSON themes (`assets/themes/<id>.json`) and per-device
@@ -79,7 +80,7 @@ object ThemeManager {
             .mapNotNull { runCatching { loadTheme(context, it) }.getOrNull() }
             .sortedWith(compareBy(
                 { pinnedOrder.indexOf(it.id).let { i -> if (i == -1) Int.MAX_VALUE else i } },
-                { it.name.lowercase() }
+                { it.name.lowercase(Locale.ROOT) }
             ))
     }
 

@@ -482,10 +482,10 @@ class BluetoothWidgetService : Service() {
             if (nm.getNotificationChannel(CHANNEL_ID) != null) return
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Bluetooth Widget Connection",
+                context.getString(R.string.notif_bt_widget_channel_name),
                 NotificationManager.IMPORTANCE_MIN,
             ).apply {
-                description = "Minimal silent status while Bluetooth PC widgets stay connected"
+                description = context.getString(R.string.notif_bt_widget_channel_desc)
                 setShowBadge(false)
                 enableVibration(false)
                 enableLights(false)
@@ -501,16 +501,18 @@ class BluetoothWidgetService : Service() {
             connected: Boolean,
         ): Notification {
             val title = if (connected) {
-                "$deviceName · Bluetooth connected"
+                context.getString(R.string.notif_bt_widget_connected_fmt, deviceName)
             } else {
-                "Connecting to $deviceName…"
+                context.getString(R.string.notif_bt_widget_connecting_fmt, deviceName)
             }
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_transport_bluetooth)
                 .setContentTitle(title)
                 .setContentText(
-                    if (persistent) "Widgets ready · Auto-stops when PC disconnects"
-                    else "Sending command to PC"
+                    context.getString(
+                        if (persistent) R.string.notif_bt_widget_ready_text
+                        else R.string.notif_bt_widget_sending_text
+                    )
                 )
                 .setPriority(NotificationCompat.PRIORITY_MIN)
                 .setSilent(true)
@@ -529,7 +531,7 @@ class BluetoothWidgetService : Service() {
                     disconnectIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
-                builder.addAction(0, "Disconnect", disconnectPi)
+                builder.addAction(0, context.getString(R.string.notif_bt_widget_disconnect), disconnectPi)
             }
             return builder.build()
         }

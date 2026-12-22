@@ -130,7 +130,7 @@ class AppGridAdapter(
                 unselected.add(if (idx == -1) unselected.size else idx, clickedApp)
             } else {
                 if (selected.size >= maxSelected) {
-                    Toast.makeText(context, "Max $maxSelected shortcuts", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.settings_max_shortcuts_fmt, maxSelected), Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
                 unselected.remove(clickedApp)

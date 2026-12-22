@@ -5,6 +5,7 @@ import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceShortcutCodec
 import com.nic.lgpower.core.TvStore
 import java.io.InputStream
+import java.util.Locale
 
 /** LG webOS default shortcuts and thin delegation to device-agnostic [AppIconCache]. */
 internal object WebOsIconCache {
@@ -22,7 +23,7 @@ internal object WebOsIconCache {
         val picked = mutableListOf<DeviceApp>()
         for (w in wanted) {
             if (picked.size >= count) break
-            apps.firstOrNull { a -> a !in picked && (a.id.lowercase().contains(w) || a.title.lowercase() == w || a.title.lowercase().startsWith("$w ")) }
+            apps.firstOrNull { a -> a !in picked && (a.id.lowercase(Locale.ROOT).contains(w) || a.title.lowercase(Locale.ROOT) == w || a.title.lowercase().startsWith("$w ")) }
                 ?.let { picked.add(it) }
         }
         val system = listOf("com.webos.", "com.palm.", "com.lge.", "com.lgsmartplatform")

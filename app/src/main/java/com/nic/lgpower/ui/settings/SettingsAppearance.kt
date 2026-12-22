@@ -151,7 +151,7 @@ internal fun SettingsActivity.refreshDeviceAppearanceRows() {
             ?: ColorUtil.toHex(activeAccent)
     } else {
         dot.visibility = View.GONE
-        label.text = "Off"
+        label.text = getString(R.string.common_off)
     }
 }
 
@@ -161,10 +161,10 @@ internal fun SettingsActivity.openActiveDeviceThemePicker() {
     val globalId = ThemeManager.getGlobalThemeId(this)
     val globalName = themes.firstOrNull { it.id == globalId }?.name ?: "Dark"
     val items = buildList {
-        add(Triple("__follow", "Follow app theme ($globalName)", active.themeId.isNullOrBlank()))
+        add(Triple("__follow", getString(R.string.settings_follow_app_theme_fmt, globalName), active.themeId.isNullOrBlank()))
         themes.forEach { t -> add(Triple(t.id, t.name, t.id == active.themeId)) }
     }
-    showPickerSheet("${active.name} Theme", items) { picked ->
+    showPickerSheet(getString(R.string.settings_device_theme_title_fmt, active.name), items) { picked ->
         val newThemeId = if (picked == "__follow") null else picked
         TvStore.updateAppearance(prefs, active.id, active.accentColor, newThemeId)
         refreshSettingsInPlace()
@@ -179,7 +179,7 @@ internal fun SettingsActivity.refreshDeviceAccentSummary() {
 internal fun SettingsActivity.openDeviceAccentDialog() {
     val devices = TvStore.list(prefs)
     if (devices.isEmpty()) {
-        Toast.makeText(this, "Add a device first to customize its accent color", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.settings_add_device_accent_first), Toast.LENGTH_SHORT).show()
         return
     }
     val theme = ThemeManager.getActiveTheme(this)
@@ -206,13 +206,13 @@ internal fun SettingsActivity.openDeviceAccentDialog() {
     }
 
     root.addView(TextView(this).apply {
-        text = "Device Accent Colors"
+        text = getString(R.string.settings_device_accent_colors)
         textSize = 18f
         setTypeface(null, android.graphics.Typeface.BOLD)
         setTextColor(theme.primaryText)
     })
     root.addView(TextView(this).apply {
-        text = "Off by default. Choose a color per device so each remote stands out."
+        text = getString(R.string.settings_device_accent_colors_sub)
         textSize = 12.5f
         setTextColor(theme.secondaryText)
         layoutParams = android.widget.LinearLayout.LayoutParams(
@@ -436,7 +436,7 @@ internal fun SettingsActivity.openDeviceAccentDialog() {
             layoutParams = android.widget.LinearLayout.LayoutParams(dp(18f), dp(18f))
         })
         customRow.addView(TextView(this).apply {
-            text = if (customColor != null) "Custom (${ColorUtil.toHex(customColor)})" else "Pick a custom color…"
+            text = if (customColor != null) getString(R.string.settings_custom_color_fmt, ColorUtil.toHex(customColor)) else getString(R.string.settings_pick_custom_color)
             textSize = 13f
             setTextColor(if (customColor != null) theme.primaryText else theme.secondaryText)
             layoutParams = android.widget.LinearLayout.LayoutParams(
@@ -454,7 +454,7 @@ internal fun SettingsActivity.openDeviceAccentDialog() {
     renderContent()
 
     val btnDone = Button(this).apply {
-        text = "Done"
+        text = getString(R.string.common_done)
         isAllCaps = false
         textSize = 15f
         setTypeface(null, android.graphics.Typeface.BOLD)

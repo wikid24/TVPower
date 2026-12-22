@@ -12,7 +12,7 @@
     android:tag="section_label"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:text="APPEARANCE"
+    android:text="@string/settings_section_appearance"
     android:textColor="#8E8E93"
     android:textSize="12sp"
     android:letterSpacing="0.06"
@@ -44,7 +44,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Default App Theme"
+            android:text="@string/settings_default_app_theme"
             android:textColor="#FFFFFF"
             android:textSize="15sp" />
 
@@ -53,7 +53,7 @@
             android:tag="row_value"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Dark"
+            android:text="@string/settings_theme_dark"
             android:textColor="#8E8E93"
             android:textSize="15sp"
             android:layout_marginEnd="4dp" />
@@ -75,7 +75,7 @@
     android:tag="section_label"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:text="GENERAL"
+    android:text="@string/settings_section_general"
     android:textColor="#8E8E93"
     android:textSize="12sp"
     android:letterSpacing="0.06"
@@ -111,7 +111,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Keep Screen On"
+                android:text="@string/settings_keep_screen_on"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -120,7 +120,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Prevents your phone from sleeping while using any remote"
+                android:text="@string/settings_keep_screen_on_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 

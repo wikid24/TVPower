@@ -79,31 +79,31 @@ class TvDetailActivity : AppCompatActivity() {
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
                 findViewById<TextView>(R.id.tv_mac_hint).text =
                     "Controls Wi-Fi smart lights (Yeelight LAN Control and future smart home drivers) directly over your local network. Individual bulbs and groups are managed on the Lights screen."
-                findViewById<Button>(R.id.btn_use_tv).text = "Open Lights"
-                findViewById<Button>(R.id.btn_remove_tv).text = "Remove Lights profile"
+                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_open_lights)
+                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_lights)
             }
             isBtPc -> {
-                findViewById<TextView>(R.id.label_tv_ip).text = "Bluetooth Address"
+                findViewById<TextView>(R.id.label_tv_ip).text = getString(R.string.detail_bt_address)
                 findViewById<EditText>(R.id.edit_tv_ip).isEnabled = false
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
                 findViewById<TextView>(R.id.tv_mac_hint).text =
                     "Connects directly over Bluetooth HID as a wireless mouse & keyboard. No companion software is needed on your PC."
-                findViewById<Button>(R.id.btn_use_tv).text = "Use this PC"
-                findViewById<Button>(R.id.btn_remove_tv).text = "Remove this PC"
+                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_pc)
+                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_pc)
             }
             isWifiPc -> {
-                findViewById<TextView>(R.id.label_tv_ip).text = "PC IP Address"
+                findViewById<TextView>(R.id.label_tv_ip).text = getString(R.string.detail_pc_ip_address)
                 findViewById<TextView>(R.id.tv_mac_hint).text =
                     "Connects over Wi-Fi to TV Power PC Server (TCP 47891 / UDP 47892). The MAC address is used by the Wake-on-LAN shortcut to wake your PC from sleep or power-off."
-                findViewById<Button>(R.id.btn_use_tv).text = "Use this PC"
-                findViewById<Button>(R.id.btn_remove_tv).text = "Remove this PC"
+                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_pc)
+                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_pc)
             }
             isShield -> {
                 findViewById<TextView>(R.id.tv_mac_hint).text =
                     "NVIDIA Shield connects over Wi-Fi or Ethernet on TCP port 6466. Assign a static IP in your router if the address changes. HDMI-CEC can wake the Shield when your TV turns on."
-                findViewById<Button>(R.id.btn_use_tv).text = "Use this Shield"
-                findViewById<Button>(R.id.btn_remove_tv).text = "Remove this Shield"
+                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_shield)
+                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_shield)
             }
             isAndroidTv -> {
                 findViewById<TextView>(R.id.tv_mac_hint).text =
@@ -116,58 +116,58 @@ class TvDetailActivity : AppCompatActivity() {
             isRoku -> {
                 findViewById<TextView>(R.id.tv_mac_hint).text =
                     "Roku connects directly over Wi-Fi or Ethernet on ECP port 8060 with no PIN required. On Roku TVs, enable Settings › System › Power › Fast TV Start (or add the MAC address for Wake-on-LAN)."
-                findViewById<Button>(R.id.btn_use_tv).text = "Use this Roku"
-                findViewById<Button>(R.id.btn_remove_tv).text = "Remove this Roku"
+                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_roku)
+                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_roku)
             }
             isFireTv -> {
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
                 findViewById<TextView>(R.id.tv_mac_hint).text =
                     "Controls Amazon Fire TV directly over local LAN ADB (port 5555). Keep ADB Debugging enabled under My Fire TV › Developer Options."
-                findViewById<Button>(R.id.btn_use_tv).text = "Use this Fire TV"
-                findViewById<Button>(R.id.btn_remove_tv).text = "Remove this Fire TV"
+                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_fire_tv)
+                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_fire_tv)
             }
             isVizio -> {
                 findViewById<TextView>(R.id.tv_mac_hint).text =
                     "Controls your Vizio SmartCast TV over local HTTPS (port 7345) using your paired PIN token. MAC address enables Wake-on-LAN."
-                findViewById<Button>(R.id.btn_use_tv).text = "Use this Vizio TV"
-                findViewById<Button>(R.id.btn_remove_tv).text = "Remove this TV"
+                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_vizio)
+                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_tv)
             }
             isSony -> {
                 findViewById<TextView>(R.id.tv_mac_hint).text =
                     "Controls your Sony Bravia TV over local IP Control (JSON-RPC + IRCC on port 80) with your Pre-Shared Key. MAC address enables Wake-on-LAN."
-                findViewById<Button>(R.id.btn_use_tv).text = "Use this Sony TV"
-                findViewById<Button>(R.id.btn_remove_tv).text = "Remove this TV"
+                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_sony)
+                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_tv)
             }
             isKodi -> {
-                findViewById<TextView>(R.id.label_tv_ip).text = "Kodi Address"
+                findViewById<TextView>(R.id.label_tv_ip).text = getString(R.string.detail_kodi_address)
                 findViewById<EditText>(R.id.edit_tv_ip).hint = "192.168.1.x or 192.168.1.x:8080"
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
                 findViewById<TextView>(R.id.tv_mac_hint).text =
                     "Controls Kodi Media Center over local JSON-RPC 2.0 HTTP (default port 8080)."
-                findViewById<Button>(R.id.btn_use_tv).text = "Use this Kodi"
-                findViewById<Button>(R.id.btn_remove_tv).text = "Remove Kodi"
+                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_kodi)
+                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_kodi)
             }
             isPlex -> {
-                findViewById<TextView>(R.id.label_tv_ip).text = "Plex Player Address"
+                findViewById<TextView>(R.id.label_tv_ip).text = getString(R.string.detail_plex_address)
                 findViewById<EditText>(R.id.edit_tv_ip).hint = "192.168.1.x or 192.168.1.x:32500"
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
                 findViewById<TextView>(R.id.tv_mac_hint).text =
                     "Controls your Plex player over the local Plex Companion HTTP API (default port 32500). Ensure \"Advertise as player\" is enabled on the Plex app."
-                findViewById<Button>(R.id.btn_use_tv).text = "Use this Plex"
-                findViewById<Button>(R.id.btn_remove_tv).text = "Remove Plex"
+                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_plex)
+                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_plex)
             }
             isJellyfin -> {
-                findViewById<TextView>(R.id.label_tv_ip).text = "Jellyfin Server Address"
+                findViewById<TextView>(R.id.label_tv_ip).text = getString(R.string.detail_jellyfin_address)
                 findViewById<EditText>(R.id.edit_tv_ip).hint = "192.168.1.x or 192.168.1.x:8096"
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
                 findViewById<TextView>(R.id.tv_mac_hint).text =
                     "Controls active Jellyfin players via your local Jellyfin server (default port 8096). Tap Player on the remote to switch which TV/PC player is controlled."
-                findViewById<Button>(R.id.btn_use_tv).text = "Use this Jellyfin"
-                findViewById<Button>(R.id.btn_remove_tv).text = "Remove Jellyfin"
+                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_jellyfin)
+                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_jellyfin)
             }
         }
         findViewById<Button>(R.id.btn_use_tv).visibility = if (isActive) View.GONE else View.VISIBLE
@@ -193,7 +193,7 @@ class TvDetailActivity : AppCompatActivity() {
                 }
                 isKodi -> {
                     visibility = View.VISIBLE
-                    text = "Update Kodi login"
+                    text = getString(R.string.detail_update_kodi_login)
                     setOnClickListener {
                         save(isBtPc = false, isSmartHome = false)
                         showEditKodiCredentialsDialog()
@@ -201,7 +201,7 @@ class TvDetailActivity : AppCompatActivity() {
                 }
                 isJellyfin -> {
                     visibility = View.VISIBLE
-                    text = "Update Jellyfin API key"
+                    text = getString(R.string.detail_update_jellyfin_key)
                     setOnClickListener {
                         save(isBtPc = false, isSmartHome = false)
                         showEditJellyfinTokenDialog()
@@ -209,7 +209,7 @@ class TvDetailActivity : AppCompatActivity() {
                 }
                 isSony -> {
                     visibility = View.VISIBLE
-                    text = "Update Pre-Shared Key"
+                    text = getString(R.string.detail_update_sony_psk)
                     setOnClickListener {
                         save(isBtPc = false, isSmartHome = false)
                         showEditSonyPskDialog()
@@ -228,29 +228,29 @@ class TvDetailActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_remove_tv).setOnClickListener {
             showWarningSheet(
                 chipText = when {
-                    isSmartHome -> "REMOVE LIGHTS"
-                    isPc -> "REMOVE PC"
-                    isShield -> "REMOVE SHIELD"
-                    isRoku -> "REMOVE ROKU"
-                    isFireTv -> "REMOVE FIRE TV"
-                    isKodi -> "REMOVE KODI"
-                    isPlex -> "REMOVE PLEX"
-                    isJellyfin -> "REMOVE JELLYFIN"
-                    else -> "REMOVE TV"
+                    isSmartHome -> getString(R.string.detail_remove_badge_lights)
+                    isPc -> getString(R.string.detail_remove_badge_pc)
+                    isShield -> getString(R.string.detail_remove_badge_shield)
+                    isRoku -> getString(R.string.detail_remove_badge_roku)
+                    isFireTv -> getString(R.string.detail_remove_badge_fire_tv)
+                    isKodi -> getString(R.string.detail_remove_badge_kodi)
+                    isPlex -> getString(R.string.detail_remove_badge_plex)
+                    isJellyfin -> getString(R.string.detail_remove_badge_jellyfin)
+                    else -> getString(R.string.detail_remove_badge_tv)
                 },
-                title = "Remove ${tv.name}?",
+                title = getString(R.string.dialog_remove_device_title_fmt, tv.name),
                 body = when {
-                    isSmartHome -> "This Lights profile and its saved smart lights and groups are removed from TV Power. Your bulbs themselves are unaffected."
-                    isBtPc -> "This PC and its custom shortcuts are removed from TV Power. Your phone's system Bluetooth pairing is unchanged."
-                    isWifiPc -> "This Wi-Fi PC and its custom shortcuts are removed from TV Power. Pairing again will ask for a 6-digit PIN from the PC taskbar."
-                    isShield -> "The pairing with this NVIDIA Shield is forgotten. Adding it again asks for a new pairing code on the screen."
-                    isRoku -> "This Roku and its saved channel shortcuts are removed from TV Power. You can re-add it anytime with one tap."
-                    isFireTv -> "This Fire TV and its saved app shortcuts are removed from TV Power."
-                    isSony -> "This Sony TV and its saved Pre-Shared Key and shortcuts are removed from TV Power."
-                    isKodi -> "This Kodi media center and its saved add-on shortcuts are removed from TV Power."
-                    isPlex -> "This Plex player is removed from TV Power. You can re-add it anytime."
-                    isJellyfin -> "This Jellyfin server profile and saved token are removed from TV Power."
-                    else -> "The pairing with this TV is forgotten. Adding it again asks the TV to pair once more."
+                    isSmartHome -> getString(R.string.detail_remove_msg_lights)
+                    isBtPc -> getString(R.string.detail_remove_msg_bt_pc)
+                    isWifiPc -> getString(R.string.detail_remove_msg_wifi_pc)
+                    isShield -> getString(R.string.detail_remove_msg_shield)
+                    isRoku -> getString(R.string.detail_remove_msg_roku)
+                    isFireTv -> getString(R.string.detail_remove_msg_fire_tv)
+                    isSony -> getString(R.string.detail_remove_msg_sony)
+                    isKodi -> getString(R.string.detail_remove_msg_kodi)
+                    isPlex -> getString(R.string.detail_remove_msg_plex)
+                    isJellyfin -> getString(R.string.detail_remove_msg_jellyfin)
+                    else -> getString(R.string.detail_remove_msg_tv)
                 },
                 buttonText = "Remove",
                 cancelClosesScreen = false,
@@ -319,7 +319,7 @@ class TvDetailActivity : AppCompatActivity() {
             parsedMac.isNotEmpty() -> parsedMac
             else -> {
                 if (rawMacInput != current.mac) {
-                    android.widget.Toast.makeText(this, "Invalid MAC address — kept previous value", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(this, getString(R.string.detail_invalid_mac_kept), android.widget.Toast.LENGTH_SHORT).show()
                 }
                 current.mac
             }
@@ -359,27 +359,27 @@ class TvDetailActivity : AppCompatActivity() {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding((20 * d).toInt(), (12 * d).toInt(), (20 * d).toInt(), (4 * d).toInt())
             addView(TextView(context).apply {
-                text = "USERNAME"; textSize = 11f; setTextColor(theme.sectionLabel)
+                text = getString(R.string.setup_label_username); textSize = 11f; setTextColor(theme.sectionLabel)
                 setPadding(0, 0, 0, (4 * d).toInt())
             })
             addView(userField)
             addView(TextView(context).apply {
-                text = "PASSWORD"; textSize = 11f; setTextColor(theme.sectionLabel)
+                text = getString(R.string.setup_label_password); textSize = 11f; setTextColor(theme.sectionLabel)
                 setPadding(0, (12 * d).toInt(), 0, (4 * d).toInt())
             })
             addView(passField)
         }
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Kodi Web Server Login")
+            .setTitle(R.string.detail_kodi_login_title)
             .setView(col)
-            .setPositiveButton("Save") { _, _ ->
+            .setPositiveButton(R.string.common_save) { _, _ ->
                 val u = userField.text.toString().trim()
                 val p = passField.text.toString()
                 val creds = if (u.isEmpty() && p.isEmpty()) "" else "$u:$p"
                 TvStore.updateClientKey(prefs, tvId, creds)
-                android.widget.Toast.makeText(this, "Kodi login updated", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this, getString(R.string.detail_kodi_login_updated), android.widget.Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.common_cancel, null)
             .create()
         dialog.window?.setBackgroundDrawable(GradientDrawable().apply { setColor(theme.surfaceBg); cornerRadius = 16 * d })
         dialog.show()
@@ -394,7 +394,7 @@ class TvDetailActivity : AppCompatActivity() {
         val theme = ThemeManager.getActiveTheme(this)
         val d = resources.displayMetrics.density
         val field = EditText(this).apply {
-            hint = "Access Token or Jellyfin API Key"
+            hint = getString(R.string.detail_jellyfin_token_hint)
             setText(existing.token)
             selectAll()
             setSingleLine()
@@ -412,17 +412,17 @@ class TvDetailActivity : AppCompatActivity() {
             addView(field)
         }
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Jellyfin API Key / Token")
+            .setTitle(R.string.detail_jellyfin_token_title)
             .setView(wrap)
-            .setPositiveButton("Save") { _, _ ->
+            .setPositiveButton(R.string.common_save) { _, _ ->
                 val updated = com.nic.lgpower.devices.jellyfin.JellyfinProto.encodeAuth(
                     existing.copy(token = field.text.toString().trim()),
                 )
                 TvStore.updateClientKey(prefs, tvId, updated)
                 com.nic.lgpower.devices.jellyfin.JellyfinClient.clearSessionCache(current.ip)
-                android.widget.Toast.makeText(this, "Jellyfin credentials updated", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this, getString(R.string.detail_jellyfin_updated), android.widget.Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.common_cancel, null)
             .create()
         dialog.window?.setBackgroundDrawable(GradientDrawable().apply { setColor(theme.surfaceBg); cornerRadius = 16 * d })
         dialog.show()
@@ -436,7 +436,7 @@ class TvDetailActivity : AppCompatActivity() {
         val theme = ThemeManager.getActiveTheme(this)
         val d = resources.displayMetrics.density
         val field = EditText(this).apply {
-            hint = "Pre-Shared Key (e.g. 0000)"
+            hint = getString(R.string.detail_sony_psk_hint)
             setText(current.clientKey)
             selectAll()
             setSingleLine()
@@ -454,14 +454,14 @@ class TvDetailActivity : AppCompatActivity() {
             addView(field)
         }
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Sony Pre-Shared Key")
+            .setTitle(R.string.detail_sony_psk_title)
             .setView(wrap)
-            .setPositiveButton("Save") { _, _ ->
+            .setPositiveButton(R.string.common_save) { _, _ ->
                 val psk = field.text.toString().trim()
                 TvStore.updateClientKey(prefs, tvId, psk)
-                android.widget.Toast.makeText(this, "Pre-Shared Key updated", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this, getString(R.string.detail_sony_psk_updated), android.widget.Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.common_cancel, null)
             .create()
         dialog.window?.setBackgroundDrawable(GradientDrawable().apply { setColor(theme.surfaceBg); cornerRadius = 16 * d })
         dialog.show()

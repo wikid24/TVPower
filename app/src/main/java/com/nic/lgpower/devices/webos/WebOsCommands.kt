@@ -16,6 +16,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
+import java.util.Locale
 
 internal fun WebOsClient.getVolumeImpl(): WebOsClient.VolumeState? {
     if (buildWsRequest() == null) return null
@@ -422,7 +423,7 @@ internal fun WebOsClient.switchInputForLinkedTvImpl(
     val resultRef = AtomicReference<Pair<WebOsClient.Result, Boolean>>(
         WebOsClient.Result.Error("Timed out reaching TV") to false
     )
-    val expectedAppId = "com.webos.app.${inputId.lowercase().replace("_", "")}"
+    val expectedAppId = "com.webos.app.${inputId.lowercase(Locale.ROOT).replace("_", "")}"
 
     val ws = http.newWebSocket(req, object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {

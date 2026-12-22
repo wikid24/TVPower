@@ -61,20 +61,20 @@
         <activity
             android:name=".ui.settings.SettingsActivity"
             android:exported="false"
-            android:label="Settings"
+            android:label="@string/manifest_label_settings"
             android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <activity
             android:name=".ui.settings.TvDetailActivity"
             android:exported="false"
-            android:label="TV"
+            android:label="@string/manifest_label_tv"
             android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <!-- First-time setup / pairing -->
         <activity
             android:name=".ui.setup.SetupActivity"
             android:exported="false"
-            android:label="Setup"
+            android:label="@string/manifest_label_setup"
             android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <!-- Unified Widget Config / Reconfigure screen -->
@@ -82,7 +82,7 @@
             android:name=".ui.widgets.WidgetConfigActivity"
             android:excludeFromRecents="true"
             android:exported="true"
-            android:label="Configure Widget"
+            android:label="@string/manifest_label_configure_widget"
             android:taskAffinity=""
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -134,7 +134,7 @@
             android:name=".ui.quickpad.QuickPadActivity"
             android:excludeFromRecents="true"
             android:exported="false"
-            android:label="Remote Pad"
+            android:label="@string/manifest_label_remote_pad"
             android:launchMode="singleInstance"
             android:taskAffinity=""
             android:theme="@style/Theme.LGRemote.QuickPadOverlay"

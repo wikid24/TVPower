@@ -62,7 +62,7 @@ internal fun MainActivity.showPicturePicker() {
 
 internal fun MainActivity.displayPicturePicker(modes: List<Pair<String, String>>, current: String?) {
     if (isFinishing || isDestroyed) return
-    showPickerSheet("Picture Mode", modes.map { (id, label) -> Triple(id, label, id == current) }) { id ->
+    showPickerSheet(getString(R.string.remote_picture_mode), modes.map { (id, label) -> Triple(id, label, id == current) }) { id ->
         if (isDemoActive()) {
             showDemoAction("Picture → $id")
         } else {
@@ -98,7 +98,7 @@ internal fun MainActivity.showSoundPicker() {
 
 internal fun MainActivity.displaySoundPicker(modes: List<Pair<String, String>>, current: String?) {
     if (isFinishing || isDestroyed) return
-    showPickerSheet("Sound Mode", modes.map { (id, label) -> Triple(id, label, id == current) }) { id ->
+    showPickerSheet(getString(R.string.remote_sound_mode), modes.map { (id, label) -> Triple(id, label, id == current) }) { id ->
         if (isDemoActive()) {
             showDemoAction("Sound → $id")
         } else {
@@ -220,7 +220,7 @@ internal fun MainActivity.showTextInputDialog() {
         when {
             e != null -> { status.text = e; status.setTextColor(0xFFE05555.toInt()) }
             searchOnly -> {
-                status.text = "Newer LG TVs (webOS 25 and 26) block typing from apps. Send searches the web on the TV instead."
+                status.text = getString(R.string.remote_lg_typing_blocked)
                 status.setTextColor(theme.secondaryText)
             }
             focus == KeyboardFocus.NO_FIELD -> {
@@ -359,7 +359,7 @@ internal fun MainActivity.showTextInputDialog() {
                     return@runOnUiThread
                 }
                 error = when (result) {
-                    is WebOsClient.TypeResult.NeedsPairing -> "Accept pairing on your TV, then try again"
+                    is WebOsClient.TypeResult.NeedsPairing -> getString(R.string.err_tv_accept_pairing)
                     is WebOsClient.TypeResult.Failed -> result.message.ifEmpty { "The device rejected the text" }
                     else -> null
                 }

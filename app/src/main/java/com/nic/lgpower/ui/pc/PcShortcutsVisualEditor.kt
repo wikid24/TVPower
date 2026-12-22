@@ -313,7 +313,7 @@ object PcShortcutsVisualEditor {
             gravity = Gravity.CENTER
             setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xBB))
             setPadding(dp(2), 0, dp(6), 0)
-            contentDescription = "Drag ${item.label}"
+            contentDescription = context.getString(R.string.pc_editor_drag_item_desc_fmt, item.label)
         }
         chip.addView(handle)
 
@@ -386,7 +386,7 @@ object PcShortcutsVisualEditor {
             gravity = Gravity.CENTER
             setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xBB))
             setPadding(dp(2), 0, dp(6), 0)
-            contentDescription = "Drag ${app.title}"
+            contentDescription = context.getString(R.string.pc_editor_drag_item_desc_fmt, app.title)
         }
         chip.addView(handle)
 
@@ -673,7 +673,7 @@ object PcShortcutsVisualEditor {
                     textSize = 19f
                     gravity = Gravity.CENTER
                     setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xBB))
-                    contentDescription = "Drag to reorder ${cat.label}"
+                    contentDescription = context.getString(R.string.pc_editor_drag_cat_desc_fmt, cat.label)
                     layoutParams = LinearLayout.LayoutParams(dp(28), dp(30)).also { it.marginEnd = dp(6) }
                     setOnTouchListener { _, ev ->
                         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -701,12 +701,12 @@ object PcShortcutsVisualEditor {
                 setTextColor(if (isTopBar) accentColor else theme.sectionLabel)
             })
             val subText = when {
-                isTopBar && visible -> "Shown above trackpad"
-                isTopBar -> "Hidden from top bar (shown in More)"
-                isPcApps && !visible -> "Hidden from More menu"
-                isPcApps -> "Windows apps & Steam games"
-                !visible -> "Hidden from More menu"
-                cat.key == PcShortcutStore.Category.MEDIA.key -> "Stays open after tapping"
+                isTopBar && visible -> activity.getString(R.string.pc_editor_shown_above_trackpad)
+                isTopBar -> activity.getString(R.string.pc_editor_hidden_top_bar)
+                isPcApps && !visible -> activity.getString(R.string.pc_editor_hidden_more)
+                isPcApps -> activity.getString(R.string.pc_editor_windows_steam_sub)
+                !visible -> activity.getString(R.string.pc_editor_hidden_more)
+                cat.key == PcShortcutStore.Category.MEDIA.key -> activity.getString(R.string.pc_editor_stays_open)
                 else -> ""
             }
             if (subText.isNotEmpty()) {
@@ -729,7 +729,7 @@ object PcShortcutsVisualEditor {
                 setImageResource(if (visible) R.drawable.ic_visibility else R.drawable.ic_visibility_off)
                 imageTintList = ColorStateList.valueOf(if (visible) accentColor else theme.secondaryText)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                contentDescription = if (visible) "Hide ${cat.label}" else "Show ${cat.label}"
+                contentDescription = context.getString(if (visible) R.string.pc_editor_hide_cat_desc_fmt else R.string.pc_editor_show_cat_desc_fmt, cat.label)
                 setPadding(dp(6), dp(6), dp(6), dp(6))
                 background = GradientDrawable().apply {
                     cornerRadius = 8f * d
@@ -750,7 +750,7 @@ object PcShortcutsVisualEditor {
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 setTextColor(accentColor)
-                contentDescription = if (isPcApps) "Manage PC Apps & Games" else "Add shortcut to ${cat.label}"
+                contentDescription = if (isPcApps) context.getString(R.string.pc_editor_manage_apps_desc) else context.getString(R.string.pc_editor_add_to_cat_desc_fmt, cat.label)
                 background = GradientDrawable().apply {
                     cornerRadius = 8f * d
                     setColor(ColorUtil.withAlpha(accentColor, 0x1A))
@@ -783,7 +783,7 @@ object PcShortcutsVisualEditor {
                 if (pinnedApps.isEmpty()) {
                     wrap.addView(TextView(activity).apply {
                         tag = "empty_hint"
-                        text = "Tap + to pin PC apps & Steam games"
+                        text = context.getString(R.string.pc_editor_tap_plus_apps)
                         textSize = 12.5f
                         setTextColor(theme.secondaryText)
                         setPadding(dp(2), dp(6), dp(2), dp(6))
@@ -802,8 +802,8 @@ object PcShortcutsVisualEditor {
                                     activity.showPickerSheet(
                                         app.title,
                                         listOf(
-                                            Triple("manage", "Manage PC Apps & Steam Games…", false),
-                                            Triple("remove", "Remove from pinned apps", false),
+                                            Triple("manage", activity.getString(R.string.pc_editor_manage_apps_menu), false),
+                                            Triple("remove", activity.getString(R.string.pc_editor_remove_pinned_app), false),
                                         ),
                                     ) { choice ->
                                         when (choice) {
@@ -825,7 +825,7 @@ object PcShortcutsVisualEditor {
                 if (items.isEmpty()) {
                     wrap.addView(TextView(activity).apply {
                         tag = "empty_hint"
-                        text = "Drop a shortcut here or tap +"
+                        text = context.getString(R.string.pc_editor_drop_or_plus)
                         textSize = 12.5f
                         setTextColor(theme.secondaryText)
                         setPadding(dp(2), dp(6), dp(2), dp(6))
@@ -930,7 +930,7 @@ object PcShortcutsVisualEditor {
 
         // Footer: "+ New Category" button
         val newCatBtn = TextView(activity).apply {
-            text = "+ New Category"
+            text = context.getString(R.string.pc_editor_new_category)
             textSize = 13.5f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -986,7 +986,7 @@ object PcShortcutsVisualEditor {
             ).also { it.bottomMargin = dp(4) }
         }
         val titleView = TextView(activity).apply {
-            text = "Organize Shortcuts"
+            text = context.getString(R.string.pc_organize_shortcuts_title)
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(theme.primaryText)
@@ -995,9 +995,9 @@ object PcShortcutsVisualEditor {
         header.addView(titleView)
 
         fun shortSizeLabel(s: PcShortcutStore.ButtonSize): String = when (s) {
-            PcShortcutStore.ButtonSize.SMALL -> "Size: S"
-            PcShortcutStore.ButtonSize.MEDIUM -> "Size: M"
-            PcShortcutStore.ButtonSize.LARGE -> "Size: L"
+            PcShortcutStore.ButtonSize.SMALL -> activity.getString(R.string.pc_size_small)
+            PcShortcutStore.ButtonSize.MEDIUM -> activity.getString(R.string.pc_size_medium)
+            PcShortcutStore.ButtonSize.LARGE -> activity.getString(R.string.pc_size_large)
         }
 
         val sizeBtn = TextView(activity).apply {
@@ -1013,7 +1013,7 @@ object PcShortcutsVisualEditor {
             }
         }
         val doneBtn = TextView(activity).apply {
-            text = "Done"
+            text = context.getString(R.string.common_done)
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(ColorUtil.contrastText(accentColor))
@@ -1035,7 +1035,7 @@ object PcShortcutsVisualEditor {
         root.addView(header)
 
         val subtitleView = TextView(activity).apply {
-            text = "Drag any shortcut (or ≡ on categories) to arrange · Hold a shortcut to edit or delete"
+            text = context.getString(R.string.pc_editor_help_hint)
             textSize = 12f
             setTextColor(theme.secondaryText)
             layoutParams = LinearLayout.LayoutParams(

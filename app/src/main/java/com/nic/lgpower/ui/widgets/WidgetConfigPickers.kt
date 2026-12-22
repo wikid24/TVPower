@@ -8,6 +8,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.nic.lgpower.R
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
@@ -27,19 +28,28 @@ internal fun WidgetConfigActivity.openDpadSlotPicker(slotIndex: Int, theme: Them
     val current = dpadSlots.getOrNull(slotIndex)
     val options = WidgetCommand.dpadSlotOptionsFor(target, QuickAccessPrefs.controllableDevices(prefs))
     val slotNames = listOf(
-        "Top-Left", "Top-Center", "Top-Right",
-        "Middle-Left", "Center", "Middle-Right",
-        "Bottom-Left", "Bottom-Center", "Bottom-Right",
+        getString(R.string.widget_slot_top_left),
+        getString(R.string.widget_slot_top_center),
+        getString(R.string.widget_slot_top_right),
+        getString(R.string.widget_slot_middle_left),
+        getString(R.string.widget_slot_center),
+        getString(R.string.widget_slot_middle_right),
+        getString(R.string.widget_slot_bottom_left),
+        getString(R.string.widget_slot_bottom_center),
+        getString(R.string.widget_slot_bottom_right),
     )
     val items = options.map { cmd ->
         val lbl = if (cmd == WidgetCommand.OPEN_PAD && inAppPadLabel != null) {
-            "${cmd.labelFor(caps)} (default: $inAppPadLabel)"
+            getString(R.string.widget_pad_default_suffix_fmt, cmd.labelFor(caps), inAppPadLabel)
         } else {
             cmd.labelFor(caps)
         }
         Triple(cmd.id, lbl, cmd == current)
     }
-    showPickerSheet("${slotNames.getOrElse(slotIndex) { "Button" }} Slot", items) { id ->
+    showPickerSheet(
+        getString(R.string.widget_slot_title_fmt, slotNames.getOrElse(slotIndex) { getString(R.string.widget_slot_button_fallback) }),
+        items,
+    ) { id ->
         val picked = WidgetCommand.fromId(id) ?: return@showPickerSheet
         if (slotIndex in dpadSlots.indices) {
             dpadSlots[slotIndex] = picked
@@ -64,7 +74,7 @@ internal fun WidgetConfigActivity.openBarSlotEditor(
     }
     val items = buildList {
         if (buttons.size > minButtons) {
-            add(Triple("__remove__", "Remove \"${current.shortLabelFor(caps)}\"", false))
+            add(Triple("__remove__", getString(R.string.widget_remove_button_fmt, current.shortLabelFor(caps)), false))
         }
         options.forEach { cmd ->
             // Allow keeping current slot or picking any command not already in another slot
@@ -78,7 +88,7 @@ internal fun WidgetConfigActivity.openBarSlotEditor(
             }
         }
     }
-    showPickerSheet("Edit Button", items) { id ->
+    showPickerSheet(getString(R.string.widget_edit_button_title), items) { id ->
         if (id == "__remove__") {
             if (slotIndex in buttons.indices && buttons.size > minButtons) {
                 buttons.removeAt(slotIndex)
@@ -103,7 +113,7 @@ internal fun WidgetConfigActivity.openBarAddButtonPicker(
 ) {
     val available = options.filter { it !in buttons }
     if (available.isEmpty()) {
-        Toast.makeText(this, "All supported buttons are already added", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.widget_all_buttons_added), Toast.LENGTH_SHORT).show()
         return
     }
     val inAppPadLabel = target?.let {
@@ -117,7 +127,7 @@ internal fun WidgetConfigActivity.openBarAddButtonPicker(
         }
         Triple(cmd.id, lbl, false)
     }
-    showPickerSheet("Add Button", items) { id ->
+    showPickerSheet(getString(R.string.widget_add_button_title), items) { id ->
         val picked = WidgetCommand.fromId(id) ?: return@showPickerSheet
         if (buttons.size < WidgetCommand.MAX_MINI_BUTTONS && picked !in buttons) {
             buttons.add(picked)
@@ -140,13 +150,13 @@ internal fun WidgetConfigActivity.openDevicePicker(
     val candidates = pool.filter(filter)
     val items = buildList {
         if (allowFollowActive) {
-            add(Triple("", "Follow active device", targetDeviceId.isBlank()))
+            add(Triple("", getString(R.string.settings_follow_active_device), targetDeviceId.isBlank()))
         }
         candidates.forEach { dev ->
             add(Triple(dev.id, "${dev.name} (${TvStore.deviceTypeLabel(dev.type)})", dev.id == targetDeviceId))
         }
     }
-    showPickerSheet("Select Device", items) { id ->
+    showPickerSheet(getString(R.string.widget_select_device_title), items) { id ->
         val changed = targetDeviceId != id
         targetDeviceId = id
         if (changed) {
@@ -179,7 +189,7 @@ internal fun WidgetConfigActivity.openCommandPicker(
         }
         Triple(cmd.id, label, cmd == qaCommand)
     }
-    showPickerSheet("Select Command", items) { id ->
+    showPickerSheet(getString(R.string.widget_select_command_title), items) { id ->
         WidgetCommand.fromId(id)?.let { qaCommand = it }
         renderAll(theme)
     }
@@ -190,13 +200,13 @@ internal fun WidgetConfigActivity.openPcShortcutPicker(
     shortcuts: List<PcShortcutStore.Shortcut>,
 ) {
     if (shortcuts.isEmpty()) {
-        Toast.makeText(this, "No PC shortcuts saved yet", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.widget_no_pc_shortcuts), Toast.LENGTH_SHORT).show()
         return
     }
     val items = shortcuts.map { s ->
         Triple("${s.spec}||${s.label}", "${s.label} (${s.spec})", s.spec == qaShortcutSpec && s.label == qaShortcutLabel)
     }
-    showPickerSheet("Select PC Shortcut", items) { combined ->
+    showPickerSheet(getString(R.string.widget_select_pc_shortcut_title), items) { combined ->
         val parts = combined.split("||", limit = 2)
         qaShortcutSpec = parts.getOrElse(0) { "" }
         qaShortcutLabel = parts.getOrElse(1) { qaShortcutSpec }
@@ -213,11 +223,11 @@ internal fun WidgetConfigActivity.loadShortcutsForTarget(): List<DeviceApp> =
 
 internal fun WidgetConfigActivity.openAppPicker(theme: ThemeConfig, apps: List<DeviceApp>) {
     if (apps.isEmpty()) {
-        Toast.makeText(this, "Open Settings › App Shortcuts on this device first", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, getString(R.string.widget_open_app_shortcuts_first), Toast.LENGTH_LONG).show()
         return
     }
     val items = apps.map { app -> Triple(app.id, app.title, app.id == qaAppId) }
-    showPickerSheet("Select App", items) { id ->
+    showPickerSheet(getString(R.string.widget_select_app_title), items) { id ->
         val chosen = apps.firstOrNull { it.id == id } ?: return@showPickerSheet
         qaAppId = chosen.id
         qaAppTitle = chosen.title
@@ -239,13 +249,13 @@ internal fun WidgetConfigActivity.openLightsTargetPicker(theme: ThemeConfig) {
     if (profiles.isEmpty()) return
     val items = buildList {
         for (p in profiles) {
-            add(Triple("${p.id}|", "All lights (${p.name})", p.id == qaLightsProfileId && qaLightsGroupId.isBlank()))
+            add(Triple("${p.id}|", getString(R.string.widget_all_lights_fmt, p.name), p.id == qaLightsProfileId && qaLightsGroupId.isBlank()))
             SmartHomeStore.loadGroups(prefs, p.id).forEach { g ->
                 add(Triple("${p.id}|${g.id}", "${g.name} (${p.name})", p.id == qaLightsProfileId && g.id == qaLightsGroupId))
             }
         }
     }
-    showPickerSheet("Select Lights / Group", items) { key ->
+    showPickerSheet(getString(R.string.widget_select_lights_group_title), items) { key ->
         val parts = key.split('|', limit = 2)
         val newProfileId = parts.getOrElse(0) { "" }
         if (newProfileId != qaLightsProfileId) {
@@ -265,10 +275,10 @@ internal fun WidgetConfigActivity.openLightsActionPicker(theme: ThemeConfig) {
             add(Triple("pwr:${m.id}", m.label, qaLightsSceneId.isBlank() && qaLightsMode == m))
         }
         scenes.forEach { s ->
-            add(Triple("scn:${s.id}|${s.name}", "Preset: ${s.name}", qaLightsSceneId == s.id))
+            add(Triple("scn:${s.id}|${s.name}", getString(R.string.widget_preset_fmt, s.name), qaLightsSceneId == s.id))
         }
     }
-    showPickerSheet("Select Lights Action", items) { key ->
+    showPickerSheet(getString(R.string.widget_select_lights_action_title), items) { key ->
         if (key.startsWith("scn:")) {
             val rest = key.removePrefix("scn:").split('|', limit = 2)
             qaLightsSceneId = rest.getOrElse(0) { "" }

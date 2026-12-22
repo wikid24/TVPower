@@ -154,7 +154,7 @@ fun SmartHomeUi.showControlSheet(
             ).also { it.bottomMargin = dp(14f) }
         }
         powerRow.addView(TextView(activity).apply {
-            text = "Turn On"
+            text = activity.getString(R.string.lights_turn_on)
             textSize = 14f
             gravity = Gravity.CENTER
             setTypeface(null, Typeface.BOLD)
@@ -175,7 +175,7 @@ fun SmartHomeUi.showControlSheet(
             }
         })
         powerRow.addView(TextView(activity).apply {
-            text = "Turn Off"
+            text = activity.getString(R.string.lights_turn_off)
             textSize = 14f
             gravity = Gravity.CENTER
             setTypeface(null, Typeface.BOLD)
@@ -271,7 +271,7 @@ fun SmartHomeUi.showControlSheet(
     // Color Swatches (for RGB-capable bulbs)
     if (currentTargets.any { it.supports(SmartCapability.COLOR_RGB) }) {
         root.addView(TextView(activity).apply {
-            text = "COLOR"
+            text = activity.getString(R.string.lights_section_color)
             textSize = 11f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
@@ -330,7 +330,7 @@ fun SmartHomeUi.showControlSheet(
             ).also { it.bottomMargin = dp(6f) }
         }
         presetsHeader.addView(TextView(activity).apply {
-            text = "PRESETS (LONG-PRESS TO EDIT)"
+            text = activity.getString(R.string.lights_section_presets_hint)
             textSize = 11f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
@@ -338,7 +338,7 @@ fun SmartHomeUi.showControlSheet(
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         presetsHeader.addView(TextView(activity).apply {
-            text = "Manage"
+            text = activity.getString(R.string.lights_manage)
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
             setTextColor(accent)
@@ -402,7 +402,7 @@ fun SmartHomeUi.showControlSheet(
                 })
             }
             presetWrap.addView(TextView(activity).apply {
-                text = "+ Save Preset"
+                text = activity.getString(R.string.lights_save_preset)
                 textSize = 12f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(accent)
@@ -445,7 +445,7 @@ fun SmartHomeUi.showControlSheet(
         val allDevices = controller.devices()
         if (allDevices.isNotEmpty()) {
             root.addView(TextView(activity).apply {
-                text = "LIGHTS IN GROUP"
+                text = activity.getString(R.string.lights_section_in_group)
                 textSize = 11f
                 letterSpacing = 0.06f
                 setTypeface(null, Typeface.BOLD)
@@ -492,7 +492,7 @@ fun SmartHomeUi.showControlSheet(
     }
     if (group != null) {
         manageRow.addView(Button(activity).apply {
-            text = "Delete Group"
+            text = activity.getString(R.string.lights_delete_group)
             isAllCaps = false
             setTextColor(SmartHomeUi.REMOVE_RED)
             background = GradientDrawable().apply {
@@ -508,7 +508,7 @@ fun SmartHomeUi.showControlSheet(
     } else if (currentTargets.size == 1) {
         val dev = currentTargets[0]
         manageRow.addView(Button(activity).apply {
-            text = "Remove Light"
+            text = activity.getString(R.string.lights_remove_light)
             isAllCaps = false
             setTextColor(SmartHomeUi.REMOVE_RED)
             background = GradientDrawable().apply {
@@ -523,7 +523,7 @@ fun SmartHomeUi.showControlSheet(
         })
     }
     manageRow.addView(Button(activity).apply {
-        text = "Done"
+        text = activity.getString(R.string.common_done)
         isAllCaps = false
         setTypeface(null, Typeface.BOLD)
         setTextColor(accentFg)

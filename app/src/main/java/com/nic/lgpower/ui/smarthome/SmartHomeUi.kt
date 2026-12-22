@@ -82,7 +82,7 @@ object SmartHomeUi {
     internal fun stylePowerButton(btn: ImageButton, isOn: Boolean, activity: Activity, theme: ThemeConfig, d: Float) {
         val devAccent = ThemeManager.getActiveAccentColor(activity)
         btn.setImageResource(R.drawable.ic_power)
-        btn.contentDescription = if (isOn) "Turn off" else "Turn on"
+        btn.contentDescription = btn.context.getString(if (isOn) R.string.lights_turn_off_desc else R.string.lights_turn_on_desc)
         if (isOn) {
             val bg = if (devAccent != null) {
                 ColorUtil.mix(theme.surfaceBg, devAccent, 0.30f)
@@ -252,7 +252,7 @@ object SmartHomeUi {
                 ).also { it.bottomMargin = dp(16f) }
             }
             val btnAllOn = TextView(activity).apply {
-                text = "All On"
+                text = activity.getString(R.string.lights_all_on)
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
                 gravity = Gravity.CENTER
@@ -268,7 +268,7 @@ object SmartHomeUi {
                 }
             }
             val btnAllOff = TextView(activity).apply {
-                text = "All Off"
+                text = activity.getString(R.string.lights_all_off)
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
                 gravity = Gravity.CENTER
@@ -287,7 +287,7 @@ object SmartHomeUi {
                 setImageResource(R.drawable.ic_refresh)
                 imageTintList = ColorStateList.valueOf(theme.secondaryText)
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                contentDescription = "Refresh light states"
+                contentDescription = activity.getString(R.string.lights_refresh_desc)
                 setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
                 background = GradientDrawable().apply {
                     cornerRadius = 12f * d
@@ -324,7 +324,7 @@ object SmartHomeUi {
 
             if (groups.isEmpty()) {
                 val hint = TextView(activity).apply {
-                    text = "Tap + Group to create a group, then drag lights straight into it."
+                    text = activity.getString(R.string.lights_group_tip)
                     textSize = 12.5f
                     setTextColor(theme.secondaryText)
                     setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
@@ -358,7 +358,7 @@ object SmartHomeUi {
 
             // ── 3. Pull-out Drop Zone Banner (appears while dragging a light out of a group) ──
             val dropOutBanner = TextView(activity).apply {
-                text = "Drop here to remove from group"
+                text = activity.getString(R.string.lights_drop_remove_group)
                 textSize = 13f
                 setTypeface(null, Typeface.BOLD)
                 gravity = Gravity.CENTER
@@ -406,7 +406,7 @@ object SmartHomeUi {
             }
             val chevronText = if (lightsCollapsed) "▸" else "▾"
             collapseToggle.addView(TextView(activity).apply {
-                text = "LIGHTS (${devices.size})  $chevronText"
+                text = activity.getString(R.string.lights_header_count_fmt, devices.size, chevronText)
                 textSize = 11.5f
                 letterSpacing = 0.08f
                 setTypeface(null, Typeface.BOLD)
@@ -426,7 +426,7 @@ object SmartHomeUi {
             }
             lightsHeader.addView(collapseToggle)
             lightsHeader.addView(TextView(activity).apply {
-                text = "+ Add Light"
+                text = activity.getString(R.string.lights_add_light_btn)
                 textSize = 12.5f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(accent)
@@ -461,7 +461,7 @@ object SmartHomeUi {
                 val srcGroup = payload.sourceGroupId ?: return@OnDragListener false
                 when (event.action) {
                     DragEvent.ACTION_DRAG_STARTED -> {
-                        dropOutBanner.text = "Drop here to pull ${payload.deviceName} out of ${payload.sourceGroupName ?: "group"}"
+                        dropOutBanner.text = activity.getString(R.string.lights_drop_pull_out_fmt, payload.deviceName, payload.sourceGroupName ?: "group")
                         dropOutBanner.visibility = View.VISIBLE
                         true
                     }
@@ -530,14 +530,14 @@ object SmartHomeUi {
                 }
             })
             card.addView(TextView(activity).apply {
-                text = "No Smart Lights Yet"
+                text = activity.getString(R.string.lights_empty_title)
                 textSize = 18f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(theme.primaryText)
                 gravity = Gravity.CENTER
             })
             card.addView(TextView(activity).apply {
-                text = "Scan your Wi-Fi network for Yeelight bulbs, or add one by IP.\n\nTip: Enable LAN Control for each bulb in the Yeelight app first."
+                text = activity.getString(R.string.lights_empty_body)
                 textSize = 13f
                 setTextColor(theme.secondaryText)
                 gravity = Gravity.CENTER
@@ -551,7 +551,7 @@ object SmartHomeUi {
                 }
             })
             card.addView(Button(activity).apply {
-                text = "Scan for Lights"
+                text = activity.getString(R.string.lights_scan_btn)
                 isAllCaps = false
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(ColorUtil.contrastText(accent))
@@ -634,7 +634,7 @@ object SmartHomeUi {
                     if (members.isNotEmpty()) {
                         controller.toggleGroup(group)
                     } else {
-                        Toast.makeText(activity, "Drag a light onto ${group.name} to add it", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(activity, activity.getString(R.string.lights_drag_to_group_toast_fmt, group.name), Toast.LENGTH_SHORT).show()
                     }
                 }
                 setOnLongClickListener {
@@ -674,7 +674,7 @@ object SmartHomeUi {
                 imageTintList = ColorStateList.valueOf(theme.secondaryText)
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 background = null
-                contentDescription = "Edit & adjust ${group.name}"
+                contentDescription = activity.getString(R.string.lights_edit_group_desc_fmt, group.name)
                 setPadding(dp(7f), dp(7f), dp(7f), dp(7f))
                 layoutParams = LinearLayout.LayoutParams(dp(34f), dp(34f)).also {
                     it.marginEnd = dp(6f)
@@ -715,7 +715,7 @@ object SmartHomeUi {
                     ).also { it.topMargin = dp(8f) }
                 }
                 sliderRow.addView(TextView(activity).apply {
-                    text = "Bright"
+                    text = activity.getString(R.string.lights_bright_short)
                     textSize = 11f
                     setTextColor(theme.secondaryText)
                     layoutParams = LinearLayout.LayoutParams(dp(40f), LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -778,7 +778,7 @@ object SmartHomeUi {
                     ).also { it.topMargin = dp(4f) }
                 }
                 tempRow.addView(TextView(activity).apply {
-                    text = "Temp"
+                    text = activity.getString(R.string.lights_temp_short)
                     textSize = 11f
                     setTextColor(theme.secondaryText)
                     layoutParams = LinearLayout.LayoutParams(dp(40f), LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -899,7 +899,7 @@ object SmartHomeUi {
                     setTypeface(null, Typeface.BOLD)
                     gravity = Gravity.CENTER
                     setTextColor(accent)
-                    contentDescription = "Create new light preset"
+                    contentDescription = activity.getString(R.string.lights_create_preset_desc)
                     setPadding(dp(11f), dp(5f), dp(11f), dp(5f))
                     background = GradientDrawable().apply {
                         cornerRadius = 10f * d
@@ -1031,7 +1031,7 @@ object SmartHomeUi {
                 card.addView(chipsWrap)
             } else {
                 card.addView(TextView(activity).apply {
-                    text = "Drag ≡ on any light below and drop it here"
+                    text = activity.getString(R.string.lights_drag_drop_here)
                     textSize = 12f
                     setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xCC))
                     layoutParams = LinearLayout.LayoutParams(
@@ -1158,7 +1158,7 @@ object SmartHomeUi {
                 textSize = 19f
                 gravity = Gravity.CENTER
                 setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xAA))
-                contentDescription = "Drag ${device.name} into a group"
+                contentDescription = activity.getString(R.string.lights_drag_into_group_desc_fmt, device.name)
                 layoutParams = LinearLayout.LayoutParams(dp(28f), dp(36f)).also {
                     it.marginEnd = dp(4f)
                 }
@@ -1208,7 +1208,7 @@ object SmartHomeUi {
                 imageTintList = ColorStateList.valueOf(theme.secondaryText)
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 background = null
-                contentDescription = "Color & settings for ${device.name}"
+                contentDescription = activity.getString(R.string.lights_color_settings_desc_fmt, device.name)
                 setPadding(dp(7f), dp(7f), dp(7f), dp(7f))
                 layoutParams = LinearLayout.LayoutParams(dp(34f), dp(34f)).also {
                     it.marginEnd = dp(6f)
@@ -1365,10 +1365,10 @@ object SmartHomeUi {
                 updateRoundedBg(ref.card, 14f * d, theme.surfaceBg, stroke1, if (isOn) onBorder else theme.btnGhostBorder)
                 updateOvalBg(ref.dot, if (isOn) SOFT_BULB_WARM else ColorUtil.withAlpha(theme.secondaryText, 0x55))
                 ref.status.text = when {
-                    summary.totalCount == 0 -> "Empty · drop lights here"
-                    isOn && summary.onCount == summary.totalCount -> "All on · ${summary.avgBrightness}%"
-                    isOn -> "${summary.onCount}/${summary.totalCount} on · ${summary.avgBrightness}%"
-                    else -> "Off · ${summary.totalCount} ${if (summary.totalCount == 1) "light" else "lights"}"
+                    summary.totalCount == 0 -> activity.getString(R.string.lights_group_empty)
+                    isOn && summary.onCount == summary.totalCount -> activity.getString(R.string.lights_group_all_on_fmt, summary.avgBrightness)
+                    isOn -> activity.getString(R.string.lights_group_some_on_fmt, summary.onCount, summary.totalCount, summary.avgBrightness)
+                    else -> activity.resources.getQuantityString(R.plurals.lights_group_off_count, summary.totalCount, summary.totalCount)
                 }
                 stylePowerButton(ref.powerBtn, isOn, activity, theme, d)
 
@@ -1427,11 +1427,11 @@ object SmartHomeUi {
                 ref.iconBg.imageTintList = ColorStateList.valueOf(iconTint)
                 updateRoundedBg(ref.iconBg, 10f * d, ColorUtil.withAlpha(iconTint, if (isOn) 0x20 else 0x12))
                 ref.status.text = when {
-                    st == null -> "Checking · ${ref.device.host}"
-                    !online -> "Offline · ${ref.device.host}"
-                    isOn && ref.device.supports(SmartCapability.BRIGHTNESS) -> "On · ${st.brightness}%"
-                    isOn -> "On"
-                    else -> "Off"
+                    st == null -> activity.getString(R.string.lights_status_checking_fmt, ref.device.host)
+                    !online -> activity.getString(R.string.lights_status_offline_fmt, ref.device.host)
+                    isOn && ref.device.supports(SmartCapability.BRIGHTNESS) -> activity.getString(R.string.lights_status_on_bright_fmt, st.brightness)
+                    isOn -> activity.getString(R.string.common_on)
+                    else -> activity.getString(R.string.common_off)
                 }
                 stylePowerButton(ref.powerBtn, isOn, activity, theme, d)
 

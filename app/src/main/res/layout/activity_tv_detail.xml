@@ -21,7 +21,7 @@
             android:tag="title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Device"
+            android:text="@string/common_device"
             android:textColor="#FFFFFF"
             android:textSize="30sp"
             android:textStyle="bold"
@@ -32,7 +32,7 @@
             android:tag="row_value"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="LG TV (webOS · Wi-Fi)"
+            android:text="@string/detail_default_device_type"
             android:textColor="#8E8E93"
             android:textSize="14sp"
             android:paddingHorizontal="4dp"
@@ -43,7 +43,7 @@
             android:tag="section_label"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="DEVICE INFO"
+            android:text="@string/detail_section_device_info"
             android:textColor="#8E8E93"
             android:textSize="12sp"
             android:letterSpacing="0.06"
@@ -68,7 +68,7 @@
                     android:tag="row_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Device Type"
+                    android:text="@string/detail_device_type"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp" />
 
@@ -79,7 +79,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:gravity="end|center_vertical"
-                    android:text="LG TV (webOS · Wi-Fi)"
+                    android:text="@string/detail_default_device_type"
                     android:textColor="#8E8E93"
                     android:textSize="14sp"
                     android:layout_marginStart="12dp" />
@@ -99,7 +99,7 @@
                     android:tag="row_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Name"
+                    android:text="@string/common_name"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp" />
 
@@ -109,7 +109,7 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:gravity="end|center_vertical"
-                    android:hint="Living room"
+                    android:hint="@string/hint_device_name_living_room"
                     android:inputType="textCapSentences"
                     android:singleLine="true"
                     android:textColor="#8E8E93"
@@ -137,7 +137,7 @@
                     android:tag="row_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="IP Address"
+                    android:text="@string/detail_ip_address"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp" />
 
@@ -147,7 +147,7 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:gravity="end|center_vertical"
-                    android:hint="192.168.1.x"
+                    android:hint="@string/hint_ip_address"
                     android:inputType="textUri"
                     android:singleLine="true"
                     android:textColor="#8E8E93"
@@ -175,7 +175,7 @@
                     android:tag="row_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="MAC Address"
+                    android:text="@string/detail_mac_address"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp" />
 
@@ -185,7 +185,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:gravity="end|center_vertical"
-                    android:hint="AA:BB:CC:DD:EE:FF"
+                    android:hint="@string/hint_mac_address"
                     android:inputType="textNoSuggestions"
                     android:singleLine="true"
                     android:imeOptions="actionDone"
@@ -216,7 +216,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Show on device pill bar"
+                    android:text="@string/detail_show_on_pill_bar"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp" />
 
@@ -235,7 +235,7 @@
             android:tag="btn_label"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Filled in when the TV was paired: one address for Wi-Fi, one for the network cable. These are what wake the TV from standby. On the TV, enable Turn on via Wi-Fi (Settings › General › Devices › External Devices › TV On With Mobile; on 2025 and newer sets Support › IP control settings › Wake on LAN). If waking only works for a few minutes after switching off, also enable Quick Start+ (Always Ready on 2022+ models) so the network stays awake."
+            android:text="@string/detail_mac_help_lg"
             android:textColor="#888888"
             android:textSize="12sp"
             android:lineSpacingExtra="2dp"
@@ -247,7 +247,7 @@
             android:id="@+id/btn_use_tv"
             android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:text="Use this TV"
+            android:text="@string/detail_use_this_tv"
             android:textAllCaps="false"
             android:textStyle="bold"
             android:layout_marginBottom="12dp" />
@@ -256,7 +256,7 @@
             android:id="@+id/btn_repair_bt"
             android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:text="Pair / Re-pair with this phone"
+            android:text="@string/detail_repair"
             android:textAllCaps="false"
             android:textStyle="bold"
             android:layout_marginBottom="12dp"
@@ -266,7 +266,7 @@
             android:id="@+id/btn_remove_tv"
             android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:text="Remove this TV"
+            android:text="@string/detail_remove_tv"
             android:textAllCaps="false"
             android:textStyle="bold" />
 

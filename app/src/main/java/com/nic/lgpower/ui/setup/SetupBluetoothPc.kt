@@ -32,6 +32,7 @@ import com.nic.lgpower.ui.theme.SystemBars
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.showWarningSheet
+import java.util.Locale
 
 // ── Bluetooth PC HID setup & pairing flow extracted from SetupActivity ──
 
@@ -39,7 +40,7 @@ import com.nic.lgpower.ui.views.showWarningSheet
 
 internal fun SetupActivity.openBluetoothPcSetup() {
     if (!BluetoothHidClient.isSupported()) {
-        Toast.makeText(this, "Bluetooth HID requires Android 9 or newer", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, getString(R.string.setup_bt_android9), Toast.LENGTH_LONG).show()
         return
     }
     showScreen(SetupActivity.Screen.BT_PC)
@@ -120,7 +121,7 @@ internal fun SetupActivity.startNearbyPcScan() {
 internal fun SetupActivity.beginNearbyPcScan() {
     nearbyBtDevices.clear()
     btScanning = true
-    findViewById<android.widget.Button>(R.id.btn_bt_scan).text = "Scanning…"
+    findViewById<android.widget.Button>(R.id.btn_bt_scan).text = getString(R.string.setup_bt_scanning)
     refreshNearbyBluetoothDevices()
     btHid.whenRegistered {
         timeoutHandler.post {
@@ -128,8 +129,8 @@ internal fun SetupActivity.beginNearbyPcScan() {
             updateBluetoothStatusBanner()
             if (!btHid.startDiscoveryScan()) {
                 btScanning = false
-                findViewById<android.widget.Button>(R.id.btn_bt_scan).text = "Scan for PCs"
-                Toast.makeText(this, "Could not start Bluetooth scan — check Bluetooth permissions", Toast.LENGTH_SHORT).show()
+                findViewById<android.widget.Button>(R.id.btn_bt_scan).text = getString(R.string.setup_bt_scan_pcs)
+                Toast.makeText(this, getString(R.string.setup_bt_scan_failed), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -156,11 +157,11 @@ internal fun SetupActivity.refreshNearbyBluetoothDevices() {
             cornerRadius = 14 * d
         }
     }
-    val bondedAddrs = btHid.bondedDevices().map { it.address.uppercase() }.toSet()
+    val bondedAddrs = btHid.bondedDevices().map { it.address.uppercase(Locale.ROOT) }.toSet()
     val deduped = BluetoothHidClient.deduplicateNearbyHosts(nearbyBtDevices.values, bondedAddrs)
     if (deduped.isEmpty()) {
         card.addView(TextView(this).apply {
-            text = "Searching… Make sure Bluetooth is open on your Windows PC."
+            text = getString(R.string.setup_bt_searching_help)
             textSize = 13f
             setTextColor(theme.secondaryText)
             setPadding((16 * d).toInt(), (14 * d).toInt(), (16 * d).toInt(), (14 * d).toInt())
@@ -175,7 +176,7 @@ internal fun SetupActivity.refreshNearbyBluetoothDevices() {
                     ).also { it.marginStart = (16 * d).toInt() }
                 })
             }
-            val isBonded = host.address.uppercase() in bondedAddrs
+            val isBonded = host.address.uppercase(Locale.ROOT) in bondedAddrs
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -196,7 +197,7 @@ internal fun SetupActivity.refreshNearbyBluetoothDevices() {
                     setTextColor(theme.primaryText)
                 })
                 addView(TextView(context).apply {
-                    text = if (isBonded) "${host.address} · Paired (tap to connect)" else "${host.address} · Tap to pair as Mouse & Keyboard"
+                    text = getString(if (isBonded) R.string.setup_bt_paired_tap_fmt else R.string.setup_bt_tap_to_pair_fmt, host.address)
                     textSize = 12f
                     setTextColor(theme.secondaryText)
                 })
@@ -210,7 +211,7 @@ internal fun SetupActivity.refreshNearbyBluetoothDevices() {
 internal fun SetupActivity.pairAndConnectBluetoothPc(address: String, name: String) {
     btHid.stopDiscoveryScan()
     btScanning = false
-    findViewById<android.widget.Button>(R.id.btn_bt_scan).text = "Scan for PCs"
+    findViewById<android.widget.Button>(R.id.btn_bt_scan).text = getString(R.string.setup_bt_scan_pcs)
     btHid.prepareForPairing()
     selectBluetoothPc(address, name, initiateBond = true)
 }
@@ -259,7 +260,7 @@ internal fun SetupActivity.launchDiscoverablePrompt() {
     }
     runCatching { startActivityForResult(intent, SetupActivity.REQ_BT_DISCOVERABLE) }
         .onFailure {
-            Toast.makeText(this, "Open Android Bluetooth settings to pair your PC", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.setup_bt_open_android_settings), Toast.LENGTH_LONG).show()
         }
 }
 
@@ -269,15 +270,15 @@ internal fun SetupActivity.updateBluetoothStatusBanner() {
     val theme = ThemeManager.getActiveTheme(this)
     when {
         !btHid.isAppRegistered() -> {
-            banner.text = "Preparing Bluetooth Mouse & Keyboard profile…"
+            banner.text = getString(R.string.setup_bt_preparing_profile)
             banner.setTextColor(theme.secondaryText)
         }
         btHid.isDiscoverable() -> {
-            banner.text = "Discoverable as \"$visibleName\" (HID Mouse & Keyboard active)"
+            banner.text = getString(R.string.setup_bt_discoverable_as_fmt, visibleName)
             banner.setTextColor(theme.btnAccentBg)
         }
         else -> {
-            banner.text = "HID Mouse & Keyboard ready · Name: \"$visibleName\""
+            banner.text = getString(R.string.setup_bt_ready_as_fmt, visibleName)
             banner.setTextColor(theme.primaryText)
         }
     }
@@ -310,7 +311,7 @@ internal fun SetupActivity.createBtStateReceiver(): BroadcastReceiver = object :
             }
             BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
                 btScanning = false
-                findViewById<android.widget.Button>(R.id.btn_bt_scan).text = "Scan for PCs"
+                findViewById<android.widget.Button>(R.id.btn_bt_scan).text = getString(R.string.setup_bt_scan_pcs)
                 if (currentScreen == SetupActivity.Screen.BT_PC) refreshNearbyBluetoothDevices()
             }
             BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
@@ -387,7 +388,7 @@ internal fun SetupActivity.refreshBluetoothDevices() {
     }
     if (hosts.isEmpty()) {
         card.addView(TextView(this).apply {
-            text = "No paired Bluetooth devices found yet.\nTap \"Make Phone Discoverable\" above, then add this phone from your PC's Bluetooth settings."
+            text = getString(R.string.setup_bt_none_paired)
             textSize = 13f
             setTextColor(theme.secondaryText)
             setPadding((16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt())
@@ -437,7 +438,7 @@ internal fun SetupActivity.refreshBluetoothDevices() {
             row.addView(android.widget.ImageView(this).apply {
                 setImageResource(R.drawable.ic_close)
                 setColorFilter(ColorUtil.withAlpha(theme.secondaryText, 0xAA))
-                contentDescription = "Unpair $displayName"
+                contentDescription = getString(R.string.setup_bt_unpair_desc_fmt, displayName)
                 scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
                 val pad = (10 * d).toInt()
                 setPadding(pad, pad, pad, pad)
@@ -455,14 +456,14 @@ internal fun SetupActivity.refreshBluetoothDevices() {
 internal fun SetupActivity.confirmUnpairBluetoothHost(address: String, name: String) {
     showWarningSheet(
         chipText = "UNPAIR BLUETOOTH",
-        title = "Forget $name on this phone?",
+        title = getString(R.string.setup_bt_forget_title_fmt, name),
         body = "Removes the Android Bluetooth pairing for $name ($address) so you can pair fresh as a Mouse & Keyboard.",
         buttonText = "Unpair",
         cancelClosesScreen = false,
         onAccept = {
             val started = btHid.unpairDevice(address)
             if (started) {
-                Toast.makeText(this, "Unpairing $name…", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.setup_bt_unpairing_fmt, name), Toast.LENGTH_SHORT).show()
                 timeoutHandler.postDelayed({
                     if (!isFinishing && currentScreen == SetupActivity.Screen.BT_PC) {
                         refreshBluetoothDevices()
@@ -552,15 +553,15 @@ internal fun SetupActivity.armBluetoothPairingTimeout(
         findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.GONE
         findViewById<TextView>(R.id.pairing_message).apply {
             val diag = btHid.diagnosticSummary(address)
-            text = "Could not connect HID Mouse & Keyboard to $name.\nIf $name has an older \"TV Power Remote\" or phone pairing in Windows Bluetooth settings, remove all old entries on both devices, then pair from here.\n\n($diag)"
+            text = getString(R.string.setup_bt_connect_failed_fmt, name, diag)
             setTextColor(theme.secondaryText)
         }
         applyButton(retryBtn, theme, accent = true)
         applyButton(backBtn, theme, accent = false)
-        retryBtn.text = "Try again"
+        retryBtn.text = getString(R.string.common_try_again)
         retryBtn.visibility = View.VISIBLE
         retryBtn.setOnClickListener { selectBluetoothPc(address, name, initiateBond = initiateBond) }
-        backBtn.text = "Back to Bluetooth list"
+        backBtn.text = getString(R.string.setup_bt_back_to_list)
         backBtn.visibility = View.VISIBLE
         backBtn.setOnClickListener {
             clearBtRetryRunnables()
@@ -627,6 +628,6 @@ internal fun SetupActivity.finishBluetoothPcRepair(existing: TvStore.Tv, address
     TvStore.update(prefs, existing.id, existing.name, address, address)
     TvStore.switchTo(prefs, existing.id)
     com.nic.lgpower.quickaccess.QuickAccessPrefs.notifyActiveDeviceChanged(this, prefs)
-    Toast.makeText(this, "Paired ${existing.name} with this phone", Toast.LENGTH_SHORT).show()
+    Toast.makeText(this, getString(R.string.setup_bt_paired_ok_fmt, existing.name), Toast.LENGTH_SHORT).show()
     finish()
 }

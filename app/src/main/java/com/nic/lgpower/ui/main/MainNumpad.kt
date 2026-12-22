@@ -129,7 +129,7 @@ internal fun MainActivity.showNumpadSheet() {
         scaleType = ImageView.ScaleType.CENTER_INSIDE
         setPadding(dp(8), dp(8), dp(8), dp(8))
         imageTintList = ColorStateList.valueOf(theme.circleBtnIconTint)
-        contentDescription = "Close Numpad"
+        contentDescription = getString(R.string.remote_close_numpad)
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(theme.circleBtnBg)
@@ -244,10 +244,10 @@ internal fun MainActivity.showNumpadSheet() {
         ).apply { topMargin = dp(12) }
     }
     val utilities = listOf(
-        Triple("Ch −", "Channel Down", NumpadKey.CH_DOWN),
-        Triple("Ch +", "Channel Up", NumpadKey.CH_UP),
-        Triple("List", "Channel List", NumpadKey.LIST),
-        Triple("Live TV", "Live TV", NumpadKey.LIVE_TV),
+        Triple(getString(R.string.remote_ch_down_short), getString(R.string.remote_channel_down), NumpadKey.CH_DOWN),
+        Triple(getString(R.string.remote_ch_up_short), getString(R.string.remote_channel_up), NumpadKey.CH_UP),
+        Triple(getString(R.string.remote_list_short), getString(R.string.remote_channel_list), NumpadKey.LIST),
+        Triple(getString(R.string.remote_live_tv), getString(R.string.remote_live_tv), NumpadKey.LIVE_TV),
     )
     utilities.forEachIndexed { idx, (label, desc, key) ->
         val chip = TextView(this).apply {

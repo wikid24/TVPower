@@ -241,7 +241,7 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             if (isFinishing || isDestroyed) return@runOnUiThread
             demoPreviewToast?.cancel()
-            demoPreviewToast = Toast.makeText(this, "Preview · $devName → $actionLabel", Toast.LENGTH_SHORT).also {
+            demoPreviewToast = Toast.makeText(this, getString(R.string.main_demo_preview_fmt, devName, actionLabel), Toast.LENGTH_SHORT).also {
                 it.show()
             }
         }
@@ -556,7 +556,7 @@ class MainActivity : AppCompatActivity() {
             when {
                 pcMode && !pcSink().isConnected() -> reconnectActivePc(userTappedBanner = true)
                 !tvConnected -> {
-                    Toast.makeText(this, "Reconnecting to ${TvStore.activeName(appPrefs)}…", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.main_reconnecting_fmt, TvStore.activeName(appPrefs)), Toast.LENGTH_SHORT).show()
                     startWatching()
                 }
             }
@@ -573,7 +573,7 @@ class MainActivity : AppCompatActivity() {
             it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             if (pcCouchMode) {
                 if (wifiPcMode) {
-                    Toast.makeText(this, "Sending Wake-on-LAN to PC…", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.main_sending_wol_pc), Toast.LENGTH_SHORT).show()
                     val active = TvStore.active(appPrefs)
                     AppExecutors.io {
                         com.nic.lgpower.core.network.WakeOnLan.send(this, active?.ip.orEmpty(), active?.mac.orEmpty())
@@ -583,7 +583,7 @@ class MainActivity : AppCompatActivity() {
             }
             if (samsungMode) {
                 if (samsungClient.isFrameTv) {
-                    Toast.makeText(this, "Powering off Frame TV…", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.main_powering_off_frame), Toast.LENGTH_SHORT).show()
                     sendCommand { samsungClient.togglePower(fullPowerOff = true).toCommandResult() }
                 } else {
                     val irManager = getSystemService(CONSUMER_IR_SERVICE) as? ConsumerIrManager
@@ -611,7 +611,7 @@ class MainActivity : AppCompatActivity() {
             }
             if (pcCouchMode) {
                 if (!pcSink().isConnected() && wifiPcMode) {
-                    Toast.makeText(this, "Sending Wake-on-LAN to PC…", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.main_sending_wol_pc), Toast.LENGTH_SHORT).show()
                     val active = TvStore.active(appPrefs)
                     AppExecutors.io {
                         com.nic.lgpower.core.network.WakeOnLan.send(this, active?.ip.orEmpty(), active?.mac.orEmpty())
@@ -835,13 +835,13 @@ class MainActivity : AppCompatActivity() {
             ) return@postDelayed
             val theme = ThemeManager.getActiveTheme(this)
             val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("App Shortcut Style")
-                .setMessage("Choose how app shortcuts appear on the remote. You can change this anytime in Settings.")
-                .setPositiveButton("Compact Icons") { _, _ ->
+                .setTitle(R.string.main_shortcut_style_title)
+                .setMessage(R.string.main_shortcut_style_message)
+                .setPositiveButton(R.string.main_shortcut_style_icons) { _, _ ->
                     appPrefs.edit().putString(com.nic.lgpower.core.RemotePrefs.PREF_SHORTCUT_STYLE, com.nic.lgpower.core.RemotePrefs.STYLE_ICONS).apply()
                     refreshShortcuts()
                 }
-                .setNegativeButton("Large Buttons") { _, _ ->
+                .setNegativeButton(R.string.main_shortcut_style_buttons) { _, _ ->
                     appPrefs.edit().putString(com.nic.lgpower.core.RemotePrefs.PREF_SHORTCUT_STYLE, com.nic.lgpower.core.RemotePrefs.STYLE_BUTTONS).apply()
                     refreshShortcuts()
                 }
@@ -874,12 +874,12 @@ class MainActivity : AppCompatActivity() {
             appPrefs.edit().putBoolean(promptKey, true).apply()
             val theme = ThemeManager.getActiveTheme(this)
             val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Enable Native Shield Controls")
-                .setMessage("Pair Shield Companion Control once so OK long-press, Back, Settings, Trackpad, and installed apps work identically to the official Shield app.")
-                .setPositiveButton("Pair Now") { _, _ ->
+                .setTitle(R.string.main_shield_companion_title)
+                .setMessage(R.string.main_shield_companion_message)
+                .setPositiveButton(R.string.main_shield_companion_pair_now) { _, _ ->
                     promptShieldMousePairing()
                 }
-                .setNegativeButton("Not Now", null)
+                .setNegativeButton(R.string.common_not_now, null)
                 .setCancelable(true)
                 .create()
             shieldCompanionPromptDialog = dialog
@@ -1167,14 +1167,14 @@ class MainActivity : AppCompatActivity() {
                 when (result) {
                     is CommandResult.NeedsPairing -> {
                         val msg = when {
-                            kodiMode -> "Kodi rejected login — update credentials in Device Details"
-                            plexMode -> "Plex player rejected request — check Advertise as player"
-                            jellyfinMode -> "Jellyfin login expired — update credentials in Device Details"
-                            sonyMode -> "Sony TV rejected Pre-Shared Key — update it in Device Details"
-                            vizioMode -> "Vizio pairing expired — re-pair PIN in Device Details"
-                            fireTvMode -> "Accept the ADB debugging prompt on your Fire TV"
-                            rokuMode -> "Enable Control by mobile apps in Roku Network settings"
-                            else -> "Accept pairing on your TV, then try again"
+                            kodiMode -> getString(R.string.err_kodi_login)
+                            plexMode -> getString(R.string.err_plex_rejected)
+                            jellyfinMode -> getString(R.string.err_jellyfin_login)
+                            sonyMode -> getString(R.string.err_sony_psk)
+                            vizioMode -> getString(R.string.err_vizio_pin)
+                            fireTvMode -> getString(R.string.err_fire_tv_adb)
+                            rokuMode -> getString(R.string.err_roku_control)
+                            else -> getString(R.string.err_tv_accept_pairing)
                         }
                         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                     }

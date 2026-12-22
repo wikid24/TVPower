@@ -249,7 +249,7 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>) {
         return
     }
 
-    label.text = if (devices.size == 1) "DEVICE FOUND" else "DEVICES FOUND"
+    label.text = getString(if (devices.size == 1) R.string.setup_device_found_one else R.string.setup_devices_found_many)
     noTvs.visibility = View.GONE
 
     val card = LinearLayout(this).apply {
@@ -521,7 +521,7 @@ internal fun SetupActivity.addManualSmartLight(ip: String, field: android.widget
         field.error = "Enter a local network IPv4 address"
         return
     }
-    Toast.makeText(this, "Connecting to Yeelight at $ip…", Toast.LENGTH_SHORT).show()
+    Toast.makeText(this, getString(R.string.setup_connecting_yeelight_fmt, ip), Toast.LENGTH_SHORT).show()
     AppExecutors.io {
         YeelightDriver.bindContext(this)
         val probed = YeelightDriver.probeManual(ip)

@@ -19,7 +19,7 @@
         android:layout_gravity="top|center_horizontal"
         android:layout_marginTop="108dp"
         android:gravity="center"
-        android:text="Drag to move cursor"
+        android:text="@string/remote_touchpad_drag_hint"
         android:textColor="#66FFFFFF"
         android:textSize="15sp"
         android:visibility="gone" />
@@ -37,7 +37,7 @@
         android:orientation="horizontal"
         android:clickable="true"
         android:focusable="true"
-        android:contentDescription="Toggle Air Mouse"
+        android:contentDescription="@string/remote_toggle_air_mouse"
         android:visibility="gone">
 
         <ImageView
@@ -53,7 +53,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
-            android:text="Air Mouse"
+            android:text="@string/remote_air_mouse"
             android:textColor="#FFFFFF"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -70,7 +70,7 @@
         android:background="@drawable/bg_exit_button"
         android:paddingHorizontal="24dp"
         android:paddingVertical="12dp"
-        android:text="Exit"
+        android:text="@string/common_exit"
         android:textColor="#E53935"
         android:textSize="16sp"
         android:textStyle="bold"
@@ -93,7 +93,7 @@
             android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
             android:src="@drawable/ic_android_back"
             android:scaleType="center"
-            android:contentDescription="Back" />
+            android:contentDescription="@string/remote_back" />
 
         <Button
             android:id="@+id/btn_touchpad_click"
@@ -101,7 +101,7 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:background="@drawable/bg_squircle_dark"
-            android:text="Click"
+            android:text="@string/remote_touchpad_click"
             android:textColor="#FFFFFF"
             android:textSize="18sp"
             android:textStyle="bold" />
@@ -113,7 +113,7 @@
             android:layout_weight="1"
             android:layout_marginStart="10dp"
             android:background="@drawable/bg_squircle_dark"
-            android:text="Right"
+            android:text="@string/remote_right"
             android:textColor="#FFFFFF"
             android:textSize="18sp"
             android:textStyle="bold"

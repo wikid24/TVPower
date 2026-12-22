@@ -70,8 +70,8 @@ import com.nic.lgpower.ui.widgets.WidgetRenderer
 
 internal fun SettingsActivity.refreshShortcutStyleLabel() {
     findViewById<TextView>(R.id.tv_shortcut_style).text = when (RemotePrefs.getShortcutStyle(prefs)) {
-        RemotePrefs.STYLE_BUTTONS -> "Large buttons"
-        else -> "Compact icons"
+        RemotePrefs.STYLE_BUTTONS -> getString(R.string.settings_shortcut_style_buttons)
+        else -> getString(R.string.settings_shortcut_style_icons_short)
     }
 }
 
@@ -106,9 +106,9 @@ internal fun SettingsActivity.showAddManualShieldAppDialog() {
     ).apply { topMargin = (10 * d).toInt() })
 
     val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-        .setTitle(if (isGenericAndroidTv) "Add Android TV App" else "Add Shield App")
+        .setTitle(if (isGenericAndroidTv) R.string.settings_add_android_tv_app else R.string.settings_add_shield_app)
         .setView(wrap)
-        .setPositiveButton("Add") { _, _ ->
+        .setPositiveButton(R.string.common_add) { _, _ ->
             val rawName = nameField.text.toString().trim()
             val pkg = pkgField.text.toString().trim()
             if (pkg.isEmpty()) return@setPositiveButton
@@ -133,7 +133,7 @@ internal fun SettingsActivity.showAddManualShieldAppDialog() {
                 }
             }
         }
-        .setNegativeButton("Cancel", null)
+        .setNegativeButton(R.string.common_cancel, null)
         .create()
     dialog.window?.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
         setColor(theme.surfaceBg); cornerRadius = 16 * d
@@ -351,11 +351,11 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
             val linkedTvId = TvHdmiLink.getLinkedTvId(prefs, sourceId)
             val linkableTvs = TvHdmiLink.linkableTvs(prefs, excludeDeviceId = sourceId)
             val linkedTv = linkableTvs.firstOrNull { it.id == linkedTvId }
-            findViewById<TextView>(R.id.tv_hdmi_linked_tv_value).text = linkedTv?.name ?: "None"
+            findViewById<TextView>(R.id.tv_hdmi_linked_tv_value).text = linkedTv?.name ?: getString(R.string.common_none)
             findViewById<View>(R.id.row_hdmi_linked_tv).setOnClickListener {
-                val items = listOf(Triple("", "None", linkedTv == null)) +
+                val items = listOf(Triple("", getString(R.string.common_none), linkedTv == null)) +
                     linkableTvs.map { Triple(it.id, it.name, it.id == linkedTv?.id) }
-                showPickerSheet("Linked TV for ${activeDev.name}", items) { chosenId ->
+                showPickerSheet(getString(R.string.settings_linked_tv_for_fmt, activeDev.name), items) { chosenId ->
                     val newTvId = chosenId.ifBlank { null }
                     TvHdmiLink.setLinkedTvId(prefs, sourceId, newTvId)
                     // Reset saved input if it isn't valid on the newly linked TV brand (e.g. LG AV_1 -> Samsung/Roku)
@@ -384,7 +384,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
                 findViewById<TextView>(R.id.tv_hdmi_linked_input_value).text = currentLabel
                 findViewById<View>(R.id.row_hdmi_linked_input).setOnClickListener {
                     val items = choices.map { Triple(it.first, it.second, it.first == currentHdmi) }
-                    showPickerSheet("HDMI Input on ${linkedTv.name}", items) { chosenHdmi ->
+                    showPickerSheet(getString(R.string.settings_hdmi_input_on_fmt, linkedTv.name), items) { chosenHdmi ->
                         TvHdmiLink.setLinkedHdmiInput(prefs, sourceId, chosenHdmi)
                         TvHdmiLink.resetAutoSwitchTracker()
                         refreshTvHdmiLinkCard()
@@ -417,7 +417,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         if (isWifiPc) {
             fun refreshPcAppsCount() {
                 val pinnedCount = wifiPc.loadShortcuts().size
-                findViewById<TextView>(R.id.tv_pc_apps_count).text = "$pinnedCount/8 pinned"
+                findViewById<TextView>(R.id.tv_pc_apps_count).text = getString(R.string.settings_pc_apps_pinned_fmt, pinnedCount)
             }
             refreshPcAppsCount()
             findViewById<View>(R.id.row_pc_apps_picker).setOnClickListener {
@@ -460,7 +460,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
             val items = PcShortcutStore.ButtonSize.entries.map {
                 Triple(it.key, it.label, it == current)
             }
-            showPickerSheet("Shortcut Button Size", items) { key ->
+            showPickerSheet(getString(R.string.settings_pc_shortcut_size), items) { key ->
                 val chosen = PcShortcutStore.ButtonSize.fromKey(key)
                 PcShortcutStore.setButtonSize(prefs, chosen)
                 findViewById<TextView>(R.id.tv_pc_shortcut_size).text = chosen.label
@@ -469,18 +469,18 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         }
         findViewById<View>(R.id.row_reset_pc_defaults).setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("Reset Default Categories?")
+                .setTitle(R.string.settings_reset_categories_title)
                 .setMessage(
                     "Restore the default Top Bar, Media, Miscellaneous, Display, and Power categories " +
                         "(their original shortcuts, order, and visibility)?\n\n" +
                         "Your custom categories will be kept."
                 )
-                .setPositiveButton("Reset") { _, _ ->
+                .setPositiveButton(R.string.common_reset) { _, _ ->
                     PcShortcutStore.resetDefaultCategories(prefs)
                     refreshSettingsPcShortcuts()
-                    Toast.makeText(this, "Default categories reset", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.settings_reset_categories_done), Toast.LENGTH_SHORT).show()
                 }
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.common_cancel, null)
                 .show()
         }
         refreshSettingsPcShortcuts()
@@ -489,14 +489,14 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     }
 
     findViewById<Button>(R.id.btn_load_apps).text = when {
-        isShield -> "Load Apps from Shield"
-        isAndroidTv -> "Browse Android TV Apps"
-        isRoku -> "Load Channels from Roku"
-        isFireTv -> "Load Apps from Fire TV"
-        isVizio -> "Browse Vizio Apps"
-        isSony -> "Load Apps from Sony TV"
-        isKodi -> "Load Kodi Add-ons"
-        else -> "Load Apps from TV"
+        isShield -> getString(R.string.settings_load_apps_shield)
+        isAndroidTv -> getString(R.string.settings_browse_apps_android_tv)
+        isRoku -> getString(R.string.settings_load_channels_roku)
+        isFireTv -> getString(R.string.settings_load_apps_fire_tv)
+        isVizio -> getString(R.string.settings_browse_apps_vizio)
+        isSony -> getString(R.string.settings_load_apps_sony)
+        isKodi -> getString(R.string.settings_load_addons_kodi)
+        else -> getString(R.string.settings_load_apps_from_tv)
     }
     val manualVis = if (isAndroidTvFamily) View.VISIBLE else View.GONE
     findViewById<View>(R.id.divider_add_shield_app).visibility = manualVis
@@ -576,14 +576,14 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         adapter.setApps(emptyList(), emptyList())
         appsGrid.visibility = View.GONE
         tvShortcutsSummary.text = when {
-            isShield -> "No shortcuts configured — load apps from Shield to pick some"
-            isAndroidTv -> "No shortcuts configured — browse Android TV apps to pick some"
-            isRoku -> "No shortcuts configured — load channels from Roku to pick some"
-            isFireTv -> "No shortcuts configured — load apps from Fire TV to pick some"
-            isVizio -> "No shortcuts configured — browse Vizio apps to pick some"
-            isSony -> "No shortcuts configured — load apps from Sony TV to pick some"
-            isKodi -> "No add-ons configured — load add-ons from Kodi to pick some"
-            else -> "No shortcuts configured — load apps from TV to pick some"
+            isShield -> getString(R.string.settings_no_shortcuts_shield)
+            isAndroidTv -> getString(R.string.settings_no_shortcuts_android_tv)
+            isRoku -> getString(R.string.settings_no_shortcuts_roku)
+            isFireTv -> getString(R.string.settings_no_shortcuts_fire_tv)
+            isVizio -> getString(R.string.settings_no_shortcuts_vizio)
+            isSony -> getString(R.string.settings_no_shortcuts_sony)
+            isKodi -> getString(R.string.settings_no_addons_kodi_empty)
+            else -> getString(R.string.settings_no_shortcuts_tv)
         }
     }
 }

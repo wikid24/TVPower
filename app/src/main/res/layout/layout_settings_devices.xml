@@ -12,7 +12,7 @@
     android:tag="section_label"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:text="SAVED DEVICES"
+    android:text="@string/settings_section_saved_devices"
     android:textColor="#8E8E93"
     android:textSize="12sp"
     android:letterSpacing="0.06"
@@ -52,7 +52,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Add TV, Streamer, Kodi, Plex, Jellyfin, PC, or Lights"
+            android:text="@string/settings_add_device"
             android:textColor="#FFFFFF"
             android:textSize="15sp" />
 
@@ -71,7 +71,7 @@
         android:tag="row_value"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Tap a device to edit or remove it. Drag ≡ to reorder, or tap the eye icon to show/hide a device on the remote's top pill bar."
+        android:text="@string/settings_saved_devices_help"
         android:textColor="#8E8E93"
         android:textSize="12sp"
         android:lineSpacingExtra="2dp"

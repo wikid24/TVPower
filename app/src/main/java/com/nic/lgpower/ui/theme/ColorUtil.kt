@@ -1,6 +1,7 @@
 package com.nic.lgpower.ui.theme
 
 import android.graphics.Color
+import java.util.Locale
 
 /** Small color-math helpers shared by the theme engine and the editor. */
 object ColorUtil {
@@ -29,11 +30,11 @@ object ColorUtil {
 
     /** "#RRGGBB" (alpha dropped) for display in the editor. */
     fun toHex(color: Int): String =
-        String.format("#%06X", 0xFFFFFF and color)
+        String.format(Locale.US, "#%06X", 0xFFFFFF and color)
 
     /** "#AARRGGBB", used when persisting so semi-transparent values survive. */
     fun toHexArgb(color: Int): String =
-        String.format("#%08X", color)
+        String.format(Locale.US, "#%08X", color)
 
     /** Parse "#RGB", "#RRGGBB" or "#AARRGGBB"; returns null on malformed input. */
     fun parseOrNull(text: String): Int? = runCatching {

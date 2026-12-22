@@ -44,6 +44,7 @@ import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.WrapLayout
+import java.util.Locale
 
 
 // ── Light Preset / Profile Editor Dialog (create, edit, live-preview, delete) ──
@@ -84,7 +85,7 @@ fun SmartHomeUi.showPresetEditorDialog(
     scroll.addView(root)
 
     root.addView(TextView(activity).apply {
-        text = if (existing == null) "New Light Preset" else "Edit Light Preset"
+        text = activity.getString(if (existing == null) R.string.lights_preset_new_title else R.string.lights_preset_edit_title)
         textSize = 13f
         letterSpacing = 0.05f
         setTypeface(null, Typeface.BOLD)
@@ -153,7 +154,7 @@ fun SmartHomeUi.showPresetEditorDialog(
         ).also { it.bottomMargin = dp(12f) }
     }
     val btnWhiteMode = TextView(activity).apply {
-        text = "White Temp"
+        text = activity.getString(R.string.lights_white_temp)
         textSize = 12.5f
         setTypeface(null, Typeface.BOLD)
         gravity = Gravity.CENTER
@@ -165,7 +166,7 @@ fun SmartHomeUi.showPresetEditorDialog(
         }
     }
     val btnColorMode = TextView(activity).apply {
-        text = "Color (RGB)"
+        text = activity.getString(R.string.lights_color_rgb)
         textSize = 12.5f
         setTypeface(null, Typeface.BOLD)
         gravity = Gravity.CENTER
@@ -296,7 +297,7 @@ fun SmartHomeUi.showPresetEditorDialog(
     val btnRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
     if (existing != null) {
         btnRow.addView(Button(activity).apply {
-            text = "Delete"
+            text = activity.getString(R.string.common_delete)
             isAllCaps = false
             setTextColor(SmartHomeUi.REMOVE_RED)
             background = GradientDrawable().apply {
@@ -311,7 +312,7 @@ fun SmartHomeUi.showPresetEditorDialog(
         })
     }
     btnRow.addView(Button(activity).apply {
-        text = "Cancel"
+        text = activity.getString(R.string.common_cancel)
         isAllCaps = false
         setTextColor(theme.secondaryText)
         background = GradientDrawable().apply {
@@ -321,7 +322,7 @@ fun SmartHomeUi.showPresetEditorDialog(
         setOnClickListener { dialog.dismiss() }
     })
     btnRow.addView(Button(activity).apply {
-        text = "Save"
+        text = activity.getString(R.string.common_save)
         isAllCaps = false
         setTypeface(null, Typeface.BOLD)
         setTextColor(accentFg)
@@ -379,13 +380,13 @@ fun SmartHomeUi.showManagePresetsDialog(
     scroll.addView(root)
 
     root.addView(TextView(activity).apply {
-        text = "Light Presets"
+        text = activity.getString(R.string.lights_presets_title)
         textSize = 19f
         setTypeface(null, Typeface.BOLD)
         setTextColor(theme.primaryText)
     })
     root.addView(TextView(activity).apply {
-        text = "Tap any preset to edit its name, brightness, color temperature, or color."
+        text = activity.getString(R.string.lights_presets_sub)
         textSize = 12.5f
         setTextColor(theme.secondaryText)
         layoutParams = LinearLayout.LayoutParams(
@@ -411,7 +412,7 @@ fun SmartHomeUi.showManagePresetsDialog(
         val scenes = SmartHomeStore.loadScenes(prefs, profileId)
         if (scenes.isEmpty()) {
             listBox.addView(TextView(activity).apply {
-                text = "No presets yet. Tap + New Preset below to create one."
+                text = activity.getString(R.string.lights_presets_empty)
                 textSize = 13f
                 setTextColor(theme.secondaryText)
                 setPadding(dp(4f), dp(8f), dp(4f), dp(8f))
@@ -464,20 +465,20 @@ fun SmartHomeUi.showManagePresetsDialog(
                 scene.brightness?.let { append("$it%") }
                 if (scene.rgb != null) {
                     if (isNotEmpty()) append(" · ")
-                    append(String.format("#%06X", scene.rgb and 0xFFFFFF))
+                    append(String.format(Locale.US, "#%06X", scene.rgb and 0xFFFFFF))
                 } else if (scene.colorTemp != null) {
                     if (isNotEmpty()) append(" · ")
                     append("${scene.colorTemp}K")
                 }
             }
             info.addView(TextView(activity).apply {
-                text = spec.ifEmpty { "Power on" }
+                text = spec.ifEmpty { activity.getString(R.string.lights_power_on) }
                 textSize = 12f
                 setTextColor(theme.secondaryText)
             })
             row.addView(info)
             row.addView(TextView(activity).apply {
-                text = "Edit ›"
+                text = activity.getString(R.string.lights_edit_chevron)
                 textSize = 12.5f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(accent)
@@ -488,7 +489,7 @@ fun SmartHomeUi.showManagePresetsDialog(
     rebuildList()
 
     root.addView(Button(activity).apply {
-        text = "+ New Preset"
+        text = activity.getString(R.string.lights_new_preset_btn)
         isAllCaps = false
         setTypeface(null, Typeface.BOLD)
         setTextColor(accentFg)
@@ -507,7 +508,7 @@ fun SmartHomeUi.showManagePresetsDialog(
 
     val bottomRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
     bottomRow.addView(Button(activity).apply {
-        text = "Reset Defaults"
+        text = activity.getString(R.string.lights_reset_defaults)
         isAllCaps = false
         setTextColor(theme.secondaryText)
         background = GradientDrawable().apply {
@@ -521,7 +522,7 @@ fun SmartHomeUi.showManagePresetsDialog(
         }
     })
     bottomRow.addView(Button(activity).apply {
-        text = "Done"
+        text = activity.getString(R.string.common_done)
         isAllCaps = false
         setTextColor(theme.primaryText)
         background = GradientDrawable().apply {

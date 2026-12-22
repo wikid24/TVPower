@@ -1,5 +1,7 @@
 package com.nic.lgpower.core.network
 
+import java.util.Locale
+
 /**
  * Pure JVM LAN IPv4 / host validation helpers shared by device clients and setup forms.
  */
@@ -40,7 +42,7 @@ object LanHostValidator {
 
     /** Returns true only for private RFC1918, loopback, link-local, CGNAT, IPv6 ULA/link-local, or valid mDNS `.local` hosts. */
     fun isPrivateLanHost(rawHost: String): Boolean {
-        val h = rawHost.trim().lowercase().removePrefix("[").removeSuffix("]")
+        val h = rawHost.trim().lowercase(Locale.ROOT).removePrefix("[").removeSuffix("]")
         if (h.isEmpty()) return false
         // Reject any URL authority/path/query/fragment/whitespace delimiters to prevent SSRF bypasses
         if (h.any { it.isWhitespace() || it == '@' || it == '/' || it == '\\' || it == '?' || it == '#' }) {

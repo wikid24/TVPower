@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import com.nic.lgpower.R
 import com.nic.lgpower.BuildConfig
 
 /** Opens a prefilled GitHub issue on wikid24/TVPower for feedback and bug reports. */
@@ -34,7 +35,7 @@ object ContactMail {
         } catch (_: ActivityNotFoundException) {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("GitHub Issues URL", ISSUES_URL))
-            Toast.makeText(context, "No browser found. URL copied: $ISSUES_URL", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, context.getString(R.string.settings_no_browser_copied_fmt, ISSUES_URL), Toast.LENGTH_LONG).show()
         }
     }
 }

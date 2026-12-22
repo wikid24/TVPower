@@ -17,6 +17,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
+import com.nic.lgpower.R
 import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
@@ -306,9 +307,9 @@ class WidgetConfigActivity : AppCompatActivity() {
         }
         header.addView(TextView(this).apply {
             text = when (kind) {
-                WidgetKind.MINI_REMOTE -> "Configure Remote Bar"
-                WidgetKind.DPAD_REMOTE -> "Configure D-Pad Remote"
-                WidgetKind.QUICK_ACTION -> "Configure Shortcut Button"
+                WidgetKind.MINI_REMOTE -> getString(R.string.widget_config_mini_title)
+                WidgetKind.DPAD_REMOTE -> getString(R.string.widget_config_dpad_title)
+                WidgetKind.QUICK_ACTION -> getString(R.string.widget_config_quick_title)
             }
             textSize = 21f
             setTypeface(null, Typeface.BOLD)
@@ -316,9 +317,9 @@ class WidgetConfigActivity : AppCompatActivity() {
         })
         header.addView(TextView(this).apply {
             text = when (kind) {
-                WidgetKind.MINI_REMOTE -> "Tap any button to edit or remove · Drag horizontally to reorder"
-                WidgetKind.DPAD_REMOTE -> "Tap any button to customize · Drag buttons to swap or reorder"
-                WidgetKind.QUICK_ACTION -> "Preview updates live as you pick a device and action"
+                WidgetKind.MINI_REMOTE -> getString(R.string.widget_config_mini_sub)
+                WidgetKind.DPAD_REMOTE -> getString(R.string.widget_config_dpad_sub)
+                WidgetKind.QUICK_ACTION -> getString(R.string.widget_config_quick_sub)
             }
             textSize = 13f
             setTextColor(theme.secondaryText)
@@ -371,7 +372,7 @@ class WidgetConfigActivity : AppCompatActivity() {
             setPadding(dp(16), dp(10), dp(16), dp(16))
         }
         footer.addView(TextView(this).apply {
-            text = "Save Widget"
+            text = getString(R.string.widget_save_btn)
             textSize = 15.5f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -412,7 +413,7 @@ class WidgetConfigActivity : AppCompatActivity() {
                 contentContainer.addView(sectionHeader("DEVICE", theme, topMarginDp = 0))
                 val card = makeCard(theme)
                 card.addView(pickerRow(
-                    title = "Target Device",
+                    title = getString(R.string.settings_lock_screen_target),
                     value = QuickAccessPrefs.targetDisplayLabel(prefs, targetDeviceId),
                     theme = theme,
                 ) {
@@ -420,7 +421,7 @@ class WidgetConfigActivity : AppCompatActivity() {
                 })
                 card.addView(divider(theme))
                 card.addView(infoRow(
-                    title = "Header Overlay Button",
+                    title = getString(R.string.widget_header_overlay_btn),
                     value = "${QuickAccessPrefs.padModeFullLabel(overlayPad, caps)} · matches your in-app remote preference",
                     theme = theme,
                 ))
@@ -431,7 +432,7 @@ class WidgetConfigActivity : AppCompatActivity() {
                 contentContainer.addView(sectionHeader("DEVICE", theme, topMarginDp = 0))
                 val targetCard = makeCard(theme)
                 targetCard.addView(pickerRow(
-                    title = "Target Device",
+                    title = getString(R.string.settings_lock_screen_target),
                     value = QuickAccessPrefs.targetDisplayLabel(prefs, targetDeviceId),
                     theme = theme,
                 ) { openDevicePicker(theme) })
@@ -495,13 +496,13 @@ class WidgetConfigActivity : AppCompatActivity() {
                             qaCommand = allowedCmds.first()
                         }
                         detailsCard.addView(pickerRow(
-                            title = "Device",
+                            title = getString(R.string.common_device),
                             value = QuickAccessPrefs.targetDisplayLabel(prefs, targetDeviceId),
                             theme = theme,
                         ) { openDevicePicker(theme) })
                         detailsCard.addView(divider(theme))
                         detailsCard.addView(pickerRow(
-                            title = "Command",
+                            title = getString(R.string.widget_row_command),
                             value = if (qaCommand == WidgetCommand.OPEN_PAD && effectiveTarget != null) {
                                 val inAppPad = QuickAccessPrefs.padModeFullLabel(
                                     QuickAccessPrefs.getInAppPreferredPadMode(prefs, effectiveTarget),
@@ -533,7 +534,7 @@ class WidgetConfigActivity : AppCompatActivity() {
                             qaShortcutLabel = shortcuts.first().label
                         }
                         detailsCard.addView(pickerRow(
-                            title = "PC Device",
+                            title = getString(R.string.widget_row_pc_device),
                             value = effectivePc?.name ?: "No PC saved",
                             theme = theme,
                         ) {
@@ -546,7 +547,7 @@ class WidgetConfigActivity : AppCompatActivity() {
                         })
                         detailsCard.addView(divider(theme))
                         detailsCard.addView(pickerRow(
-                            title = "Key Shortcut",
+                            title = getString(R.string.widget_row_key_shortcut),
                             value = if (qaShortcutLabel.isNotBlank()) qaShortcutLabel else "Choose shortcut…",
                             theme = theme,
                         ) { openPcShortcutPicker(theme, shortcuts) })
@@ -563,7 +564,7 @@ class WidgetConfigActivity : AppCompatActivity() {
                             }
                         }
                         detailsCard.addView(pickerRow(
-                            title = "Device",
+                            title = getString(R.string.common_device),
                             value = appDevices.firstOrNull { it.id == targetDeviceId }?.name ?: "No supported device",
                             theme = theme,
                         ) {
@@ -581,27 +582,27 @@ class WidgetConfigActivity : AppCompatActivity() {
                             qaAppTitle = apps.first().title
                         }
                         detailsCard.addView(pickerRow(
-                            title = "App Shortcut",
+                            title = getString(R.string.widget_row_app_shortcut),
                             value = if (qaAppTitle.isNotBlank()) qaAppTitle else if (apps.isEmpty()) "No saved shortcuts on this device" else "Choose app…",
                             theme = theme,
                         ) { openAppPicker(theme, apps) })
                     }
                     ActionCategory.LIGHTS -> {
                         detailsCard.addView(pickerRow(
-                            title = "Lights / Group",
+                            title = getString(R.string.widget_row_lights_group),
                             value = lightsTargetLabel(),
                             theme = theme,
                         ) { openLightsTargetPicker(theme) })
                         detailsCard.addView(divider(theme))
                         detailsCard.addView(pickerRow(
-                            title = "Lights Action",
+                            title = getString(R.string.widget_row_lights_action),
                             value = if (qaLightsSceneId.isNotBlank()) "Preset: $qaLightsSceneName" else qaLightsMode.label,
                             theme = theme,
                         ) { openLightsActionPicker(theme) })
                     }
                     ActionCategory.OPEN -> {
                         detailsCard.addView(pickerRow(
-                            title = "Device to Open",
+                            title = getString(R.string.widget_row_device_to_open),
                             value = QuickAccessPrefs.targetDisplayLabel(prefs, targetDeviceId),
                             theme = theme,
                         ) { openDevicePicker(theme, includeSmartHome = true) })
@@ -616,7 +617,7 @@ class WidgetConfigActivity : AppCompatActivity() {
         val labelCard = makeCard(theme)
         val input = EditText(this).apply {
             setText(customLabelText)
-            hint = "Leave blank for automatic label"
+            hint = getString(R.string.widget_custom_label_hint)
             setTextColor(theme.primaryText)
             setHintTextColor(theme.secondaryText)
             textSize = 15f
@@ -645,14 +646,14 @@ class WidgetConfigActivity : AppCompatActivity() {
             WidgetKind.QUICK_ACTION -> when (qaCategory) {
                 ActionCategory.SHORTCUT -> {
                     if (qaShortcutSpec.isBlank()) {
-                        Toast.makeText(this, "Choose a PC shortcut first", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, getString(R.string.widget_choose_pc_shortcut_first), Toast.LENGTH_SHORT).show()
                         return
                     }
                     WidgetAction.PcKeyShortcut(qaShortcutSpec, qaShortcutLabel)
                 }
                 ActionCategory.APP -> {
                     if (qaAppId.isBlank()) {
-                        Toast.makeText(this, "Choose an app shortcut first", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, getString(R.string.widget_choose_app_shortcut_first), Toast.LENGTH_SHORT).show()
                         return
                     }
                     WidgetAction.LaunchApp(qaAppId, qaAppTitle)

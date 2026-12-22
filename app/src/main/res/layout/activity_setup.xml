@@ -28,7 +28,7 @@
             android:id="@+id/setup_subtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Connect to your TV, Streamer, Kodi, Plex, Jellyfin, PC, or Lights"
+            android:text="@string/setup_subtitle"
             android:textSize="15sp"
             android:layout_marginBottom="20dp" />
 
@@ -49,7 +49,7 @@
                 android:id="@+id/search_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Searching for TVs, Streamers, Kodi, Plex, Jellyfin, PCs, and Smart Lights…"
+                android:text="@string/setup_searching"
                 android:textSize="15sp"
                 android:textAlignment="center" />
 
@@ -90,7 +90,7 @@
                     android:id="@+id/no_tvs_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="No TVs, Streamers, Kodi, Plex, Jellyfin, or Wi-Fi PCs found on this network"
+                    android:text="@string/setup_none_found"
                     android:textSize="15sp"
                     android:textAlignment="center"
                     android:layout_marginBottom="24dp" />
@@ -99,7 +99,7 @@
                     android:id="@+id/btn_search_again"
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
-                    android:text="Search again" />
+                    android:text="@string/common_search_again" />
 
             </LinearLayout>
 
@@ -119,7 +119,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:layout_marginTop="12dp"
-                android:text="Enter IP address manually"
+                android:text="@string/setup_manual_ip_button"
                 android:textAllCaps="false" />
 
             <LinearLayout
@@ -143,7 +143,7 @@
                         android:layout_height="38dp"
                         android:layout_weight="1"
                         android:layout_marginEnd="6dp"
-                        android:text="LG TV"
+                        android:text="@string/brand_lg_tv"
                         android:textAllCaps="false"
                         android:textSize="11sp"
                         android:paddingHorizontal="2dp" />
@@ -154,7 +154,7 @@
                         android:layout_height="38dp"
                         android:layout_weight="1"
                         android:layout_marginEnd="6dp"
-                        android:text="Samsung"
+                        android:text="@string/brand_samsung"
                         android:textAllCaps="false"
                         android:textSize="11sp"
                         android:paddingHorizontal="2dp" />
@@ -165,7 +165,7 @@
                         android:layout_height="38dp"
                         android:layout_weight="1"
                         android:layout_marginEnd="6dp"
-                        android:text="Roku"
+                        android:text="@string/brand_roku"
                         android:textAllCaps="false"
                         android:textSize="11sp"
                         android:paddingHorizontal="2dp" />
@@ -175,7 +175,7 @@
                         android:layout_width="0dp"
                         android:layout_height="38dp"
                         android:layout_weight="1"
-                        android:text="Android TV"
+                        android:text="@string/brand_android_tv"
                         android:textAllCaps="false"
                         android:textSize="11sp"
                         android:paddingHorizontal="2dp" />
@@ -194,7 +194,7 @@
                         android:layout_height="38dp"
                         android:layout_weight="1"
                         android:layout_marginEnd="6dp"
-                        android:text="Fire TV"
+                        android:text="@string/brand_fire_tv"
                         android:textAllCaps="false"
                         android:textSize="11sp"
                         android:paddingHorizontal="2dp" />
@@ -205,7 +205,7 @@
                         android:layout_height="38dp"
                         android:layout_weight="1"
                         android:layout_marginEnd="6dp"
-                        android:text="Vizio"
+                        android:text="@string/brand_vizio"
                         android:textAllCaps="false"
                         android:textSize="11sp"
                         android:paddingHorizontal="2dp" />
@@ -216,7 +216,7 @@
                         android:layout_height="38dp"
                         android:layout_weight="1"
                         android:layout_marginEnd="6dp"
-                        android:text="Sony"
+                        android:text="@string/brand_sony"
                         android:textAllCaps="false"
                         android:textSize="11sp"
                         android:paddingHorizontal="2dp" />
@@ -226,7 +226,7 @@
                         android:layout_width="0dp"
                         android:layout_height="38dp"
                         android:layout_weight="1"
-                        android:text="Kodi"
+                        android:text="@string/brand_kodi"
                         android:textAllCaps="false"
                         android:textSize="11sp"
                         android:paddingHorizontal="2dp" />
@@ -245,7 +245,7 @@
                         android:layout_height="38dp"
                         android:layout_weight="1"
                         android:layout_marginEnd="6dp"
-                        android:text="Plex"
+                        android:text="@string/brand_plex"
                         android:textAllCaps="false"
                         android:textSize="11sp"
                         android:paddingHorizontal="2dp" />
@@ -256,7 +256,7 @@
                         android:layout_height="38dp"
                         android:layout_weight="1"
                         android:layout_marginEnd="6dp"
-                        android:text="Jellyfin"
+                        android:text="@string/brand_jellyfin"
                         android:textAllCaps="false"
                         android:textSize="11sp"
                         android:paddingHorizontal="2dp" />
@@ -266,7 +266,7 @@
                         android:layout_width="0dp"
                         android:layout_height="38dp"
                         android:layout_weight="1"
-                        android:text="Shield"
+                        android:text="@string/brand_shield"
                         android:textAllCaps="false"
                         android:textSize="11sp"
                         android:paddingHorizontal="2dp" />
@@ -285,7 +285,7 @@
                         android:layout_height="38dp"
                         android:layout_weight="1"
                         android:layout_marginEnd="6dp"
-                        android:text="PC (Wi-Fi)"
+                        android:text="@string/setup_type_pc_wifi"
                         android:textAllCaps="false"
                         android:textSize="11sp"
                         android:paddingHorizontal="2dp" />
@@ -295,7 +295,7 @@
                         android:layout_width="0dp"
                         android:layout_height="38dp"
                         android:layout_weight="1"
-                        android:text="Lights"
+                        android:text="@string/setup_type_lights"
                         android:textAllCaps="false"
                         android:textSize="11sp"
                         android:paddingHorizontal="2dp" />
@@ -306,7 +306,7 @@
                     android:id="@+id/manual_ip_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="DEVICE IP ADDRESS"
+                    android:text="@string/setup_label_device_ip"
                     android:textSize="12sp"
                     android:letterSpacing="0.06"
                     android:layout_marginBottom="8dp" />
@@ -315,7 +315,7 @@
                     android:id="@+id/edit_manual_ip"
                     android:layout_width="match_parent"
                     android:layout_height="44dp"
-                    android:hint="192.168.1.x"
+                    android:hint="@string/hint_ip_address"
                     android:inputType="textVisiblePassword|textNoSuggestions"
                     android:imeOptions="actionGo"
                     android:singleLine="true"
@@ -327,7 +327,7 @@
                     android:id="@+id/manual_ip_hint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Find it under Settings › General › Network on the TV. The phone must be able to reach the TV on port 3001."
+                    android:text="@string/setup_manual_ip_help"
                     android:textSize="12sp"
                     android:lineSpacingExtra="2dp"
                     android:layout_marginTop="8dp" />
@@ -337,7 +337,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="44dp"
                     android:layout_marginTop="14dp"
-                    android:text="Connect"
+                    android:text="@string/common_connect"
                     android:textAllCaps="false" />
 
             </LinearLayout>
@@ -373,7 +373,7 @@
                     android:id="@+id/pairing_message"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Connecting…"
+                    android:text="@string/setup_connecting"
                     android:textSize="15sp"
                     android:textAlignment="center"
                     android:lineSpacingExtra="4dp"
@@ -395,7 +395,7 @@
                         android:id="@+id/pin_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="PAIRING CODE"
+                        android:text="@string/setup_label_pairing_code"
                         android:textSize="12sp"
                         android:letterSpacing="0.06"
                         android:layout_marginBottom="8dp" />
@@ -404,7 +404,7 @@
                         android:id="@+id/edit_shield_pin"
                         android:layout_width="match_parent"
                         android:layout_height="48dp"
-                        android:hint="A1B2C3"
+                        android:hint="@string/hint_pairing_code"
                         android:inputType="textCapCharacters|textNoSuggestions"
                         android:maxLength="6"
                         android:imeOptions="actionDone"
@@ -430,7 +430,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="44dp"
                         android:layout_marginTop="14dp"
-                        android:text="Pair"
+                        android:text="@string/common_pair"
                         android:textAllCaps="false" />
 
                     <Button
@@ -438,7 +438,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="44dp"
                         android:layout_marginTop="8dp"
-                        android:text="Back to devices"
+                        android:text="@string/setup_back_to_devices"
                         android:textAllCaps="false" />
 
                 </LinearLayout>
@@ -454,7 +454,7 @@
                         android:id="@+id/kodi_user_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="USERNAME"
+                        android:text="@string/setup_label_username"
                         android:textSize="12sp"
                         android:letterSpacing="0.06"
                         android:layout_marginBottom="6dp" />
@@ -463,7 +463,7 @@
                         android:id="@+id/edit_kodi_username"
                         android:layout_width="match_parent"
                         android:layout_height="46dp"
-                        android:hint="kodi"
+                        android:hint="@string/hint_kodi_username"
                         android:inputType="textNoSuggestions"
                         android:imeOptions="actionNext"
                         android:singleLine="true"
@@ -484,7 +484,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="PASSWORD"
+                            android:text="@string/setup_label_password"
                             android:textSize="12sp"
                             android:letterSpacing="0.06" />
 
@@ -495,7 +495,7 @@
                             android:minHeight="36dp"
                             android:gravity="center"
                             android:paddingHorizontal="8dp"
-                            android:text="Show"
+                            android:text="@string/common_show"
                             android:textSize="12sp"
                             android:textStyle="bold"
                             android:clickable="true"
@@ -507,7 +507,7 @@
                         android:id="@+id/edit_kodi_password"
                         android:layout_width="match_parent"
                         android:layout_height="46dp"
-                        android:hint="Password (leave blank if none)"
+                        android:hint="@string/setup_hint_password"
                         android:inputType="textPassword"
                         android:imeOptions="actionDone"
                         android:singleLine="true"
@@ -529,7 +529,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="44dp"
                         android:layout_marginTop="14dp"
-                        android:text="Connect"
+                        android:text="@string/common_connect"
                         android:textAllCaps="false" />
 
                     <Button
@@ -537,7 +537,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="44dp"
                         android:layout_marginTop="8dp"
-                        android:text="Back to devices"
+                        android:text="@string/setup_back_to_devices"
                         android:textAllCaps="false" />
 
                 </LinearLayout>
@@ -553,7 +553,7 @@
                         android:id="@+id/name_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="NAME THIS TV"
+                        android:text="@string/setup_label_name_tv"
                         android:textSize="12sp"
                         android:letterSpacing="0.06"
                         android:layout_marginBottom="8dp" />
@@ -562,7 +562,7 @@
                         android:id="@+id/edit_tv_name"
                         android:layout_width="match_parent"
                         android:layout_height="44dp"
-                        android:hint="Living room"
+                        android:hint="@string/hint_device_name_living_room"
                         android:inputType="textCapSentences"
                         android:imeOptions="actionDone"
                         android:singleLine="true"
@@ -575,7 +575,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="44dp"
                         android:layout_marginTop="14dp"
-                        android:text="Done"
+                        android:text="@string/common_done"
                         android:textAllCaps="false" />
 
                 </LinearLayout>
@@ -585,7 +585,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="44dp"
                     android:layout_marginTop="18dp"
-                    android:text="Try again"
+                    android:text="@string/common_try_again"
                     android:textAllCaps="false"
                     android:visibility="gone" />
 
@@ -594,7 +594,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="44dp"
                     android:layout_marginTop="10dp"
-                    android:text="Search again"
+                    android:text="@string/common_search_again"
                     android:textAllCaps="false"
                     android:visibility="gone" />
 
@@ -622,7 +622,7 @@
                     android:id="@+id/bt_pc_status"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Preparing Bluetooth Mouse &amp; Keyboard…"
+                    android:text="@string/setup_bt_preparing"
                     android:textSize="13sp"
                     android:textStyle="bold"
                     android:paddingHorizontal="16dp"
@@ -643,7 +643,7 @@
                     android:layout_height="44dp"
                     android:layout_weight="1"
                     android:layout_marginEnd="8dp"
-                    android:text="Scan for PCs"
+                    android:text="@string/setup_bt_scan_pcs"
                     android:textSize="13sp"
                     android:textAllCaps="false" />
 
@@ -652,7 +652,7 @@
                     android:layout_width="0dp"
                     android:layout_height="44dp"
                     android:layout_weight="1"
-                    android:text="Make Discoverable"
+                    android:text="@string/setup_bt_make_discoverable"
                     android:textSize="13sp"
                     android:textAllCaps="false" />
 
@@ -662,7 +662,7 @@
                 android:id="@+id/bt_nearby_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="NEARBY DEVICES"
+                android:text="@string/setup_bt_nearby_devices"
                 android:textSize="12sp"
                 android:letterSpacing="0.06"
                 android:paddingHorizontal="4dp"
@@ -690,7 +690,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="PAIRED DEVICES"
+                    android:text="@string/setup_bt_paired_devices"
                     android:textSize="12sp"
                     android:letterSpacing="0.06" />
 
@@ -700,7 +700,7 @@
                     android:layout_height="wrap_content"
                     android:minHeight="44dp"
                     android:gravity="center"
-                    android:text="Refresh"
+                    android:text="@string/common_refresh"
                     android:textSize="13sp"
                     android:textStyle="bold"
                     android:paddingHorizontal="12dp"
@@ -719,7 +719,7 @@
                 android:id="@+id/bt_pc_hint"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Pair from here so Windows installs the Mouse &amp; Keyboard driver. If already paired via phone settings, unpair on both devices first."
+                android:text="@string/setup_bt_pair_help"
                 android:textSize="12sp"
                 android:lineSpacingExtra="2dp"
                 android:paddingHorizontal="4dp"
@@ -733,7 +733,7 @@
                 android:layout_marginTop="20dp"
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="8dp"
-                android:text="Back to network scan (TV, Streamer, Kodi, Plex, Jellyfin &amp; Wi-Fi PC)"
+                android:text="@string/setup_back_to_network_scan"
                 android:textSize="13sp"
                 android:clickable="true"
                 android:focusable="true" />
@@ -746,7 +746,7 @@
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:layout_marginTop="16dp"
-            android:text="Connect PC via Bluetooth"
+            android:text="@string/setup_connect_pc_bt"
             android:textAllCaps="false" />
 
         <!-- Direct Smart Lights entry point (Yeelight LAN & future smart-home drivers) -->
@@ -755,7 +755,7 @@
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:layout_marginTop="10dp"
-            android:text="Add Smart Lights (Wi-Fi)"
+            android:text="@string/setup_add_smart_lights"
             android:textAllCaps="false" />
 
         <!-- Restore an existing .tvpower backup right on first launch without pairing first -->
@@ -764,7 +764,7 @@
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:layout_marginTop="10dp"
-            android:text="Restore from Backup"
+            android:text="@string/setup_restore_backup"
             android:textAllCaps="false"
             android:visibility="gone" />
 

@@ -30,12 +30,12 @@ internal fun Activity.showShieldServicePairDialog(
     val theme = ThemeManager.getActiveTheme(this)
     val d = resources.displayMetrics.density
     val statusTv = TextView(this).apply {
-        text = "Requesting pairing PIN from your NVIDIA Shield…"
+        text = getString(R.string.setup_shield_requesting_pin)
         textSize = 14f
         setTextColor(theme.secondaryText)
     }
     val pinField = EditText(this).apply {
-        hint = "PIN shown on Shield"
+        hint = getString(R.string.setup_shield_pin_hint)
         setSingleLine()
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
         setTextColor(theme.primaryText)
@@ -59,8 +59,8 @@ internal fun Activity.showShieldServicePairDialog(
     val dialog = AlertDialog.Builder(this)
         .setTitle(title)
         .setView(wrap)
-        .setPositiveButton("Pair", null)
-        .setNegativeButton("Cancel") { _, _ -> shieldMouseClient.disconnect() }
+        .setPositiveButton(R.string.common_pair, null)
+        .setNegativeButton(R.string.common_cancel) { _, _ -> shieldMouseClient.disconnect() }
         .create()
     dialog.setOnCancelListener { shieldMouseClient.disconnect() }
     dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
@@ -108,7 +108,7 @@ internal fun Activity.showShieldServicePairDialog(
         val code = pinField.text.toString().trim()
         if (code.isEmpty()) return@setOnClickListener
         pairBtn.isEnabled = false
-        statusTv.text = "Verifying PIN…"
+        statusTv.text = getString(R.string.setup_verifying_pin)
         shieldMouseClient.submitPin(
             pinCode = code,
             onSuccess = {

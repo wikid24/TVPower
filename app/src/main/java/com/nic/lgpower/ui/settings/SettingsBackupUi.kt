@@ -91,13 +91,13 @@ object SettingsBackupUi {
         val content = sheetContainer(activity, theme, ::dp)
 
         content.addView(TextView(activity).apply {
-            text = "Backup Settings"
+            text = activity.getString(R.string.settings_backup_now)
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(theme.primaryText)
         })
         content.addView(TextView(activity).apply {
-            text = "Exports all devices, pairing keys, themes, shortcuts, and smart lights into one .tvpower file."
+            text = activity.getString(R.string.backup_sheet_desc)
             textSize = 13f
             setTextColor(theme.secondaryText)
             setPadding(0, dp(6), 0, dp(14))
@@ -107,12 +107,12 @@ object SettingsBackupUi {
             activity = activity,
             theme = theme,
             dp = ::dp,
-            hint = "Passphrase (optional)",
+            hint = activity.getString(R.string.backup_passphrase_optional_hint),
         )
         content.addView(passRow)
 
         content.addView(TextView(activity).apply {
-            text = "Leave blank for 1-tap restore, or add a passphrase to encrypt (recommended for cloud storage — backups include TV & PC pairing keys)."
+            text = activity.getString(R.string.backup_passphrase_help)
             textSize = 12f
             setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xCC))
             setPadding(0, dp(8), 0, dp(16))
@@ -143,7 +143,7 @@ object SettingsBackupUi {
             shareBtn.isEnabled = false
             saveBtn.isEnabled = false
             if (passphrase != null) {
-                (if (isShare) shareBtn else saveBtn).text = "Encrypting…"
+                (if (isShare) shareBtn else saveBtn).text = activity.getString(R.string.backup_encrypting)
             }
             val fileName = SettingsBackup.suggestedFileName()
             AppExecutors.io {
@@ -156,9 +156,9 @@ object SettingsBackupUi {
                     if (bytes == null) {
                         shareBtn.isEnabled = true
                         saveBtn.isEnabled = true
-                        shareBtn.text = "Share"
-                        saveBtn.text = "Save File"
-                        Toast.makeText(activity, "Failed to create backup", Toast.LENGTH_SHORT).show()
+                        shareBtn.text = activity.getString(R.string.common_share)
+                        saveBtn.text = activity.getString(R.string.backup_save_file)
+                        Toast.makeText(activity, activity.getString(R.string.backup_create_failed), Toast.LENGTH_SHORT).show()
                         return@runOnUiThread
                     }
                     dialog.dismiss()
@@ -186,7 +186,7 @@ object SettingsBackupUi {
             activity.runOnUiThread {
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 if (uri == null) {
-                    Toast.makeText(activity, "Could not prepare backup to share", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(activity, activity.getString(R.string.backup_share_prepare_failed), Toast.LENGTH_SHORT).show()
                     return@runOnUiThread
                 }
                 val share = Intent(Intent.ACTION_SEND).apply {
@@ -198,7 +198,7 @@ object SettingsBackupUi {
                 runCatching {
                     activity.startActivity(Intent.createChooser(share, "Share TV Power Backup"))
                 }.onFailure {
-                    Toast.makeText(activity, "No app available to share backup", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(activity, activity.getString(R.string.backup_share_no_app), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -287,14 +287,14 @@ object SettingsBackupUi {
         val content = sheetContainer(activity, theme, ::dp)
 
         content.addView(TextView(activity).apply {
-            text = "Encrypted Backup"
+            text = activity.getString(R.string.backup_encrypted_title)
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(theme.primaryText)
         })
         val meta = buildMetaLine(envelope.createdAtMs, envelope.appVersion, encrypted = true)
         content.addView(TextView(activity).apply {
-            text = if (meta.isNotEmpty()) "Enter the passphrase to unlock this backup ($meta)."
+            text = if (meta.isNotEmpty()) activity.getString(R.string.backup_unlock_prompt_fmt, meta)
             else "Enter the passphrase to unlock this backup."
             textSize = 13f
             setTextColor(theme.secondaryText)
@@ -305,7 +305,7 @@ object SettingsBackupUi {
             activity = activity,
             theme = theme,
             dp = ::dp,
-            hint = "Passphrase",
+            hint = activity.getString(R.string.backup_passphrase_hint),
         )
         content.addView(passRow)
 
@@ -334,14 +334,14 @@ object SettingsBackupUi {
         unlockBtn.setOnClickListener {
             val pass = passEdit.text.toString()
             if (pass.isEmpty()) {
-                errorTv.text = "Enter your backup passphrase."
+                errorTv.text = activity.getString(R.string.backup_enter_passphrase_err)
                 errorTv.visibility = View.VISIBLE
                 return@setOnClickListener
             }
             errorTv.visibility = View.GONE
             unlockBtn.isEnabled = false
             cancelBtn.isEnabled = false
-            unlockBtn.text = "Unlocking…"
+            unlockBtn.text = activity.getString(R.string.backup_unlocking)
             AppExecutors.io {
                 val res = SettingsBackup.decrypt(envelope, pass)
                 activity.runOnUiThread {
@@ -354,8 +354,8 @@ object SettingsBackupUi {
                         SettingsBackup.DecryptResult.WrongPassphrase -> {
                             unlockBtn.isEnabled = true
                             cancelBtn.isEnabled = true
-                            unlockBtn.text = "Unlock"
-                            errorTv.text = "Wrong passphrase. Please try again."
+                            unlockBtn.text = activity.getString(R.string.backup_unlock)
+                            errorTv.text = activity.getString(R.string.backup_wrong_passphrase)
                             errorTv.visibility = View.VISIBLE
                             passEdit.selectAll()
                             passEdit.requestFocus()
@@ -392,7 +392,7 @@ object SettingsBackupUi {
         val content = sheetContainer(activity, theme, ::dp)
 
         content.addView(TextView(activity).apply {
-            text = "Restore Settings?"
+            text = activity.getString(R.string.backup_restore_title)
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(theme.primaryText)
@@ -436,7 +436,7 @@ object SettingsBackupUi {
         val hasExisting = TvStore.list(prefs).isNotEmpty()
         if (hasExisting) {
             content.addView(TextView(activity).apply {
-                text = "This will replace your current devices, themes, and settings."
+                text = activity.getString(R.string.backup_restore_warning)
                 textSize = 13f
                 setTextColor(theme.secondaryText)
                 setPadding(0, dp(12), 0, 0)
@@ -444,7 +444,7 @@ object SettingsBackupUi {
         }
         if (backup.summary.hasBluetoothPc) {
             content.addView(TextView(activity).apply {
-                text = "Note: Bluetooth PC pairings don't transfer between phones — after restoring, tap the status banner on your Bluetooth PC remote to pair this phone (all your shortcuts and settings are kept)."
+                text = activity.getString(R.string.backup_restore_bt_note)
                 textSize = 12f
                 setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xCC))
                 setPadding(0, dp(8), 0, 0)
@@ -452,7 +452,7 @@ object SettingsBackupUi {
         }
         if (backup.summary.hasMiniRemoteEnabled && !NotificationMiniRemote.hasNotificationPermission(activity)) {
             content.addView(TextView(activity).apply {
-                text = "Note: Lock Screen Remote is enabled in this backup. After restoring, toggle it in Settings › Lock Screen Remote to grant notification permission on this phone."
+                text = activity.getString(R.string.backup_restore_lockscreen_note)
                 textSize = 12f
                 setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xCC))
                 setPadding(0, dp(8), 0, 0)
@@ -476,7 +476,7 @@ object SettingsBackupUi {
         restoreBtn.setOnClickListener {
             restoreBtn.isEnabled = false
             cancelBtn.isEnabled = false
-            restoreBtn.text = "Restoring…"
+            restoreBtn.text = activity.getString(R.string.backup_restoring)
             AppExecutors.io {
                 val ok = runCatching {
                     SettingsBackup.applyBackup(activity.applicationContext, prefs, backup)
@@ -485,10 +485,10 @@ object SettingsBackupUi {
                     if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                     dialog.dismiss()
                     if (ok) {
-                        Toast.makeText(activity, "Settings restored", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(activity, activity.getString(R.string.backup_restored_ok), Toast.LENGTH_SHORT).show()
                         onRestored()
                     } else {
-                        Toast.makeText(activity, "Failed to restore settings", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(activity, activity.getString(R.string.backup_restore_failed), Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -568,7 +568,7 @@ object SettingsBackupUi {
         val eye = ImageView(activity).apply {
             setImageResource(R.drawable.ic_visibility_off)
             setColorFilter(theme.secondaryText)
-            contentDescription = "Show passphrase"
+            contentDescription = context.getString(R.string.backup_show_passphrase_desc)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(10), dp(10), dp(10), dp(10))
             layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
@@ -584,7 +584,7 @@ object SettingsBackupUi {
                 }
                 edit.setSelection(sel.coerceAtMost(edit.text.length))
                 setImageResource(if (visible) R.drawable.ic_visibility else R.drawable.ic_visibility_off)
-                contentDescription = if (visible) "Hide passphrase" else "Show passphrase"
+                contentDescription = context.getString(if (visible) R.string.backup_hide_passphrase_desc else R.string.backup_show_passphrase_desc)
             }
         }
         row.addView(edit)

@@ -107,7 +107,7 @@ internal class DeviceOrderAdapter(
             text = "≡"
             textSize = 20f
             gravity = Gravity.CENTER
-            contentDescription = "Drag to reorder"
+            contentDescription = context.getString(R.string.settings_drag_reorder_desc)
             layoutParams = LinearLayout.LayoutParams(
                 (32 * d).toInt(),
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -134,7 +134,7 @@ internal class DeviceOrderAdapter(
             addView(subtitle)
         }
         val inUse = TextView(context).apply {
-            text = "In use"
+            text = context.getString(R.string.settings_device_in_use)
             textSize = 12f
             setPadding(0, 0, (4 * d).toInt(), 0)
         }

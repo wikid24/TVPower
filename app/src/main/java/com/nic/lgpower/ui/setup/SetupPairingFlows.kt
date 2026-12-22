@@ -280,7 +280,7 @@ internal fun SetupActivity.configurePinGroup(
     pinSubmit.isEnabled = true
     pinSubmit.text = submitLabel
     applyButton(pinCancel, theme, accent = false)
-    pinCancel.text = if (repairShieldId != null || repairVizioId != null) "Cancel" else "Back to devices"
+    pinCancel.text = getString(if (repairShieldId != null || repairVizioId != null) R.string.common_cancel else R.string.setup_back_to_devices)
     pinCancel.setOnClickListener { returnFromPairingToList() }
     pinGroup.visibility = View.VISIBLE
     return Triple(pinField, pinError, pinSubmit)
@@ -323,12 +323,12 @@ internal fun SetupActivity.selectVizio(ip: String, suggestedName: String?) {
             val submit = {
                 val pin = pinField.text.toString().trim()
                 if (pin.length != 4) {
-                    pinError.text = "Enter all 4 digits shown on your Vizio TV"
+                    pinError.text = getString(R.string.setup_vizio_pin_4_digits)
                     pinError.visibility = View.VISIBLE
                 } else {
                     pinError.visibility = View.GONE
                     pinSubmit.isEnabled = false
-                    pinSubmit.text = "Pairing…"
+                    pinSubmit.text = getString(R.string.setup_pairing)
                     AppExecutors.io {
                         val (token, pairErr) = vizioClient.completePairing(ip, challenge, pin)
                         runOnUiThread {
@@ -344,7 +344,7 @@ internal fun SetupActivity.selectVizio(ip: String, suggestedName: String?) {
                                     added = true
                                     TvStore.updateClientKey(prefs, existingVizio.id, token)
                                     com.nic.lgpower.quickaccess.QuickAccessPrefs.notifyActiveDeviceChanged(this, prefs)
-                                    Toast.makeText(this, "Re-paired ${existingVizio.name}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(this, getString(R.string.setup_repaired_fmt, existingVizio.name), Toast.LENGTH_SHORT).show()
                                     finish()
                                 } else {
                                     prefs.edit()
@@ -357,8 +357,8 @@ internal fun SetupActivity.selectVizio(ip: String, suggestedName: String?) {
                                 }
                             } else {
                                 pinSubmit.isEnabled = true
-                                pinSubmit.text = "Pair"
-                                pinError.text = pairErr ?: "Wrong PIN — check your TV and try again"
+                                pinSubmit.text = getString(R.string.common_pair)
+                                pinError.text = pairErr ?: getString(R.string.setup_vizio_wrong_pin)
                                 pinError.visibility = View.VISIBLE
                                 pinField.selectAll()
                             }
@@ -400,12 +400,12 @@ internal fun SetupActivity.selectSony(ip: String, suggestedName: String?) {
     val submit = {
         val psk = pinField.text.toString().trim()
         if (psk.isEmpty()) {
-            pinError.text = "Enter your Sony TV's Pre-Shared Key"
+            pinError.text = getString(R.string.setup_sony_enter_psk)
             pinError.visibility = View.VISIBLE
         } else {
             pinError.visibility = View.GONE
             pinSubmit.isEnabled = false
-            pinSubmit.text = "Checking…"
+            pinSubmit.text = getString(R.string.setup_checking)
             AppExecutors.io {
                 val (info, err) = sonyClient.verifyConnection(ip, psk)
                 runOnUiThread {
@@ -423,8 +423,8 @@ internal fun SetupActivity.selectSony(ip: String, suggestedName: String?) {
                         showSuccess(ip, TvStore.TYPE_SONY, suggestedName ?: info.name)
                     } else {
                         pinSubmit.isEnabled = true
-                        pinSubmit.text = "Connect"
-                        pinError.text = err ?: "Could not verify Pre-Shared Key"
+                        pinSubmit.text = getString(R.string.common_connect)
+                        pinError.text = err ?: getString(R.string.setup_sony_psk_verify_failed)
                         pinError.visibility = View.VISIBLE
                     }
                 }
@@ -508,7 +508,7 @@ internal fun SetupActivity.selectKodi(ip: String, suggestedName: String?) {
                     var passwordVisible = false
                     passField.inputType = android.text.InputType.TYPE_CLASS_TEXT or
                         android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-                    pwToggle.text = "Show"
+                    pwToggle.text = getString(R.string.common_show)
                     pwToggle.setOnClickListener {
                         passwordVisible = !passwordVisible
                         val sel = passField.selectionEnd.coerceAtLeast(0)
@@ -518,13 +518,13 @@ internal fun SetupActivity.selectKodi(ip: String, suggestedName: String?) {
                             android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
                         }
                         passField.setSelection(sel.coerceAtMost(passField.text.length))
-                        pwToggle.text = if (passwordVisible) "Hide" else "Show"
+                        pwToggle.text = getString(if (passwordVisible) R.string.common_hide else R.string.common_show)
                     }
                     loginError.text = ""
                     loginError.visibility = View.GONE
                     applyButton(loginSubmit, theme, accent = true)
                     loginSubmit.isEnabled = true
-                    loginSubmit.text = "Connect"
+                    loginSubmit.text = getString(R.string.common_connect)
                     applyButton(loginCancel, theme, accent = false)
                     loginCancel.setOnClickListener { returnFromPairingToList() }
                     loginGroup.visibility = View.VISIBLE
@@ -533,13 +533,13 @@ internal fun SetupActivity.selectKodi(ip: String, suggestedName: String?) {
                         val user = userField.text.toString().trim()
                         val pass = passField.text.toString()
                         if (user.isEmpty()) {
-                            loginError.text = "Enter your Kodi web server username"
+                            loginError.text = getString(R.string.setup_kodi_enter_user)
                             loginError.visibility = View.VISIBLE
                             userField.requestFocus()
                         } else {
                             loginError.visibility = View.GONE
                             loginSubmit.isEnabled = false
-                            loginSubmit.text = "Checking…"
+                            loginSubmit.text = getString(R.string.setup_checking)
                             val creds = "$user:$pass"
                             AppExecutors.io {
                                 val res = kodiClient.ping(ip, creds)
@@ -560,15 +560,15 @@ internal fun SetupActivity.selectKodi(ip: String, suggestedName: String?) {
                                         }
                                         is com.nic.lgpower.core.CommandResult.NeedsPairing -> {
                                             loginSubmit.isEnabled = true
-                                            loginSubmit.text = "Connect"
-                                            loginError.text = "Wrong username or password — check Kodi Control settings"
+                                            loginSubmit.text = getString(R.string.common_connect)
+                                            loginError.text = getString(R.string.setup_kodi_wrong_creds)
                                             loginError.visibility = View.VISIBLE
                                             passField.selectAll()
                                             passField.requestFocus()
                                         }
                                         is com.nic.lgpower.core.CommandResult.Error -> {
                                             loginSubmit.isEnabled = true
-                                            loginSubmit.text = "Connect"
+                                            loginSubmit.text = getString(R.string.common_connect)
                                             loginError.text = res.message
                                             loginError.visibility = View.VISIBLE
                                         }
@@ -670,11 +670,11 @@ internal fun SetupActivity.selectJellyfin(ip: String, suggestedName: String?) {
             val loginCancel = findViewById<android.widget.Button>(R.id.btn_kodi_cancel)
 
             findViewById<TextView>(R.id.kodi_user_label).apply {
-                text = "USERNAME OR API KEY"
+                text = getString(R.string.setup_jellyfin_user_or_key)
                 setTextColor(theme.sectionLabel)
             }
             findViewById<TextView>(R.id.kodi_pass_label).apply {
-                text = "PASSWORD"
+                text = getString(R.string.setup_label_password)
                 setTextColor(theme.sectionLabel)
             }
             pwToggle.setTextColor(theme.btnAccentBg)
@@ -688,14 +688,14 @@ internal fun SetupActivity.selectJellyfin(ip: String, suggestedName: String?) {
             }
             styleField(userField)
             styleField(passField)
-            userField.hint = "Jellyfin username (or API key)"
+            userField.hint = getString(R.string.setup_jellyfin_user_hint)
             userField.setText("")
-            passField.hint = "Password (optional for API key)"
+            passField.hint = getString(R.string.setup_jellyfin_pass_hint)
             passField.setText("")
             var passwordVisible = false
             passField.inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            pwToggle.text = "Show"
+            pwToggle.text = getString(R.string.common_show)
             pwToggle.setOnClickListener {
                 passwordVisible = !passwordVisible
                 val sel = passField.selectionEnd.coerceAtLeast(0)
@@ -705,13 +705,13 @@ internal fun SetupActivity.selectJellyfin(ip: String, suggestedName: String?) {
                     android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
                 }
                 passField.setSelection(sel.coerceAtMost(passField.text.length))
-                pwToggle.text = if (passwordVisible) "Hide" else "Show"
+                pwToggle.text = getString(if (passwordVisible) R.string.common_hide else R.string.common_show)
             }
             loginError.text = ""
             loginError.visibility = View.GONE
             applyButton(loginSubmit, theme, accent = true)
             loginSubmit.isEnabled = true
-            loginSubmit.text = "Connect"
+            loginSubmit.text = getString(R.string.common_connect)
             applyButton(loginCancel, theme, accent = false)
             loginCancel.setOnClickListener { returnFromPairingToList() }
             loginGroup.visibility = View.VISIBLE
@@ -720,13 +720,13 @@ internal fun SetupActivity.selectJellyfin(ip: String, suggestedName: String?) {
                 val userOrKey = userField.text.toString().trim()
                 val pass = passField.text.toString()
                 if (userOrKey.isEmpty()) {
-                    loginError.text = "Enter your Jellyfin username or API key"
+                    loginError.text = getString(R.string.setup_jellyfin_enter_user)
                     loginError.visibility = View.VISIBLE
                     userField.requestFocus()
                 } else {
                     loginError.visibility = View.GONE
                     loginSubmit.isEnabled = false
-                    loginSubmit.text = "Signing in…"
+                    loginSubmit.text = getString(R.string.setup_signing_in)
                     AppExecutors.io {
                         val isRawApiKey = pass.isEmpty() && userOrKey.matches(Regex("[0-9a-fA-F]{32}"))
                         val (token, authRes) = if (isRawApiKey) {
@@ -773,22 +773,22 @@ internal fun SetupActivity.selectJellyfin(ip: String, suggestedName: String?) {
                                 }
                                 authRes is com.nic.lgpower.core.CommandResult.NeedsPairing -> {
                                     loginSubmit.isEnabled = true
-                                    loginSubmit.text = "Connect"
-                                    loginError.text = "Invalid Jellyfin username, password, or API key"
+                                    loginSubmit.text = getString(R.string.common_connect)
+                                    loginError.text = getString(R.string.setup_jellyfin_invalid_creds)
                                     loginError.visibility = View.VISIBLE
                                     passField.selectAll()
                                     passField.requestFocus()
                                 }
                                 authRes is com.nic.lgpower.core.CommandResult.Error -> {
                                     loginSubmit.isEnabled = true
-                                    loginSubmit.text = "Connect"
+                                    loginSubmit.text = getString(R.string.common_connect)
                                     loginError.text = authRes.message
                                     loginError.visibility = View.VISIBLE
                                 }
                                 else -> {
                                     loginSubmit.isEnabled = true
-                                    loginSubmit.text = "Connect"
-                                    loginError.text = "Could not sign in to Jellyfin"
+                                    loginSubmit.text = getString(R.string.common_connect)
+                                    loginError.text = getString(R.string.setup_jellyfin_signin_failed)
                                     loginError.visibility = View.VISIBLE
                                 }
                             }
@@ -846,7 +846,7 @@ internal fun SetupActivity.showShieldPinPrompt(
     val theme = ThemeManager.getActiveTheme(this)
     findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.GONE
     findViewById<TextView>(R.id.pairing_message).apply {
-        text = "Enter the 6-character code\nshown on your TV"
+        text = getString(R.string.setup_shield_code_prompt)
         setTextColor(theme.secondaryText)
     }
     val pinGroup = findViewById<View>(R.id.pin_group)
@@ -868,12 +868,12 @@ internal fun SetupActivity.showShieldPinPrompt(
     val submit = {
         val pin = pinField.text.toString().trim()
         if (pin.length != 6) {
-            pinError.text = "Enter all 6 characters shown on your TV"
+            pinError.text = getString(R.string.setup_shield_enter_6_chars)
             pinError.visibility = View.VISIBLE
         } else {
             pinError.visibility = View.GONE
             pinSubmit.isEnabled = false
-            pinSubmit.text = "Pairing…"
+            pinSubmit.text = getString(R.string.setup_pairing)
             AppExecutors.io {
                 val res = session.submitPin(pin)
                 runOnUiThread {
@@ -892,7 +892,7 @@ internal fun SetupActivity.showShieldPinPrompt(
                                 shieldClient.savePairedDevice(ip, session.fingerprint(), existingShield.type)
                                 TvStore.syncFromLive(prefs)
                                 com.nic.lgpower.quickaccess.QuickAccessPrefs.notifyActiveDeviceChanged(this, prefs)
-                                Toast.makeText(this, "Re-paired ${existingShield.name}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this, getString(R.string.setup_repaired_fmt, existingShield.name), Toast.LENGTH_SHORT).show()
                                 finish()
                             } else {
                                 shieldClient.savePairedDevice(ip, session.fingerprint(), deviceType)
@@ -901,8 +901,8 @@ internal fun SetupActivity.showShieldPinPrompt(
                         }
                         is ShieldClient.PinResult.InvalidPin -> {
                             pinSubmit.isEnabled = true
-                            pinSubmit.text = "Pair"
-                            pinError.text = "Code didn't match — check your TV and try again"
+                            pinSubmit.text = getString(R.string.common_pair)
+                            pinError.text = getString(R.string.setup_shield_code_mismatch)
                             pinError.visibility = View.VISIBLE
                             pinField.selectAll()
                         }
@@ -960,7 +960,7 @@ internal fun SetupActivity.showWifiPcPinPrompt(
     val theme = ThemeManager.getActiveTheme(this)
     findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.GONE
     findViewById<TextView>(R.id.pairing_message).apply {
-        text = "Enter the 6-digit PIN shown\nin your PC's taskbar notification"
+        text = getString(R.string.setup_pc_pin_prompt)
         setTextColor(theme.secondaryText)
     }
     val pinGroup = findViewById<View>(R.id.pin_group)
@@ -980,12 +980,12 @@ internal fun SetupActivity.showWifiPcPinPrompt(
     val submit = {
         val pin = pinField.text.toString().trim()
         if (pin.length != 6 || !pin.all { it.isDigit() }) {
-            pinError.text = "Enter the 6-digit PIN shown on your PC"
+            pinError.text = getString(R.string.setup_pc_enter_6_digits)
             pinError.visibility = View.VISIBLE
         } else {
             pinError.visibility = View.GONE
             pinSubmit.isEnabled = false
-            pinSubmit.text = "Pairing…"
+            pinSubmit.text = getString(R.string.setup_pairing)
             AppExecutors.io {
                 val res = session.submitPin(pin)
                 runOnUiThread {
@@ -1009,7 +1009,7 @@ internal fun SetupActivity.showWifiPcPinPrompt(
                         showSuccess(ip, TvStore.TYPE_WIFI_PC, suggestedName)
                     } else {
                         pinSubmit.isEnabled = true
-                        pinSubmit.text = "Pair"
+                        pinSubmit.text = getString(R.string.common_pair)
                         pinError.text = res.exceptionOrNull()?.message
                             ?: "PIN didn't match — check your PC taskbar and try again"
                         pinError.visibility = View.VISIBLE
@@ -1090,10 +1090,10 @@ internal fun SetupActivity.showPairingFailed(
         }
     }
     if (repairShieldId != null) {
-        search.text = "Cancel"
+        search.text = getString(R.string.common_cancel)
         search.setOnClickListener { finish() }
     } else {
-        search.text = "Search again"
+        search.text = getString(R.string.common_search_again)
         search.setOnClickListener { startDiscovery() }
     }
 }
@@ -1120,19 +1120,19 @@ internal fun SetupActivity.showPairingScreen(
     }
     findViewById<TextView>(R.id.pairing_message).apply {
         text = when {
-            deviceType == TvStore.TYPE_SAMSUNG -> "Accept the Allow prompt\non your Samsung TV to pair"
-            deviceType == TvStore.TYPE_ROKU -> "Connecting to Roku…"
-            deviceType == TvStore.TYPE_FIRE_TV -> "Connecting to Amazon Fire TV…"
-            deviceType == TvStore.TYPE_VIZIO -> "Starting SmartCast PIN pairing…"
-            deviceType == TvStore.TYPE_SONY -> "Connecting to Sony Bravia…"
-            deviceType == TvStore.TYPE_KODI -> "Connecting to Kodi…"
-            deviceType == TvStore.TYPE_PLEX -> "Connecting to Plex player…"
-            deviceType == TvStore.TYPE_JELLYFIN -> "Connecting to Jellyfin server…"
-            deviceType == TvStore.TYPE_ANDROID_TV -> "Connecting to Android TV…"
-            deviceType == TvStore.TYPE_SHIELD -> "Connecting to NVIDIA Shield…"
-            deviceType == TvStore.TYPE_WIFI_PC -> "Connecting to TV Power PC Server…"
-            connecting -> "Connecting…"
-            else -> "Accept the pairing prompt\non your TV to continue"
+            deviceType == TvStore.TYPE_SAMSUNG -> getString(R.string.setup_samsung_allow_prompt)
+            deviceType == TvStore.TYPE_ROKU -> getString(R.string.quickpad_connecting_fmt, "Roku")
+            deviceType == TvStore.TYPE_FIRE_TV -> getString(R.string.quickpad_connecting_fmt, "Amazon Fire TV")
+            deviceType == TvStore.TYPE_VIZIO -> getString(R.string.setup_vizio_starting_pin)
+            deviceType == TvStore.TYPE_SONY -> getString(R.string.quickpad_connecting_fmt, "Sony Bravia")
+            deviceType == TvStore.TYPE_KODI -> getString(R.string.quickpad_connecting_fmt, "Kodi")
+            deviceType == TvStore.TYPE_PLEX -> getString(R.string.quickpad_connecting_fmt, "Plex player")
+            deviceType == TvStore.TYPE_JELLYFIN -> getString(R.string.quickpad_connecting_fmt, "Jellyfin server")
+            deviceType == TvStore.TYPE_ANDROID_TV -> getString(R.string.quickpad_connecting_fmt, "Android TV")
+            deviceType == TvStore.TYPE_SHIELD -> getString(R.string.quickpad_connecting_fmt, "NVIDIA Shield")
+            deviceType == TvStore.TYPE_WIFI_PC -> getString(R.string.quickpad_connecting_fmt, "TV Power PC Server")
+            connecting -> getString(R.string.setup_connecting)
+            else -> getString(R.string.setup_accept_tv_pairing)
         }
         setTextColor(theme.secondaryText)
     }
@@ -1152,7 +1152,7 @@ internal fun SetupActivity.showSuccess(ip: String, type: String, suggestedName: 
     findViewById<View>(R.id.pin_group).visibility = View.GONE
     findViewById<View>(R.id.kodi_login_group).visibility = View.GONE
     findViewById<TextView>(R.id.pairing_message).apply {
-        text = "Connected!"
+        text = getString(R.string.setup_connected_bang)
         setTextColor(theme.btnAccentBg)
     }
     findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.GONE
@@ -1162,14 +1162,14 @@ internal fun SetupActivity.showSuccess(ip: String, type: String, suggestedName: 
     val done  = findViewById<android.widget.Button>(R.id.btn_name_done)
     findViewById<TextView>(R.id.name_label).apply {
         text = when (type) {
-            TvStore.TYPE_SHIELD -> "NAME THIS SHIELD"
-            TvStore.TYPE_FIRE_TV -> "NAME THIS FIRE TV"
-            TvStore.TYPE_KODI -> "NAME THIS KODI"
-            TvStore.TYPE_PLEX -> "NAME THIS PLEX"
-            TvStore.TYPE_JELLYFIN -> "NAME THIS JELLYFIN"
-            TvStore.TYPE_ROKU -> "NAME THIS ROKU"
-            TvStore.TYPE_BT_PC, TvStore.TYPE_WIFI_PC -> "NAME THIS PC"
-            else -> "NAME THIS TV"
+            TvStore.TYPE_SHIELD -> getString(R.string.setup_name_this_shield)
+            TvStore.TYPE_FIRE_TV -> getString(R.string.setup_name_this_fire_tv)
+            TvStore.TYPE_KODI -> getString(R.string.setup_name_this_kodi)
+            TvStore.TYPE_PLEX -> getString(R.string.setup_name_this_plex)
+            TvStore.TYPE_JELLYFIN -> getString(R.string.setup_name_this_jellyfin)
+            TvStore.TYPE_ROKU -> getString(R.string.setup_name_this_roku)
+            TvStore.TYPE_BT_PC, TvStore.TYPE_WIFI_PC -> getString(R.string.setup_name_this_pc)
+            else -> getString(R.string.setup_label_name_tv)
         }
         setTextColor(theme.sectionLabel)
     }
@@ -1197,7 +1197,7 @@ internal fun SetupActivity.showSuccess(ip: String, type: String, suggestedName: 
             }
             added = true
             done.isEnabled = false
-            done.text = "Setting up…"
+            done.text = getString(R.string.setup_setting_up)
             if (isPcType) {
                 PcShortcutStore.list(prefs)
                 startActivity(

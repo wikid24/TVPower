@@ -12,7 +12,7 @@
         android:tag="section_label"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="DEVICE APPEARANCE"
+        android:text="@string/settings_section_device_appearance"
         android:textColor="#8E8E93"
         android:textSize="12sp"
         android:letterSpacing="0.06"
@@ -44,7 +44,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Remote Theme"
+                android:text="@string/settings_remote_theme"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -53,7 +53,7 @@
                 android:tag="row_value"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Follow app theme"
+                android:text="@string/settings_follow_app_theme"
                 android:textColor="#8E8E93"
                 android:textSize="14sp"
                 android:layout_marginEnd="4dp" />
@@ -93,7 +93,7 @@
                     android:tag="row_label"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Accent Color"
+                    android:text="@string/settings_accent_color"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp" />
 
@@ -102,7 +102,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Off by default — tints pill &amp; top glow for this device"
+                    android:text="@string/settings_accent_color_sub"
                     android:textColor="#8E8E93"
                     android:textSize="12sp" />
 
@@ -120,7 +120,7 @@
                 android:tag="row_value"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Off"
+                android:text="@string/common_off"
                 android:textColor="#8E8E93"
                 android:textSize="14sp"
                 android:layout_marginEnd="4dp" />
@@ -163,7 +163,7 @@
                     android:tag="row_label"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Accent Color on OK Button"
+                    android:text="@string/settings_accent_ok_button"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp" />
 
@@ -172,7 +172,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Show this device's accent ring on the D-pad OK button"
+                    android:text="@string/settings_accent_ok_button_sub"
                     android:textColor="#8E8E93"
                     android:textSize="12sp" />
 

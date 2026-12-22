@@ -149,7 +149,7 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
 
         if (page == SettingsPage.HUB) {
             backBtn.visibility = View.GONE
-            titleTv.text = "Settings"
+            titleTv.text = activity.getString(R.string.common_settings)
             titleTv.textSize = 30f
             subtitleTv.visibility = View.GONE
             return
@@ -210,10 +210,15 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
         }
 
         // 1. Manage Devices summary
-        activity.findViewById<TextView>(R.id.tv_hub_devices_summary).text = when {
-            devices.isEmpty() -> "No devices saved — tap to add one"
-            devices.size == 1 -> "1 device · ${devices.first().name}"
-            else -> "${devices.size} devices · Active: ${activeDev?.name ?: devices.first().name}"
+        activity.findViewById<TextView>(R.id.tv_hub_devices_summary).text = if (devices.isEmpty()) {
+            activity.getString(R.string.settings_hub_no_devices)
+        } else {
+            activity.resources.getQuantityString(
+                R.plurals.settings_hub_devices_summary,
+                devices.size,
+                devices.size,
+                activeDev?.name ?: devices.first().name,
+            )
         }
 
         // 2. Active Device hub card
@@ -225,7 +230,7 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
             val isLgTv = TvStore.isLgTv(activeDev)
 
             activity.findViewById<TextView>(R.id.tv_hub_device_section).text =
-                "${activeDev.name.uppercase()} · SETTINGS"
+                activity.getString(R.string.settings_hub_device_section_fmt, activeDev.name.uppercase())
 
             val showControls = (!isPc || isPcCouch) && !isSmartHome
             val showPcApps = TvStore.isWifiPc(activeDev)
@@ -253,10 +258,15 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
                 val extras = buildList {
                     add(padLabel)
                     if (isLgTv) {
-                        add(if (RightPill.get(prefs) == RightPill.CHANNEL) "Channel pill" else "Brightness pill")
+                        add(
+                            activity.getString(
+                                if (RightPill.get(prefs) == RightPill.CHANNEL) R.string.settings_hub_channel_pill
+                                else R.string.settings_hub_brightness_pill
+                            )
+                        )
                     }
                     if (!TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, true)) {
-                        add("Volume hidden")
+                        add(activity.getString(R.string.settings_hub_volume_hidden))
                     }
                 }
                 activity.findViewById<TextView>(R.id.tv_hub_controls_summary).text =
@@ -265,10 +275,11 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
 
             // Wi-Fi PC App Shortcuts summary (matches dedicated App Shortcuts row on TVs/Shield)
             if (showPcApps) {
+                val defaultCount = activity.getString(R.string.settings_hub_pc_apps_default_count)
                 val pinnedText = activity.findViewById<TextView>(R.id.tv_pc_apps_count)?.text?.toString()
-                    ?.ifBlank { "0/8 pinned" } ?: "0/8 pinned"
+                    ?.ifBlank { defaultCount } ?: defaultCount
                 activity.findViewById<TextView>(R.id.tv_hub_pc_apps_summary).text =
-                    "$pinnedText · PC apps & Steam games"
+                    activity.getString(R.string.settings_hub_pc_apps_summary_fmt, pinnedText)
             }
 
             // App Shortcuts (TV/Shield) or Keyboard Shortcuts (PC)
@@ -277,23 +288,28 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
                 val sumTv = activity.findViewById<TextView>(R.id.tv_hub_shortcuts_summary)
                 val iconIv = activity.findViewById<ImageView>(R.id.iv_hub_shortcuts)
                 if (isPc) {
-                    titleTv.text = "Keyboard Shortcuts"
+                    titleTv.text = activity.getString(R.string.settings_hub_keyboard_shortcuts)
                     iconIv.setImageResource(R.drawable.ic_android_keyboard)
                     val keyCount = PcShortcutStore.list(prefs).size
                     val sizeLabel = PcShortcutStore.getButtonSize(prefs).label
-                    sumTv.text = "$keyCount shortcuts · $sizeLabel buttons"
+                    sumTv.text = activity.resources.getQuantityString(
+                        R.plurals.settings_hub_keyboard_shortcuts_summary,
+                        keyCount,
+                        keyCount,
+                        sizeLabel,
+                    )
                 } else {
                     val isKodi = TvStore.isKodi(activeDev)
-                    titleTv.text = if (isKodi) "Kodi Add-ons" else "App Shortcuts"
+                    titleTv.text = activity.getString(if (isKodi) R.string.settings_hub_kodi_addons else R.string.settings_hub_app_shortcuts)
                     iconIv.setImageResource(R.drawable.ic_tune)
                     val curText = activity.findViewById<TextView>(R.id.tv_shortcuts_summary)?.text?.toString().orEmpty()
-                    val selectedMatch = Regex("(\\d+/\\d+) selected").find(curText)?.groupValues?.getOrNull(1)
+                    val selectedMatch = Regex("(\\d+/\\d+)").find(curText)?.groupValues?.getOrNull(1)
                     sumTv.text = if (selectedMatch != null) {
-                        "$selectedMatch pinned · Style & layout"
+                        activity.getString(R.string.settings_hub_shortcuts_pinned_fmt, selectedMatch)
                     } else if (isKodi) {
-                        "Pin favorite Kodi add-ons and choose shortcut style"
+                        activity.getString(R.string.settings_hub_kodi_addons_sub)
                     } else {
-                        "Pin favorite apps and choose shortcut style"
+                        activity.getString(R.string.settings_hub_app_shortcuts_sub)
                     }
                 }
             }
@@ -306,7 +322,7 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
                 val linkedTvId = TvHdmiLink.getLinkedTvId(prefs, activeDev.id)
                 val linkedTvName = linkedTvId?.let { id -> devices.firstOrNull { it.id == id }?.name }
                 if (isPc) {
-                    titleTv.text = "PC Controls & Features"
+                    titleTv.text = activity.getString(R.string.settings_hub_pc_features)
                     val parts = buildList {
                         if (com.nic.lgpower.ui.gestures.AirMouseController.isSupported(activity)) {
                             if (com.nic.lgpower.core.AirMouseEngine.isEnabled(prefs, activeDev.id)) {
@@ -325,12 +341,12 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
                     }
                     sumTv.text = parts.joinToString(" · ")
                 } else {
-                    titleTv.text = "TV HDMI Link"
+                    titleTv.text = activity.getString(R.string.settings_hub_tv_hdmi_link)
                     val hdmiLabel = TvHdmiLink.hdmiLabel(TvHdmiLink.getLinkedHdmiInput(prefs, activeDev.id))
                     sumTv.text = when {
-                        autoHdmi && linkedTvName != null -> "Auto-HDMI: $linkedTvName ($hdmiLabel)"
-                        linkedTvName != null -> "Linked: $linkedTvName ($hdmiLabel)"
-                        else -> "Auto-switch your TV's HDMI input"
+                        autoHdmi && linkedTvName != null -> activity.getString(R.string.settings_hub_auto_hdmi_fmt, linkedTvName, hdmiLabel)
+                        linkedTvName != null -> activity.getString(R.string.settings_hub_linked_hdmi_fmt, linkedTvName, hdmiLabel)
+                        else -> activity.getString(R.string.settings_hub_auto_hdmi_off_sub)
                     }
                 }
             }
@@ -370,7 +386,7 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
             val endpoint = when {
                 activeDev.ip.isNotBlank() -> activeDev.ip
                 activeDev.mac.isNotBlank() -> activeDev.mac
-                else -> "Tap to edit or remove"
+                else -> activity.getString(R.string.settings_hub_tap_edit_remove)
             }
             activity.findViewById<TextView>(R.id.tv_device_scope_subtitle).text =
                 "${caps.displayLabel} · $endpoint"

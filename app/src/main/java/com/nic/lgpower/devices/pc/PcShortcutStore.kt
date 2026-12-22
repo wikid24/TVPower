@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import com.nic.lgpower.core.TvStore
+import java.util.Locale
 
 /**
  * Per-PC categorized shortcuts & system actions (Keyboard shortcuts, Media controls,
@@ -423,9 +424,9 @@ object PcShortcutStore {
         var dirty = false
         // One-time non-destructive upgrade for existing PCs: append Media/Misc/Display/Power defaults
         if (!prefs.getBoolean(seededBuiltinsKey(prefs), false)) {
-            val existingSpecs = items.map { it.spec.lowercase() }.toSet()
+            val existingSpecs = items.map { it.spec.lowercase(Locale.ROOT) }.toSet()
             val additions = DEFAULT_BUILTINS
-                .filter { it.spec.lowercase() !in existingSpecs }
+                .filter { it.spec.lowercase(Locale.ROOT) !in existingSpecs }
                 .map { Shortcut(UUID.randomUUID().toString(), it.label, it.spec, it.category.key) }
             items = items + additions
             prefs.edit().putBoolean(seededBuiltinsKey(prefs), true).apply()
@@ -434,17 +435,17 @@ object PcShortcutStore {
         // One-time upgrade for existing PCs: seed Miscellaneous category below Media and move
         // default window/system shortcuts (Alt+Tab, Alt+F4, Task Mgr, Win+D) out of Top Bar into Misc.
         if (!prefs.getBoolean(seededMiscKey(prefs), false)) {
-            val miscSpecs = DEFAULT_MISC.map { it.spec.lowercase() }.toSet()
+            val miscSpecs = DEFAULT_MISC.map { it.spec.lowercase(Locale.ROOT) }.toSet()
             items = items.map { s ->
-                if (s.categoryKey == Category.CUSTOM.key && s.spec.lowercase() in miscSpecs) {
+                if (s.categoryKey == Category.CUSTOM.key && s.spec.lowercase(Locale.ROOT) in miscSpecs) {
                     s.copy(categoryKey = Category.MISC.key)
                 } else {
                     s
                 }
             }
-            val presentSpecs = items.map { it.spec.lowercase() }.toSet()
+            val presentSpecs = items.map { it.spec.lowercase(Locale.ROOT) }.toSet()
             val missingMisc = DEFAULT_MISC
-                .filter { it.spec.lowercase() !in presentSpecs }
+                .filter { it.spec.lowercase(Locale.ROOT) !in presentSpecs }
                 .map { Shortcut(UUID.randomUUID().toString(), it.label, it.spec, Category.MISC.key) }
             items = items + missingMisc
             // Place "misc" right below "media" if the user already has a saved category order without it

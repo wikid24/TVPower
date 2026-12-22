@@ -21,6 +21,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.LockSupport
+import java.util.Locale
 
 /**
  * Low-latency Bluetooth HID Device Profile client (API 28+) that turns the phone into a
@@ -62,7 +63,7 @@ class BluetoothHidClient private constructor(context: Context) : PcInputSink {
         private const val REGISTER_TIMEOUT_MS = 5_000L
         private const val STALE_CONNECTING_TIMEOUT_MS = 4_000L
 
-        internal fun normalizeAddress(address: String): String = address.trim().uppercase()
+        internal fun normalizeAddress(address: String): String = address.trim().uppercase(Locale.ROOT)
 
         @Volatile private var instance: BluetoothHidClient? = null
 

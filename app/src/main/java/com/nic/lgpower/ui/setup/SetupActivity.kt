@@ -142,17 +142,17 @@ class SetupActivity : AppCompatActivity() {
         val repairTarget = repairBtId?.let { id -> TvStore.list(prefs).firstOrNull { it.id == id } }
         val repairShieldTarget = repairShieldId?.let { id -> TvStore.list(prefs).firstOrNull { it.id == id } }
         if (repairTarget != null) {
-            findViewById<TextView>(R.id.setup_subtitle).text = "Pair this phone with ${repairTarget.name}"
+            findViewById<TextView>(R.id.setup_subtitle).text = getString(R.string.setup_pair_phone_with_fmt, repairTarget.name)
             findViewById<TextView>(R.id.bt_pc_hint).text =
                 "Bluetooth pairings don't transfer between phones. Pair this phone with ${repairTarget.name} using Scan for PCs or Make Discoverable — all your shortcuts and settings will be kept."
-            findViewById<TextView>(R.id.btn_bt_back_network).text = "Cancel"
+            findViewById<TextView>(R.id.btn_bt_back_network).text = getString(R.string.common_cancel)
         } else if (repairShieldTarget != null) {
-            findViewById<TextView>(R.id.setup_subtitle).text = "Re-pair ${repairShieldTarget.name}"
+            findViewById<TextView>(R.id.setup_subtitle).text = getString(R.string.setup_repair_device_fmt, repairShieldTarget.name)
         } else if (addMode) {
             // A recreated activity (rotation) must not run this again: by then the live prefs may
             // already hold the new TV, and beginAdd would copy them into the active entry
             if (savedInstanceState == null) TvStore.beginAdd(prefs)
-            findViewById<TextView>(R.id.setup_subtitle).text = "Add a TV, Streamer, Kodi, Plex, Jellyfin, PC, or Lights"
+            findViewById<TextView>(R.id.setup_subtitle).text = getString(R.string.setup_add_device_subtitle)
         }
         findViewById<View>(R.id.btn_bt_pc_mode).setOnClickListener { openBluetoothPcSetup() }
         findViewById<View>(R.id.btn_smart_lights_mode).setOnClickListener { openSmartLightsSetup(discoveredSmartLights) }
@@ -160,7 +160,7 @@ class SetupActivity : AppCompatActivity() {
             runCatching {
                 restoreBackupLauncher.launch(SettingsBackupUi.createOpenDocumentIntent())
             }.onFailure {
-                Toast.makeText(this, "Could not open file picker", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.settings_file_picker_failed), Toast.LENGTH_SHORT).show()
             }
         }
         findViewById<View>(R.id.btn_bt_scan).setOnClickListener { startNearbyPcScan() }
@@ -207,7 +207,7 @@ class SetupActivity : AppCompatActivity() {
         } else if (repairShieldTarget != null && repairShieldTarget.ip.isNotBlank()) {
             selectShield(repairShieldTarget.ip, repairShieldTarget.name, repairShieldTarget.type)
         } else if (repairVizioTarget != null && repairVizioTarget.ip.isNotBlank()) {
-            findViewById<TextView>(R.id.setup_subtitle).text = "Re-pair ${repairVizioTarget.name}"
+            findViewById<TextView>(R.id.setup_subtitle).text = getString(R.string.setup_repair_device_fmt, repairVizioTarget.name)
             selectVizio(repairVizioTarget.ip, repairVizioTarget.name)
         } else if (restoredScreen == Screen.BT_PC.name) {
             openBluetoothPcSetup()
@@ -340,7 +340,7 @@ class SetupActivity : AppCompatActivity() {
             if (BluetoothHidClient.hasConnectPermission(this)) {
                 startBluetoothHidSetup()
             } else {
-                Toast.makeText(this, "Bluetooth permission is required to connect as a PC mouse & keyboard", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, getString(R.string.setup_bt_perm_required), Toast.LENGTH_LONG).show()
             }
         }
     }

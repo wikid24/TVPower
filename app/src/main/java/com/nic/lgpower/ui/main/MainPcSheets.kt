@@ -97,13 +97,13 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
     header.addView(titleView)
 
     fun shortSizeLabel(s: PcShortcutStore.ButtonSize): String = when (s) {
-        PcShortcutStore.ButtonSize.SMALL -> "Size: S"
-        PcShortcutStore.ButtonSize.MEDIUM -> "Size: M"
-        PcShortcutStore.ButtonSize.LARGE -> "Size: L"
+        PcShortcutStore.ButtonSize.SMALL -> getString(R.string.pc_size_small)
+        PcShortcutStore.ButtonSize.MEDIUM -> getString(R.string.pc_size_medium)
+        PcShortcutStore.ButtonSize.LARGE -> getString(R.string.pc_size_large)
     }
 
     fun styleEditPill(btn: TextView, active: Boolean) {
-        btn.text = if (active) "Done" else "≡ Organize"
+        btn.text = if (active) getString(R.string.common_done) else getString(R.string.pc_organize_button)
         btn.setTextColor(if (active) ColorUtil.contrastText(accentColor) else theme.primaryText)
         btn.background = GradientDrawable().apply {
             cornerRadius = 9f * d
@@ -197,7 +197,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
         body.removeAllViews()
         val chipSize = PcShortcutStore.getButtonSize(appPrefs)
         sizeBtn.text = shortSizeLabel(chipSize)
-        titleView.text = if (editMode) "Organize Shortcuts" else "More"
+        titleView.text = if (editMode) getString(R.string.pc_organize_shortcuts_title) else getString(R.string.common_more)
         editHintView.visibility = if (editMode) View.VISIBLE else View.GONE
         styleEditPill(editToggleBtn, editMode)
         scroll.requestLayout()
@@ -354,7 +354,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                             setOnClickListener {
                                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                                 if (!wifiPc.isConnected()) {
-                                    Toast.makeText(it.context, "PC not connected over Wi-Fi — reconnecting…", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(it.context, getString(R.string.pc_not_connected_wifi_reconnecting), Toast.LENGTH_SHORT).show()
                                     reconnectActivePc()
                                     return@setOnClickListener
                                 }

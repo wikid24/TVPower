@@ -2,6 +2,7 @@ package com.nic.lgpower.devices.plex
 
 import com.nic.lgpower.core.network.LanHostValidator
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.Locale
 
 /**
  * Pure-Kotlin Plex Companion HTTP & GDM (Good Day Mate) discovery protocol helpers.
@@ -116,7 +117,7 @@ object PlexProto {
         packetText.lineSequence().drop(1).forEach { line ->
             val idx = line.indexOf(':')
             if (idx > 0) {
-                val k = line.substring(0, idx).trim().lowercase()
+                val k = line.substring(0, idx).trim().lowercase(Locale.ROOT)
                 val v = line.substring(idx + 1).trim()
                 if (k.isNotEmpty()) headers[k] = v
             }
@@ -153,7 +154,7 @@ object PlexProto {
             return null
         }
         val entries = TIMELINE_TAG_RE.findAll(xml).map { m ->
-            val attrs = ATTR_RE.findAll(m.groupValues[1]).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
+            val attrs = ATTR_RE.findAll(m.groupValues[1]).associate { it.groupValues[1].lowercase(Locale.ROOT) to it.groupValues[2] }
             TimelineState(
                 state = attrs["state"].orEmpty().ifBlank { "stopped" },
                 volume = attrs["volume"]?.toIntOrNull()?.coerceIn(0, 100),
@@ -172,7 +173,7 @@ object PlexProto {
     /** Parses `<Player title="..." machineIdentifier="..." product="..."/>` from `/resources`. */
     fun parseResourcesNameAndId(xml: String): Pair<String, String>? {
         val m = PLAYER_TAG_RE.find(xml) ?: return null
-        val attrs = ATTR_RE.findAll(m.groupValues[1]).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
+        val attrs = ATTR_RE.findAll(m.groupValues[1]).associate { it.groupValues[1].lowercase(Locale.ROOT) to it.groupValues[2] }
         val title = attrs["title"]?.takeIf { it.isNotBlank() } ?: attrs["name"]?.takeIf { it.isNotBlank() } ?: "Plex Player"
         val id = attrs["machineidentifier"].orEmpty()
         return title to id

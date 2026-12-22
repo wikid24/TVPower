@@ -22,6 +22,7 @@ import java.security.Signature
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
+import java.util.Locale
 
 /**
  * Minimal pure-Kotlin ADB over TCP client (port 5555) used to query the actual launchable
@@ -647,7 +648,7 @@ internal class ShieldAdbClient(context: Context? = null) {
         internal fun fallbackTitle(pkg: String): String {
             val generic = setOf("com", "org", "net", "io", "tv", "app", "apps", "android", "mobile", "livingroom", "one", "client", "player")
             val parts = pkg.split('.').filter { it.isNotBlank() }
-            val chosen = parts.lastOrNull { it.lowercase() !in generic } ?: parts.lastOrNull() ?: pkg
+            val chosen = parts.lastOrNull { it.lowercase(Locale.ROOT) !in generic } ?: parts.lastOrNull() ?: pkg
             return chosen.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
         }
 

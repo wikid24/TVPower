@@ -142,7 +142,7 @@ fun Activity.showExtraButtonsSheet(
         persistAndNotify()
     })
     quickRow.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
-    quickRow.addView(chip(getString(R.string.extras_reset)) {
+    quickRow.addView(chip(getString(R.string.common_reset)) {
         RemoteExtraButton.resetToDefaults(prefs, device.id)
         visibleSet.clear()
         visibleSet.addAll(RemoteExtraButton.visibleFor(prefs, device.id, device.type))
@@ -260,7 +260,7 @@ fun Activity.showExtraButtonsSheet(
 
     // Done button
     root.addView(TextView(this).apply {
-        text = getString(R.string.extras_done)
+        text = getString(R.string.common_done)
         textSize = 15f
         setTypeface(null, Typeface.BOLD)
         setTextColor(ColorUtil.contrastText(accent))

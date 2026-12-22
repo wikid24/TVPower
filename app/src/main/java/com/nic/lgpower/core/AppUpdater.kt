@@ -297,7 +297,7 @@ object AppUpdater {
             onDone?.invoke()
             return
         }
-        Toast.makeText(activity, "Checking for updates…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(activity, activity.getString(R.string.updater_checking), Toast.LENGTH_SHORT).show()
         AppExecutors.io {
             try {
                 val res = fetchLatest()
@@ -310,7 +310,7 @@ object AppUpdater {
                     val info = res.getOrNull()
                     if (info == null) {
                         val err = res.exceptionOrNull()?.message ?: "Could not reach GitHub"
-                        Toast.makeText(activity, "Update check failed: $err", Toast.LENGTH_LONG).show()
+                        Toast.makeText(activity, activity.getString(R.string.updater_check_failed_fmt, err), Toast.LENGTH_LONG).show()
                         return@runOnUiThread
                     }
                     if (isNewer(info.version, BuildConfig.VERSION_NAME)) {
@@ -385,23 +385,23 @@ object AppUpdater {
         }
 
         val builder = AlertDialog.Builder(activity)
-            .setTitle("Update available — v${info.version}")
+            .setTitle(activity.getString(R.string.updater_available_title_fmt, info.version))
             .setMessage(summary)
-            .setPositiveButton(if (info.apkUrl != null) "Download & Install" else "Open Release") { _, _ ->
+            .setPositiveButton(if (info.apkUrl != null) R.string.updater_download_install else R.string.updater_open_release) { _, _ ->
                 if (info.apkUrl != null) {
                     startDownloadAndInstall(activity, info)
                 } else {
                     openUrl(activity, info.htmlUrl)
                 }
             }
-            .setNegativeButton("Later", null)
+            .setNegativeButton(R.string.updater_later, null)
 
         if (allowSkip) {
-            builder.setNeutralButton("Skip v${info.version}") { _, _ ->
+            builder.setNeutralButton(activity.getString(R.string.updater_skip_version_fmt, info.version)) { _, _ ->
                 prefs.edit().putString(PREF_SKIPPED_VERSION, info.version).apply()
             }
         } else {
-            builder.setNeutralButton("View on GitHub") { _, _ ->
+            builder.setNeutralButton(R.string.updater_view_github) { _, _ ->
                 openUrl(activity, info.htmlUrl)
             }
         }
@@ -414,7 +414,7 @@ object AppUpdater {
             return
         }
         if (!downloadInFlight.compareAndSet(false, true)) {
-            Toast.makeText(activity, "Download already in progress…", Toast.LENGTH_SHORT).show()
+            Toast.makeText(activity, activity.getString(R.string.updater_already_downloading), Toast.LENGTH_SHORT).show()
             return
         }
         val d = activity.resources.displayMetrics.density
@@ -423,7 +423,7 @@ object AppUpdater {
             isIndeterminate = true
         }
         val status = TextView(activity).apply {
-            text = "Connecting to GitHub…"
+            text = activity.getString(R.string.updater_connecting_github)
             setPadding(0, (8 * d).toInt(), 0, 0)
         }
         val content = LinearLayout(activity).apply {
@@ -437,10 +437,10 @@ object AppUpdater {
         val cancelled = AtomicBoolean(false)
         val activeCallRef = java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>(null)
         val dialog = AlertDialog.Builder(activity)
-            .setTitle("Downloading TV Power v${info.version}")
+            .setTitle(activity.getString(R.string.updater_downloading_title_fmt, info.version))
             .setView(content)
             .setCancelable(false)
-            .setNegativeButton("Cancel") { _, _ ->
+            .setNegativeButton(R.string.common_cancel) { _, _ ->
                 cancelled.set(true)
                 runCatching { activeCallRef.get()?.cancel() }
             }
@@ -467,10 +467,10 @@ object AppUpdater {
                                 bar.progress = pct
                                 val dlMb = dl / (1024.0 * 1024.0)
                                 val totMb = effTotal / (1024.0 * 1024.0)
-                                status.text = String.format(java.util.Locale.US, "%.1f / %.1f MB", dlMb, totMb)
+                                status.text = activity.getString(R.string.updater_progress_mb_fmt, dlMb, totMb)
                             } else {
                                 val dlMb = dl / (1024.0 * 1024.0)
-                                status.text = String.format(java.util.Locale.US, "Downloaded %.1f MB…", dlMb)
+                                status.text = activity.getString(R.string.updater_downloaded_mb_fmt, dlMb)
                             }
                         }
                     },
@@ -501,15 +501,15 @@ object AppUpdater {
         if (!hasMatchingSignature(activity, apkFile)) {
             apkFile.delete()
             AlertDialog.Builder(activity)
-                .setTitle("Reinstall required once")
+                .setTitle(R.string.updater_reinstall_title)
                 .setMessage(
                     "This release was signed with a different key than your currently installed build " +
                         "(e.g. switching from an unsigned/debug build to a signed release).\n\n" +
                         "Uninstall TV Power once and install the release APK from GitHub — " +
                         "every update after that will install seamlessly in-place."
                 )
-                .setPositiveButton("Open GitHub Release") { _, _ -> openUrl(activity, RELEASES_URL) }
-                .setNegativeButton("Close", null)
+                .setPositiveButton(R.string.updater_open_github_release) { _, _ -> openUrl(activity, RELEASES_URL) }
+                .setNegativeButton(R.string.common_close, null)
                 .show()
             return
         }
@@ -518,12 +518,12 @@ object AppUpdater {
             !activity.packageManager.canRequestPackageInstalls()
         ) {
             AlertDialog.Builder(activity)
-                .setTitle("Allow app installs")
+                .setTitle(R.string.updater_allow_installs_title)
                 .setMessage(
                     "Android needs permission for TV Power to install its own updates.\n\n" +
                         "Enable \"Allow from this source\", then tap Install again."
                 )
-                .setPositiveButton("Open Settings") { _, _ ->
+                .setPositiveButton(R.string.updater_open_settings) { _, _ ->
                     runCatching {
                         val intent = Intent(
                             Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -532,7 +532,7 @@ object AppUpdater {
                         activity.startActivity(intent)
                     }
                 }
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.common_cancel, null)
                 .show()
             return
         }
@@ -548,7 +548,7 @@ object AppUpdater {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { activity.startActivity(intent) }.onFailure {
-            Toast.makeText(activity, "Could not open package installer", Toast.LENGTH_LONG).show()
+            Toast.makeText(activity, activity.getString(R.string.updater_installer_error), Toast.LENGTH_LONG).show()
         }
     }
 

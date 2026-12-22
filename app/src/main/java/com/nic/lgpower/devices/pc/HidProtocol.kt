@@ -1,5 +1,7 @@
 package com.nic.lgpower.devices.pc
 
+import java.util.Locale
+
 /**
  * Compact USB HID report descriptor and keycode codec for Bluetooth HID Device Profile
  * (combo Keyboard + Mouse with vertical wheel & horizontal pan + Consumer media keys).
@@ -300,7 +302,7 @@ object HidProtocol {
     /** Formats a shortcut spec into a compact display label if the user leaves label blank. */
     fun compactLabel(spec: String): String =
         splitTokens(spec.trim()).joinToString("+") { tok ->
-            when (tok.lowercase()) {
+            when (tok.lowercase(Locale.ROOT)) {
                 "ctrl", "control", "lctrl" -> "Ctrl"
                 "rctrl" -> "RCtrl"
                 "shift", "lshift" -> "Shift"
@@ -331,7 +333,7 @@ object HidProtocol {
                 "mute" -> "Mute"
                 "next", "nexttrack" -> "Next"
                 "prev", "prevtrack" -> "Prev"
-                else -> if (tok.length == 1) tok.uppercase() else tok.replaceFirstChar { it.uppercase() }
+                else -> if (tok.length == 1) tok.uppercase(Locale.ROOT) else tok.replaceFirstChar { it.uppercase(Locale.ROOT) }
             }
         }
 
@@ -346,7 +348,7 @@ object HidProtocol {
         return out
     }
 
-    private fun modifierForToken(token: String): Int = when (token.lowercase()) {
+    private fun modifierForToken(token: String): Int = when (token.lowercase(Locale.ROOT)) {
         "ctrl", "control", "lctrl" -> MOD_LEFT_CTRL
         "shift", "lshift" -> MOD_LEFT_SHIFT
         "alt", "opt", "option", "lalt" -> MOD_LEFT_ALT
@@ -358,7 +360,7 @@ object HidProtocol {
         else -> 0
     }
 
-    private fun consumerForToken(token: String): Int? = when (token.lowercase()) {
+    private fun consumerForToken(token: String): Int? = when (token.lowercase(Locale.ROOT)) {
         "play", "playpause", "play/pause", "play_pause" -> CONSUMER_PLAY_PAUSE
         "next", "nexttrack", "next_track" -> CONSUMER_NEXT_TRACK
         "prev", "previous", "prevtrack", "prev_track" -> CONSUMER_PREV_TRACK
@@ -370,7 +372,7 @@ object HidProtocol {
     }
 
     private fun keyCodeForToken(token: String): Int? {
-        val low = token.lowercase()
+        val low = token.lowercase(Locale.ROOT)
         if (low.length == 1) {
             val ch = low[0]
             return when (ch) {

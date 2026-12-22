@@ -76,7 +76,7 @@ fun Activity.showReleaseNotesDialog(
             setTextColor(theme.primaryText)
         })
         if (markLatest && i == 0) header.addView(TextView(this).apply {
-            text = "Latest"
+            text = context.getString(R.string.settings_release_latest)
             textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             includeFontPadding = false

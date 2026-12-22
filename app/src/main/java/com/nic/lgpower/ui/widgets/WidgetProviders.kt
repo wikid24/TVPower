@@ -382,7 +382,7 @@ object WidgetRenderer {
         val statusDotColor = WidgetConnectionStatus.resolveWidgetDotColor(appCtx, prefs, target, reachability)
         val headerTitle = cfg.customLabel.ifBlank { target?.name ?: "TV Power" }
         val rightBadge = when {
-            target == null -> "Tap to setup"
+            target == null -> context.getString(R.string.widget_tap_to_setup)
             !reachability.isAvailable -> reachability.shortStatus
             else -> DeviceCapabilities.forDevice(target).shortLabel
         }
@@ -466,7 +466,7 @@ object WidgetRenderer {
         val headerTitle = when {
             cfg.customLabel.isNotBlank() ->
                 if (!reachability.isAvailable && target != null) "${cfg.customLabel} · ${reachability.shortStatus}" else cfg.customLabel
-            target == null -> "TV Power"
+            target == null -> context.getString(R.string.app_name)
             !reachability.isAvailable -> "${target.name} · ${reachability.shortStatus}"
             else -> DeviceCapabilities.compactDeviceTag(target)
         }

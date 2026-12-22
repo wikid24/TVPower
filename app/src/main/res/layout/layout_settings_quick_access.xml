@@ -12,7 +12,7 @@
     android:tag="section_label"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:text="LOCK SCREEN REMOTE"
+    android:text="@string/settings_section_lock_screen"
     android:textColor="#8E8E93"
     android:textSize="12sp"
     android:letterSpacing="0.06"
@@ -48,7 +48,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Lock Screen Remote"
+                android:text="@string/settings_hub_lock_screen"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -57,7 +57,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Appears automatically when your phone locks and hides when unlocked"
+                android:text="@string/settings_lock_screen_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -101,7 +101,7 @@
                 android:tag="row_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Target Device"
+                android:text="@string/settings_lock_screen_target"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -111,7 +111,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Follow active device"
+                android:text="@string/settings_follow_active_device"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -152,7 +152,7 @@
                 android:tag="row_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Remote Buttons"
+                android:text="@string/settings_lock_screen_buttons"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -162,7 +162,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Power, Mute, Vol −, Vol +, Play"
+                android:text="@string/settings_lock_screen_buttons_default"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -200,7 +200,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Show D-Pad When Expanded"
+                android:text="@string/settings_lock_screen_dpad"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -209,7 +209,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Adds directional arrows, OK, Back, Home, and Remote Pad launcher in expanded view"
+                android:text="@string/settings_lock_screen_dpad_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -233,7 +233,7 @@
     android:tag="section_label"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:text="AWAY FROM HOME"
+    android:text="@string/settings_section_away_from_home"
     android:textColor="#8E8E93"
     android:textSize="12sp"
     android:letterSpacing="0.06"
@@ -270,7 +270,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Hide When Away From Home"
+                android:text="@string/settings_away_hide"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -279,7 +279,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Hides the lock screen remote and pauses home-screen widgets when away from home Wi-Fi or unreachable (saves battery)"
+                android:text="@string/settings_away_hide_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -325,7 +325,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Keep Bluetooth Connected for Widgets"
+                android:text="@string/settings_bt_keep_connected"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -334,7 +334,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Keeps Bluetooth PCs connected for instant widget taps (shows a minimal silent status bar with Disconnect; stops automatically when PC disconnects)"
+                android:text="@string/settings_bt_keep_connected_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 

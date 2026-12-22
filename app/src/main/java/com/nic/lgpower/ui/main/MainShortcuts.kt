@@ -105,7 +105,7 @@ internal fun MainActivity.refreshShortcuts() {
         }
         if (pcCouchMode) {
             if (!wifiPc.isConnected()) {
-                Toast.makeText(this, "PC not connected over Wi-Fi", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.pc_not_connected_wifi), Toast.LENGTH_SHORT).show()
             } else {
                 maybeAutoSwitchLinkedTvOnInput()
                 wifiPc.launchApp(app.id)

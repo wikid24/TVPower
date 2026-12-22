@@ -12,7 +12,7 @@
         android:tag="section_label"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="CONTROLS"
+        android:text="@string/settings_section_controls"
         android:textColor="#8E8E93"
         android:textSize="12sp"
         android:letterSpacing="0.06"
@@ -41,7 +41,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Channel buttons instead of brightness"
+            android:text="@string/settings_channel_pill"
             android:textColor="#FFFFFF"
             android:textSize="15sp" />
 
@@ -82,7 +82,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Default navigation pad"
+                android:text="@string/settings_default_nav_pad"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -92,7 +92,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="D-Pad"
+                android:text="@string/remote_dpad_title"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -131,7 +131,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Fullscreen touchpad"
+                android:text="@string/settings_fullscreen_touchpad"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -140,7 +140,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Open a fullscreen overlay instead of toggling the D-pad"
+                android:text="@string/settings_fullscreen_touchpad_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -181,7 +181,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Touchpad vibration"
+                android:text="@string/settings_touchpad_haptic"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -190,7 +190,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Vibrate while dragging or tapping the touchpad"
+                android:text="@string/settings_touchpad_haptic_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -231,7 +231,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Show Air Mouse"
+                android:text="@string/settings_show_air_mouse"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -240,7 +240,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Show the Air Mouse tilt-to-aim button on the touchpad"
+                android:text="@string/settings_show_air_mouse_touchpad_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -284,7 +284,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Air Mouse sensitivity"
+                android:text="@string/settings_air_mouse_sensitivity"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -294,7 +294,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Balanced (Default)"
+                android:text="@string/settings_air_mouse_balanced"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -333,7 +333,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Swipe pad vibration"
+                android:text="@string/settings_swipe_pad_haptic"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -342,7 +342,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Vibrate while swiping or tapping the swipe pad"
+                android:text="@string/settings_swipe_pad_haptic_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -383,7 +383,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Show volume buttons"
+                android:text="@string/settings_show_volume_buttons"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -392,7 +392,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Show or hide the volume up &amp; down buttons on the remote"
+                android:text="@string/settings_show_volume_buttons_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -432,7 +432,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Swipe to change volume"
+                android:text="@string/settings_volume_swipe"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -441,7 +441,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Turn off to stop accidental volume jumps"
+                android:text="@string/settings_volume_swipe_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -482,7 +482,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Show brightness slider"
+                android:text="@string/settings_show_brightness_slider"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -491,7 +491,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Show or hide the brightness slider on the remote"
+                android:text="@string/settings_show_brightness_slider_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -531,7 +531,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Swipe to change brightness"
+                android:text="@string/settings_brightness_swipe"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -540,7 +540,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Turn off to stop accidental brightness jumps"
+                android:text="@string/settings_brightness_swipe_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -584,7 +584,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Extra remote buttons"
+                android:text="@string/settings_extra_buttons"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -593,7 +593,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Show or hide optional bottom-row buttons (or long-press any extra button on the remote)"
+                android:text="@string/settings_extra_buttons_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -605,7 +605,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:text="All shown"
+            android:text="@string/settings_extra_buttons_all_shown"
             android:textColor="#8E8E93"
             android:textSize="14sp"
             android:layout_marginEnd="6dp" />
@@ -638,7 +638,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="After waking the TV"
+            android:text="@string/settings_wake_action"
             android:textColor="#FFFFFF"
             android:textSize="15sp" />
 
@@ -647,7 +647,7 @@
             android:tag="row_value"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Home screen"
+            android:text="@string/settings_wake_action_home"
             android:textColor="#8E8E93"
             android:textSize="15sp" />
 

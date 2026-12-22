@@ -295,7 +295,7 @@ private fun WidgetConfigActivity.buildDpadRemotePreview(theme: ThemeConfig): Vie
     val headerTitle = when {
         customLabelText.trim().isNotBlank() -> customLabelText.trim()
         target != null -> DeviceCapabilities.compactDeviceTag(target)
-        else -> "TV Power"
+        else -> getString(R.string.app_name)
     }
 
     val outer = LinearLayout(this).apply {
@@ -395,7 +395,7 @@ private fun WidgetConfigActivity.buildDpadRemotePreview(theme: ThemeConfig): Vie
 
     // Subtle divider + label for the optional bottom quick bar (visible when resized taller)
     card.addView(TextView(this).apply {
-        text = "BOTTOM BAR · SHOWN WHEN RESIZED TALLER"
+        text = getString(R.string.widget_bottom_bar_header)
         textSize = 9.5f
         letterSpacing = 0.06f
         setTextColor(0xFF8E919B.toInt())
@@ -425,7 +425,7 @@ private fun WidgetConfigActivity.buildDpadRemotePreview(theme: ThemeConfig): Vie
         setPadding(dp(4), dp(8), dp(4), 0)
     }
     resetRow.addView(TextView(this).apply {
-        text = "Reset to default layout"
+        text = getString(R.string.widget_reset_default_layout)
         textSize = 12.5f
         setTypeface(null, Typeface.BOLD)
         setTextColor(accent)
@@ -465,7 +465,7 @@ private fun WidgetConfigActivity.buildDpadPreviewCell(
         setPadding(dp(4), dp(4), dp(4), dp(4))
         if (isOk) {
             addView(TextView(this@buildDpadPreviewCell).apply {
-                text = "OK"
+                text = getString(R.string.common_ok)
                 textSize = 14.5f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(0xFFFFFFFF.toInt())
@@ -745,7 +745,7 @@ private fun WidgetConfigActivity.buildDraggableHorizontalBar(
                 if (buttons.isNotEmpty()) marginStart = dp(6)
             }
             addView(TextView(this@buildDraggableHorizontalBar).apply {
-                text = if (buttons.isEmpty()) "+ Add button" else "+"
+                text = if (buttons.isEmpty()) getString(R.string.widget_add_button_chip) else "+"
                 textSize = if (buttons.isEmpty()) 13f else 20f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(accent)

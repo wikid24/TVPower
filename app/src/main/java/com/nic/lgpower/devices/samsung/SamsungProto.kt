@@ -3,6 +3,7 @@ package com.nic.lgpower.devices.samsung
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.util.Base64
+import java.util.Locale
 
 /**
  * Pure-Kotlin Samsung Smart TV (Tizen 2016+) WebSocket & REST `/api/v2/` protocol encoder/decoder,
@@ -277,7 +278,7 @@ object SamsungProto {
     /**
      * Maps a logical remote key name (as used in `MainActivity`) to its Samsung Tizen `KEY_*` code.
      */
-    fun mapKey(logicalKey: String): String = when (logicalKey.uppercase()) {
+    fun mapKey(logicalKey: String): String = when (logicalKey.uppercase(Locale.ROOT)) {
         "POWER" -> KEY_POWER
         "HOME" -> KEY_HOME
         "BACK" -> KEY_RETURN
@@ -309,7 +310,7 @@ object SamsungProto {
         "GREEN" -> KEY_GREEN
         "YELLOW" -> KEY_YELLOW
         "BLUE" -> KEY_BLUE
-        else -> if (logicalKey.startsWith("KEY_")) logicalKey else "KEY_${logicalKey.uppercase()}"
+        else -> if (logicalKey.startsWith("KEY_")) logicalKey else "KEY_${logicalKey.uppercase(Locale.ROOT)}"
     }
 
     /**

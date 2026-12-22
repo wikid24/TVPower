@@ -21,22 +21,6 @@ import com.nic.lgpower.ui.views.showPickerSheet
  * device switch, or exiting touchpad mode for 0% idle battery drain.
  */
 
-private const val DEFAULT_PC_TRACKPAD_HINT =
-    "1-finger drag — Move cursor\n" +
-        "1-finger tap — Left mouse click\n" +
-        "2-finger tap — Right mouse click\n" +
-        "2-finger drag — Scroll\n" +
-        "Pinch — Zoom in / out\n" +
-        "Long-press & drag — Click & drag (tap to release)\n" +
-        "Phone volume buttons — PC volume"
-
-private const val AIR_MOUSE_PC_HINT =
-    "Air Mouse active — move phone to aim\n" +
-        "1-finger tap — Left click · 2-finger tap — Right click\n" +
-        "Hold pad — Pause aiming or fine-adjust\n" +
-        "Long-press Air — Adjust sensitivity\n" +
-        "Phone volume buttons — PC volume"
-
 internal fun MainActivity.isAirMouseEligibleForCurrentDevice(): Boolean =
     airMouseSupported &&
         (lgMode || (shieldMode && !androidTvMode) || pcMode) &&
@@ -96,7 +80,7 @@ internal fun MainActivity.toggleAirMouse(anchor: View? = null) {
 
     val sens = AirMouseEngine.getSensitivity(appPrefs, com.nic.lgpower.core.TvStore.activeId(appPrefs))
     if (!airMouseController.start(sens, airMouseBaseGainForActiveDevice())) {
-        Toast.makeText(this, "Gyroscope unavailable on this phone", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.air_mouse_unavailable), Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -113,7 +97,7 @@ internal fun MainActivity.showAirMouseSensitivityPicker(anchor: View? = null) {
     val items = AirMouseEngine.SENSITIVITY_PRESETS.map { (v, label) ->
         Triple(v.toString(), label, kotlin.math.abs(v - cur) < 0.05f)
     }
-    showPickerSheet("Air Mouse Sensitivity", items) { picked ->
+    showPickerSheet(getString(R.string.air_mouse_sensitivity_title), items) { picked ->
         picked.toFloatOrNull()?.let { v ->
             AirMouseEngine.setSensitivity(appPrefs, devId, v)
             airMouseController.setSensitivity(v)
@@ -192,9 +176,9 @@ internal fun MainActivity.refreshAirMouseUi() {
     vOrNull<TextView>(R.id.touchpad_hint)?.apply {
         if (overlayVisible) {
             text = if (active) {
-                "Move phone to aim · Hold screen to pause\nLong-press Air Mouse for sensitivity"
+                getString(R.string.air_mouse_overlay_hint)
             } else {
-                "Drag to move cursor"
+                getString(R.string.remote_touchpad_drag_hint)
             }
             if (active) visibility = View.VISIBLE
         }
@@ -210,7 +194,7 @@ internal fun MainActivity.refreshAirMouseUi() {
     )
     vOrNull<TextView>(R.id.pc_touchpad_hint)?.apply {
         if (pcTrackpadVisible) {
-            text = if (active) AIR_MOUSE_PC_HINT else DEFAULT_PC_TRACKPAD_HINT
+            text = if (active) getString(R.string.air_mouse_pc_hint) else getString(R.string.pc_trackpad_hint)
         }
     }
 }

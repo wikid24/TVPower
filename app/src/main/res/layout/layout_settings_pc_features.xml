@@ -12,7 +12,7 @@
     android:tag="section_label"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:text="PC CONTROLS"
+    android:text="@string/settings_section_pc_controls"
     android:textColor="#8E8E93"
     android:textSize="12sp"
     android:letterSpacing="0.06"
@@ -51,7 +51,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Couch Remote"
+                android:text="@string/settings_pc_couch_remote"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -60,7 +60,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Use a TV-style D-pad, in-place touchpad, and app/game shortcuts layout"
+                android:text="@string/settings_pc_couch_remote_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -101,7 +101,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Show Air Mouse"
+                android:text="@string/settings_show_air_mouse"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -110,7 +110,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Show the Air Mouse tilt-to-aim button on the trackpad"
+                android:text="@string/settings_show_air_mouse_trackpad_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -154,7 +154,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Air Mouse sensitivity"
+                android:text="@string/settings_air_mouse_sensitivity"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -164,7 +164,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Balanced (Default)"
+                android:text="@string/settings_air_mouse_balanced"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -188,7 +188,7 @@
     android:tag="section_label"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:text="TV HDMI LINK"
+    android:text="@string/settings_section_tv_hdmi_link"
     android:textColor="#8E8E93"
     android:textSize="12sp"
     android:letterSpacing="0.06"
@@ -223,7 +223,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="PC Apps &amp; Steam Games"
+            android:text="@string/settings_pc_apps_games"
             android:textColor="#FFFFFF"
             android:textSize="15sp" />
 
@@ -232,7 +232,7 @@
             android:tag="row_value"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="0/8 pinned"
+            android:text="@string/settings_pc_apps_pinned_default"
             android:textColor="#8E8E93"
             android:textSize="14sp"
             android:layout_marginEnd="6dp" />
@@ -265,7 +265,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Linked TV"
+            android:text="@string/settings_hdmi_linked_tv"
             android:textColor="#FFFFFF"
             android:textSize="15sp" />
 
@@ -274,7 +274,7 @@
             android:tag="row_value"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="None"
+            android:text="@string/common_none"
             android:textColor="#8E8E93"
             android:textSize="14sp"
             android:layout_marginEnd="6dp" />
@@ -308,7 +308,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="TV HDMI Input"
+            android:text="@string/settings_hdmi_linked_input"
             android:textColor="#FFFFFF"
             android:textSize="15sp" />
 
@@ -317,7 +317,7 @@
             android:tag="row_value"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="HDMI 1"
+            android:text="@string/default_hdmi_1"
             android:textColor="#8E8E93"
             android:textSize="14sp"
             android:layout_marginEnd="6dp" />
@@ -355,7 +355,7 @@
                 android:tag="row_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Auto-switch TV HDMI"
+                android:text="@string/settings_hdmi_auto_switch"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -364,7 +364,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Switch the linked TV to this HDMI input on your first button press or input from the app, widgets, or QuickPad"
+                android:text="@string/settings_hdmi_auto_switch_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 

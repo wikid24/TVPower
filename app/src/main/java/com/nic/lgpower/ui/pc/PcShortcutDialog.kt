@@ -29,6 +29,7 @@ import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.WrapLayout
+import java.util.Locale
 
 /**
  * Multi-choice dialog to show/hide PC shortcut categories (built-in and user-created).
@@ -44,17 +45,17 @@ fun Activity.showPcCategoryVisibilityDialog(
     val checked = BooleanArray(cats.size) { i -> PcShortcutStore.isCategoryVisible(prefs, cats[i].key) }
 
     AlertDialog.Builder(this)
-        .setTitle("Show / Hide Categories")
+        .setTitle(R.string.pc_categories_show_hide)
         .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
             checked[which] = isChecked
         }
-        .setPositiveButton("Done") { _, _ ->
+        .setPositiveButton(R.string.common_done) { _, _ ->
             cats.forEachIndexed { i, cat ->
                 PcShortcutStore.setCategoryVisible(prefs, cat.key, checked[i])
             }
             onChanged()
         }
-        .setNegativeButton("Cancel", null)
+        .setNegativeButton(R.string.common_cancel, null)
         .show()
 }
 
@@ -165,13 +166,13 @@ fun Activity.showCustomCategoryDialog(
     root.addView(errView)
 
     val builder = AlertDialog.Builder(this)
-        .setTitle(if (editing == null) "Add Custom Category" else "Edit Category")
+        .setTitle(if (editing == null) R.string.pc_category_add_title else R.string.pc_category_edit_title)
         .setView(root)
-        .setPositiveButton(if (editing == null) "Add" else "Save", null)
-        .setNegativeButton("Cancel", null)
+        .setPositiveButton(if (editing == null) R.string.common_add else R.string.common_save, null)
+        .setNegativeButton(R.string.common_cancel, null)
 
     if (editing != null && !editing.isBuiltIn) {
-        builder.setNeutralButton("Delete") { _, _ ->
+        builder.setNeutralButton(R.string.common_delete) { _, _ ->
             val count = PcShortcutStore.listForCategoryKey(prefs, editing.key).size
             val msg = if (count > 0) {
                 "Delete \"${editing.label}\" and its $count shortcut${if (count == 1) "" else "s"}?"
@@ -179,13 +180,13 @@ fun Activity.showCustomCategoryDialog(
                 "Delete category \"${editing.label}\"?"
             }
             AlertDialog.Builder(this)
-                .setTitle("Delete Category")
+                .setTitle(R.string.pc_category_delete_title)
                 .setMessage(msg)
-                .setPositiveButton("Delete") { _, _ ->
+                .setPositiveButton(R.string.common_delete) { _, _ ->
                     PcShortcutStore.removeCustomCategory(prefs, editing.key)
                     onChanged()
                 }
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.common_cancel, null)
                 .show()
         }
     }
@@ -195,7 +196,7 @@ fun Activity.showCustomCategoryDialog(
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val clean = nameField.text.toString().trim()
             if (clean.isEmpty()) {
-                errView.text = "Please enter a category name."
+                errView.text = getString(R.string.pc_category_enter_name)
                 errView.visibility = View.VISIBLE
                 return@setOnClickListener
             }
@@ -203,7 +204,7 @@ fun Activity.showCustomCategoryDialog(
                 it.label.equals(clean, ignoreCase = true) && it.key != editing?.key
             }
             if (duplicate) {
-                errView.text = "A category named \"$clean\" already exists."
+                errView.text = getString(R.string.pc_category_exists_fmt, clean)
                 errView.visibility = View.VISIBLE
                 return@setOnClickListener
             }
@@ -297,7 +298,7 @@ fun Activity.showPcShortcutDialog(
         specField.text.toString().split("+").map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
 
     fun refreshModChips() {
-        val toks = splitCurrentTokens().map { it.lowercase() }.toSet()
+        val toks = splitCurrentTokens().map { it.lowercase(Locale.ROOT) }.toSet()
         PC_MOD_ALIASES.forEach { (name, aliases) ->
             modViews[name]?.styleToggleChip(theme, d, toks.any { it in aliases })
         }
@@ -312,13 +313,13 @@ fun Activity.showPcShortcutDialog(
             setPadding(dp(12), dp(6), dp(12), dp(6))
             setOnClickListener {
                 val toks = if (specField.text.toString().startsWith("action:")) mutableListOf() else splitCurrentTokens()
-                val had = toks.removeAll { it.lowercase() in aliases }
+                val had = toks.removeAll { it.lowercase(Locale.ROOT) in aliases }
                 if (!had) {
-                    val insertAt = toks.indexOfFirst { it.lowercase() !in PC_ALL_MOD_ALIASES }
+                    val insertAt = toks.indexOfFirst { it.lowercase(Locale.ROOT) !in PC_ALL_MOD_ALIASES }
                         .let { if (it < 0) toks.size else it }
                     toks.add(insertAt, name)
                 }
-                val onlyModifiers = toks.isNotEmpty() && toks.all { it.lowercase() in PC_ALL_MOD_ALIASES }
+                val onlyModifiers = toks.isNotEmpty() && toks.all { it.lowercase(Locale.ROOT) in PC_ALL_MOD_ALIASES }
                 val next = if (onlyModifiers) toks.joinToString("+") + "+" else toks.joinToString("+")
                 specField.setText(next)
                 specField.setSelection(next.length)
@@ -337,7 +338,7 @@ fun Activity.showPcShortcutDialog(
         visibility = View.GONE
     }
     val specialToggle = TextView(this).apply {
-        text = "Insert special key (Arrows, F1–F12, Nav…) ▾"
+        text = context.getString(R.string.pc_insert_special_key)
         textSize = 12f
         typeface = android.graphics.Typeface.DEFAULT_BOLD
         setTextColor(theme.btnAccentBg)
@@ -345,7 +346,7 @@ fun Activity.showPcShortcutDialog(
         setOnClickListener {
             val open = specialKeysWrap.visibility != View.VISIBLE
             specialKeysWrap.visibility = if (open) View.VISIBLE else View.GONE
-            text = if (open) "Hide special keys ▴" else "Insert special key (Arrows, F1–F12, Nav…) ▾"
+            text = context.getString(if (open) R.string.pc_hide_special_keys else R.string.pc_insert_special_key)
         }
     }
     val pickerKeys: List<Pair<String, String>> = listOf(
@@ -376,7 +377,7 @@ fun Activity.showPcShortcutDialog(
             }
             setOnClickListener {
                 val base = if (specField.text.toString().startsWith("action:")) mutableListOf() else splitCurrentTokens()
-                val modsOnly = base.filter { it.lowercase() in PC_ALL_MOD_ALIASES }.toMutableList()
+                val modsOnly = base.filter { it.lowercase(Locale.ROOT) in PC_ALL_MOD_ALIASES }.toMutableList()
                 modsOnly.add(token)
                 val next = modsOnly.joinToString("+")
                 specField.setText(next)
@@ -461,13 +462,13 @@ fun Activity.showPcShortcutDialog(
     }
 
     val builder = AlertDialog.Builder(this)
-        .setTitle(if (editing == null) "Add PC Shortcut" else "Edit PC Shortcut")
+        .setTitle(if (editing == null) R.string.pc_shortcut_add_title else R.string.pc_shortcut_edit_title)
         .setView(scroll)
-        .setPositiveButton("Save", null)
-        .setNegativeButton("Cancel", null)
+        .setPositiveButton(R.string.common_save, null)
+        .setNegativeButton(R.string.common_cancel, null)
 
     if (editing != null) {
-        builder.setNeutralButton("Remove") { _, _ ->
+        builder.setNeutralButton(R.string.common_remove) { _, _ ->
             PcShortcutStore.remove(prefs, editing.id)
             onChanged()
         }
@@ -480,7 +481,7 @@ fun Activity.showPcShortcutDialog(
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val rawSpec = specField.text.toString().trim()
             if (!PcShortcutStore.isValidSpec(rawSpec)) {
-                errorView.text = "Unrecognized key or action. Try e.g. Alt+F4, Next, Prev, or pick a preset."
+                errorView.text = getString(R.string.pc_shortcut_unrecognized)
                 errorView.visibility = View.VISIBLE
                 return@setOnClickListener
             }

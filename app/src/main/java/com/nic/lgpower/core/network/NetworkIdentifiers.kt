@@ -1,5 +1,7 @@
 package com.nic.lgpower.core.network
 
+import java.util.Locale
+
 /**
  * Device-agnostic MAC address list parsing, UPnP UDN normalization, and log address redaction
  * shared across all network device drivers, [com.nic.lgpower.core.TvStore], and [WakeOnLan].
@@ -10,7 +12,7 @@ fun macList(s: String): List<String> = s.split(Regex("[,;\\s]+")).filter { it.is
 
 /** Compares UPnP UDNs ignoring `uuid:` prefix and letter case. */
 fun sameUdn(a: String?, b: String?): Boolean {
-    fun norm(s: String?) = s.orEmpty().trim().removePrefix("uuid:").removePrefix("UUID:").lowercase()
+    fun norm(s: String?) = s.orEmpty().trim().removePrefix("uuid:").removePrefix("UUID:").lowercase(Locale.ROOT)
     return norm(a).isNotEmpty() && norm(a) == norm(b)
 }
 

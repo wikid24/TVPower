@@ -306,7 +306,7 @@ object NotificationMiniRemote {
             .setColor(accentColor)
             .setSubText(caps.shortLabel)
             .setContentTitle(target.name)
-            .setContentText("Tap to open full remote")
+            .setContentText(appCtx.getString(R.string.notif_lock_screen_content))
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(compactViews)
             .setCustomBigContentView(expandedViews)
@@ -424,10 +424,10 @@ object NotificationMiniRemote {
         if (existing != null) return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Lock Screen Remote",
+            context.getString(R.string.notif_lock_screen_channel_name),
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "Remote control buttons on your lock screen and notification shade"
+            description = context.getString(R.string.notif_lock_screen_channel_desc)
             setShowBadge(false)
             enableVibration(false)
             enableLights(false)

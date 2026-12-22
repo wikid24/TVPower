@@ -264,13 +264,13 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             runOnUiThread {
                 if (isFinishing || isDestroyed || switchGeneration != gen) return@runOnUiThread
                 if (error != null || inputs.isEmpty()) {
-                    Toast.makeText(this, error ?: "No inputs found", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, error ?: getString(R.string.remote_no_inputs_found), Toast.LENGTH_SHORT).show()
                     return@runOnUiThread
                 }
                 val title = when {
-                    lgMode -> "Input Source"
-                    jellyfinMode -> "Jellyfin Players"
-                    else -> "${caps.shortLabel} Inputs"
+                    lgMode -> getString(R.string.remote_input_source)
+                    jellyfinMode -> getString(R.string.remote_jellyfin_players)
+                    else -> getString(R.string.remote_brand_inputs_fmt, caps.shortLabel)
                 }
                 showPickerSheet(title, inputs.map { inp -> Triple(inp.id, inp.label, false) }) { inputId ->
                     sendCommand { driver.switchInput(this, appPrefs, dev, inputId) }

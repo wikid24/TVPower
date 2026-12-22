@@ -110,12 +110,12 @@
                     android:background="@drawable/bg_circle_red"
                     android:src="@drawable/ic_power"
                     android:scaleType="center"
-                    android:contentDescription="Power" />
+                    android:contentDescription="@string/remote_power" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Power"
+                    android:text="@string/remote_power"
                     android:textColor="#888888" android:tag="btn_label"
                     android:textSize="11sp"
                     android:layout_marginTop="4dp" />
@@ -151,7 +151,7 @@
                         android:layout_height="match_parent"
                         android:src="@drawable/ic_touchpad"
                         android:scaleType="center"
-                        android:contentDescription="Touchpad" />
+                        android:contentDescription="@string/remote_touchpad" />
 
                 </FrameLayout>
 
@@ -159,7 +159,7 @@
                     android:id="@+id/tv_touchpad_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Touchpad"
+                    android:text="@string/remote_touchpad"
                     android:textColor="#888888" android:tag="btn_label"
                     android:textSize="11sp"
                     android:layout_marginTop="4dp" />
@@ -192,14 +192,14 @@
                         android:layout_height="match_parent"
                         android:src="@drawable/ic_dpad"
                         android:scaleType="center"
-                        android:contentDescription="D-pad" />
+                        android:contentDescription="@string/remote_dpad" />
 
                 </FrameLayout>
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="D-pad"
+                    android:text="@string/remote_dpad"
                     android:textColor="#888888" android:tag="btn_label"
                     android:textSize="11sp"
                     android:layout_marginTop="4dp" />
@@ -223,12 +223,12 @@
                     android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                     android:src="@drawable/ic_android_keyboard"
                     android:scaleType="center"
-                    android:contentDescription="Keyboard" />
+                    android:contentDescription="@string/remote_keyboard" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Keyboard"
+                    android:text="@string/remote_keyboard"
                     android:textColor="#888888" android:tag="btn_label"
                     android:textSize="11sp"
                     android:layout_marginTop="4dp" />
@@ -267,12 +267,12 @@
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_home"
                         android:scaleType="center"
-                        android:contentDescription="Home" />
+                        android:contentDescription="@string/remote_home" />
                     <TextView
                         android:id="@+id/tv_home_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Home"
+                        android:text="@string/remote_home"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="4dp" />
@@ -293,11 +293,11 @@
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_android_mute"
                         android:scaleType="center"
-                        android:contentDescription="Mute" />
+                        android:contentDescription="@string/remote_mute" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Mute"
+                        android:text="@string/remote_mute"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="4dp" />
@@ -317,12 +317,12 @@
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_input"
                         android:scaleType="center"
-                        android:contentDescription="Input Source" />
+                        android:contentDescription="@string/remote_input_source" />
                     <TextView
                         android:id="@+id/tv_input_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Input"
+                        android:text="@string/remote_input"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="4dp" />
@@ -392,7 +392,7 @@
                                 android:padding="14dp"
                                 android:clickable="false"
                                 android:focusable="false"
-                                android:contentDescription="Volume Up" />
+                                android:contentDescription="@string/remote_volume_up" />
 
                             <View
                                 android:layout_width="34dp"
@@ -411,7 +411,7 @@
                                 android:padding="14dp"
                                 android:clickable="false"
                                 android:focusable="false"
-                                android:contentDescription="Volume Down" />
+                                android:contentDescription="@string/remote_volume_down" />
 
                         </LinearLayout>
 
@@ -516,7 +516,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:text="Swipe · Tap OK"
+                                android:text="@string/remote_swipe_hint"
                                 android:textColor="#888888"
                                 android:textSize="11sp"
                                 android:alpha="0.65" />
@@ -532,7 +532,7 @@
                         android:layout_gravity="center"
                         android:gravity="center"
                         android:paddingHorizontal="14dp"
-                        android:text="Move phone to aim\nHold pad to pause\nLong-press Air for sensitivity"
+                        android:text="@string/remote_air_mouse_pad_hint"
                         android:textColor="#88FFFFFF"
                         android:textSize="11.5sp"
                         android:lineSpacingExtra="2dp"
@@ -550,7 +550,7 @@
                         android:orientation="horizontal"
                         android:clickable="true"
                         android:focusable="true"
-                        android:contentDescription="Toggle Air Mouse"
+                        android:contentDescription="@string/remote_toggle_air_mouse"
                         android:visibility="gone">
 
                         <ImageView
@@ -566,7 +566,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="4dp"
-                            android:text="Air"
+                            android:text="@string/remote_air_short"
                             android:textColor="#FFFFFF"
                             android:textSize="11.5sp"
                             android:textStyle="bold" />
@@ -590,7 +590,7 @@
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
                             android:background="@drawable/bg_squircle_dark"
-                            android:text="Left"
+                            android:text="@string/remote_left"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
                             android:textSize="13sp"
@@ -602,7 +602,7 @@
                             android:layout_height="match_parent"
                             android:layout_weight="1"
                             android:background="@drawable/bg_squircle_dark"
-                            android:text="Right"
+                            android:text="@string/remote_right"
                             android:textAllCaps="false"
                             android:textColor="#FFFFFF"
                             android:textSize="13sp"
@@ -631,7 +631,7 @@
                         android:background="@android:color/transparent"
                         android:src="@drawable/ic_arrow_up"
                         android:scaleType="centerInside"
-                        android:contentDescription="Up" />
+                        android:contentDescription="@string/remote_up" />
 
                     <ImageButton
                         android:id="@+id/btn_down"
@@ -642,7 +642,7 @@
                         android:background="@android:color/transparent"
                         android:src="@drawable/ic_arrow_down"
                         android:scaleType="centerInside"
-                        android:contentDescription="Down" />
+                        android:contentDescription="@string/remote_down" />
 
                     <ImageButton
                         android:id="@+id/btn_left"
@@ -653,7 +653,7 @@
                         android:background="@android:color/transparent"
                         android:src="@drawable/ic_arrow_left"
                         android:scaleType="centerInside"
-                        android:contentDescription="Left" />
+                        android:contentDescription="@string/remote_left" />
 
                     <ImageButton
                         android:id="@+id/btn_right"
@@ -664,7 +664,7 @@
                         android:background="@android:color/transparent"
                         android:src="@drawable/ic_arrow_right"
                         android:scaleType="centerInside"
-                        android:contentDescription="Right" />
+                        android:contentDescription="@string/remote_right" />
 
                     <Button
                         android:id="@+id/btn_ok"
@@ -672,7 +672,7 @@
                         android:layout_height="@dimen/ok_size"
                         android:layout_gravity="center"
                         android:background="@drawable/bg_circle_ok"
-                        android:text="OK"
+                        android:text="@string/common_ok"
                         android:textColor="#FFFFFF"
                         android:textSize="18sp"
                         android:textStyle="bold" />
@@ -735,7 +735,7 @@
                                 android:padding="14dp"
                                 android:clickable="false"
                                 android:focusable="false"
-                                android:contentDescription="Brightness Up" />
+                                android:contentDescription="@string/remote_brightness_up" />
 
                             <View
                                 android:layout_width="34dp"
@@ -754,7 +754,7 @@
                                 android:padding="14dp"
                                 android:clickable="false"
                                 android:focusable="false"
-                                android:contentDescription="Brightness Down" />
+                                android:contentDescription="@string/remote_brightness_down" />
 
                         </LinearLayout>
 
@@ -786,12 +786,12 @@
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_android_back"
                         android:scaleType="center"
-                        android:contentDescription="Back" />
+                        android:contentDescription="@string/remote_back" />
                     <TextView
                         android:id="@+id/tv_back_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Back"
+                        android:text="@string/remote_back"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="4dp" />
@@ -811,11 +811,11 @@
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_media"
                         android:scaleType="center"
-                        android:contentDescription="Media keys" />
+                        android:contentDescription="@string/remote_media_keys" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Media"
+                        android:text="@string/remote_media"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="4dp" />
@@ -833,12 +833,12 @@
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_settings"
                         android:scaleType="center"
-                        android:contentDescription="Menu" />
+                        android:contentDescription="@string/remote_menu" />
                     <TextView
                         android:id="@+id/tv_settings_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Menu"
+                        android:text="@string/remote_menu"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="4dp" />
@@ -887,11 +887,11 @@
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_rewind"
                         android:scaleType="center"
-                        android:contentDescription="Rewind" />
+                        android:contentDescription="@string/remote_rewind" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Rewind"
+                        android:text="@string/remote_rewind"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="5dp" />
@@ -911,11 +911,11 @@
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_play"
                         android:scaleType="center"
-                        android:contentDescription="Play" />
+                        android:contentDescription="@string/remote_play" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Play"
+                        android:text="@string/remote_play"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="5dp" />
@@ -935,11 +935,11 @@
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_pause"
                         android:scaleType="center"
-                        android:contentDescription="Pause" />
+                        android:contentDescription="@string/remote_pause" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Pause"
+                        android:text="@string/remote_pause"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="5dp" />
@@ -960,11 +960,11 @@
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_play_pause"
                         android:scaleType="center"
-                        android:contentDescription="Play or pause" />
+                        android:contentDescription="@string/remote_play_or_pause" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Play/Pause"
+                        android:text="@string/remote_play_pause"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="5dp" />
@@ -983,11 +983,11 @@
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_fast_forward"
                         android:scaleType="center"
-                        android:contentDescription="Fast forward" />
+                        android:contentDescription="@string/remote_fast_forward" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Forward"
+                        android:text="@string/remote_forward"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="5dp" />
@@ -1014,11 +1014,11 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_circle_red"
-                        android:contentDescription="Red" />
+                        android:contentDescription="@string/remote_color_red" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Red"
+                        android:text="@string/remote_color_red"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="5dp" />
@@ -1035,11 +1035,11 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_circle_green"
-                        android:contentDescription="Green" />
+                        android:contentDescription="@string/remote_color_green" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Green"
+                        android:text="@string/remote_color_green"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="5dp" />
@@ -1056,11 +1056,11 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_circle_yellow"
-                        android:contentDescription="Yellow" />
+                        android:contentDescription="@string/remote_color_yellow" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Yellow"
+                        android:text="@string/remote_color_yellow"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="5dp" />
@@ -1077,11 +1077,11 @@
                         android:layout_width="56dp"
                         android:layout_height="56dp"
                         android:background="@drawable/bg_circle_blue"
-                        android:contentDescription="Blue" />
+                        android:contentDescription="@string/remote_color_blue" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Blue"
+                        android:text="@string/remote_color_blue"
                         android:textColor="#888888" android:tag="btn_label"
                         android:textSize="11sp"
                         android:layout_marginTop="5dp" />
@@ -1139,7 +1139,7 @@
         android:src="@drawable/ic_settings"
         android:scaleType="center"
         android:alpha="0.35"
-        android:contentDescription="App Settings" />
+        android:contentDescription="@string/remote_app_settings" />
 
 </LinearLayout>
 

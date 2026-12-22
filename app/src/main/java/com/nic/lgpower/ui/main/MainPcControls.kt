@@ -615,7 +615,7 @@ internal fun MainActivity.refreshPcModifierUi() {
     findViewById<TextView>(R.id.pc_keyboard_placeholder)?.text = when {
         activeLabels.isNotEmpty() -> "${activeLabels.joinToString("+")} + …"
         lockBadges.isNotEmpty() -> "${lockBadges.joinToString(" · ")} ON · Type to PC…"
-        else -> "Type to PC…"
+        else -> getString(R.string.pc_keyboard_placeholder)
     }
 }
 
@@ -752,13 +752,13 @@ internal fun MainActivity.applyBluetoothPcState(state: BluetoothHidClient.State)
         BluetoothHidClient.State.NeedsPermission -> {
             cancelPendingPcBannerReveal()
             setStatus(MainActivity.TvStatus.DISCONNECTED)
-            banner?.text = "Tap to grant Bluetooth permission"
+            banner?.text = getString(R.string.pc_banner_bt_permission)
             banner?.visibility = View.VISIBLE
         }
         BluetoothHidClient.State.BluetoothOff -> {
             cancelPendingPcBannerReveal()
             setStatus(MainActivity.TvStatus.DISCONNECTED)
-            banner?.text = "Bluetooth is off — tap to enable"
+            banner?.text = getString(R.string.pc_banner_bt_off)
             banner?.visibility = View.VISIBLE
         }
         is BluetoothHidClient.State.NotPaired -> {
@@ -766,13 +766,13 @@ internal fun MainActivity.applyBluetoothPcState(state: BluetoothHidClient.State)
             btManualReconnectAttempt = false
             btReconnectFailedOnce = false
             setStatus(MainActivity.TvStatus.PAIRING)
-            banner?.text = "PC not paired with this phone — tap to pair"
+            banner?.text = getString(R.string.pc_banner_bt_not_paired)
             banner?.visibility = View.VISIBLE
         }
         BluetoothHidClient.State.Unsupported -> {
             cancelPendingPcBannerReveal()
             setStatus(MainActivity.TvStatus.DISCONNECTED)
-            banner?.text = "Bluetooth HID requires Android 9+"
+            banner?.text = getString(R.string.pc_banner_bt_android9)
             banner?.visibility = View.VISIBLE
         }
         BluetoothHidClient.State.Disconnected -> {
@@ -808,13 +808,13 @@ internal fun MainActivity.applyWifiPcState(state: WifiPcClient.State) {
         WifiPcClient.State.NeedsPairing -> {
             cancelPendingPcBannerReveal()
             setStatus(MainActivity.TvStatus.PAIRING)
-            banner?.text = "Pairing required — tap to enter 6-digit PIN"
+            banner?.text = getString(R.string.pc_banner_wifi_pair)
             banner?.visibility = View.VISIBLE
         }
         WifiPcClient.State.Disconnected -> {
             cancelPendingPcBannerReveal()
             setStatus(MainActivity.TvStatus.DISCONNECTED)
-            banner?.text = "PC unreachable over Wi-Fi — tap to reconnect"
+            banner?.text = getString(R.string.pc_banner_wifi_unreachable)
             banner?.visibility = View.VISIBLE
         }
     }
@@ -836,14 +836,14 @@ internal fun MainActivity.reconnectActivePc(userTappedBanner: Boolean = false) {
 internal fun MainActivity.promptWifiPcRepair(ip: String, name: String) {
     if (ip.isBlank()) return
     val targetDeviceId = TvStore.activeId(appPrefs)
-    Toast.makeText(this, "Requesting pairing PIN from $name…", Toast.LENGTH_SHORT).show()
+    Toast.makeText(this, getString(R.string.pc_requesting_pin_fmt, name), Toast.LENGTH_SHORT).show()
     AppExecutors.io {
         val res = wifiPc.startPairing(ip)
         runOnUiThread {
             if (isFinishing || isDestroyed) { res.getOrNull()?.close(); return@runOnUiThread }
             val session = res.getOrNull()
             if (session == null) {
-                Toast.makeText(this, "Can't reach TV Power PC Server at $ip", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.pc_cant_reach_server_fmt, ip), Toast.LENGTH_SHORT).show()
                 return@runOnUiThread
             }
             val input = EditText(this).apply {
@@ -853,10 +853,10 @@ internal fun MainActivity.promptWifiPcRepair(ip: String, name: String) {
             }
             val submitted = java.util.concurrent.atomic.AtomicBoolean(false)
             val dlg = androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Pair with $name")
-                .setMessage("Enter the 6-digit PIN shown in your PC's taskbar notification.")
+                .setTitle(getString(R.string.pc_pair_with_fmt, name))
+                .setMessage(R.string.pc_pair_pin_message)
                 .setView(input)
-                .setPositiveButton("Pair") { _, _ ->
+                .setPositiveButton(R.string.common_pair) { _, _ ->
                     submitted.set(true)
                     val pin = input.text.toString().trim()
                     AppExecutors.io {
@@ -875,12 +875,12 @@ internal fun MainActivity.promptWifiPcRepair(ip: String, name: String) {
                                     TvStore.updateClientKey(appPrefs, targetDeviceId, token)
                                 }
                             } else if (!isFinishing && !isDestroyed) {
-                                Toast.makeText(this, "PIN didn't match — try again", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this, getString(R.string.pc_pair_pin_mismatch), Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
                 }
-                .setNegativeButton("Cancel") { _, _ -> session.close() }
+                .setNegativeButton(R.string.common_cancel) { _, _ -> session.close() }
                 .setOnCancelListener { session.close() }
                 .setOnDismissListener {
                     if (!submitted.get()) session.close()
@@ -976,7 +976,7 @@ internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
             AppExecutors.io {
                 client.sendWakeOnLan()
                 runOnUiThread {
-                    Toast.makeText(this, "Sent Wake-on-LAN to ${active?.name ?: "PC"}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.main_sent_wol_fmt, active?.name ?: "PC"), Toast.LENGTH_SHORT).show()
                 }
             }
             return
@@ -985,7 +985,7 @@ internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
         val runAction = {
             if (!pcSink().isConnected()) {
                 reconnectActivePc()
-                Toast.makeText(this, "Connecting to PC…", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.pc_connecting), Toast.LENGTH_SHORT).show()
             } else {
                 val wireId = sys.wireId
                 val handled = wireId != null && pcSink().sendSystemAction(wireId)
@@ -1010,7 +1010,7 @@ internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
                 .setTitle(item.label)
                 .setMessage(confirm)
                 .setPositiveButton(item.label) { _, _ -> runAction() }
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.common_cancel, null)
                 .show()
         } else {
             runAction()
@@ -1020,7 +1020,7 @@ internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
 
     if (!pcSink().isConnected()) {
         reconnectActivePc()
-        Toast.makeText(this, "Connecting to PC…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.pc_connecting), Toast.LENGTH_SHORT).show()
         return
     }
     HidProtocol.parseShortcut(item.spec)?.let { parsed -> pcSink().sendShortcut(parsed) }
@@ -1081,9 +1081,9 @@ internal fun MainActivity.showPcShortcutQuickActions(
     onChanged: () -> Unit,
 ) {
     val actions = listOf(
-        Triple("edit_mode", "Arrange shortcuts (drag & drop)", false),
-        Triple("edit", "Edit shortcut", false),
-        Triple("delete", "Delete", false),
+        Triple("edit_mode", getString(R.string.pc_shortcut_arrange), false),
+        Triple("edit", getString(R.string.pc_shortcut_edit), false),
+        Triple("delete", getString(R.string.common_delete), false),
     )
     showPickerSheet(item.label, actions) { action ->
         when (action) {
@@ -1181,7 +1181,7 @@ internal fun MainActivity.refreshPcShortcuts() {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(theme.btnAccentBg)
             setPadding(dp(size.padHDp), dp(size.padVDp - 1), dp(size.padHDp), dp(size.padVDp - 1))
-            contentDescription = "Add shortcut to Top Bar"
+            contentDescription = getString(R.string.pc_add_shortcut_top_desc)
             background = GradientDrawable().apply {
                 cornerRadius = 10f * d
                 setColor(0)
@@ -1206,7 +1206,7 @@ internal fun MainActivity.refreshPcShortcuts() {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(theme.primaryText)
             setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
-            contentDescription = "Organize all shortcut categories"
+            contentDescription = getString(R.string.pc_organize_categories_desc)
             background = GradientDrawable().apply {
                 cornerRadius = 10f * d
                 setColor(theme.surfaceBg)
@@ -1228,7 +1228,7 @@ internal fun MainActivity.refreshPcShortcuts() {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(ColorUtil.contrastText(accentColor))
             setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
-            contentDescription = "Finish organizing shortcuts"
+            contentDescription = getString(R.string.pc_finish_organizing_desc)
             background = GradientDrawable().apply {
                 cornerRadius = 10f * d
                 setColor(accentColor)
@@ -1248,7 +1248,7 @@ internal fun MainActivity.refreshPcShortcuts() {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(if (theme.statusBarLightIcons) theme.primaryText else accentColor)
             setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
-            contentDescription = "More PC categories (Media, Miscellaneous, Display, Power)"
+            contentDescription = getString(R.string.pc_more_categories_desc)
             background = GradientDrawable().apply {
                 cornerRadius = 10f * d
                 setColor(ColorUtil.withAlpha(accentColor, if (theme.statusBarLightIcons) 0x22 else 0x2C))

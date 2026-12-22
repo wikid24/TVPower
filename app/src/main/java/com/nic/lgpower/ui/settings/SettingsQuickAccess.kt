@@ -53,7 +53,7 @@ internal fun SettingsActivity.setupQuickAccessControls() {
     }
     findViewById<View>(R.id.row_mini_remote_target).setOnClickListener {
         openControllableTargetPicker(
-            title = "Lock Screen Remote Device",
+            title = getString(R.string.settings_lock_screen_device_title),
             currentId = QuickAccessPrefs.getMiniRemoteTargetId(prefs),
         ) { id ->
             QuickAccessPrefs.setMiniRemoteTargetId(prefs, id)
@@ -144,7 +144,7 @@ private fun SettingsActivity.openControllableTargetPicker(
 ) {
     val controllable = QuickAccessPrefs.controllableDevices(prefs)
     val items = buildList {
-        add(Triple("", "Follow active device", currentId.isBlank()))
+        add(Triple("", getString(R.string.settings_follow_active_device), currentId.isBlank()))
         controllable.forEach { dev ->
             add(Triple(dev.id, "${dev.name} (${TvStore.deviceTypeLabel(dev.type)})", dev.id == currentId))
         }
@@ -163,7 +163,7 @@ private fun SettingsActivity.openMiniRemoteButtonsSheet() {
         setPadding((20 * d).toInt(), (12 * d).toInt(), (20 * d).toInt(), (24 * d).toInt())
         addView(UiKit.sheetHandle(this@openMiniRemoteButtonsSheet, ColorUtil.withAlpha(theme.secondaryText, 0x55)))
         addView(TextView(this@openMiniRemoteButtonsSheet).apply {
-            text = "Lock Screen Remote Buttons (up to 5)"
+            text = getString(R.string.settings_lock_screen_buttons_title)
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
             setTextColor(theme.primaryText)
@@ -213,7 +213,7 @@ private fun SettingsActivity.openMiniRemoteButtonsSheet() {
         })
         if (action == QuickAccessPrefs.MiniAction.OPEN_PAD && miniInAppPadLabel != null) {
             labelCol.addView(TextView(this).apply {
-                text = "Opens $miniInAppPadLabel by default (matches in-app)"
+                text = getString(R.string.settings_lock_screen_pad_default_fmt, miniInAppPadLabel)
                 textSize = 12f
                 setTextColor(theme.secondaryText)
                 setPadding(0, (2 * d).toInt(), 0, 0)
@@ -256,7 +256,7 @@ private fun SettingsActivity.openMiniRemoteButtonsSheet() {
     }
 
     root.addView(TextView(this).apply {
-        text = "Save"
+        text = getString(R.string.common_save)
         textSize = 15f
         setTypeface(null, Typeface.BOLD)
         gravity = Gravity.CENTER

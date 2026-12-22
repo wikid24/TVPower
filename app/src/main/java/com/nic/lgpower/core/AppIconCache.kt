@@ -13,6 +13,7 @@ import java.io.InputStream
 import java.net.URI
 import java.util.concurrent.TimeUnit
 import okhttp3.Request
+import java.util.Locale
 
 /**
  * Device-agnostic app & add-on icon HTTP fetcher, disk/memory cache, and dominant/brand color
@@ -114,9 +115,9 @@ object AppIconCache {
             trimmed
         }
         val parsed = URI(resolved)
-        val scheme = parsed.scheme?.lowercase() ?: return@runCatching null
+        val scheme = parsed.scheme?.lowercase(Locale.ROOT) ?: return@runCatching null
         if (scheme != "http" && scheme != "https") return@runCatching null
-        val host = parsed.host?.lowercase() ?: return@runCatching null
+        val host = parsed.host?.lowercase(Locale.ROOT) ?: return@runCatching null
         val isLan = LanHostValidator.isPrivateLanHost(host)
         val requestUrl = if (!isLan && scheme == "http") {
             "https://" + resolved.substring(7)

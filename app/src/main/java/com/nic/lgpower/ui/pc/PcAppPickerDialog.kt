@@ -1,5 +1,6 @@
 package com.nic.lgpower.ui.pc
 
+import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.devices.pc.WifiPcClient
@@ -31,13 +32,13 @@ fun showPcAppPickerDialog(
         setPadding(dp(20f), dp(18f), dp(20f), dp(18f))
     }
     val titleTv = android.widget.TextView(activity).apply {
-        text = "PC Apps & Steam Games"
+        text = activity.getString(R.string.settings_pc_apps_games)
         textSize = 19f
         setTypeface(null, android.graphics.Typeface.BOLD)
         setTextColor(theme.primaryText)
     }
     val subtitleTv = android.widget.TextView(activity).apply {
-        text = "Pick up to 8 apps or Steam games to pin on your PC Couch Remote."
+        text = activity.getString(R.string.pc_apps_picker_subtitle)
         textSize = 12.5f
         setTextColor(theme.secondaryText)
         layoutParams = android.widget.LinearLayout.LayoutParams(
@@ -52,7 +53,7 @@ fun showPcAppPickerDialog(
     root.addView(subtitleTv)
 
     val searchField = android.widget.EditText(activity).apply {
-        hint = "Filter apps & Steam games…"
+        hint = activity.getString(R.string.pc_apps_filter_hint)
         setSingleLine()
         setTextColor(theme.primaryText)
         setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x80))
@@ -81,7 +82,7 @@ fun showPcAppPickerDialog(
         layoutParams = android.widget.LinearLayout.LayoutParams(dp(18f), dp(18f)).also { it.marginEnd = dp(8f) }
     }
     val statusText = android.widget.TextView(activity).apply {
-        text = "Loading apps & Steam games from PC…"
+        text = activity.getString(R.string.pc_apps_loading)
         textSize = 12.5f
         setTextColor(theme.secondaryText)
     }
@@ -110,7 +111,7 @@ fun showPcAppPickerDialog(
         val filtered = allApps.filter { q.isEmpty() || it.title.lowercase().contains(q) }
         if (filtered.isEmpty()) {
             listBox.addView(android.widget.TextView(activity).apply {
-                text = if (allApps.isEmpty()) "No PC apps or Steam games loaded yet." else "No matches for \"$query\""
+                text = if (allApps.isEmpty()) activity.getString(R.string.pc_apps_empty) else activity.getString(R.string.pc_apps_no_matches_fmt, query)
                 textSize = 13f
                 setTextColor(theme.secondaryText)
                 setPadding(dp(4f), dp(12f), dp(4f), dp(12f))
@@ -131,14 +132,14 @@ fun showPcAppPickerDialog(
                     if (checked) {
                         if (chosen.size >= 8 && chosen.none { it.id == app.id }) {
                             buttonView.isChecked = false
-                            android.widget.Toast.makeText(activity, "Maximum 8 shortcuts", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(activity, activity.getString(R.string.pc_apps_max_8), android.widget.Toast.LENGTH_SHORT).show()
                             return@setOnCheckedChangeListener
                         }
                         if (chosen.none { it.id == app.id }) chosen.add(app)
                     } else {
                         chosen.removeAll { it.id == app.id }
                     }
-                    subtitleTv.text = "${chosen.size}/8 pinned · Tap to select or unselect"
+                    subtitleTv.text = activity.getString(R.string.pc_apps_pinned_hint_fmt, chosen.size)
                 }
             }
             listBox.addView(cb)
@@ -161,7 +162,7 @@ fun showPcAppPickerDialog(
         ).also { it.topMargin = dp(12f) }
     }
     btnRow.addView(android.widget.Button(activity).apply {
-        text = "Cancel"
+        text = activity.getString(R.string.common_cancel)
         isAllCaps = false
         setTextColor(theme.secondaryText)
         background = android.graphics.drawable.GradientDrawable().apply {
@@ -171,7 +172,7 @@ fun showPcAppPickerDialog(
         setOnClickListener { dialog.dismiss() }
     })
     btnRow.addView(android.widget.Button(activity).apply {
-        text = "Save"
+        text = activity.getString(R.string.common_save)
         isAllCaps = false
         setTypeface(null, android.graphics.Typeface.BOLD)
         setTextColor(accentFg)
@@ -194,7 +195,7 @@ fun showPcAppPickerDialog(
         setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
     val retryBtn = android.widget.Button(activity).apply {
-        text = "Reconnect & Retry"
+        text = activity.getString(R.string.pc_apps_reconnect_retry)
         isAllCaps = false
         textSize = 12.5f
         setTextColor(accentFg)
@@ -212,7 +213,7 @@ fun showPcAppPickerDialog(
     fun loadFromPc(forceReconnect: Boolean) {
         spinner.visibility = android.view.View.VISIBLE
         retryBtn.visibility = android.view.View.GONE
-        statusText.text = if (forceReconnect) "Reconnecting to PC…" else "Loading apps & Steam games from PC…"
+        statusText.text = activity.getString(if (forceReconnect) R.string.pc_apps_reconnecting else R.string.pc_apps_loading)
         AppExecutors.io {
             if (forceReconnect) {
                 wifiPc.reconnectNow()
@@ -230,11 +231,11 @@ fun showPcAppPickerDialog(
                     allApps = merged.values.toList()
                     val steamCount = fetched.count { it.id.startsWith("steam:") }
                     val appCount = fetched.size - steamCount
-                    statusText.text = "Found $steamCount Steam & $appCount PC apps"
+                    statusText.text = activity.getString(R.string.pc_apps_found_fmt, steamCount, appCount)
                     retryBtn.visibility = android.view.View.GONE
                     refreshList(searchField.text.toString())
                 }.onFailure { err ->
-                    statusText.text = err.message ?: "Connect to PC over Wi-Fi to load apps"
+                    statusText.text = err.message ?: activity.getString(R.string.pc_apps_connect_wifi_err)
                     retryBtn.visibility = android.view.View.VISIBLE
                 }
             }
@@ -244,7 +245,7 @@ fun showPcAppPickerDialog(
     retryBtn.setOnClickListener { loadFromPc(forceReconnect = true) }
 
     dialog.show()
-    subtitleTv.text = "${chosen.size}/8 pinned · Tap to select or unselect"
+    subtitleTv.text = activity.getString(R.string.pc_apps_pinned_hint_fmt, chosen.size)
     refreshList("")
     loadFromPc(forceReconnect = false)
 }

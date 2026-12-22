@@ -33,6 +33,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 class WebOsClient(
     appContext: Context,
@@ -77,7 +78,7 @@ class WebOsClient(
     internal fun mergeMacs(found: List<String>) {
         if (pinnedTarget != null) return
         val saved = macList(tvMac)
-        val merged = (saved + found).distinctBy { it.uppercase() }
+        val merged = (saved + found).distinctBy { it.uppercase(Locale.ROOT) }
         if (merged != saved) {
             prefs.edit().putString("tv_mac", merged.joinToString(", ")).apply()
             TvStore.syncFromLive(prefs)

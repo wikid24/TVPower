@@ -416,18 +416,18 @@ internal fun MainActivity.applyPadMode() {
     when (nextMode) {
         MainActivity.NavPadMode.TOUCHPAD -> {
             setImgRes(topIcon, R.drawable.ic_touchpad)
-            topIcon.contentDescription = "Touchpad"
-            topLabel.text = "Touchpad"
+            topIcon.contentDescription = getString(R.string.remote_touchpad)
+            topLabel.text = getString(R.string.remote_touchpad)
         }
         MainActivity.NavPadMode.SWIPE_PAD -> {
             setImgRes(topIcon, R.drawable.ic_swipe_pad)
-            topIcon.contentDescription = "Swipe Pad"
-            topLabel.text = "Swipe Pad"
+            topIcon.contentDescription = getString(R.string.remote_swipe_pad)
+            topLabel.text = getString(R.string.remote_swipe_pad)
         }
         MainActivity.NavPadMode.DPAD -> {
             setImgRes(topIcon, R.drawable.ic_dpad)
-            topIcon.contentDescription = "D-pad"
-            topLabel.text = "D-pad"
+            topIcon.contentDescription = getString(R.string.remote_dpad)
+            topLabel.text = getString(R.string.remote_dpad)
         }
     }
     refreshAirMouseUi()
@@ -468,11 +468,11 @@ internal fun MainActivity.setupBrightnessPill() {
     v<View>(R.id.brightness_bar).visibility = View.VISIBLE
     v<android.widget.ImageButton>(R.id.btn_brightness_up).apply {
         setImgRes(this, R.drawable.ic_brightness_up)
-        contentDescription = "Brightness Up"
+        contentDescription = getString(R.string.remote_brightness_up)
     }
     v<android.widget.ImageButton>(R.id.btn_brightness_down).apply {
         setImgRes(this, R.drawable.ic_brightness_down)
-        contentDescription = "Brightness Down"
+        contentDescription = getString(R.string.remote_brightness_down)
     }
     setupPillDrag(
         pillId = R.id.brightness_pill,
@@ -511,11 +511,11 @@ internal fun MainActivity.setupChannelPill() {
     label.text = ""
     v<android.widget.ImageButton>(R.id.btn_brightness_up).apply {
         setImgRes(this, R.drawable.ic_channel_up)
-        contentDescription = "Channel Up"
+        contentDescription = getString(R.string.remote_channel_up)
     }
     v<android.widget.ImageButton>(R.id.btn_brightness_down).apply {
         setImgRes(this, R.drawable.ic_channel_down)
-        contentDescription = "Channel Down"
+        contentDescription = getString(R.string.remote_channel_down)
     }
     val pillFrame = pill as? android.widget.FrameLayout
     val hlColor = highlightColor()

@@ -12,7 +12,7 @@
     android:tag="section_label"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:text="ABOUT"
+    android:text="@string/settings_section_about"
     android:textColor="#8E8E93"
     android:textSize="12sp"
     android:letterSpacing="0.06"
@@ -98,7 +98,7 @@
                 android:tag="row_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Check for updates"
+                android:text="@string/settings_check_updates"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -108,7 +108,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Installed version"
+                android:text="@string/settings_installed_version"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -142,7 +142,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Release notes"
+            android:text="@string/settings_release_notes"
             android:textColor="#FFFFFF"
             android:textSize="15sp" />
 
@@ -181,7 +181,7 @@
                 android:tag="row_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Report an issue on GitHub"
+                android:text="@string/settings_report_issue"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -190,7 +190,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Send feedback or open an issue on wikid24/TVPower"
+                android:text="@string/settings_report_issue_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp" />
 
@@ -212,7 +212,7 @@
     android:tag="section_label"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:text="DEVELOPER"
+    android:text="@string/settings_section_developer"
     android:textColor="#8E8E93"
     android:textSize="12sp"
     android:letterSpacing="0.06"
@@ -248,7 +248,7 @@
                 android:tag="row_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Developer Preview Mode"
+                android:text="@string/settings_demo_mode"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -257,7 +257,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Add offline sample devices for all 12 ecosystems to preview layouts, extra buttons &amp; widgets. Turning off removes only demo devices."
+                android:text="@string/settings_demo_mode_sub"
                 android:textColor="#8E8E93"
                 android:textSize="12sp"
                 android:lineSpacingExtra="2dp" />

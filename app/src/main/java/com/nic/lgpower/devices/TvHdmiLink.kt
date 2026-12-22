@@ -14,6 +14,7 @@ import com.nic.lgpower.devices.samsung.SamsungTvClient
 import com.nic.lgpower.devices.sony.SonyClient
 import com.nic.lgpower.devices.vizio.VizioClient
 import com.nic.lgpower.devices.webos.WebOsClient
+import java.util.Locale
 
 /**
  * Cross-device TV HDMI Link & Auto-Switch coordinator.
@@ -272,7 +273,7 @@ object TvHdmiLink {
                     }
                 }
                 TvStore.isSamsung(linkedTv) -> {
-                    val key = when (hdmiId.uppercase()) {
+                    val key = when (hdmiId.uppercase(Locale.ROOT)) {
                         "HDMI_1" -> "KEY_HDMI1"
                         "HDMI_2" -> "KEY_HDMI2"
                         "HDMI_3" -> "KEY_HDMI3"
@@ -285,7 +286,7 @@ object TvHdmiLink {
                     else Triple(false, false, "Could not reach ${linkedTv.name}")
                 }
                 TvStore.isAndroidTv(linkedTv) -> {
-                    val keyCode = when (hdmiId.uppercase()) {
+                    val keyCode = when (hdmiId.uppercase(Locale.ROOT)) {
                         "HDMI_1" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_1
                         "HDMI_2" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_2
                         "HDMI_3" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_3

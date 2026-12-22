@@ -31,7 +31,7 @@
                 android:layout_height="40dp"
                 android:layout_marginEnd="6dp"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Back to Settings"
+                android:contentDescription="@string/settings_back_desc"
                 android:padding="8dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_android_back"
@@ -48,7 +48,7 @@
                     android:tag="title"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Settings"
+                    android:text="@string/common_settings"
                     android:textColor="#FFFFFF"
                     android:textSize="30sp"
                     android:textStyle="bold"
@@ -83,7 +83,7 @@
                 android:tag="section_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="DEVICES"
+                android:text="@string/settings_section_devices"
                 android:textColor="#8E8E93"
                 android:textSize="12sp"
                 android:letterSpacing="0.06"
@@ -131,7 +131,7 @@
                             android:tag="row_label"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Manage Devices"
+                            android:text="@string/settings_hub_manage_devices"
                             android:textColor="#FFFFFF"
                             android:textSize="15.5sp" />
 
@@ -141,7 +141,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Add, reorder, hide, or edit TVs, PCs, and lights"
+                            android:text="@string/settings_hub_manage_devices_sub"
                             android:textColor="#8E8E93"
                             android:textSize="12.5sp"
                             android:maxLines="1"
@@ -191,7 +191,7 @@
                     android:tag="section_label"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="DEVICE SETTINGS"
+                    android:text="@string/settings_section_device_settings"
                     android:textColor="#8E8E93"
                     android:textSize="12sp"
                     android:letterSpacing="0.06"
@@ -240,7 +240,7 @@
                                 android:tag="row_label"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Controls &amp; Gestures"
+                                android:text="@string/settings_hub_controls"
                                 android:textColor="#FFFFFF"
                                 android:textSize="15.5sp" />
 
@@ -250,7 +250,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="D-Pad, Touchpad, Swipe Pad, volume &amp; haptics"
+                                android:text="@string/settings_hub_controls_sub"
                                 android:textColor="#8E8E93"
                                 android:textSize="12.5sp"
                                 android:maxLines="1"
@@ -305,7 +305,7 @@
                                 android:tag="row_label"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="App Shortcuts"
+                                android:text="@string/settings_hub_app_shortcuts"
                                 android:textColor="#FFFFFF"
                                 android:textSize="15.5sp" />
 
@@ -315,7 +315,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="Pin PC apps &amp; Steam games"
+                                android:text="@string/settings_hub_pc_apps_sub"
                                 android:textColor="#8E8E93"
                                 android:textSize="12.5sp"
                                 android:maxLines="1"
@@ -370,7 +370,7 @@
                                 android:tag="row_label"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="App Shortcuts"
+                                android:text="@string/settings_hub_app_shortcuts"
                                 android:textColor="#FFFFFF"
                                 android:textSize="15.5sp" />
 
@@ -380,7 +380,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="Manage pinned apps and shortcut style"
+                                android:text="@string/settings_hub_shortcuts_sub"
                                 android:textColor="#8E8E93"
                                 android:textSize="12.5sp"
                                 android:maxLines="1"
@@ -436,7 +436,7 @@
                                 android:tag="row_label"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="PC Controls &amp; Features"
+                                android:text="@string/settings_hub_pc_features"
                                 android:textColor="#FFFFFF"
                                 android:textSize="15.5sp" />
 
@@ -446,7 +446,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="Air Mouse, Couch Remote &amp; TV HDMI link"
+                                android:text="@string/settings_hub_pc_features_sub"
                                 android:textColor="#8E8E93"
                                 android:textSize="12.5sp"
                                 android:maxLines="1"
@@ -501,7 +501,7 @@
                                 android:tag="row_label"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Lights, Groups &amp; Presets"
+                                android:text="@string/settings_hub_smart_home"
                                 android:textColor="#FFFFFF"
                                 android:textSize="15.5sp" />
 
@@ -511,7 +511,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="Scan bulbs, organize groups, and edit scenes"
+                                android:text="@string/settings_hub_smart_home_sub"
                                 android:textColor="#8E8E93"
                                 android:textSize="12.5sp"
                                 android:maxLines="1"
@@ -565,7 +565,7 @@
                                 android:tag="row_label"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Theme &amp; Accent"
+                                android:text="@string/settings_hub_device_appearance"
                                 android:textColor="#FFFFFF"
                                 android:textSize="15.5sp" />
 
@@ -575,7 +575,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="Follow app default"
+                                android:text="@string/settings_hub_follow_app_default"
                                 android:textColor="#8E8E93"
                                 android:textSize="12.5sp"
                                 android:maxLines="1"
@@ -629,7 +629,7 @@
                                 android:tag="row_label"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Connection &amp; Device Info"
+                                android:text="@string/settings_hub_device_info"
                                 android:textColor="#FFFFFF"
                                 android:textSize="15.5sp" />
 
@@ -639,7 +639,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="Edit name, IP address, or remove device"
+                                android:text="@string/settings_hub_device_info_sub"
                                 android:textColor="#8E8E93"
                                 android:textSize="12.5sp"
                                 android:maxLines="1"
@@ -666,7 +666,7 @@
                 android:tag="section_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="APP SETTINGS"
+                android:text="@string/settings_section_app_settings"
                 android:textColor="#8E8E93"
                 android:textSize="12sp"
                 android:letterSpacing="0.06"
@@ -716,7 +716,7 @@
                             android:tag="row_label"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Lock Screen Remote"
+                            android:text="@string/settings_hub_lock_screen"
                             android:textColor="#FFFFFF"
                             android:textSize="15.5sp" />
 
@@ -726,7 +726,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Quick remote bar on your lock screen"
+                            android:text="@string/settings_hub_lock_screen_sub"
                             android:textColor="#8E8E93"
                             android:textSize="12.5sp"
                             android:maxLines="1"
@@ -780,7 +780,7 @@
                             android:tag="row_label"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Appearance &amp; Display"
+                            android:text="@string/settings_hub_appearance"
                             android:textColor="#FFFFFF"
                             android:textSize="15.5sp" />
 
@@ -790,7 +790,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Default app theme &amp; keep screen on"
+                            android:text="@string/settings_hub_appearance_sub"
                             android:textColor="#8E8E93"
                             android:textSize="12.5sp"
                             android:maxLines="1"
@@ -844,7 +844,7 @@
                             android:tag="row_label"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Backup &amp; Restore"
+                            android:text="@string/settings_hub_backup"
                             android:textColor="#FFFFFF"
                             android:textSize="15.5sp" />
 
@@ -854,7 +854,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Export or import a .tvpower settings file"
+                            android:text="@string/settings_hub_backup_sub"
                             android:textColor="#8E8E93"
                             android:textSize="12.5sp"
                             android:maxLines="1"
@@ -908,7 +908,7 @@
                             android:tag="row_label"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="About &amp; Updates"
+                            android:text="@string/settings_hub_about"
                             android:textColor="#FFFFFF"
                             android:textSize="15.5sp" />
 
@@ -918,7 +918,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Version, release notes &amp; feedback"
+                            android:text="@string/settings_hub_about_sub"
                             android:textColor="#8E8E93"
                             android:textSize="12.5sp"
                             android:maxLines="1"
