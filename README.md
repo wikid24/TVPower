@@ -10,6 +10,12 @@
 📖 **New to TV Power?** Read the full **[User Guide](docs/USER_GUIDE.md)** for a complete walkthrough of Air Mouse, PC Trackpad & Couch Remote, Widgets, QuickPad, Lock Screen Remote, Smart Lights, Themes, and `.tvpower` Backups.
 
 <p align="center">
+  <a href="docs/media/tvpower_promo.mp4">
+    <img src="docs/media/promo_thumbnail.png" width="84%" alt="Watch the 40-second TV Power demo video with sound">
+  </a>
+</p>
+
+<p align="center">
   <img src="docs/screenshots/01_lg_remote.png" width="24%" alt="LG TV remote">
   <img src="docs/screenshots/02_samsung_remote.png" width="24%" alt="Samsung Smart TV remote">
   <img src="docs/screenshots/03_shield_remote.png" width="24%" alt="NVIDIA Shield and Android TV remote">
@@ -113,6 +119,7 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 ## Credits & License
 
 Originally forked from [Nicsilver/LGPower](https://github.com/Nicsilver/LGPower) by Nicolaj Jensen; licensed under [AGPL-3.0](LICENSE).
+Promo video music: *"Lifelike"* by Alexi Action ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) via Wikimedia Commons).
 
 ## Disclaimer
 
