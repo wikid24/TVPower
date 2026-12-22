@@ -9,11 +9,7 @@
 
 📖 **New to TV Power?** Read the full **[User Guide](docs/USER_GUIDE.md)** for a complete walkthrough of Air Mouse, PC Trackpad & Couch Remote, Widgets, QuickPad, Lock Screen Remote, Smart Lights, Themes, and `.tvpower` Backups.
 
-<p align="center">
-  <a href="docs/media/tvpower_promo.mp4">
-    <img src="docs/media/promo_thumbnail.png" width="84%" alt="Watch the 40-second TV Power demo video with sound">
-  </a>
-</p>
+https://github.com/user-attachments/assets/d669edcf-9562-4189-a24e-74f538547014
 
 <p align="center">
   <img src="docs/screenshots/01_lg_remote.png" width="24%" alt="LG TV remote">
