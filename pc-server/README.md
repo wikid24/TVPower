@@ -26,6 +26,8 @@ Download from the [GitHub Releases](../../releases/latest) page:
 | **Fedora / openSUSE / RHEL** | `tvpower-server-<ver>-1.x86_64.rpm` | `sudo dnf install ./tvpower-server-*.rpm` |
 | **Any Linux Distro (Portable)** | `TVPower-Server-<ver>-x86_64.AppImage` | `chmod +x TVPower-Server-*.AppImage && ./TVPower-Server-*.AppImage` |
 
+**Windows Service location:** If you enable the optional Windows Service, the executable is installed to `C:\ProgramData\TVPowerServer\tvpower-server.exe` (registered as `TVPowerPcService`), and you can delete the downloaded `.exe` afterwards.
+
 > **Why no Flatpak?** Flatpak's sandbox (`bwrap`) blocks kernel `/dev/uinput` virtual input devices and `systemd` login-screen service installation, which are required for Wayland, X11, and display-manager login screen control. Native `.deb`, `.pkg.tar.zst`, `.rpm`, and portable `.AppImage` packages work without sandbox restrictions.
 
 ## Building from Source

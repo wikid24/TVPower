@@ -205,6 +205,8 @@ Download from the [GitHub Releases](../../releases/latest) page:
 - **Fedora / openSUSE / RHEL:** `sudo dnf install ./tvpower-server-*.rpm`
 - **Any Linux Distro (Portable):** `chmod +x TVPower-Server-*-x86_64.AppImage && ./TVPower-Server-*-x86_64.AppImage`
 
+**Windows Service location:** If you enable the optional Windows Service, the executable is installed to `C:\ProgramData\TVPowerServer\tvpower-server.exe` (registered as `TVPowerPcService`), and you can delete the downloaded `.exe` afterwards.
+
 ### Windows Tray Icon & Full System Control
 The tray icon shows live server health at a glance:
 - **Normal icon:** Server running and ready (hover to see LAN IP and connected phone name).
