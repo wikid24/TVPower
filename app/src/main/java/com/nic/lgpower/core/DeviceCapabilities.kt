@@ -56,18 +56,24 @@ data class DeviceCapabilities(
     val isTvOrStreamer: Boolean get() = category == DeviceCategory.TV || category == DeviceCategory.STREAMING_BOX
     val isPc: Boolean get() = category == DeviceCategory.PC
 
-    /** Device-accurate long label for the floating pad action (mentions D-Pad for TVs, Keyboard for PCs). */
-    val padActionLabel: String get() = when {
-        isPc -> "Trackpad & Keyboard"
-        supportsPointerTouchpad -> "D-Pad / Touchpad / Swipe Pad"
-        else -> "D-Pad / Swipe Pad"
+    /** Device-accurate long label resource for the floating pad action. */
+    @get:androidx.annotation.StringRes
+    val padActionLabelRes: Int get() = when {
+        isPc -> com.nic.lgpower.R.string.pad_action_pc
+        supportsPointerTouchpad -> com.nic.lgpower.R.string.pad_action_pointer
+        else -> com.nic.lgpower.R.string.pad_action_swipe
     }
 
-    /** Device-accurate short label for compact widget/notification slots. */
-    val padShortLabel: String get() = when {
-        isPc -> "Trackpad"
-        else -> "Pad"
+    /** Device-accurate short label resource for compact widget/notification slots. */
+    @get:androidx.annotation.StringRes
+    val padShortLabelRes: Int get() = when {
+        isPc -> com.nic.lgpower.R.string.setup_quick_trackpad
+        else -> com.nic.lgpower.R.string.widget_pad_short
     }
+
+    fun padActionLabel(context: android.content.Context): String = context.getString(padActionLabelRes)
+
+    fun padShortLabel(context: android.content.Context): String = context.getString(padShortLabelRes)
 
     companion object {
         val WEBOS = DeviceCapabilities(

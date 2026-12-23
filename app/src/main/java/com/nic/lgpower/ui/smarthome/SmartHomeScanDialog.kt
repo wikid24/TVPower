@@ -301,7 +301,7 @@ fun SmartHomeUi.showScanAndAddDialog(
     addIpBtn.setOnClickListener {
         val ip = ipField.text.toString().trim()
         if (!SmartHomeUi.IPV4_REGEX.matches(ip) || !YeelightProto.isPrivateIpv4(ip)) {
-            ipField.error = "Enter a local IPv4 address"
+            ipField.error = activity.getString(R.string.lights_err_local_ipv4)
             return@setOnClickListener
         }
         addIpBtn.isEnabled = false
@@ -320,7 +320,7 @@ fun SmartHomeUi.showScanAndAddDialog(
                     Toast.makeText(activity, activity.getString(R.string.lights_added_name_fmt, probed.device.name), Toast.LENGTH_SHORT).show()
                     dialog.dismiss()
                 } else {
-                    ipField.error = "No Yeelight LAN response on $ip:55443"
+                    ipField.error = activity.getString(R.string.lights_err_no_yeelight_fmt, ip)
                 }
             }
         }
@@ -377,7 +377,7 @@ fun SmartHomeUi.showGroupEditorDialog(
         ).also { it.bottomMargin = dp(12f) }
     })
 
-    val nameField = createImmediateKeyboardEditText(activity, defaultName, "Group name", theme, d).apply {
+    val nameField = createImmediateKeyboardEditText(activity, defaultName, activity.getString(R.string.lights_group_name_hint), theme, d).apply {
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(46f),

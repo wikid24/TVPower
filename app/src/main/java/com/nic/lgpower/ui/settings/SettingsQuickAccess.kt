@@ -42,7 +42,7 @@ internal fun SettingsActivity.setupQuickAccessControls() {
             NotificationMiniRemote.sync(this, prefs)
             Toast.makeText(
                 this,
-                "Lock Screen Remote enabled — appears automatically when your phone locks",
+                getString(R.string.settings_lock_screen_enabled_toast),
                 Toast.LENGTH_LONG,
             ).show()
         } else {
@@ -113,10 +113,10 @@ internal fun SettingsActivity.refreshQuickAccessUi() {
         if (miniEnabled && miniSupportsDpad) View.VISIBLE else View.GONE
 
     findViewById<TextView>(R.id.tv_mini_remote_target_value).text =
-        QuickAccessPrefs.targetDisplayLabel(prefs, QuickAccessPrefs.getMiniRemoteTargetId(prefs))
+        QuickAccessPrefs.targetDisplayLabel(this, prefs, QuickAccessPrefs.getMiniRemoteTargetId(prefs))
     findViewById<TextView>(R.id.tv_mini_remote_buttons_value).text =
         QuickAccessPrefs.MiniAction.effectiveButtonsFor(QuickAccessPrefs.getMiniRemoteButtons(prefs), miniTarget)
-            .joinToString(", ") { it.shortLabelFor(miniCaps) }
+            .joinToString(", ") { it.shortLabelFor(this, miniCaps) }
 
     val swMiniDpad = findViewById<Switch>(R.id.switch_mini_remote_dpad)
     val dpadVal = QuickAccessPrefs.isMiniRemoteShowDpad(prefs)
@@ -193,7 +193,7 @@ private fun SettingsActivity.openMiniRemoteButtonsSheet() {
     )
 
     val miniInAppPadLabel = miniTarget?.let {
-        QuickAccessPrefs.padModeFullLabel(QuickAccessPrefs.getInAppPreferredPadMode(prefs, it), miniCaps)
+        QuickAccessPrefs.padModeFullLabel(this, QuickAccessPrefs.getInAppPreferredPadMode(prefs, it), miniCaps)
     }
 
     allowedOptions.forEach { action ->
@@ -207,7 +207,7 @@ private fun SettingsActivity.openMiniRemoteButtonsSheet() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         labelCol.addView(TextView(this).apply {
-            text = action.labelFor(miniCaps)
+            text = action.labelFor(this@openMiniRemoteButtonsSheet, miniCaps)
             textSize = 15f
             setTextColor(theme.primaryText)
         })
@@ -229,7 +229,7 @@ private fun SettingsActivity.openMiniRemoteButtonsSheet() {
                         isChecked = false
                         Toast.makeText(
                             this@openMiniRemoteButtonsSheet,
-                            "Select up to ${QuickAccessPrefs.MiniAction.MAX_BUTTONS} buttons",
+                            getString(R.string.settings_lock_screen_max_buttons_fmt, QuickAccessPrefs.MiniAction.MAX_BUTTONS),
                             Toast.LENGTH_SHORT,
                         ).show()
                     } else {
@@ -240,7 +240,7 @@ private fun SettingsActivity.openMiniRemoteButtonsSheet() {
                         isChecked = true
                         Toast.makeText(
                             this@openMiniRemoteButtonsSheet,
-                            "Keep at least 1 button",
+                            getString(R.string.settings_lock_screen_min_buttons),
                             Toast.LENGTH_SHORT,
                         ).show()
                     } else {

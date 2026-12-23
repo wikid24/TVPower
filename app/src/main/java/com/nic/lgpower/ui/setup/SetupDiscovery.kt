@@ -239,8 +239,8 @@ internal fun SetupActivity.startDiscovery() {
             val foundLights = SmartDriverRegistry.discoverAll(this, timeoutMs = 2200L)
             discoveredSmartLights = foundLights
             if (foundLights.isNotEmpty()) {
-                val countLabel = if (foundLights.size == 1) "1 light found" else "${foundLights.size} lights found"
-                recordDevices(listOf(DiscoveredDevice("lan", "Smart Lights ($countLabel)", null, TvStore.TYPE_SMART_HOME)))
+                val countLabel = resources.getQuantityString(R.plurals.setup_lights_found_count, foundLights.size, foundLights.size)
+                recordDevices(listOf(DiscoveredDevice("lan", getString(R.string.setup_lights_row_title_fmt, countLabel), null, TvStore.TYPE_SMART_HOME)))
             }
         }
         latch.await()
@@ -397,7 +397,7 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>, scanning:
             })
             addView(TextView(this@showTvList).apply {
                 text = when {
-                    dev.type == TvStore.TYPE_SMART_HOME -> "$typeTag · Tap to add & control"
+                    dev.type == TvStore.TYPE_SMART_HOME -> getString(R.string.setup_lights_row_sub_fmt, typeTag)
                     else -> "$typeTag · ${dev.ip}"
                 }
                 textSize = 13f
@@ -547,34 +547,21 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
             }
         }
         field.error = null
-        hint.text = when (manualType) {
-            TvStore.TYPE_SMART_HOME ->
-                "Enter a Yeelight bulb's IPv4 address (port 55443). Make sure LAN Control is enabled for that bulb in the Yeelight app."
-            TvStore.TYPE_SAMSUNG ->
-                "Find it under Settings › General › Network › Network Status on your Samsung TV (ports 8001 / 8002)."
-            TvStore.TYPE_ROKU ->
-                "Find it under Settings › Network › About on your Roku TV or streaming device (port 8060, no PIN required). Make sure Control by mobile apps is Enabled."
-            TvStore.TYPE_ANDROID_TV ->
-                "Find it under Settings › Network & Internet on your Android TV / Google TV (Google TV Streamer, Onn, etc.). Ports 6466 / 6467 must be reachable."
-            TvStore.TYPE_FIRE_TV ->
-                "Enable Settings › My Fire TV › Developer Options › ADB Debugging on your Fire TV, then enter its IP (port 5555)."
-            TvStore.TYPE_VIZIO ->
-                "Find it under Menu › System › System Information on your Vizio SmartCast TV (port 7345). A 4-digit PIN will appear on screen."
-            TvStore.TYPE_SONY ->
-                "Enable Settings › Network › Home Network › IP Control › Pre-Shared Key on your Sony Bravia TV, then enter its IP (port 80)."
-            TvStore.TYPE_KODI ->
-                "Enable Settings › Services › Control › Allow remote control via HTTP in Kodi. Enter IP or IP:port (default port 8080)."
-            TvStore.TYPE_PLEX ->
-                "Open Plex on your TV, Shield, or PC with \"Advertise as player\" enabled. Enter the player's IP or IP:port (default port 32500)."
-            TvStore.TYPE_JELLYFIN ->
-                "Enter your local Jellyfin server's IP or IP:port (default port 8096). You'll sign in on the next step to control any open Jellyfin player."
-            TvStore.TYPE_SHIELD ->
-                "Find it under Settings › Network & Internet on your NVIDIA Shield. Port 6466 / 6467 must be reachable."
-            TvStore.TYPE_WIFI_PC ->
-                "Run TV Power PC Server on your Windows or Linux PC and check its taskbar icon for the IP (TCP 47891 / UDP 47892)."
-            else ->
-                "Find it under Settings › General › Network on the TV. The phone must be able to reach the TV on port 3001."
-        }
+        hint.text = getString(when (manualType) {
+            TvStore.TYPE_SMART_HOME -> R.string.setup_manual_hint_lights
+            TvStore.TYPE_SAMSUNG -> R.string.setup_manual_hint_samsung
+            TvStore.TYPE_ROKU -> R.string.setup_manual_hint_roku
+            TvStore.TYPE_ANDROID_TV -> R.string.setup_manual_hint_android_tv
+            TvStore.TYPE_FIRE_TV -> R.string.setup_manual_hint_fire_tv
+            TvStore.TYPE_VIZIO -> R.string.setup_manual_hint_vizio
+            TvStore.TYPE_SONY -> R.string.setup_manual_hint_sony
+            TvStore.TYPE_KODI -> R.string.setup_manual_hint_kodi
+            TvStore.TYPE_PLEX -> R.string.setup_manual_hint_plex
+            TvStore.TYPE_JELLYFIN -> R.string.setup_manual_hint_jellyfin
+            TvStore.TYPE_SHIELD -> R.string.setup_manual_hint_shield
+            TvStore.TYPE_WIFI_PC -> R.string.setup_manual_hint_wifi_pc
+            else -> R.string.setup_manual_hint_lg
+        })
         pcServerLink.visibility = if (manualType == TvStore.TYPE_WIFI_PC) View.VISIBLE else View.GONE
     }
     refreshManualType()
@@ -642,7 +629,7 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
             }
         } else {
             val portAllowed = manualType == TvStore.TYPE_KODI || manualType == TvStore.TYPE_PLEX || manualType == TvStore.TYPE_JELLYFIN
-            field.error = if (portAllowed) "Enter a valid LAN IP or IP:port" else "Enter a valid IPv4 address"
+            field.error = getString(if (portAllowed) R.string.setup_err_valid_lan_ip_port else R.string.setup_err_valid_ipv4)
         }
     }
     connect.setOnClickListener { go() }
@@ -656,7 +643,7 @@ internal fun SetupActivity.openSmartLightsSetup(found: List<SmartDiscoveredDevic
         SmartHomeStore.upsertDevices(prefs, profile.id, found.map { it.device })
         Toast.makeText(
             this,
-            "Added ${found.size} ${if (found.size == 1) "light" else "lights"}",
+            resources.getQuantityString(R.plurals.lights_added_count, found.size, found.size),
             Toast.LENGTH_SHORT,
         ).show()
     }
@@ -666,7 +653,7 @@ internal fun SetupActivity.openSmartLightsSetup(found: List<SmartDiscoveredDevic
 
 internal fun SetupActivity.addManualSmartLight(ip: String, field: android.widget.EditText) {
     if (!YeelightProto.isPrivateIpv4(ip)) {
-        field.error = "Enter a local network IPv4 address"
+        field.error = getString(R.string.setup_err_local_lan_ipv4)
         return
     }
     Toast.makeText(this, getString(R.string.setup_connecting_yeelight_fmt, ip), Toast.LENGTH_SHORT).show()
@@ -678,7 +665,7 @@ internal fun SetupActivity.addManualSmartLight(ip: String, field: android.widget
             if (probed != null) {
                 openSmartLightsSetup(listOf(probed))
             } else {
-                field.error = "No Yeelight LAN response on $ip:55443"
+                field.error = getString(R.string.lights_err_no_yeelight_fmt, ip)
             }
         }
     }

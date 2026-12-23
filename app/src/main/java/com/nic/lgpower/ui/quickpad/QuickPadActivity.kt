@@ -71,14 +71,14 @@ import org.json.JSONArray
  */
 class QuickPadActivity : ComponentActivity() {
 
-    internal enum class PadMode(val label: String) {
-        TOUCHPAD("Trackpad"),
-        SWIPE("Swipe Pad"),
-        DPAD("D-Pad"),
-        KEYBOARD("Keyboard"),
-        SHORTCUTS("Keys"),
-        APPS("Apps"),
-        INPUTS("Inputs"),
+    internal enum class PadMode(@param:androidx.annotation.StringRes val labelRes: Int) {
+        TOUCHPAD(R.string.setup_quick_trackpad),
+        SWIPE(R.string.remote_swipe_pad),
+        DPAD(R.string.remote_dpad_title),
+        KEYBOARD(R.string.remote_keyboard),
+        SHORTCUTS(R.string.action_keys_short),
+        APPS(R.string.action_apps_short),
+        INPUTS(R.string.remote_input),
     }
 
     internal val prefs by lazy { AppPrefs.get(this) }
@@ -710,7 +710,7 @@ class QuickPadActivity : ComponentActivity() {
         header.addView(titleCol)
 
         val openAppPill = TextView(this).apply {
-            text = "Open App"
+            text = getString(R.string.quickpad_open_app)
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
             setTextColor(theme.primaryText)
@@ -803,7 +803,7 @@ class QuickPadActivity : ComponentActivity() {
                 setImageResource(act.iconFor(caps))
                 imageTintList = ColorStateList.valueOf(theme.circleBtnIconTint)
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                contentDescription = act.labelFor(caps)
+                contentDescription = act.labelFor(this@QuickPadActivity, caps)
                 background = UiKit.roundedBg(theme.circleBtnBg, 14f * d)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
                     if (idx > 0) marginStart = dp(8)
@@ -839,7 +839,7 @@ class QuickPadActivity : ComponentActivity() {
             val selected = mode == activeMode
             val labelText = when {
                 mode == PadMode.TOUCHPAD && !caps.isPc -> getString(R.string.remote_touchpad)
-                else -> mode.label
+                else -> getString(mode.labelRes)
             }
             val pill = TextView(this).apply {
                 text = labelText
@@ -904,7 +904,7 @@ class QuickPadActivity : ComponentActivity() {
                     )
                 }
                 surface.addView(TextView(this).apply {
-                    text = "Swipe to navigate · Tap for OK"
+                    text = getString(R.string.quickpad_swipe_hint)
                     textSize = 13f
                     gravity = Gravity.CENTER
                     setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xAA))
@@ -940,7 +940,7 @@ class QuickPadActivity : ComponentActivity() {
                     )
                 }
                 val hint = TextView(this).apply {
-                    text = if (caps.isPc) "1-finger move · Tap click · 2-finger scroll / right-click" else "Drag to move cursor · Tap to click · 2-finger scroll"
+                    text = getString(if (caps.isPc) R.string.quickpad_pc_trackpad_hint else R.string.quickpad_tv_touchpad_hint)
                     textSize = 12.5f
                     gravity = Gravity.CENTER
                     setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xAA))

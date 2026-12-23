@@ -164,11 +164,11 @@ object WidgetRenderer {
         val action = cfg.action
         val autoTitle = when (action) {
             is WidgetAction.DeviceCmd -> if (action.command == WidgetCommand.OPEN_PAD && target != null) {
-                QuickAccessPrefs.padModeShortLabel(preferredPad, targetCaps)
+                QuickAccessPrefs.padModeShortLabel(appCtx, preferredPad, targetCaps)
             } else {
-                action.command.shortLabelFor(targetCaps)
+                action.command.shortLabelFor(appCtx, targetCaps)
             }
-            else -> action.defaultLabel()
+            else -> action.defaultLabel(appCtx)
         }
         val title = cfg.customLabel.ifBlank { autoTitle }
 
@@ -178,7 +178,7 @@ object WidgetRenderer {
         val statusDotColor = WidgetConnectionStatus.resolveWidgetDotColor(appCtx, prefs, target, reachability)
         val baseSubtitle = resolveQuickActionSubtitle(prefs, cfg)
         val displaySubtitle = when {
-            !reachability.isAvailable && target != null -> reachability.shortStatus
+            !reachability.isAvailable && target != null -> reachability.shortStatus(appCtx)
             baseSubtitle.equals(title, ignoreCase = true) ->
                 target?.let { DeviceCapabilities.forDevice(it).shortLabel }.orEmpty()
             else -> baseSubtitle
@@ -270,10 +270,10 @@ object WidgetRenderer {
             appCtx, prefs, target, allowQuickProbe = false, wifiSnapshot = wifiSnapshot,
         )
         val statusDotColor = WidgetConnectionStatus.resolveWidgetDotColor(appCtx, prefs, target, reachability)
-        val headerTitle = cfg.customLabel.ifBlank { target?.name ?: "TV Power" }
+        val headerTitle = cfg.customLabel.ifBlank { target?.name ?: appCtx.getString(R.string.app_name) }
         val rightBadge = when {
             target == null -> context.getString(R.string.widget_tap_to_setup)
-            !reachability.isAvailable -> reachability.shortStatus
+            !reachability.isAvailable -> reachability.shortStatus(appCtx)
             else -> DeviceCapabilities.forDevice(target).shortLabel
         }
         val targetCaps = target?.let { DeviceCapabilities.forDevice(it) }
@@ -290,14 +290,14 @@ object WidgetRenderer {
             val isOpenPad = cmd == WidgetCommand.OPEN_PAD && target != null
             btnIcons[slot] = if (isOpenPad) QuickAccessPrefs.padModeIcon(preferredPad) else cmd.iconFor(targetCaps)
             btnShortLabels[slot] = if (isOpenPad) {
-                QuickAccessPrefs.padModeShortLabel(preferredPad, targetCaps)
+                QuickAccessPrefs.padModeShortLabel(appCtx, preferredPad, targetCaps)
             } else {
-                cmd.shortLabelFor(targetCaps)
+                cmd.shortLabelFor(appCtx, targetCaps)
             }
             val desc = if (isOpenPad) {
-                QuickAccessPrefs.padModeFullLabel(preferredPad, targetCaps)
+                QuickAccessPrefs.padModeFullLabel(appCtx, preferredPad, targetCaps)
             } else {
-                cmd.labelFor(targetCaps)
+                cmd.labelFor(appCtx, targetCaps)
             }
             btnContentDescs[slot] = "$desc ($headerTitle)"
             buildCommandPendingIntent(appCtx, widgetId * 64 + slot, cfg.targetDeviceId, cmd, target)
@@ -369,9 +369,9 @@ object WidgetRenderer {
         val statusDotColor = WidgetConnectionStatus.resolveWidgetDotColor(appCtx, prefs, target, reachability)
         val headerTitle = when {
             cfg.customLabel.isNotBlank() ->
-                if (!reachability.isAvailable && target != null) "${cfg.customLabel} · ${reachability.shortStatus}" else cfg.customLabel
+                if (!reachability.isAvailable && target != null) "${cfg.customLabel} · ${reachability.shortStatus(appCtx)}" else cfg.customLabel
             target == null -> context.getString(R.string.app_name)
-            !reachability.isAvailable -> "${target.name} · ${reachability.shortStatus}"
+            !reachability.isAvailable -> "${target.name} · ${reachability.shortStatus(appCtx)}"
             else -> DeviceCapabilities.compactDeviceTag(target)
         }
         val overlayPad = QuickAccessPrefs.preferredOverlayPadForDpadWidget(prefs, target)
@@ -388,8 +388,8 @@ object WidgetRenderer {
         val openRemoteIntent = buildOpenRemotePendingIntent(appCtx, widgetId, effectiveTargetId)
         val openPadIntent = buildOpenPadPendingIntent(appCtx, widgetId * 64 + 60, effectiveTargetId, overlayPad)
         val padIconRes = QuickAccessPrefs.padModeIcon(overlayPad)
-        val padShortLabel = QuickAccessPrefs.padModeShortLabel(overlayPad, caps)
-        val padFullLabel = QuickAccessPrefs.padModeFullLabel(overlayPad, caps)
+        val padShortLabel = QuickAccessPrefs.padModeShortLabel(appCtx, overlayPad, caps)
+        val padFullLabel = QuickAccessPrefs.padModeFullLabel(appCtx, overlayPad, caps)
 
         val gridIsOk = BooleanArray(DPAD_SLOT_IDS.size)
         val gridIsArrow = BooleanArray(DPAD_SLOT_IDS.size)
@@ -404,14 +404,14 @@ object WidgetRenderer {
             val isOpenPad = cmd == WidgetCommand.OPEN_PAD && target != null
             gridIcons[slot] = if (isOpenPad) QuickAccessPrefs.padModeIcon(preferredPad) else cmd.iconFor(caps)
             gridShortLabels[slot] = if (isOpenPad) {
-                QuickAccessPrefs.padModeShortLabel(preferredPad, caps)
+                QuickAccessPrefs.padModeShortLabel(appCtx, preferredPad, caps)
             } else {
-                cmd.shortLabelFor(caps)
+                cmd.shortLabelFor(appCtx, caps)
             }
             gridContentDescs[slot] = if (isOpenPad) {
-                QuickAccessPrefs.padModeFullLabel(preferredPad, caps)
+                QuickAccessPrefs.padModeFullLabel(appCtx, preferredPad, caps)
             } else {
-                cmd.labelFor(caps)
+                cmd.labelFor(appCtx, caps)
             }
             buildCommandPendingIntent(appCtx, widgetId * 64 + 10 + slot, effectiveTargetId, cmd, target)
         }
@@ -424,14 +424,14 @@ object WidgetRenderer {
             val isOpenPad = cmd == WidgetCommand.OPEN_PAD && target != null
             bottomIcons[slot] = if (isOpenPad) QuickAccessPrefs.padModeIcon(preferredPad) else cmd.iconFor(caps)
             bottomShortLabels[slot] = if (isOpenPad) {
-                QuickAccessPrefs.padModeShortLabel(preferredPad, caps)
+                QuickAccessPrefs.padModeShortLabel(appCtx, preferredPad, caps)
             } else {
-                cmd.shortLabelFor(caps)
+                cmd.shortLabelFor(appCtx, caps)
             }
             bottomContentDescs[slot] = if (isOpenPad) {
-                QuickAccessPrefs.padModeFullLabel(preferredPad, caps)
+                QuickAccessPrefs.padModeFullLabel(appCtx, preferredPad, caps)
             } else {
-                cmd.labelFor(caps)
+                cmd.labelFor(appCtx, caps)
             }
             buildCommandPendingIntent(appCtx, widgetId * 64 + 25 + slot, effectiveTargetId, cmd, target)
         }

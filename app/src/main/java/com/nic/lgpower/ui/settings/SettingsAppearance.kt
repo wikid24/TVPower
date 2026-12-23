@@ -125,10 +125,10 @@ internal fun SettingsActivity.refreshDeviceAppearanceRows() {
     val active = TvStore.active(prefs) ?: return
     val themes = ThemeManager.listThemes(this)
     val globalId = ThemeManager.getGlobalThemeId(this)
-    val globalName = themes.firstOrNull { it.id == globalId }?.name ?: "Dark"
+    val globalName = themes.firstOrNull { it.id == globalId }?.name ?: getString(R.string.settings_theme_dark_fallback)
     val overrideName = active.themeId?.let { id -> themes.firstOrNull { it.id == id }?.name }
     findViewById<TextView>(R.id.tv_device_theme_settings_value)?.text =
-        overrideName ?: "Follow app ($globalName)"
+        overrideName ?: getString(R.string.settings_follow_app_theme_fmt, globalName)
 
     val dot = findViewById<View>(R.id.view_device_accent_dot) ?: return
     val label = findViewById<TextView>(R.id.tv_device_accent_summary) ?: return
@@ -151,7 +151,7 @@ internal fun SettingsActivity.openActiveDeviceThemePicker() {
     val active = TvStore.active(prefs) ?: return
     val themes = ThemeManager.listThemes(this)
     val globalId = ThemeManager.getGlobalThemeId(this)
-    val globalName = themes.firstOrNull { it.id == globalId }?.name ?: "Dark"
+    val globalName = themes.firstOrNull { it.id == globalId }?.name ?: getString(R.string.settings_theme_dark_fallback)
     val items = buildList {
         add(Triple("__follow", getString(R.string.settings_follow_app_theme_fmt, globalName), active.themeId.isNullOrBlank()))
         themes.forEach { t -> add(Triple(t.id, t.name, t.id == active.themeId)) }
@@ -358,9 +358,9 @@ internal fun SettingsActivity.openDeviceAccentDialog() {
             chip.setOnClickListener { onClick() }
             return chip
         }
-        modesRow.addView(modeBtn("Off (default)", null, effective == null) { applyColor(null) })
+        modesRow.addView(modeBtn(getString(R.string.settings_accent_off_default), null, effective == null) { applyColor(null) })
         modesRow.addView(View(this).apply { layoutParams = android.widget.LinearLayout.LayoutParams(dp(10f), 1) })
-        modesRow.addView(modeBtn("Suggested", suggested, effective == suggested) { applyColor(suggested) })
+        modesRow.addView(modeBtn(getString(R.string.settings_accent_suggested), suggested, effective == suggested) { applyColor(suggested) })
 
         swatchGrid.removeAllViews()
         TvStore.ACCENT_SWATCHES.chunked(5).forEachIndexed { rowIdx, chunk ->
@@ -436,7 +436,7 @@ internal fun SettingsActivity.openDeviceAccentDialog() {
             ).also { it.marginStart = dp(10f) }
         })
         customRow.setOnClickListener {
-            showColorPicker("${currentDev.name} Accent", effective ?: suggested) { picked ->
+            showColorPicker(getString(R.string.settings_device_accent_title_fmt, currentDev.name), effective ?: suggested) { picked ->
                 applyColor(picked or 0xFF000000.toInt())
             }
         }
@@ -482,7 +482,7 @@ internal fun SettingsActivity.openThemePicker() {
     val themes = ThemeManager.listThemes(this)
     val globalId = ThemeManager.getGlobalThemeId(this)
     showPickerSheet(
-        "App Theme",
+        getString(R.string.settings_app_theme_title),
         themes.map { Triple(it.id, it.name, it.id == globalId) },
     ) { id ->
         ThemeManager.setActiveThemeId(this, id)

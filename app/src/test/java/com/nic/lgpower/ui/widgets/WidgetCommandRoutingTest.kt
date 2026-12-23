@@ -318,7 +318,7 @@ class WidgetCommandRoutingTest {
                 WidgetCommand.KEYBOARD in kodiOpts &&
                 WidgetCommand.APP_SHORTCUTS in kodiOpts
         )
-        assertEquals("Subtitles", WidgetCommand.CAPTIONS.labelFor(DeviceCapabilities.KODI))
+        assertEquals(com.nic.lgpower.R.string.action_subtitles, WidgetCommand.CAPTIONS.labelResFor(DeviceCapabilities.KODI))
         assertEquals(WidgetCommand.MUTE, WidgetCommand.dpadTopRightFor(kodi))
         assertFalse(WidgetCommand.POWER in WidgetCommand.defaultMiniButtonsFor(kodi))
 

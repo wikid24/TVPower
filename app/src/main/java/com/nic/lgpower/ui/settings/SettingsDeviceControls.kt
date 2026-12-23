@@ -95,10 +95,9 @@ internal fun SettingsActivity.showAddManualShieldAppDialog() {
         setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
     }
     val isGenericAndroidTv = TvStore.activeIsAndroidTv(prefs)
-    val nameField = styledField("App name (optional)")
+    val nameField = styledField(getString(R.string.settings_shield_app_name_hint))
     val pkgField = styledField(
-        if (isGenericAndroidTv) "App URL/link or package (e.g. plex:// or https://...)"
-        else "Package or link (e.g. com.plexapp.android)"
+        getString(if (isGenericAndroidTv) R.string.settings_android_tv_app_pkg_hint else R.string.settings_shield_app_pkg_hint)
     )
     wrap.addView(pkgField)
     wrap.addView(nameField, android.widget.LinearLayout.LayoutParams(
@@ -166,16 +165,25 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
 
     val isPcCouch = isPc && PcModePrefs.isCouchMode(prefs, activeDev.id)
     val devPrefix = activeDev.name.uppercase()
-    findViewById<TextView>(R.id.tv_section_device_appearance).text = "$devPrefix · APPEARANCE"
-    findViewById<TextView>(R.id.tv_section_smart_home).text = "$devPrefix · SMART LIGHTS"
+    findViewById<TextView>(R.id.tv_section_device_appearance).text =
+        getString(R.string.settings_section_fmt, devPrefix, getString(R.string.settings_section_appearance_caps))
+    findViewById<TextView>(R.id.tv_section_smart_home).text =
+        getString(R.string.settings_section_fmt, devPrefix, getString(R.string.settings_section_smart_lights_caps))
     findViewById<TextView>(R.id.tv_section_pc_controls).text = getString(R.string.settings_section_pc_controls)
-    findViewById<TextView>(R.id.tv_section_tv_hdmi_link).text = "$devPrefix · TV HDMI LINK"
-    findViewById<TextView>(R.id.tv_section_shortcuts).text = when {
-        TvStore.isWifiPc(activeDev) -> "$devPrefix · APPS & SHORTCUTS"
-        isPc -> "$devPrefix · KEYBOARD SHORTCUTS"
-        isKodi -> "$devPrefix · KODI ADD-ONS"
-        else -> "$devPrefix · APP SHORTCUTS"
-    }
+    findViewById<TextView>(R.id.tv_section_tv_hdmi_link).text =
+        getString(R.string.settings_section_fmt, devPrefix, getString(R.string.settings_section_tv_hdmi_link_caps))
+    findViewById<TextView>(R.id.tv_section_shortcuts).text = getString(
+        R.string.settings_section_fmt,
+        devPrefix,
+        getString(
+            when {
+                TvStore.isWifiPc(activeDev) -> R.string.settings_section_apps_shortcuts_caps
+                isPc -> R.string.settings_section_keyboard_shortcuts_caps
+                isKodi -> R.string.settings_section_kodi_addons_caps
+                else -> R.string.settings_section_app_shortcuts_caps
+            },
+        ),
+    )
 
     // Hide device-irrelevant Controls & Shortcuts rows so Settings stays clean for the active device
     val tvOrShieldVis = if ((isPc && !isPcCouch) || isSmartHome) View.GONE else View.VISIBLE
@@ -199,6 +207,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     val gyroSupported = com.nic.lgpower.ui.gestures.AirMouseController.isSupported(this)
     val airMouseShown = com.nic.lgpower.core.AirMouseEngine.isEnabled(prefs, activeDev.id)
     val airSensLabel = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(
+        this,
         com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, activeDev.id),
     )
     val switchPcShowAir = findViewById<Switch>(R.id.switch_pc_show_air_mouse)
@@ -230,14 +239,14 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
             val nGroups = SmartHomeStore.loadGroups(prefs, profileId).size
             val nPresets = SmartHomeStore.loadScenes(prefs, profileId).size
             findViewById<TextView>(R.id.tv_smart_lights_count).text =
-                "$nLights ${if (nLights == 1) "light" else "lights"}"
+                resources.getQuantityString(R.plurals.settings_count_lights, nLights, nLights)
             findViewById<TextView>(R.id.tv_smart_groups_count).text =
-                "$nGroups ${if (nGroups == 1) "group" else "groups"}"
+                resources.getQuantityString(R.plurals.settings_count_groups, nGroups, nGroups)
             findViewById<TextView>(R.id.tv_smart_presets_count).text =
-                "$nPresets ${if (nPresets == 1) "preset" else "presets"}"
+                resources.getQuantityString(R.plurals.settings_count_presets, nPresets, nPresets)
             val drivers = SmartDriverRegistry.all().joinToString(", ") { it.displayName }
             findViewById<TextView>(R.id.tv_smart_drivers_summary).text =
-                "Supported protocols: $drivers. Built on an extensible local driver architecture for future smart-home devices."
+                getString(R.string.settings_smart_drivers_summary_fmt, drivers)
         }
         refreshSmartCounts()
         findViewById<View>(R.id.row_smart_scan).setOnClickListener {
@@ -372,27 +381,23 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
                 hubController.refreshSummaries()
             }
         }
-        findViewById<TextView>(R.id.tv_pc_shortcut_size).text = PcShortcutStore.getButtonSize(prefs).label
+        findViewById<TextView>(R.id.tv_pc_shortcut_size).text = PcShortcutStore.getButtonSize(prefs).label(this)
         findViewById<View>(R.id.row_pc_shortcut_size).setOnClickListener {
             val current = PcShortcutStore.getButtonSize(prefs)
             val items = PcShortcutStore.ButtonSize.entries.map {
-                Triple(it.key, it.label, it == current)
+                Triple(it.key, it.label(this), it == current)
             }
             showPickerSheet(getString(R.string.settings_pc_shortcut_size), items) { key ->
                 val chosen = PcShortcutStore.ButtonSize.fromKey(key)
                 PcShortcutStore.setButtonSize(prefs, chosen)
-                findViewById<TextView>(R.id.tv_pc_shortcut_size).text = chosen.label
+                findViewById<TextView>(R.id.tv_pc_shortcut_size).text = chosen.label(this)
                 refreshSettingsPcShortcuts()
             }
         }
         findViewById<View>(R.id.row_reset_pc_defaults).setOnClickListener {
             AlertDialog.Builder(this)
                 .setTitle(R.string.settings_reset_categories_title)
-                .setMessage(
-                    "Restore the default Top Bar, Media, Miscellaneous, Display, and Power categories " +
-                        "(their original shortcuts, order, and visibility)?\n\n" +
-                        "Your custom categories will be kept."
-                )
+                .setMessage(R.string.settings_reset_categories_msg)
                 .setPositiveButton(R.string.common_reset) { _, _ ->
                     PcShortcutStore.resetDefaultCategories(prefs)
                     refreshSettingsPcShortcuts()
@@ -516,12 +521,12 @@ internal fun SettingsActivity.refreshSettingsPcShortcuts() {
     val topCount = items.count { it.categoryKey == topBarKey }
     val moreCount = items.size - topCount
     val visibleMoreCats = PcShortcutStore.visibleMoreCategories(prefs).size
-    val catWord = if (visibleMoreCats == 1) "category" else "categories"
+    val catCountText = resources.getQuantityString(R.plurals.settings_count_categories, visibleMoreCats, visibleMoreCats)
 
     tvShortcutsSummary.text = if (topBarShown) {
-        "$topCount on Top Bar · $moreCount in More ($visibleMoreCats $catWord)"
+        getString(R.string.settings_pc_shortcuts_summary_fmt, topCount, moreCount, catCountText)
     } else {
-        "Top Bar in More · ${items.size} shortcuts ($visibleMoreCats $catWord)"
+        getString(R.string.settings_pc_shortcuts_moved_summary_fmt, items.size, catCountText)
     }
-    findViewById<TextView>(R.id.tv_pc_shortcut_size).text = PcShortcutStore.getButtonSize(prefs).label
+    findViewById<TextView>(R.id.tv_pc_shortcut_size).text = PcShortcutStore.getButtonSize(prefs).label(this)
 }

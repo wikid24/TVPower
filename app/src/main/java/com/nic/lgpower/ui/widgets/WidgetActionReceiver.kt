@@ -164,7 +164,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
         }
 
         val target = QuickAccessPrefs.resolveControllableDevice(prefs, targetId)
-            ?: return "No controllable device saved"
+            ?: return context.getString(R.string.quickpad_no_device)
         val isActive = target.id == TvStore.activeId(prefs)
 
         if (mappedMini != null) {
@@ -225,7 +225,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
         appTitle: String,
     ): String? {
         val target = QuickAccessPrefs.resolveControllableDevice(prefs, targetId)
-            ?: return "No controllable device saved"
+            ?: return context.getString(R.string.quickpad_no_device)
         val outcome = QuickActionExecutor.executeLaunchApp(context, prefs, target, appId, appTitle)
         return if (outcome.ok) null else outcome.message
     }
@@ -239,7 +239,11 @@ class WidgetActionReceiver : BroadcastReceiver() {
     ): String? {
         val (label, bulbs) = QuickActionExecutor.resolveLightBulbs(prefs, profileId, groupId)
         if (bulbs.isEmpty()) {
-            return if (groupId.isNotBlank()) "Light group no longer exists" else "No Smart Lights found"
+            return if (groupId.isNotBlank()) {
+                context.getString(R.string.widget_err_group_missing)
+            } else {
+                context.getString(R.string.widget_err_no_lights_found)
+            }
         }
         val profiles = TvStore.list(prefs).filter { TvStore.isSmartHome(it) }
         val effectiveProfileId = (profiles.firstOrNull { it.id == profileId } ?: profiles.firstOrNull())?.id.orEmpty()
@@ -252,7 +256,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
                     if (effectiveProfileId.isNotBlank()) {
                         WidgetConnectionStatus.recordResult(context, effectiveProfileId, connected = false)
                     }
-                    return "Could not reach $label"
+                    return context.getString(R.string.widget_err_could_not_reach_fmt, label)
                 }
                 !anyOn
             }
@@ -265,7 +269,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
             HomeNetworkDetector.recordHomeNetwork(context, prefs)
             null
         } else {
-            "Could not reach $label"
+            context.getString(R.string.widget_err_could_not_reach_fmt, label)
         }
     }
 
@@ -278,18 +282,18 @@ class WidgetActionReceiver : BroadcastReceiver() {
     ): String? {
         val profiles = TvStore.list(prefs).filter { TvStore.isSmartHome(it) }
         val profile = profiles.firstOrNull { it.id == profileId } ?: profiles.firstOrNull()
-            ?: return "No Smart Lights profile found"
+            ?: return context.getString(R.string.widget_err_no_lights_profile)
         val (_, bulbs) = QuickActionExecutor.resolveLightBulbs(prefs, profile.id, groupId)
-        if (bulbs.isEmpty()) return "No Smart Lights found"
+        if (bulbs.isEmpty()) return context.getString(R.string.widget_err_no_lights_found)
         val scene = SmartHomeStore.loadScenes(prefs, profile.id).firstOrNull { it.id == sceneId }
-            ?: return "Scene no longer exists"
+            ?: return context.getString(R.string.widget_err_scene_missing)
         val ok = QuickActionExecutor.broadcastSmartCommand(context, bulbs, SmartCommand.ApplyScene(scene))
         WidgetConnectionStatus.recordResult(context, profile.id, connected = ok)
         return if (ok) {
             HomeNetworkDetector.recordHomeNetwork(context, prefs)
             null
         } else {
-            "Could not reach ${scene.name}"
+            context.getString(R.string.widget_err_could_not_reach_fmt, scene.name)
         }
     }
 

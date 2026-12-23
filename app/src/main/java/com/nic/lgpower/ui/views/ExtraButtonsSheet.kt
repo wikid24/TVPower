@@ -214,12 +214,12 @@ fun Activity.showExtraButtonsSheet(
             }
         }
         textCol.addView(TextView(this).apply {
-            text = btn.titleFor(device.type)
+            text = btn.titleFor(this@showExtraButtonsSheet, device.type)
             textSize = 15f
             setTextColor(theme.primaryText)
         })
         textCol.addView(TextView(this).apply {
-            text = btn.descriptionFor(device.type)
+            text = btn.descriptionFor(this@showExtraButtonsSheet, device.type)
             textSize = 12f
             setTextColor(theme.secondaryText)
             maxLines = 2

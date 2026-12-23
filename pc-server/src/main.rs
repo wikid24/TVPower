@@ -9,6 +9,7 @@
 mod apps;
 mod auth;
 mod hid_map;
+mod i18n;
 mod platform;
 mod protocol;
 mod server;

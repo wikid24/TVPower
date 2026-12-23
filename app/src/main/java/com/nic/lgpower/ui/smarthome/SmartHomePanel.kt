@@ -239,7 +239,7 @@ class SmartHomePanel(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).also { it.bottomMargin = dp(18f) }
         }
-        groupsSection.addView(buildSectionHeader("GROUPS", "+ Group", theme, accent) {
+        groupsSection.addView(buildSectionHeader(activity.getString(R.string.lights_section_groups), activity.getString(R.string.lights_add_group_btn), theme, accent) {
             SmartHomeStore.createDefaultGroup(prefs, profileId)
             render(forceRebuild = true)
         })
@@ -383,7 +383,7 @@ class SmartHomePanel(
             val srcGroup = payload.sourceGroupId ?: return@OnDragListener false
             when (event.action) {
                 DragEvent.ACTION_DRAG_STARTED -> {
-                    dropOutBanner.text = activity.getString(R.string.lights_drop_pull_out_fmt, payload.deviceName, payload.sourceGroupName ?: "group")
+                    dropOutBanner.text = activity.getString(R.string.lights_drop_pull_out_fmt, payload.deviceName, payload.sourceGroupName ?: activity.getString(R.string.lights_group_fallback))
                     dropOutBanner.visibility = View.VISIBLE
                     true
                 }

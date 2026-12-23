@@ -126,7 +126,7 @@ internal class DeviceControlsBinder(
             }
             val current = QuickAccessPrefs.getInAppPreferredPadMode(prefs, dev)
             val items = options.map { mode ->
-                Triple(mode.id, QuickAccessPrefs.padModeFullLabel(mode, caps), mode == current)
+                Triple(mode.id, QuickAccessPrefs.padModeFullLabel(activity, mode, caps), mode == current)
             }
             activity.showPickerSheet(activity.getString(R.string.settings_default_nav_pad_title), items) { id ->
                 QuickAccessPrefs.setInAppPreferredPadMode(prefs, dev.id, QuickAccessPrefs.PadStartMode.fromId(id))
@@ -162,13 +162,13 @@ internal class DeviceControlsBinder(
         rowAirMouseSens.setOnClickListener {
             val dev = getDevice() ?: return@setOnClickListener
             val cur = AirMouseEngine.getSensitivity(prefs, dev.id)
-            val items = AirMouseEngine.SENSITIVITY_PRESETS.map { (v, label) ->
-                Triple(v.toString(), label, kotlin.math.abs(v - cur) < 0.05f)
+            val items = AirMouseEngine.SENSITIVITY_PRESETS.map { preset ->
+                Triple(preset.multiplier.toString(), activity.getString(preset.labelRes), kotlin.math.abs(preset.multiplier - cur) < 0.05f)
             }
             activity.showPickerSheet(activity.getString(R.string.air_mouse_sensitivity_title), items) { picked ->
                 picked.toFloatOrNull()?.let { v ->
                     AirMouseEngine.setSensitivity(prefs, dev.id, v)
-                    tvAirMouseSens.text = AirMouseEngine.sensitivityLabel(v)
+                    tvAirMouseSens.text = AirMouseEngine.sensitivityLabel(activity, v)
                     onChanged()
                 }
             }
@@ -220,7 +220,7 @@ internal class DeviceControlsBinder(
 
     fun refreshWakeActionLabel() {
         val dev = getDevice()
-        tvWakeAction.text = WakeAction.get(prefs, dev?.id).display
+        tvWakeAction.text = WakeAction.get(prefs, dev?.id).display(activity)
     }
 
     fun refreshAirMouseFromExternal(enabled: Boolean) {
@@ -228,7 +228,7 @@ internal class DeviceControlsBinder(
         binding = true
         try {
             if (switchShowAirMouse.isChecked != enabled) switchShowAirMouse.isChecked = enabled
-            tvAirMouseSens.text = AirMouseEngine.sensitivityLabel(AirMouseEngine.getSensitivity(prefs, dev.id))
+            tvAirMouseSens.text = AirMouseEngine.sensitivityLabel(activity, AirMouseEngine.getSensitivity(prefs, dev.id))
             refreshAirMouseRows(dev, enabled)
         } finally {
             binding = false
@@ -280,7 +280,7 @@ internal class DeviceControlsBinder(
 
             val airMouseShown = AirMouseEngine.isEnabled(prefs, dev.id)
             switchShowAirMouse.isChecked = airMouseShown
-            tvAirMouseSens.text = AirMouseEngine.sensitivityLabel(AirMouseEngine.getSensitivity(prefs, dev.id))
+            tvAirMouseSens.text = AirMouseEngine.sensitivityLabel(activity, AirMouseEngine.getSensitivity(prefs, dev.id))
 
             rowShowVolume.visibility = View.VISIBLE
             rowVolumeSwipe.visibility = if (showVolume) View.VISIBLE else View.GONE
@@ -289,10 +289,10 @@ internal class DeviceControlsBinder(
             val hasExtras = !isPc && RemoteExtraButton.availableFor(dev.type).isNotEmpty()
             rowExtraButtons.visibility = if (hasExtras) View.VISIBLE else View.GONE
             if (hasExtras) {
-                tvExtraButtons.text = RemoteExtraButton.summaryFor(prefs, dev.id, dev.type)
+                tvExtraButtons.text = RemoteExtraButton.summaryFor(activity, prefs, dev.id, dev.type)
                 rowExtraButtons.setOnClickListener {
                     activity.showExtraButtonsSheet(prefs, dev) {
-                        tvExtraButtons.text = RemoteExtraButton.summaryFor(prefs, dev.id, dev.type)
+                        tvExtraButtons.text = RemoteExtraButton.summaryFor(activity, prefs, dev.id, dev.type)
                         onChanged()
                     }
                 }
@@ -331,7 +331,7 @@ internal class DeviceControlsBinder(
         val isPcCouch = isPc && PcModePrefs.isCouchMode(prefs, dev.id)
         val hasTouchpad = isPcCouch || (!isPc && caps.supportsPointerTouchpad)
         val defaultNavPad = QuickAccessPrefs.getInAppPreferredPadMode(prefs, dev)
-        tvDefaultNavPad.text = QuickAccessPrefs.padModeFullLabel(defaultNavPad, caps)
+        tvDefaultNavPad.text = QuickAccessPrefs.padModeFullLabel(activity, defaultNavPad, caps)
         rowDefaultNavPad.visibility = if (caps.supportsSwipePad || isPcCouch) View.VISIBLE else View.GONE
         rowFullscreenTouchpad.visibility =
             if (hasTouchpad && defaultNavPad == QuickAccessPrefs.PadStartMode.DPAD) View.VISIBLE else View.GONE
@@ -369,24 +369,25 @@ internal fun buildControlsSummary(
         val isCouch = PcModePrefs.isCouchMode(prefs, device.id)
         val parts = buildList {
             if (isCouch) {
-                add("Couch Remote")
-                add(QuickAccessPrefs.padModeFullLabel(QuickAccessPrefs.getInAppPreferredPadMode(prefs, device), caps))
+                add(context.getString(R.string.settings_hub_couch_remote))
+                add(QuickAccessPrefs.padModeFullLabel(context, QuickAccessPrefs.getInAppPreferredPadMode(prefs, device), caps))
             } else {
-                add("Trackpad")
+                add(context.getString(R.string.setup_quick_trackpad))
             }
             if (AirMouseController.isSupported(context)) {
                 if (AirMouseEngine.isEnabled(prefs, device.id)) {
                     val sens = AirMouseEngine.getSensitivity(prefs, device.id)
-                    val label = AirMouseEngine.sensitivityLabel(sens).substringBefore(" (")
-                    add("Air Mouse: $label")
+                    val label = AirMouseEngine.sensitivityLabel(context, sens).substringBefore(" (")
+                    add(context.getString(R.string.settings_hub_air_mouse_fmt, label))
                 } else {
-                    add("Air Mouse off")
+                    add(context.getString(R.string.settings_hub_air_mouse_off))
                 }
             }
         }
         return parts.joinToString(" · ")
     }
     val padLabel = QuickAccessPrefs.padModeFullLabel(
+        context,
         QuickAccessPrefs.getInAppPreferredPadMode(prefs, device),
         caps,
     )
@@ -483,8 +484,8 @@ internal fun Activity.showDeviceControlsSheet(
                         apps.forEach { options.add(WakeAction.Action(WakeAction.APP, it.id, it.title)) }
                         val keyOf = { a: WakeAction.Action -> "${a.kind}:${a.id}" }
                         showPickerSheet(
-                            "After waking the TV",
-                            options.map { Triple(keyOf(it), it.display, keyOf(it) == keyOf(current)) },
+                            getString(R.string.settings_wake_picker_title),
+                            options.map { Triple(keyOf(it), it.display(this), keyOf(it) == keyOf(current)) },
                         ) { key ->
                             options.firstOrNull { keyOf(it) == key }?.let { WakeAction.set(prefs, it, dev.id) }
                             binder.refreshWakeActionLabel()

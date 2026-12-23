@@ -144,7 +144,7 @@ internal fun MainActivity.startWatching() {
             wifiPc.onLaunchResult = { ok, msg ->
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        val text = if (ok) "Launching $msg…" else msg.ifBlank { "Could not launch app" }
+                        val text = if (ok) getString(R.string.main_launching_app_fmt, msg) else msg.ifBlank { getString(R.string.main_launch_app_failed) }
                         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -475,17 +475,13 @@ internal fun MainActivity.showWakeHint() {
     val shownAfter = appPrefs.getInt("wake_hint_after_s", WAKE_HINT_FIRST_S)
     appPrefs.edit().putInt("wake_hint_after_s", minOf(shownAfter + WAKE_HINT_STEP_S, WAKE_HINT_MAX_S)).apply()
     val hasIr = (getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager)?.hasIrEmitter() == true
-    val body = "The TV hasn't answered yet. If it is still dark, check these two settings on the TV:" +
-        "\n\n• Turn on via Wi-Fi (TV On With Mobile): Settings › General › Devices › External Devices. " +
-        "On 2025 and newer sets it is Support › IP control settings › Wake on LAN." +
-        "\n\n• Quick Start+ (Always Ready on 2022 and newer sets): Settings › General. " +
-        "Without it the TV's network goes to sleep a few minutes after switching off, so waking only works right after." +
-        (if (hasIr) "\n\nThis phone has an infrared blaster: hold Power to turn the TV on with that instead." else "")
+    val body = getString(R.string.wake_hint_body) +
+        (if (hasIr) "\n\n" + getString(R.string.wake_hint_ir_note) else "")
     wakeHint = showWarningSheet(
-        chipText = "NO ANSWER FROM TV",
+        chipText = getString(R.string.wake_hint_chip),
         title = getString(R.string.dialog_wake_help_title),
         body = body,
-        buttonText = "Got it",
+        buttonText = getString(R.string.common_got_it),
         cancelClosesScreen = false,
         onAccept = { wakeHint = null },
         onCancel = { wakeHint = null }

@@ -654,7 +654,7 @@ internal fun MainActivity.refreshPcModifierUi() {
     }
     findViewById<TextView>(R.id.pc_keyboard_placeholder)?.text = when {
         activeLabels.isNotEmpty() -> "${activeLabels.joinToString("+")} + …"
-        lockBadges.isNotEmpty() -> "${lockBadges.joinToString(" · ")} ON · Type to PC…"
+        lockBadges.isNotEmpty() -> getString(R.string.pc_locks_on_placeholder_fmt, lockBadges.joinToString(" · "))
         else -> getString(R.string.pc_keyboard_placeholder)
     }
 }
@@ -679,12 +679,8 @@ internal fun MainActivity.refreshPcFnDrawerUi() {
             anyLockOn -> "Fn ▴ ●"
             else -> "Fn ▴"
         }
-        contentDescription = if (pcFnDrawerOpen) {
-            "Hide F1 to F12 and special keys"
-        } else {
-            "Show F1 to F12 and special keys"
-        }
-        tooltipText = "F1–F12, Caps Lock, Home, End, PgUp/Dn & more"
+        contentDescription = getString(if (pcFnDrawerOpen) R.string.pc_fn_hide_desc else R.string.pc_fn_show_desc)
+        tooltipText = getString(R.string.pc_fn_tooltip)
         setTextColor(
             when {
                 pcFnDrawerOpen -> theme.btnAccentText
@@ -784,7 +780,7 @@ internal fun MainActivity.applyBluetoothPcState(state: BluetoothHidClient.State)
         }
         BluetoothHidClient.State.Connecting -> {
             setStatus(MainActivity.TvStatus.CHECKING)
-            schedulePcConnectingBanner(banner, "Connecting via Bluetooth…")
+            schedulePcConnectingBanner(banner, getString(R.string.pc_banner_bt_connecting))
         }
         BluetoothHidClient.State.NeedsPermission -> {
             cancelPendingPcBannerReveal()
@@ -819,11 +815,10 @@ internal fun MainActivity.applyBluetoothPcState(state: BluetoothHidClient.State)
                 btReconnectFailedOnce = true
             }
             setStatus(MainActivity.TvStatus.DISCONNECTED)
-            banner?.text = if (btReconnectFailedOnce) {
-                "Couldn't connect — tap to re-pair this phone"
-            } else {
-                "Disconnected — tap to reconnect"
-            }
+            banner?.text = getString(
+                if (btReconnectFailedOnce) R.string.pc_banner_bt_reconnect_failed
+                else R.string.pc_status_disconnected
+            )
             banner?.visibility = View.VISIBLE
         }
     }
@@ -845,7 +840,7 @@ internal fun MainActivity.applyWifiPcState(state: WifiPcClient.State) {
         }
         WifiPcClient.State.Connecting -> {
             setStatus(MainActivity.TvStatus.CHECKING)
-            schedulePcConnectingBanner(banner, "Connecting to PC over Wi-Fi…")
+            schedulePcConnectingBanner(banner, getString(R.string.pc_banner_wifi_connecting))
         }
         WifiPcClient.State.NeedsPairing -> {
             cancelPendingPcBannerReveal()
@@ -975,7 +970,7 @@ internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
             if (mac.isBlank()) {
                 Toast.makeText(
                     this,
-                    "No MAC address saved yet — connect once over Wi-Fi or set it in Settings › Saved Devices",
+                    R.string.pc_wol_no_mac,
                     Toast.LENGTH_LONG,
                 ).show()
                 return
@@ -1003,7 +998,7 @@ internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
                     } else {
                         Toast.makeText(
                             this,
-                            "${sys.label} requires Wi-Fi PC Server connection",
+                            getString(R.string.pc_action_requires_wifi_fmt, sys.label),
                             Toast.LENGTH_SHORT,
                         ).show()
                     }
@@ -1011,7 +1006,7 @@ internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
             }
         }
 
-        val confirm = sys.confirmMessage
+        val confirm = sys.confirmMessage(this)
         if (confirm != null) {
             AlertDialog.Builder(this)
                 .setTitle(item.label)
@@ -1210,7 +1205,7 @@ internal fun MainActivity.refreshPcShortcuts() {
     if (editMode) {
         val categoriesChip = TextView(this).apply {
             tag = "wrap_ctrl"
-            text = "≡ Organize All"
+            text = getString(R.string.pc_organize_all_btn)
             textSize = size.textSp
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(theme.primaryText)
@@ -1232,7 +1227,7 @@ internal fun MainActivity.refreshPcShortcuts() {
 
         val doneChip = TextView(this).apply {
             tag = "wrap_ctrl"
-            text = "Done"
+            text = getString(R.string.common_done)
             textSize = size.textSp
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(ColorUtil.contrastText(accentColor))
@@ -1252,7 +1247,7 @@ internal fun MainActivity.refreshPcShortcuts() {
     } else {
         // Single consistent "More ▾" pill stays available even when Top Bar shortcuts are hidden
         val moreChip = TextView(this).apply {
-            text = "More ▾"
+            text = getString(R.string.pc_more_btn)
             textSize = size.textSp
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(theme.primaryText)

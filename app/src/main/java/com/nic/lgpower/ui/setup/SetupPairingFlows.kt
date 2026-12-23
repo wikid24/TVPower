@@ -132,7 +132,7 @@ internal fun SetupActivity.selectSamsung(ip: String, suggestedName: String?) {
                     )
                 }
                 is SamsungClient.PairResult.Denied -> {
-                    showPairingFailed(ip, deviceType = TvStore.TYPE_SAMSUNG, suggestedName = suggestedName, customError = "Pairing was declined on your Samsung TV.\nTap Retry and select Allow on the TV.")
+                    showPairingFailed(ip, deviceType = TvStore.TYPE_SAMSUNG, suggestedName = suggestedName, customError = getString(R.string.setup_samsung_declined))
                 }
                 is SamsungClient.PairResult.Error -> {
                     showPairingFailed(ip, deviceType = TvStore.TYPE_SAMSUNG, suggestedName = suggestedName)
@@ -191,7 +191,7 @@ internal fun SetupActivity.showShieldPinPrompt(
     }
     val pinGroup = findViewById<View>(R.id.pin_group)
     val (pinField, pinError, pinSubmit) = configurePinGroup(
-        labelText = if (needsCompanionStep) "STEP 1 OF 2 · PAIRING CODE" else "PAIRING CODE",
+        labelText = getString(if (needsCompanionStep) R.string.setup_shield_step1_label else R.string.setup_pairing_code_label),
         hintText = "A1B2C3",
         inputType = android.text.InputType.TYPE_CLASS_TEXT or
             android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
@@ -200,7 +200,7 @@ internal fun SetupActivity.showShieldPinPrompt(
         letterSpacing = 0.2f,
         textSizeSp = 20f,
         centered = true,
-        submitLabel = "Pair",
+        submitLabel = getString(R.string.common_pair),
     )
 
     stopPairing = { session.close() }
@@ -430,14 +430,14 @@ internal fun SetupActivity.showWifiPcPinPrompt(
     }
     val pinGroup = findViewById<View>(R.id.pin_group)
     val (pinField, pinError, pinSubmit) = configurePinGroup(
-        labelText = "6-DIGIT PC PIN",
+        labelText = getString(R.string.setup_pc_pin_label),
         hintText = "123456",
         inputType = android.text.InputType.TYPE_CLASS_NUMBER,
         maxLength = 6,
         letterSpacing = 0.25f,
         textSizeSp = 20f,
         centered = true,
-        submitLabel = "Pair",
+        submitLabel = getString(R.string.common_pair),
     )
 
     stopPairing = { session.close() }
@@ -476,7 +476,7 @@ internal fun SetupActivity.showWifiPcPinPrompt(
                         pinSubmit.isEnabled = true
                         pinSubmit.text = getString(R.string.common_pair)
                         pinError.text = res.exceptionOrNull()?.message
-                            ?: "PIN didn't match — check your PC taskbar and try again"
+                            ?: getString(R.string.setup_pc_pin_mismatch)
                         pinError.visibility = View.VISIBLE
                         pinField.selectAll()
                     }
@@ -504,30 +504,18 @@ internal fun SetupActivity.showPairingFailed(
     findViewById<View>(R.id.kodi_login_group).visibility = View.GONE
     findViewById<TextView>(R.id.pairing_message).apply {
         text = customError ?: when (deviceType) {
-            TvStore.TYPE_SAMSUNG ->
-                "Can't reach the Samsung TV at $ip.\nMake sure it's powered on, on the same Wi-Fi network, and External Device Manager allows connections."
-            TvStore.TYPE_ROKU ->
-                "Can't reach the Roku device at $ip.\nMake sure it's powered on, on the same Wi-Fi network, and Settings › System › Advanced system settings › Control by mobile apps is set to Enabled."
-            TvStore.TYPE_FIRE_TV ->
-                "Can't reach Fire TV at $ip.\nEnable Settings › My Fire TV › Developer Options › ADB Debugging and accept the prompt on your TV."
-            TvStore.TYPE_VIZIO ->
-                "Can't reach the Vizio TV at $ip.\nMake sure it's powered on and on the same Wi-Fi network (port 7345)."
-            TvStore.TYPE_SONY ->
-                "Can't reach the Sony Bravia TV at $ip.\nEnable Settings › Network › Home Network › IP Control › Pre-Shared Key on your TV."
-            TvStore.TYPE_KODI ->
-                "Can't reach Kodi at $ip.\nEnable Settings › Services › Control › Allow remote control via HTTP in Kodi."
-            TvStore.TYPE_PLEX ->
-                "Can't reach Plex player at $ip.\nOpen Plex on your TV, Shield, or PC and enable \"Advertise as player\" (port 32500)."
-            TvStore.TYPE_JELLYFIN ->
-                "Can't reach Jellyfin server at $ip.\nMake sure your Jellyfin server is running and reachable on your LAN (default port 8096)."
-            TvStore.TYPE_ANDROID_TV ->
-                "Can't reach the Android TV at $ip.\nMake sure it's awake and on the same Wi-Fi network, then try again."
-            TvStore.TYPE_SHIELD ->
-                "Can't reach the NVIDIA Shield.\nMake sure it's awake and on the same network,\nthen try again."
-            TvStore.TYPE_WIFI_PC ->
-                "Can't reach TV Power PC Server at $ip.\nMake sure tvpower-server is running, allowed through Windows Firewall (click its tray icon → Allow Through Windows Firewall), and on the same network."
-            else ->
-                "Can't reach the TV.\nMake sure it's on, restart it,\nthen try again."
+            TvStore.TYPE_SAMSUNG -> getString(R.string.setup_fail_samsung_fmt, ip)
+            TvStore.TYPE_ROKU -> getString(R.string.setup_fail_roku_fmt, ip)
+            TvStore.TYPE_FIRE_TV -> getString(R.string.setup_fail_fire_tv_fmt, ip)
+            TvStore.TYPE_VIZIO -> getString(R.string.setup_fail_vizio_fmt, ip)
+            TvStore.TYPE_SONY -> getString(R.string.setup_fail_sony_fmt, ip)
+            TvStore.TYPE_KODI -> getString(R.string.setup_fail_kodi_fmt, ip)
+            TvStore.TYPE_PLEX -> getString(R.string.setup_fail_plex_fmt, ip)
+            TvStore.TYPE_JELLYFIN -> getString(R.string.setup_fail_jellyfin_fmt, ip)
+            TvStore.TYPE_ANDROID_TV -> getString(R.string.setup_fail_android_tv_fmt, ip)
+            TvStore.TYPE_SHIELD -> getString(R.string.setup_fail_shield)
+            TvStore.TYPE_WIFI_PC -> getString(R.string.setup_fail_wifi_pc_fmt, ip)
+            else -> getString(R.string.setup_fail_lg)
         }
         setTextColor(theme.secondaryText)
     }

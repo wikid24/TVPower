@@ -20,9 +20,9 @@ internal fun Activity.showShieldServicePairDialog(
     shieldMouseClient: ShieldMouseClient,
     ip: String,
     existingDialog: AlertDialog? = null,
-    title: String = "Pair NVIDIA Shield",
-    pinPromptText: String = "Enter the PIN displayed on your NVIDIA Shield to load installed apps, shortcuts, Settings, and trackpad:",
-    successToast: String = "NVIDIA Shield connected",
+    title: String = getString(R.string.shield_pair_dialog_title),
+    pinPromptText: String = getString(R.string.shield_pair_dialog_prompt),
+    successToast: String = getString(R.string.shield_pair_dialog_connected),
     onDialogShown: (AlertDialog) -> Unit = {},
     onPaired: () -> Unit = {},
 ) {

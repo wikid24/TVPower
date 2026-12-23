@@ -94,8 +94,8 @@ internal fun MainActivity.showAirMouseSensitivityPicker(anchor: View? = null) {
     anchor?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     val devId = com.nic.lgpower.core.TvStore.activeId(appPrefs)
     val cur = AirMouseEngine.getSensitivity(appPrefs, devId)
-    val items = AirMouseEngine.SENSITIVITY_PRESETS.map { (v, label) ->
-        Triple(v.toString(), label, kotlin.math.abs(v - cur) < 0.05f)
+    val items = AirMouseEngine.SENSITIVITY_PRESETS.map { preset ->
+        Triple(preset.multiplier.toString(), getString(preset.labelRes), kotlin.math.abs(preset.multiplier - cur) < 0.05f)
     }
     showPickerSheet(getString(R.string.air_mouse_sensitivity_title), items) { picked ->
         picked.toFloatOrNull()?.let { v ->

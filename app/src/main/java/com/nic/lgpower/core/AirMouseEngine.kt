@@ -197,12 +197,17 @@ class AirMouseEngine(
         const val MAX_STEP_PX = 127
         const val CLICK_STABILIZE_MS = 120L
 
-        val SENSITIVITY_PRESETS: List<Pair<Float, String>> = listOf(
-            0.65f to "Low (Precise)",
-            1.0f to "Balanced (Default)",
-            1.4f to "Fast",
-            1.85f to "Very Fast",
-            2.35f to "Ultra",
+        data class SensitivityPreset(
+            val multiplier: Float,
+            @param:androidx.annotation.StringRes val labelRes: Int,
+        )
+
+        val SENSITIVITY_PRESETS: List<SensitivityPreset> = listOf(
+            SensitivityPreset(0.65f, com.nic.lgpower.R.string.air_mouse_preset_low),
+            SensitivityPreset(1.0f, com.nic.lgpower.R.string.settings_air_mouse_balanced),
+            SensitivityPreset(1.4f, com.nic.lgpower.R.string.air_mouse_preset_fast),
+            SensitivityPreset(1.85f, com.nic.lgpower.R.string.air_mouse_preset_very_fast),
+            SensitivityPreset(2.35f, com.nic.lgpower.R.string.air_mouse_preset_ultra),
         )
 
         fun isEnabled(prefs: android.content.SharedPreferences, deviceId: String?): Boolean {
@@ -242,8 +247,13 @@ class AirMouseEngine(
                 .apply()
         }
 
-        fun sensitivityLabel(value: Float): String =
-            SENSITIVITY_PRESETS.minByOrNull { abs(it.first - value) }?.second ?: "Balanced (Default)"
+        @androidx.annotation.StringRes
+        fun sensitivityLabelRes(value: Float): Int =
+            SENSITIVITY_PRESETS.minByOrNull { abs(it.multiplier - value) }?.labelRes
+                ?: com.nic.lgpower.R.string.settings_air_mouse_balanced
+
+        fun sensitivityLabel(context: android.content.Context, value: Float): String =
+            context.getString(sensitivityLabelRes(value))
 
         /**
          * Remaps hardware `(x, y, z)` sensor coordinates into the current display orientation

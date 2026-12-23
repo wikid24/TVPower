@@ -123,7 +123,7 @@ class SettingsActivity : ComponentActivity() {
             QuickAccessPrefs.setMiniRemoteEnabled(prefs, false)
             Toast.makeText(
                 this,
-                "Notification permission is needed to show the Lock Screen Remote",
+                getString(R.string.settings_notif_perm_needed),
                 Toast.LENGTH_LONG,
             ).show()
         }
@@ -172,6 +172,7 @@ class SettingsActivity : ComponentActivity() {
             onChanged = {
                 val devId = TvStore.activeId(prefs)
                 tvPcAirMouseSens.text = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(
+                    this,
                     com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, devId),
                 )
                 hubController.refreshSummaries()
@@ -188,13 +189,13 @@ class SettingsActivity : ComponentActivity() {
         findViewById<View>(R.id.row_pc_air_mouse_sensitivity).setOnClickListener {
             val devId = TvStore.activeId(prefs)
             val cur = com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, devId)
-            val items = com.nic.lgpower.core.AirMouseEngine.SENSITIVITY_PRESETS.map { (v, label) ->
-                Triple(v.toString(), label, kotlin.math.abs(v - cur) < 0.05f)
+            val items = com.nic.lgpower.core.AirMouseEngine.SENSITIVITY_PRESETS.map { preset ->
+                Triple(preset.multiplier.toString(), getString(preset.labelRes), kotlin.math.abs(preset.multiplier - cur) < 0.05f)
             }
             showPickerSheet(getString(R.string.air_mouse_sensitivity_title), items) { picked ->
                 picked.toFloatOrNull()?.let { v ->
                     com.nic.lgpower.core.AirMouseEngine.setSensitivity(prefs, devId, v)
-                    tvPcAirMouseSens.text = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(v)
+                    tvPcAirMouseSens.text = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(this, v)
                     controlsBinder.refreshAirMouseFromExternal(com.nic.lgpower.core.AirMouseEngine.isEnabled(prefs, devId))
                 }
             }
@@ -211,12 +212,10 @@ class SettingsActivity : ComponentActivity() {
             if (prefs.getBoolean("keep_screen_on", false)) return@setOnCheckedChangeListener
             // A static remote left on for hours is exactly what burns in an OLED phone
             showWarningSheet(
-                chipText = "SCREEN STAYS ON",
+                chipText = getString(R.string.settings_keep_screen_chip),
                 title = getString(R.string.settings_oled_warning_title),
-                body = "The remote will keep the screen awake for as long as it's open, even if you put the phone down. " +
-                    "On an OLED phone that can burn the remote layout into the panel over time, and it drains the battery. " +
-                    "Meant for a spare phone used as a dedicated remote.",
-                buttonText = "Keep screen on",
+                body = getString(R.string.settings_keep_screen_warn),
+                buttonText = getString(R.string.settings_keep_screen_confirm),
                 cancelClosesScreen = false,
                 onAccept = { prefs.edit().putBoolean("keep_screen_on", true).apply() },
                 onCancel = { sw.isChecked = false }
@@ -259,7 +258,7 @@ class SettingsActivity : ComponentActivity() {
         refreshDeviceSpecificUi()
 
         findViewById<TextView>(R.id.tv_app_status).text =
-            "Version ${BuildConfig.VERSION_NAME} · free, open source, no ads"
+            getString(R.string.settings_app_status_fmt, BuildConfig.VERSION_NAME)
         findViewById<TextView>(R.id.tv_current_version).text = getString(R.string.settings_installed_version_fmt, BuildConfig.VERSION_NAME)
         findViewById<View>(R.id.row_check_updates).setOnClickListener {
             AppUpdaterUi.checkInteractive(this, prefs)
@@ -271,7 +270,12 @@ class SettingsActivity : ComponentActivity() {
         }
         makeRowToggle(switchAutoUpdates)
         findViewById<View>(R.id.row_release_notes).setOnClickListener {
-            showReleaseNotesDialog("Release notes", ReleaseNotes.all, "Close", markLatest = true)
+            showReleaseNotesDialog(
+                getString(R.string.settings_release_notes_title),
+                ReleaseNotes.all,
+                getString(R.string.common_close),
+                markLatest = true,
+            )
         }
         setupQuickAccessControls()
 
@@ -312,8 +316,8 @@ class SettingsActivity : ComponentActivity() {
             WidgetRenderer.refreshAllAsync(this)
             Toast.makeText(
                 this,
-                if (checked) "Preview mode on — added $count sample devices to your device list"
-                else "Preview mode off — removed demo devices",
+                if (checked) getString(R.string.settings_demo_on_fmt, count)
+                else getString(R.string.settings_demo_off),
                 Toast.LENGTH_SHORT,
             ).show()
         }
@@ -395,8 +399,7 @@ class SettingsActivity : ComponentActivity() {
                         if (apps.isEmpty()) {
                             Toast.makeText(
                                 this,
-                                if (isGenericAndroidTv) "No Android TV apps available"
-                                else "No installed Shield apps found — check connection",
+                                getString(if (isGenericAndroidTv) R.string.settings_no_android_tv_apps else R.string.settings_no_shield_apps),
                                 Toast.LENGTH_SHORT,
                             ).show()
                             return@runOnUiThread
@@ -596,8 +599,8 @@ class SettingsActivity : ComponentActivity() {
         apps.forEach { options.add(WakeAction.Action(WakeAction.APP, it.id, it.title)) }
         val keyOf = { a: WakeAction.Action -> "${a.kind}:${a.id}" }
         showPickerSheet(
-            "After waking the TV",
-            options.map { Triple(keyOf(it), it.display, keyOf(it) == keyOf(current)) }
+            getString(R.string.settings_wake_picker_title),
+            options.map { Triple(keyOf(it), it.display(this), keyOf(it) == keyOf(current)) }
         ) { key ->
             options.firstOrNull { keyOf(it) == key }?.let { WakeAction.set(prefs, it) }
             refreshWakeActionLabel()

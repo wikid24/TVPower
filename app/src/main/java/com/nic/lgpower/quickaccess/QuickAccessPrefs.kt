@@ -20,42 +20,42 @@ object QuickAccessPrefs {
 
     enum class MiniAction(
         val id: String,
-        val label: String,
-        val shortLabel: String,
+        @param:androidx.annotation.StringRes val labelRes: Int,
+        @param:androidx.annotation.StringRes val shortLabelRes: Int,
         val iconRes: Int,
     ) {
-        POWER("power", "Power", "Power", R.drawable.ic_power),
-        MUTE("mute", "Mute", "Mute", R.drawable.ic_android_mute),
-        VOL_DOWN("vol_down", "Volume Down", "Vol −", R.drawable.ic_volume_down),
-        VOL_UP("vol_up", "Volume Up", "Vol +", R.drawable.ic_volume_up),
-        CH_DOWN("ch_down", "Channel Down", "Ch −", R.drawable.ic_channel_down),
-        CH_UP("ch_up", "Channel Up", "Ch +", R.drawable.ic_channel_up),
-        PREV_TRACK("prev_track", "Previous Track", "Prev", R.drawable.ic_skip_previous),
-        REWIND("rewind", "Rewind", "Rew", R.drawable.ic_rewind),
-        PLAY_PAUSE("play_pause", "Play / Pause", "Play", R.drawable.ic_play_pause),
-        STOP("stop", "Stop", "Stop", R.drawable.ic_media_stop),
-        FAST_FORWARD("fast_forward", "Fast Forward", "FF", R.drawable.ic_fast_forward),
-        NEXT_TRACK("next_track", "Next Track", "Next", R.drawable.ic_skip_next),
-        OK("ok", "OK / Select", "OK", R.drawable.ic_ok),
-        BACK("back", "Back", "Back", R.drawable.ic_android_back),
-        HOME("home", "Home", "Home", R.drawable.ic_home),
-        MENU("menu", "Menu", "Menu", R.drawable.ic_menu),
-        INPUT("input", "Input / Source", "Input", R.drawable.ic_input),
-        UP("up", "Up", "Up", R.drawable.ic_arrow_up),
-        DOWN("down", "Down", "Down", R.drawable.ic_arrow_down),
-        LEFT("left", "Left", "Left", R.drawable.ic_arrow_left),
-        RIGHT("right", "Right", "Right", R.drawable.ic_arrow_right),
-        CAPTIONS("captions", "Closed Captions (CC)", "CC", R.drawable.ic_captions),
-        AMBIENT("ambient", "Ambient / Art Mode", "Ambient", R.drawable.ic_picture),
-        TV_GUIDE("tv_guide", "TV Guide", "Guide", R.drawable.ic_guide),
-        INSTANT_REPLAY("instant_replay", "Instant Replay", "Replay", R.drawable.ic_replay),
-        FIND_REMOTE("find_remote", "Find Remote", "Find", R.drawable.ic_find_remote),
-        SEARCH("search", "Search", "Search", R.drawable.ic_search),
-        DEVICE_SETTINGS("device_settings", "Device Settings", "Settings", R.drawable.ic_settings),
-        OPEN_PAD("open_pad", "Remote Pad (D-Pad / Swipe Pad / Trackpad)", "Pad", R.drawable.ic_touchpad),
-        KEYBOARD("keyboard", "Keyboard", "Type", R.drawable.ic_android_keyboard),
-        KEY_SHORTCUTS("key_shortcuts", "Key Shortcuts", "Keys", R.drawable.ic_tune),
-        APP_SHORTCUTS("app_shortcuts", "App Shortcuts", "Apps", R.drawable.ic_apps);
+        POWER("power", R.string.remote_power, R.string.remote_power, R.drawable.ic_power),
+        MUTE("mute", R.string.remote_mute, R.string.remote_mute, R.drawable.ic_android_mute),
+        VOL_DOWN("vol_down", R.string.remote_volume_down, R.string.action_vol_down_short, R.drawable.ic_volume_down),
+        VOL_UP("vol_up", R.string.remote_volume_up, R.string.action_vol_up_short, R.drawable.ic_volume_up),
+        CH_DOWN("ch_down", R.string.remote_channel_down, R.string.remote_ch_down_short, R.drawable.ic_channel_down),
+        CH_UP("ch_up", R.string.remote_channel_up, R.string.remote_ch_up_short, R.drawable.ic_channel_up),
+        PREV_TRACK("prev_track", R.string.action_prev_track, R.string.action_prev_short, R.drawable.ic_skip_previous),
+        REWIND("rewind", R.string.remote_rewind, R.string.action_rewind_short, R.drawable.ic_rewind),
+        PLAY_PAUSE("play_pause", R.string.action_play_pause_spaced, R.string.remote_play, R.drawable.ic_play_pause),
+        STOP("stop", R.string.action_stop, R.string.action_stop, R.drawable.ic_media_stop),
+        FAST_FORWARD("fast_forward", R.string.action_fast_forward, R.string.action_ff_short, R.drawable.ic_fast_forward),
+        NEXT_TRACK("next_track", R.string.action_next_track, R.string.action_next_short, R.drawable.ic_skip_next),
+        OK("ok", R.string.action_ok_select, R.string.common_ok, R.drawable.ic_ok),
+        BACK("back", R.string.remote_back, R.string.remote_back, R.drawable.ic_android_back),
+        HOME("home", R.string.remote_home, R.string.remote_home, R.drawable.ic_home),
+        MENU("menu", R.string.remote_menu, R.string.remote_menu, R.drawable.ic_menu),
+        INPUT("input", R.string.action_input_source, R.string.remote_input, R.drawable.ic_input),
+        UP("up", R.string.remote_up, R.string.remote_up, R.drawable.ic_arrow_up),
+        DOWN("down", R.string.remote_down, R.string.remote_down, R.drawable.ic_arrow_down),
+        LEFT("left", R.string.remote_left, R.string.remote_left, R.drawable.ic_arrow_left),
+        RIGHT("right", R.string.remote_right, R.string.remote_right, R.drawable.ic_arrow_right),
+        CAPTIONS("captions", R.string.action_captions, R.string.action_captions_short, R.drawable.ic_captions),
+        AMBIENT("ambient", R.string.action_ambient, R.string.action_ambient_short, R.drawable.ic_picture),
+        TV_GUIDE("tv_guide", R.string.action_tv_guide, R.string.action_guide_short, R.drawable.ic_guide),
+        INSTANT_REPLAY("instant_replay", R.string.action_instant_replay, R.string.action_replay_short, R.drawable.ic_replay),
+        FIND_REMOTE("find_remote", R.string.action_find_remote, R.string.action_find_short, R.drawable.ic_find_remote),
+        SEARCH("search", R.string.action_search, R.string.action_search, R.drawable.ic_search),
+        DEVICE_SETTINGS("device_settings", R.string.action_device_settings, R.string.common_settings, R.drawable.ic_settings),
+        OPEN_PAD("open_pad", R.string.action_remote_pad, R.string.widget_pad_short, R.drawable.ic_touchpad),
+        KEYBOARD("keyboard", R.string.remote_keyboard, R.string.action_type_short, R.drawable.ic_android_keyboard),
+        KEY_SHORTCUTS("key_shortcuts", R.string.action_key_shortcuts, R.string.action_keys_short, R.drawable.ic_tune),
+        APP_SHORTCUTS("app_shortcuts", R.string.settings_hub_app_shortcuts, R.string.action_apps_short, R.drawable.ic_apps);
 
         fun isSupportedBy(caps: DeviceCapabilities): Boolean = when (this) {
             POWER -> caps.supportsPower
@@ -77,50 +77,58 @@ object QuickAccessPrefs {
             MUTE, VOL_DOWN, VOL_UP, PLAY_PAUSE, OPEN_PAD -> true
         }
 
-        fun labelFor(caps: DeviceCapabilities?): String {
-            if (caps == null) return label
+        @androidx.annotation.StringRes
+        fun labelResFor(caps: DeviceCapabilities?): Int {
+            if (caps == null) return labelRes
             return when (this) {
-                POWER -> if (caps.isPc) "Sleep / Wake" else label
+                POWER -> if (caps.isPc) R.string.action_sleep_wake else labelRes
                 MENU -> when (caps.type) {
-                    TvStore.TYPE_ROKU -> "Options (*)"
-                    TvStore.TYPE_SONY -> "Options"
-                    TvStore.TYPE_KODI, TvStore.TYPE_PLEX, TvStore.TYPE_JELLYFIN -> "Context Menu"
-                    else -> label
+                    TvStore.TYPE_ROKU -> R.string.remote_options_star
+                    TvStore.TYPE_SONY -> R.string.common_options
+                    TvStore.TYPE_KODI, TvStore.TYPE_PLEX, TvStore.TYPE_JELLYFIN -> R.string.remote_context_menu
+                    else -> labelRes
                 }
                 INPUT -> when (caps.type) {
-                    TvStore.TYPE_SAMSUNG -> "Source"
-                    TvStore.TYPE_JELLYFIN -> "Player"
-                    else -> "Input"
+                    TvStore.TYPE_SAMSUNG -> R.string.common_source
+                    TvStore.TYPE_JELLYFIN -> R.string.remote_player
+                    else -> R.string.remote_input
                 }
-                CAPTIONS -> if (caps.type == TvStore.TYPE_KODI) "Subtitles" else label
-                OPEN_PAD -> caps.padActionLabel
+                CAPTIONS -> if (caps.type == TvStore.TYPE_KODI) R.string.action_subtitles else labelRes
+                OPEN_PAD -> caps.padActionLabelRes
                 APP_SHORTCUTS -> when {
-                    caps.isPc -> "PC Apps & Games"
-                    caps.type == TvStore.TYPE_KODI -> "Kodi Add-ons"
-                    else -> "App Shortcuts"
+                    caps.isPc -> R.string.action_pc_apps_games
+                    caps.type == TvStore.TYPE_KODI -> R.string.settings_hub_kodi_addons
+                    else -> R.string.settings_hub_app_shortcuts
                 }
-                else -> label
+                else -> labelRes
             }
         }
 
-        fun shortLabelFor(caps: DeviceCapabilities?): String {
-            if (caps == null) return shortLabel
+        @androidx.annotation.StringRes
+        fun shortLabelResFor(caps: DeviceCapabilities?): Int {
+            if (caps == null) return shortLabelRes
             return when (this) {
-                POWER -> if (caps.isPc) "Sleep" else shortLabel
+                POWER -> if (caps.isPc) R.string.action_sleep_short else shortLabelRes
                 MENU -> when (caps.type) {
-                    TvStore.TYPE_ROKU, TvStore.TYPE_SONY -> "Options"
-                    else -> shortLabel
+                    TvStore.TYPE_ROKU, TvStore.TYPE_SONY -> R.string.common_options
+                    else -> shortLabelRes
                 }
                 INPUT -> when (caps.type) {
-                    TvStore.TYPE_SAMSUNG -> "Source"
-                    TvStore.TYPE_JELLYFIN -> "Player"
-                    else -> "Input"
+                    TvStore.TYPE_SAMSUNG -> R.string.common_source
+                    TvStore.TYPE_JELLYFIN -> R.string.remote_player
+                    else -> R.string.remote_input
                 }
-                CAPTIONS -> if (caps.type == TvStore.TYPE_KODI) "Subs" else shortLabel
-                OPEN_PAD -> caps.padShortLabel
-                else -> shortLabel
+                CAPTIONS -> if (caps.type == TvStore.TYPE_KODI) R.string.action_subtitles_short else shortLabelRes
+                OPEN_PAD -> caps.padShortLabelRes
+                else -> shortLabelRes
             }
         }
+
+        fun labelFor(context: Context, caps: DeviceCapabilities?): String =
+            context.getString(labelResFor(caps))
+
+        fun shortLabelFor(context: Context, caps: DeviceCapabilities?): String =
+            context.getString(shortLabelResFor(caps))
 
         fun iconFor(caps: DeviceCapabilities?): Int {
             if (this == OPEN_PAD && caps != null && !caps.supportsPointerTouchpad && caps.supportsSwipePad) {
@@ -177,15 +185,15 @@ object QuickAccessPrefs {
         }
     }
 
-    enum class PadStartMode(val id: String, val label: String) {
-        AUTO("auto", "Match in-app remote"),
-        DPAD("dpad", "D-Pad"),
-        SWIPE("swipe", "Swipe Pad"),
-        TOUCHPAD("touchpad", "Touchpad / Trackpad"),
-        KEYBOARD("keyboard", "Keyboard"),
-        SHORTCUTS("shortcuts", "Key Shortcuts"),
-        APPS("apps", "App Shortcuts"),
-        INPUTS("inputs", "Input Source");
+    enum class PadStartMode(val id: String, @param:androidx.annotation.StringRes val labelRes: Int) {
+        AUTO("auto", R.string.pad_mode_auto),
+        DPAD("dpad", R.string.remote_dpad_title),
+        SWIPE("swipe", R.string.remote_swipe_pad),
+        TOUCHPAD("touchpad", R.string.pad_mode_touchpad_trackpad),
+        KEYBOARD("keyboard", R.string.remote_keyboard),
+        SHORTCUTS("shortcuts", R.string.action_key_shortcuts),
+        APPS("apps", R.string.settings_hub_app_shortcuts),
+        INPUTS("inputs", R.string.remote_input_source);
 
         fun isSupportedBy(caps: DeviceCapabilities): Boolean = when (this) {
             AUTO -> true
@@ -198,18 +206,22 @@ object QuickAccessPrefs {
             INPUTS -> caps.supportsLiveInputPicker
         }
 
-        fun labelFor(caps: DeviceCapabilities?): String {
-            if (caps == null) return label
+        @androidx.annotation.StringRes
+        fun labelResFor(caps: DeviceCapabilities?): Int {
+            if (caps == null) return labelRes
             return when (this) {
-                TOUCHPAD -> if (caps.isPc) "Trackpad" else "Touchpad"
+                TOUCHPAD -> if (caps.isPc) R.string.setup_quick_trackpad else R.string.remote_touchpad
                 APPS -> when {
-                    caps.isPc -> "PC Apps & Games"
-                    caps.type == TvStore.TYPE_KODI -> "Kodi Add-ons"
-                    else -> "App Shortcuts"
+                    caps.isPc -> R.string.action_pc_apps_games
+                    caps.type == TvStore.TYPE_KODI -> R.string.settings_hub_kodi_addons
+                    else -> R.string.settings_hub_app_shortcuts
                 }
-                else -> label
+                else -> labelRes
             }
         }
+
+        fun labelFor(context: Context, caps: DeviceCapabilities?): String =
+            context.getString(labelResFor(caps))
 
         companion object {
             fun fromId(id: String?): PadStartMode = entries.firstOrNull { it.id == id } ?: AUTO
@@ -325,23 +337,31 @@ object QuickAccessPrefs {
         }
     }
 
-    fun padModeFullLabel(mode: PadStartMode, caps: DeviceCapabilities?): String = when (mode) {
-        PadStartMode.TOUCHPAD -> if (caps?.isPc == true) "Trackpad" else "Touchpad"
-        PadStartMode.SWIPE -> "Swipe Pad"
-        PadStartMode.DPAD -> "D-Pad"
-        else -> mode.labelFor(caps)
+    @androidx.annotation.StringRes
+    fun padModeFullLabelRes(mode: PadStartMode, caps: DeviceCapabilities?): Int = when (mode) {
+        PadStartMode.TOUCHPAD -> if (caps?.isPc == true) R.string.setup_quick_trackpad else R.string.remote_touchpad
+        PadStartMode.SWIPE -> R.string.remote_swipe_pad
+        PadStartMode.DPAD -> R.string.remote_dpad_title
+        else -> mode.labelResFor(caps)
     }
 
-    fun padModeShortLabel(mode: PadStartMode, caps: DeviceCapabilities?): String = when (mode) {
-        PadStartMode.TOUCHPAD -> if (caps?.isPc == true) "Trackpad" else "Touchpad"
-        PadStartMode.SWIPE -> "Swipe"
-        PadStartMode.DPAD -> "D-Pad"
-        PadStartMode.KEYBOARD -> "Type"
-        PadStartMode.SHORTCUTS -> "Keys"
-        PadStartMode.APPS -> "Apps"
-        PadStartMode.INPUTS -> "Input"
-        PadStartMode.AUTO -> caps?.padShortLabel ?: "Pad"
+    fun padModeFullLabel(context: Context, mode: PadStartMode, caps: DeviceCapabilities?): String =
+        context.getString(padModeFullLabelRes(mode, caps))
+
+    @androidx.annotation.StringRes
+    fun padModeShortLabelRes(mode: PadStartMode, caps: DeviceCapabilities?): Int = when (mode) {
+        PadStartMode.TOUCHPAD -> if (caps?.isPc == true) R.string.setup_quick_trackpad else R.string.remote_touchpad
+        PadStartMode.SWIPE -> R.string.action_swipe_short
+        PadStartMode.DPAD -> R.string.remote_dpad_title
+        PadStartMode.KEYBOARD -> R.string.action_type_short
+        PadStartMode.SHORTCUTS -> R.string.action_keys_short
+        PadStartMode.APPS -> R.string.action_apps_short
+        PadStartMode.INPUTS -> R.string.remote_input
+        PadStartMode.AUTO -> caps?.padShortLabelRes ?: R.string.widget_pad_short
     }
+
+    fun padModeShortLabel(context: Context, mode: PadStartMode, caps: DeviceCapabilities?): String =
+        context.getString(padModeShortLabelRes(mode, caps))
 
     fun padModeIcon(mode: PadStartMode): Int = when (mode) {
         PadStartMode.TOUCHPAD -> R.drawable.ic_touchpad
@@ -430,13 +450,17 @@ object QuickAccessPrefs {
     fun controllableDevices(prefs: SharedPreferences): List<TvStore.Tv> =
         TvStore.list(prefs).filter { !TvStore.isSmartHome(it) }
 
-    fun targetDisplayLabel(prefs: SharedPreferences, configuredTargetId: String): String {
+    fun targetDisplayLabel(context: Context, prefs: SharedPreferences, configuredTargetId: String): String {
         if (configuredTargetId.isBlank()) {
             val active = resolveControllableDevice(prefs, "")
-            return if (active != null) "Follow active (${active.name})" else "Follow active device"
+            return if (active != null) {
+                context.getString(R.string.quickaccess_follow_active_fmt, active.name)
+            } else {
+                context.getString(R.string.settings_follow_active_device)
+            }
         }
         val dev = TvStore.list(prefs).firstOrNull { it.id == configuredTargetId }
-        return dev?.name ?: "Follow active device"
+        return dev?.name ?: context.getString(R.string.settings_follow_active_device)
     }
 
     /**

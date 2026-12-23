@@ -665,7 +665,9 @@ internal fun MainActivity.applyDeviceMode() {
 
 internal fun MainActivity.showTvActions(id: String) {
     val tv = TvStore.list(appPrefs).firstOrNull { it.id == id } ?: return
-    val pillToggleLabel = if (tv.hiddenFromPills) "Show on pill bar" else "Hide from pill bar"
+    val pillToggleLabel = getString(
+        if (tv.hiddenFromPills) R.string.device_show_on_pill_bar else R.string.device_hide_from_pill_bar,
+    )
     val actions = buildList {
         if (TvStore.isWifiPc(tv)) {
             add(Triple("repair_wifi_pc", getString(R.string.detail_repair_wifi_pc), false))
@@ -683,14 +685,10 @@ internal fun MainActivity.showTvActions(id: String) {
             }
             "rename" -> showRenameDialog(tv)
             "remove" -> showWarningSheet(
-                chipText = if (TvStore.isSmartHome(tv)) "REMOVE LIGHTS" else "REMOVE DEVICE",
+                chipText = getString(if (TvStore.isSmartHome(tv)) R.string.device_remove_lights_chip else R.string.device_remove_chip),
                 title = getString(R.string.dialog_remove_device_title_fmt, tv.name),
-                body = if (TvStore.isSmartHome(tv)) {
-                    "This Lights profile and its saved smart lights and groups are removed from TV Power."
-                } else {
-                    "The pairing with this device is forgotten. You can add it again from the device picker."
-                },
-                buttonText = "Remove",
+                body = getString(if (TvStore.isSmartHome(tv)) R.string.device_remove_lights_body else R.string.device_remove_body),
+                buttonText = getString(R.string.common_remove),
                 cancelClosesScreen = false,
                 onAccept = {
                     if (TvStore.isBtPc(tv)) {

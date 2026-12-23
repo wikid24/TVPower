@@ -68,7 +68,7 @@ object SettingsBackupUi {
                 if (!activity.isFinishing && !activity.isDestroyed) {
                     Toast.makeText(
                         activity,
-                        if (ok) "Backup saved" else "Could not save backup file",
+                        activity.getString(if (ok) R.string.backup_saved else R.string.backup_save_failed),
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
@@ -125,8 +125,8 @@ object SettingsBackupUi {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
         }
-        val shareBtn = sheetButton(activity, "Share", theme, accent = false, dp = ::dp)
-        val saveBtn = sheetButton(activity, "Save File", theme, accent = true, dp = ::dp)
+        val shareBtn = sheetButton(activity, activity.getString(R.string.backup_btn_share), theme, accent = false, dp = ::dp)
+        val saveBtn = sheetButton(activity, activity.getString(R.string.backup_btn_save_file), theme, accent = true, dp = ::dp)
 
         btnRow.addView(
             shareBtn,
@@ -192,11 +192,11 @@ object SettingsBackupUi {
                 val share = Intent(Intent.ACTION_SEND).apply {
                     type = "application/octet-stream"
                     putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_SUBJECT, "TV Power Backup")
+                    putExtra(Intent.EXTRA_SUBJECT, activity.getString(R.string.backup_share_subject))
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 runCatching {
-                    activity.startActivity(Intent.createChooser(share, "Share TV Power Backup"))
+                    activity.startActivity(Intent.createChooser(share, activity.getString(R.string.backup_share_chooser_title)))
                 }.onFailure {
                     Toast.makeText(activity, activity.getString(R.string.backup_share_no_app), Toast.LENGTH_SHORT).show()
                 }
@@ -242,7 +242,7 @@ object SettingsBackupUi {
                 validateRestoreUri(activity, uri)
                 activity.contentResolver.openInputStream(uri)?.use { stream ->
                     SettingsBackup.readBoundedBytes(stream)
-                } ?: throw IllegalStateException("Could not open the selected file.")
+                } ?: throw IllegalStateException(activity.getString(R.string.backup_open_failed))
             }
             val inspectResult = readResult.map { SettingsBackup.inspect(it) }
             activity.runOnUiThread {
@@ -250,7 +250,7 @@ object SettingsBackupUi {
                 inspectResult.onFailure { err ->
                     Toast.makeText(
                         activity,
-                        err.message ?: "Could not read backup file.",
+                        err.message ?: activity.getString(R.string.backup_read_failed),
                         Toast.LENGTH_LONG,
                     ).show()
                 }.onSuccess { result ->
@@ -262,7 +262,7 @@ object SettingsBackupUi {
                         is SettingsBackup.InspectResult.UnsupportedVersion ->
                             Toast.makeText(
                                 activity,
-                                "Backup format v${result.format} requires a newer version of TV Power.",
+                                activity.getString(R.string.backup_unsupported_version_fmt, result.format),
                                 Toast.LENGTH_LONG,
                             ).show()
                         is SettingsBackup.InspectResult.Invalid ->
@@ -292,10 +292,10 @@ object SettingsBackupUi {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(theme.primaryText)
         })
-        val meta = buildMetaLine(envelope.createdAtMs, envelope.appVersion, encrypted = true)
+        val meta = buildMetaLine(activity, envelope.createdAtMs, envelope.appVersion, encrypted = true)
         content.addView(TextView(activity).apply {
             text = if (meta.isNotEmpty()) activity.getString(R.string.backup_unlock_prompt_fmt, meta)
-            else "Enter the passphrase to unlock this backup."
+            else activity.getString(R.string.backup_unlock_prompt)
             textSize = 13f
             setTextColor(theme.secondaryText)
             setPadding(0, dp(6), 0, dp(14))
@@ -324,8 +324,8 @@ object SettingsBackupUi {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(16) }
         }
-        val cancelBtn = sheetButton(activity, "Cancel", theme, accent = false, dp = ::dp)
-        val unlockBtn = sheetButton(activity, "Unlock", theme, accent = true, dp = ::dp)
+        val cancelBtn = sheetButton(activity, activity.getString(R.string.common_cancel), theme, accent = false, dp = ::dp)
+        val unlockBtn = sheetButton(activity, activity.getString(R.string.backup_unlock), theme, accent = true, dp = ::dp)
         btnRow.addView(cancelBtn, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(10) })
         btnRow.addView(unlockBtn, LinearLayout.LayoutParams(0, dp(46), 1f))
         content.addView(btnRow)
@@ -413,12 +413,13 @@ object SettingsBackupUi {
             ).apply { topMargin = dp(12) }
         }
         summaryCard.addView(TextView(activity).apply {
-            text = backup.summary.countsLine()
+            text = buildCountsLine(activity, backup.summary)
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(theme.primaryText)
         })
         val meta = buildMetaLine(
+            activity,
             backup.summary.createdAtMs,
             backup.summary.appVersion,
             backup.summary.encrypted,
@@ -466,8 +467,8 @@ object SettingsBackupUi {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(18) }
         }
-        val cancelBtn = sheetButton(activity, "Cancel", theme, accent = false, dp = ::dp)
-        val restoreBtn = sheetButton(activity, "Restore", theme, accent = true, dp = ::dp)
+        val cancelBtn = sheetButton(activity, activity.getString(R.string.common_cancel), theme, accent = false, dp = ::dp)
+        val restoreBtn = sheetButton(activity, activity.getString(R.string.backup_btn_restore), theme, accent = true, dp = ::dp)
         btnRow.addView(cancelBtn, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(10) })
         btnRow.addView(restoreBtn, LinearLayout.LayoutParams(0, dp(46), 1f))
         content.addView(btnRow)
@@ -620,14 +621,27 @@ object SettingsBackupUi {
         UiKit.showBottomSheetDialog(dialog, content, softInputAdjust = softInputAdjust)
     }
 
-    private fun buildMetaLine(createdAtMs: Long, appVersion: String, encrypted: Boolean): String {
+    private fun buildCountsLine(context: Activity, summary: SettingsBackup.BackupSummary): String {
+        val res = context.resources
+        val parts = ArrayList<String>(3)
+        parts.add(res.getQuantityString(R.plurals.backup_count_devices, summary.deviceCount, summary.deviceCount))
+        if (summary.smartLightCount > 0) {
+            parts.add(res.getQuantityString(R.plurals.backup_count_smart_lights, summary.smartLightCount, summary.smartLightCount))
+        }
+        if (summary.customThemeCount > 0) {
+            parts.add(res.getQuantityString(R.plurals.backup_count_custom_themes, summary.customThemeCount, summary.customThemeCount))
+        }
+        return parts.joinToString(" · ")
+    }
+
+    private fun buildMetaLine(context: Activity, createdAtMs: Long, appVersion: String, encrypted: Boolean): String {
         val parts = ArrayList<String>(3)
         if (createdAtMs > 0L) {
             val formatted = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(createdAtMs))
-            parts.add("Created $formatted")
+            parts.add(context.getString(R.string.backup_meta_created_fmt, formatted))
         }
         if (appVersion.isNotBlank()) parts.add("v$appVersion")
-        if (encrypted) parts.add("Encrypted")
+        if (encrypted) parts.add(context.getString(R.string.backup_meta_encrypted))
         return parts.joinToString(" · ")
     }
 }

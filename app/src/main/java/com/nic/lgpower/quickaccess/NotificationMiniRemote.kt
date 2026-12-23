@@ -244,8 +244,8 @@ object NotificationMiniRemote {
                 val pi = buildActionPendingIntent(appCtx, action, slot, targetId, target)
                 val isOpenPad = action == QuickAccessPrefs.MiniAction.OPEN_PAD
                 val iconRes = if (isOpenPad) QuickAccessPrefs.padModeIcon(preferredPad) else action.iconFor(caps)
-                val actionLabel = if (isOpenPad) QuickAccessPrefs.padModeFullLabel(preferredPad, caps) else action.labelFor(caps)
-                val shortLabel = if (isOpenPad) QuickAccessPrefs.padModeShortLabel(preferredPad, caps) else action.shortLabelFor(caps)
+                val actionLabel = if (isOpenPad) QuickAccessPrefs.padModeFullLabel(appCtx, preferredPad, caps) else action.labelFor(appCtx, caps)
+                val shortLabel = if (isOpenPad) QuickAccessPrefs.padModeShortLabel(appCtx, preferredPad, caps) else action.shortLabelFor(appCtx, caps)
 
                 compactViews.setViewVisibility(BTN_CONTAINER_IDS[slot], View.VISIBLE)
                 compactViews.setImageViewResource(BTN_ICON_IDS[slot], iconRes)
@@ -280,13 +280,13 @@ object NotificationMiniRemote {
             )
             dpadBindings.forEachIndexed { idx, (viewId, act) ->
                 if (viewId == R.id.mini_dpad_pad) {
-                    expandedViews.setContentDescription(viewId, QuickAccessPrefs.padModeFullLabel(overlayPad, caps))
+                    expandedViews.setContentDescription(viewId, QuickAccessPrefs.padModeFullLabel(appCtx, overlayPad, caps))
                     expandedViews.setOnClickPendingIntent(
                         viewId,
                         buildActionPendingIntent(appCtx, act, 20 + idx, targetId, target, overrideStartMode = overlayPad),
                     )
                 } else {
-                    expandedViews.setContentDescription(viewId, act.label)
+                    expandedViews.setContentDescription(viewId, appCtx.getString(act.labelRes))
                     expandedViews.setOnClickPendingIntent(
                         viewId,
                         buildActionPendingIntent(appCtx, act, 20 + idx, targetId, target),

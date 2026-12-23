@@ -40,7 +40,7 @@ fun Activity.showPcCategoryVisibilityDialog(
 ) {
     val cats = PcShortcutStore.allCategories(prefs).toTypedArray()
     val labels = cats.map {
-        if (it.key == PcShortcutStore.Category.CUSTOM.key) "${it.label} (uncheck → More ▾)" else it.label
+        if (it.key == PcShortcutStore.Category.CUSTOM.key) getString(R.string.pc_cat_uncheck_more_fmt, it.label) else it.label
     }.toTypedArray()
     val checked = BooleanArray(cats.size) { i -> PcShortcutStore.isCategoryVisible(prefs, cats[i].key) }
 
@@ -154,7 +154,7 @@ fun Activity.showCustomCategoryDialog(
         setPadding(dp(20), dp(12), dp(20), dp(4))
     }
 
-    val nameField = styledDialogInput(theme, "e.g. Gaming, Work, Browser", editing?.label ?: "")
+    val nameField = styledDialogInput(theme, getString(R.string.pc_cat_name_hint), editing?.label ?: "")
     val errView = TextView(this).apply {
         textSize = 12f
         setTextColor(0xFFE05555.toInt())
@@ -175,9 +175,9 @@ fun Activity.showCustomCategoryDialog(
         builder.setNeutralButton(R.string.common_delete) { _, _ ->
             val count = PcShortcutStore.listForCategoryKey(prefs, editing.key).size
             val msg = if (count > 0) {
-                "Delete \"${editing.label}\" and its $count shortcut${if (count == 1) "" else "s"}?"
+                resources.getQuantityString(R.plurals.pc_cat_delete_with_count, count, editing.label, count)
             } else {
-                "Delete category \"${editing.label}\"?"
+                getString(R.string.pc_cat_delete_empty_fmt, editing.label)
             }
             AlertDialog.Builder(this)
                 .setTitle(R.string.pc_category_delete_title)
@@ -249,8 +249,8 @@ fun Activity.showPcShortcutDialog(
 
     var selectedCategoryKey = initialCategoryKey
 
-    val specField = styledDialogInput(theme, "e.g. Alt+F4, Next, Prev, or pick a preset below", editing?.spec ?: "")
-    val labelField = styledDialogInput(theme, "Optional short label (auto from action)", editing?.label ?: "")
+    val specField = styledDialogInput(theme, getString(R.string.pc_shortcut_spec_hint), editing?.spec ?: "")
+    val labelField = styledDialogInput(theme, getString(R.string.pc_shortcut_label_hint), editing?.label ?: "")
     val errorView = TextView(this).apply {
         textSize = 12f
         setTextColor(0xFFE05555.toInt())
@@ -259,7 +259,7 @@ fun Activity.showPcShortcutDialog(
     }
 
     // Location selector pills (Top Bar + More ▾ categories)
-    root.addView(sectionLabel("LOCATION (TOP BAR OR MORE ▾)"))
+    root.addView(sectionLabel(getString(R.string.pc_shortcut_sec_location)))
     val catRow = WrapLayout(this).apply {
         hGapPx = dp(6)
         vGapPx = dp(6)
@@ -287,7 +287,7 @@ fun Activity.showPcShortcutDialog(
     root.addView(catRow)
 
     // Quick modifier toggles (Ctrl, Shift, Alt, Win)
-    root.addView(sectionLabel("MODIFIERS"))
+    root.addView(sectionLabel(getString(R.string.pc_shortcut_sec_modifiers)))
     val modRow = WrapLayout(this).apply {
         hGapPx = dp(6)
         vGapPx = dp(6)
@@ -390,21 +390,21 @@ fun Activity.showPcShortcutDialog(
     root.addView(specialToggle)
     root.addView(specialKeysWrap)
 
-    root.addView(sectionLabel("KEYS OR ACTION"))
+    root.addView(sectionLabel(getString(R.string.pc_shortcut_sec_keys)))
     root.addView(specField)
     root.addView(errorView)
 
-    root.addView(sectionLabel("BUTTON LABEL"))
+    root.addView(sectionLabel(getString(R.string.pc_shortcut_sec_label)))
     root.addView(labelField)
 
     // Categorized 1-tap Presets (Media, Miscellaneous, Display, Power, Keyboard)
-    root.addView(sectionLabel("QUICK PRESETS"))
+    root.addView(sectionLabel(getString(R.string.pc_shortcut_sec_presets)))
     val presetGroups = listOf(
-        PcShortcutStore.Category.MEDIA to "Media",
-        PcShortcutStore.Category.MISC to "Miscellaneous",
-        PcShortcutStore.Category.DISPLAY to "Display (Wi-Fi PC)",
-        PcShortcutStore.Category.POWER to "Power & System",
-        PcShortcutStore.Category.CUSTOM to "Keyboard",
+        PcShortcutStore.Category.MEDIA to getString(R.string.pc_preset_cat_media),
+        PcShortcutStore.Category.MISC to getString(R.string.pc_preset_cat_misc),
+        PcShortcutStore.Category.DISPLAY to getString(R.string.pc_preset_cat_display_wifi),
+        PcShortcutStore.Category.POWER to getString(R.string.pc_preset_cat_power),
+        PcShortcutStore.Category.CUSTOM to getString(R.string.pc_preset_cat_keyboard),
     )
     presetGroups.forEach { (cat, heading) ->
         val groupItems = PcShortcutStore.PRESETS.filter { it.category == cat }

@@ -28,20 +28,20 @@ import com.nic.lgpower.ui.views.UiKit
  */
 internal enum class SettingsPage(
     val containerId: Int,
-    val title: String,
+    @param:androidx.annotation.StringRes val titleRes: Int,
     val deviceScoped: Boolean = false,
 ) {
-    HUB(R.id.page_settings_hub, "Settings"),
-    DEVICES(R.id.page_devices, "Manage Devices"),
-    CONTROLS(R.id.page_controls, "Controls & Gestures", deviceScoped = true),
-    SHORTCUTS(R.id.page_shortcuts, "App Shortcuts", deviceScoped = true),
-    PC_FEATURES(R.id.page_pc_features, "TV HDMI Link", deviceScoped = true),
-    SMART_HOME(R.id.page_smart_home, "Smart Lights", deviceScoped = true),
-    DEVICE_APPEARANCE(R.id.page_device_appearance, "Theme & Accent", deviceScoped = true),
-    QUICK_ACCESS(R.id.page_quick_access, "Lock Screen Remote"),
-    APPEARANCE_GENERAL(R.id.page_appearance_general, "Appearance & Display"),
-    BACKUP(R.id.page_backup, "Backup & Restore"),
-    ABOUT(R.id.page_about, "About & Updates"),
+    HUB(R.id.page_settings_hub, R.string.common_settings),
+    DEVICES(R.id.page_devices, R.string.settings_page_devices),
+    CONTROLS(R.id.page_controls, R.string.settings_page_controls, deviceScoped = true),
+    SHORTCUTS(R.id.page_shortcuts, R.string.settings_hub_app_shortcuts, deviceScoped = true),
+    PC_FEATURES(R.id.page_pc_features, R.string.settings_hub_tv_hdmi_link, deviceScoped = true),
+    SMART_HOME(R.id.page_smart_home, R.string.settings_page_smart_home, deviceScoped = true),
+    DEVICE_APPEARANCE(R.id.page_device_appearance, R.string.settings_page_device_appearance, deviceScoped = true),
+    QUICK_ACCESS(R.id.page_quick_access, R.string.settings_page_quick_access),
+    APPEARANCE_GENERAL(R.id.page_appearance_general, R.string.settings_page_appearance_general),
+    BACKUP(R.id.page_backup, R.string.settings_page_backup),
+    ABOUT(R.id.page_about, R.string.settings_page_about),
 }
 
 internal class SettingsHubController(private val activity: SettingsActivity) {
@@ -163,18 +163,18 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
                 activity.getString(R.string.settings_hub_kodi_addons)
             page == SettingsPage.PC_FEATURES ->
                 activity.getString(R.string.settings_hub_tv_hdmi_link)
-            else -> page.title
+            else -> activity.getString(page.titleRes)
         }
 
         val subText = when {
             page.deviceScoped && activeDev != null ->
                 "${activeDev.name} · ${DeviceCapabilities.forDevice(activeDev).displayLabel}"
             page == SettingsPage.DEVICES ->
-                "Add, reorder, hide, or edit saved devices"
+                activity.getString(R.string.settings_sub_devices)
             page == SettingsPage.QUICK_ACCESS || page == SettingsPage.APPEARANCE_GENERAL || page == SettingsPage.BACKUP ->
-                "Applies across all devices"
+                activity.getString(R.string.settings_sub_all_devices)
             page == SettingsPage.ABOUT ->
-                "TV Power v${BuildConfig.VERSION_NAME}"
+                activity.getString(R.string.settings_sub_about_fmt, BuildConfig.VERSION_NAME)
             else -> ""
         }
         subtitleTv.text = subText
@@ -271,7 +271,7 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
                     titleTv.text = activity.getString(R.string.settings_hub_keyboard_shortcuts)
                     iconIv.setImageResource(R.drawable.ic_android_keyboard)
                     val keyCount = PcShortcutStore.list(prefs).size
-                    val sizeLabel = PcShortcutStore.getButtonSize(prefs).label
+                    val sizeLabel = PcShortcutStore.getButtonSize(prefs).label(activity)
                     sumTv.text = activity.resources.getQuantityString(
                         R.plurals.settings_hub_keyboard_shortcuts_summary,
                         keyCount,
@@ -315,23 +315,25 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
                 val nLights = SmartHomeStore.loadDevices(prefs, activeDev.id).size
                 val nGroups = SmartHomeStore.loadGroups(prefs, activeDev.id).size
                 val nPresets = SmartHomeStore.loadScenes(prefs, activeDev.id).size
+                val res = activity.resources
                 activity.findViewById<TextView>(R.id.tv_hub_smart_home_summary).text =
-                    "$nLights ${if (nLights == 1) "light" else "lights"} · " +
-                        "$nGroups ${if (nGroups == 1) "group" else "groups"} · " +
-                        "$nPresets ${if (nPresets == 1) "preset" else "presets"}"
+                    "${res.getQuantityString(R.plurals.settings_count_lights, nLights, nLights)} · " +
+                        "${res.getQuantityString(R.plurals.settings_count_groups, nGroups, nGroups)} · " +
+                        res.getQuantityString(R.plurals.settings_count_presets, nPresets, nPresets)
             }
 
-            // Device Appearance summary
+            // Device Appearance summary (check stored accent value rather than comparing English UI text)
             val devTheme = activity.findViewById<TextView>(R.id.tv_device_theme_settings_value)?.text?.toString().orEmpty()
             val devAccent = activity.findViewById<TextView>(R.id.tv_device_accent_summary)?.text?.toString().orEmpty()
-            val accentPart = if (devAccent.isNotBlank() && !devAccent.equals("Off", ignoreCase = true)) {
-                "Accent: $devAccent"
+            val hasCustomAccent = activeDev.accentColor != null
+            val accentPart = if (hasCustomAccent && devAccent.isNotBlank()) {
+                activity.getString(R.string.settings_hub_accent_fmt, devAccent)
             } else {
-                "No custom accent"
+                activity.getString(R.string.settings_hub_no_custom_accent)
             }
             activity.findViewById<TextView>(R.id.tv_hub_device_appearance_summary).text =
                 listOf(devTheme, accentPart).filter { it.isNotBlank() }.joinToString(" · ")
-                    .ifBlank { "Per-device theme & accent color" }
+                    .ifBlank { activity.getString(R.string.settings_hub_device_appearance_default) }
 
             // Device info icon + subtitle
             val infoIcon = activity.findViewById<ImageView>(R.id.iv_hub_device_info)
@@ -357,20 +359,23 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
         val miniEnabled = QuickAccessPrefs.isMiniRemoteEnabled(prefs) &&
             NotificationMiniRemote.hasNotificationPermission(activity)
         activity.findViewById<TextView>(R.id.tv_hub_quick_access_summary).text = if (miniEnabled) {
-            val targetLabel = QuickAccessPrefs.targetDisplayLabel(prefs, QuickAccessPrefs.getMiniRemoteTargetId(prefs))
-            "On · $targetLabel"
+            val targetLabel = QuickAccessPrefs.targetDisplayLabel(activity, prefs, QuickAccessPrefs.getMiniRemoteTargetId(prefs))
+            activity.getString(R.string.settings_hub_lock_screen_on_fmt, targetLabel)
         } else {
-            "Off · Tap to show quick controls on your lock screen"
+            activity.getString(R.string.settings_hub_lock_screen_off)
         }
 
+        val darkFallback = activity.getString(R.string.settings_theme_dark_fallback)
         val globalThemeName = activity.findViewById<TextView>(R.id.tv_current_theme)?.text?.toString()
-            ?.ifBlank { "Dark" } ?: "Dark"
+            ?.ifBlank { darkFallback } ?: darkFallback
         val keepScreenOn = prefs.getBoolean("keep_screen_on", false)
-        activity.findViewById<TextView>(R.id.tv_hub_appearance_summary).text =
-            if (keepScreenOn) "$globalThemeName · Keep screen on" else "$globalThemeName · Normal screen timeout"
+        activity.findViewById<TextView>(R.id.tv_hub_appearance_summary).text = activity.getString(
+            if (keepScreenOn) R.string.settings_hub_appearance_keep_on_fmt else R.string.settings_hub_appearance_normal_fmt,
+            globalThemeName,
+        )
 
         activity.findViewById<TextView>(R.id.tv_hub_about_summary).text =
-            "v${BuildConfig.VERSION_NAME} · Updates, release notes & feedback"
+            activity.getString(R.string.settings_hub_about_summary_fmt, BuildConfig.VERSION_NAME)
 
         updateHeader(currentPage)
     }

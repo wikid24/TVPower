@@ -11,6 +11,7 @@ mod input;
 mod service;
 mod tray;
 
+use crate::i18n::{fmt1, t, Str};
 use std::path::PathBuf;
 
 pub use dialogs::{apply_self_update, run_standalone_update_check};
@@ -73,16 +74,12 @@ pub fn run_cli(args: &[String]) {
         match install_windows_service(user_tokens_arg) {
             Ok(()) => {
                 if !quiet {
-                    show_info_box(
-                        "TV Power PC Server",
-                        "Windows Service installed and started!\n\n\
-                         The tray icon will remain in your taskbar for status & pairing PINs.",
-                    );
+                    show_info_box(t(Str::AppName), t(Str::DialogInstallServiceOk));
                 }
             }
             Err(e) => show_info_box(
-                "TV Power PC Server — Install Failed",
-                &format!("Could not install Windows Service:\n{}", e),
+                t(Str::DialogInstallServiceFailTitle),
+                &fmt1(Str::DialogInstallServiceFailBody, &e),
             ),
         }
         return;
@@ -91,16 +88,12 @@ pub fn run_cli(args: &[String]) {
         match uninstall_windows_service(user_tokens_arg) {
             Ok(()) => {
                 if !quiet {
-                    show_info_box(
-                        "TV Power PC Server",
-                        "Windows Service uninstalled.\n\n\
-                         You can still run TV Power PC Server anytime without admin rights.",
-                    );
+                    show_info_box(t(Str::AppName), t(Str::DialogUninstallServiceOk));
                 }
             }
             Err(e) => show_info_box(
-                "TV Power PC Server — Uninstall Failed",
-                &format!("Could not uninstall Windows Service:\n{}", e),
+                t(Str::DialogUninstallServiceFailTitle),
+                &fmt1(Str::DialogUninstallServiceFailBody, &e),
             ),
         }
         return;
@@ -109,17 +102,12 @@ pub fn run_cli(args: &[String]) {
         match fix_windows_firewall() {
             Ok(()) => {
                 if !quiet {
-                    show_info_box(
-                        "TV Power PC Server",
-                        "Windows Firewall rules updated!\n\n\
-                         Removed any stale block rules and allowed TV Power on ports 47890–47892.\n\
-                         Your phone should now discover and connect to this PC immediately.",
-                    );
+                    show_info_box(t(Str::AppName), t(Str::DialogFirewallOk));
                 }
             }
             Err(e) => show_info_box(
-                "TV Power PC Server — Firewall Update Failed",
-                &format!("Could not update Windows Firewall:\n{}", e),
+                t(Str::DialogFirewallFailTitle),
+                &fmt1(Str::DialogFirewallFailBody, &e),
             ),
         }
         return;
@@ -128,28 +116,25 @@ pub fn run_cli(args: &[String]) {
         match remove_windows_firewall() {
             Ok(()) => {
                 if !quiet {
-                    show_info_box(
-                        "TV Power PC Server",
-                        "All TV Power Windows Firewall rules have been removed.",
-                    );
+                    show_info_box(t(Str::AppName), t(Str::DialogFirewallRemoveOk));
                 }
             }
             Err(e) => show_info_box(
-                "TV Power PC Server — Firewall Removal Failed",
-                &format!("Could not remove Windows Firewall rules:\n{}", e),
+                t(Str::DialogFirewallRemoveFailTitle),
+                &fmt1(Str::DialogFirewallRemoveFailBody, &e),
             ),
         }
         return;
     }
     if args.iter().any(|a| a == "--start-service") {
         if let Err(e) = start_windows_service() {
-            show_info_box("TV Power PC Server", &e);
+            show_info_box(t(Str::AppName), &e);
         }
         return;
     }
     if args.iter().any(|a| a == "--stop-service") {
         if let Err(e) = stop_windows_service() {
-            show_info_box("TV Power PC Server", &e);
+            show_info_box(t(Str::AppName), &e);
         }
         return;
     }

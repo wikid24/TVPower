@@ -27,9 +27,9 @@ object RemotePrefs {
 }
 
 /** What the pill on the right of the d-pad controls (LG webOS). */
-enum class RightPill(val key: String, val label: String) {
-    BRIGHTNESS("brightness", "Brightness"),
-    CHANNEL("channel", "Channel buttons");
+enum class RightPill(val key: String, @param:androidx.annotation.StringRes val labelRes: Int) {
+    BRIGHTNESS("brightness", com.nic.lgpower.R.string.right_pill_brightness),
+    CHANNEL("channel", com.nic.lgpower.R.string.right_pill_channel);
 
     companion object {
         private const val PREF = "right_pill"

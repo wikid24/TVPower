@@ -156,7 +156,7 @@ fun Activity.createDraggableBottomSheet(
     }
 
     val handleZone = FrameLayout(this).apply {
-        contentDescription = "Drag to expand, contract, or close"
+        contentDescription = getString(com.nic.lgpower.R.string.sheet_drag_desc)
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(28),

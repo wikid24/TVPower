@@ -1,6 +1,9 @@
 package com.nic.lgpower.devices.pc
 
+import android.content.Context
 import android.content.SharedPreferences
+import androidx.annotation.StringRes
+import com.nic.lgpower.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -37,7 +40,7 @@ object PcShortcutStore {
         val label: String,
         val category: Category,
         val wireId: Int?,
-        val confirmMessage: String?,
+        @param:StringRes val confirmMessageRes: Int?,
         val btFallbackSpec: String?,
     ) {
         DISPLAY_INTERNAL("action:display_internal", "PC Only", Category.DISPLAY, WifiPcProto.SYS_DISPLAY_INTERNAL, null, "Win+P"),
@@ -46,10 +49,12 @@ object PcShortcutStore {
         DISPLAY_EXTERNAL("action:display_external", "2nd Screen", Category.DISPLAY, WifiPcProto.SYS_DISPLAY_EXTERNAL, null, "Win+P"),
         WAKE_ON_LAN("action:wol", "Wake on LAN", Category.POWER, null, null, null),
         LOCK("action:lock", "Lock", Category.POWER, WifiPcProto.SYS_LOCK, null, "Win+L"),
-        SLEEP("action:sleep", "Sleep", Category.POWER, WifiPcProto.SYS_SLEEP, "Put this PC to sleep?", null),
+        SLEEP("action:sleep", "Sleep", Category.POWER, WifiPcProto.SYS_SLEEP, R.string.pc_confirm_sleep, null),
         MONITOR_OFF("action:monitor_off", "Screen Off", Category.POWER, WifiPcProto.SYS_MONITOR_OFF, null, null),
-        REBOOT("action:reboot", "Reboot", Category.POWER, WifiPcProto.SYS_REBOOT, "Reboot this PC now?", null),
-        SHUTDOWN("action:shutdown", "Power Off", Category.POWER, WifiPcProto.SYS_SHUTDOWN, "Shut down this PC now?", null);
+        REBOOT("action:reboot", "Reboot", Category.POWER, WifiPcProto.SYS_REBOOT, R.string.pc_confirm_reboot, null),
+        SHUTDOWN("action:shutdown", "Power Off", Category.POWER, WifiPcProto.SYS_SHUTDOWN, R.string.pc_confirm_shutdown, null);
+
+        fun confirmMessage(context: Context): String? = confirmMessageRes?.let { context.getString(it) }
 
         companion object {
             fun fromSpec(spec: String): SystemAction? =
@@ -59,15 +64,17 @@ object PcShortcutStore {
 
     enum class ButtonSize(
         val key: String,
-        val label: String,
+        @param:StringRes val labelRes: Int,
         val textSp: Float,
         val padHDp: Int,
         val padVDp: Int,
         val gapDp: Int,
     ) {
-        SMALL("small", "Small", 11f, 10, 5, 6),
-        MEDIUM("medium", "Medium", 13.5f, 13, 8, 7),
-        LARGE("large", "Large", 15.5f, 16, 11, 8);
+        SMALL("small", R.string.pc_size_label_small, 11f, 10, 5, 6),
+        MEDIUM("medium", R.string.pc_size_label_medium, 13.5f, 13, 8, 7),
+        LARGE("large", R.string.pc_size_label_large, 15.5f, 16, 11, 8);
+
+        fun label(context: Context): String = context.getString(labelRes)
 
         companion object {
             fun fromKey(key: String?): ButtonSize =

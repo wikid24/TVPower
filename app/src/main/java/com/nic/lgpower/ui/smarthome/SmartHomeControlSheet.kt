@@ -85,7 +85,7 @@ fun SmartHomeUi.showControlSheet(
     val nameField = createImmediateKeyboardEditText(
         activity = activity,
         initialText = title,
-        hintText = if (group != null) "Group name" else "Light name",
+        hintText = activity.getString(if (group != null) R.string.lights_group_name_hint else R.string.lights_light_name_hint),
         theme = theme,
         d = d,
         titleStyle = true,
@@ -124,11 +124,11 @@ fun SmartHomeUi.showControlSheet(
     root.addView(nameField)
 
     val sub = if (group != null) {
-        "Tap name above to rename · ${currentTargets.size} ${if (currentTargets.size == 1) "light" else "lights"}"
+        activity.resources.getQuantityString(R.plurals.lights_rename_group_sub, currentTargets.size, currentTargets.size)
     } else {
         val dev = currentTargets.firstOrNull()
-        val driverName = dev?.let { SmartDriverRegistry.byId(it.driverId)?.displayName } ?: "Smart Light"
-        "Tap name above to rename · $driverName · ${dev?.host.orEmpty()}"
+        val driverName = dev?.let { SmartDriverRegistry.byId(it.driverId)?.displayName } ?: activity.getString(R.string.lights_smart_light_default)
+        activity.getString(R.string.lights_rename_device_sub_fmt, driverName, dev?.host.orEmpty())
     }
     val subtitleView = TextView(activity).apply {
         text = sub
@@ -206,7 +206,7 @@ fun SmartHomeUi.showControlSheet(
             textSize = 12f
             setTextColor(theme.secondaryText)
         }
-        root.addView(labeledSliderHeader("BRIGHTNESS", brightValue, theme))
+        root.addView(labeledSliderHeader(activity.getString(R.string.lights_section_brightness), brightValue, theme))
         root.addView(SeekBar(activity).apply {
             max = 99
             progress = liveBright - 1
@@ -242,7 +242,7 @@ fun SmartHomeUi.showControlSheet(
             textSize = 12f
             setTextColor(theme.secondaryText)
         }
-        root.addView(labeledSliderHeader("WHITE WARMTH (WARM ↔ COOL)", ctValue, theme))
+        root.addView(labeledSliderHeader(activity.getString(R.string.lights_section_warmth), ctValue, theme))
         root.addView(SeekBar(activity).apply {
             max = (maxCt - minCt) / 100
             progress = (liveCt - minCt) / 100
@@ -474,8 +474,11 @@ fun SmartHomeUi.showControlSheet(
                         }
                         currentTargets.clear()
                         currentTargets.addAll(allDevices.filter { it.id in selectedIds })
-                        subtitleView.text =
-                            "Tap name above to rename · ${currentTargets.size} ${if (currentTargets.size == 1) "light" else "lights"}"
+                        subtitleView.text = activity.resources.getQuantityString(
+                            R.plurals.lights_rename_group_sub,
+                            currentTargets.size,
+                            currentTargets.size,
+                        )
                         structureDirty = true
                     }
                 })

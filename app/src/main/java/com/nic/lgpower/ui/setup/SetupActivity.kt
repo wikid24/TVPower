@@ -153,7 +153,7 @@ class SetupActivity : ComponentActivity() {
         if (repairTarget != null) {
             findViewById<TextView>(R.id.setup_subtitle).text = getString(R.string.setup_pair_phone_with_fmt, repairTarget.name)
             findViewById<TextView>(R.id.bt_pc_hint).text =
-                "Bluetooth pairings don't transfer between phones. Pair this phone with ${repairTarget.name} using Scan for PCs or Make Discoverable — all your shortcuts and settings will be kept."
+                getString(R.string.setup_bt_repair_hint_fmt, repairTarget.name)
             findViewById<TextView>(R.id.btn_bt_back_network).text = getString(R.string.common_cancel)
         } else if (repairShieldTarget != null) {
             findViewById<TextView>(R.id.setup_subtitle).text = getString(R.string.setup_repair_device_fmt, repairShieldTarget.name)

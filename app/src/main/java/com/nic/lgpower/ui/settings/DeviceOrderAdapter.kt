@@ -219,7 +219,7 @@ internal class DeviceOrderAdapter(
         val kind = DeviceCapabilities.forDevice(tv).displayLabel
         val themeSuffix = tv.themeId?.let { ThemeManager.getThemeById(context, it)?.name }
             ?.let { " · $it" } ?: ""
-        val hiddenSuffix = if (tv.hiddenFromPills) " · hidden from bar" else ""
+        val hiddenSuffix = if (tv.hiddenFromPills) context.getString(R.string.device_hidden_from_bar_suffix) else ""
         val ipPart = if (tv.ip.isBlank() || isSmartHome) "" else " · ${tv.ip}"
         holder.subtitle.text = "$kind$ipPart$themeSuffix$hiddenSuffix"
         holder.subtitle.setTextColor(theme.secondaryText)
@@ -237,11 +237,9 @@ internal class DeviceOrderAdapter(
             devAccent ?: theme.secondaryText
         }
         holder.pillEye.imageTintList = ColorStateList.valueOf(eyeTint)
-        holder.pillEye.contentDescription = if (tv.hiddenFromPills) {
-            "Hidden from device pill bar. Tap to show."
-        } else {
-            "Shown on device pill bar. Tap to hide."
-        }
+        holder.pillEye.contentDescription = context.getString(
+            if (tv.hiddenFromPills) R.string.device_hidden_from_bar_desc else R.string.device_shown_on_bar_desc,
+        )
         holder.pillEye.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             onTogglePillVisibility(tv)

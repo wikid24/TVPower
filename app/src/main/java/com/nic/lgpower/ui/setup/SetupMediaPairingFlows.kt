@@ -104,7 +104,7 @@ internal fun SetupActivity.selectFireTv(ip: String, suggestedName: String?) {
             runOnUiThread {
                 if (!cancelled.get() && !addCancelled && !isFinishing) {
                     findViewById<TextView>(R.id.pairing_message).text =
-                        "Check your Fire TV screen and select\n\"Always allow from this computer\""
+                        getString(R.string.setup_fire_tv_allow_prompt)
                 }
             }
         }
@@ -127,14 +127,14 @@ internal fun SetupActivity.selectFireTv(ip: String, suggestedName: String?) {
                         ip,
                         deviceType = TvStore.TYPE_FIRE_TV,
                         suggestedName = suggestedName,
-                        customError = "ADB Debugging is not enabled on $ip.\nOn Fire TV go to Settings › My Fire TV › Developer Options › ADB Debugging and turn it ON.",
+                        customError = getString(R.string.setup_fire_tv_adb_disabled_fmt, ip),
                     )
                 is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.AuthRejected ->
                     showPairingFailed(
                         ip,
                         deviceType = TvStore.TYPE_FIRE_TV,
                         suggestedName = suggestedName,
-                        customError = "Debugging approval was declined on Fire TV.\nTap Retry and choose Always allow on your TV.",
+                        customError = getString(R.string.setup_fire_tv_declined),
                     )
                 is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.Error ->
                     showPairingFailed(ip, deviceType = TvStore.TYPE_FIRE_TV, suggestedName = suggestedName, customError = res.message)
@@ -156,7 +156,7 @@ internal fun SetupActivity.configurePinGroup(
     textSizeSp: Float = 20f,
     centered: Boolean = true,
     prefill: String = "",
-    submitLabel: String = "Pair",
+    submitLabel: String = getString(R.string.common_pair),
     cancelLabel: String? = null,
     onCancel: (() -> Unit)? = null,
 ): Triple<android.widget.EditText, TextView, android.widget.Button> {
@@ -225,16 +225,16 @@ internal fun SetupActivity.selectVizio(ip: String, suggestedName: String?) {
             }
             findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.GONE
             findViewById<TextView>(R.id.pairing_message).text =
-                "Enter the 4-digit PIN shown on your Vizio TV"
+                getString(R.string.setup_vizio_pin_prompt)
             val (pinField, pinError, pinSubmit) = configurePinGroup(
-                labelText = "4-DIGIT TV PIN",
+                labelText = getString(R.string.setup_vizio_pin_label),
                 hintText = "1234",
                 inputType = android.text.InputType.TYPE_CLASS_NUMBER,
                 maxLength = 4,
                 letterSpacing = 0.25f,
                 textSizeSp = 20f,
                 centered = true,
-                submitLabel = "Pair",
+                submitLabel = getString(R.string.common_pair),
             )
 
             val submit = {
@@ -301,17 +301,17 @@ internal fun SetupActivity.selectSony(ip: String, suggestedName: String?) {
 
     findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.GONE
     findViewById<TextView>(R.id.pairing_message).text =
-        "Enter the Pre-Shared Key (PSK) from\nSettings › Network › IP Control on your Sony TV"
+        getString(R.string.setup_sony_psk_prompt)
     val (pinField, pinError, pinSubmit) = configurePinGroup(
-        labelText = "PRE-SHARED KEY (PSK)",
-        hintText = "e.g. 0000",
+        labelText = getString(R.string.setup_sony_psk_label),
+        hintText = getString(R.string.setup_sony_psk_hint),
         inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
         maxLength = null,
         letterSpacing = 0.04f,
         textSizeSp = 16f,
         centered = false,
         prefill = "0000",
-        submitLabel = "Connect",
+        submitLabel = getString(R.string.common_connect),
     )
 
     val submit = {
@@ -396,7 +396,7 @@ internal fun SetupActivity.selectKodi(ip: String, suggestedName: String?) {
                     findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.GONE
                     findViewById<View>(R.id.pin_group).visibility = View.GONE
                     findViewById<TextView>(R.id.pairing_message).text =
-                        "Enter your Kodi web server credentials\n(Settings › Services › Control)"
+                        getString(R.string.setup_kodi_login_prompt)
 
                     val loginGroup = findViewById<View>(R.id.kodi_login_group)
                     val userField = findViewById<android.widget.EditText>(R.id.edit_kodi_username)
@@ -576,7 +576,7 @@ internal fun SetupActivity.selectJellyfin(ip: String, suggestedName: String?) {
             findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.GONE
             findViewById<View>(R.id.pin_group).visibility = View.GONE
             findViewById<TextView>(R.id.pairing_message).text =
-                "Sign in to $serverName\n(or leave Password blank and paste an API Key as Username)"
+                getString(R.string.setup_jellyfin_signin_prompt_fmt, serverName)
 
             val loginGroup = findViewById<View>(R.id.kodi_login_group)
             val userField = findViewById<android.widget.EditText>(R.id.edit_kodi_username)

@@ -131,9 +131,9 @@ class BluetoothWidgetService : Service() {
             com.nic.lgpower.ui.widgets.WidgetRenderer.refreshAllAsync(appCtx)
             mainHandler.post {
                 val msg = if (!BluetoothHidClient.isSupported()) {
-                    "Bluetooth PC mode requires Android 9 or newer"
+                    appCtx.getString(R.string.qa_err_bt_android9)
                 } else {
-                    "Bluetooth permission required — open TV Power"
+                    appCtx.getString(R.string.qa_err_bt_permission)
                 }
                 Toast.makeText(appCtx, msg, Toast.LENGTH_LONG).show()
             }

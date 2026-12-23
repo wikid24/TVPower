@@ -80,8 +80,7 @@ class DeviceDetailActivity : ComponentActivity() {
                 findViewById<View>(R.id.row_tv_ip).visibility = View.GONE
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
-                findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "Controls Wi-Fi smart lights (Yeelight LAN Control and future smart home drivers) directly over your local network. Individual bulbs and groups are managed on the Lights screen."
+                findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_smart_home)
                 findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_open_lights)
                 findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_lights)
             }
@@ -90,85 +89,73 @@ class DeviceDetailActivity : ComponentActivity() {
                 findViewById<EditText>(R.id.edit_tv_ip).isEnabled = false
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
-                findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "Connects directly over Bluetooth HID as a wireless mouse & keyboard. No companion software is needed on your PC."
+                findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_bt_pc)
                 findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_pc)
                 findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_pc)
             }
             isWifiPc -> {
                 findViewById<TextView>(R.id.label_tv_ip).text = getString(R.string.detail_pc_ip_address)
-                findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "Connects over Wi-Fi to TV Power PC Server (TCP 47891 / UDP 47892). The MAC address is used by the Wake-on-LAN shortcut to wake your PC from sleep or power-off."
+                findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_wifi_pc)
                 findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_pc)
                 findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_pc)
             }
             isShield -> {
-                findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "NVIDIA Shield connects over Wi-Fi or Ethernet on TCP port 6466. Assign a static IP in your router if the address changes. HDMI-CEC can wake the Shield when your TV turns on."
+                findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_shield)
                 findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_shield)
                 findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_shield)
             }
             isAndroidTv -> {
-                findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "Android TV / Google TV connects over Wi-Fi or Ethernet on TCP port 6466 using Android TV Remote Protocol v2 (Google TV Streamer, Sony Bravia, Walmart Onn, etc.)."
+                findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_android_tv)
             }
             isSamsung -> {
-                findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "Samsung Smart TV connects over Wi-Fi or Ethernet on ports 8001 / 8002. The MAC address is used for Wake-on-LAN to wake the TV from standby."
+                findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_samsung)
             }
             isRoku -> {
-                findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "Roku connects directly over Wi-Fi or Ethernet on ECP port 8060 with no PIN required. On Roku TVs, enable Settings â€º System â€º Power â€º Fast TV Start (or add the MAC address for Wake-on-LAN)."
+                findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_roku)
                 findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_roku)
                 findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_roku)
             }
             isFireTv -> {
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
-                findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "Controls Amazon Fire TV directly over local LAN ADB (port 5555). Keep ADB Debugging enabled under My Fire TV â€º Developer Options."
+                findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_fire_tv)
                 findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_fire_tv)
                 findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_fire_tv)
             }
             isVizio -> {
-                findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "Controls your Vizio SmartCast TV over local HTTPS (port 7345) using your paired PIN token. MAC address enables Wake-on-LAN."
+                findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_vizio)
                 findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_vizio)
                 findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_tv)
             }
             isSony -> {
-                findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "Controls your Sony Bravia TV over local IP Control (JSON-RPC + IRCC on port 80) with your Pre-Shared Key. MAC address enables Wake-on-LAN."
+                findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_sony)
                 findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_sony)
                 findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_tv)
             }
             isKodi -> {
                 findViewById<TextView>(R.id.label_tv_ip).text = getString(R.string.detail_kodi_address)
-                findViewById<EditText>(R.id.edit_tv_ip).hint = "192.168.1.x or 192.168.1.x:8080"
+                findViewById<EditText>(R.id.edit_tv_ip).hint = getString(R.string.detail_ip_hint_port_fmt, 8080)
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
-                findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "Controls Kodi Media Center over local JSON-RPC 2.0 HTTP (default port 8080)."
+                findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_kodi)
                 findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_kodi)
                 findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_kodi)
             }
             isPlex -> {
                 findViewById<TextView>(R.id.label_tv_ip).text = getString(R.string.detail_plex_address)
-                findViewById<EditText>(R.id.edit_tv_ip).hint = "192.168.1.x or 192.168.1.x:32500"
+                findViewById<EditText>(R.id.edit_tv_ip).hint = getString(R.string.detail_ip_hint_port_fmt, 32500)
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
-                findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "Controls your Plex player over the local Plex Companion HTTP API (default port 32500). Ensure \"Advertise as player\" is enabled on the Plex app."
+                findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_plex)
                 findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_plex)
                 findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_plex)
             }
             isJellyfin -> {
                 findViewById<TextView>(R.id.label_tv_ip).text = getString(R.string.detail_jellyfin_address)
-                findViewById<EditText>(R.id.edit_tv_ip).hint = "192.168.1.x or 192.168.1.x:8096"
+                findViewById<EditText>(R.id.edit_tv_ip).hint = getString(R.string.detail_ip_hint_port_fmt, 8096)
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
-                findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "Controls active Jellyfin players via your local Jellyfin server (default port 8096). Tap Player on the remote to switch which TV/PC player is controlled."
+                findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_jellyfin)
                 findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_jellyfin)
                 findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_jellyfin)
             }
@@ -178,10 +165,10 @@ class DeviceDetailActivity : ComponentActivity() {
             when {
                 isBtPc || isShield || isAndroidTv || isVizio -> {
                     val (extraKey, btnLabel) = when {
-                        isBtPc -> SetupActivity.EXTRA_REPAIR_BT_ID to "Pair / Re-pair with this phone"
-                        isShield -> SetupActivity.EXTRA_REPAIR_SHIELD_ID to "Re-pair NVIDIA Shield"
-                        isAndroidTv -> SetupActivity.EXTRA_REPAIR_SHIELD_ID to "Re-pair Android TV"
-                        else -> SetupActivity.EXTRA_REPAIR_VIZIO_ID to "Re-pair Vizio PIN"
+                        isBtPc -> SetupActivity.EXTRA_REPAIR_BT_ID to getString(R.string.detail_repair_bt)
+                        isShield -> SetupActivity.EXTRA_REPAIR_SHIELD_ID to getString(R.string.detail_repair_shield)
+                        isAndroidTv -> SetupActivity.EXTRA_REPAIR_SHIELD_ID to getString(R.string.detail_repair_android_tv)
+                        else -> SetupActivity.EXTRA_REPAIR_VIZIO_ID to getString(R.string.detail_repair_vizio)
                     }
                     visibility = View.VISIBLE
                     text = btnLabel
@@ -269,7 +256,7 @@ class DeviceDetailActivity : ComponentActivity() {
                     isJellyfin -> getString(R.string.detail_remove_msg_jellyfin)
                     else -> getString(R.string.detail_remove_msg_tv)
                 },
-                buttonText = "Remove",
+                buttonText = getString(R.string.common_remove),
                 cancelClosesScreen = false,
                 onAccept = {
                     removed = true
@@ -318,9 +305,9 @@ class DeviceDetailActivity : ComponentActivity() {
             else -> {
                 if (enteredIp != current.ip) {
                     val msg = if (TvStore.isKodi(current) || TvStore.isPlex(current) || TvStore.isJellyfin(current)) {
-                        "Invalid LAN IP or IP:port — kept previous address"
+                        getString(R.string.detail_invalid_ip_port_kept)
                     } else {
-                        "Invalid LAN IP address — kept previous address"
+                        getString(R.string.detail_invalid_ip_kept)
                     }
                     android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
                 }
@@ -370,8 +357,8 @@ class DeviceDetailActivity : ComponentActivity() {
             }
             setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
         }
-        val userField = styledField("Username (e.g. kodi)", existingUser, android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        val passField = styledField("Password (blank if none)", existingPass, android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val userField = styledField(getString(R.string.detail_kodi_user_hint), existingUser, android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        val passField = styledField(getString(R.string.detail_kodi_pass_hint), existingPass, android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
         val col = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding((20 * d).toInt(), (12 * d).toInt(), (20 * d).toInt(), (4 * d).toInt())

@@ -12,178 +12,190 @@ import com.nic.lgpower.R
  */
 enum class RemoteExtraButton(
     val id: String,
-    val defaultLabel: String,
-    val defaultTitle: String,
-    val description: String,
+    @param:androidx.annotation.StringRes val defaultLabelRes: Int,
+    @param:androidx.annotation.StringRes val defaultTitleRes: Int,
+    @param:androidx.annotation.StringRes val descriptionRes: Int,
     val iconRes: Int,
 ) {
     SCREEN_OFF(
         id = "screen_off",
-        defaultLabel = "Screen",
-        defaultTitle = "Screen Off",
-        description = "Turn off the OLED panel while audio keeps playing",
+        defaultLabelRes = R.string.action_screen_short,
+        defaultTitleRes = R.string.extra_screen_off_title,
+        descriptionRes = R.string.extra_screen_off_desc,
         iconRes = R.drawable.ic_screen_off,
     ),
     PICTURE(
         id = "picture",
-        defaultLabel = "Picture",
-        defaultTitle = "Picture Mode",
-        description = "Switch LG picture presets (Cinema, Game, Filmmaker…)",
+        defaultLabelRes = R.string.extra_picture_short,
+        defaultTitleRes = R.string.remote_picture_mode,
+        descriptionRes = R.string.extra_picture_desc,
         iconRes = R.drawable.ic_picture,
     ),
     SOUND(
         id = "sound",
-        defaultLabel = "Sound",
-        defaultTitle = "Sound Mode",
-        description = "Switch LG sound presets (Standard, Movie, AI Sound+…)",
+        defaultLabelRes = R.string.extra_sound_short,
+        defaultTitleRes = R.string.remote_sound_mode,
+        descriptionRes = R.string.extra_sound_desc,
         iconRes = R.drawable.ic_sound,
     ),
     MORE_ACTIONS(
         id = "more_actions",
-        defaultLabel = "More",
-        defaultTitle = "More Actions (…)",
-        description = "Open the LG Magic Remote on-screen actions menu",
+        defaultLabelRes = R.string.common_more,
+        defaultTitleRes = R.string.extra_more_actions_title,
+        descriptionRes = R.string.extra_more_actions_desc,
         iconRes = R.drawable.ic_more_actions,
     ),
     AMBIENT(
         id = "ambient",
-        defaultLabel = "Ambient",
-        defaultTitle = "Ambient / Art Mode",
-        description = "Toggle Samsung Ambient or Frame Art Mode",
+        defaultLabelRes = R.string.action_ambient_short,
+        defaultTitleRes = R.string.action_ambient,
+        descriptionRes = R.string.extra_ambient_desc,
         iconRes = R.drawable.ic_picture,
     ),
     GUIDE(
         id = "guide",
-        defaultLabel = "Guide",
-        defaultTitle = "TV Guide",
-        description = "Open the live TV program guide",
+        defaultLabelRes = R.string.action_guide_short,
+        defaultTitleRes = R.string.action_tv_guide,
+        descriptionRes = R.string.extra_guide_desc,
         iconRes = R.drawable.ic_guide,
     ),
     CAPTIONS(
         id = "captions",
-        defaultLabel = "CC",
-        defaultTitle = "Closed Captions (CC)",
-        description = "Toggle subtitles or closed captions",
+        defaultLabelRes = R.string.action_captions_short,
+        defaultTitleRes = R.string.action_captions,
+        descriptionRes = R.string.extra_captions_desc,
         iconRes = R.drawable.ic_captions,
     ),
     INFO(
         id = "info",
-        defaultLabel = "Info",
-        defaultTitle = "Info / Details",
-        description = "Show program, stream, or media details",
+        defaultLabelRes = R.string.extra_info_short,
+        defaultTitleRes = R.string.extra_info_title,
+        descriptionRes = R.string.extra_info_desc,
         iconRes = R.drawable.ic_info,
     ),
     OSD(
         id = "osd",
-        defaultLabel = "OSD",
-        defaultTitle = "Playback OSD",
-        description = "Open Kodi's on-screen playback menu",
+        defaultLabelRes = R.string.extra_osd_short,
+        defaultTitleRes = R.string.extra_osd_title,
+        descriptionRes = R.string.extra_osd_desc,
         iconRes = R.drawable.ic_tune,
     ),
     STOP(
         id = "stop",
-        defaultLabel = "Stop",
-        defaultTitle = "Stop Playback",
-        description = "Fully stop active media playback",
+        defaultLabelRes = R.string.action_stop,
+        defaultTitleRes = R.string.extra_stop_title,
+        descriptionRes = R.string.extra_stop_desc,
         iconRes = R.drawable.ic_media_stop,
     ),
     AUDIO_TRACK(
         id = "audio_track",
-        defaultLabel = "Audio",
-        defaultTitle = "Audio Track",
-        description = "Cycle audio tracks / languages during playback",
+        defaultLabelRes = R.string.extra_audio_short,
+        defaultTitleRes = R.string.extra_audio_title,
+        descriptionRes = R.string.extra_audio_desc,
         iconRes = R.drawable.ic_audio_track,
     ),
     EXIT(
         id = "exit",
-        defaultLabel = "Exit",
-        defaultTitle = "Exit",
-        description = "Close open TV menus or apps immediately",
+        defaultLabelRes = R.string.common_exit,
+        defaultTitleRes = R.string.common_exit,
+        descriptionRes = R.string.extra_exit_desc,
         iconRes = R.drawable.ic_exit_to_app,
     ),
     INSTANT_REPLAY(
         id = "instant_replay",
-        defaultLabel = "Replay",
-        defaultTitle = "Instant Replay",
-        description = "Jump back ~10 seconds on Roku",
+        defaultLabelRes = R.string.action_replay_short,
+        defaultTitleRes = R.string.action_instant_replay,
+        descriptionRes = R.string.extra_replay_desc,
         iconRes = R.drawable.ic_replay,
     ),
     FIND_REMOTE(
         id = "find_remote",
-        defaultLabel = "Find",
-        defaultTitle = "Find Remote",
-        description = "Chime your physical Roku voice remote",
+        defaultLabelRes = R.string.action_find_short,
+        defaultTitleRes = R.string.action_find_remote,
+        descriptionRes = R.string.extra_find_remote_desc,
         iconRes = R.drawable.ic_find_remote,
     ),
     SEARCH(
         id = "search",
-        defaultLabel = "Search",
-        defaultTitle = "Search",
-        description = "Jump straight to search on the device",
+        defaultLabelRes = R.string.action_search,
+        defaultTitleRes = R.string.action_search,
+        descriptionRes = R.string.extra_search_desc,
         iconRes = R.drawable.ic_search,
     ),
     DEVICE_SETTINGS(
         id = "device_settings",
-        defaultLabel = "Settings",
-        defaultTitle = "Device Settings",
-        description = "Open system settings directly",
+        defaultLabelRes = R.string.common_settings,
+        defaultTitleRes = R.string.action_device_settings,
+        descriptionRes = R.string.extra_device_settings_desc,
         iconRes = R.drawable.ic_settings,
     ),
     REWIND(
         id = "rewind",
-        defaultLabel = "Rewind",
-        defaultTitle = "Rewind",
-        description = "Seek or rewind media playback",
+        defaultLabelRes = R.string.remote_rewind,
+        defaultTitleRes = R.string.remote_rewind,
+        descriptionRes = R.string.extra_rewind_desc,
         iconRes = R.drawable.ic_rewind,
     ),
     PLAY_PAUSE(
         id = "play_pause",
-        defaultLabel = "Play/Pause",
-        defaultTitle = "Play / Pause",
-        description = "Play or pause current media",
+        defaultLabelRes = R.string.remote_play_pause,
+        defaultTitleRes = R.string.action_play_pause_spaced,
+        descriptionRes = R.string.extra_play_pause_desc,
         iconRes = R.drawable.ic_play_pause,
     ),
     FAST_FORWARD(
         id = "fast_forward",
-        defaultLabel = "Forward",
-        defaultTitle = "Fast Forward",
-        description = "Seek or fast-forward media playback",
+        defaultLabelRes = R.string.remote_forward,
+        defaultTitleRes = R.string.action_fast_forward,
+        descriptionRes = R.string.extra_fast_forward_desc,
         iconRes = R.drawable.ic_fast_forward,
     ),
     NUMPAD(
         id = "numpad",
-        defaultLabel = "Numpad",
-        defaultTitle = "123 Numpad",
-        description = "Open the 0–9 channel number pad",
+        defaultLabelRes = R.string.extra_numpad_short,
+        defaultTitleRes = R.string.extra_numpad_title,
+        descriptionRes = R.string.extra_numpad_desc,
         iconRes = 0,
     ),
     COLORS(
         id = "colors",
-        defaultLabel = "Colors",
-        defaultTitle = "Color Buttons",
-        description = "Show the Red / Green / Yellow / Blue quick row",
+        defaultLabelRes = R.string.extra_colors_short,
+        defaultTitleRes = R.string.extra_colors_title,
+        descriptionRes = R.string.extra_colors_desc,
         iconRes = R.drawable.ic_colors,
     );
 
-    fun labelFor(deviceType: String): String = when {
-        this == CAPTIONS && deviceType == TvStore.TYPE_KODI -> "Subs"
-        else -> defaultLabel
+    @androidx.annotation.StringRes
+    fun labelResFor(deviceType: String): Int = when {
+        this == CAPTIONS && deviceType == TvStore.TYPE_KODI -> R.string.action_subtitles_short
+        else -> defaultLabelRes
     }
 
-    fun titleFor(deviceType: String): String = when {
-        this == CAPTIONS && deviceType == TvStore.TYPE_KODI -> "Subtitles"
-        this == INFO && deviceType == TvStore.TYPE_SONY -> "Info / Display"
-        else -> defaultTitle
+    @androidx.annotation.StringRes
+    fun titleResFor(deviceType: String): Int = when {
+        this == CAPTIONS && deviceType == TvStore.TYPE_KODI -> R.string.action_subtitles
+        this == INFO && deviceType == TvStore.TYPE_SONY -> R.string.extra_info_sony_title
+        else -> defaultTitleRes
     }
 
-    fun descriptionFor(deviceType: String): String = when {
-        this == CAPTIONS && deviceType == TvStore.TYPE_KODI -> "Cycle subtitle tracks in Kodi"
-        this == DEVICE_SETTINGS && deviceType == TvStore.TYPE_FIRE_TV -> "Open Fire TV system settings"
-        this == DEVICE_SETTINGS && deviceType == TvStore.TYPE_SHIELD -> "Open Shield system settings"
-        this == DEVICE_SETTINGS && deviceType == TvStore.TYPE_ANDROID_TV -> "Open Android TV system settings"
-        this == DEVICE_SETTINGS && deviceType == TvStore.TYPE_JELLYFIN -> "Open Jellyfin client settings"
-        else -> description
+    @androidx.annotation.StringRes
+    fun descriptionResFor(deviceType: String): Int = when {
+        this == CAPTIONS && deviceType == TvStore.TYPE_KODI -> R.string.extra_captions_kodi_desc
+        this == DEVICE_SETTINGS && deviceType == TvStore.TYPE_FIRE_TV -> R.string.extra_device_settings_fire_desc
+        this == DEVICE_SETTINGS && deviceType == TvStore.TYPE_SHIELD -> R.string.extra_device_settings_shield_desc
+        this == DEVICE_SETTINGS && deviceType == TvStore.TYPE_ANDROID_TV -> R.string.extra_device_settings_android_tv_desc
+        this == DEVICE_SETTINGS && deviceType == TvStore.TYPE_JELLYFIN -> R.string.extra_device_settings_jellyfin_desc
+        else -> descriptionRes
     }
+
+    fun labelFor(context: android.content.Context, deviceType: String): String =
+        context.getString(labelResFor(deviceType))
+
+    fun titleFor(context: android.content.Context, deviceType: String): String =
+        context.getString(titleResFor(deviceType))
+
+    fun descriptionFor(context: android.content.Context, deviceType: String): String =
+        context.getString(descriptionResFor(deviceType))
 
     companion object {
         private const val KEY_HIDDEN_PREFIX = "remote_extras_hidden_"
@@ -291,19 +303,20 @@ enum class RemoteExtraButton(
                 .apply()
         }
 
-        /** Human-readable summary for the Settings Controls row (e.g. `"4 of 6 shown"` or `"All hidden"`). */
+        /** Human-readable localized summary for the Settings Controls row. */
         fun summaryFor(
+            context: android.content.Context,
             prefs: SharedPreferences,
             deviceId: String?,
             deviceType: String,
         ): String {
             val available = availableFor(deviceType)
-            if (available.isEmpty()) return "None"
+            if (available.isEmpty()) return context.getString(R.string.common_none)
             val visible = visibleFor(prefs, deviceId, deviceType)
             return when {
-                visible.isEmpty() -> "All hidden"
-                visible.size == available.size -> "All ${available.size} shown"
-                else -> "${visible.size} of ${available.size} shown"
+                visible.isEmpty() -> context.getString(R.string.extra_summary_all_hidden)
+                visible.size == available.size -> context.getString(R.string.extra_summary_all_shown_fmt, available.size)
+                else -> context.getString(R.string.extra_summary_partial_fmt, visible.size, available.size)
             }
         }
 

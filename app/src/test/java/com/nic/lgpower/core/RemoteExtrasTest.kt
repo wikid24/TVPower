@@ -13,8 +13,8 @@ class RemoteExtrasTest {
         val kodi = RemoteExtraButton.availableFor(TvStore.TYPE_KODI)
         assertTrue(RemoteExtraButton.REWIND in kodi && RemoteExtraButton.PLAY_PAUSE in kodi && RemoteExtraButton.FAST_FORWARD in kodi)
         assertTrue(RemoteExtraButton.STOP in kodi && RemoteExtraButton.OSD in kodi && RemoteExtraButton.AUDIO_TRACK in kodi)
-        assertEquals("Subs", RemoteExtraButton.CAPTIONS.labelFor(TvStore.TYPE_KODI))
-        assertEquals("Subtitles", RemoteExtraButton.CAPTIONS.titleFor(TvStore.TYPE_KODI))
+        assertEquals(com.nic.lgpower.R.string.action_subtitles_short, RemoteExtraButton.CAPTIONS.labelResFor(TvStore.TYPE_KODI))
+        assertEquals(com.nic.lgpower.R.string.action_subtitles, RemoteExtraButton.CAPTIONS.titleResFor(TvStore.TYPE_KODI))
 
         val roku = RemoteExtraButton.availableFor(TvStore.TYPE_ROKU)
         assertTrue(RemoteExtraButton.REWIND in roku && RemoteExtraButton.PLAY_PAUSE in roku && RemoteExtraButton.FAST_FORWARD in roku)
@@ -69,7 +69,6 @@ class RemoteExtrasTest {
         // Default unconfigured state returns curated 6-button defaults on Kodi
         val defaultKodi = RemoteExtraButton.visibleFor(prefs, "kodi-1", TvStore.TYPE_KODI)
         assertEquals(6, defaultKodi.size)
-        assertEquals("6 of 8 shown", RemoteExtraButton.summaryFor(prefs, "kodi-1", TvStore.TYPE_KODI))
 
         // Hide everything except Rewind, Play/Pause, Stop on kodi-1 only
         RemoteExtraButton.setVisibleFor(
@@ -82,7 +81,6 @@ class RemoteExtrasTest {
             listOf(RemoteExtraButton.REWIND, RemoteExtraButton.PLAY_PAUSE, RemoteExtraButton.STOP),
             RemoteExtraButton.visibleFor(prefs, "kodi-1", TvStore.TYPE_KODI),
         )
-        assertEquals("3 of 8 shown", RemoteExtraButton.summaryFor(prefs, "kodi-1", TvStore.TYPE_KODI))
 
         // A second Kodi instance remains untouched with its defaults
         assertEquals(6, RemoteExtraButton.visibleFor(prefs, "kodi-2", TvStore.TYPE_KODI).size)
@@ -90,7 +88,6 @@ class RemoteExtrasTest {
         // Hide all collapses cleanly to empty
         RemoteExtraButton.setVisibleFor(prefs, "kodi-1", TvStore.TYPE_KODI, emptySet())
         assertTrue(RemoteExtraButton.visibleFor(prefs, "kodi-1", TvStore.TYPE_KODI).isEmpty())
-        assertEquals("All hidden", RemoteExtraButton.summaryFor(prefs, "kodi-1", TvStore.TYPE_KODI))
 
         // Reset restores curated defaults
         RemoteExtraButton.resetToDefaults(prefs, "kodi-1")

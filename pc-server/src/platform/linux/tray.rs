@@ -3,6 +3,7 @@
 use super::input::{dlopen, dlsym, geteuid, hostname, spawn_and_reap, token_store_path, LinuxInputBackend, RTLD_LAZY};
 use super::service::check_for_updates;
 use crate::auth::AuthStore;
+use crate::i18n::{fmt1, fmt2, t, Str};
 use crate::server::{local_lan_ip, start_server, ServerNotice};
 use crate::updater;
 use std::ffi::{c_char, c_int, c_ulong, c_void, CString};
@@ -13,7 +14,7 @@ use std::time::Duration;
 
 pub(super) fn send_desktop_notification(title: &str, body: &str) {
     let mut cmd = Command::new("notify-send");
-    cmd.args(["-a", "TV Power PC Server", title, body]);
+    cmd.args(["-a", t(Str::AppName), title, body]);
     spawn_and_reap(cmd);
 }
 
@@ -145,14 +146,10 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     ind_status(ind, 1);
 
     let menu = gtk_menu_new();
-    let lbl_title = CString::new(format!(
-        "TV Power PC Server v{} ({})",
-        updater::CURRENT_VERSION, ip
-    ))
-    .unwrap();
-    let lbl_backend = CString::new(format!("Backend: {}", backend_label)).unwrap();
-    let lbl_update = CString::new("Check for Updates").unwrap();
-    let lbl_quit = CString::new("Quit TV Power Server").unwrap();
+    let lbl_title = CString::new(fmt2(Str::LinuxTrayTitle, updater::CURRENT_VERSION, ip)).unwrap();
+    let lbl_backend = CString::new(fmt1(Str::LinuxTrayBackend, backend_label)).unwrap();
+    let lbl_update = CString::new(t(Str::LinuxTrayCheckUpdates)).unwrap();
+    let lbl_quit = CString::new(t(Str::LinuxTrayQuit)).unwrap();
 
     let item_title = gtk_item(lbl_title.as_ptr());
     gtk_sens(item_title, 0);
@@ -165,7 +162,7 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     extern "C" fn on_tray_check_update(_widget: *mut c_void, _data: *mut c_void) {
         let _ = thread::spawn(|| {
             if let Err(e) = check_for_updates(false) {
-                send_desktop_notification("TV Power Update Check Failed", &e);
+                send_desktop_notification(t(Str::LinuxNotifUpdateCheckFailedTitle), &e);
             }
         });
     }
@@ -225,8 +222,8 @@ pub fn run_app(headless: bool) {
             );
             if !headless {
                 send_desktop_notification(
-                    "TV Power Pairing PIN",
-                    &format!("{} wants to connect.\nPIN: {}", client_name, pin),
+                    t(Str::LinuxNotifPinTitle),
+                    &fmt2(Str::LinuxNotifPinBody, &client_name, &pin),
                 );
             }
         }

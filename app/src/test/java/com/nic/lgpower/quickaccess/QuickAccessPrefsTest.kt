@@ -108,12 +108,12 @@ class QuickAccessPrefsTest {
         assertEquals(QuickAccessPrefs.MiniAction.DEFAULT_PC_BT_BUTTONS, btEffective)
 
         // Pad start modes & labels: TVs explicitly mention D-Pad; PCs include Trackpad, Keyboard, Shortcuts, Apps
-        assertEquals("D-Pad / Touchpad / Swipe Pad", QuickAccessPrefs.MiniAction.OPEN_PAD.labelFor(DeviceCapabilities.WEBOS))
-        assertEquals("D-Pad / Touchpad / Swipe Pad", QuickAccessPrefs.MiniAction.OPEN_PAD.labelFor(DeviceCapabilities.SHIELD))
-        assertEquals("D-Pad / Swipe Pad", QuickAccessPrefs.MiniAction.OPEN_PAD.labelFor(DeviceCapabilities.ROKU))
-        assertEquals("D-Pad / Swipe Pad", QuickAccessPrefs.MiniAction.OPEN_PAD.labelFor(DeviceCapabilities.SAMSUNG))
-        assertEquals("D-Pad / Swipe Pad", QuickAccessPrefs.MiniAction.OPEN_PAD.labelFor(DeviceCapabilities.ANDROID_TV))
-        assertEquals("Trackpad & Keyboard", QuickAccessPrefs.MiniAction.OPEN_PAD.labelFor(DeviceCapabilities.PC_WIFI))
+        assertEquals(com.nic.lgpower.R.string.pad_action_pointer, QuickAccessPrefs.MiniAction.OPEN_PAD.labelResFor(DeviceCapabilities.WEBOS))
+        assertEquals(com.nic.lgpower.R.string.pad_action_pointer, QuickAccessPrefs.MiniAction.OPEN_PAD.labelResFor(DeviceCapabilities.SHIELD))
+        assertEquals(com.nic.lgpower.R.string.pad_action_swipe, QuickAccessPrefs.MiniAction.OPEN_PAD.labelResFor(DeviceCapabilities.ROKU))
+        assertEquals(com.nic.lgpower.R.string.pad_action_swipe, QuickAccessPrefs.MiniAction.OPEN_PAD.labelResFor(DeviceCapabilities.SAMSUNG))
+        assertEquals(com.nic.lgpower.R.string.pad_action_swipe, QuickAccessPrefs.MiniAction.OPEN_PAD.labelResFor(DeviceCapabilities.ANDROID_TV))
+        assertEquals(com.nic.lgpower.R.string.pad_action_pc, QuickAccessPrefs.MiniAction.OPEN_PAD.labelResFor(DeviceCapabilities.PC_WIFI))
 
         val pcModes = QuickAccessPrefs.PadStartMode.optionsFor(wifiPc)
         assertEquals(
@@ -171,11 +171,11 @@ class QuickAccessPrefsTest {
         assertEquals(QuickAccessPrefs.PadStartMode.DPAD, QuickAccessPrefs.getInAppPreferredPadMode(prefs, samsung))
 
         // Full & short labels match device terminology
-        assertEquals("Touchpad", QuickAccessPrefs.padModeFullLabel(QuickAccessPrefs.PadStartMode.TOUCHPAD, DeviceCapabilities.WEBOS))
-        assertEquals("Trackpad", QuickAccessPrefs.padModeFullLabel(QuickAccessPrefs.PadStartMode.TOUCHPAD, DeviceCapabilities.PC_WIFI))
-        assertEquals("Swipe Pad", QuickAccessPrefs.padModeFullLabel(QuickAccessPrefs.PadStartMode.SWIPE, DeviceCapabilities.SHIELD))
-        assertEquals("Swipe", QuickAccessPrefs.padModeShortLabel(QuickAccessPrefs.PadStartMode.SWIPE, DeviceCapabilities.SHIELD))
-        assertEquals("D-Pad", QuickAccessPrefs.padModeShortLabel(QuickAccessPrefs.PadStartMode.DPAD, DeviceCapabilities.SHIELD))
+        assertEquals(com.nic.lgpower.R.string.remote_touchpad, QuickAccessPrefs.padModeFullLabelRes(QuickAccessPrefs.PadStartMode.TOUCHPAD, DeviceCapabilities.WEBOS))
+        assertEquals(com.nic.lgpower.R.string.setup_quick_trackpad, QuickAccessPrefs.padModeFullLabelRes(QuickAccessPrefs.PadStartMode.TOUCHPAD, DeviceCapabilities.PC_WIFI))
+        assertEquals(com.nic.lgpower.R.string.remote_swipe_pad, QuickAccessPrefs.padModeFullLabelRes(QuickAccessPrefs.PadStartMode.SWIPE, DeviceCapabilities.SHIELD))
+        assertEquals(com.nic.lgpower.R.string.action_swipe_short, QuickAccessPrefs.padModeShortLabelRes(QuickAccessPrefs.PadStartMode.SWIPE, DeviceCapabilities.SHIELD))
+        assertEquals(com.nic.lgpower.R.string.remote_dpad_title, QuickAccessPrefs.padModeShortLabelRes(QuickAccessPrefs.PadStartMode.DPAD, DeviceCapabilities.SHIELD))
     }
 
     private fun fakePrefs(): SharedPreferences = com.nic.lgpower.testutil.InMemorySharedPreferences()

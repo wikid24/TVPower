@@ -23,7 +23,7 @@ internal fun WidgetConfigActivity.openDpadSlotPicker(slotIndex: Int, theme: Them
     val target = resolveEffectiveTarget()
     val caps = target?.let { DeviceCapabilities.forDevice(it) }
     val inAppPadLabel = target?.let {
-        QuickAccessPrefs.padModeFullLabel(QuickAccessPrefs.getInAppPreferredPadMode(prefs, it), caps)
+        QuickAccessPrefs.padModeFullLabel(this, QuickAccessPrefs.getInAppPreferredPadMode(prefs, it), caps)
     }
     val current = dpadSlots.getOrNull(slotIndex)
     val options = WidgetCommand.dpadSlotOptionsFor(target, QuickAccessPrefs.controllableDevices(prefs))
@@ -40,9 +40,9 @@ internal fun WidgetConfigActivity.openDpadSlotPicker(slotIndex: Int, theme: Them
     )
     val items = options.map { cmd ->
         val lbl = if (cmd == WidgetCommand.OPEN_PAD && inAppPadLabel != null) {
-            getString(R.string.widget_pad_default_suffix_fmt, cmd.labelFor(caps), inAppPadLabel)
+            getString(R.string.widget_pad_default_suffix_fmt, cmd.labelFor(this, caps), inAppPadLabel)
         } else {
-            cmd.labelFor(caps)
+            cmd.labelFor(this, caps)
         }
         Triple(cmd.id, lbl, cmd == current)
     }
@@ -70,19 +70,19 @@ internal fun WidgetConfigActivity.openBarSlotEditor(
 ) {
     val current = buttons.getOrNull(slotIndex) ?: return
     val inAppPadLabel = target?.let {
-        QuickAccessPrefs.padModeFullLabel(QuickAccessPrefs.getInAppPreferredPadMode(prefs, it), caps)
+        QuickAccessPrefs.padModeFullLabel(this, QuickAccessPrefs.getInAppPreferredPadMode(prefs, it), caps)
     }
     val items = buildList {
         if (buttons.size > minButtons) {
-            add(Triple("__remove__", getString(R.string.widget_remove_button_fmt, current.shortLabelFor(caps)), false))
+            add(Triple("__remove__", getString(R.string.widget_remove_button_fmt, current.shortLabelFor(this@openBarSlotEditor, caps)), false))
         }
         options.forEach { cmd ->
             // Allow keeping current slot or picking any command not already in another slot
             if (cmd == current || cmd !in buttons) {
                 val lbl = if (cmd == WidgetCommand.OPEN_PAD && inAppPadLabel != null) {
-                    "${cmd.labelFor(caps)} (default: $inAppPadLabel)"
+                    getString(R.string.widget_pad_default_suffix_fmt, cmd.labelFor(this@openBarSlotEditor, caps), inAppPadLabel)
                 } else {
-                    cmd.labelFor(caps)
+                    cmd.labelFor(this@openBarSlotEditor, caps)
                 }
                 add(Triple(cmd.id, lbl, cmd == current))
             }
@@ -117,13 +117,13 @@ internal fun WidgetConfigActivity.openBarAddButtonPicker(
         return
     }
     val inAppPadLabel = target?.let {
-        QuickAccessPrefs.padModeFullLabel(QuickAccessPrefs.getInAppPreferredPadMode(prefs, it), caps)
+        QuickAccessPrefs.padModeFullLabel(this, QuickAccessPrefs.getInAppPreferredPadMode(prefs, it), caps)
     }
     val items = available.map { cmd ->
         val lbl = if (cmd == WidgetCommand.OPEN_PAD && inAppPadLabel != null) {
-            "${cmd.labelFor(caps)} (default: $inAppPadLabel)"
+            getString(R.string.widget_pad_default_suffix_fmt, cmd.labelFor(this, caps), inAppPadLabel)
         } else {
-            cmd.labelFor(caps)
+            cmd.labelFor(this, caps)
         }
         Triple(cmd.id, lbl, false)
     }
@@ -179,13 +179,13 @@ internal fun WidgetConfigActivity.openCommandPicker(
 ) {
     val effectiveTarget = QuickAccessPrefs.resolveControllableDevice(prefs, targetDeviceId)
     val inAppPad = effectiveTarget?.let {
-        QuickAccessPrefs.padModeFullLabel(QuickAccessPrefs.getInAppPreferredPadMode(prefs, it), targetCaps)
+        QuickAccessPrefs.padModeFullLabel(this, QuickAccessPrefs.getInAppPreferredPadMode(prefs, it), targetCaps)
     }
     val items = allowed.map { cmd ->
         val label = if (cmd == WidgetCommand.OPEN_PAD && inAppPad != null) {
-            "${cmd.labelFor(targetCaps)} (default: $inAppPad)"
+            getString(R.string.widget_pad_default_suffix_fmt, cmd.labelFor(this, targetCaps), inAppPad)
         } else {
-            cmd.labelFor(targetCaps)
+            cmd.labelFor(this, targetCaps)
         }
         Triple(cmd.id, label, cmd == qaCommand)
     }
@@ -238,10 +238,10 @@ internal fun WidgetConfigActivity.openAppPicker(theme: ThemeConfig, apps: List<D
 internal fun WidgetConfigActivity.lightsTargetLabel(): String {
     val profiles = TvStore.list(prefs).filter { TvStore.isSmartHome(it) }
     val profile = profiles.firstOrNull { it.id == qaLightsProfileId } ?: profiles.firstOrNull()
-        ?: return "No Smart Lights added"
-    if (qaLightsGroupId.isBlank()) return "All lights (${profile.name})"
+        ?: return getString(R.string.widget_no_smart_lights)
+    if (qaLightsGroupId.isBlank()) return getString(R.string.widget_all_lights_fmt, profile.name)
     val grp = SmartHomeStore.loadGroups(prefs, profile.id).firstOrNull { it.id == qaLightsGroupId }
-    return if (grp != null) "${grp.name} (${profile.name})" else "All lights (${profile.name})"
+    return if (grp != null) "${grp.name} (${profile.name})" else getString(R.string.widget_all_lights_fmt, profile.name)
 }
 
 internal fun WidgetConfigActivity.openLightsTargetPicker(theme: ThemeConfig) {
@@ -272,7 +272,7 @@ internal fun WidgetConfigActivity.openLightsActionPicker(theme: ThemeConfig) {
     val scenes = if (qaLightsProfileId.isNotBlank()) SmartHomeStore.loadScenes(prefs, qaLightsProfileId) else emptyList()
     val items = buildList {
         LightsPowerMode.entries.forEach { m ->
-            add(Triple("pwr:${m.id}", m.label, qaLightsSceneId.isBlank() && qaLightsMode == m))
+            add(Triple("pwr:${m.id}", getString(m.labelRes), qaLightsSceneId.isBlank() && qaLightsMode == m))
         }
         scenes.forEach { s ->
             add(Triple("scn:${s.id}|${s.name}", getString(R.string.widget_preset_fmt, s.name), qaLightsSceneId == s.id))
@@ -282,7 +282,7 @@ internal fun WidgetConfigActivity.openLightsActionPicker(theme: ThemeConfig) {
         if (key.startsWith("scn:")) {
             val rest = key.removePrefix("scn:").split('|', limit = 2)
             qaLightsSceneId = rest.getOrElse(0) { "" }
-            qaLightsSceneName = rest.getOrElse(1) { "Preset" }
+            qaLightsSceneName = rest.getOrElse(1) { getString(R.string.widget_preset_label) }
         } else {
             qaLightsSceneId = ""
             qaLightsSceneName = ""

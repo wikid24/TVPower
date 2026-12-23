@@ -53,7 +53,7 @@ object QuickActionExecutor {
         deadlineMs: Long = 0L,
     ): ActionOutcome {
         val target = QuickAccessPrefs.resolveControllableDevice(prefs, configuredTargetId)
-            ?: return ActionOutcome(false, message = "No controllable device saved")
+            ?: return ActionOutcome(false, message = context.getString(com.nic.lgpower.R.string.quickpad_no_device))
         return executeActionForTarget(context, prefs, target, action, deadlineMs)
     }
 
@@ -74,7 +74,7 @@ object QuickActionExecutor {
             TvHdmiLink.maybeTriggerAutoSwitch(appCtx, prefs, target.id, fromHeadless = true)
             val driver = RemoteDriverRegistry.forDevice(target)
             val outcome = driver?.executeAction(appCtx, prefs, target, action, deadlineMs)
-                ?: ActionOutcome(false, target.name, "Unsupported device type")
+                ?: ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_unsupported_device))
             // Blind UDP Wake-on-LAN doesn't prove LAN reachability — don't poison home fingerprints or force dot green.
             if (!outcome.wolSent) {
                 if (outcome.ok && !TvStore.isBtPc(target)) {
@@ -196,13 +196,13 @@ object QuickActionExecutor {
     }
 
     private fun btFailureMessage(context: Context, pc: TvStore.Tv): String {
-        if (!BluetoothHidClient.isSupported()) return "Bluetooth PC mode requires Android 9 or newer"
+        if (!BluetoothHidClient.isSupported()) return context.getString(com.nic.lgpower.R.string.qa_err_bt_android9)
         val bt = BluetoothHidClient.peekInstance() ?: BluetoothHidClient.getInstance(context.applicationContext)
         return when (bt.state()) {
-            BluetoothHidClient.State.BluetoothOff -> "Bluetooth is off"
-            BluetoothHidClient.State.NeedsPermission -> "Bluetooth permission required — open TV Power"
-            is BluetoothHidClient.State.NotPaired -> "${pc.name} is not paired over Bluetooth"
-            else -> "${pc.name} Bluetooth not connected"
+            BluetoothHidClient.State.BluetoothOff -> context.getString(com.nic.lgpower.R.string.quickpad_bt_off)
+            BluetoothHidClient.State.NeedsPermission -> context.getString(com.nic.lgpower.R.string.qa_err_bt_permission)
+            is BluetoothHidClient.State.NotPaired -> context.getString(com.nic.lgpower.R.string.qa_err_bt_not_paired_fmt, pc.name)
+            else -> context.getString(com.nic.lgpower.R.string.qa_err_bt_not_connected_fmt, pc.name)
         }
     }
 
@@ -227,7 +227,7 @@ object QuickActionExecutor {
                 bt.forceReconnect(pc.bluetoothAddress)
             }
         }
-        return ActionOutcome(false, pc.name, "Could not send command to ${pc.name}")
+        return ActionOutcome(false, pc.name, context.getString(com.nic.lgpower.R.string.qa_err_send_failed_fmt, pc.name))
     }
 
     internal fun executePcSinkAction(
@@ -283,7 +283,7 @@ object QuickActionExecutor {
             TvHdmiLink.maybeTriggerAutoSwitch(appCtx, prefs, target.id, fromHeadless = true)
             val driver = RemoteDriverRegistry.forDevice(target)
             val outcome = driver?.launchApp(appCtx, prefs, target, appId, appTitle)
-                ?: ActionOutcome(false, target.name, "App launching isn't supported on ${target.name}")
+                ?: ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_apps_unsupported_fmt, target.name))
             if (outcome.ok && !TvStore.isBtPc(target)) {
                 HomeNetworkDetector.recordHomeNetwork(appCtx, prefs)
             }
@@ -309,9 +309,9 @@ object QuickActionExecutor {
         HeadlessIdleReaper.onBackgroundCommandStarted(appCtx)
         try {
             val target = QuickAccessPrefs.resolveControllableDevice(prefs, configuredTargetId)
-                ?: return ActionOutcome(false, message = "No PC device saved")
+                ?: return ActionOutcome(false, message = appCtx.getString(com.nic.lgpower.R.string.qa_err_no_pc_saved))
             if (!TvStore.isPc(target)) {
-                return ActionOutcome(false, target.name, "Key shortcuts are only supported on PC devices")
+                return ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_shortcuts_pc_only))
             }
             val sys = PcShortcutStore.SystemAction.fromSpec(spec)
             val isPowerDownAction = sys == PcShortcutStore.SystemAction.LOCK ||
@@ -323,18 +323,18 @@ object QuickActionExecutor {
             }
             if (sys == PcShortcutStore.SystemAction.WAKE_ON_LAN) {
                 if (macList(target.mac).isEmpty()) {
-                    return ActionOutcome(false, target.name, "No MAC address saved for ${target.name}")
+                    return ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_no_mac_fmt, target.name))
                 }
                 val sent = WakeOnLan.send(appCtx, target.ip, target.mac)
                 return if (sent) ActionOutcome(true, target.name, wolSent = true)
-                else ActionOutcome(false, target.name, "Invalid MAC address for ${target.name}")
+                else ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_invalid_mac_fmt, target.name))
             }
             val isWifi = TvStore.isWifiPc(target)
             if (isWifi) {
                 val wifi = ensureWifiPcConnected(appCtx, target)
                 if (wifi == null) {
                     WidgetConnectionStatus.recordResult(appCtx, target.id, connected = false)
-                    return ActionOutcome(false, target.name, "${target.name} is not connected")
+                    return ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.quickpad_device_not_connected_fmt, target.name))
                 }
                 if (sys != null) {
                     val wireId = sys.wireId
@@ -344,32 +344,32 @@ object QuickActionExecutor {
                         if (fb != null) {
                             wifi.sendShortcut(fb)
                         } else {
-                            return ActionOutcome(false, target.name, "${sys.label} requires Wi-Fi PC Server")
+                            return ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_requires_wifi_pc_fmt, sys.label))
                         }
                     }
                     val flushed = wifi.flushPendingActions(600L)
                     if (flushed) HomeNetworkDetector.recordHomeNetwork(appCtx, prefs)
                     WidgetConnectionStatus.recordResult(appCtx, target.id, connected = flushed)
                     return if (flushed) ActionOutcome(true, target.name)
-                    else ActionOutcome(false, target.name, "Could not send command to ${target.name}")
+                    else ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_send_failed_fmt, target.name))
                 }
                 val parsed = HidProtocol.parseShortcut(spec)
-                    ?: return ActionOutcome(false, target.name, "Invalid shortcut ${shortcutLabel.ifBlank { spec }}")
+                    ?: return ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_invalid_shortcut_fmt, shortcutLabel.ifBlank { spec }))
                 wifi.sendShortcut(parsed)
                 val flushed = wifi.flushPendingActions(600L)
                 if (flushed) HomeNetworkDetector.recordHomeNetwork(appCtx, prefs)
                 WidgetConnectionStatus.recordResult(appCtx, target.id, connected = flushed)
                 return if (flushed) ActionOutcome(true, target.name)
-                else ActionOutcome(false, target.name, "Could not send command to ${target.name}")
+                else ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_send_failed_fmt, target.name))
             }
 
             // Bluetooth PC path: validate shortcut before connecting and verify HID report delivery
             val btShortcut: HidProtocol.ParsedShortcut = if (sys != null) {
                 sys.btFallbackSpec?.let { HidProtocol.parseShortcut(it) }
-                    ?: return ActionOutcome(false, target.name, "${sys.label} requires Wi-Fi PC Server")
+                    ?: return ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_requires_wifi_pc_fmt, sys.label))
             } else {
                 HidProtocol.parseShortcut(spec)
-                    ?: return ActionOutcome(false, target.name, "Invalid shortcut ${shortcutLabel.ifBlank { spec }}")
+                    ?: return ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_invalid_shortcut_fmt, shortcutLabel.ifBlank { spec }))
             }
             val outcome = runVerifiedBtSend(appCtx, target, connectTimeoutMs = 5_000L) { bt ->
                 bt.sendShortcut(btShortcut)

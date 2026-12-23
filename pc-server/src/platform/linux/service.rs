@@ -1,6 +1,7 @@
 //! Linux systemd service + udev rule installer and CLI self-updater.
 
 use super::tray::send_desktop_notification;
+use crate::i18n::{fmt1, fmt2, t, Str};
 use crate::updater;
 use std::fs;
 use std::path::PathBuf;
@@ -72,22 +73,20 @@ pub fn uninstall_systemd_service() -> Result<(), String> {
 pub fn check_for_updates(apply: bool) -> Result<(), String> {
     let info = updater::fetch_latest_release()?;
     if !updater::is_newer(&info.version, updater::CURRENT_VERSION) {
-        let msg = format!(
-            "TV Power PC Server v{} is up to date.",
-            updater::CURRENT_VERSION
-        );
+        let msg = fmt1(Str::LinuxNotifUpToDateBody, updater::CURRENT_VERSION);
         println!("{}", msg);
-        send_desktop_notification("TV Power PC Server", &msg);
+        send_desktop_notification(t(Str::AppName), &msg);
         return Ok(());
     }
 
-    let avail_msg = format!(
-        "TV Power PC Server v{} is available (installed: v{}). Run `tvpower-server --update` to install.",
-        info.version, updater::CURRENT_VERSION
+    let avail_msg = fmt2(
+        Str::LinuxNotifUpdateAvailBody,
+        &info.version,
+        updater::CURRENT_VERSION,
     );
     println!("{}", avail_msg);
     if !apply {
-        send_desktop_notification("TV Power Update Available", &avail_msg);
+        send_desktop_notification(t(Str::LinuxNotifUpdateAvailTitle), &avail_msg);
         return Ok(());
     }
 

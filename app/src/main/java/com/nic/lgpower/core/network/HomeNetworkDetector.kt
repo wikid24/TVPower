@@ -54,12 +54,18 @@ object HomeNetworkDetector {
     private const val PROBE_CACHE_TTL_MS = 20_000L
     private const val MONITOR_DEBOUNCE_MS = 900L
 
-    enum class Reachability(val isAvailable: Boolean, val shortStatus: String) {
-        AVAILABLE(true, ""),
-        AWAY_NO_WIFI(false, "No Wi-Fi"),
-        AWAY_DIFFERENT_NETWORK(false, "Away"),
-        BT_UNAVAILABLE(false, "BT off"),
-        NO_TARGET(false, "No device"),
+    enum class Reachability(
+        val isAvailable: Boolean,
+        @param:androidx.annotation.StringRes val shortStatusRes: Int,
+    ) {
+        AVAILABLE(true, 0),
+        AWAY_NO_WIFI(false, com.nic.lgpower.R.string.reach_no_wifi),
+        AWAY_DIFFERENT_NETWORK(false, com.nic.lgpower.R.string.reach_away),
+        BT_UNAVAILABLE(false, com.nic.lgpower.R.string.reach_bt_off),
+        NO_TARGET(false, com.nic.lgpower.R.string.reach_no_device);
+
+        fun shortStatus(context: Context): String =
+            if (shortStatusRes == 0) "" else context.getString(shortStatusRes)
     }
 
     internal data class WifiSnapshot(

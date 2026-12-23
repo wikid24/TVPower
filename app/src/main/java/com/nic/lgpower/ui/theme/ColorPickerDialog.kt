@@ -138,13 +138,13 @@ fun Activity.showColorPicker(
     LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         val cancel = TextView(context).apply {
-            text = "Cancel"; textSize = 16f; gravity = Gravity.CENTER
+            text = context.getString(R.string.common_cancel); textSize = 16f; gravity = Gravity.CENTER
             setTextColor(theme.secondaryText)
             setPadding(0, dp(12f), 0, dp(4f))
             setOnClickListener { dialog.dismiss() }
         }
         val done = TextView(context).apply {
-            text = "Done"; textSize = 16f; gravity = Gravity.CENTER
+            text = context.getString(R.string.common_done); textSize = 16f; gravity = Gravity.CENTER
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(theme.btnAccentBg)
             setPadding(0, dp(12f), 0, dp(4f))

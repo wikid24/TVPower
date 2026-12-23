@@ -33,15 +33,15 @@ import com.nic.lgpower.ui.views.showPickerSheet
 internal fun MainActivity.showPicturePicker() {
     // LG C4 SDR picture modes — the API doesn't expose a modes list
     val modes = listOf(
-        "vivid"      to "Vivid",
-        "standard"   to "Standard",
-        "eco"        to "Eco",
-        "cinema"     to "Cinema",
-        "expert1"    to "Expert (Bright Room)",
-        "expert2"    to "Expert (Dark Room)",
-        "game"       to "Game Optimizer",
-        "filmMaker"  to "Filmmaker Mode",
-        "sports"     to "Sports",
+        "vivid"      to getString(R.string.lg_pic_vivid),
+        "standard"   to getString(R.string.lg_pic_standard),
+        "eco"        to getString(R.string.lg_pic_eco),
+        "cinema"     to getString(R.string.lg_pic_cinema),
+        "expert1"    to getString(R.string.lg_pic_expert1),
+        "expert2"    to getString(R.string.lg_pic_expert2),
+        "game"       to getString(R.string.lg_pic_game),
+        "filmMaker"  to getString(R.string.lg_pic_filmmaker),
+        "sports"     to getString(R.string.lg_pic_sports),
     )
     if (isDemoActive()) {
         displayPicturePicker(modes, "cinema")
@@ -72,13 +72,13 @@ internal fun MainActivity.displayPicturePicker(modes: List<Pair<String, String>>
 
 internal fun MainActivity.showSoundPicker() {
     val modes = listOf(
-        "standard"    to "Standard",
-        "movie"       to "Movie",
-        "music"       to "Music",
-        "sports"      to "Sports",
-        "game"        to "Game",
-        "news"        to "News",
-        "aiSoundPlus" to "AI Sound+",
+        "standard"    to getString(R.string.lg_pic_standard),
+        "movie"       to getString(R.string.lg_sound_movie),
+        "music"       to getString(R.string.lg_sound_music),
+        "sports"      to getString(R.string.lg_pic_sports),
+        "game"        to getString(R.string.lg_sound_game),
+        "news"        to getString(R.string.lg_sound_news),
+        "aiSoundPlus" to getString(R.string.lg_sound_ai_plus),
     )
     if (isDemoActive()) {
         displaySoundPicker(modes, "movie")
@@ -187,7 +187,7 @@ internal fun MainActivity.showTextInputDialog() {
             return true
         }
         if (!pcSink().isConnected()) {
-            error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
+            error = getString(if (wifiPcMode) R.string.pc_not_connected_wifi else R.string.pc_not_connected_bt)
             return false
         }
         if (edit.cursorDelta < 0) {
@@ -212,7 +212,7 @@ internal fun MainActivity.showTextInputDialog() {
     }
     var searchOnly = lgMode && TypingSupport.isRefused(appPrefs)
     if (pcMode && !isDemoActive() && !pcSink().isConnected()) {
-        error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
+        error = getString(if (wifiPcMode) R.string.pc_not_connected_wifi else R.string.pc_not_connected_bt)
     }
     fun showStatus() {
         val e = error
@@ -224,9 +224,9 @@ internal fun MainActivity.showTextInputDialog() {
             }
             focus == KeyboardFocus.NO_FIELD -> {
                 status.text = if (shieldMode) {
-                    "Select a text field on your ${if (androidTvMode) "Android TV" else "Shield"} (keys still send directly)"
+                    getString(R.string.remote_select_field_shield_fmt, if (androidTvMode) "Android TV" else "Shield")
                 } else {
-                    "Select a text field on the TV first"
+                    getString(R.string.remote_select_field_tv)
                 }
                 status.setTextColor(theme.secondaryText)
             }
@@ -260,7 +260,7 @@ internal fun MainActivity.showTextInputDialog() {
         }
         if (pcMode) {
             if (!pcSink().isConnected()) {
-                error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
+                error = getString(if (wifiPcMode) R.string.pc_not_connected_wifi else R.string.pc_not_connected_bt)
                 showStatus()
                 reconnectActivePc()
                 return
@@ -322,7 +322,7 @@ internal fun MainActivity.showTextInputDialog() {
                         }
                         CommandResult.NeedsPairing -> {
                             if (dialog.isShowing) {
-                                error = "Device requires authentication — check settings"
+                                error = getString(R.string.remote_auth_required)
                                 showStatus()
                             }
                         }
@@ -342,7 +342,7 @@ internal fun MainActivity.showTextInputDialog() {
                         is WebOsClient.Result.Success -> WebOsClient.TypeResult.Typed
                         is WebOsClient.Result.NeedsPairing -> WebOsClient.TypeResult.NeedsPairing
                         is WebOsClient.Result.Error -> WebOsClient.TypeResult.Failed(
-                            if (isPermissionError(r.message)) "This TV won't open links from this app" else r.message)
+                            if (isPermissionError(r.message)) getString(R.string.remote_tv_link_blocked) else r.message)
                     }
                 }
                 else -> client.typeText(text)
@@ -359,7 +359,7 @@ internal fun MainActivity.showTextInputDialog() {
                 }
                 error = when (result) {
                     is WebOsClient.TypeResult.NeedsPairing -> getString(R.string.err_tv_accept_pairing)
-                    is WebOsClient.TypeResult.Failed -> result.message.ifEmpty { "The device rejected the text" }
+                    is WebOsClient.TypeResult.Failed -> result.message.ifEmpty { getString(R.string.remote_text_rejected) }
                     else -> null
                 }
                 showStatus()
@@ -379,7 +379,7 @@ internal fun MainActivity.showTextInputDialog() {
                 if (flushPcDialogEdit() && pcSink().isConnected()) {
                     pcSink().sendKeyTap(HidProtocol.KEY_BACKSPACE)
                 } else {
-                    error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
+                    error = getString(if (wifiPcMode) R.string.pc_not_connected_wifi else R.string.pc_not_connected_bt)
                     showStatus()
                 }
             }
@@ -396,7 +396,7 @@ internal fun MainActivity.showTextInputDialog() {
                             if (flushPcDialogEdit() && pcSink().isConnected()) {
                                 pcSink().sendKeyTap(HidProtocol.KEY_BACKSPACE)
                             } else {
-                                error = if (wifiPcMode) "PC not connected over Wi-Fi" else "PC not connected over Bluetooth"
+                                error = getString(if (wifiPcMode) R.string.pc_not_connected_wifi else R.string.pc_not_connected_bt)
                                 showStatus()
                             }
                         }

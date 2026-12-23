@@ -156,7 +156,7 @@ internal fun MainActivity.renderRemoteExtrasBar(force: Boolean = false) {
                 minimumWidth = 0
                 minHeight = 0
                 minimumHeight = 0
-                contentDescription = extra.titleFor(deviceType)
+                contentDescription = extra.titleFor(context, deviceType)
                 background = circleDrawable()
                 layoutParams = LinearLayout.LayoutParams(btnSizePx, btnSizePx)
                 setRipple(this, ripple)
@@ -171,7 +171,7 @@ internal fun MainActivity.renderRemoteExtrasBar(force: Boolean = false) {
                 if (extra != RemoteExtraButton.COLORS) {
                     imageTintList = iconTint
                 }
-                contentDescription = extra.titleFor(deviceType)
+                contentDescription = extra.titleFor(context, deviceType)
                 background = circleDrawable()
                 layoutParams = LinearLayout.LayoutParams(btnSizePx, btnSizePx)
                 setRipple(this, ripple)
@@ -210,7 +210,7 @@ internal fun MainActivity.renderRemoteExtrasBar(force: Boolean = false) {
         }
 
         val label = TextView(this).apply {
-            text = extra.labelFor(deviceType)
+            text = extra.labelFor(context, deviceType)
             setTextColor(theme.secondaryText)
             textSize = if (visibleButtons.size >= 7 && !useHorizontalScroll) 10f else 10.5f
             maxLines = 1

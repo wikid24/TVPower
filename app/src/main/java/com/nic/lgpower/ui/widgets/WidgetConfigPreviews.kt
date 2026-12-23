@@ -124,11 +124,11 @@ private fun WidgetConfigActivity.buildQuickActionPreview(theme: ThemeConfig): Vi
     val preferredPad = QuickAccessPrefs.getInAppPreferredPadMode(prefs, target)
     val autoTitle = when (action) {
         is WidgetAction.DeviceCmd -> if (action.command == WidgetCommand.OPEN_PAD && target != null) {
-            QuickAccessPrefs.padModeShortLabel(preferredPad, caps)
+            QuickAccessPrefs.padModeShortLabel(this, preferredPad, caps)
         } else {
-            action.command.shortLabelFor(caps)
+            action.command.shortLabelFor(this, caps)
         }
-        else -> action.defaultLabel()
+        else -> action.defaultLabel(this)
     }
     val title = customLabelText.trim().ifBlank { autoTitle }
     val subtitle = when (action) {
@@ -230,8 +230,9 @@ private fun WidgetConfigActivity.buildMiniRemotePreview(theme: ThemeConfig): Vie
     fun dp(v: Int) = (v * d).toInt()
     val target = resolveEffectiveTarget()
     val caps = target?.let { DeviceCapabilities.forDevice(it) }
-    val headerTitle = customLabelText.trim().ifBlank { target?.name ?: "TV Power" }
-    val rightBadge = target?.let { DeviceCapabilities.forDevice(it).shortLabel } ?: "Follow active"
+    val headerTitle = customLabelText.trim().ifBlank { target?.name ?: getString(R.string.app_name) }
+    val rightBadge = target?.let { DeviceCapabilities.forDevice(it).shortLabel }
+        ?: getString(R.string.widget_follow_active_short)
 
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -349,7 +350,7 @@ private fun WidgetConfigActivity.buildDpadRemotePreview(theme: ThemeConfig): Vie
         layoutParams = LinearLayout.LayoutParams(dp(14), dp(14))
     })
     padPill.addView(TextView(this).apply {
-        text = QuickAccessPrefs.padModeShortLabel(overlayPad, caps)
+        text = QuickAccessPrefs.padModeShortLabel(this@buildDpadRemotePreview, overlayPad, caps)
         textSize = 11f
         setTypeface(null, Typeface.BOLD)
         setTextColor(0xFFFFFFFF.toInt())
@@ -456,7 +457,11 @@ private fun WidgetConfigActivity.buildDpadPreviewCell(
         cmd == WidgetCommand.LEFT || cmd == WidgetCommand.RIGHT
     val isOpenPad = cmd == WidgetCommand.OPEN_PAD
     val iconRes = if (isOpenPad) QuickAccessPrefs.padModeIcon(preferredPad) else cmd.iconFor(caps)
-    val shortLbl = if (isOpenPad) QuickAccessPrefs.padModeShortLabel(preferredPad, caps) else cmd.shortLabelFor(caps)
+    val shortLbl = if (isOpenPad) {
+        QuickAccessPrefs.padModeShortLabel(this, preferredPad, caps)
+    } else {
+        cmd.shortLabelFor(this, caps)
+    }
 
     return LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -694,7 +699,11 @@ private fun WidgetConfigActivity.buildDraggableHorizontalBar(
     buttons.forEachIndexed { idx, cmd ->
         val isOpenPad = cmd == WidgetCommand.OPEN_PAD && target != null
         val iconRes = if (isOpenPad) QuickAccessPrefs.padModeIcon(preferredPad) else cmd.iconFor(caps)
-        val shortLbl = if (isOpenPad) QuickAccessPrefs.padModeShortLabel(preferredPad, caps) else cmd.shortLabelFor(caps)
+        val shortLbl = if (isOpenPad) {
+            QuickAccessPrefs.padModeShortLabel(this, preferredPad, caps)
+        } else {
+            cmd.shortLabelFor(this, caps)
+        }
 
         val tile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

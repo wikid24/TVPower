@@ -82,11 +82,11 @@ class AirMouseEngineTest {
 
     @Test
     fun sensitivityLabel_andPerDevicePrefs_workCorrectly() {
-        assertEquals("Low (Precise)", AirMouseEngine.sensitivityLabel(0.65f))
-        assertEquals("Balanced (Default)", AirMouseEngine.sensitivityLabel(1.0f))
-        assertEquals("Fast", AirMouseEngine.sensitivityLabel(1.4f))
-        assertEquals("Very Fast", AirMouseEngine.sensitivityLabel(1.85f))
-        assertEquals("Ultra", AirMouseEngine.sensitivityLabel(2.35f))
+        assertEquals(com.nic.lgpower.R.string.air_mouse_preset_low, AirMouseEngine.sensitivityLabelRes(0.65f))
+        assertEquals(com.nic.lgpower.R.string.settings_air_mouse_balanced, AirMouseEngine.sensitivityLabelRes(1.0f))
+        assertEquals(com.nic.lgpower.R.string.air_mouse_preset_fast, AirMouseEngine.sensitivityLabelRes(1.4f))
+        assertEquals(com.nic.lgpower.R.string.air_mouse_preset_very_fast, AirMouseEngine.sensitivityLabelRes(1.85f))
+        assertEquals(com.nic.lgpower.R.string.air_mouse_preset_ultra, AirMouseEngine.sensitivityLabelRes(2.35f))
 
         val prefs = com.nic.lgpower.testutil.InMemorySharedPreferences()
         assertEquals(AirMouseEngine.DEFAULT_SENSITIVITY, AirMouseEngine.getSensitivity(prefs, "pc-1"), 0.001f)

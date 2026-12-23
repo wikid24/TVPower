@@ -156,10 +156,10 @@ class WidgetConfigStoreTest {
         assertEquals(false, WidgetCommand.requiresInputOverlay(WidgetCommand.INPUT, samsung))
         assertEquals(false, WidgetCommand.requiresInputOverlay(WidgetCommand.INPUT, androidTv))
 
-        assertEquals("Source", WidgetCommand.INPUT.labelFor(DeviceCapabilities.forDevice(samsung)))
-        assertEquals("Input", WidgetCommand.INPUT.labelFor(DeviceCapabilities.forDevice(androidTv)))
-        assertEquals("Options (*)", WidgetCommand.MENU.labelFor(DeviceCapabilities.forDevice(roku)))
-        assertEquals("Menu", WidgetCommand.MENU.labelFor(DeviceCapabilities.forDevice(lg)))
+        assertEquals(com.nic.lgpower.R.string.common_source, WidgetCommand.INPUT.labelResFor(DeviceCapabilities.forDevice(samsung)))
+        assertEquals(com.nic.lgpower.R.string.remote_input, WidgetCommand.INPUT.labelResFor(DeviceCapabilities.forDevice(androidTv)))
+        assertEquals(com.nic.lgpower.R.string.remote_options_star, WidgetCommand.MENU.labelResFor(DeviceCapabilities.forDevice(roku)))
+        assertEquals(com.nic.lgpower.R.string.remote_menu, WidgetCommand.MENU.labelResFor(DeviceCapabilities.forDevice(lg)))
 
         // Custom 9-slot D-Pad grid and bottom-bar buttons round-trip cleanly in exact user order
         val customSlots = listOf(

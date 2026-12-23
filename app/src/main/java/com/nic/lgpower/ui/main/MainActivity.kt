@@ -233,11 +233,11 @@ class MainActivity : ComponentActivity() {
         if (btHid.isConnected()) return null
         return when (btHid.state()) {
             is BluetoothHidClient.State.NotPaired ->
-                CommandResult.Error("PC not paired with this phone — tap status dot or banner to pair")
+                CommandResult.Error(getString(R.string.pc_bt_not_paired_err))
             BluetoothHidClient.State.NeedsPermission ->
-                CommandResult.Error("Grant Bluetooth permission to control this PC")
+                CommandResult.Error(getString(R.string.pc_bt_permission_err))
             BluetoothHidClient.State.BluetoothOff ->
-                CommandResult.Error("Turn on Bluetooth to control this PC")
+                CommandResult.Error(getString(R.string.pc_bt_off_err))
             else -> null
         }
     }
@@ -292,7 +292,7 @@ class MainActivity : ComponentActivity() {
                 else -> CommandResult.Success
             }
         }
-        val dev = TvStore.active(appPrefs) ?: return CommandResult.Error("No device configured")
+        val dev = TvStore.active(appPrefs) ?: return CommandResult.Error(getString(R.string.err_no_device_configured))
         return RemoteDriverRegistry.forDevice(dev)?.sendRemoteKey(this, appPrefs, dev, key)
             ?: CommandResult.Success
     }
@@ -1025,7 +1025,7 @@ class MainActivity : ComponentActivity() {
         if (lastSeen >= BuildConfig.VERSION_CODE) return
         val releases = if (lastSeen < 0) ReleaseNotes.all.take(1) else ReleaseNotes.since(lastSeen)
         if (releases.isEmpty()) return
-        showReleaseNotesDialog("What's new", releases, "Got it") {
+        showReleaseNotesDialog(getString(R.string.main_whats_new), releases, getString(R.string.common_got_it)) {
             appPrefs.edit().putInt("last_seen_version", BuildConfig.VERSION_CODE).apply()
         }
     }

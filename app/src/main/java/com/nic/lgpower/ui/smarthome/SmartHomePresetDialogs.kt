@@ -99,7 +99,7 @@ fun SmartHomeUi.showPresetEditorDialog(
     val nameField = createImmediateKeyboardEditText(
         activity = activity,
         initialText = defaultName,
-        hintText = "Preset name",
+        hintText = activity.getString(R.string.lights_preset_name_hint),
         theme = theme,
         d = d,
         titleStyle = true,
@@ -117,7 +117,7 @@ fun SmartHomeUi.showPresetEditorDialog(
         textSize = 12f
         setTextColor(theme.secondaryText)
     }
-    root.addView(labeledSliderHeader("BRIGHTNESS", brightValue, theme))
+    root.addView(labeledSliderHeader(activity.getString(R.string.lights_section_brightness), brightValue, theme))
     root.addView(SeekBar(activity).apply {
         max = 99
         progress = chosenBright - 1
@@ -192,7 +192,7 @@ fun SmartHomeUi.showPresetEditorDialog(
         textSize = 12f
         setTextColor(theme.secondaryText)
     }
-    whiteContainer.addView(labeledSliderHeader("COLOR TEMPERATURE (WARM ↔ COOL)", ctValue, theme))
+    whiteContainer.addView(labeledSliderHeader(activity.getString(R.string.lights_section_color_temp), ctValue, theme))
     whiteContainer.addView(SeekBar(activity).apply {
         val minCt = YeelightProto.MIN_COLOR_TEMP
         val maxCt = YeelightProto.MAX_COLOR_TEMP

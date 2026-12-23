@@ -7,6 +7,7 @@ use super::service::*;
 use super::tray::*;
 use super::{service_tokens_path, user_tokens_path};
 use crate::auth::generate_secret_hex;
+use crate::i18n::{fmt1, fmt2, fmt3, t, Str};
 use crate::updater;
 use core::ffi::c_void;
 use std::os::windows::process::CommandExt;
@@ -84,16 +85,17 @@ pub(super) fn show_or_update_pin_window(user_initiated: bool) {
     // Never steal focus over a fullscreen game or video on an unsolicited pairing request;
     // keep the PIN accessible via the tray menu and send a quiet taskbar notification instead.
     if !user_initiated && existing.is_null() && is_fullscreen_or_busy() {
+        let spaced = format_pin_spaced(&pin);
         let body = if who.is_empty() {
-            format!("PIN: {} — click the tray icon to view or decline.", format_pin_spaced(&pin))
+            fmt1(Str::TrayBalloonPinBodyAnon, &spaced)
         } else {
-            format!("{} requested pairing (PIN: {}). Click the tray icon to view or decline.", who, format_pin_spaced(&pin))
+            fmt2(Str::TrayBalloonPinBodyWho, &who, &spaced)
         };
         add_or_update_tray_icon(
             hwnd_tray,
             icon,
-            "TV Power Server · Pairing PIN waiting",
-            Some(("TV Power — Pairing Request", &body)),
+            t(Str::TrayTipPinWaiting),
+            Some((t(Str::TrayBalloonPinTitle), &body)),
             true,
         );
         schedule_tray_trim();
@@ -120,7 +122,7 @@ pub(super) fn show_or_update_pin_window(user_initiated: bool) {
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST,
             to_wide(PIN_WND_CLASS).as_ptr(),
-            to_wide("TV Power — Pairing PIN").as_ptr(),
+            to_wide(t(Str::PinWindowTitle)).as_ptr(),
             WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
             x,
             y,
@@ -140,7 +142,7 @@ pub(super) fn show_or_update_pin_window(user_initiated: bool) {
         let btn_dismiss = CreateWindowExW(
             0,
             to_wide("BUTTON").as_ptr(),
-            to_wide("Dismiss").as_ptr(),
+            to_wide(t(Str::CommonDismiss)).as_ptr(),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
             46,
             175,
@@ -154,7 +156,7 @@ pub(super) fn show_or_update_pin_window(user_initiated: bool) {
         let btn_decline = CreateWindowExW(
             0,
             to_wide("BUTTON").as_ptr(),
-            to_wide("Decline (15m)").as_ptr(),
+            to_wide(t(Str::CommonDecline15m)).as_ptr(),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP,
             194,
             175,
@@ -248,9 +250,9 @@ pub(super) unsafe extern "system" fn pin_wnd_proc(
             SetTextColor(hdc, 0x00E5_E5EA);
             let mut rc_hdr = RECT { left: 16, top: 16, right: rc.right - 16, bottom: 44 };
             let hdr_text = if who.is_empty() {
-                "Pairing Request".to_string()
+                t(Str::PinHeaderAnon).to_string()
             } else {
-                format!("Pairing request from {}", who)
+                fmt1(Str::PinHeaderFrom, &who)
             };
             let hdr_w = to_wide(&hdr_text);
             DrawTextW(hdc, hdr_w.as_ptr(), -1, &mut rc_hdr, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
@@ -279,10 +281,7 @@ pub(super) unsafe extern "system" fn pin_wnd_proc(
             SelectObject(hdc, sub_font);
             SetTextColor(hdc, 0x00A0_9A96);
             let mut rc_sub = RECT { left: 20, top: 134, right: rc.right - 20, bottom: 168 };
-            let sub_text = format!(
-                "Enter this code in TV Power on your phone (PC IP: {}).\nCloses automatically once paired.",
-                ip
-            );
+            let sub_text = fmt1(Str::PinCaption, &ip);
             let sub_w = to_wide(&sub_text);
             DrawTextW(hdc, sub_w.as_ptr(), -1, &mut rc_sub, DT_CENTER | DT_WORDBREAK);
 
@@ -395,7 +394,7 @@ pub(super) fn open_or_focus_log_window() {
         let hwnd = CreateWindowExW(
             0,
             to_wide(LOG_WND_CLASS).as_ptr(),
-            to_wide("TV Power PC Server — Connection Logs").as_ptr(),
+            to_wide(t(Str::LogWindowTitle)).as_ptr(),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             x,
             y,
@@ -433,10 +432,10 @@ pub(super) fn open_or_focus_log_window() {
 
         let ui_font = create_ui_font(15, 400, "Segoe UI");
         for (id, label, bx) in [
-            (IDC_LOG_REFRESH, "Refresh", 12),
-            (IDC_LOG_COPY, "Copy All", 112),
-            (IDC_LOG_CLEAR, "Clear", 212),
-            (IDC_LOG_CLOSE, "Close", 552),
+            (IDC_LOG_REFRESH, t(Str::CommonRefresh), 12),
+            (IDC_LOG_COPY, t(Str::CommonCopyAll), 112),
+            (IDC_LOG_CLEAR, t(Str::CommonClear), 212),
+            (IDC_LOG_CLOSE, t(Str::CommonClose), 552),
         ] {
             let b = CreateWindowExW(
                 0,
@@ -662,13 +661,7 @@ pub(super) fn maybe_prompt_first_run_service(hwnd_raw: usize, service_active: bo
     }
     let _ = thread::spawn(move || {
         thread::sleep(Duration::from_millis(350));
-        let msg = "TV Power PC Server is now running in your taskbar tray.\n\n\
-                   Would you like to install the optional Windows Service?\n\
-                   • One-time setup — never asks for admin rights again, even after reboots\n\
-                   • Lets your phone control apps that require administrator rights, UAC prompts, and the Windows login screen\n\
-                   • Can be uninstalled anytime in 1 click from the tray icon\n\n\
-                   Click \"No\" to stay in standard User Mode without admin rights.";
-        if ask_yes_no_box("TV Power PC Server — One-Time Setup", msg) {
+        if ask_yes_no_box(t(Str::DialogFirstRunTitle), t(Str::DialogFirstRunBody)) {
             install_service_keeping_tray(hwnd_raw);
         }
     });
@@ -718,8 +711,8 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
         Err(e) => {
             log_tray_msg(&format!("Update check failed: {}", e));
             show_info_box(
-                "TV Power PC Server — Update Check",
-                &format!("Could not check for updates:\n{}", e),
+                t(Str::DialogUpdateCheckTitle),
+                &fmt1(Str::DialogUpdateCheckFailed, &e),
             );
             return;
         }
@@ -731,11 +724,8 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
             updater::CURRENT_VERSION, info.version
         ));
         show_info_box(
-            "TV Power PC Server — Up to Date",
-            &format!(
-                "You are already running the latest version (v{}).",
-                updater::CURRENT_VERSION
-            ),
+            t(Str::DialogUpToDateTitle),
+            &fmt1(Str::DialogUpToDateBody, updater::CURRENT_VERSION),
         );
         return;
     }
@@ -745,24 +735,23 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
         lower.ends_with(".exe") && lower.contains("tvpower-server")
     }) else {
         show_info_box(
-            "TV Power PC Server — Update Available",
-            &format!(
-                "TV Power v{} is available (installed: v{}).\n\n\
-                 Download it from:\n{}",
-                info.version, updater::CURRENT_VERSION, info.html_url
+            t(Str::DialogUpdateAvailTitle),
+            &fmt3(
+                Str::DialogUpdateAvailManualBody,
+                &info.version,
+                updater::CURRENT_VERSION,
+                &info.html_url,
             ),
         );
         return;
     };
 
-    let prompt = format!(
-        "A new version of TV Power PC Server is available!\n\n\
-         Installed: v{}\n\
-         Available: v{}\n\n\
-         Download and install the update now?",
-        updater::CURRENT_VERSION, info.version
+    let prompt = fmt2(
+        Str::DialogUpdateAvailPromptBody,
+        updater::CURRENT_VERSION,
+        &info.version,
     );
-    if !ask_yes_no_box("TV Power PC Server — Update Available", &prompt) {
+    if !ask_yes_no_box(t(Str::DialogUpdateAvailTitle), &prompt) {
         return;
     }
 
@@ -774,7 +763,7 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
         .join("updates")
         .join(&generate_secret_hex()[..16]);
     if let Err(e) = std::fs::create_dir_all(&staging_dir) {
-        show_info_box("TV Power PC Server — Update Failed", &e.to_string());
+        show_info_box(t(Str::DialogUpdateFailTitle), &e.to_string());
         return;
     }
     let tmp_exe = staging_dir.join("tvpower-server-update.exe");
@@ -782,8 +771,8 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
     if let Err(e) = updater::download_to_file(exe_url, &tmp_exe) {
         log_tray_msg(&format!("Update download failed: {}", e));
         show_info_box(
-            "TV Power PC Server — Update Failed",
-            &format!("Download failed:\n{}", e),
+            t(Str::DialogUpdateFailTitle),
+            &fmt1(Str::DialogUpdateDownloadFailed, &e),
         );
         return;
     }
@@ -796,8 +785,8 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
     if !valid_pe {
         let _ = std::fs::remove_file(&tmp_exe);
         show_info_box(
-            "TV Power PC Server — Update Failed",
-            "Downloaded file did not verify as a valid Windows executable.",
+            t(Str::DialogUpdateFailTitle),
+            t(Str::DialogUpdateInvalidExe),
         );
         return;
     }
@@ -805,7 +794,7 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
     let cur_exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(e) => {
-            show_info_box("TV Power PC Server — Update Failed", &e.to_string());
+            show_info_box(t(Str::DialogUpdateFailTitle), &e.to_string());
             return;
         }
     };

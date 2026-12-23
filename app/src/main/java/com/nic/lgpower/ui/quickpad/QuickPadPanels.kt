@@ -77,7 +77,7 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
     var pendingEdit: Runnable? = null
 
     val input = PcKeyEditText(this).apply {
-        hint = "Type to send to ${targetDevice.name}…"
+        hint = getString(R.string.quickpad_type_hint_fmt, targetDevice.name)
         textSize = 15f
         setTextColor(theme.primaryText)
         setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x88))
@@ -346,7 +346,7 @@ internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
         )
     }
     val input = PcKeyEditText(this).apply {
-        hint = "Type to send to ${targetDevice.name}…"
+        hint = getString(R.string.quickpad_type_hint_fmt, targetDevice.name)
         textSize = 15f
         setTextColor(theme.primaryText)
         setHintTextColor(ColorUtil.withAlpha(theme.secondaryText, 0x88))
@@ -362,7 +362,7 @@ internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
     activeKeyboardInput = input
 
     val sendBtn = TextView(this).apply {
-        text = "Send"
+        text = getString(R.string.quickpad_send)
         textSize = 14f
         setTypeface(null, Typeface.BOLD)
         setTextColor(ColorUtil.contrastText(accent))
@@ -386,7 +386,7 @@ internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
         AppExecutors.io {
             val driver = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(dev)
             val res = driver?.sendText(this, prefs, dev, text)
-                ?: com.nic.lgpower.core.CommandResult.Error("Text input isn't supported on ${dev.name}")
+                ?: com.nic.lgpower.core.CommandResult.Error(getString(R.string.quickpad_text_unsupported_fmt, dev.name))
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 sendBtn.isEnabled = true
@@ -436,10 +436,10 @@ internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
         ).apply { topMargin = dp(10) }
     }
     val quickActions = buildList {
-        add("Back" to QuickAccessPrefs.MiniAction.BACK)
-        add("OK" to QuickAccessPrefs.MiniAction.OK)
-        if (caps.supportsSearch) add("Search" to QuickAccessPrefs.MiniAction.SEARCH)
-        add("Home" to QuickAccessPrefs.MiniAction.HOME)
+        add(getString(R.string.remote_back) to QuickAccessPrefs.MiniAction.BACK)
+        add(getString(R.string.common_ok) to QuickAccessPrefs.MiniAction.OK)
+        if (caps.supportsSearch) add(getString(R.string.action_search) to QuickAccessPrefs.MiniAction.SEARCH)
+        add(getString(R.string.remote_home) to QuickAccessPrefs.MiniAction.HOME)
     }
     quickActions.forEachIndexed { idx, (label, action) ->
         quickRow.addView(TextView(this).apply {
@@ -495,7 +495,7 @@ internal fun QuickPadActivity.renderPcShortcutsPanel(theme: ThemeConfig) {
     }
     if (shortcuts.isEmpty()) {
         scroll.addView(TextView(this).apply {
-            text = "No PC shortcuts saved yet"
+            text = getString(R.string.quickpad_no_pc_shortcuts)
             textSize = 13.5f
             gravity = Gravity.CENTER
             setTextColor(theme.secondaryText)
@@ -633,7 +633,7 @@ internal fun QuickPadActivity.launchSavedApp(app: DeviceApp) {
         val err = if (outcome.ok) null else outcome.message
         runOnUiThread {
             if (isFinishing || isDestroyed) return@runOnUiThread
-            val msg = err ?: "Launching ${app.title}"
+            val msg = err ?: getString(R.string.quickpad_launching_fmt, app.title)
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
     }
@@ -717,12 +717,12 @@ internal fun QuickPadActivity.renderDpadGrid(theme: ThemeConfig) {
     }
     addRow(listOf(
         if (caps.supportsTvNav) {
-            makeCell(R.drawable.ic_home, "Home") { fireAction(QuickAccessPrefs.MiniAction.HOME) }
+            makeCell(R.drawable.ic_home, getString(R.string.remote_home)) { fireAction(QuickAccessPrefs.MiniAction.HOME) }
         } else {
             makeCell(null, null, onTap = null)
         },
-        makeCell(R.drawable.ic_arrow_up, "Up") { fireAction(QuickAccessPrefs.MiniAction.UP) },
-        makeCell(topRightAction.iconFor(caps), topRightAction.labelFor(caps)) {
+        makeCell(R.drawable.ic_arrow_up, getString(R.string.remote_up)) { fireAction(QuickAccessPrefs.MiniAction.UP) },
+        makeCell(topRightAction.iconFor(caps), topRightAction.labelFor(this, caps)) {
             if (topRightAction == QuickAccessPrefs.MiniAction.INPUT && QuickPadActivity.PadMode.INPUTS in availableModes) {
                 activeMode = QuickPadActivity.PadMode.INPUTS
                 renderModeTabs(theme)
@@ -733,19 +733,19 @@ internal fun QuickPadActivity.renderDpadGrid(theme: ThemeConfig) {
         },
     ))
     addRow(listOf(
-        makeCell(R.drawable.ic_arrow_left, "Left") { fireAction(QuickAccessPrefs.MiniAction.LEFT) },
-        makeCell(null, "OK", accentFill = true) { fireAction(QuickAccessPrefs.MiniAction.OK) },
-        makeCell(R.drawable.ic_arrow_right, "Right") { fireAction(QuickAccessPrefs.MiniAction.RIGHT) },
+        makeCell(R.drawable.ic_arrow_left, getString(R.string.remote_left)) { fireAction(QuickAccessPrefs.MiniAction.LEFT) },
+        makeCell(null, getString(R.string.common_ok), accentFill = true) { fireAction(QuickAccessPrefs.MiniAction.OK) },
+        makeCell(R.drawable.ic_arrow_right, getString(R.string.remote_right)) { fireAction(QuickAccessPrefs.MiniAction.RIGHT) },
     ))
     addRow(listOf(
         if (caps.supportsTvNav) {
-            makeCell(R.drawable.ic_android_back, "Back") { fireAction(QuickAccessPrefs.MiniAction.BACK) }
+            makeCell(R.drawable.ic_android_back, getString(R.string.remote_back)) { fireAction(QuickAccessPrefs.MiniAction.BACK) }
         } else {
             makeCell(null, null, onTap = null)
         },
-        makeCell(R.drawable.ic_arrow_down, "Down") { fireAction(QuickAccessPrefs.MiniAction.DOWN) },
+        makeCell(R.drawable.ic_arrow_down, getString(R.string.remote_down)) { fireAction(QuickAccessPrefs.MiniAction.DOWN) },
         if (caps.supportsTvNav) {
-            makeCell(R.drawable.ic_settings, QuickAccessPrefs.MiniAction.MENU.labelFor(caps)) {
+            makeCell(R.drawable.ic_settings, QuickAccessPrefs.MiniAction.MENU.labelFor(this, caps)) {
                 fireAction(QuickAccessPrefs.MiniAction.MENU)
             }
         } else {
@@ -778,7 +778,7 @@ internal fun QuickPadActivity.renderInputsPanel(theme: ThemeConfig) {
         listCol.removeAllViews()
         if (inputs.isEmpty()) {
             listCol.addView(TextView(this).apply {
-                text = if (loading) "Loading inputs from ${dev.name}…" else "No inputs found on ${dev.name}"
+                text = getString(if (loading) R.string.quickpad_loading_inputs_fmt else R.string.quickpad_no_inputs_fmt, dev.name)
                 textSize = 13f
                 gravity = Gravity.CENTER
                 setTextColor(theme.secondaryText)
@@ -887,25 +887,25 @@ internal fun QuickPadActivity.switchInputOnTarget(inp: DeviceInputSource) {
                 }
                 if (res is WebOsClient.Result.Success) {
                     HomeNetworkDetector.recordHomeNetwork(this, prefs); null
-                } else (res as? WebOsClient.Result.Error)?.message ?: "Could not switch to ${inp.label}"
+                } else (res as? WebOsClient.Result.Error)?.message ?: getString(R.string.quickpad_switch_input_err_fmt, inp.label)
             }
             TvStore.TYPE_ROKU -> {
                 val res = RokuClient(this, pinnedTarget = dev).launchApp(inp.id, dev.ip)
                 if (res is com.nic.lgpower.core.CommandResult.Success) {
                     HomeNetworkDetector.recordHomeNetwork(this, prefs); null
-                } else (res as? com.nic.lgpower.core.CommandResult.Error)?.message ?: "Could not switch to ${inp.label}"
+                } else (res as? com.nic.lgpower.core.CommandResult.Error)?.message ?: getString(R.string.quickpad_switch_input_err_fmt, inp.label)
             }
             TvStore.TYPE_VIZIO -> {
                 val res = com.nic.lgpower.devices.vizio.VizioClient(this, pinnedTarget = dev).switchInput(inp.id)
                 if (res is com.nic.lgpower.core.CommandResult.Success) {
                     HomeNetworkDetector.recordHomeNetwork(this, prefs); null
-                } else (res as? com.nic.lgpower.core.CommandResult.Error)?.message ?: "Could not switch to ${inp.label}"
+                } else (res as? com.nic.lgpower.core.CommandResult.Error)?.message ?: getString(R.string.quickpad_switch_input_err_fmt, inp.label)
             }
             TvStore.TYPE_SONY -> {
                 val res = com.nic.lgpower.devices.sony.SonyClient(this, pinnedTarget = dev).switchInput(inp.id)
                 if (res is com.nic.lgpower.core.CommandResult.Success) {
                     HomeNetworkDetector.recordHomeNetwork(this, prefs); null
-                } else (res as? com.nic.lgpower.core.CommandResult.Error)?.message ?: "Could not switch to ${inp.label}"
+                } else (res as? com.nic.lgpower.core.CommandResult.Error)?.message ?: getString(R.string.quickpad_switch_input_err_fmt, inp.label)
             }
             else -> null
         }
@@ -922,7 +922,7 @@ internal fun QuickPadActivity.addMouseClickButtons(theme: ThemeConfig, onLeft: (
     fun dp(v: Int) = (v * d).toInt()
     mouseBtnRow.visibility = View.VISIBLE
     val left = TextView(this).apply {
-        text = "Left Click"
+        text = getString(R.string.quickpad_left_click)
         textSize = 13.5f
         setTypeface(null, Typeface.BOLD)
         gravity = Gravity.CENTER
@@ -937,7 +937,7 @@ internal fun QuickPadActivity.addMouseClickButtons(theme: ThemeConfig, onLeft: (
         }
     }
     val right = TextView(this).apply {
-        text = "Right Click"
+        text = getString(R.string.quickpad_right_click)
         textSize = 13.5f
         setTypeface(null, Typeface.BOLD)
         gravity = Gravity.CENTER

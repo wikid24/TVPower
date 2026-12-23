@@ -375,7 +375,7 @@ internal fun SetupActivity.createBtStateReceiver(): BroadcastReceiver = object :
                             ?: btPairingTargetName.ifBlank { dev.address }
                         if (currentScreen == SetupActivity.Screen.PAIRING) {
                             findViewById<TextView>(R.id.pairing_message).text =
-                                "Paired with $devName!\nConnecting Mouse & Keyboard…"
+                                getString(R.string.setup_bt_bonded_connecting_fmt, devName)
                             // Reset timeout after bonding completes so time spent accepting OS
                             // pairing prompts never cuts short Windows HID driver initialization.
                             armBluetoothPairingTimeout(dev.address, devName, initiateBond = false, timeoutMs = 15_000L)
@@ -470,9 +470,9 @@ internal fun SetupActivity.refreshBluetoothDevices() {
                 })
                 addView(TextView(context).apply {
                     text = when {
-                        repairBtId != null -> "Bluetooth · ${host.address} · tap to pair & connect"
-                        already != null -> "Bluetooth PC · ${host.address} · saved (tap to reconnect)"
-                        else -> "Bluetooth · ${host.address}"
+                        repairBtId != null -> getString(R.string.setup_bt_sub_repair_fmt, host.address)
+                        already != null -> getString(R.string.setup_bt_sub_saved_fmt, host.address)
+                        else -> getString(R.string.setup_bt_sub_addr_fmt, host.address)
                     }
                     textSize = 13f
                     setTextColor(theme.secondaryText)
@@ -499,10 +499,10 @@ internal fun SetupActivity.refreshBluetoothDevices() {
 
 internal fun SetupActivity.confirmUnpairBluetoothHost(address: String, name: String) {
     showWarningSheet(
-        chipText = "UNPAIR BLUETOOTH",
+        chipText = getString(R.string.setup_bt_unpair_chip),
         title = getString(R.string.setup_bt_forget_title_fmt, name),
-        body = "Removes the Android Bluetooth pairing for $name ($address) so you can pair fresh as a Mouse & Keyboard.",
-        buttonText = "Unpair",
+        body = getString(R.string.setup_bt_unpair_body_fmt, name, address),
+        buttonText = getString(R.string.setup_bt_unpair_btn),
         cancelClosesScreen = false,
         onAccept = {
             val started = btHid.unpairDevice(address)
@@ -517,7 +517,7 @@ internal fun SetupActivity.confirmUnpairBluetoothHost(address: String, name: Str
             } else {
                 Toast.makeText(
                     this,
-                    "Open Bluetooth settings → Previously connected devices to forget $name",
+                    getString(R.string.setup_bt_forget_settings_fmt, name),
                     Toast.LENGTH_LONG,
                 ).show()
                 runCatching {
@@ -540,11 +540,7 @@ internal fun SetupActivity.selectBluetoothPc(address: String, name: String, init
         setTextColor(theme.primaryText)
     }
     findViewById<TextView>(R.id.pairing_message).apply {
-        text = if (initiateBond) {
-            "Pairing as Bluetooth Mouse & Keyboard…\nAccept the pairing prompt on your phone and Windows PC."
-        } else {
-            "Connecting via Bluetooth HID…\nMake sure Bluetooth is on on your PC."
-        }
+        text = getString(if (initiateBond) R.string.setup_bt_pairing_msg else R.string.setup_bt_connecting_msg)
         setTextColor(theme.secondaryText)
     }
     findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.VISIBLE

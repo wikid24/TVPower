@@ -73,7 +73,6 @@ class SettingsBackupTest {
         assertEquals(1, parsed.summary.customThemeCount)
         assertTrue(parsed.summary.hasBluetoothPc)
         assertFalse(parsed.summary.encrypted)
-        assertEquals("3 devices · 2 smart lights · 1 custom theme", parsed.summary.countsLine())
 
         // Apply onto destination prefs with stale existing data
         val destPrefs = memoryPrefs(mutableMapOf("stale_key" to "must-be-cleared"))

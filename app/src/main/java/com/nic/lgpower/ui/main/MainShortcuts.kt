@@ -150,7 +150,7 @@ internal fun MainActivity.refreshShortcuts() {
             val outcome = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(dev)
                 ?.launchApp(this, appPrefs, dev, app.id, app.title)
             if (outcome == null || outcome.ok) com.nic.lgpower.core.CommandResult.Success
-            else com.nic.lgpower.core.CommandResult.Error(outcome.message ?: "Could not launch ${app.title}")
+            else com.nic.lgpower.core.CommandResult.Error(outcome.message ?: getString(R.string.main_launch_named_failed_fmt, app.title))
         }
     }
 

@@ -108,19 +108,7 @@ object SettingsBackup {
         val customThemeCount: Int,
         val hasBluetoothPc: Boolean,
         val hasMiniRemoteEnabled: Boolean = false,
-    ) {
-        fun countsLine(): String {
-            val parts = ArrayList<String>(3)
-            parts.add(if (deviceCount == 1) "1 device" else "$deviceCount devices")
-            if (smartLightCount > 0) {
-                parts.add(if (smartLightCount == 1) "1 smart light" else "$smartLightCount smart lights")
-            }
-            if (customThemeCount > 0) {
-                parts.add(if (customThemeCount == 1) "1 custom theme" else "$customThemeCount custom themes")
-            }
-            return parts.joinToString(" · ")
-        }
-    }
+    )
 
     data class ParsedBackup(
         val prefs: Map<String, PrefValue>,

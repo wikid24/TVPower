@@ -85,7 +85,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
         ).also { it.bottomMargin = dp(4) }
     }
     val titleView = TextView(this).apply {
-        text = if (editMode) "Organize Shortcuts" else "More"
+        text = getString(if (editMode) R.string.pc_organize_shortcuts_title else R.string.pc_more_title)
         textSize = 17.5f
         typeface = android.graphics.Typeface.DEFAULT_BOLD
         maxLines = 1
@@ -143,7 +143,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
     root.addView(header)
 
     val editHintView = TextView(this).apply {
-        text = "Drag any shortcut (or ≡ on categories) to arrange · Hold a shortcut to edit or delete"
+        text = getString(R.string.pc_editor_help_hint)
         textSize = 11.5f
         setTextColor(theme.secondaryText)
         visibility = if (editMode) View.VISIBLE else View.GONE
@@ -250,12 +250,12 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                 )
             }
             emptyCard.addView(TextView(this).apply {
-                text = "All categories are currently hidden for this PC."
+                text = getString(R.string.pc_sheet_all_hidden)
                 textSize = 14f
                 setTextColor(theme.secondaryText)
             })
             emptyCard.addView(Button(this).apply {
-                text = "Show Categories"
+                text = getString(R.string.pc_sheet_show_categories)
                 isAllCaps = false
                 textSize = 14f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -314,7 +314,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     })
                     appsHeader.addView(TextView(this).apply {
-                        text = "+ Add app"
+                        text = getString(R.string.pc_sheet_add_app)
                         textSize = 12.5f
                         typeface = android.graphics.Typeface.DEFAULT_BOLD
                         setTextColor(theme.btnAccentBg)
@@ -417,7 +417,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                     ).also { it.bottomMargin = dp(10) }
                 }
-                val keepOpenHint = if (cat.key == PcShortcutStore.Category.MEDIA.key) " · stays open" else ""
+                val keepOpenHint = if (cat.key == PcShortcutStore.Category.MEDIA.key) getString(R.string.pc_sheet_stays_open_suffix) else ""
                 catHeader.addView(TextView(this).apply {
                     text = cat.label.uppercase() + keepOpenHint
                     textSize = 12f
@@ -428,7 +428,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                 })
                 if (isMovedTopBar) {
                     catHeader.addView(TextView(this).apply {
-                        text = "Show on Top"
+                        text = getString(R.string.pc_sheet_show_on_top)
                         textSize = 11.5f
                         typeface = android.graphics.Typeface.DEFAULT_BOLD
                         setTextColor(accentColor)
@@ -447,7 +447,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                     })
                 }
                 catHeader.addView(TextView(this).apply {
-                    text = "+ Add shortcut"
+                    text = getString(R.string.pc_sheet_add_shortcut)
                     textSize = 12.5f
                     typeface = android.graphics.Typeface.DEFAULT_BOLD
                     setTextColor(theme.btnAccentBg)
@@ -473,7 +473,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                 val items = PcShortcutStore.listForCategoryKey(appPrefs, cat.key)
                 if (items.isEmpty()) {
                     catWrap.addView(TextView(this).apply {
-                        text = "No shortcuts yet"
+                        text = getString(R.string.pc_sheet_no_shortcuts)
                         textSize = 13f
                         setTextColor(theme.secondaryText)
                     })

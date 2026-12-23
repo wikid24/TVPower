@@ -8,6 +8,7 @@ use super::input::WinDirectInjector;
 use super::service::*;
 use super::{hostname, service_tokens_path, user_tokens_path};
 use crate::auth::AuthStore;
+use crate::i18n::{fmt1, fmt2, t, Str};
 use crate::server::{local_lan_ip, start_server, LogBuffer, ServerHandle, ServerNotice};
 use crate::updater;
 use core::ffi::c_void;
@@ -195,15 +196,15 @@ pub(super) fn refresh_tray_visuals(modify: bool) {
         icon_stopped
     };
     let tip = if fw_blocked {
-        format!("TV Power Server (Firewall Blocked!) · {}", lan_ip)
+        fmt1(Str::TrayTipFirewallBlocked, &lan_ip)
     } else if !running {
-        format!("TV Power Server (Stopped) · {}", lan_ip)
+        fmt1(Str::TrayTipStopped, &lan_ip)
     } else if !connected_name.is_empty() {
-        format!("TV Power Server · Connected: {}", connected_name)
+        fmt1(Str::TrayTipConnected, &connected_name)
     } else if service_mode {
-        format!("TV Power Server (Service: Full System Access) · {}", lan_ip)
+        fmt1(Str::TrayTipService, &lan_ip)
     } else {
-        format!("TV Power Server · {}", lan_ip)
+        fmt1(Str::TrayTipRunning, &lan_ip)
     };
     if !modify && fw_blocked {
         add_or_update_tray_icon(
@@ -211,8 +212,8 @@ pub(super) fn refresh_tray_visuals(modify: bool) {
             icon,
             &tip,
             Some((
-                "Windows Firewall Blocking TV Power",
-                "Click this tray icon → Fix Windows Firewall so your phone can connect.",
+                t(Str::TrayBalloonFirewallTitle),
+                t(Str::TrayBalloonFirewallBody),
             )),
             false,
         );
@@ -230,26 +231,20 @@ pub fn run_tray_app() {
             if is_service_installed() && is_service_running() {
                 let svc_ver = query_service_version();
                 if svc_ver.as_deref() != Some(updater::CURRENT_VERSION) {
-                    let current_desc = svc_ver.as_deref().unwrap_or("an older version (<= 2.1.7)");
-                    let msg = format!(
-                        "The installed TV Power Windows Service is running {}.\n\n\
-                         Update the Windows Service to v{} now?\n\n\
-                         This replaces C:\\ProgramData\\TVPowerServer\\tvpower-server.exe and restarts the service (paired devices stay connected).",
+                    let current_desc = svc_ver.as_deref().unwrap_or(t(Str::DialogUpdateServiceOlderLabel));
+                    let msg = fmt2(
+                        Str::DialogUpdateServiceBodyDuplicate,
                         current_desc,
-                        updater::CURRENT_VERSION
+                        updater::CURRENT_VERSION,
                     );
-                    if ask_yes_no_box("TV Power PC Server — Update Windows Service", &msg) {
+                    if ask_yes_no_box(t(Str::DialogUpdateServiceTitle), &msg) {
                         run_elevated_self("--install-service --quiet");
                     }
                 }
             } else {
                 show_info_box(
-                    "TV Power PC Server Already Running",
-                    &format!(
-                        "Another TV Power PC Server instance is already running in the system tray.\n\n\
-                         Right-click the existing tray icon and click Exit, then launch v{} again.",
-                        updater::CURRENT_VERSION
-                    ),
+                    t(Str::DialogAlreadyRunningTitle),
+                    &fmt1(Str::DialogAlreadyRunningBody, updater::CURRENT_VERSION),
                 );
             }
             return;
@@ -363,14 +358,13 @@ pub fn run_tray_app() {
                 && is_service_running()
                 && svc_ver.as_deref() != Some(updater::CURRENT_VERSION)
             {
-                let current_desc = svc_ver.as_deref().unwrap_or("an older version (<= 2.1.7)");
-                let msg = format!(
-                    "The installed TV Power Windows Service is running {}.\n\n\
-                     Update the Windows Service to v{} now so your phone can use the latest PC features?",
+                let current_desc = svc_ver.as_deref().unwrap_or(t(Str::DialogUpdateServiceOlderLabel));
+                let msg = fmt2(
+                    Str::DialogUpdateServiceBodyStartup,
                     current_desc,
-                    updater::CURRENT_VERSION
+                    updater::CURRENT_VERSION,
                 );
-                if ask_yes_no_box("TV Power PC Server — Update Windows Service", &msg) {
+                if ask_yes_no_box(t(Str::DialogUpdateServiceTitle), &msg) {
                     install_service_keeping_tray(hwnd_raw);
                 }
             }
@@ -816,13 +810,10 @@ fn resume_user_mode_after_service_removal(hwnd_raw: usize) {
 /// then uninstalls it while keeping the tray icon alive and resuming User Mode seamlessly.
 fn uninstall_service_keeping_tray(hwnd_raw: usize) {
     let _ = thread::spawn(move || {
-        let warning = "Are you sure you want to uninstall the TV Power Windows Service?\n\n\
-                       If you continue:\n\
-                       • TV Power will switch back to standard User Mode (paired devices stay connected)\n\
-                       • Your phone will no longer be able to control apps that require administrator rights, UAC prompts, or the Windows login screen\n\
-                       • Automatic startup on boot will stop unless you enable \"Start on Windows Boot\" in the tray menu\n\n\
-                       You can reinstall the Windows Service anytime from the tray icon.";
-        if !ask_warning_yes_no_box("TV Power PC Server — Uninstall Windows Service?", warning) {
+        if !ask_warning_yes_no_box(
+            t(Str::DialogUninstallServiceTitle),
+            t(Str::DialogUninstallServiceBody),
+        ) {
             trim_working_set();
             schedule_tray_trim();
             return;
@@ -903,7 +894,7 @@ fn toggle_server_running() {
                 }
                 Err(e) => {
                     st.log.push(format!("Failed to start server: {}", e));
-                    show_info_box("TV Power PC Server", &format!("Could not start server:\n{}", e));
+                    show_info_box(t(Str::AppName), &fmt1(Str::DialogStartServerFailed, &e.to_string()));
                 }
             }
             None
@@ -984,42 +975,42 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     let svc_outdated = svc_mode && svc_running && svc_ver.as_deref() != Some(updater::CURRENT_VERSION);
 
     let status_line = if !is_running {
-        format!("TV Power v{} · Stopped", updater::CURRENT_VERSION)
+        fmt1(Str::MenuStatusStopped, updater::CURRENT_VERSION)
     } else if svc_outdated {
-        format!(
-            "TV Power Service ({}) · Update to v{}",
-            svc_ver.as_deref().unwrap_or("old"),
-            updater::CURRENT_VERSION
+        fmt2(
+            Str::MenuStatusServiceOutdated,
+            svc_ver.as_deref().unwrap_or(t(Str::MenuStatusServiceOldLabel)),
+            updater::CURRENT_VERSION,
         )
     } else if !conn.is_empty() {
-        format!("TV Power v{} · Connected: {}", updater::CURRENT_VERSION, conn)
+        fmt2(Str::MenuStatusConnected, updater::CURRENT_VERSION, &conn)
     } else if svc_mode {
-        format!("TV Power v{} · Service (Full System Access)", updater::CURRENT_VERSION)
+        fmt1(Str::MenuStatusService, updater::CURRENT_VERSION)
     } else {
-        format!("TV Power v{} · Running (User Mode)", updater::CURRENT_VERSION)
+        fmt1(Str::MenuStatusUserMode, updater::CURRENT_VERSION)
     };
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&status_line).as_ptr());
-    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&format!("Wi-Fi IP: {} (Port 47891)", ip)).as_ptr());
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&fmt1(Str::MenuWifiIp, &ip)).as_ptr());
     if !pin.is_empty() {
         AppendMenuW(
             menu,
             MF_STRING,
             IDM_SHOW_PIN,
-            to_wide(&format!("Show Pairing PIN ({})…", format_pin_spaced(&pin))).as_ptr(),
+            to_wide(&fmt1(Str::MenuShowPin, &format_pin_spaced(&pin))).as_ptr(),
         );
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
 
     let toggle_label = if svc_mode {
-        if svc_running { "Stop Server (Service)" } else { "Start Server (Service)" }
+        if svc_running { t(Str::MenuStopServerService) } else { t(Str::MenuStartServerService) }
     } else if local_running {
-        "Stop Server"
+        t(Str::MenuStopServer)
     } else {
-        "Start Server"
+        t(Str::MenuStartServer)
     };
     AppendMenuW(menu, MF_STRING, IDM_TOGGLE_SERVER, to_wide(toggle_label).as_ptr());
-    AppendMenuW(menu, MF_STRING, IDM_VIEW_LOGS, to_wide("View Connection Logs…").as_ptr());
-    AppendMenuW(menu, MF_STRING, IDM_CHECK_UPDATES, to_wide("Check for Updates…").as_ptr());
+    AppendMenuW(menu, MF_STRING, IDM_VIEW_LOGS, to_wide(t(Str::MenuViewLogs)).as_ptr());
+    AppendMenuW(menu, MF_STRING, IDM_CHECK_UPDATES, to_wide(t(Str::MenuCheckUpdates)).as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
 
     if fw_has_rules && !fw_blocked {
@@ -1027,13 +1018,13 @@ unsafe fn show_tray_menu(hwnd: HWND) {
             menu,
             MF_STRING,
             IDM_REMOVE_FIREWALL,
-            to_wide("Remove Windows Firewall Rules").as_ptr(),
+            to_wide(t(Str::MenuRemoveFirewall)).as_ptr(),
         );
     } else {
         let fw_label = if fw_blocked {
-            "Fix Windows Firewall (Blocked!)"
+            t(Str::MenuFixFirewallBlocked)
         } else {
-            "Allow Through Windows Firewall"
+            t(Str::MenuAllowFirewall)
         };
         AppendMenuW(menu, MF_STRING, IDM_FIX_FIREWALL, to_wide(fw_label).as_ptr());
     }
@@ -1047,21 +1038,21 @@ unsafe fn show_tray_menu(hwnd: HWND) {
                 menu,
                 MF_STRING,
                 IDM_INSTALL_SERVICE,
-                to_wide(&format!("Update Windows Service to v{}", updater::CURRENT_VERSION)).as_ptr(),
+                to_wide(&fmt1(Str::MenuUpdateService, updater::CURRENT_VERSION)).as_ptr(),
             );
         }
         AppendMenuW(
             menu,
             MF_STRING,
             IDM_UNINSTALL_SERVICE,
-            to_wide("Uninstall Windows Service").as_ptr(),
+            to_wide(t(Str::MenuUninstallService)).as_ptr(),
         );
     } else {
         AppendMenuW(
             menu,
             MF_STRING,
             IDM_INSTALL_SERVICE,
-            to_wide("Install Windows Service (One-Time Setup)").as_ptr(),
+            to_wide(t(Str::MenuInstallService)).as_ptr(),
         );
     }
 
@@ -1071,16 +1062,16 @@ unsafe fn show_tray_menu(hwnd: HWND) {
         } else {
             MF_STRING
         };
-        AppendMenuW(menu, auto_flags, IDM_AUTOSTART, to_wide("Start on Windows Boot").as_ptr());
+        AppendMenuW(menu, auto_flags, IDM_AUTOSTART, to_wide(t(Str::MenuStartOnBoot)).as_ptr());
     }
     if paired_n > 0 || pair_locked {
         let lock_flags = if pair_locked { MF_STRING | MF_CHECKED } else { MF_STRING };
-        AppendMenuW(menu, lock_flags, IDM_TOGGLE_PAIR_LOCK, to_wide("Lock New Pairings").as_ptr());
+        AppendMenuW(menu, lock_flags, IDM_TOGGLE_PAIR_LOCK, to_wide(t(Str::MenuLockPairings)).as_ptr());
     }
-    AppendMenuW(menu, MF_STRING, IDM_CLEAR_TOKENS, to_wide("Clear All Paired Devices").as_ptr());
+    AppendMenuW(menu, MF_STRING, IDM_CLEAR_TOKENS, to_wide(t(Str::MenuClearPaired)).as_ptr());
     if !svc_mode && !svc_installed {
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        AppendMenuW(menu, MF_STRING, IDM_EXIT, to_wide("Exit").as_ptr());
+        AppendMenuW(menu, MF_STRING, IDM_EXIT, to_wide(t(Str::CommonExit)).as_ptr());
     }
 
     let mut pt = POINT { x: 0, y: 0 };

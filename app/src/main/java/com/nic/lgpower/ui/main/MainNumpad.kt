@@ -43,7 +43,7 @@ internal fun MainActivity.showNumpadSheet() {
             showDemoAction("Digit $digit")
             return CommandResult.Success
         }
-        val dev = TvStore.active(appPrefs) ?: return CommandResult.Error("No device configured")
+        val dev = TvStore.active(appPrefs) ?: return CommandResult.Error(getString(R.string.err_no_device_configured))
         return RemoteDriverRegistry.forDevice(dev)?.sendDigit(this, appPrefs, dev, digit)
             ?: CommandResult.Success
     }
@@ -53,7 +53,7 @@ internal fun MainActivity.showNumpadSheet() {
             showDemoAction(DemoMode.numpadLabel(key))
             return CommandResult.Success
         }
-        val dev = TvStore.active(appPrefs) ?: return CommandResult.Error("No device configured")
+        val dev = TvStore.active(appPrefs) ?: return CommandResult.Error(getString(R.string.err_no_device_configured))
         return RemoteDriverRegistry.forDevice(dev)?.sendNumpadKey(this, appPrefs, dev, key)
             ?: CommandResult.Success
     }
@@ -207,7 +207,7 @@ internal fun MainActivity.showNumpadSheet() {
         ).apply { topMargin = keyGap }
     }
     bottomDialRow.addView(
-        makeDialKey("–", contentDesc = "Dash", textSizeSp = 22f) {
+        makeDialKey("–", contentDesc = getString(R.string.numpad_dash_desc), textSizeSp = 22f) {
             echoDigit("–")
             sendKeyCommand(haptic = false) { dispatchNumpad(NumpadKey.DASH) }
         }.apply {
@@ -225,7 +225,7 @@ internal fun MainActivity.showNumpadSheet() {
         }
     )
     bottomDialRow.addView(
-        makeDialKey("OK", contentDesc = "Enter", isAccent = true, textSizeSp = 15.5f) {
+        makeDialKey(getString(R.string.common_ok), contentDesc = getString(R.string.numpad_enter_desc), isAccent = true, textSizeSp = 15.5f) {
             sendKeyCommand(haptic = false) { dispatchNumpad(NumpadKey.ENTER) }
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {

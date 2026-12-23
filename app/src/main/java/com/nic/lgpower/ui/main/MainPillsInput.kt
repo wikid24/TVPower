@@ -231,7 +231,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                     showDemoAction(if (jellyfinMode) "Switch player → $id" else "Switch input → $id")
                 }
             } else {
-                showDemoAction(if (samsungMode) "Source" else "Input")
+                showDemoAction(getString(if (samsungMode) R.string.common_source else R.string.remote_input))
             }
             return@setOnClickListener
         }
@@ -328,7 +328,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         lockReveal?.scrimColor = ColorUtil.withAlpha(th.windowBg, 0xF2)
         (touchpadHint as? TextView)?.setTextColor(ColorUtil.withAlpha(th.primaryText, 0x99))
         btnClick?.apply {
-            text = if (showSplitMouse) "Left" else "Click"
+            text = getString(if (showSplitMouse) R.string.remote_left else R.string.remote_touchpad_click)
             setTextColor(th.primaryText)
             backgroundTintList = android.content.res.ColorStateList.valueOf(th.surfaceBg)
         }
