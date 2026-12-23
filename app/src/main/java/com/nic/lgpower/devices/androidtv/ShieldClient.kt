@@ -894,47 +894,26 @@ class ShieldClient(
 
     /**
      * Queries only the applications actually installed on the NVIDIA Shield via the paired
-     * companion service (port 8987), without requesting Network Debugging (ADB) and without
-     * falling back to an unverified catalog list. Enriches packages with Play Store icons.
+     * companion service (port 8987), including native local LAN icon URLs served directly by the
+     * Shield (zero external Play Store or internet calls).
      */
     fun listApps(): List<DeviceApp> {
         if (isGenericAndroidTv) return listAndroidTvApps()
         val ip = deviceIp
         if (ip.isBlank()) return emptyList()
         val installed = shieldService.fetchInstalledApps(ip) ?: return emptyList()
-        val enriched = enrichWithPlayStore(installed, preserveExistingTitles = true)
-        ShieldAdbClient.seedAppColors(prefs, enriched)
-        return enriched.sortedBy { it.title.lowercase() }
+        ShieldAdbClient.seedAppColors(prefs, installed)
+        return installed.sortedBy { it.title.lowercase() }
     }
 
     /**
      * Returns curated popular Android TV / Google TV apps launchable natively over
-     * Android TV Remote Protocol v2 (`RemoteAppLinkLaunchRequest`), enriched with Play Store icons.
+     * Android TV Remote Protocol v2 (`RemoteAppLinkLaunchRequest`).
      */
     fun listAndroidTvApps(): List<DeviceApp> {
         val base = ShieldAdbClient.ANDROID_TV_APPLINK_APPS
-        val enriched = enrichWithPlayStore(base, preserveExistingTitles = true)
-        ShieldAdbClient.seedAppColors(prefs, enriched)
-        return enriched
-    }
-
-    fun enrichWithPlayStore(
-        apps: List<DeviceApp>,
-        preserveExistingTitles: Boolean = false,
-    ): List<DeviceApp> {
-        if (apps.isEmpty()) return emptyList()
-        val out = java.util.concurrent.ConcurrentHashMap<String, DeviceApp>()
-        AppExecutors.runParallel(apps, timeoutMs = 6_000L) { app ->
-            val meta = PlayStoreMetadata.fetch(app.id)
-            val title = if (preserveExistingTitles && app.title.isNotBlank()) {
-                app.title
-            } else {
-                meta?.title ?: ShieldAdbClient.KNOWN_APPS[app.id]?.first ?: app.title
-            }
-            val iconUrl = meta?.iconUrl ?: app.iconUrl
-            out[app.id] = DeviceApp(app.id, title, iconUrl)
-        }
-        return apps.map { out[it.id] ?: it }
+        ShieldAdbClient.seedAppColors(prefs, base)
+        return base
     }
 
     fun launchApp(appId: String): CommandResult {
@@ -1100,31 +1079,11 @@ class ShieldClient(
 
     fun saveShortcuts(apps: List<DeviceApp>) {
         ShieldAdbClient.seedAppColors(prefs, apps)
-        val arr = JSONArray()
-        apps.forEach { app ->
-            arr.put(JSONObject().apply {
-                put("id", app.id)
-                put("title", app.title)
-                if (app.iconUrl != null) put("iconUrl", app.iconUrl)
-            })
-        }
-        prefs.edit().putString(TvStore.shortcutsKey(prefs), arr.toString()).apply()
+        com.nic.lgpower.devices.common.DeviceShortcutStore.saveActive(prefs, apps)
     }
 
-    fun loadShortcuts(): List<DeviceApp> {
-        val raw = prefs.getString(TvStore.shortcutsKey(prefs), null) ?: return emptyList()
-        return runCatching {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).map { i ->
-                val obj = arr.getJSONObject(i)
-                DeviceApp(
-                    id = obj.getString("id"),
-                    title = obj.getString("title"),
-                    iconUrl = obj.optString("iconUrl").takeIf { it.isNotEmpty() },
-                )
-            }
-        }.getOrElse { emptyList() }
-    }
+    fun loadShortcuts(): List<DeviceApp> =
+        com.nic.lgpower.devices.common.DeviceShortcutStore.loadActive(prefs)
 
     private fun expectedFingerprintFor(targetIp: String): String? {
         val fromStore = TvStore.list(prefs).firstOrNull {

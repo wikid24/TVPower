@@ -6,7 +6,6 @@ import android.os.Process
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.DeviceApp
-import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.LanNetwork
 import com.nic.lgpower.ui.theme.IconRenderer
 import java.io.BufferedInputStream
@@ -72,7 +71,10 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         // 4 ms (250 Hz) motion coalescing cap keeps Wi-Fi airtime crisp with 0 ms first-packet delay.
         private const val MOTION_INTERVAL_NS = 4_000_000L
         private const val TCP_CONNECT_TIMEOUT_MS = 3500
-        private const val PING_INTERVAL_MS = 10_000L
+        private const val PING_INTERVAL_MS = 2_500L
+        private const val ACTIVE_PING_PROBE_NS = 2_000_000_000L
+        private const val MAX_MISSED_PINGS = 1
+        private val SAFE_ICON_ID_RE = Regex("[^A-Za-z0-9._-]")
 
         @Volatile private var instance: WifiPcClient? = null
 
@@ -115,6 +117,8 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     @Volatile private var udpSocket: DatagramSocket? = null
     @Volatile private var udpTargetAddr: InetAddress? = null
     @Volatile private var udpKey: ByteArray? = null
+    @Volatile private var lastServerRxNs: Long = 0L
+    @Volatile private var lastPingTxNs: Long = 0L
     private val udpSeq = AtomicInteger(1)
 
     // Lock-free hot path for 120Hz+ touchpad deltas
@@ -177,7 +181,12 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
             }
         }
         if (!isConnected()) {
-            return Result.failure(IllegalStateException("PC not connected over Wi-Fi"))
+            val msg = if (currentState is State.NeedsPairing) {
+                "PC pairing was cleared — re-pair this Wi-Fi PC first"
+            } else {
+                "PC not connected over Wi-Fi"
+            }
+            return Result.failure(IllegalStateException(msg))
         }
         if (!supportsAppLauncher()) {
             return Result.failure(
@@ -220,7 +229,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     private fun iconCacheFile(appId: String, ensureDir: Boolean = true): java.io.File {
         val dir = java.io.File(appContext.cacheDir, "pc_icons")
         if (ensureDir && !dir.exists()) dir.mkdirs()
-        val safe = appId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val safe = appId.replace(SAFE_ICON_ID_RE, "_")
         return java.io.File(dir, "$safe.img")
     }
 
@@ -261,7 +270,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         } ?: return null
 
         if (bytes.isEmpty()) return null
-        val bmp = runCatching { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+        val bmp = runCatching { com.nic.lgpower.core.AppIconCache.decodeBoundedBitmap(bytes) }.getOrNull()
             ?: return null
         val file = iconCacheFile(appId)
         runCatching {
@@ -271,34 +280,11 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         return bmp
     }
 
-    fun loadShortcuts(): List<DeviceApp> {
-        val prefs = AppPrefs.get(appContext)
-        val raw = prefs.getString(TvStore.shortcutsKey(prefs), null) ?: return emptyList()
-        return runCatching {
-            val arr = org.json.JSONArray(raw)
-            (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val id = o.optString("id").trim()
-                val title = o.optString("title").trim()
-                if (id.isEmpty() || title.isEmpty()) return@mapNotNull null
-                val icon = o.optString("icon").ifBlank { null }
-                DeviceApp(id, title, icon)
-            }
-        }.getOrDefault(emptyList())
-    }
+    fun loadShortcuts(): List<DeviceApp> =
+        com.nic.lgpower.devices.common.DeviceShortcutStore.loadActive(AppPrefs.get(appContext))
 
-    fun saveShortcuts(apps: List<DeviceApp>) {
-        val prefs = AppPrefs.get(appContext)
-        val arr = org.json.JSONArray()
-        apps.forEach { app ->
-            val obj = org.json.JSONObject()
-                .put("id", app.id)
-                .put("title", app.title)
-            if (!app.iconUrl.isNullOrBlank()) obj.put("icon", app.iconUrl)
-            arr.put(obj)
-        }
-        prefs.edit().putString(TvStore.shortcutsKey(prefs), arr.toString()).apply()
-    }
+    fun saveShortcuts(apps: List<DeviceApp>) =
+        com.nic.lgpower.devices.common.DeviceShortcutStore.saveActive(AppPrefs.get(appContext), apps)
 
     private val senderThread: Thread = Thread({ runSenderLoop() }, "wifi-pc-sender").apply {
         isDaemon = true
@@ -326,6 +312,10 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
             WifiPcProto.writeFrame(output, WifiPcProto.OP_PAIR_REQ, WifiPcProto.pairReqPayload(phoneName))
             val reply = WifiPcProto.readFrame(input)
                 ?: error("PC closed connection before sending pairing challenge")
+            if (reply.op == WifiPcProto.OP_AUTH_ERR) {
+                val msg = String(reply.payload, StandardCharsets.UTF_8).ifBlank { "Pairing rejected by PC" }
+                error(msg)
+            }
             if (reply.op != WifiPcProto.OP_PAIR_CHALLENGE) {
                 error("Unexpected pairing response from PC")
             }
@@ -346,7 +336,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
             wantConnected &&
                 targetIp == ip &&
                 targetToken == token &&
-                (currentState is State.Connected || currentState is State.Connecting)
+                ((currentState is State.Connected && tcpOut != null) || currentState is State.Connecting)
         }
         if (alreadySame) {
             publishState(currentState)
@@ -373,16 +363,28 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         }
     }
 
+    /** Forces a fresh TCP connection to [ip] with [token], tearing down any stale or stuck socket. */
+    fun reconnectTo(ip: String, token: String, name: String) {
+        if (ip.isBlank()) {
+            disconnect()
+            return
+        }
+        synchronized(connLock) {
+            // Clear wantConnected before calling connect() so a prior Connected/Connecting state
+            // never short-circuits on `alreadySame` after sockets were just closed.
+            wantConnected = false
+            connectionGen++
+            closeSocketsLocked()
+        }
+        connect(ip, token, name)
+    }
+
     fun reconnectNow() {
         val ip = targetIp
         val token = targetToken
         val name = targetName
         if (ip.isBlank()) return
-        synchronized(connLock) {
-            connectionGen++
-            closeSocketsLocked()
-        }
-        connect(ip, token, name)
+        reconnectTo(ip, token, name)
     }
 
     fun disconnect() {
@@ -468,9 +470,11 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
 
     // ── Connection & reader loop ──────────────────────────────────────────────
 
-    private fun runConnectionLoop(gen: Int, ip: String, token: String, name: String) {
+    private fun runConnectionLoop(gen: Int, initialIp: String, token: String, name: String) {
+        var ip = initialIp
         var backoffMs = 800L
         var consecutiveFailures = 0
+        var ipHealAttempted = false
         while (wantConnected && connectionGen == gen) {
             publishState(State.Connecting)
             var sock: Socket? = null
@@ -517,25 +521,41 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
 
                 backoffMs = 800L
                 consecutiveFailures = 0
+                val connectedNs = System.nanoTime()
+                lastServerRxNs = connectedNs
+                lastPingTxNs = connectedNs
                 publishState(State.Connected(ip, name))
                 LockSupport.unpark(senderThread)
 
-                // Keepalive & disconnect detection loop
+                // Fast keepalive & half-open disconnect detection loop (<=5s worst-case recovery)
                 sock.soTimeout = PING_INTERVAL_MS.toInt()
                 var missedPings = 0
                 while (wantConnected && connectionGen == gen) {
                     val frame = try {
                         WifiPcProto.readFrame(input)
                     } catch (_: java.net.SocketTimeoutException) {
-                        if (missedPings >= 2) break
+                        val now = System.nanoTime()
+                        val pingAlreadyUnanswered = lastPingTxNs > lastServerRxNs &&
+                            (now - lastPingTxNs) >= (PING_INTERVAL_MS * 500_000L)
+                        if (missedPings >= MAX_MISSED_PINGS || pingAlreadyUnanswered) {
+                            android.util.Log.w("WifiPcClient", "Keepalive timed out for $ip — reconnecting")
+                            break
+                        }
                         missedPings++
                         val ok = sendTcpSafe(WifiPcProto.OP_PING, WifiPcProto.EMPTY)
                         if (!ok) break
                         continue
                     }
                     if (frame == null) break
+                    lastServerRxNs = System.nanoTime()
                     missedPings = 0
                     when (frame.op) {
+                        WifiPcProto.OP_AUTH_ERR -> {
+                            if (connectionGen == gen) {
+                                publishState(State.NeedsPairing)
+                            }
+                            return
+                        }
                         WifiPcProto.OP_LED_STATE -> if (frame.payload.isNotEmpty()) {
                             publishLedMask(frame.payload[0].toInt() and 0xFF)
                         }
@@ -581,7 +601,8 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                         }
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                android.util.Log.w("WifiPcClient", "Connection to $ip failed: ${e.javaClass.simpleName}: ${e.message}")
                 // Retry with backoff
             } finally {
                 synchronized(connLock) {
@@ -602,6 +623,21 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 break
             }
             consecutiveFailures++
+            // If the PC's router DHCP lease changed, probe LAN discovery once by saved MAC and
+            // seamlessly heal the saved IP without requiring re-pairing.
+            if (consecutiveFailures == 2 && !ipHealAttempted && wantConnected && connectionGen == gen) {
+                ipHealAttempted = true
+                val healedIp = tryHealIpByMac(ip, token)
+                if (healedIp != null && healedIp != ip && wantConnected && connectionGen == gen) {
+                    ip = healedIp
+                    synchronized(connLock) {
+                        if (connectionGen == gen) targetIp = healedIp
+                    }
+                    consecutiveFailures = 0
+                    backoffMs = 800L
+                    continue
+                }
+            }
             // On the first transient blip (e.g. Wi-Fi waking from Doze right as the app regains
             // focus), retry quickly once while staying in Connecting so we never flash an error banner.
             val sleepMs = if (consecutiveFailures == 1) {
@@ -621,12 +657,52 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         }
     }
 
+    /**
+     * Runs a single 1.2 s LAN UDP discovery probe to locate a saved Wi-Fi PC whose router DHCP IP
+     * changed, matching strictly on its saved hardware MAC address.
+     */
+    private fun tryHealIpByMac(failedIp: String, token: String): String? {
+        val prefs = AppPrefs.get(appContext)
+        val saved = com.nic.lgpower.core.TvStore.list(prefs).firstOrNull {
+            com.nic.lgpower.core.TvStore.isWifiPc(it) &&
+                it.ip.equals(failedIp, ignoreCase = true) &&
+                it.clientKey == token &&
+                it.mac.isNotBlank()
+        } ?: return null
+        val savedMac = saved.mac.trim()
+        val found = WifiPcDiscovery.discover(appContext, timeoutMs = 1200).firstOrNull { pc ->
+            pc.mac.isNotBlank() &&
+                pc.mac.equals(savedMac, ignoreCase = true) &&
+                !pc.ip.equals(failedIp, ignoreCase = true) &&
+                com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(pc.ip)
+        } ?: return null
+        com.nic.lgpower.core.TvStore.update(prefs, saved.id, saved.name, found.ip, saved.mac)
+        return found.ip
+    }
+
     private fun openBoundTcpSocket(ip: String, port: Int, timeoutMs: Int): Socket {
         if (!com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)) {
             throw java.io.IOException("Refused non-LAN host: $ip")
         }
         val net = if (LanNetwork.isTethered(appContext, ip)) null else LanNetwork.get(appContext)
-        val sock = net?.socketFactory?.createSocket() ?: Socket()
+        if (net != null) {
+            val boundSock = runCatching { net.socketFactory.createSocket() }.getOrNull()
+            if (boundSock != null) {
+                try {
+                    boundSock.tcpNoDelay = true
+                    boundSock.keepAlive = true
+                    boundSock.connect(InetSocketAddress(ip, port), timeoutMs)
+                    return boundSock
+                } catch (boundErr: Throwable) {
+                    runCatching { boundSock.close() }
+                    android.util.Log.w(
+                        "WifiPcClient",
+                        "Bound TCP connect to $ip:$port failed (${boundErr.javaClass.simpleName}: ${boundErr.message}); retrying unbound",
+                    )
+                }
+            }
+        }
+        val sock = Socket()
         try {
             sock.tcpNoDelay = true
             sock.keepAlive = true
@@ -777,9 +853,27 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         return synchronized(tcpWriteLock) {
             try {
                 WifiPcProto.writeFrame(out, op, payload)
+                val now = System.nanoTime()
+                if (op == WifiPcProto.OP_PING) {
+                    lastPingTxNs = now
+                } else if (now - lastServerRxNs >= ACTIVE_PING_PROBE_NS &&
+                    now - lastPingTxNs >= ACTIVE_PING_PROBE_NS
+                ) {
+                    // Piggyback a 3-byte liveness probe during active typing/input so a silently
+                    // half-open TCP socket is caught right away instead of waiting for idle timeout.
+                    lastPingTxNs = now
+                    WifiPcProto.writeFrame(out, WifiPcProto.OP_PING, WifiPcProto.EMPTY)
+                }
                 true
-            } catch (_: Exception) {
-                if (tcpSocket === sock) runCatching { sock?.close() }
+            } catch (e: Exception) {
+                android.util.Log.w("WifiPcClient", "TCP write failed (op=0x${op.toString(16)}): ${e.message}")
+                synchronized(connLock) {
+                    if (tcpSocket === sock) {
+                        closeSocketsLocked()
+                    } else {
+                        runCatching { sock?.close() }
+                    }
+                }
                 false
             }
         }

@@ -1,15 +1,9 @@
 package com.nic.lgpower.devices.vizio
 
 import android.content.Context
-import android.net.Network
-import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.network.AppHttp
 import com.nic.lgpower.core.network.LanHostValidator
-import com.nic.lgpower.core.network.LanNetwork
-import java.net.Inet4Address
-import java.util.Collections
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import com.nic.lgpower.devices.common.LanDiscovery
 import okhttp3.Request
 
 /**
@@ -27,31 +21,15 @@ internal object VizioDiscovery {
 
     /** Blocking — call on a background thread. */
     fun discover(context: Context, lanOnly: Boolean = false): List<FoundVizio> {
-        val candidateIps = Collections.synchronizedSet(LinkedHashSet<String>())
-        val network = LanNetwork.get(context)
-        val local = LanNetwork.getLocalIpv4(context, network, lanOnly)
-        val tethered = LanNetwork.tetheredAddresses(context)
-            .filter { local == null || !it.address.copyOf(3).contentEquals(local.address.copyOf(3)) }
-
-        val latch = CountDownLatch(1 + tethered.size)
-        AppExecutors.io {
-            local?.let { portScan(it, network, candidateIps) }
-            latch.countDown()
-        }
-        for (tAddr in tethered) {
-            AppExecutors.io {
-                portScan(tAddr, null, candidateIps)
-                latch.countDown()
-            }
-        }
-        latch.await(SCAN_MS + 400L, TimeUnit.MILLISECONDS)
-
-        if (candidateIps.isEmpty()) return emptyList()
-        val found = Collections.synchronizedList(mutableListOf<FoundVizio>())
-        AppExecutors.runParallel(candidateIps, timeoutMs = 3_000L) { ip ->
-            probe(context, ip)?.let { found.add(it) }
-        }
-        return found.distinctBy { it.ip }.sortedBy { it.name.lowercase() }
+        val candidateIps = LanDiscovery.collectCandidateIps(
+            context = context,
+            lanOnly = lanOnly,
+            scanMs = SCAN_MS,
+            tcpPorts = intArrayOf(VizioProto.PORT_PRIMARY),
+        )
+        return LanDiscovery.probeCandidates(candidateIps) { ip -> probe(context, ip) }
+            .distinctBy { it.ip }
+            .sortedBy { it.name.lowercase() }
     }
 
     fun probe(context: Context, ip: String): FoundVizio? {
@@ -91,17 +69,5 @@ internal object VizioDiscovery {
             }
         }
         return null
-    }
-
-    private fun portScan(local: Inet4Address, network: Network?, out: MutableSet<String>) {
-        LanNetwork.scanSubnetPort(
-            local = local,
-            network = network,
-            port = VizioProto.PORT_PRIMARY,
-            connectTimeoutMs = 280,
-            budgetMs = SCAN_MS,
-            out = out,
-            skipSelf = true,
-        )
     }
 }

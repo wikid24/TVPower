@@ -17,7 +17,8 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.content.res.AppCompatResources
+import android.app.AlertDialog
+import androidx.core.content.ContextCompat
 import com.nic.lgpower.R
 import com.nic.lgpower.TestLog
 import com.nic.lgpower.core.AppExecutors
@@ -39,7 +40,7 @@ import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.ui.gestures.PcTouchpadGesture
 import com.nic.lgpower.ui.setup.SetupActivity
-import com.nic.lgpower.ui.smarthome.SmartHomeUi
+import com.nic.lgpower.ui.smarthome.SmartHomePanel
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.IconRenderer
 import com.nic.lgpower.ui.theme.SystemBars
@@ -50,445 +51,16 @@ import com.nic.lgpower.ui.views.showWarningSheet
 import com.nic.lgpower.ui.widgets.WidgetRenderer
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal fun MainActivity.setStatus(status: MainActivity.TvStatus) {
-    tvConnected = (status == MainActivity.TvStatus.CONNECTED)
-    if (status == MainActivity.TvStatus.CONNECTED && !(pcMode && !wifiPcMode)) {
-        HomeNetworkDetector.recordHomeNetwork(this, appPrefs)
-        NotificationMiniRemote.sync(this, appPrefs)
-    }
-    val activeId = TvStore.activeId(appPrefs).orEmpty()
-    if (activeId.isNotBlank() &&
-        (status == MainActivity.TvStatus.CONNECTED || status == MainActivity.TvStatus.DISCONNECTED)
-    ) {
-        com.nic.lgpower.ui.widgets.WidgetConnectionStatus.recordResult(
-            this,
-            activeId,
-            connected = (status == MainActivity.TvStatus.CONNECTED),
-        )
-    }
-    val dot = v<View>(R.id.status_dot)
-    val color = when (status) {
-        MainActivity.TvStatus.CHECKING     -> 0xFF888888.toInt()
-        MainActivity.TvStatus.CONNECTED    -> 0xFF4CAF50.toInt()
-        MainActivity.TvStatus.SEARCHING,
-        MainActivity.TvStatus.PAIRING      -> 0xFFFF9800.toInt()
-        MainActivity.TvStatus.DISCONNECTED -> 0xFFF44336.toInt()
-    }
-    dot.contentDescription = when (status) {
-        MainActivity.TvStatus.CHECKING     -> getString(R.string.status_checking)
-        MainActivity.TvStatus.CONNECTED    -> getString(R.string.status_connected)
-        MainActivity.TvStatus.SEARCHING    -> getString(R.string.status_searching)
-        MainActivity.TvStatus.PAIRING      -> getString(R.string.status_pairing_retry)
-        MainActivity.TvStatus.DISCONNECTED -> getString(R.string.pc_status_disconnected)
-    }
-    dot.background = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(color)
-    }
-}
-
-internal fun MainActivity.startWatching() {
-    stopWatching?.invoke()
-    stopWatching = null
-    val gen = switchGeneration
-    val activeDemo = TvStore.active(appPrefs)
-    if (com.nic.lgpower.core.DemoMode.isDemoDevice(activeDemo)) {
-        setStatus(MainActivity.TvStatus.CONNECTED)
-        if (activeDemo?.capabilities?.supportsExactVolumeSlider == true) {
-            setVolumeState(42, false)
-        }
-        if (lgMode) setBrightnessBar(65)
-        stopWatching = {}
-        return
-    }
-    if (smartHomeMode) {
-        setStatus(MainActivity.TvStatus.CHECKING)
-        smartHomeController?.refreshAll { online, total ->
-            if (!isFinishing && !isDestroyed && switchGeneration == gen && smartHomeMode) {
-                updateSmartHomeStatusDot(online, total)
-            }
-        }
-        stopWatching = {}
-        return
-    }
-    if (pcMode) {
-        if (wifiPcMode) {
-            val active = TvStore.active(appPrefs)
-            val ip = active?.ip.orEmpty()
-            val token = active?.clientKey.orEmpty()
-            val name = active?.name ?: "PC"
-            val wifiListener: (WifiPcClient.State) -> Unit = { st ->
-                runOnUiThread {
-                    if (stopWatching != null && switchGeneration == gen && !isFinishing && !isDestroyed) {
-                        applyWifiPcState(st)
-                    }
-                }
-            }
-            wifiPc.addStateListener(wifiListener)
-            wifiPc.onLedStateChanged = { mask ->
-                runOnUiThread {
-                    if (stopWatching != null && switchGeneration == gen && !isFinishing && !isDestroyed) {
-                        applyPcLedMask(mask)
-                    }
-                }
-            }
-            wifiPc.onLaunchResult = { ok, msg ->
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        val text = if (ok) "Launching $msg…" else msg.ifBlank { "Could not launch app" }
-                        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            stopWatching = {
-                wifiPc.removeStateListener(wifiListener)
-                wifiPc.onLedStateChanged = null
-                wifiPc.onLaunchResult = null
-                wifiPc.releaseAll()
-            }
-            wifiPc.connect(ip, token, name)
-            applyWifiPcState(wifiPc.state())
-            applyPcLedMask(wifiPc.currentLedMask())
-            return
-        }
-        val addr = TvStore.active(appPrefs)?.bluetoothAddress.orEmpty()
-        btManualReconnectAttempt = false
-        btReconnectFailedOnce = false
-        btHid.setKeepActive(true)
-        val btListener: (BluetoothHidClient.State) -> Unit = { st ->
-            runOnUiThread {
-                if (stopWatching != null && switchGeneration == gen && !isFinishing && !isDestroyed) {
-                    applyBluetoothPcState(st)
-                }
-            }
-        }
-        btHid.addStateListener(btListener)
-        btHid.onLedStateChanged = { mask ->
-            runOnUiThread {
-                if (stopWatching != null && switchGeneration == gen && !isFinishing && !isDestroyed) {
-                    applyPcLedMask(mask)
-                }
-            }
-        }
-        stopWatching = {
-            btHid.setKeepActive(false)
-            btHid.removeStateListener(btListener)
-            btHid.onLedStateChanged = null
-            btHid.releaseAll()
-        }
-        applyBluetoothPcState(btHid.state())
-        applyPcLedMask(btHid.currentLedMask())
-        // Run Bluetooth adapter/bond/HID proxy checks off the UI thread so Binder IPCs never stall taps
-        AppExecutors.io {
-            if (!isFinishing && !isDestroyed && switchGeneration == gen && pcMode && !wifiPcMode && stopWatching != null) {
-                btHid.start(addr)
-            }
-        }
-        return
-    }
-    if (shieldMode) {
-        val targetIp = shieldClient.deviceIp
-        if (targetIp.isBlank()) {
-            setStatus(MainActivity.TvStatus.DISCONNECTED)
-            return
-        }
-        val watchAlive = AtomicBoolean(true)
-        var lastRemoteStatus: ShieldClient.Status = ShieldClient.Status.Connecting
-        fun updateShieldStatusDot() {
-            if (!watchAlive.get() || isFinishing || isDestroyed || !shieldMode) return
-            val companionConnected = !androidTvMode && shieldMouseClient.isReadyFor(targetIp)
-            val dotStatus = when {
-                lastRemoteStatus == ShieldClient.Status.Connected || companionConnected -> MainActivity.TvStatus.CONNECTED
-                lastRemoteStatus == ShieldClient.Status.Connecting -> MainActivity.TvStatus.CHECKING
-                else -> MainActivity.TvStatus.DISCONNECTED
-            }
-            setStatus(dotStatus)
-        }
-
-        val shieldMouseListener: ((Boolean) -> Unit)? = if (!androidTvMode) {
-            val cb: (Boolean) -> Unit = { runOnUiThread { updateShieldStatusDot() } }
-            shieldMouseClient.addConnectionListener(cb)
-            shieldMouseClient.connectIfPaired(targetIp)
-            cb
-        } else null
-        shieldClient.onVolumeChanged = { info ->
-            runOnUiThread {
-                if (!watchAlive.get()) return@runOnUiThread
-                val lvl = info.levelPercent
-                if (lvl != null) setVolumeState(lvl, info.muted) else applyMuteUi(info.muted)
-            }
-        }
-        val stopShield = shieldClient.watchConnection(keepSocketOnStop = true) { st ->
-            runOnUiThread {
-                lastRemoteStatus = st
-                updateShieldStatusDot()
-            }
-        }
-        stopWatching = {
-            watchAlive.set(false)
-            shieldClient.onVolumeChanged = null
-            shieldMouseListener?.let { shieldMouseClient.removeConnectionListener(it) }
-            stopShield()
-        }
-        updateShieldStatusDot()
-        return
-    }
-    if (samsungMode) {
-        val targetId = TvStore.activeId(appPrefs)
-        startPeriodicDeviceProbe(intervalMs = 4000L) {
-            val info = samsungClient.probeInfo(timeoutMs = 1500)
-            if (info != null && switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
-                samsungClient.isFrameTv = info.frameTvSupport
-                if (samsungClient.tvMac.isBlank() && info.wifiMac.isNotBlank()) {
-                    appPrefs.edit().putString("tv_mac", info.wifiMac).apply()
-                    TvStore.syncFromLive(appPrefs)
-                }
-            }
-            info != null && info.powerState.equals("on", ignoreCase = true)
-        }
-        return
-    }
-    if (rokuMode) {
-        val targetId = TvStore.activeId(appPrefs)
-        startPeriodicDeviceProbe(intervalMs = 4000L) {
-            val info = rokuClient.probeInfo()
-            if (info != null && switchGeneration == gen && TvStore.activeId(appPrefs) == targetId &&
-                rokuClient.deviceMac.isBlank() && info.bestMac.isNotBlank()
-            ) {
-                appPrefs.edit().putString("tv_mac", info.bestMac).apply()
-                TvStore.syncFromLive(appPrefs)
-            }
-            info != null && info.isPoweredOn
-        }
-        return
-    }
-    if (fireTvMode) {
-        startPeriodicStatusProbe(intervalMs = 5000L) {
-            if (com.nic.lgpower.devices.firetv.FireTvClient.isConnectedTo(fireTvClient.deviceIp)) {
-                return@startPeriodicStatusProbe MainActivity.TvStatus.CONNECTED
-            }
-            when (fireTvClient.probe()) {
-                is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.Connected -> MainActivity.TvStatus.CONNECTED
-                is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.AuthRejected -> MainActivity.TvStatus.PAIRING
-                else -> MainActivity.TvStatus.DISCONNECTED
-            }
-        }
-        return
-    }
-    if (vizioMode) {
-        startPeriodicDeviceProbe(intervalMs = 4000L) {
-            vizioClient.probePowerMode() == true
-        }
-        return
-    }
-    if (sonyMode) {
-        val targetId = TvStore.activeId(appPrefs)
-        startPeriodicDeviceProbe(intervalMs = 4000L) {
-            val on = sonyClient.getPowerStatus() == true
-            if (on && switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
-                sonyClient.getVolumeState()?.let { vs ->
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed && switchGeneration == gen && sonyMode && !volumeDragging) {
-                            setVolumeState(vs.volume, vs.muted)
-                        }
-                    }
-                }
-            }
-            on
-        }
-        return
-    }
-    if (kodiMode) {
-        val targetId = TvStore.activeId(appPrefs)
-        startPeriodicStatusProbe(intervalMs = 4000L) {
-            when (kodiClient.ping()) {
-                is com.nic.lgpower.core.CommandResult.Success -> {
-                    if (switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
-                        kodiClient.getAudioState()?.let { audio ->
-                            runOnUiThread {
-                                if (!isFinishing && !isDestroyed && switchGeneration == gen && kodiMode && !volumeDragging) {
-                                    setVolumeState(audio.volume, audio.muted)
-                                }
-                            }
-                        }
-                    }
-                    MainActivity.TvStatus.CONNECTED
-                }
-                is com.nic.lgpower.core.CommandResult.NeedsPairing -> MainActivity.TvStatus.PAIRING
-                else -> MainActivity.TvStatus.DISCONNECTED
-            }
-        }
-        return
-    }
-    if (plexMode) {
-        val targetId = TvStore.activeId(appPrefs)
-        startPeriodicStatusProbe(intervalMs = 4000L) {
-            val state = plexClient.pollTimeline()
-            if (state != null) {
-                if (switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
-                    val vol = state.volume
-                    if (vol != null) {
-                        runOnUiThread {
-                            if (!isFinishing && !isDestroyed && switchGeneration == gen && plexMode && !volumeDragging) {
-                                setVolumeState(vol, state.muted == true || vol == 0)
-                            }
-                        }
-                    }
-                }
-                MainActivity.TvStatus.CONNECTED
-            } else {
-                MainActivity.TvStatus.DISCONNECTED
-            }
-        }
-        return
-    }
-    if (jellyfinMode) {
-        val targetId = TvStore.activeId(appPrefs)
-        startPeriodicStatusProbe(intervalMs = 4000L) {
-            val (sessions, res) = jellyfinClient.listControllableSessions()
-            when (res) {
-                is com.nic.lgpower.core.CommandResult.Success -> {
-                    if (switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
-                        val active = jellyfinClient.pickActiveSession(sessions)
-                        val vol = active?.volumeLevel
-                        if (vol != null) {
-                            runOnUiThread {
-                                if (!isFinishing && !isDestroyed && switchGeneration == gen && jellyfinMode && !volumeDragging) {
-                                    setVolumeState(vol, active.isMuted == true)
-                                }
-                            }
-                        }
-                    }
-                    if (sessions.isNotEmpty()) MainActivity.TvStatus.CONNECTED else MainActivity.TvStatus.DISCONNECTED
-                }
-                is com.nic.lgpower.core.CommandResult.NeedsPairing -> MainActivity.TvStatus.PAIRING
-                else -> MainActivity.TvStatus.DISCONNECTED
-            }
-        }
-        return
-    }
-    if (client.tvIp.isBlank()) {
-        setStatus(MainActivity.TvStatus.SEARCHING)
-        autoDiscover()
-        return
-    }
-    // Starts the pointer's TLS handshake alongside the command session's instead of after the
-    // "TV is on" report; it registers once the command session has
-    client.warmPointerSession()
-    stopWatching = client.watchPower { p ->
-        runOnUiThread {
-            if (switchGeneration == gen && !isFinishing && !isDestroyed) applyPresence(p)
-        }
-        WebOsIpHeal.onPresence(this, p, client.unreachableNeverOpened) {
-            // The watcher is asleep on its retry pause with the old address; a new one connects at once
-            runOnUiThread {
-                if (stopWatching != null && switchGeneration == gen && !isFinishing && !isDestroyed) {
-                    startWatching()
-                }
-            }
-        }
-    }
-}
-
-internal fun MainActivity.applyPresence(p: WebOsClient.Presence) {
-    if (stopWatching == null || !lgMode) return
-    val wasOn = tvConnected
-    when (p) {
-        WebOsClient.Presence.Unknown      -> setStatus(MainActivity.TvStatus.CHECKING)
-        WebOsClient.Presence.Unreachable  -> setStatus(MainActivity.TvStatus.DISCONNECTED)
-        WebOsClient.Presence.NeedsPairing -> setStatus(MainActivity.TvStatus.PAIRING)
-        is WebOsClient.Presence.Reported -> {
-            setStatus(if (p.isOn) MainActivity.TvStatus.CONNECTED else MainActivity.TvStatus.DISCONNECTED)
-            if (p.isOn) client.warmPointerSession()
-            setScreenOffButton(p.isOn && p.screenOff)
-        }
-    }
-    if (tvConnected && !wasOn) {
-        statusHandler.removeCallbacks(levelsRefresh)
-        statusHandler.post(levelsRefresh)
-        // Refreshes the cached input list so the after-wake picker has it with the TV off
-        AppExecutors.io { client.getExternalInputList() }
-        // Retry any LG TV shortcut icons that were waiting for the TV to come online
-        val activeId = TvStore.activeId(appPrefs) ?: "_default"
-        if (!pendingShortcutIcons[activeId].isNullOrEmpty()) {
-            val targetPx = (44 * resources.displayMetrics.density).toInt().coerceAtLeast(84)
-            loadMissingShortcutIcons(
-                deviceId = activeId,
-                targetPx = targetPx,
-                isCouch = false,
-                isShield = false,
-                isSamsung = false,
-                isRoku = false,
-                fallbackBg = ThemeManager.getActiveTheme(this).circleBtnBg,
-            )
-        }
-    } else if (!tvConnected) {
-        statusHandler.removeCallbacks(levelsRefresh)
-    }
-}
-
-internal fun MainActivity.tvIsOn() =
-    (client.awaitPresence(3_000) as? WebOsClient.Presence.Reported)?.isOn == true
-
-// WoL, then retry the action until webOS answers: ~3 s from Quick Start standby,
-// 15-20 s from a cold boot. A TV woken over the network can come up with its panel
-// dark, so the screen is forced on afterwards.
-internal fun MainActivity.wakeTv(gen: Int, action: () -> WebOsClient.Result) {
-    client.sendWakeOnLan()
-    WebOsIpHeal.onWake()
-    val hintAfter = appPrefs.getInt("wake_hint_after_s", WAKE_HINT_FIRST_S)
-    val inFlight = java.util.concurrent.atomic.AtomicBoolean(false)
-    repeat(maxOf(WAKE_RETRIES, hintAfter + 1)) { i ->
-        if (wakeHomeGen != gen) return
-        if (i == hintAfter) runOnUiThread { showWakeHint() }
-        // Attempts that overlap all wait on the same connecting command session and are
-        // released together when it registers, so each would send the action
-        if (inFlight.compareAndSet(false, true)) AppExecutors.io {
-            try {
-                if (wakeHomeGen == gen && action() is WebOsClient.Result.Success) {
-                    ++wakeHomeGen
-                    client.turnOnScreen()
-                    runOnUiThread { wakeHint?.dismiss() }
-                }
-            } finally {
-                inFlight.set(false)
-            }
-        }
-        Thread.sleep(1_000)
-    }
-}
-
-// Every "the power button doesn't turn the TV on" report so far was one of two TV
-// settings. The hint waits a little longer each time it has been shown, so a TV that
-// is merely slow to boot doesn't keep triggering it.
-internal fun MainActivity.showWakeHint() {
-    if (isFinishing || isDestroyed || wakeHint?.isShowing == true) return
-    val shownAfter = appPrefs.getInt("wake_hint_after_s", WAKE_HINT_FIRST_S)
-    appPrefs.edit().putInt("wake_hint_after_s", minOf(shownAfter + WAKE_HINT_STEP_S, WAKE_HINT_MAX_S)).apply()
-    val hasIr = (getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager)?.hasIrEmitter() == true
-    val body = "The TV hasn't answered yet. If it is still dark, check these two settings on the TV:" +
-        "\n\n• Turn on via Wi-Fi (TV On With Mobile): Settings › General › Devices › External Devices. " +
-        "On 2025 and newer sets it is Support › IP control settings › Wake on LAN." +
-        "\n\n• Quick Start+ (Always Ready on 2022 and newer sets): Settings › General. " +
-        "Without it the TV's network goes to sleep a few minutes after switching off, so waking only works right after." +
-        (if (hasIr) "\n\nThis phone has an infrared blaster: hold Power to turn the TV on with that instead." else "")
-    wakeHint = showWarningSheet(
-        chipText = "NO ANSWER FROM TV",
-        title = getString(R.string.dialog_wake_help_title),
-        body = body,
-        buttonText = "Got it",
-        cancelClosesScreen = false,
-        onAccept = { wakeHint = null },
-        onCancel = { wakeHint = null }
-    )
-}
-
 /** The title is the active device's name and opens the saved-device picker. */
 internal fun MainActivity.setupTitlePicker() {
     val title = findViewById<TextView>(R.id.tv_main_title)
     val theme = ThemeManager.getActiveTheme(this)
     val d = resources.displayMetrics.density
-    title.text = TvStore.activeName(appPrefs)
+    title.text = if (TvStore.list(appPrefs).isEmpty()) {
+        getString(R.string.main_no_device_title)
+    } else {
+        TvStore.activeName(appPrefs)
+    }
     title.compoundDrawableTintList = ColorStateList.valueOf(theme.secondaryText)
     // Pressed state hugs the text as a rounded pill; the borderless ripple is a circle
     title.background = android.graphics.drawable.RippleDrawable(
@@ -524,12 +96,15 @@ internal fun MainActivity.setupTitlePicker() {
                 add(Triple("__extras", getString(R.string.device_picker_customize_extras), false))
             }
             add(Triple("__add", getString(R.string.device_picker_add_device), false))
+            if (tvs.isEmpty()) {
+                add(Triple("__demo", getString(R.string.empty_state_try_demo), false))
+            }
         }
         val items = baseItems + extraActions
         showPickerSheet(
             getString(R.string.device_picker_title),
             items,
-            onLongPress = { id -> if (id != "__add" && id != "__extras") showTvActions(id) },
+            onLongPress = { id -> if (id != "__add" && id != "__extras" && id != "__demo") showTvActions(id) },
         ) { id ->
             when {
                 id == "__extras" -> activeDev?.let { dev ->
@@ -537,6 +112,10 @@ internal fun MainActivity.setupTitlePicker() {
                 }
                 id == "__add" -> startActivity(android.content.Intent(this, SetupActivity::class.java)
                     .putExtra(SetupActivity.EXTRA_ADD_TV, true))
+                id == "__demo" -> {
+                    com.nic.lgpower.core.DemoMode.setEnabled(appPrefs, true)
+                    switchActiveDeviceInPlace(null)
+                }
                 id != activeId -> switchActiveDeviceInPlace(id)
             }
         }
@@ -624,8 +203,6 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     brightnessSendRunnable = null
     volumeSendRunnable = null
     volumeDragging = false
-    shortcutPromptDialog?.dismiss()
-    shortcutPromptDialog = null
     shieldCompanionPromptDialog?.dismiss()
     shieldCompanionPromptDialog = null
     textInputDialog?.dismiss()
@@ -704,11 +281,14 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     }
 
     // 5. Frame-0 UI swap (title, in-place pill highlight, remote body, shortcuts)
-    findViewById<TextView>(R.id.tv_main_title).text = activeDev?.name ?: getString(R.string.app_name)
+    findViewById<TextView>(R.id.tv_main_title).text = activeDev?.name ?: getString(R.string.main_no_device_title)
     refreshQuickSwitch()
     updateBackCallback()
 
-    if (smartHomeMode) {
+    if (noDeviceMode) {
+        applyDeviceMode()
+        setStatus(MainActivity.TvStatus.CHECKING)
+    } else if (smartHomeMode) {
         setupSmartHomeMode()
         if (baseChanged) smartHomePanel?.render(forceRebuild = true)
         applyDeviceMode()
@@ -717,11 +297,8 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
         if (pcCouchMode) {
             applyPadMode()
             applyVolumeVisibility()
-            findViewById<TextView>(R.id.volume_label)?.text = ""
-            findViewById<View>(R.id.volume_bar)?.let { bar ->
-                bar.layoutParams = bar.layoutParams.apply { height = 0 }
-                bar.requestLayout()
-            }
+            vOrNull<TextView>(R.id.volume_label)?.text = ""
+            vOrNull<View>(R.id.volume_bar)?.let { setPillBarLevel(it, 0) }
             applyMuteUi(com.nic.lgpower.core.AppPrefs.getMuted(appPrefs, activeDev))
             refreshShortcuts()
         } else {
@@ -747,15 +324,12 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
         if (lgMode) {
             val cachedVolume = appPrefs.getInt("last_volume", -1)
             val cachedMuted = com.nic.lgpower.core.AppPrefs.getMuted(appPrefs, activeDev)
-            if (cachedVolume >= 0) setVolumeState(cachedVolume, cachedMuted) else applyMuteUi(cachedMuted)
+            if (cachedVolume >= 0) setVolumeState(cachedVolume, cachedMuted, persist = false) else applyMuteUi(cachedMuted)
             val cachedBrightness = appPrefs.getInt("last_brightness", -1)
-            if (cachedBrightness >= 0) setBrightnessBar(cachedBrightness)
+            if (cachedBrightness >= 0) setBrightnessBar(cachedBrightness, persist = false)
         } else {
-            findViewById<TextView>(R.id.volume_label)?.text = ""
-            findViewById<View>(R.id.volume_bar)?.let { bar ->
-                bar.layoutParams = bar.layoutParams.apply { height = 0 }
-                bar.requestLayout()
-            }
+            vOrNull<TextView>(R.id.volume_label)?.text = ""
+            vOrNull<View>(R.id.volume_bar)?.let { setPillBarLevel(it, 0) }
             applyMuteUi(com.nic.lgpower.core.AppPrefs.getMuted(appPrefs, activeDev))
         }
         setStatus(MainActivity.TvStatus.CHECKING)
@@ -778,84 +352,6 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
         }
         startWatching()
         QuickAccessPrefs.notifyActiveDeviceChanged(this, appPrefs)
-    }
-}
-
-/**
- * Silently handles non-critical startup tasks (recents icon, silent update check) and
- * pre-warms PC Trackpad, Smart Lights cards, and saved app shortcut icons once the main
- * thread goes idle after startup—so cold start is faster and first taps have zero inflation.
- */
-internal fun MainActivity.scheduleIdlePrewarm(checkUpdates: Boolean = false) {
-    Looper.myQueue().addIdleHandler {
-        if (isFinishing) return@addIdleHandler false
-        // Deferred recents task icon (avoids allocating & drawing a 192x192 bitmap during onCreate)
-        runCatching {
-            val iconDrawable = AppCompatResources.getDrawable(this, R.mipmap.ic_launcher)
-            val iconBmp = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
-            iconDrawable?.setBounds(0, 0, 192, 192)
-            iconDrawable?.draw(Canvas(iconBmp))
-            @Suppress("DEPRECATION")
-            setTaskDescription(ActivityManager.TaskDescription(getString(R.string.app_name), iconBmp, 0xFF0F172A.toInt()))
-        }
-        if (checkUpdates) {
-            AppUpdater.checkSilentlyIfDue(this, appPrefs)
-        }
-        val all = TvStore.list(appPrefs)
-        val hasPc = all.any { TvStore.isPc(it) }
-        if (hasPc && vOrNull<View>(R.id.pc_remote_body) == null) {
-            findViewById<android.view.ViewStub>(R.id.stub_pc_remote_body)?.inflate()?.let { pcBody ->
-                pcBody.visibility = View.GONE
-                hotViewCache.put(R.id.pc_remote_body, pcBody)
-                applyPressAnimations(pcBody)
-                if (!pcControlsInitialized) {
-                    setupPcModeControls()
-                    pcControlsInitialized = true
-                }
-                applyTheme()
-            }
-        }
-        // Pre-build Smart Lights cards while idle (kept GONE, zero bulb polling until user taps Lights)
-        if (smartHomePanel == null) {
-            val firstLights = all.firstOrNull { TvStore.isSmartHome(it) }
-            if (firstLights != null) {
-                buildSmartHomePanelFor(firstLights.id)
-            }
-        }
-        // Pre-decode saved app shortcut icons into IconRenderer's RAM cache on a worker thread
-        AppExecutors.io {
-            val activeId = TvStore.activeId(appPrefs)
-            all.forEach { dev ->
-                if (dev.id == activeId) return@forEach
-                when {
-                    TvStore.isWifiPc(dev) -> {
-                        val raw = appPrefs.getString("app_shortcuts_${dev.id}", null) ?: return@forEach
-                        runCatching {
-                            val arr = org.json.JSONArray(raw)
-                            for (i in 0 until arr.length()) {
-                                val appId = arr.getJSONObject(i).optString("id")
-                                if (appId.isNotBlank()) wifiPc.loadCachedAppIcon(appId)
-                            }
-                        }
-                    }
-                    !TvStore.isPc(dev) && !TvStore.isSmartHome(dev) -> {
-                        val raw = appPrefs.getString("app_shortcuts_${dev.id}", null) ?: return@forEach
-                        runCatching {
-                            val arr = org.json.JSONArray(raw)
-                            for (i in 0 until arr.length()) {
-                                val appId = arr.getJSONObject(i).optString("id")
-                                if (appId.isNotBlank()) {
-                                    com.nic.lgpower.core.AppIconCache.loadCachedIcon(this, appId)?.let { bmp ->
-                                        IconRenderer.toCircle(bmp, cacheKey = appId)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        false
     }
 }
 
@@ -888,7 +384,7 @@ internal fun MainActivity.buildSmartHomePanelFor(profileId: String) {
     )
     smartHomeProfileId = profileId
     smartHomeController = ctrl
-    smartHomePanel = SmartHomeUi.Panel(
+    smartHomePanel = SmartHomePanel(
         activity = this,
         root = container,
         prefs = appPrefs,
@@ -952,6 +448,16 @@ internal fun MainActivity.showPcCouchPowerSheet() {
 }
 
 internal fun MainActivity.applyDeviceMode() {
+    val emptyBody = v<LinearLayout>(R.id.empty_device_body)
+    if (noDeviceMode) {
+        v<View>(R.id.tv_remote_body).visibility = View.GONE
+        vOrNull<View>(R.id.pc_remote_body)?.visibility = View.GONE
+        v<View>(R.id.lights_remote_body).visibility = View.GONE
+        emptyBody.visibility = View.VISIBLE
+        renderEmptyDeviceBody(ThemeManager.getActiveTheme(this))
+        return
+    }
+    emptyBody.visibility = View.GONE
     val showTvBody = !smartHomeMode && (!pcMode || pcCouchMode)
     v<View>(R.id.tv_remote_body).visibility = if (showTvBody) View.VISIBLE else View.GONE
     vOrNull<View>(R.id.pc_remote_body)?.visibility = if (pcMode && !pcCouchMode) View.VISIBLE else View.GONE
@@ -1160,13 +666,17 @@ internal fun MainActivity.applyDeviceMode() {
 internal fun MainActivity.showTvActions(id: String) {
     val tv = TvStore.list(appPrefs).firstOrNull { it.id == id } ?: return
     val pillToggleLabel = if (tv.hiddenFromPills) "Show on pill bar" else "Hide from pill bar"
-    val actions = listOf(
-        Triple("toggle_pill", pillToggleLabel, false),
-        Triple("rename", getString(R.string.common_rename), false),
-        Triple("remove", getString(R.string.common_remove), false),
-    )
+    val actions = buildList {
+        if (TvStore.isWifiPc(tv)) {
+            add(Triple("repair_wifi_pc", getString(R.string.detail_repair_wifi_pc), false))
+        }
+        add(Triple("toggle_pill", pillToggleLabel, false))
+        add(Triple("rename", getString(R.string.common_rename), false))
+        add(Triple("remove", getString(R.string.common_remove), false))
+    }
     showPickerSheet(tv.name, actions) { action ->
         when (action) {
+            "repair_wifi_pc" -> promptWifiPcRepair(tv.ip, tv.name, tv.id)
             "toggle_pill" -> {
                 TvStore.setHiddenFromPills(appPrefs, id, !tv.hiddenFromPills)
                 refreshQuickSwitch()
@@ -1192,7 +702,8 @@ internal fun MainActivity.showTvActions(id: String) {
                     if (TvStore.list(appPrefs).isEmpty() && client.tvIp.isBlank()) {
                         NotificationMiniRemote.sync(this, appPrefs)
                         WidgetRenderer.refreshAllAsync(this)
-                        startActivity(android.content.Intent(this, SetupActivity::class.java)); finish()
+                        appPrefs.edit().putBoolean(MainActivity.PREF_SKIPPED_SETUP, true).apply()
+                        switchActiveDeviceInPlace(null)
                     } else switchActiveDeviceInPlace(null)
                 }
             )
@@ -1217,7 +728,7 @@ internal fun MainActivity.showRenameDialog(tv: TvStore.Tv) {
         setPadding((20 * d).toInt(), (8 * d).toInt(), (20 * d).toInt(), 0)
         addView(field)
     }
-    val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+    val dialog = AlertDialog.Builder(this)
         .setTitle(R.string.dialog_rename_device_title)
         .setView(wrap)
         .setPositiveButton(R.string.common_save) { _, _ ->
@@ -1228,68 +739,115 @@ internal fun MainActivity.showRenameDialog(tv: TvStore.Tv) {
         }
         .setNegativeButton(R.string.common_cancel, null)
         .create()
-    dialog.window?.setBackgroundDrawable(GradientDrawable().apply { setColor(theme.surfaceBg); cornerRadius = 16 * d })
+    com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
-    dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
-    dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(theme.btnAccentBg)
-    dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)
+    com.nic.lgpower.ui.views.UiKit.styleAlertDialog(dialog, theme)
     field.requestFocus()
     dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
 }
 
-internal fun MainActivity.autoDiscover() {
-    if (discovering) return
-    discovering = true
-    val gen = switchGeneration
-    AppExecutors.io {
-        val found = WebOsDiscovery.discover(this)
-        runOnUiThread {
-            discovering = false
-            if (isFinishing || isDestroyed || switchGeneration != gen || !lgMode) return@runOnUiThread
-            if (found.isNotEmpty()) {
-                client.saveTvIp(found[0])
-                startWatching()
-            } else {
-                setStatus(MainActivity.TvStatus.DISCONNECTED)
-            }
-        }
-    }
-}
-
 /**
- * Runs a pooled periodic LAN power probe on [AppExecutors.io] scheduled via [statusHandler],
- * replacing per-device polling threads and 250ms busy-sleep loops with zero idle wakeups.
+ * Renders the zero-device exploration card when the user skips first-run setup (or removes their
+ * last device) so they can browse Settings, test themes, or launch Demo Mode without pairing first.
  */
-private fun MainActivity.startPeriodicDeviceProbe(
-    intervalMs: Long,
-    probeIsOn: () -> Boolean,
-) = startPeriodicStatusProbe(intervalMs) {
-    if (probeIsOn()) MainActivity.TvStatus.CONNECTED else MainActivity.TvStatus.DISCONNECTED
-}
+internal fun MainActivity.renderEmptyDeviceBody(theme: com.nic.lgpower.ui.theme.ThemeConfig) {
+    val container = vOrNull<LinearLayout>(R.id.empty_device_body) ?: return
+    container.removeAllViews()
+    val d = resources.displayMetrics.density
+    fun dp(v: Int) = (v * d).toInt()
+    val accent = theme.btnAccentBg
+    val accentText = theme.btnAccentText
 
-private fun MainActivity.startPeriodicStatusProbe(
-    intervalMs: Long,
-    probeStatus: () -> MainActivity.TvStatus,
-) {
-    setStatus(MainActivity.TvStatus.CHECKING)
-    val alive = AtomicBoolean(true)
-    lateinit var tick: Runnable
-    tick = Runnable {
-        if (!alive.get()) return@Runnable
-        AppExecutors.io {
-            if (!alive.get()) return@io
-            val status = probeStatus()
-            runOnUiThread {
-                if (alive.get() && stopWatching != null) {
-                    setStatus(status)
-                    statusHandler.postDelayed(tick, intervalMs)
-                }
-            }
+    val card = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = android.view.Gravity.CENTER_HORIZONTAL
+        setPadding(dp(24), dp(28), dp(24), dp(24))
+        background = com.nic.lgpower.ui.views.UiKit.roundedBg(
+            fillColor = theme.surfaceBg,
+            radiusPx = 22f * d,
+            strokeWidthPx = dp(1),
+            strokeColor = ColorUtil.withAlpha(theme.btnGhostBorder, 0x99),
+        )
+        val maxW = minOf(resources.displayMetrics.widthPixels - dp(32), dp(380))
+        layoutParams = LinearLayout.LayoutParams(maxW, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
         }
     }
-    stopWatching = {
-        alive.set(false)
-        statusHandler.removeCallbacks(tick)
+
+    val iconBadge = android.widget.ImageView(this).apply {
+        setImageResource(R.drawable.ic_launcher_foreground)
+        scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(ColorUtil.withAlpha(accent, 0x22))
+        }
+        layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply {
+            bottomMargin = dp(16)
+        }
     }
-    tick.run()
+    card.addView(iconBadge)
+
+    card.addView(TextView(this).apply {
+        text = getString(R.string.empty_state_title)
+        textSize = 20f
+        setTypeface(null, android.graphics.Typeface.BOLD)
+        setTextColor(theme.primaryText)
+        gravity = android.view.Gravity.CENTER
+    })
+
+    card.addView(TextView(this).apply {
+        text = getString(R.string.empty_state_subtitle)
+        textSize = 14f
+        setTextColor(theme.secondaryText)
+        gravity = android.view.Gravity.CENTER
+        setLineSpacing(dp(2).toFloat(), 1f)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(22)
+        }
+    })
+
+    fun makeActionButton(label: String, primary: Boolean, topMarginDp: Int, onClick: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 14.5f
+            setTypeface(null, if (primary) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            setTextColor(if (primary) accentText else theme.primaryText)
+            background = com.nic.lgpower.ui.views.UiKit.roundedBg(
+                fillColor = if (primary) accent else 0,
+                radiusPx = 12f * d,
+                strokeWidthPx = if (primary) 0 else dp(1),
+                strokeColor = theme.btnGhostBorder,
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(46),
+            ).apply {
+                if (topMarginDp > 0) topMargin = dp(topMarginDp)
+            }
+            setOnClickListener { onClick() }
+        }
+
+    card.addView(makeActionButton(getString(R.string.empty_state_add_device), primary = true, topMarginDp = 0) {
+        startActivity(
+            android.content.Intent(this, SetupActivity::class.java)
+                .putExtra(SetupActivity.EXTRA_ADD_TV, true)
+        )
+    })
+
+    card.addView(makeActionButton(getString(R.string.empty_state_try_demo), primary = false, topMarginDp = 10) {
+        com.nic.lgpower.core.DemoMode.setEnabled(appPrefs, true)
+        switchActiveDeviceInPlace(null)
+    })
+
+    card.addView(makeActionButton(getString(R.string.empty_state_open_settings), primary = false, topMarginDp = 10) {
+        startActivity(android.content.Intent(this, com.nic.lgpower.ui.settings.SettingsActivity::class.java))
+    })
+
+    container.addView(card)
 }
+

@@ -8,7 +8,7 @@ import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseClient
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.WifiPcClient
-import com.nic.lgpower.devices.samsung.SamsungTvClient
+import com.nic.lgpower.devices.samsung.SamsungClient
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
@@ -365,7 +365,7 @@ object SettingsBackup {
         if (BluetoothHidClient.isSupported()) {
             runCatching { BluetoothHidClient.peekInstance()?.stopAndUnregister() }
         }
-        runCatching { SamsungTvClient.resetConnection() }
+        runCatching { SamsungClient.resetConnection() }
         runCatching { ShieldClient(appCtx).disconnect() }
         runCatching { ShieldMouseClient.peekInstance()?.disconnect() }
         runCatching { com.nic.lgpower.devices.firetv.FireTvClient.resetConnection() }

@@ -336,19 +336,19 @@ internal object ShieldMouseProto {
         for (item in listFields) {
             if (item.number != 1 || item.wireType != 2) continue
             val entry = extractAppEntry(item.bytes) ?: continue
-            val (pkg, title) = entry
+            val (pkg, title, iconUrl) = entry
             if (ShieldAdbClient.isExcluded(pkg)) continue
             if (!byPkg.containsKey(pkg)) {
                 val cleanTitle = title.ifBlank {
                     ShieldAdbClient.KNOWN_APPS[pkg]?.first ?: ShieldAdbClient.fallbackTitle(pkg)
                 }
-                byPkg[pkg] = DeviceApp(id = pkg, title = cleanTitle)
+                byPkg[pkg] = DeviceApp(id = pkg, title = cleanTitle, iconUrl = iconUrl)
             }
         }
         return byPkg.values.sortedBy { it.title.lowercase() }
     }
 
-    private fun extractAppEntry(entryBytes: ByteArray): Pair<String, String>? {
+    private fun extractAppEntry(entryBytes: ByteArray): Triple<String, String, String?>? {
         val ef = ShieldProto.parseFields(entryBytes)
         val f1 = ef.firstOrNull { it.number == 1 && it.wireType == 2 }?.bytes ?: return null
         if (!looksLikePackageName(f1)) {
@@ -359,14 +359,38 @@ internal object ShieldMouseProto {
                 val title = (nested.firstOrNull { it.number == 2 && it.wireType == 2 }?.bytes
                     ?: ef.firstOrNull { it.number == 2 && it.wireType == 2 }?.bytes)
                     ?.toString(Charsets.UTF_8)?.trim().orEmpty()
-                return pkg to title
+                val iconUrl = extractLocalIconUrl(nested) ?: extractLocalIconUrl(ef)
+                return Triple(pkg, title, iconUrl)
             }
             return null
         }
         val pkg = f1.toString(Charsets.UTF_8).trim()
         val title = ef.firstOrNull { it.number == 2 && it.wireType == 2 }?.bytes
             ?.toString(Charsets.UTF_8)?.trim().orEmpty()
-        return pkg to title
+        val iconUrl = extractLocalIconUrl(ef)
+        return Triple(pkg, title, iconUrl)
+    }
+
+    /**
+     * Extracts the NVIDIA Shield's native local HTTP icon URL (protobuf field 4, wire tag `0x22`,
+     * e.g. `http://<shield-ip>:<port>/<package>`), restricting strictly to private LAN hosts.
+     */
+    private fun extractLocalIconUrl(fields: List<ShieldProto.Field>): String? {
+        for (fieldNum in intArrayOf(4, 3)) {
+            val raw = fields.firstOrNull { it.number == fieldNum && it.wireType == 2 }?.bytes
+                ?.toString(Charsets.UTF_8)?.trim()
+                ?: continue
+            if (isLocalLanHttpUrl(raw)) return raw
+        }
+        return null
+    }
+
+    private fun isLocalLanHttpUrl(url: String): Boolean {
+        if (!url.startsWith("http://", ignoreCase = true) &&
+            !url.startsWith("https://", ignoreCase = true)
+        ) return false
+        val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return false
+        return com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(host)
     }
 
     private fun looksLikePackageName(bytes: ByteArray): Boolean {

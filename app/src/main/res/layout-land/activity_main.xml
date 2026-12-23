@@ -124,7 +124,7 @@
                             <LinearLayout android:id="@+id/volume_col" android:layout_width="@dimen/pill_width" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal">
                                 <TextView android:id="@+id/volume_label" android:tag="pill_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textColor="#CCFFFFFF" android:textSize="12sp" android:textStyle="bold" android:layout_marginBottom="2dp" />
                                 <FrameLayout android:id="@+id/volume_pill" android:tag="pill" android:layout_width="@dimen/pill_width" android:layout_height="@dimen/dpad_size" android:background="@drawable/bg_pill_dark" android:clipToOutline="true" android:clickable="true" android:focusable="true">
-                                    <View android:id="@+id/volume_bar" android:layout_width="match_parent" android:layout_height="0dp" android:layout_gravity="bottom" android:background="#664FC3F7" />
+                                    <View android:id="@+id/volume_bar" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_gravity="bottom" android:scaleY="0" android:background="#664FC3F7" />
                                     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
                                         <ImageButton android:id="@+id/btn_volume_up" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="@android:color/transparent" android:src="@drawable/ic_volume_up" android:scaleType="fitCenter" android:padding="14dp" android:clickable="false" android:focusable="false" android:contentDescription="@string/remote_volume_up" />
                                         <View android:layout_width="34dp" android:layout_height="1dp" android:layout_gravity="center_horizontal" android:background="#000000" android:tag="pill_divider" />
@@ -172,7 +172,7 @@
                             <LinearLayout android:id="@+id/brightness_col" android:layout_width="@dimen/pill_width" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal">
                                 <TextView android:id="@+id/brightness_label" android:tag="pill_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textColor="#CCFFFFFF" android:textSize="12sp" android:textStyle="bold" android:layout_marginBottom="2dp" />
                                 <FrameLayout android:id="@+id/brightness_pill" android:tag="pill" android:layout_width="@dimen/pill_width" android:layout_height="@dimen/dpad_size" android:background="@drawable/bg_pill_dark" android:clipToOutline="true" android:clickable="true" android:focusable="true">
-                                    <View android:id="@+id/brightness_bar" android:layout_width="match_parent" android:layout_height="0dp" android:layout_gravity="bottom" android:background="#44FFB74D" />
+                                    <View android:id="@+id/brightness_bar" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_gravity="bottom" android:scaleY="0" android:background="#44FFB74D" />
                                     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
                                         <ImageButton android:id="@+id/btn_brightness_up" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="@android:color/transparent" android:src="@drawable/ic_brightness_up" android:scaleType="fitCenter" android:padding="10dp" android:clickable="false" android:focusable="false" android:contentDescription="@string/remote_brightness_up" />
                                         <View android:layout_width="34dp" android:layout_height="1dp" android:layout_gravity="center_horizontal" android:background="#000000" android:tag="pill_divider" />
@@ -208,6 +208,8 @@
             <ViewStub android:id="@+id/stub_pc_remote_body" android:inflatedId="@+id/pc_remote_body" android:layout="@layout/layout_main_pc_body" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
             <!-- Smart Home / Lights control mode (fast 1-tap lights, groups, scenes & brightness) -->
             <LinearLayout android:id="@+id/lights_remote_body" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingTop="14dp" android:paddingBottom="12dp" android:visibility="gone" />
+            <!-- Empty state when user skips first-run pairing to explore the app -->
+            <LinearLayout android:id="@+id/empty_device_body" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:paddingVertical="8dp" android:visibility="gone" />
         </LinearLayout>
     </ScrollView>
     <!-- Status dot + settings button — top-right corner -->

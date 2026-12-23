@@ -11,7 +11,6 @@ import androidx.core.widget.NestedScrollView
 import com.nic.lgpower.BuildConfig
 import com.nic.lgpower.R
 import com.nic.lgpower.core.DeviceCapabilities
-import com.nic.lgpower.core.RemotePrefs
 import com.nic.lgpower.core.RightPill
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.TvHdmiLink
@@ -36,7 +35,7 @@ internal enum class SettingsPage(
     DEVICES(R.id.page_devices, "Manage Devices"),
     CONTROLS(R.id.page_controls, "Controls & Gestures", deviceScoped = true),
     SHORTCUTS(R.id.page_shortcuts, "App Shortcuts", deviceScoped = true),
-    PC_FEATURES(R.id.page_pc_features, "PC Controls & Features", deviceScoped = true),
+    PC_FEATURES(R.id.page_pc_features, "TV HDMI Link", deviceScoped = true),
     SMART_HOME(R.id.page_smart_home, "Smart Lights", deviceScoped = true),
     DEVICE_APPEARANCE(R.id.page_device_appearance, "Theme & Accent", deviceScoped = true),
     QUICK_ACCESS(R.id.page_quick_access, "Lock Screen Remote"),
@@ -67,9 +66,6 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
         }
         activity.findViewById<View>(R.id.hub_row_controls).setOnClickListener {
             openPage(SettingsPage.CONTROLS)
-        }
-        activity.findViewById<View>(R.id.hub_row_pc_apps).setOnClickListener {
-            activity.findViewById<View>(R.id.row_pc_apps_picker)?.performClick()
         }
         activity.findViewById<View>(R.id.hub_row_shortcuts).setOnClickListener {
             openPage(SettingsPage.SHORTCUTS)
@@ -130,6 +126,7 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
         }
 
         updateHeader(page)
+        activity.refreshDeviceProfileSwitcher()
 
         if (page == SettingsPage.HUB) {
             refreshSummaries()
@@ -158,12 +155,14 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
         backBtn.visibility = View.VISIBLE
         titleTv.textSize = 24f
         titleTv.text = when {
+            page == SettingsPage.SHORTCUTS && activeDev != null && TvStore.isWifiPc(activeDev) ->
+                activity.getString(R.string.settings_hub_apps_and_shortcuts)
             page == SettingsPage.SHORTCUTS && activeDev != null && TvStore.isPc(activeDev) ->
-                "Keyboard Shortcuts"
+                activity.getString(R.string.settings_hub_keyboard_shortcuts)
             page == SettingsPage.SHORTCUTS && activeDev != null && TvStore.isKodi(activeDev) ->
-                "Kodi Add-ons"
-            page == SettingsPage.PC_FEATURES && activeDev != null && !TvStore.isPc(activeDev) ->
-                "TV HDMI Link"
+                activity.getString(R.string.settings_hub_kodi_addons)
+            page == SettingsPage.PC_FEATURES ->
+                activity.getString(R.string.settings_hub_tv_hdmi_link)
             else -> page.title
         }
 
@@ -187,25 +186,31 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
         val devices = TvStore.list(prefs)
         val activeDev = TvStore.active(prefs)
 
-        // Ensure current sub-page is still valid for the active device
+        // Keep device sub-page navigation frictionless when switching devices via the top pill bar
         if (activeDev == null && currentPage.deviceScoped) {
             openPage(SettingsPage.HUB, restoreScroll = false)
             return
         }
         if (activeDev != null) {
-            val isPc = TvStore.isPc(activeDev)
-            val isPcCouch = isPc && PcModePrefs.isCouchMode(prefs, activeDev.id)
             val isSmartHome = TvStore.isSmartHome(activeDev)
-            val controlsValid = (!isPc || isPcCouch) && !isSmartHome
+            val controlsValid = !isSmartHome
             val shortcutsValid = !isSmartHome
-            val pcFeaturesValid = isPc || TvHdmiLink.supportsTvHdmiLink(activeDev, prefs)
-            if ((currentPage == SettingsPage.CONTROLS && !controlsValid) ||
-                (currentPage == SettingsPage.SHORTCUTS && !shortcutsValid) ||
-                (currentPage == SettingsPage.PC_FEATURES && !pcFeaturesValid) ||
-                (currentPage == SettingsPage.SMART_HOME && !isSmartHome)
-            ) {
-                openPage(SettingsPage.HUB, restoreScroll = false)
-                return
+            val hdmiLinkValid = TvHdmiLink.supportsTvHdmiLink(activeDev, prefs)
+            when {
+                (currentPage == SettingsPage.CONTROLS || currentPage == SettingsPage.SHORTCUTS) && isSmartHome -> {
+                    openPage(SettingsPage.SMART_HOME, restoreScroll = false)
+                    return
+                }
+                currentPage == SettingsPage.SMART_HOME && !isSmartHome -> {
+                    openPage(SettingsPage.CONTROLS, restoreScroll = false)
+                    return
+                }
+                (currentPage == SettingsPage.CONTROLS && !controlsValid) ||
+                    (currentPage == SettingsPage.SHORTCUTS && !shortcutsValid) ||
+                    (currentPage == SettingsPage.PC_FEATURES && !hdmiLinkValid) -> {
+                    openPage(SettingsPage.HUB, restoreScroll = false)
+                    return
+                }
             }
         }
 
@@ -221,73 +226,48 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
             )
         }
 
-        // 2. Active Device hub card
+        // 2. Active Device hub card (consistent 5-slot order across all devices)
         if (activeDev != null) {
             val caps = DeviceCapabilities.forDevice(activeDev)
             val isPc = TvStore.isPc(activeDev)
-            val isPcCouch = isPc && PcModePrefs.isCouchMode(prefs, activeDev.id)
+            val isWifiPc = TvStore.isWifiPc(activeDev)
             val isSmartHome = TvStore.isSmartHome(activeDev)
-            val isLgTv = TvStore.isLgTv(activeDev)
 
             activity.findViewById<TextView>(R.id.tv_hub_device_section).text =
                 activity.getString(R.string.settings_hub_device_section_fmt, activeDev.name.uppercase())
 
-            val showControls = (!isPc || isPcCouch) && !isSmartHome
-            val showPcApps = TvStore.isWifiPc(activeDev)
+            val showControls = !isSmartHome
             val showShortcuts = !isSmartHome
-            val showPcFeatures = isPc || TvHdmiLink.supportsTvHdmiLink(activeDev, prefs)
+            val showHdmiLink = TvHdmiLink.supportsTvHdmiLink(activeDev, prefs)
             val showSmartHome = isSmartHome
 
             activity.findViewById<View>(R.id.hub_row_controls).visibility =
                 if (showControls) View.VISIBLE else View.GONE
-            activity.findViewById<View>(R.id.hub_row_pc_apps).visibility =
-                if (showPcApps) View.VISIBLE else View.GONE
             activity.findViewById<View>(R.id.hub_row_shortcuts).visibility =
                 if (showShortcuts) View.VISIBLE else View.GONE
             activity.findViewById<View>(R.id.hub_row_pc_features).visibility =
-                if (showPcFeatures) View.VISIBLE else View.GONE
+                if (showHdmiLink) View.VISIBLE else View.GONE
             activity.findViewById<View>(R.id.hub_row_smart_home).visibility =
                 if (showSmartHome) View.VISIBLE else View.GONE
 
-            // Controls summary
+            // Slot 1: Controls & Gestures (all TVs, streamers, media players, and PCs)
             if (showControls) {
-                val padLabel = QuickAccessPrefs.padModeFullLabel(
-                    QuickAccessPrefs.getInAppPreferredPadMode(prefs, activeDev),
-                    caps,
-                )
-                val extras = buildList {
-                    add(padLabel)
-                    if (isLgTv) {
-                        add(
-                            activity.getString(
-                                if (RightPill.get(prefs) == RightPill.CHANNEL) R.string.settings_hub_channel_pill
-                                else R.string.settings_hub_brightness_pill
-                            )
-                        )
-                    }
-                    if (!TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, true)) {
-                        add(activity.getString(R.string.settings_hub_volume_hidden))
-                    }
-                }
                 activity.findViewById<TextView>(R.id.tv_hub_controls_summary).text =
-                    extras.joinToString(" · ")
+                    buildControlsSummary(activity, prefs, activeDev)
             }
 
-            // Wi-Fi PC App Shortcuts summary (matches dedicated App Shortcuts row on TVs/Shield)
-            if (showPcApps) {
-                val defaultCount = activity.getString(R.string.settings_hub_pc_apps_default_count)
-                val pinnedText = activity.findViewById<TextView>(R.id.tv_pc_apps_count)?.text?.toString()
-                    ?.ifBlank { defaultCount } ?: defaultCount
-                activity.findViewById<TextView>(R.id.tv_hub_pc_apps_summary).text =
-                    activity.getString(R.string.settings_hub_pc_apps_summary_fmt, pinnedText)
-            }
-
-            // App Shortcuts (TV/Shield) or Keyboard Shortcuts (PC)
+            // Slot 2: App Shortcuts / Apps & Shortcuts (Wi-Fi PC) / Keyboard Shortcuts (BT PC) / Kodi Add-ons
             if (showShortcuts) {
                 val titleTv = activity.findViewById<TextView>(R.id.tv_hub_shortcuts_title)
                 val sumTv = activity.findViewById<TextView>(R.id.tv_hub_shortcuts_summary)
                 val iconIv = activity.findViewById<ImageView>(R.id.iv_hub_shortcuts)
-                if (isPc) {
+                if (isWifiPc) {
+                    titleTv.text = activity.getString(R.string.settings_hub_apps_and_shortcuts)
+                    iconIv.setImageResource(R.drawable.ic_tune)
+                    val pinnedCount = com.nic.lgpower.devices.common.DeviceShortcutStore.loadActive(prefs).size
+                    val keyCount = PcShortcutStore.list(prefs).size
+                    sumTv.text = activity.getString(R.string.settings_hub_pc_apps_and_keys_fmt, pinnedCount, keyCount)
+                } else if (isPc) {
                     titleTv.text = activity.getString(R.string.settings_hub_keyboard_shortcuts)
                     iconIv.setImageResource(R.drawable.ic_android_keyboard)
                     val keyCount = PcShortcutStore.list(prefs).size
@@ -314,40 +294,19 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
                 }
             }
 
-            // PC Controls & Features (PCs) or TV HDMI Link (external streaming/media devices)
-            if (showPcFeatures) {
+            // Slot 3: TV HDMI Link (consistent across PCs and all external streaming/media devices)
+            if (showHdmiLink) {
                 val titleTv = activity.findViewById<TextView>(R.id.tv_hub_pc_features_title)
                 val sumTv = activity.findViewById<TextView>(R.id.tv_hub_pc_features_summary)
                 val autoHdmi = TvHdmiLink.isAutoSwitchHdmi(prefs, activeDev.id)
                 val linkedTvId = TvHdmiLink.getLinkedTvId(prefs, activeDev.id)
                 val linkedTvName = linkedTvId?.let { id -> devices.firstOrNull { it.id == id }?.name }
-                if (isPc) {
-                    titleTv.text = activity.getString(R.string.settings_hub_pc_features)
-                    val parts = buildList {
-                        if (com.nic.lgpower.ui.gestures.AirMouseController.isSupported(activity)) {
-                            if (com.nic.lgpower.core.AirMouseEngine.isEnabled(prefs, activeDev.id)) {
-                                val sens = com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, activeDev.id)
-                                val label = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(sens)
-                                    .substringBefore(" (")
-                                add("Air Mouse: $label")
-                            } else {
-                                add("Air Mouse off")
-                            }
-                        }
-                        if (autoHdmi && linkedTvName != null) add("Auto-HDMI: $linkedTvName")
-                        else if (linkedTvName != null) add("Linked: $linkedTvName")
-                        else add("Auto-HDMI off")
-                        add(if (isPcCouch) "Couch Remote on" else "Couch Remote off")
-                    }
-                    sumTv.text = parts.joinToString(" · ")
-                } else {
-                    titleTv.text = activity.getString(R.string.settings_hub_tv_hdmi_link)
-                    val hdmiLabel = TvHdmiLink.hdmiLabel(TvHdmiLink.getLinkedHdmiInput(prefs, activeDev.id))
-                    sumTv.text = when {
-                        autoHdmi && linkedTvName != null -> activity.getString(R.string.settings_hub_auto_hdmi_fmt, linkedTvName, hdmiLabel)
-                        linkedTvName != null -> activity.getString(R.string.settings_hub_linked_hdmi_fmt, linkedTvName, hdmiLabel)
-                        else -> activity.getString(R.string.settings_hub_auto_hdmi_off_sub)
-                    }
+                titleTv.text = activity.getString(R.string.settings_hub_tv_hdmi_link)
+                val hdmiLabel = TvHdmiLink.hdmiLabel(TvHdmiLink.getLinkedHdmiInput(prefs, activeDev.id))
+                sumTv.text = when {
+                    autoHdmi && linkedTvName != null -> activity.getString(R.string.settings_hub_auto_hdmi_fmt, linkedTvName, hdmiLabel)
+                    linkedTvName != null -> activity.getString(R.string.settings_hub_linked_hdmi_fmt, linkedTvName, hdmiLabel)
+                    else -> activity.getString(R.string.settings_hub_auto_hdmi_off_sub)
                 }
             }
 
@@ -391,7 +350,7 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
             activity.findViewById<TextView>(R.id.tv_device_scope_subtitle).text =
                 "${caps.displayLabel} · $endpoint"
 
-            activity.syncCardDividers(activity.findViewById(R.id.group_hub_device))
+            syncCardDividers(activity.findViewById(R.id.group_hub_device))
         }
 
         // 3. App Settings hub card summaries
@@ -425,7 +384,6 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
         listOf(
             R.id.iv_hub_devices,
             R.id.iv_hub_controls,
-            R.id.iv_hub_pc_apps,
             R.id.iv_hub_shortcuts,
             R.id.iv_hub_pc_features,
             R.id.iv_hub_smart_home,

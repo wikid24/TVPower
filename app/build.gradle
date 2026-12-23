@@ -21,13 +21,13 @@ android {
         applicationId "com.nic.lgpower"
         minSdk 26
         targetSdk 36
-        versionCode 106
-        versionName "1.62.1"
+        versionCode 107
+        versionName "1.63.0"
     }
 
     androidResources {
         // Keep only locales that actually have a res/values-*/strings.xml (plus default "en")
-        // so AppCompat's ~80 unused locale tables don't bloat the APK, while any locale added
+        // so unused library locale tables don't bloat the APK, while any locale added
         // in Android Studio's Translations Editor is automatically packaged & exposed to Android 13+.
         def supportedLocales = ["en"]
         file("src/main/res").listFiles()?.each { dir ->
@@ -101,7 +101,7 @@ android {
 
 dependencies {
     implementation 'androidx.core:core-ktx:1.12.0'
-    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'androidx.activity:activity:1.9.3'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'androidx.profileinstaller:profileinstaller:1.4.1'

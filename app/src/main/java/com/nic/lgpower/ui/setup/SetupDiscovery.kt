@@ -17,7 +17,6 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
@@ -33,7 +32,6 @@ import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.roku.RokuDiscovery
 import com.nic.lgpower.devices.samsung.SamsungDiscovery
 import com.nic.lgpower.devices.samsung.SamsungProto
-import com.nic.lgpower.devices.samsung.SamsungTvClient
 import com.nic.lgpower.devices.smarthome.SmartDiscoveredDevice
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
@@ -62,88 +60,202 @@ internal fun formatMediaAppName(brand: String, rawName: String?): String {
     return "$brand ($clean)"
 }
 
+private fun DiscoveredDevice.stableKey(): String = "$type|$ip"
+
 // ── Discovery ─────────────────────────────────────────────────────────────
 
 internal fun SetupActivity.startDiscovery() {
     val scanGen = discoveryGen.incrementAndGet()
+    shownDiscoveryKeys.clear()
+    shownDiscoveryCard = null
     showScreen(Screen.SEARCHING)
     AppExecutors.io {
-        val tvList = java.util.concurrent.atomic.AtomicReference<List<WebOsDiscovery.Found>>(emptyList())
-        val samsungList = java.util.concurrent.atomic.AtomicReference<List<SamsungDiscovery.FoundSamsung>>(emptyList())
-        val rokuList = java.util.concurrent.atomic.AtomicReference<List<RokuDiscovery.FoundRoku>>(emptyList())
-        val shieldList = java.util.concurrent.atomic.AtomicReference<List<ShieldDiscovery.FoundShield>>(emptyList())
-        val fireTvList = java.util.concurrent.atomic.AtomicReference<List<com.nic.lgpower.devices.firetv.FireTvDiscovery.FoundFireTv>>(emptyList())
-        val vizioList = java.util.concurrent.atomic.AtomicReference<List<com.nic.lgpower.devices.vizio.VizioDiscovery.FoundVizio>>(emptyList())
-        val sonyList = java.util.concurrent.atomic.AtomicReference<List<com.nic.lgpower.devices.sony.SonyDiscovery.FoundSony>>(emptyList())
-        val kodiList = java.util.concurrent.atomic.AtomicReference<List<com.nic.lgpower.devices.kodi.KodiDiscovery.FoundKodi>>(emptyList())
-        val plexList = java.util.concurrent.atomic.AtomicReference<List<com.nic.lgpower.devices.plex.PlexDiscovery.FoundPlex>>(emptyList())
-        val jellyfinList = java.util.concurrent.atomic.AtomicReference<List<com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.FoundJellyfin>>(emptyList())
-        val pcList = java.util.concurrent.atomic.AtomicReference<List<WifiPcProto.DiscoveredPc>>(emptyList())
-        val lightsList = java.util.concurrent.atomic.AtomicReference<List<SmartDiscoveredDevice>>(emptyList())
+        // Append-only map preserves strict arrival order so rows never jump under the user's thumb while scanning.
+        val orderedDevices = LinkedHashMap<String, DiscoveredDevice>()
+        val shieldIps = HashSet<String>()
+        val extraCandidateHosts = LinkedHashSet<String>()
+        val kodiFound = LinkedHashMap<String, com.nic.lgpower.devices.kodi.KodiDiscovery.FoundKodi>()
+        val plexFound = LinkedHashMap<String, com.nic.lgpower.devices.plex.PlexDiscovery.FoundPlex>()
+
+        fun publishSnapshot(scanning: Boolean) {
+            if (discoveryGen.get() != scanGen) return
+            val snapshot = synchronized(orderedDevices) { orderedDevices.values.toList() }
+            if (scanning && snapshot.isEmpty()) return
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && discoveryGen.get() == scanGen &&
+                    (currentScreen == Screen.SEARCHING || currentScreen == Screen.TV_LIST)
+                ) {
+                    showTvList(snapshot, scanning = scanning)
+                }
+            }
+        }
+
+        fun recordDevices(items: List<DiscoveredDevice>, replaceFireTvIp: Boolean = false) {
+            if (items.isEmpty()) return
+            var changed = false
+            synchronized(orderedDevices) {
+                for (dev in items) {
+                    if (dev.type == TvStore.TYPE_FIRE_TV && dev.ip in shieldIps) continue
+                    if (replaceFireTvIp) {
+                        val fireKey = "${TvStore.TYPE_FIRE_TV}|${dev.ip}"
+                        if (orderedDevices.containsKey(fireKey)) {
+                            // Replace Fire TV row in-place with the more specific Shield/Android TV entry without shifting other rows
+                            val rebuilt = LinkedHashMap<String, DiscoveredDevice>(orderedDevices.size)
+                            for ((k, v) in orderedDevices) {
+                                if (k == fireKey) rebuilt[dev.stableKey()] = dev else rebuilt[k] = v
+                            }
+                            orderedDevices.clear()
+                            orderedDevices.putAll(rebuilt)
+                            changed = true
+                            continue
+                        }
+                    }
+                    val key = dev.stableKey()
+                    val existing = orderedDevices[key]
+                    if (existing == null) {
+                        orderedDevices[key] = dev
+                        changed = true
+                    } else if (existing != dev) {
+                        orderedDevices[key] = dev
+                        changed = true
+                    }
+                }
+            }
+            if (changed) publishSnapshot(scanning = true)
+        }
+
         val latch = java.util.concurrent.CountDownLatch(12)
-        AppExecutors.io { tvList.set(WebOsDiscovery.discoverDetailed(this)); latch.countDown() }
-        AppExecutors.io { samsungList.set(SamsungDiscovery.discover(this)); latch.countDown() }
-        AppExecutors.io { rokuList.set(RokuDiscovery.discover(this)); latch.countDown() }
-        AppExecutors.io { shieldList.set(ShieldDiscovery.discover(this)); latch.countDown() }
-        AppExecutors.io { fireTvList.set(com.nic.lgpower.devices.firetv.FireTvDiscovery.discover(this)); latch.countDown() }
-        AppExecutors.io { vizioList.set(com.nic.lgpower.devices.vizio.VizioDiscovery.discover(this)); latch.countDown() }
-        AppExecutors.io { sonyList.set(com.nic.lgpower.devices.sony.SonyDiscovery.discover(this)); latch.countDown() }
-        AppExecutors.io { kodiList.set(com.nic.lgpower.devices.kodi.KodiDiscovery.discover(this)); latch.countDown() }
-        AppExecutors.io { plexList.set(com.nic.lgpower.devices.plex.PlexDiscovery.discover(this)); latch.countDown() }
-        AppExecutors.io { jellyfinList.set(com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.discover(this)); latch.countDown() }
-        AppExecutors.io { pcList.set(WifiPcDiscovery.discover(this)); latch.countDown() }
-        AppExecutors.io { lightsList.set(SmartDriverRegistry.discoverAll(this, timeoutMs = 2200L)); latch.countDown() }
+        fun launchProbe(block: () -> Unit) {
+            AppExecutors.io {
+                try {
+                    block()
+                } finally {
+                    latch.countDown()
+                }
+            }
+        }
+        launchProbe {
+            val found = WebOsDiscovery.discoverDetailed(this)
+            recordDevices(found.map { f ->
+                f.udn?.let { udns[f.ip] = it }
+                DiscoveredDevice(f.ip, "LG TV", f.udn, TvStore.TYPE_WEBOS)
+            })
+        }
+        launchProbe {
+            val found = SamsungDiscovery.discover(this)
+            recordDevices(found.map { s ->
+                samsungInfos[s.ip] = s.info
+                val udn = s.info.udn.ifBlank { null }
+                udn?.let { udns[s.ip] = it }
+                DiscoveredDevice(s.ip, s.info.name.ifBlank { "Samsung TV" }, udn, TvStore.TYPE_SAMSUNG)
+            })
+        }
+        launchProbe {
+            val found = RokuDiscovery.discover(this)
+            recordDevices(found.map { r ->
+                rokuInfos[r.ip] = r
+                val udn = r.udn.ifBlank { null }
+                udn?.let { udns[r.ip] = it }
+                DiscoveredDevice(r.ip, r.name.ifBlank { "Roku" }, udn, TvStore.TYPE_ROKU)
+            })
+        }
+        launchProbe {
+            val found = ShieldDiscovery.discover(this)
+            synchronized(orderedDevices) {
+                found.forEach {
+                    shieldIps.add(it.ip)
+                    extraCandidateHosts.add(it.ip)
+                }
+            }
+            recordDevices(
+                found.map { s ->
+                    val type = if (s.isShield) TvStore.TYPE_SHIELD else TvStore.TYPE_ANDROID_TV
+                    val fallbackName = if (s.isShield) "NVIDIA Shield" else "Android TV"
+                    DiscoveredDevice(s.ip, s.name ?: fallbackName, s.serviceName, type)
+                },
+                replaceFireTvIp = true,
+            )
+        }
+        launchProbe {
+            val found = com.nic.lgpower.devices.firetv.FireTvDiscovery.discover(this)
+            synchronized(orderedDevices) { found.forEach { extraCandidateHosts.add(it.ip) } }
+            recordDevices(found.map { f ->
+                DiscoveredDevice(f.ip, f.name.ifBlank { "Fire TV" }, null, TvStore.TYPE_FIRE_TV)
+            })
+        }
+        launchProbe {
+            val found = com.nic.lgpower.devices.vizio.VizioDiscovery.discover(this)
+            recordDevices(found.map { v ->
+                DiscoveredDevice(v.ip, v.name.ifBlank { "Vizio TV" }, null, TvStore.TYPE_VIZIO)
+            })
+        }
+        launchProbe {
+            val found = com.nic.lgpower.devices.sony.SonyDiscovery.discover(this)
+            recordDevices(found.map { s ->
+                DiscoveredDevice(s.ip, s.name.ifBlank { "Sony Bravia" }, null, TvStore.TYPE_SONY)
+            })
+        }
+        launchProbe {
+            val found = com.nic.lgpower.devices.kodi.KodiDiscovery.discover(this)
+            synchronized(kodiFound) { found.forEach { kodiFound[it.ip] = it } }
+            recordDevices(found.map { k ->
+                DiscoveredDevice(k.ip, k.name.ifBlank { "Kodi" }, null, TvStore.TYPE_KODI)
+            })
+        }
+        launchProbe {
+            val found = com.nic.lgpower.devices.plex.PlexDiscovery.discover(this)
+            synchronized(plexFound) { found.forEach { plexFound[it.address] = it } }
+            recordDevices(found.map { p ->
+                if (p.resourceId.isNotBlank()) plexResourceIds[p.address] = p.resourceId
+                DiscoveredDevice(
+                    p.address,
+                    formatMediaAppName("Plex", p.name),
+                    p.resourceId.ifBlank { null },
+                    TvStore.TYPE_PLEX,
+                )
+            })
+        }
+        launchProbe {
+            val found = com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.discover(this)
+            recordDevices(found.map { j ->
+                DiscoveredDevice(
+                    j.address,
+                    formatMediaAppName("Jellyfin", j.name),
+                    j.serverId.ifBlank { null },
+                    TvStore.TYPE_JELLYFIN,
+                )
+            })
+        }
+        launchProbe {
+            val found = WifiPcDiscovery.discover(this)
+            synchronized(orderedDevices) { found.forEach { extraCandidateHosts.add(it.ip) } }
+            recordDevices(found.map { p ->
+                val label = p.hostname.ifBlank { "PC" }
+                if (p.mac.isNotBlank()) pcMacs[p.ip] = p.mac
+                DiscoveredDevice(p.ip, label, null, TvStore.TYPE_WIFI_PC)
+            })
+        }
+        launchProbe {
+            val foundLights = SmartDriverRegistry.discoverAll(this, timeoutMs = 2200L)
+            discoveredSmartLights = foundLights
+            if (foundLights.isNotEmpty()) {
+                val countLabel = if (foundLights.size == 1) "1 light found" else "${foundLights.size} lights found"
+                recordDevices(listOf(DiscoveredDevice("lan", "Smart Lights ($countLabel)", null, TvStore.TYPE_SMART_HOME)))
+            }
+        }
         latch.await()
         if (discoveryGen.get() != scanGen) return@io
 
-        val devices = ArrayList<DiscoveredDevice>()
-        tvList.get().forEach { f ->
-            f.udn?.let { udns[f.ip] = it }
-            devices.add(DiscoveredDevice(f.ip, "LG TV", f.udn, TvStore.TYPE_WEBOS))
+        // Also probe any newly discovered Shield / Android TV / Fire TV / PC hosts for a running Kodi or Plex app
+        val extraHosts = synchronized(orderedDevices) { extraCandidateHosts.toList() }
+        val uncheckedKodiHosts = synchronized(kodiFound) {
+            extraHosts.filter { host -> kodiFound.keys.none { it == host || it.startsWith("$host:") } }
         }
-        samsungList.get().forEach { s ->
-            samsungInfos[s.ip] = s.info
-            val udn = s.info.udn.ifBlank { null }
-            udn?.let { udns[s.ip] = it }
-            devices.add(DiscoveredDevice(s.ip, s.info.name.ifBlank { "Samsung TV" }, udn, TvStore.TYPE_SAMSUNG))
+        val uncheckedPlexHosts = synchronized(plexFound) {
+            extraHosts.filter { host -> plexFound.keys.none { it == host || it.startsWith("$host:") } }
         }
-        rokuList.get().forEach { r ->
-            rokuInfos[r.ip] = r
-            val udn = r.udn.ifBlank { null }
-            udn?.let { udns[r.ip] = it }
-            devices.add(DiscoveredDevice(r.ip, r.name.ifBlank { "Roku" }, udn, TvStore.TYPE_ROKU))
-        }
-        val shieldIps = HashSet<String>()
-        shieldList.get().forEach { s ->
-            shieldIps.add(s.ip)
-            val type = if (s.isShield) TvStore.TYPE_SHIELD else TvStore.TYPE_ANDROID_TV
-            val fallbackName = if (s.isShield) "NVIDIA Shield" else "Android TV"
-            devices.add(DiscoveredDevice(s.ip, s.name ?: fallbackName, s.serviceName, type))
-        }
-        fireTvList.get().forEach { f ->
-            // Skip IPs already identified as NVIDIA Shield / Android TV so ADB-enabled Shields aren't duplicated
-            if (f.ip !in shieldIps) {
-                devices.add(DiscoveredDevice(f.ip, f.name.ifBlank { "Fire TV" }, null, TvStore.TYPE_FIRE_TV))
-            }
-        }
-        vizioList.get().forEach { v ->
-            devices.add(DiscoveredDevice(v.ip, v.name.ifBlank { "Vizio TV" }, null, TvStore.TYPE_VIZIO))
-        }
-        sonyList.get().forEach { s ->
-            devices.add(DiscoveredDevice(s.ip, s.name.ifBlank { "Sony Bravia" }, null, TvStore.TYPE_SONY))
-        }
-        val kodiFound = LinkedHashMap<String, com.nic.lgpower.devices.kodi.KodiDiscovery.FoundKodi>()
-        kodiList.get().forEach { kodiFound[it.ip] = it }
-        // Also probe any newly discovered Shield / Android TV / Fire TV / PC hosts for a running Kodi app
-        val extraKodiHosts = LinkedHashSet<String>()
-        shieldList.get().forEach { extraKodiHosts.add(it.ip) }
-        fireTvList.get().forEach { extraKodiHosts.add(it.ip) }
-        pcList.get().forEach { extraKodiHosts.add(it.ip) }
-        val uncheckedKodiHosts = extraKodiHosts.filter { host ->
-            kodiFound.keys.none { it == host || it.startsWith("$host:") }
-        }
-        if (uncheckedKodiHosts.isNotEmpty()) {
-            val extraLatch = java.util.concurrent.CountDownLatch(uncheckedKodiHosts.size)
+        if (uncheckedKodiHosts.isNotEmpty() || uncheckedPlexHosts.isNotEmpty()) {
+            val extraLatch = java.util.concurrent.CountDownLatch(uncheckedKodiHosts.size + uncheckedPlexHosts.size)
             for (host in uncheckedKodiHosts) {
                 AppExecutors.io {
                     try {
@@ -153,8 +265,35 @@ internal fun SetupActivity.startDiscovery() {
                                 com.nic.lgpower.devices.kodi.KodiProto.formatAddress(host, port),
                             )
                             if (hit != null) {
-                                synchronized(kodiFound) { kodiFound.putIfAbsent(hit.ip, hit) }
+                                val added = synchronized(kodiFound) { kodiFound.putIfAbsent(hit.ip, hit) == null }
+                                if (added) {
+                                    recordDevices(listOf(DiscoveredDevice(hit.ip, hit.name.ifBlank { "Kodi" }, null, TvStore.TYPE_KODI)))
+                                }
                                 break
+                            }
+                        }
+                    } finally {
+                        extraLatch.countDown()
+                    }
+                }
+            }
+            for (host in uncheckedPlexHosts) {
+                AppExecutors.io {
+                    try {
+                        com.nic.lgpower.devices.plex.PlexDiscovery.probeHost(this, host)?.let { hit ->
+                            val added = synchronized(plexFound) { plexFound.putIfAbsent(hit.address, hit) == null }
+                            if (added) {
+                                if (hit.resourceId.isNotBlank()) plexResourceIds[hit.address] = hit.resourceId
+                                recordDevices(
+                                    listOf(
+                                        DiscoveredDevice(
+                                            hit.address,
+                                            formatMediaAppName("Plex", hit.name),
+                                            hit.resourceId.ifBlank { null },
+                                            TvStore.TYPE_PLEX,
+                                        ),
+                                    ),
+                                )
                             }
                         }
                     } finally {
@@ -164,69 +303,11 @@ internal fun SetupActivity.startDiscovery() {
             }
             extraLatch.await(1_400L, java.util.concurrent.TimeUnit.MILLISECONDS)
         }
-        kodiFound.values.forEach { k ->
-            devices.add(DiscoveredDevice(k.ip, k.name.ifBlank { "Kodi" }, null, TvStore.TYPE_KODI))
-        }
-        val plexFound = LinkedHashMap<String, com.nic.lgpower.devices.plex.PlexDiscovery.FoundPlex>()
-        plexList.get().forEach { plexFound[it.address] = it }
-        // Also probe discovered Shield / Fire TV / PC hosts on port 32500 for an active Plex player
-        val uncheckedPlexHosts = extraKodiHosts.filter { host ->
-            plexFound.keys.none { it == host || it.startsWith("$host:") }
-        }
-        if (uncheckedPlexHosts.isNotEmpty()) {
-            val plexLatch = java.util.concurrent.CountDownLatch(uncheckedPlexHosts.size)
-            for (host in uncheckedPlexHosts) {
-                AppExecutors.io {
-                    try {
-                        com.nic.lgpower.devices.plex.PlexDiscovery.probeHost(this, host)?.let { hit ->
-                            synchronized(plexFound) { plexFound.putIfAbsent(hit.address, hit) }
-                        }
-                    } finally {
-                        plexLatch.countDown()
-                    }
-                }
-            }
-            plexLatch.await(1_200L, java.util.concurrent.TimeUnit.MILLISECONDS)
-        }
-        plexFound.values.forEach { p ->
-            if (p.resourceId.isNotBlank()) plexResourceIds[p.address] = p.resourceId
-            devices.add(
-                DiscoveredDevice(
-                    p.address,
-                    formatMediaAppName("Plex", p.name),
-                    p.resourceId.ifBlank { null },
-                    TvStore.TYPE_PLEX,
-                ),
-            )
-        }
-        jellyfinList.get().forEach { j ->
-            devices.add(
-                DiscoveredDevice(
-                    j.address,
-                    formatMediaAppName("Jellyfin", j.name),
-                    j.serverId.ifBlank { null },
-                    TvStore.TYPE_JELLYFIN,
-                ),
-            )
-        }
-        pcList.get().forEach { p ->
-            val label = p.hostname.ifBlank { "PC" }
-            if (p.mac.isNotBlank()) pcMacs[p.ip] = p.mac
-            devices.add(DiscoveredDevice(p.ip, label, null, TvStore.TYPE_WIFI_PC))
-        }
-        val foundLights = lightsList.get()
-        discoveredSmartLights = foundLights
-        if (foundLights.isNotEmpty()) {
-            val countLabel = if (foundLights.size == 1) "1 light found" else "${foundLights.size} lights found"
-            devices.add(DiscoveredDevice("lan", "Smart Lights ($countLabel)", null, TvStore.TYPE_SMART_HOME))
-        }
-        runOnUiThread {
-            if (currentScreen == Screen.SEARCHING) showTvList(devices)
-        }
+        publishSnapshot(scanning = false)
     }
 }
 
-internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>) {
+internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>, scanning: Boolean = false) {
     showScreen(Screen.TV_LIST)
     val theme = ThemeManager.getActiveTheme(this)
     val d = resources.displayMetrics.density
@@ -240,6 +321,8 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>) {
     if (devices.isEmpty()) {
         label.text = ""
         noTvs.visibility = View.VISIBLE
+        shownDiscoveryKeys.clear()
+        shownDiscoveryCard = null
         container.removeAllViews()
         applyButton(
             findViewById(R.id.btn_search_again), theme,
@@ -249,43 +332,28 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>) {
         return
     }
 
-    label.text = getString(if (devices.size == 1) R.string.setup_device_found_one else R.string.setup_devices_found_many)
+    label.text = when {
+        scanning -> getString(R.string.setup_devices_scanning)
+        devices.size == 1 -> getString(R.string.setup_device_found_one)
+        else -> getString(R.string.setup_devices_found_many)
+    }
     noTvs.visibility = View.GONE
 
-    val card = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply {
-            setColor(theme.surfaceBg)
-            cornerRadius = 14 * d
-        }
-        clipToOutline = true
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-    }
-
-    devices.forEachIndexed { i, dev ->
-        if (i > 0) {
-            card.addView(View(this).apply {
-                setBackgroundColor(theme.divider)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 1
-                ).also { it.marginStart = (16 * d).toInt() }
-            })
-        }
+    fun buildDeviceRow(dev: DiscoveredDevice): LinearLayout {
         val already = if (dev.type == TvStore.TYPE_SMART_HOME) null else TvStore.match(prefs, dev.ip, dev.udn, dev.type)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             isClickable = already == null; isFocusable = already == null
-            alpha = if (already == null) 1f else 0.45f
+            alpha = if (already == null) 1f else 0.55f
             setPadding((16 * d).toInt(), 0, (16 * d).toInt(), 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, (60 * d).toInt()
             )
             if (already == null) {
                 setOnClickListener {
+                    // Freeze the scan immediately on tap so late arrivals can't interfere or double-trigger
+                    discoveryGen.incrementAndGet()
                     when (dev.type) {
                         TvStore.TYPE_SMART_HOME -> openSmartLightsSetup(discoveredSmartLights)
                         TvStore.TYPE_SAMSUNG -> selectSamsung(dev.ip, dev.name)
@@ -330,15 +398,77 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>) {
             addView(TextView(this@showTvList).apply {
                 text = when {
                     dev.type == TvStore.TYPE_SMART_HOME -> "$typeTag · Tap to add & control"
-                    already == null -> "$typeTag · ${dev.ip}"
-                    else -> "$typeTag · ${dev.ip} · already added"
+                    else -> "$typeTag · ${dev.ip}"
                 }
                 textSize = 13f
                 setTextColor(theme.secondaryText)
             })
         })
-        card.addView(row)
+        if (already != null) {
+            row.addView(TextView(this).apply {
+                text = getString(R.string.setup_device_already_added)
+                textSize = 11.5f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(theme.secondaryText)
+                background = com.nic.lgpower.ui.views.UiKit.roundedBg(
+                    fillColor = theme.windowBg,
+                    radiusPx = 99f * d,
+                    strokeWidthPx = (1f * d).toInt(),
+                    strokeColor = theme.btnGhostBorder,
+                )
+                setPadding((10 * d).toInt(), (4 * d).toInt(), (10 * d).toInt(), (4 * d).toInt())
+            })
+        }
+        return row
     }
+
+    fun appendRowToCard(card: LinearLayout, dev: DiscoveredDevice) {
+        if (card.childCount > 0) {
+            card.addView(View(this).apply {
+                setBackgroundColor(theme.divider)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 1
+                ).also { it.marginStart = (16 * d).toInt() }
+            })
+        }
+        card.addView(buildDeviceRow(dev))
+    }
+
+    // Never re-sort or tear down existing rows when new devices arrive — strictly append at the bottom
+    // so an item the user is reaching to tap stays at the exact same position and touch never cancels.
+    val existingCard = shownDiscoveryCard
+    val canAppendOnly = existingCard != null &&
+        existingCard.parent === container &&
+        devices.size >= shownDiscoveryKeys.size &&
+        shownDiscoveryKeys.indices.all { idx -> devices[idx].stableKey() == shownDiscoveryKeys[idx] }
+
+    if (canAppendOnly) {
+        for (i in shownDiscoveryKeys.size until devices.size) {
+            val dev = devices[i]
+            appendRowToCard(existingCard, dev)
+            shownDiscoveryKeys.add(dev.stableKey())
+        }
+        return
+    }
+
+    val card = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = GradientDrawable().apply {
+            setColor(theme.surfaceBg)
+            cornerRadius = 14 * d
+        }
+        clipToOutline = true
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+    }
+    shownDiscoveryKeys.clear()
+    devices.forEach { dev ->
+        appendRowToCard(card, dev)
+        shownDiscoveryKeys.add(dev.stableKey())
+    }
+    shownDiscoveryCard = card
 
     container.removeAllViews()
     container.addView(card)
@@ -363,6 +493,26 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
     val btnWifiPc = findViewById<android.widget.Button>(R.id.btn_manual_type_wifi_pc)
     val btnLights = findViewById<android.widget.Button>(R.id.btn_manual_type_lights)
     val hint = findViewById<TextView>(R.id.manual_ip_hint)
+    val pcServerLink = TextView(this).apply {
+        text = getString(R.string.setup_get_pc_server_link)
+        textSize = 12.5f
+        setTextColor(theme.btnAccentBg)
+        paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+        setPadding(0, (8 * d).toInt(), 0, (4 * d).toInt())
+        visibility = View.GONE
+        setOnClickListener {
+            runCatching {
+                startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://github.com/wikid24/TVPower/releases/latest"),
+                    )
+                )
+            }
+        }
+    }
+    val hintIdx = card.indexOfChild(hint)
+    if (hintIdx >= 0) card.addView(pcServerLink, hintIdx + 1)
 
     fun refreshManualType() {
         applyButton(btnTv, theme, accent = manualType == TvStore.TYPE_WEBOS)
@@ -425,6 +575,7 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
             else ->
                 "Find it under Settings › General › Network on the TV. The phone must be able to reach the TV on port 3001."
         }
+        pcServerLink.visibility = if (manualType == TvStore.TYPE_WIFI_PC) View.VISIBLE else View.GONE
     }
     refreshManualType()
     btnTv.setOnClickListener { manualType = TvStore.TYPE_WEBOS; refreshManualType() }
@@ -509,11 +660,8 @@ internal fun SetupActivity.openSmartLightsSetup(found: List<SmartDiscoveredDevic
             Toast.LENGTH_SHORT,
         ).show()
     }
-    added = true
-    val intent = Intent(this, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
-    startActivity(intent)
-    finish()
+    showPairingScreen("Yeelight LAN", connecting = false, deviceType = TvStore.TYPE_SMART_HOME)
+    showSuccess("lan", TvStore.TYPE_SMART_HOME, profile.name, alreadySavedDevice = profile)
 }
 
 internal fun SetupActivity.addManualSmartLight(ip: String, field: android.widget.EditText) {

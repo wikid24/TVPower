@@ -28,8 +28,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.content.res.AppCompatResources
+import android.app.AlertDialog
 import androidx.core.widget.doAfterTextChanged
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
@@ -39,6 +38,7 @@ import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.pc.WifiPcClient
+import com.nic.lgpower.ui.pc.showWifiPcPairDialog
 import com.nic.lgpower.devices.pc.WifiPcDiscovery
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.ui.gestures.PcTouchpadGesture
@@ -295,6 +295,18 @@ internal fun MainActivity.setupPcInlineKeyboard() {
         }
     }
 
+    input.onSelectionMoved = { _, selEnd ->
+        // Only flush on a pure caret move (tap elsewhere in the sentence). During normal typing or
+        // backspacing Android mutates `input.text` and fires `onSelectionChanged` *before*
+        // `afterTextChanged`, in which case `input.text` no longer matches `pendingEditText`.
+        if (!pcResettingInput && pcMode && pcPendingEditRunnable != null &&
+            pcState.pendingEditSelectionEnd >= 0 && selEnd != pcState.pendingEditSelectionEnd &&
+            pcState.pendingEditText != null && input.text?.toString() == pcState.pendingEditText
+        ) {
+            flushPendingPcTextEdit(input, selectionEndOverride = pcState.pendingEditSelectionEnd)
+        }
+    }
+
     input.setOnEditorActionListener { _, actionId, _ ->
         if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
             sendPcKeyWithActiveMods(HidProtocol.KEY_ENTER)
@@ -397,9 +409,15 @@ internal fun MainActivity.setupPcInlineKeyboard() {
         }
 
         if (previewEdit.shouldCoalesce || pcPendingEditRunnable != null) {
-            // Coalesce rapid mid-sentence edits / multi-char replacements so we move the PC
-            // caret ONCE and apply one concise diff instead of cascading back and forth.
-            schedulePcTextEditFlush(input)
+            val now = android.os.SystemClock.uptimeMillis()
+            val pendingAge = if (pcState.pendingEditStartMs > 0L) now - pcState.pendingEditStartMs else 0L
+            // Flush immediately once a pending edit reaches the 180ms cap so continuous typing
+            // can never starve flushes or merge edits from two different parts of the sentence.
+            if (pcPendingEditRunnable != null && pendingAge >= 180L) {
+                flushPendingPcTextEdit(input)
+            } else {
+                schedulePcTextEditFlush(input)
+            }
         } else {
             flushPendingPcTextEdit(input)
         }
@@ -409,19 +427,31 @@ internal fun MainActivity.setupPcInlineKeyboard() {
 internal fun MainActivity.cancelPendingPcTextEdit() {
     pcPendingEditRunnable?.let { statusHandler.removeCallbacks(it) }
     pcPendingEditRunnable = null
+    pcState.pendingEditStartMs = 0L
+    pcState.pendingEditSelectionEnd = -1
+    pcState.pendingEditText = null
 }
 
 internal fun MainActivity.schedulePcTextEditFlush(input: EditText) {
-    cancelPendingPcTextEdit()
+    pcPendingEditRunnable?.let { statusHandler.removeCallbacks(it) }
+    if (pcState.pendingEditStartMs == 0L) {
+        pcState.pendingEditStartMs = android.os.SystemClock.uptimeMillis()
+    }
+    pcState.pendingEditSelectionEnd = input.selectionEnd
+    pcState.pendingEditText = input.text?.toString()
     val task = Runnable {
         pcPendingEditRunnable = null
         flushPendingPcTextEdit(input)
     }
     pcPendingEditRunnable = task
-    statusHandler.postDelayed(task, 220L)
+    statusHandler.postDelayed(task, 90L)
 }
 
-internal fun MainActivity.flushPendingPcTextEdit(input: EditText? = findViewById(R.id.pc_keyboard_input)) {
+internal fun MainActivity.flushPendingPcTextEdit(
+    input: EditText? = findViewById(R.id.pc_keyboard_input),
+    selectionEndOverride: Int? = null,
+) {
+    val savedSel = selectionEndOverride ?: pcState.pendingEditSelectionEnd.takeIf { it >= 0 }
     cancelPendingPcTextEdit()
     if (!pcMode || input == null) return
     val current = input.text?.toString() ?: ""
@@ -429,7 +459,7 @@ internal fun MainActivity.flushPendingPcTextEdit(input: EditText? = findViewById
         previous = pcLastSentText,
         current = current,
         previousCursor = pcCursorPos,
-        currentSelectionEnd = input.selectionEnd,
+        currentSelectionEnd = savedSel ?: input.selectionEnd,
     )
     if (edit.isNoOp) return
     if (!pcSink().isConnected()) {
@@ -565,7 +595,11 @@ internal fun MainActivity.sendPcKeyWithActiveMods(hidKeyCode: Int, fromTextDiff:
             HidProtocol.KEY_LEFT,
             HidProtocol.KEY_RIGHT,
             HidProtocol.KEY_UP,
-            HidProtocol.KEY_DOWN -> clearPcKeyboardBuffer()
+            HidProtocol.KEY_DOWN,
+            HidProtocol.KEY_HOME,
+            HidProtocol.KEY_END,
+            HidProtocol.KEY_PAGE_UP,
+            HidProtocol.KEY_PAGE_DOWN -> clearPcKeyboardBuffer()
         }
     }
 }
@@ -650,10 +684,7 @@ internal fun MainActivity.refreshPcFnDrawerUi() {
         } else {
             "Show F1 to F12 and special keys"
         }
-        androidx.appcompat.widget.TooltipCompat.setTooltipText(
-            this,
-            "F1–F12, Caps Lock, Home, End, PgUp/Dn & more",
-        )
+        tooltipText = "F1–F12, Caps Lock, Home, End, PgUp/Dn & more"
         setTextColor(
             when {
                 pcFnDrawerOpen -> theme.btnAccentText
@@ -803,9 +834,14 @@ internal fun MainActivity.applyWifiPcState(state: WifiPcClient.State) {
     when (state) {
         is WifiPcClient.State.Connected -> {
             cancelPendingPcBannerReveal()
+            wifiPairToastGen = -1
             setStatus(MainActivity.TvStatus.CONNECTED)
             banner?.visibility = View.GONE
             maybeBackfillWifiPcMac(state.ip)
+            // Flush any keystrokes buffered while Wi-Fi briefly reconnected so typing never drops.
+            if (pcMode && !pcCouchMode) {
+                flushPendingPcTextEdit()
+            }
         }
         WifiPcClient.State.Connecting -> {
             setStatus(MainActivity.TvStatus.CHECKING)
@@ -816,6 +852,10 @@ internal fun MainActivity.applyWifiPcState(state: WifiPcClient.State) {
             setStatus(MainActivity.TvStatus.PAIRING)
             banner?.text = getString(R.string.pc_banner_wifi_pair)
             banner?.visibility = View.VISIBLE
+            if (pcCouchMode && wifiPairToastGen != switchGeneration) {
+                wifiPairToastGen = switchGeneration
+                Toast.makeText(this, R.string.pc_couch_wifi_pair_toast, Toast.LENGTH_LONG).show()
+            }
         }
         WifiPcClient.State.Disconnected -> {
             cancelPendingPcBannerReveal()
@@ -830,74 +870,35 @@ internal fun MainActivity.reconnectActivePc(userTappedBanner: Boolean = false) {
     if (wifiPcMode) {
         val active = TvStore.active(appPrefs) ?: return
         if (wifiPc.state() is WifiPcClient.State.NeedsPairing || active.clientKey.isBlank()) {
-            promptWifiPcRepair(active.ip, active.name)
+            promptWifiPcRepair(active.ip, active.name, active.id)
+        } else if (userTappedBanner) {
+            wifiPc.reconnectTo(active.ip, active.clientKey, active.name)
         } else {
-            wifiPc.reconnectNow()
+            // Avoid aborting an in-flight handshake if the user keeps typing during a brief blip.
+            wifiPc.connect(active.ip, active.clientKey, active.name)
         }
         return
     }
     reconnectBluetoothPc(userTappedBanner)
 }
 
-internal fun MainActivity.promptWifiPcRepair(ip: String, name: String) {
-    if (ip.isBlank()) return
-    val targetDeviceId = TvStore.activeId(appPrefs)
-    Toast.makeText(this, getString(R.string.pc_requesting_pin_fmt, name), Toast.LENGTH_SHORT).show()
-    AppExecutors.io {
-        val res = wifiPc.startPairing(ip)
-        runOnUiThread {
-            if (isFinishing || isDestroyed) { res.getOrNull()?.close(); return@runOnUiThread }
-            val session = res.getOrNull()
-            if (session == null) {
-                Toast.makeText(this, getString(R.string.pc_cant_reach_server_fmt, ip), Toast.LENGTH_SHORT).show()
-                return@runOnUiThread
+internal fun MainActivity.promptWifiPcRepair(
+    ip: String,
+    name: String,
+    deviceId: String? = TvStore.activeId(appPrefs),
+) {
+    showWifiPcPairDialog(
+        prefs = appPrefs,
+        deviceId = deviceId,
+        ip = ip,
+        name = name,
+        onDialogChanged = { dlg ->
+            if (dlg != null && wifiRepairDialog !== dlg) {
+                wifiRepairDialog?.dismiss()
             }
-            val input = EditText(this).apply {
-                hint = "6-digit PIN"
-                inputType = android.text.InputType.TYPE_CLASS_NUMBER
-                setSingleLine(true)
-            }
-            val submitted = java.util.concurrent.atomic.AtomicBoolean(false)
-            val dlg = androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle(getString(R.string.pc_pair_with_fmt, name))
-                .setMessage(R.string.pc_pair_pin_message)
-                .setView(input)
-                .setPositiveButton(R.string.common_pair) { _, _ ->
-                    submitted.set(true)
-                    val pin = input.text.toString().trim()
-                    AppExecutors.io {
-                        val tokenRes = session.submitPin(pin)
-                        session.close()
-                        runOnUiThread {
-                            val token = tokenRes.getOrNull()
-                            if (token != null) {
-                                // Only write live client_key if the same PC is still active so switching
-                                // to a TV mid-PIN never overwrites the TV's saved pairing key.
-                                if (targetDeviceId != null && TvStore.activeId(appPrefs) == targetDeviceId) {
-                                    appPrefs.edit().putString("client_key", token).apply()
-                                    TvStore.syncFromLive(appPrefs)
-                                    wifiPc.connect(ip, token, name)
-                                } else if (targetDeviceId != null) {
-                                    TvStore.updateClientKey(appPrefs, targetDeviceId, token)
-                                }
-                            } else if (!isFinishing && !isDestroyed) {
-                                Toast.makeText(this, getString(R.string.pc_pair_pin_mismatch), Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                }
-                .setNegativeButton(R.string.common_cancel) { _, _ -> session.close() }
-                .setOnCancelListener { session.close() }
-                .setOnDismissListener {
-                    if (!submitted.get()) session.close()
-                    wifiRepairDialog = null
-                }
-                .create()
-            wifiRepairDialog?.dismiss()
             wifiRepairDialog = dlg
-            dlg.show()
-        }
-    }
+        },
+    )
 }
 
 internal fun MainActivity.openBluetoothPcRepair(deviceId: String) {
@@ -1012,7 +1013,7 @@ internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
 
         val confirm = sys.confirmMessage
         if (confirm != null) {
-            androidx.appcompat.app.AlertDialog.Builder(this)
+            AlertDialog.Builder(this)
                 .setTitle(item.label)
                 .setMessage(confirm)
                 .setPositiveButton(item.label) { _, _ -> runAction() }
@@ -1029,6 +1030,8 @@ internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
         Toast.makeText(this, getString(R.string.pc_connecting), Toast.LENGTH_SHORT).show()
         return
     }
+    flushPendingPcTextEdit()
+    clearPcKeyboardBuffer()
     HidProtocol.parseShortcut(item.spec)?.let { parsed -> pcSink().sendShortcut(parsed) }
 }
 
@@ -1252,13 +1255,13 @@ internal fun MainActivity.refreshPcShortcuts() {
             text = "More ▾"
             textSize = size.textSp
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(if (theme.statusBarLightIcons) theme.primaryText else accentColor)
+            setTextColor(theme.primaryText)
             setPadding(dp(size.padHDp), dp(size.padVDp), dp(size.padHDp), dp(size.padVDp))
             contentDescription = getString(R.string.pc_more_categories_desc)
             background = GradientDrawable().apply {
                 cornerRadius = 10f * d
-                setColor(ColorUtil.withAlpha(accentColor, if (theme.statusBarLightIcons) 0x22 else 0x2C))
-                setStroke(dp(1), ColorUtil.withAlpha(accentColor, 0x88))
+                setColor(theme.surfaceBg)
+                setStroke(dp(1), theme.btnGhostBorder)
             }
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)

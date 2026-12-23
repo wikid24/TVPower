@@ -2,7 +2,6 @@ package com.nic.lgpower.core
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ThreadPoolExecutor
@@ -37,27 +36,33 @@ object AppExecutors {
 
     /**
      * Bounded pool for parallel LAN discovery / subnet probing / app-icon enrichment.
-     * Scales up to 96 workers during active multi-brand discovery so parallel /24 scans never
-     * starve each other, and reclaims all idle threads after 15 seconds.
+     * Lazily initialized so normal remote use never allocates discovery pool overhead.
      */
-    val scan: ExecutorService = ThreadPoolExecutor(
-        96,
-        96,
-        15L,
-        TimeUnit.SECONDS,
-        LinkedBlockingQueue(),
-    ) { runnable ->
-        Thread(runnable, "tvpower-scan-${scanId.getAndIncrement()}").apply {
-            isDaemon = true
+    val scan: ExecutorService by lazy {
+        ThreadPoolExecutor(
+            96,
+            96,
+            15L,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue(),
+        ) { runnable ->
+            Thread(runnable, "tvpower-scan-${scanId.getAndIncrement()}").apply {
+                isDaemon = true
+            }
+        }.apply {
+            allowCoreThreadTimeOut(true)
         }
-    }.apply {
-        allowCoreThreadTimeOut(true)
     }
 
-    /** Shared lightweight scheduler for debounced tasks and keepalives. */
-    val scheduled: ScheduledExecutorService = Executors.newScheduledThreadPool(2) { runnable ->
-        Thread(runnable, "tvpower-sched-${schedId.getAndIncrement()}").apply {
-            isDaemon = true
+    /** Shared lightweight scheduler for debounced tasks and keepalives (threads expire when idle). */
+    val scheduled: ScheduledExecutorService by lazy {
+        java.util.concurrent.ScheduledThreadPoolExecutor(2) { runnable ->
+            Thread(runnable, "tvpower-sched-${schedId.getAndIncrement()}").apply {
+                isDaemon = true
+            }
+        }.apply {
+            setKeepAliveTime(30L, TimeUnit.SECONDS)
+            allowCoreThreadTimeOut(true)
         }
     }
 

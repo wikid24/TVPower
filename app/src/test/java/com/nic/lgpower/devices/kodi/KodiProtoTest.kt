@@ -66,6 +66,10 @@ class KodiProtoTest {
         assertEquals("plugin.video.youtube", addons[1].id)
         assertTrue(addons[1].iconUrl!!.startsWith("http://192.168.1.50:8080/image/"))
         assertTrue(addons[1].iconUrl!!.contains("icon.png"))
+
+        // Public internet thumbnail URLs are rejected; LAN URLs are preserved
+        assertNull(KodiProto.imageUrl(ep, "https://example.com/icon.png"))
+        assertEquals("http://192.168.1.50:8080/local.png", KodiProto.imageUrl(ep, "http://192.168.1.50:8080/local.png"))
     }
 
     @Test
@@ -92,5 +96,25 @@ class KodiProtoTest {
         val subs = JSONObject(KodiProto.executeActionJson("nextsubtitle"))
         assertEquals("Input.ExecuteAction", subs.getString("method"))
         assertEquals("nextsubtitle", subs.getJSONObject("params").getString("action"))
+    }
+
+    @Test
+    fun `IPv6 endpoints parse and format bracketed authority URLs and SSDP locations`() {
+        val bracketedWithPort = KodiProto.parseEndpoint("[fd00::1]:8088")
+        assertNotNull(bracketedWithPort)
+        assertEquals("fd00::1", bracketedWithPort!!.host)
+        assertEquals(8088, bracketedWithPort.port)
+        assertEquals("http://[fd00::1]:8088", KodiProto.originUrl(bracketedWithPort))
+        assertEquals("http://[fd00::1]:8088/jsonrpc", KodiProto.jsonRpcUrl(bracketedWithPort))
+        assertTrue(KodiProto.imageUrl(bracketedWithPort, "image://icon.png")!!.startsWith("http://[fd00::1]:8088/image/"))
+
+        val bareIpv6 = KodiProto.parseEndpoint("fe80::1")
+        assertNotNull(bareIpv6)
+        assertEquals("fe80::1", bareIpv6!!.host)
+        assertEquals(8080, bareIpv6.port)
+        assertEquals("http://[fe80::1]:8080/jsonrpc", KodiProto.jsonRpcUrl(bareIpv6))
+
+        val ssdpV6 = "HTTP/1.1 200 OK\r\nSERVER: Linux/6.1 UPnP/1.0 Kodi/21.0\r\nLOCATION: http://[fd12::42]:1650/desc.xml\r\n"
+        assertEquals("fd12::42", KodiProto.parseSsdpKodiHost(ssdpV6))
     }
 }

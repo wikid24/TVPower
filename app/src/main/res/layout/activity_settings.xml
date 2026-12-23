@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.core.widget.NestedScrollView
     xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/settings_root"
     android:tag="window_bg"
     android:layout_width="match_parent"
@@ -70,6 +69,25 @@
 
         </LinearLayout>
 
+        <!-- PERSISTENT DEVICE SWITCHER PILL BAR (visible on Hub and device-scoped sub-pages) -->
+        <HorizontalScrollView
+            android:id="@+id/settings_device_switcher_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:scrollbars="none"
+            android:overScrollMode="never"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/settings_device_switcher"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingHorizontal="2dp" />
+
+        </HorizontalScrollView>
+
         <!-- ══════════════════════════════════════════════════════════════════ -->
         <!-- ─── PAGE 0: COMPACT SETTINGS HUB (1-SCREEN OVERVIEW) ───         -->
         <!-- ══════════════════════════════════════════════════════════════════ -->
@@ -79,113 +97,13 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- DEVICES CARD -->
-            <TextView
-                android:tag="section_label"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/settings_section_devices"
-                android:textColor="#8E8E93"
-                android:textSize="12sp"
-                android:letterSpacing="0.06"
-                android:paddingHorizontal="4dp"
-                android:layout_marginBottom="8dp" />
-
-            <LinearLayout
-                android:id="@+id/group_hub_devices"
-                android:tag="surface_bg"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:background="@drawable/bg_section_group">
-
-                <LinearLayout
-                    android:id="@+id/hub_row_devices"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:minHeight="60dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="10dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:background="?android:attr/selectableItemBackground">
-
-                    <ImageView
-                        android:id="@+id/iv_hub_devices"
-                        android:layout_width="36dp"
-                        android:layout_height="36dp"
-                        android:layout_marginEnd="14dp"
-                        android:padding="8dp"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/ic_remote"
-                        android:contentDescription="@null" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:tag="row_label"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/settings_hub_manage_devices"
-                            android:textColor="#FFFFFF"
-                            android:textSize="15.5sp" />
-
-                        <TextView
-                            android:id="@+id/tv_hub_devices_summary"
-                            android:tag="row_value"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/settings_hub_manage_devices_sub"
-                            android:textColor="#8E8E93"
-                            android:textSize="12.5sp"
-                            android:maxLines="1"
-                            android:ellipsize="end" />
-
-                    </LinearLayout>
-
-                    <ImageView
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
-                        android:layout_marginStart="8dp"
-                        android:src="@drawable/ic_chevron_right"
-                        android:scaleType="fitCenter"
-                        app:tint="#555555" />
-
-                </LinearLayout>
-
-            </LinearLayout>
-
-            <!-- ACTIVE DEVICE HUB ZONE (instant switcher + scoped categories) -->
+            <!-- ACTIVE DEVICE HUB ZONE (directly beneath device pills for instant cross-device traversal) -->
             <LinearLayout
                 android:id="@+id/zone_device_settings"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:layout_marginTop="20dp">
-
-                <HorizontalScrollView
-                    android:id="@+id/settings_device_switcher_scroll"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="14dp"
-                    android:scrollbars="none"
-                    android:overScrollMode="never">
-
-                    <LinearLayout
-                        android:id="@+id/settings_device_switcher"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:paddingHorizontal="2dp" />
-
-                </HorizontalScrollView>
+                android:layout_marginBottom="20dp">
 
                 <TextView
                     android:id="@+id/tv_hub_device_section"
@@ -265,78 +183,13 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            app:tint="#555555" />
+                            android:tint="#555555" />
 
                     </LinearLayout>
 
                     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="64dp" />
 
-                    <!-- App Shortcuts (Wi-Fi PC: opens PC Apps & Steam Games directly for parity with TVs/Shield) -->
-                    <LinearLayout
-                        android:id="@+id/hub_row_pc_apps"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:minHeight="60dp"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:paddingHorizontal="14dp"
-                        android:paddingVertical="10dp"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:background="?android:attr/selectableItemBackground"
-                        android:visibility="gone">
-
-                        <ImageView
-                            android:id="@+id/iv_hub_pc_apps"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
-                            android:layout_marginEnd="14dp"
-                            android:padding="8dp"
-                            android:scaleType="fitCenter"
-                            android:src="@drawable/ic_tune"
-                            android:contentDescription="@null" />
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:tag="row_label"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:text="@string/settings_hub_app_shortcuts"
-                                android:textColor="#FFFFFF"
-                                android:textSize="15.5sp" />
-
-                            <TextView
-                                android:id="@+id/tv_hub_pc_apps_summary"
-                                android:tag="row_value"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="@string/settings_hub_pc_apps_sub"
-                                android:textColor="#8E8E93"
-                                android:textSize="12.5sp"
-                                android:maxLines="1"
-                                android:ellipsize="end" />
-
-                        </LinearLayout>
-
-                        <ImageView
-                            android:layout_width="16dp"
-                            android:layout_height="16dp"
-                            android:layout_marginStart="8dp"
-                            android:src="@drawable/ic_chevron_right"
-                            android:scaleType="fitCenter"
-                            app:tint="#555555" />
-
-                    </LinearLayout>
-
-                    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="64dp" />
-
-                    <!-- App Shortcuts (TV/Shield) or Keyboard Shortcuts (PC) -->
+                    <!-- App Shortcuts (TV/Shield/Kodi) or Apps & Shortcuts / Keyboard Shortcuts (PC) -->
                     <LinearLayout
                         android:id="@+id/hub_row_shortcuts"
                         android:layout_width="match_parent"
@@ -395,7 +248,7 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            app:tint="#555555" />
+                            android:tint="#555555" />
 
                     </LinearLayout>
 
@@ -437,7 +290,7 @@
                                 android:tag="row_label"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="@string/settings_hub_pc_features"
+                                android:text="@string/settings_hub_tv_hdmi_link"
                                 android:textColor="#FFFFFF"
                                 android:textSize="15.5sp" />
 
@@ -447,7 +300,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="@string/settings_hub_pc_features_sub"
+                                android:text="@string/settings_hub_tv_hdmi_link_sub"
                                 android:textColor="#8E8E93"
                                 android:textSize="12.5sp"
                                 android:maxLines="1"
@@ -461,7 +314,7 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            app:tint="#555555" />
+                            android:tint="#555555" />
 
                     </LinearLayout>
 
@@ -526,7 +379,7 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            app:tint="#555555" />
+                            android:tint="#555555" />
 
                     </LinearLayout>
 
@@ -590,13 +443,13 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            app:tint="#555555" />
+                            android:tint="#555555" />
 
                     </LinearLayout>
 
                     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" android:tag="divider" android:layout_marginStart="64dp" />
 
-                    <!-- Connection & Device Info (opens TvDetailActivity) -->
+                    <!-- Connection & Device Info (opens DeviceDetailActivity) -->
                     <LinearLayout
                         android:id="@+id/btn_edit_active_device"
                         android:layout_width="match_parent"
@@ -654,9 +507,93 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            app:tint="#555555" />
+                            android:tint="#555555" />
 
                     </LinearLayout>
+
+                </LinearLayout>
+
+            </LinearLayout>
+
+            <!-- DEVICES CARD -->
+            <TextView
+                android:tag="section_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_section_devices"
+                android:textColor="#8E8E93"
+                android:textSize="12sp"
+                android:letterSpacing="0.06"
+                android:paddingHorizontal="4dp"
+                android:layout_marginBottom="8dp" />
+
+            <LinearLayout
+                android:id="@+id/group_hub_devices"
+                android:tag="surface_bg"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/bg_section_group">
+
+                <LinearLayout
+                    android:id="@+id/hub_row_devices"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="60dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="10dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?android:attr/selectableItemBackground">
+
+                    <ImageView
+                        android:id="@+id/iv_hub_devices"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="14dp"
+                        android:padding="8dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_remote"
+                        android:contentDescription="@null" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:tag="row_label"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/settings_hub_manage_devices"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15.5sp" />
+
+                        <TextView
+                            android:id="@+id/tv_hub_devices_summary"
+                            android:tag="row_value"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/settings_hub_manage_devices_sub"
+                            android:textColor="#8E8E93"
+                            android:textSize="12.5sp"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+
+                    </LinearLayout>
+
+                    <ImageView
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_marginStart="8dp"
+                        android:src="@drawable/ic_chevron_right"
+                        android:scaleType="fitCenter"
+                        android:tint="#555555"
+                        android:contentDescription="@null" />
 
                 </LinearLayout>
 
@@ -741,7 +678,7 @@
                         android:layout_marginStart="8dp"
                         android:src="@drawable/ic_chevron_right"
                         android:scaleType="fitCenter"
-                        app:tint="#555555" />
+                        android:tint="#555555" />
 
                 </LinearLayout>
 
@@ -805,7 +742,7 @@
                         android:layout_marginStart="8dp"
                         android:src="@drawable/ic_chevron_right"
                         android:scaleType="fitCenter"
-                        app:tint="#555555" />
+                        android:tint="#555555" />
 
                 </LinearLayout>
 
@@ -869,7 +806,7 @@
                         android:layout_marginStart="8dp"
                         android:src="@drawable/ic_chevron_right"
                         android:scaleType="fitCenter"
-                        app:tint="#555555" />
+                        android:tint="#555555" />
 
                 </LinearLayout>
 
@@ -933,7 +870,7 @@
                         android:layout_marginStart="8dp"
                         android:src="@drawable/ic_chevron_right"
                         android:scaleType="fitCenter"
-                        app:tint="#555555" />
+                        android:tint="#555555" />
 
                 </LinearLayout>
 

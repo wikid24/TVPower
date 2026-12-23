@@ -11,6 +11,13 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(107, "1.63.0", "2026-12-22", listOf(
+            "Added post-pairing Quick Setup onboarding (live theme & accent gradient preview, Controls & Gestures, labeled TV HDMI Link, App Shortcuts, and + Pair Another Device), plus Skip-for-now zero-device preview mode and non-jumping device discovery lists",
+            "Redesigned Settings into a unified 5-slot device hub with a persistent device switcher pill bar, grouped Controls & Gestures cards, inline Large text buttons toggle inside App Shortcuts, and Wi-Fi PC Re-pair option",
+            "Switched NVIDIA Shield & PC app icons to 100% local LAN-only loading (removed all Google Play & Steam CDN requests), aspect-fitted wide Shield banners inside circular badges, and added an Automatically check for updates toggle in Settings › About & Updates",
+            "Hardened PC Wi-Fi typing & connection recovery: faster half-open socket detection with auto-flush on reconnect, immediate Gboard autocorrect flush, bounded mid-sentence coalescing, pure-caret flush-on-tap, distinct Wi-Fi/Bluetooth pill icon colors, and neutral PC More button styling",
+            "Major stability, Android 8–16 compatibility & architecture pass: fixed Android 13–16 Bluetooth broadcast receiver export flag, IPv6 Kodi/LAN host handling, same-origin Basic Auth checks, concurrent discovery snapshots, dialog lifecycle auto-dismiss, and consolidated driver/UI modules",
+        )),
         Release(106, "1.62.1", "2026-12-22", listOf(
             "Prepared the app for multi-locale translation (extracted XML, Kotlin UI, manifest, and notification strings with Android <plurals>, BCP-47 localeFilters, per-app language config, and Locale.ROOT protocol safety)",
             "Hardened LAN & security controls: enforced private-LAN-only trust-all TLS with redirects disabled, verified stored Shield/Android TV certificates on port 6466, excluded credentials from Android 12+ device-to-device transfers, and moved APK update signature verification off the main thread",

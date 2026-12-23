@@ -6,7 +6,6 @@ import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.core.toCommandResult
 import com.nic.lgpower.devices.NumpadKey
 import com.nic.lgpower.devices.RemoteDriver
 import com.nic.lgpower.devices.RemoteKey
@@ -20,8 +19,8 @@ object SamsungDriver : RemoteDriver {
 
     override val supportedTypes: Set<String> = setOf(TvStore.TYPE_SAMSUNG)
 
-    private fun clientFor(context: Context, prefs: SharedPreferences, target: TvStore.Tv): SamsungTvClient =
-        if (target.id == TvStore.activeId(prefs)) SamsungTvClient(context) else SamsungTvClient(context, pinnedTarget = target)
+    private fun clientFor(context: Context, prefs: SharedPreferences, target: TvStore.Tv): SamsungClient =
+        if (target.id == TvStore.activeId(prefs)) SamsungClient(context) else SamsungClient(context, pinnedTarget = target)
 
     override fun executeAction(
         context: Context,
@@ -70,8 +69,9 @@ object SamsungDriver : RemoteDriver {
             val res = if (isActive) samsung.togglePower(fullPowerOff = false)
             else samsung.togglePowerOnTarget(target.ip, target.clientKey, target.mac)
             return when (res) {
-                is SamsungTvClient.Result.Success -> QuickActionExecutor.ActionOutcome(true, target.name)
-                is SamsungTvClient.Result.Error -> QuickActionExecutor.ActionOutcome(false, target.name, res.message)
+                is CommandResult.Success -> QuickActionExecutor.ActionOutcome(true, target.name)
+                is CommandResult.NeedsPairing -> QuickActionExecutor.ActionOutcome(false, target.name, "${target.name} needs pairing")
+                is CommandResult.Error -> QuickActionExecutor.ActionOutcome(false, target.name, res.message)
             }
         }
         if (!isActive) {
@@ -80,13 +80,14 @@ object SamsungDriver : RemoteDriver {
             else QuickActionExecutor.ActionOutcome(false, target.name, "Could not reach ${target.name}")
         }
         val first = samsung.sendKey(key)
-        val res = if (first is SamsungTvClient.Result.Error) {
-            SamsungTvClient.resetConnection()
+        val res = if (first is CommandResult.Error) {
+            SamsungClient.resetConnection()
             samsung.sendKey(key)
         } else first
         return when (res) {
-            is SamsungTvClient.Result.Success -> QuickActionExecutor.ActionOutcome(true, target.name)
-            is SamsungTvClient.Result.Error -> QuickActionExecutor.ActionOutcome(false, target.name, res.message)
+            is CommandResult.Success -> QuickActionExecutor.ActionOutcome(true, target.name)
+            is CommandResult.NeedsPairing -> QuickActionExecutor.ActionOutcome(false, target.name, "${target.name} needs pairing")
+            is CommandResult.Error -> QuickActionExecutor.ActionOutcome(false, target.name, res.message)
         }
     }
 
@@ -129,7 +130,7 @@ object SamsungDriver : RemoteDriver {
             RemoteKey.INSTANT_REPLAY, RemoteKey.FIND_REMOTE,
             RemoteKey.SEARCH, RemoteKey.DEVICE_SETTINGS -> return CommandResult.Success
         }
-        return clientFor(context, prefs, target).sendKey(code).toCommandResult()
+        return clientFor(context, prefs, target).sendKey(code)
     }
 
     override fun sendText(
@@ -137,20 +138,20 @@ object SamsungDriver : RemoteDriver {
         prefs: SharedPreferences,
         target: TvStore.Tv,
         text: String,
-    ): CommandResult = clientFor(context, prefs, target).sendText(text, finishInput = true).toCommandResult()
+    ): CommandResult = clientFor(context, prefs, target).sendText(text, finishInput = true)
 
     override fun togglePower(
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
-    ): CommandResult = clientFor(context, prefs, target).togglePower(fullPowerOff = false).toCommandResult()
+    ): CommandResult = clientFor(context, prefs, target).togglePower(fullPowerOff = false)
 
     override fun switchInput(
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
         inputId: String,
-    ): CommandResult = clientFor(context, prefs, target).sendKey(SamsungProto.KEY_SOURCE).toCommandResult()
+    ): CommandResult = clientFor(context, prefs, target).sendKey(SamsungProto.KEY_SOURCE)
 
     override fun listApps(
         context: Context,
@@ -165,7 +166,7 @@ object SamsungDriver : RemoteDriver {
         digit: Int,
     ): CommandResult {
         if (digit !in 0..9) return CommandResult.Error("Invalid digit $digit")
-        return clientFor(context, prefs, target).sendKey("KEY_$digit").toCommandResult()
+        return clientFor(context, prefs, target).sendKey("KEY_$digit")
     }
 
     override fun sendNumpadKey(
@@ -186,7 +187,7 @@ object SamsungDriver : RemoteDriver {
             NumpadKey.ENTER -> SamsungProto.KEY_ENTER
             NumpadKey.LIVE_TV -> SamsungProto.KEY_TV
         }
-        return clientFor(context, prefs, target).sendKey(code).toCommandResult()
+        return clientFor(context, prefs, target).sendKey(code)
     }
 
     override fun launchApp(
@@ -204,18 +205,53 @@ object SamsungDriver : RemoteDriver {
         } else {
             samsung.launchAppOnTarget(target.ip, target.clientKey, appId, useActiveSession = false)
         }
-        val err = if (res is SamsungTvClient.Result.Error) "Error launching $label: ${res.message}" else null
+        val err = if (res is CommandResult.Error) "Error launching $label: ${res.message}" else null
         return QuickActionExecutor.ActionOutcome(err == null, target.name, err)
     }
 
     override fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> {
         val prefs = AppPrefs.get(context)
+        return clientFor(context, prefs, target).loadShortcuts()
+    }
+
+    override fun switchLinkedHdmi(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        hdmiId: String,
+    ): Triple<Boolean, Boolean, String> {
+        val key = when (hdmiId.uppercase(java.util.Locale.ROOT)) {
+            "HDMI_1" -> "KEY_HDMI1"
+            "HDMI_2" -> "KEY_HDMI2"
+            "HDMI_3" -> "KEY_HDMI3"
+            "HDMI_4" -> "KEY_HDMI4"
+            else -> "KEY_HDMI"
+        }
+        val label = com.nic.lgpower.devices.TvHdmiLink.hdmiLabel(hdmiId)
+        val okSend = SamsungClient(context.applicationContext).sendKeyToTarget(target.ip, target.clientKey, key)
+        return if (okSend) Triple(true, true, "Sent $label to ${target.name}")
+        else Triple(false, false, "Could not reach ${target.name}")
+    }
+
+    override fun probeStatus(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        forceReconnect: Boolean,
+    ): RemoteDriver.ProbeStatus {
         val samsung = clientFor(context, prefs, target)
-        return samsung.loadShortcuts()
+        if (forceReconnect) SamsungClient.resetConnection()
+        val info = samsung.probeInfo(timeoutMs = 1_500)
+        val online = SamsungClient.isConnectedTo(target.ip) || (info != null && !info.isStandby)
+        return if (online) RemoteDriver.ProbeStatus.Connected else RemoteDriver.ProbeStatus.Disconnected()
+    }
+
+    override fun disconnectIdle(context: Context) {
+        SamsungClient.resetConnection()
     }
 
     override fun hasLiveSession(context: Context, target: TvStore.Tv): Boolean =
-        SamsungTvClient.isConnectedTo(target.ip)
+        SamsungClient.isConnectedTo(target.ip)
 
     override fun probePorts(target: TvStore.Tv): IntArray =
         if (target.clientKey.isNotBlank()) intArrayOf(8002, 8001) else intArrayOf(8001, 8002)

@@ -1,5 +1,11 @@
 # TV Power PC Server Changelog
 
+## v2.3.0 (2026-12-22)
+- Pairing spam protection & usability: added **Lock New Pairings** tray toggle, **Decline (15m)** button on the PIN dialog with IP-scoped PIN verification (preventing third-party PIN DoS), per-IP rate limiting & deduped PIN prompts, fullscreen focus protection, and automatic PIN window closing on pair/expiry in both User Mode and Windows Service Mode.
+- Ultra-low memory footprint & clean shutdown: trimmed working set across service, session agent, and tray processes (~1–2 MB in User Mode / ~3 MB total in Service Mode), fixed tray exit hanging on stuck client threads and leaving a ghost `TVPowerTrayWindow` ("already running" false positive), and added `TaskbarCreated` recovery when Explorer restarts.
+- Input & Service Mode reliability: paced Windows `KeyRepeat` `SendInput` chunks (4 keys / 3 ms gap / 6 ms settle) for rock-solid mid-sentence editing in IDEs and browsers, fixed Windows Service Mode input agent socket recovery (`shutdown(Shutdown::Both)` + `conn_lost` respawn), retried all `SendInput` event types across UAC/lock-screen desktop transitions, fixed `%APPDATA%` token cleanup on Clear All Paired Devices, and fixed `sc.exe failure` recovery syntax.
+- Refactored platform backends cleanly under `src/platform/{windows,linux}/` with full Linux compilation and packaging parity.
+
 ## v2.2.6 (2026-12-22)
 - Security hardening (Windows Service & Auth): blocked same-host pairing across all local network interfaces (including multi-homed Wi-Fi/WSL2/VPN/Docker setups), impersonated the active desktop user and rejected UNC/reparse paths before Shell icon extraction, enforced ACL hardening before writing service binaries/tokens with checked `icacls` status and System32 absolute paths, and blocked Windows symlink/junction writes in `AuthStore`.
 - Security hardening (Linux): disabled arbitrary desktop app launching when running as `root` under systemd, added `NoNewPrivileges=yes` and `PrivateTmp=yes` to `tvpower-server.service`, and reaped spawned child processes to prevent zombie accumulation.

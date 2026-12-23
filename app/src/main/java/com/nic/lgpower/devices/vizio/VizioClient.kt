@@ -15,8 +15,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * Local-LAN Vizio SmartCast TV HTTPS REST client (port 7345 primary, automatic 9000 fallback).
@@ -239,22 +237,12 @@ class VizioClient(
 
     fun loadShortcuts(deviceId: String? = pinnedTarget?.id): List<DeviceApp> {
         val key = if (deviceId != null) TvStore.shortcutsKeyFor(deviceId) else TvStore.shortcutsKey(prefs)
-        val raw = prefs.getString(key, null) ?: return VizioProto.DEFAULT_SHORTCUTS
-        return runCatching {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                DeviceApp(o.getString("id"), o.getString("title"))
-            }
-        }.getOrDefault(VizioProto.DEFAULT_SHORTCUTS)
+        if (!prefs.contains(key)) return VizioProto.DEFAULT_SHORTCUTS
+        return com.nic.lgpower.devices.common.DeviceShortcutStore.loadForKey(prefs, key)
     }
 
     fun saveShortcuts(apps: List<DeviceApp>) {
-        val arr = JSONArray()
-        apps.forEach {
-            arr.put(JSONObject().put("id", it.id).put("title", it.title))
-        }
         val key = pinnedTarget?.let { TvStore.shortcutsKeyFor(it.id) } ?: TvStore.shortcutsKey(prefs)
-        prefs.edit().putString(key, arr.toString()).apply()
+        com.nic.lgpower.devices.common.DeviceShortcutStore.saveForKey(prefs, key, apps)
     }
 }

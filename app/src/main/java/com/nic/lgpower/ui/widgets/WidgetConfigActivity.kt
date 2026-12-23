@@ -15,7 +15,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
 import androidx.core.widget.doAfterTextChanged
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppPrefs
@@ -43,7 +43,7 @@ import com.nic.lgpower.ui.views.UiKit
  *   drag any two grid buttons to swap slots, drag bottom-bar buttons to reorder, and reset
  *   to the device's default layout in one tap.
  */
-class WidgetConfigActivity : AppCompatActivity() {
+class WidgetConfigActivity : ComponentActivity() {
 
     internal val prefs by lazy { AppPrefs.get(this) }
     private var widgetId = AppWidgetManager.INVALID_APPWIDGET_ID

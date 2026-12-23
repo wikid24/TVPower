@@ -25,6 +25,11 @@ class AirMouseEngine(
     private var upX = 0f
     private var upY = 0.7071f
     private var upZ = 0.7071f
+    // Precomputed world-horizontal right axis (screen +X orthogonalized against up)
+    private var rightX = 1f
+    private var rightY = 0f
+    private var rightZ = 0f
+    private var hasRightAxis = true
 
     // Smoothed angular velocities (rad/s)
     private var smoothYaw = 0f
@@ -43,9 +48,24 @@ class AirMouseEngine(
     fun updateGravity(gx: Float, gy: Float, gz: Float) {
         val norm = hypot(hypot(gx.toDouble(), gy.toDouble()), gz.toDouble()).toFloat()
         if (norm < 1e-3f) return
-        upX = gx / norm
-        upY = gy / norm
-        upZ = gz / norm
+        val ux = gx / norm
+        val uy = gy / norm
+        val uz = gz / norm
+        upX = ux
+        upY = uy
+        upZ = uz
+        val rx = 1f - ux * ux
+        val ry = -ux * uy
+        val rz = -ux * uz
+        val rNorm = hypot(hypot(rx.toDouble(), ry.toDouble()), rz.toDouble()).toFloat()
+        if (rNorm > 0.15f) {
+            rightX = rx / rNorm
+            rightY = ry / rNorm
+            rightZ = rz / rNorm
+            hasRightAxis = true
+        } else {
+            hasRightAxis = false
+        }
     }
 
     /** Clutch pause (e.g., while holding finger to reposition wrist). Clears carry cleanly. */
@@ -81,25 +101,26 @@ class AirMouseEngine(
     }
 
     /**
-     * Processes one display-aligned gyroscope sample (`wx, wy, wz` in rad/s) and returns integer
-     * pointer deltas `(dx, dy)` in screen pixels, or `null` if no movement should be emitted.
+     * Zero-allocation hot-path version of [onGyroSample] for 100–400 Hz sensor callbacks.
+     * Writes `(dx, dy)` into `out[0]` and `out[1]` and returns `true` when movement should be emitted.
      */
     @Synchronized
-    fun onGyroSample(
+    fun processGyroSample(
         wx: Float,
         wy: Float,
         wz: Float,
         timestampNs: Long,
         nowMs: Long,
-    ): Pair<Int, Int>? {
+        out: IntArray,
+    ): Boolean {
         if (paused || nowMs < suppressUntilMs) {
             lastTimestampNs = timestampNs
-            return null
+            return false
         }
 
         val prev = lastTimestampNs
         lastTimestampNs = timestampNs
-        if (prev == 0L || timestampNs <= prev) return null
+        if (prev == 0L || timestampNs <= prev) return false
 
         // Clamp dt to protect against sensor pauses or thread stalls
         val dt = ((timestampNs - prev) / 1_000_000_000.0f).coerceIn(0.001f, 0.05f)
@@ -107,15 +128,9 @@ class AirMouseEngine(
         // 1. Horizontal aiming: yaw around world-UP vector (right-hand rule: turning right = -dot(w, up))
         val rawYawRight = -(wx * upX + wy * upY + wz * upZ)
 
-        // 2. Vertical aiming: pitch around world-horizontal right axis (screen +X orthogonalized against up)
-        //    Handles natural phone roll without tilting cursor trajectory diagonally.
-        var rx = 1f - upX * upX
-        var ry = -upX * upY
-        var rz = -upX * upZ
-        val rNorm = hypot(hypot(rx.toDouble(), ry.toDouble()), rz.toDouble()).toFloat()
-        val rawPitchDown = if (rNorm > 0.15f) {
-            rx /= rNorm; ry /= rNorm; rz /= rNorm
-            -(wx * rx + wy * ry + wz * rz)
+        // 2. Vertical aiming: pitch around precomputed world-horizontal right axis
+        val rawPitchDown = if (hasRightAxis) {
+            -(wx * rightX + wy * rightY + wz * rightZ)
         } else {
             // Degenerate case (phone held completely sideways): fall back to local X
             -wx
@@ -128,7 +143,7 @@ class AirMouseEngine(
         // 4. Radial deadzone so resting hand tremor produces zero drift
         val speed = hypot(smoothYaw.toDouble(), smoothPitch.toDouble()).toFloat()
         if (speed <= DEADZONE_RAD_S) {
-            return null
+            return false
         }
         val activeScale = (speed - DEADZONE_RAD_S) / speed
         val effYaw = smoothYaw * activeScale
@@ -146,8 +161,25 @@ class AirMouseEngine(
         carryX = deltaX - outX
         carryY = deltaY - outY
 
-        if (outX == 0 && outY == 0) return null
-        return outX to outY
+        if (outX == 0 && outY == 0) return false
+        out[0] = outX
+        out[1] = outY
+        return true
+    }
+
+    /**
+     * Processes one display-aligned gyroscope sample (`wx, wy, wz` in rad/s) and returns integer
+     * pointer deltas `(dx, dy)` in screen pixels, or `null` if no movement should be emitted.
+     */
+    fun onGyroSample(
+        wx: Float,
+        wy: Float,
+        wz: Float,
+        timestampNs: Long,
+        nowMs: Long,
+    ): Pair<Int, Int>? {
+        val out = IntArray(2)
+        return if (processGyroSample(wx, wy, wz, timestampNs, nowMs, out)) out[0] to out[1] else null
     }
 
     companion object {

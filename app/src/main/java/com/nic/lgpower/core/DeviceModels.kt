@@ -1,11 +1,8 @@
 package com.nic.lgpower.core
 
-import com.nic.lgpower.devices.samsung.SamsungTvClient
-import com.nic.lgpower.devices.webos.WebOsClient
-
 /**
  * Device-agnostic launchable app / game shortcut model shared across LG webOS, Samsung Tizen,
- * Roku ECP, NVIDIA Shield / Android TV, and Wi-Fi PC (`pc-server`).
+ * Roku ECP, NVIDIA Shield / Android TV, Fire TV, Vizio, Sony Bravia, Kodi, and Wi-Fi PC.
  */
 data class DeviceApp(
     val id: String,
@@ -14,8 +11,8 @@ data class DeviceApp(
 )
 
 /**
- * Device-agnostic external input source model (e.g. HDMI 1–4, Live TV) shared across LG webOS
- * and Roku TVs.
+ * Device-agnostic external input source model (e.g. HDMI 1–4, Live TV) shared across LG webOS,
+ * Roku TVs, Vizio, Sony Bravia, and Jellyfin player sessions.
  */
 data class DeviceInputSource(
     val id: String,
@@ -37,23 +34,6 @@ sealed class CommandResult {
         is NeedsPairing -> "$deviceName needs pairing — open the app"
         is Error -> message.ifBlank { "Could not reach $deviceName" }
     }
-}
-
-fun WebOsClient.Result.toCommandResult(): CommandResult = when (this) {
-    WebOsClient.Result.Success -> CommandResult.Success
-    WebOsClient.Result.NeedsPairing -> CommandResult.NeedsPairing
-    is WebOsClient.Result.Error -> CommandResult.Error(message)
-}
-
-fun SamsungTvClient.Result.toCommandResult(): CommandResult = when (this) {
-    SamsungTvClient.Result.Success -> CommandResult.Success
-    is SamsungTvClient.Result.Error -> CommandResult.Error(message)
-}
-
-fun CommandResult.toWebOsResult(): WebOsClient.Result = when (this) {
-    CommandResult.Success -> WebOsClient.Result.Success
-    CommandResult.NeedsPairing -> WebOsClient.Result.NeedsPairing
-    is CommandResult.Error -> WebOsClient.Result.Error(message)
 }
 
 /**

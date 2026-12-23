@@ -9,7 +9,7 @@ import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.content.ContextCompat
 import com.nic.lgpower.R
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.ui.theme.ColorUtil
@@ -45,7 +45,7 @@ internal fun MainActivity.styleQuickSwitchPill(
                 else -> 0xFFF59E0B.toInt()
             }
             val existing = pill.compoundDrawablesRelative[0]
-            val dr = existing ?: AppCompatResources.getDrawable(this, R.drawable.ic_lightbulb)?.mutate()?.also {
+            val dr = existing ?: ContextCompat.getDrawable(this, R.drawable.ic_lightbulb)?.mutate()?.also {
                 it.setBounds(0, 0, (13 * d).toInt(), (13 * d).toInt())
             }
             dr?.setTint(iconTint)
@@ -56,14 +56,10 @@ internal fun MainActivity.styleQuickSwitchPill(
         }
         isWifiPc || isBtPc -> {
             val iconRes = if (isWifiPc) R.drawable.ic_transport_wifi else R.drawable.ic_transport_bluetooth
-            val iconTint = when {
-                selected -> selectedFg
-                devAccent != null -> devAccent
-                isWifiPc -> 0xFF34C759.toInt()
-                else -> 0xFF5AC8FA.toInt()
-            }
+            val pillBg = if (selected) selectedBg else theme.surfaceBg
+            val iconTint = ColorUtil.pcTransportIconTint(isWifi = isWifiPc, bgColor = pillBg)
             val existing = pill.compoundDrawablesRelative[0]
-            val dr = existing ?: AppCompatResources.getDrawable(this, iconRes)?.mutate()?.also {
+            val dr = existing ?: ContextCompat.getDrawable(this, iconRes)?.mutate()?.also {
                 it.setBounds(0, 0, (13 * d).toInt(), (13 * d).toInt())
             }
             dr?.setTint(iconTint)

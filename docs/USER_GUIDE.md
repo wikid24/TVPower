@@ -21,9 +21,11 @@ Welcome to **TV Power**, a fast, ad-free, open-source Android remote for every T
 
 ## 1. Getting Started & Adding Devices
 
-### First Launch & Adding More Devices
+### First Launch, Quick Setup & Adding More Devices
 1. Connect your Android phone and your TV, streamer, or PC to the **same local Wi-Fi network** (for Bluetooth PC, no Wi-Fi is required).
-2. On first launch, TV Power automatically scans your Wi-Fi network for supported devices.
+2. On first launch, TV Power automatically scans your Wi-Fi network for supported devices in a stable, non-jumping list so you never mistap while devices are discovered.
+   - **Explore first without pairing:** Tap **Skip for now** on the setup screen to preview Settings, Themes, and Developer Preview Mode before adding any real devices.
+   - **Quick Setup after pairing:** Right after pairing a device, an optional Quick Setup screen lets you pick a theme & accent color (with live gradient preview), adjust Controls & Gestures, link a TV HDMI input (with live HDMI labels), pick App Shortcuts, or immediately tap **+ Pair Another Device** — all editable later in Device Settings.
 3. To add more devices later, tap the **device name in the top header** → **Add Device**, or open **Settings (⚙) › Manage Devices › Add Device**.
 4. **Manual IP entry anytime:** You never need to wait for the Wi-Fi scan to finish — tap **Enter IP address manually** immediately if a device is on a different subnet, behind Docker, or asleep.
 
@@ -57,7 +59,7 @@ The small colored dot next to the Settings gear shows the active device's live s
 | **Kodi Media Center** | Auto (mDNS + SSDP + scan) | Enable **HTTP Remote Control** (`8080`, optional login) | Exact 0–100 volume slider, add-ons with thumbnails, Playback OSD, Subtitles, Audio Track |
 | **Plex Player** | Auto (GDM `32412` / `32500`) | Enable **Advertise as player** in Plex app | D-Pad, exact volume slider, Play/Pause/Stop/Rewind/FF, OSD, Context Menu (no cloud login) |
 | **Jellyfin Client** | Auto (UDP `7359` / `8096`) | Sign in with Jellyfin username/password or API key | Live **Player switcher** (control Shield/TV/PC Jellyfin clients), exact volume slider, direct typing, OSD |
-| **PC over Wi-Fi** | Auto (mDNS) | Run **TV Power PC Server** + 6-digit PIN | Sub-ms trackpad, Air Mouse, full keyboard, Couch Remote, App/Steam launcher, Wake-on-LAN, TV HDMI Link |
+| **PC over Wi-Fi** | Auto (UDP `47890`) | Run **TV Power PC Server** + 6-digit PIN | Sub-ms trackpad, Air Mouse, full keyboard, Couch Remote, App/Steam launcher, Wake-on-LAN, auto DHCP IP heal, TV HDMI Link |
 | **PC over Bluetooth** | Scan / Pair | Pair directly from TV Power (no PC software needed) | Native Bluetooth HID trackpad, Air Mouse, full keyboard, Couch Remote |
 | **Smart Lights (Yeelight)** | Auto (LAN) | Enable **LAN Control** in Yeelight app | Individual bulbs, Room Groups, custom Presets/Scenes, brightness, color temp & RGB |
 
@@ -99,8 +101,8 @@ On TVs that support numeric channel entry (LG, Samsung, Vizio, Sony, Android TV)
 - Dismiss instantly by tapping the **Close (✕)** button, tapping outside the sheet, or pressing Back.
 
 ### App Shortcuts & Add-ons
-- Open **Settings › App Shortcuts** and tap **Load Apps** (or **Load Kodi Add-ons**) to pick which apps appear in the top shortcut strip on your remote.
-- **Display style:** Choose between **Compact Icons** or **Large Buttons** per device.
+- Open **Settings › App Shortcuts** (or **Apps & Shortcuts** on PC) and tap **Load Apps** (or **Load Kodi Add-ons**) to pick which apps appear in the top shortcut strip on your remote. All app icons are loaded directly from your devices over your local LAN — never from Google Play or cloud CDNs.
+- **Display style:** Toggle **Large text buttons** right inside **App Shortcuts** (or during Quick Setup) to switch between circular icons and large text buttons per device.
 - **Reorder:** Drag and drop shortcuts inside Settings to arrange them in your preferred order.
 - **Manual Android TV / Shield apps:** Add any app by package name (e.g. `com.plexapp.android`) or deep-link URL (e.g. `plex://`).
 
@@ -185,6 +187,10 @@ Prefer a TV-style living-room remote for your HTPC or gaming PC?
 2. Your PC switches to a clean D-Pad / Touchpad / Swipe Pad / Air Mouse layout with Volume/Mute, Play/Pause/Prev/Next, Keyboard, and Power controls (when connected, tap Power for the PC power menu; when offline or on long-press for Wi-Fi PC, sends Wake-on-LAN).
 3. Tap the **Menu** button to open your **More** PC shortcuts sheet, or **long-press Menu** anytime to jump straight back to the full PC Trackpad & Keyboard layout.
 
+### Re-pairing & Automatic IP Recovery *(Wi-Fi PC)*
+- **Re-pair in place:** If you clear paired devices on the PC Server, you don't need to delete the PC or rebuild your shortcuts. Re-pair with a fresh 6-digit PIN from **Settings › Manage Devices › [PC] › Re-pair Wi-Fi PC**, by **long-pressing the PC's device pill**, by tapping the **orange banner or status dot** (in Trackpad or Couch Mode), or by tapping the **QuickPad status header**.
+- **Automatic DHCP IP healing:** If your router assigns your PC a new local IP address, TV Power automatically probes your LAN by the PC's saved MAC address, updates the saved IP silently, and reconnects without re-pairing.
+
 ### TV HDMI Link (Auto-Switch TV Input)
 If your PC or external streaming/media device (**NVIDIA Shield, Amazon Fire TV, Kodi, Plex, Jellyfin, or Roku streaming stick**) is plugged into an LG, Samsung, Sony, Vizio, Roku, or Android TV / Google TV:
 1. Open **Settings › PC Controls & Features** (for PCs) or **Settings › TV HDMI Link** (for streaming/media devices).
@@ -205,20 +211,21 @@ Download from the [GitHub Releases](../../releases/latest) page:
 - **Fedora / openSUSE / RHEL:** `sudo dnf install ./tvpower-server-*.rpm`
 - **Any Linux Distro (Portable):** `chmod +x TVPower-Server-*-x86_64.AppImage && ./TVPower-Server-*-x86_64.AppImage`
 
-**Windows Service location:** If you enable the optional Windows Service, the executable is installed to `C:\ProgramData\TVPowerServer\tvpower-server.exe` (registered as `TVPowerPcService`), and you can delete the downloaded `.exe` afterwards.
+**Windows Service location:** If you enable the optional Windows Service, the executable is installed to `C:\ProgramData\TVPowerServer\tvpower-server.exe` (registered as `TVPowerPcService` with automatic restart recovery), and you can delete the downloaded `.exe` afterwards. *(In Windows Service mode, Windows Session 0 isolation uses three small processes — the Session 0 network service, a Session 1 input agent for desktop/UAC control, and the taskbar tray companion — totaling ~3 MB of memory; standard User Mode runs as a single ~1–2 MB process.)*
 
-### Windows Tray Icon & Full System Control
+### Windows Tray Icon, Pairing Protection & Full System Control
 The tray icon shows live server health at a glance:
-- **Normal icon:** Server running and ready (hover to see LAN IP and connected phone name).
+- **Normal icon:** Server running and ready (hover to see live LAN IP and connected phone name).
 - **Dimmed/Stopped badge:** Server paused.
 - **Alert badge:** Windows Firewall is blocking incoming connections.
 
 Right-click (or click) the tray icon to access:
-- **Show Pairing PIN:** Displays the always-on-top 6-digit pairing PIN when a phone requests pairing.
+- **Show Pairing PIN:** Displays the 6-digit pairing PIN when a phone requests pairing. The PIN window includes **Dismiss** and **Decline (15m)** (cancels the PIN and blocks that IP for 15 minutes). Repeated requests from the same IP won't re-pop the window, per-IP cooldowns throttle new PINs, and fullscreen games/videos/presentations won't lose focus (TV Power shows a quiet tray notice instead of stealing focus).
+- **Lock New Pairings:** Appears once at least one device is paired. Check it on shared Wi-Fi to silently reject all new pairing requests (automatically unlocks if you click **Clear All Paired Devices**).
 - **Install / Uninstall Windows Service (One-Time Setup):** Optional 1-click upgrade that installs a background Windows Service so your phone can control **Administrator apps, UAC prompts, and the Windows login screen** automatically on every boot without repeated UAC prompts.
 - **Fix Windows Firewall:** Automatically adds/repairs Windows Firewall rules if your phone can't reach the PC.
 - **Start on Windows Boot:** Launches the tray app automatically when you sign in.
-- **View Connection Logs…**, **Check for Updates…**, and **Clear All Paired Devices**.
+- **View Connection Logs…**, **Check for Updates…**, and **Clear All Paired Devices** *(immediately disconnects active phones and prompts them to re-pair)*.
 
 ### Linux Wayland / X11 System Service
 Native `.deb`, `.pkg.tar.zst`, and `.rpm` packages install `/usr/lib/udev/rules.d/99-tvpower-uinput.rules` and `tvpower-server.service`. Enable system-wide Wayland, X11, and login-screen input support anytime with:
@@ -285,6 +292,11 @@ Open **Settings › Appearance & Display** (app-wide) or **Settings › Theme & 
 - **Per-Device Identity:** Assign a unique theme, custom accent color, and optional **Accent OK Button** to each device so you know at a glance which room/device you're controlling.
 - **Keep Screen On:** Enable in **Settings › Appearance & Display** if you use a phone as a dedicated coffee-table remote.
 
+### Unified Settings & Grouped Controls
+- **Persistent device switcher:** Switch between any paired device from the pill bar at the top of the Settings Hub or any device-scoped sub-page (**Controls & Gestures**, **App Shortcuts**, **TV HDMI Link**, **Theme & Accent**).
+- **Grouped Controls & Gestures:** Options are organized into clean cards (**PC Controls**, **Navigation & Pointer**, **Volume & Brightness**, **Buttons & Haptics**, and **Power**), automatically showing only controls supported by the selected device.
+- **100% LAN-only privacy option:** Toggle **Automatically check for updates** off in **Settings › About & Updates** if you prefer zero outbound internet checks (all remote controls and app icons already stay strictly on your local LAN).
+
 ### Developer Preview Mode
 Want to preview how another TV brand, streamer, or PC remote looks before pairing?
 Open **Settings › About & Updates › Developer Preview Mode** to add offline demo remotes for any of the 14 supported device ecosystems with sample shortcuts, inputs, and live toast action feedback.
@@ -311,7 +323,7 @@ Move your entire setup to a new phone or keep an offline backup with zero cloud 
 - **TV won't wake from standby:** Enable **Wake on LAN / Turn on via Wi-Fi + Quick Start+** (LG), **Power On with Mobile** (Samsung), or **IP Control** (Sony) in your TV's Network settings.
 - **NVIDIA Shield trackpad or OK hold not working:** Accept the one-time **Shield Companion** pairing prompt (port `8987`) when switching to Touchpad or tapping Menu on Shield.
 - **Bluetooth PC fails to connect:** If your phone was previously paired to the PC in Android's system Bluetooth settings, **unpair/forget the device on both your phone and PC**, then pair directly from inside **TV Power › Add Device › Connect PC via Bluetooth**.
-- **Wi-Fi PC not discovered or won't connect:** Check the PC Server tray icon — if it shows an alert badge, click **Fix Windows Firewall**. Ensure your phone and PC are on the same LAN/subnet (guest Wi-Fi with AP isolation blocks local connections).
+- **Wi-Fi PC not discovered or won't connect:** Check the PC Server tray icon — if it shows an alert badge, click **Fix Windows Firewall**. Ensure your phone and PC are on the same LAN/subnet (guest Wi-Fi with AP isolation blocks local connections). If the PC's pairing was cleared, tap the orange status banner/dot or **Settings › Manage Devices › [PC] › Re-pair Wi-Fi PC**; if you see *"Pairing is locked"*, uncheck **Lock New Pairings** in the PC tray menu.
 - **Jellyfin or Kodi not auto-discovered:** Tap **Enter IP address manually** (no need to wait for the scan) and enter your server's LAN `IP:port` (default `8096` for Jellyfin, `8080` for Kodi). This is especially helpful when Jellyfin runs inside Docker on a bridge network.
 - **Roku not discovered:** On your Roku, set **Settings › System › Advanced system settings › Control by mobile apps** to **Default** or **Permissive**.
 

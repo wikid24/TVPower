@@ -13,9 +13,8 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
-import androidx.recyclerview.widget.GridLayoutManager
+import android.app.AlertDialog
+import androidx.activity.ComponentActivity
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -30,7 +29,6 @@ import com.nic.lgpower.core.DeviceInputSource
 import com.nic.lgpower.core.HeadlessIdleReaper
 import com.nic.lgpower.core.ReleaseNotes
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.androidtv.PlayStoreMetadata
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseClient
@@ -38,7 +36,7 @@ import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.roku.RokuClient
-import com.nic.lgpower.devices.samsung.SamsungTvClient
+import com.nic.lgpower.devices.samsung.SamsungClient
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.devices.webos.WakeAction
@@ -50,7 +48,7 @@ import com.nic.lgpower.core.RemotePrefs
 import com.nic.lgpower.core.RightPill
 import com.nic.lgpower.ui.pc.showPcOrganizeShortcutsSheet
 import com.nic.lgpower.ui.setup.SetupActivity
-import com.nic.lgpower.ui.setup.showShieldServicePairDialog
+import com.nic.lgpower.ui.views.showShieldServicePairDialog
 import com.nic.lgpower.ui.smarthome.SmartHomeUi
 import com.nic.lgpower.ui.smarthome.showGroupEditorDialog
 import com.nic.lgpower.ui.smarthome.showManagePresetsDialog
@@ -65,11 +63,11 @@ import com.nic.lgpower.ui.views.showPickerSheet
 import com.nic.lgpower.ui.views.showWarningSheet
 import com.nic.lgpower.ui.widgets.WidgetRenderer
 
-class SettingsActivity : AppCompatActivity() {
+class SettingsActivity : ComponentActivity() {
 
     internal val prefs by lazy { AppPrefs.get(this) }
     internal val client by lazy { WebOsClient(this) }
-    internal val samsungClient by lazy { SamsungTvClient(this) }
+    internal val samsungClient by lazy { SamsungClient(this) }
     internal val rokuClient by lazy { RokuClient(this) }
     internal val fireTvClient by lazy { com.nic.lgpower.devices.firetv.FireTvClient(this) }
     internal val vizioClient by lazy { com.nic.lgpower.devices.vizio.VizioClient(this) }
@@ -137,6 +135,7 @@ class SettingsActivity : AppCompatActivity() {
     internal lateinit var tvShortcutsSummary: TextView
     internal lateinit var appsGrid:           RecyclerView
     internal lateinit var adapter:            AppGridAdapter
+    internal lateinit var controlsBinder:     DeviceControlsBinder
     internal val hubController by lazy { SettingsHubController(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -158,69 +157,35 @@ class SettingsActivity : AppCompatActivity() {
                 .putExtra(SetupActivity.EXTRA_ADD_TV, true))
         }
 
-        // Controls toggles (all device controls are scoped per active device profile)
-        val switchKeepScreenOn     = findViewById<Switch>(R.id.switch_keep_screen_on)
-        switchKeepScreenOn.isChecked     = prefs.getBoolean("keep_screen_on", false)
-        refreshWakeActionLabel()
-        findViewById<View>(R.id.row_wake_action).setOnClickListener { openWakeActionPicker() }
-        val switchChannelPill = findViewById<Switch>(R.id.switch_channel_pill)
-        switchChannelPill.isChecked = RightPill.get(prefs) == RightPill.CHANNEL
-        val switchFullscreenPad = findViewById<Switch>(R.id.switch_fullscreen_touchpad)
-        switchFullscreenPad.isChecked = TvStore.devBool(prefs, RemotePrefs.PREF_FULLSCREEN_TOUCHPAD, false)
-        fun refreshDefaultNavPadRow() {
-            val activeDev = TvStore.active(prefs)
-            val caps = activeDev?.let { DeviceCapabilities.forDevice(it) }
-            val isPcCouch = TvStore.isPc(activeDev) && PcModePrefs.isCouchMode(prefs, activeDev?.id)
-            val hasTouchpad = isPcCouch || (!TvStore.isPc(activeDev) && DeviceCapabilities.forDevice(activeDev).supportsPointerTouchpad)
-            val prefPad = QuickAccessPrefs.getInAppPreferredPadMode(prefs, activeDev)
-            findViewById<TextView>(R.id.tv_default_nav_pad_value).text =
-                QuickAccessPrefs.padModeFullLabel(prefPad, caps)
-            findViewById<View>(R.id.row_fullscreen_touchpad).visibility =
-                if (hasTouchpad && prefPad == QuickAccessPrefs.PadStartMode.DPAD) View.VISIBLE else View.GONE
-            syncCardDividers(findViewById(R.id.group_controls))
-        }
-        findViewById<View>(R.id.row_pad_instead_of_dpad).setOnClickListener {
-            val activeDev = TvStore.active(prefs) ?: return@setOnClickListener
-            val caps = DeviceCapabilities.forDevice(activeDev)
-            val isPcCouch = TvStore.isPc(activeDev) && PcModePrefs.isCouchMode(prefs, activeDev.id)
-            val hasTouchpad = isPcCouch || (!TvStore.isPc(activeDev) && caps.supportsPointerTouchpad)
-            val options = buildList {
-                add(QuickAccessPrefs.PadStartMode.DPAD)
-                if (hasTouchpad) add(QuickAccessPrefs.PadStartMode.TOUCHPAD)
-                add(QuickAccessPrefs.PadStartMode.SWIPE)
-            }
-            val current = QuickAccessPrefs.getInAppPreferredPadMode(prefs, activeDev)
-            val items = options.map { mode ->
-                Triple(mode.id, QuickAccessPrefs.padModeFullLabel(mode, caps), mode == current)
-            }
-            showPickerSheet(getString(R.string.settings_default_nav_pad_title), items) { id ->
-                QuickAccessPrefs.setInAppPreferredPadMode(prefs, activeDev.id, QuickAccessPrefs.PadStartMode.fromId(id))
-                refreshDefaultNavPadRow()
+        // Controls toggles (all device controls are scoped per active device profile via DeviceControlsBinder)
+        val switchKeepScreenOn = findViewById<Switch>(R.id.switch_keep_screen_on)
+        switchKeepScreenOn.isChecked = prefs.getBoolean("keep_screen_on", false)
+        val switchPcShowAirMouse = findViewById<Switch>(R.id.switch_pc_show_air_mouse)
+        val tvPcAirMouseSens = findViewById<TextView>(R.id.tv_pc_air_mouse_sensitivity_value)
+
+        controlsBinder = DeviceControlsBinder(
+            activity = this,
+            root = findViewById(R.id.page_controls),
+            prefs = prefs,
+            getDevice = { TvStore.active(prefs) },
+            onWakeActionClick = { openWakeActionPicker() },
+            onChanged = {
+                val devId = TvStore.activeId(prefs)
+                tvPcAirMouseSens.text = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(
+                    com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, devId),
+                )
+                hubController.refreshSummaries()
+            },
+            onNavPadChanged = {
                 refreshQuickAccessUi()
                 WidgetRenderer.refreshAllAsync(this)
                 NotificationMiniRemote.sync(this, prefs)
-            }
-        }
-        switchFullscreenPad.setOnCheckedChangeListener { _, v ->
-            TvStore.setDevBool(prefs, RemotePrefs.PREF_FULLSCREEN_TOUCHPAD, v)
-        }
-        val switchTouchpadHaptic = findViewById<Switch>(R.id.switch_touchpad_haptic)
-        switchTouchpadHaptic.isChecked = TvStore.devBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, false)
-        switchTouchpadHaptic.setOnCheckedChangeListener { _, v ->
-            TvStore.setDevBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, v)
-        }
-        val switchShowAirMouse = findViewById<Switch>(R.id.switch_show_air_mouse)
-        val switchPcShowAirMouse = findViewById<Switch>(R.id.switch_pc_show_air_mouse)
-        val tvAirMouseSens = findViewById<TextView>(R.id.tv_air_mouse_sensitivity_value)
-        val tvPcAirMouseSens = findViewById<TextView>(R.id.tv_pc_air_mouse_sensitivity_value)
-        fun refreshAirMouseSensLabels() {
-            val cur = com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, TvStore.activeId(prefs))
-            val label = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(cur)
-            tvAirMouseSens.text = label
-            tvPcAirMouseSens.text = label
-        }
-        refreshAirMouseSensLabels()
-        val openAirMousePicker = View.OnClickListener {
+            },
+            onAirMouseChanged = { checked ->
+                if (switchPcShowAirMouse.isChecked != checked) switchPcShowAirMouse.isChecked = checked
+            },
+        )
+        findViewById<View>(R.id.row_pc_air_mouse_sensitivity).setOnClickListener {
             val devId = TvStore.activeId(prefs)
             val cur = com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, devId)
             val items = com.nic.lgpower.core.AirMouseEngine.SENSITIVITY_PRESETS.map { (v, label) ->
@@ -229,70 +194,14 @@ class SettingsActivity : AppCompatActivity() {
             showPickerSheet(getString(R.string.air_mouse_sensitivity_title), items) { picked ->
                 picked.toFloatOrNull()?.let { v ->
                     com.nic.lgpower.core.AirMouseEngine.setSensitivity(prefs, devId, v)
-                    refreshAirMouseSensLabels()
+                    tvPcAirMouseSens.text = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(v)
+                    controlsBinder.refreshAirMouseFromExternal(com.nic.lgpower.core.AirMouseEngine.isEnabled(prefs, devId))
                 }
             }
         }
-        findViewById<View>(R.id.row_air_mouse_sensitivity).setOnClickListener(openAirMousePicker)
-        findViewById<View>(R.id.row_pc_air_mouse_sensitivity).setOnClickListener(openAirMousePicker)
-        val switchSwipePadHaptic = findViewById<Switch>(R.id.switch_swipe_pad_haptic)
-        switchSwipePadHaptic.isChecked = TvStore.devBool(prefs, RemotePrefs.PREF_SWIPE_PAD_HAPTIC, false)
-        switchSwipePadHaptic.setOnCheckedChangeListener { _, v ->
-            TvStore.setDevBool(prefs, RemotePrefs.PREF_SWIPE_PAD_HAPTIC, v)
-        }
-        val switchShowVolumeButtons = findViewById<Switch>(R.id.switch_show_volume_buttons)
-        switchShowVolumeButtons.isChecked = TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, true)
-        val switchVolumeSwipe = findViewById<Switch>(R.id.switch_volume_swipe)
-        switchVolumeSwipe.isChecked = TvStore.devBool(prefs, RemotePrefs.PREF_VOLUME_SWIPE, true)
-        switchVolumeSwipe.setOnCheckedChangeListener { _, v ->
-            TvStore.setDevBool(prefs, RemotePrefs.PREF_VOLUME_SWIPE, v)
-        }
-        fun showVolumeSwipeRow(show: Boolean) {
-            findViewById<View>(R.id.row_volume_swipe).visibility = if (show) View.VISIBLE else View.GONE
-            syncCardDividers(findViewById(R.id.group_controls))
-        }
-        showVolumeSwipeRow(switchShowVolumeButtons.isChecked)
-        switchShowVolumeButtons.setOnCheckedChangeListener { _, v ->
-            TvStore.setDevBool(prefs, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, v)
-            showVolumeSwipeRow(v)
-        }
-        val switchShowBrightnessSlider = findViewById<Switch>(R.id.switch_show_brightness_slider)
-        switchShowBrightnessSlider.isChecked = TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, true)
-        val switchBrightnessSwipe = findViewById<Switch>(R.id.switch_brightness_swipe)
-        switchBrightnessSwipe.isChecked = TvStore.devBool(prefs, RemotePrefs.PREF_BRIGHTNESS_SWIPE, true)
-        switchBrightnessSwipe.setOnCheckedChangeListener { _, v ->
-            TvStore.setDevBool(prefs, RemotePrefs.PREF_BRIGHTNESS_SWIPE, v)
-        }
-        // Brightness slider and swipe only exist on LG TV when the right pill isn't Channel.
-        fun refreshBrightnessRows() {
-            val isLgTv = TvStore.activeIsLgTv(prefs)
-            val showSliderRow = isLgTv && !switchChannelPill.isChecked
-            findViewById<View>(R.id.row_show_brightness_slider).visibility = if (showSliderRow) View.VISIBLE else View.GONE
-            findViewById<View>(R.id.row_brightness_swipe).visibility =
-                if (showSliderRow && switchShowBrightnessSlider.isChecked) View.VISIBLE else View.GONE
-            syncCardDividers(findViewById(R.id.group_controls))
-        }
-        refreshBrightnessRows()
-        switchShowBrightnessSlider.setOnCheckedChangeListener { _, v ->
-            TvStore.setDevBool(prefs, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, v)
-            refreshBrightnessRows()
-        }
-        switchChannelPill.setOnCheckedChangeListener { _, v ->
-            RightPill.set(prefs, if (v) RightPill.CHANNEL else RightPill.BRIGHTNESS)
-            refreshBrightnessRows()
-        }
         listOf(
             switchKeepScreenOn,
-            switchChannelPill,
-            switchFullscreenPad,
-            switchTouchpadHaptic,
-            switchShowAirMouse,
             switchPcShowAirMouse,
-            switchSwipePadHaptic,
-            switchShowVolumeButtons,
-            switchVolumeSwipe,
-            switchShowBrightnessSlider,
-            switchBrightnessSwipe,
             findViewById(R.id.switch_accent_ok_button),
             findViewById(R.id.switch_hdmi_auto_switch),
             findViewById(R.id.switch_pc_couch_mode),
@@ -329,58 +238,22 @@ class SettingsActivity : AppCompatActivity() {
                 else -> client.saveShortcuts(chosen)
             }
             updateSummary(chosen)
-            val authHeader = if (TvStore.activeIsKodi(prefs)) kodiClient.authHeader() else null
-            val lgOrigin = if (TvStore.activeIsLgTv(prefs)) client.tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" } else null
+            val isKodi = TvStore.activeIsKodi(prefs)
+            val authHeader = if (isKodi) kodiClient.authHeader() else null
+            val lanOrigin = when {
+                isKodi -> kodiClient.endpointOrigin()
+                TvStore.activeIsLgTv(prefs) -> client.tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" }
+                else -> null
+            }
             AppExecutors.io {
                 chosen.forEach { app ->
                     if (!app.iconUrl.isNullOrEmpty() && com.nic.lgpower.core.AppIconCache.loadCachedIcon(this, app.id) == null)
-                        com.nic.lgpower.core.AppIconCache.cacheIcon(this, app.id, app.iconUrl, authHeader, lgOrigin)
+                        com.nic.lgpower.core.AppIconCache.cacheIcon(this, app.id, app.iconUrl, authHeader, lanOrigin)
                 }
             }
         }
 
-        appsGrid.adapter = adapter
-        appsGrid.layoutManager = GridLayoutManager(this, 4)
-        (appsGrid.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
-
-        val touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
-            ItemTouchHelper.UP or ItemTouchHelper.DOWN or ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT, 0
-        ) {
-            override fun getMovementFlags(rv: RecyclerView, vh: RecyclerView.ViewHolder): Int {
-                val pos = vh.bindingAdapterPosition
-                val drag = if (pos >= 0 && adapter.isSelected(pos))
-                    ItemTouchHelper.UP or ItemTouchHelper.DOWN or ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
-                else 0
-                return makeMovementFlags(drag, 0)
-            }
-            override fun onMove(rv: RecyclerView, from: RecyclerView.ViewHolder, to: RecyclerView.ViewHolder): Boolean {
-                val f = from.bindingAdapterPosition
-                val t = to.bindingAdapterPosition
-                if (f < 0 || t < 0 || t >= adapter.selectedCount) return false
-                adapter.moveItem(f, t)
-                return true
-            }
-            override fun onSelectedChanged(vh: RecyclerView.ViewHolder?, actionState: Int) {
-                super.onSelectedChanged(vh, actionState)
-                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && vh != null) {
-                    vh.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                    vh.itemView.animate().scaleX(1.12f).scaleY(1.12f).alpha(0.85f).setDuration(120).start()
-                    // The grid sits inside the settings scroll view, which otherwise steals the drag
-                    appsGrid.parent.requestDisallowInterceptTouchEvent(true)
-                }
-            }
-            override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
-                super.clearView(rv, vh)
-                vh.itemView.animate().cancel()
-                vh.itemView.scaleX = 1f; vh.itemView.scaleY = 1f; vh.itemView.alpha = 1f
-                appsGrid.parent.requestDisallowInterceptTouchEvent(false)
-                adapter.commitOrder()
-            }
-            override fun isLongPressDragEnabled() = false
-            override fun onSwiped(vh: RecyclerView.ViewHolder, dir: Int) {}
-        })
-        touchHelper.attachToRecyclerView(appsGrid)
-        adapter.onStartDrag = { vh -> touchHelper.startDrag(vh) }
+        adapter.attachToGrid(appsGrid)
 
         // Pre-populate grid with current shortcuts so user can reorder without loading all apps
         refreshDeviceSpecificUi()
@@ -389,8 +262,14 @@ class SettingsActivity : AppCompatActivity() {
             "Version ${BuildConfig.VERSION_NAME} · free, open source, no ads"
         findViewById<TextView>(R.id.tv_current_version).text = getString(R.string.settings_installed_version_fmt, BuildConfig.VERSION_NAME)
         findViewById<View>(R.id.row_check_updates).setOnClickListener {
-            AppUpdater.checkInteractive(this, prefs)
+            AppUpdaterUi.checkInteractive(this, prefs)
         }
+        val switchAutoUpdates = findViewById<Switch>(R.id.switch_auto_check_updates)
+        switchAutoUpdates.isChecked = AppUpdater.isAutoCheckEnabled(prefs)
+        switchAutoUpdates.setOnCheckedChangeListener { _, checked ->
+            AppUpdater.setAutoCheckEnabled(prefs, checked)
+        }
+        makeRowToggle(switchAutoUpdates)
         findViewById<View>(R.id.row_release_notes).setOnClickListener {
             showReleaseNotesDialog("Release notes", ReleaseNotes.all, "Close", markLatest = true)
         }
@@ -423,7 +302,7 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.makeText(this, getString(R.string.settings_file_picker_failed), Toast.LENGTH_SHORT).show()
             }
         }
-        findViewById<View>(R.id.row_contact).setOnClickListener { ContactMail.open(this) }
+        findViewById<View>(R.id.row_contact).setOnClickListener { FeedbackLinks.open(this) }
 
         val switchDemoMode = findViewById<Switch>(R.id.switch_demo_mode)
         switchDemoMode.isChecked = com.nic.lgpower.core.DemoMode.isEnabled(prefs)
@@ -454,8 +333,8 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.btn_edit_active_device).setOnClickListener {
             val activeId = TvStore.activeId(prefs) ?: return@setOnClickListener
             startActivity(
-                android.content.Intent(this@SettingsActivity, TvDetailActivity::class.java)
-                    .putExtra(TvDetailActivity.EXTRA_TV_ID, activeId)
+                android.content.Intent(this@SettingsActivity, DeviceDetailActivity::class.java)
+                    .putExtra(DeviceDetailActivity.EXTRA_TV_ID, activeId)
             )
         }
         findViewById<Switch>(R.id.switch_accent_ok_button).apply {
@@ -472,41 +351,23 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.row_add_shield_app).setOnClickListener {
             showAddManualShieldAppDialog()
         }
-        refreshShortcutStyleLabel()
-        findViewById<View>(R.id.row_shortcut_style).setOnClickListener {
-            val active = TvStore.active(prefs) ?: return@setOnClickListener
-            val currentStyle = RemotePrefs.getShortcutStyle(prefs)
-            showPickerSheet(
-                title = getString(R.string.settings_shortcut_style_title_fmt, active.name),
-                items = listOf(
-                    Triple(RemotePrefs.STYLE_ICONS, getString(R.string.settings_shortcut_style_icons_desc), currentStyle == RemotePrefs.STYLE_ICONS),
-                    Triple(RemotePrefs.STYLE_BUTTONS, getString(R.string.settings_shortcut_style_buttons), currentStyle == RemotePrefs.STYLE_BUTTONS),
-                )
-            ) { choice ->
-                TvStore.updateShortcutStyle(prefs, active.id, choice)
-                refreshShortcutStyleLabel()
-            }
-        }
+        refreshShortcutStyleToggle()
+        makeRowToggle(findViewById(R.id.switch_shortcut_style))
 
         fun downloadMissingIcons(apps: List<DeviceApp>, forDeviceId: String?) {
-            val authHeader = if (TvStore.activeIsKodi(prefs)) kodiClient.authHeader() else null
-            val lgOrigin = if (TvStore.activeIsLgTv(prefs)) client.tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" } else null
-            val appCtx = applicationContext
-            apps.forEach { app ->
-                val url = app.iconUrl
-                if (url.isNullOrEmpty()) return@forEach
-                if (com.nic.lgpower.core.AppIconCache.loadCachedIconMemoryOnly(appCtx, app.id) != null) return@forEach
-                AppExecutors.io {
-                    if (isFinishing || isDestroyed || TvStore.activeId(prefs) != forDeviceId) return@io
-                    if (com.nic.lgpower.core.AppIconCache.loadCachedIcon(appCtx, app.id) != null) return@io
-                    com.nic.lgpower.core.AppIconCache.cacheIcon(appCtx, app.id, url, authHeader, lgOrigin)
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed && TvStore.activeId(prefs) == forDeviceId) {
-                            adapter.refreshItem(app.id)
-                        }
-                    }
-                }
+            val isKodi = TvStore.activeIsKodi(prefs)
+            val authHeader = if (isKodi) kodiClient.authHeader() else null
+            val lanOrigin = when {
+                isKodi -> kodiClient.endpointOrigin()
+                TvStore.activeIsLgTv(prefs) -> client.tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" }
+                else -> null
             }
+            adapter.prefetchIcons(
+                apps = apps,
+                authHeader = authHeader,
+                relativeLanOrigin = lanOrigin,
+                isAlive = { !isFinishing && !isDestroyed && TvStore.activeId(prefs) == forDeviceId },
+            )
         }
 
         btnLoadApps.setOnClickListener { loadBtn ->
@@ -706,47 +567,8 @@ class SettingsActivity : AppCompatActivity() {
 
     private var appliedVisualSig = ""
 
-    internal fun syncCardDividers(card: android.view.ViewGroup) {
-        val children = (0 until card.childCount).map { card.getChildAt(it) }
-        var seenVisibleRow = false
-        for (i in children.indices) {
-            val v = children[i]
-            if (v.tag == "divider") {
-                val hasRowAfter = children.subList(i + 1, children.size)
-                    .any { it.tag != "divider" && it.visibility == View.VISIBLE }
-                v.visibility = if (seenVisibleRow && hasRowAfter) View.VISIBLE else View.GONE
-            } else if (v.visibility == View.VISIBLE) {
-                seenVisibleRow = true
-            }
-        }
-    }
-
-    // The whole row is the touch target; the Switch only draws state, so a tap on it reaches the row
-    // once instead of toggling twice.
-    internal fun makeRowToggle(sw: Switch) {
-        val row = sw.parent as View
-        val tv = android.util.TypedValue()
-        theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
-        row.background = androidx.core.content.ContextCompat.getDrawable(this, tv.resourceId)
-        row.isClickable = true
-        row.isFocusable = true
-        sw.isClickable = false
-        sw.isFocusable = false
-        sw.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        row.setOnClickListener { sw.toggle() }
-        row.accessibilityDelegate = object : View.AccessibilityDelegate() {
-            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
-                super.onInitializeAccessibilityNodeInfo(host, info)
-                val compat = androidx.core.view.accessibility.AccessibilityNodeInfoCompat.wrap(info)
-                compat.className = Switch::class.java.name
-                compat.isCheckable = true
-                compat.isChecked = sw.isChecked
-            }
-        }
-    }
-
     internal fun refreshWakeActionLabel() {
-        findViewById<TextView>(R.id.tv_wake_action).text = WakeAction.get(prefs).display
+        controlsBinder.refreshWakeActionLabel()
     }
 
     // Inputs come from the TV when it answers, otherwise from the last list it gave us,
@@ -850,11 +672,13 @@ class SettingsActivity : AppCompatActivity() {
             R.id.switch_keep_screen_on,
             R.id.switch_accent_ok_button,
             R.id.switch_pc_couch_mode,
+            R.id.switch_shortcut_style,
             R.id.switch_hdmi_auto_switch,
             R.id.switch_mini_remote_enabled,
             R.id.switch_mini_remote_dpad,
             R.id.switch_qa_auto_hide_away,
             R.id.switch_bt_widget_keep_connected,
+            R.id.switch_auto_check_updates,
         ).forEach { id ->
             val sw = findViewById<Switch>(id) ?: return@forEach
             sw.trackTintList = trackCsl
@@ -875,8 +699,8 @@ class SettingsActivity : AppCompatActivity() {
             onStartDrag = { vh -> tvDragHelper.startDrag(vh) },
             onClick = { tv ->
                 startActivity(
-                    android.content.Intent(this@SettingsActivity, TvDetailActivity::class.java)
-                        .putExtra(TvDetailActivity.EXTRA_TV_ID, tv.id)
+                    android.content.Intent(this@SettingsActivity, DeviceDetailActivity::class.java)
+                        .putExtra(DeviceDetailActivity.EXTRA_TV_ID, tv.id)
                 )
             },
             onTogglePillVisibility = { tv ->

@@ -2,20 +2,33 @@
 //! Hardened against PIN brute-forcing (5-attempt invalidation + 30s cooldown),
 //! timing side channels (constant-time comparisons), and weak token permissions.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::net::IpAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const PIN_TTL: Duration = Duration::from_secs(120);
 const MAX_PIN_ATTEMPTS: u8 = 5;
 const PIN_LOCKOUT_DURATION: Duration = Duration::from_secs(30);
+const PER_IP_NEW_PIN_COOLDOWN: Duration = Duration::from_secs(30);
+const DECLINE_BLOCK_DURATION: Duration = Duration::from_secs(15 * 60);
+const MAX_TRACKED_IPS: usize = 32;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PairDenied {
+    Locked,
+    Blocked(Duration),
+    Cooldown(Duration),
+}
 
 struct PendingPin {
     pin: String,
     expires_at: Instant,
     failed_attempts: u8,
+    requester_ip: Option<IpAddr>,
 }
 
 #[derive(Default)]
@@ -24,10 +37,18 @@ struct PinState {
     locked_until: Option<Instant>,
 }
 
+struct IpPairLimit {
+    last_new_pin_at: Option<Instant>,
+    blocked_until: Option<Instant>,
+}
+
 pub struct AuthStore {
     tokens_path: PathBuf,
     tokens: Mutex<HashSet<String>>,
     pin_state: Mutex<PinState>,
+    ip_limits: Mutex<HashMap<IpAddr, IpPairLimit>>,
+    pairing_locked: AtomicBool,
+    revocation_gen: AtomicU64,
 }
 
 impl AuthStore {
@@ -45,11 +66,130 @@ impl AuthStore {
             tokens_path,
             tokens: Mutex::new(set),
             pin_state: Mutex::new(PinState::default()),
+            ip_limits: Mutex::new(HashMap::new()),
+            pairing_locked: AtomicBool::new(false),
+            revocation_gen: AtomicU64::new(0),
         }
+    }
+
+    pub fn revocation_gen(&self) -> u64 {
+        self.revocation_gen.load(Ordering::Acquire)
+    }
+
+    pub fn is_pairing_locked(&self) -> bool {
+        self.pairing_locked.load(Ordering::Acquire)
+    }
+
+    pub fn set_pairing_locked(&self, locked: bool) {
+        self.pairing_locked.store(locked, Ordering::Release);
+        if locked {
+            let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.pending = None;
+        }
+    }
+
+    /// Issues (or reuses an unexpired) 6-digit pairing PIN unless pairing is locked, the requester
+    /// IP was declined, or a cooldown is active. Returns `Ok((pin, is_new_pin))`.
+    pub fn try_issue_pin_for_ip(&self, ip: IpAddr) -> Result<(String, bool), PairDenied> {
+        if self.pairing_locked.load(Ordering::Acquire) && self.paired_count() > 0 {
+            return Err(PairDenied::Locked);
+        }
+        let now = Instant::now();
+        {
+            let mut limits = self.ip_limits.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(entry) = limits.get(&ip) {
+                if let Some(until) = entry.blocked_until {
+                    if now < until {
+                        return Err(PairDenied::Blocked(until.saturating_duration_since(now)));
+                    }
+                }
+            }
+            if limits.len() >= MAX_TRACKED_IPS {
+                limits.retain(|_, v| {
+                    v.blocked_until.is_some_and(|u| now < u)
+                        || v.last_new_pin_at
+                            .is_some_and(|t| now.saturating_duration_since(t) < PER_IP_NEW_PIN_COOLDOWN)
+                });
+            }
+        }
+
+        let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(until) = guard.locked_until {
+            if now < until {
+                return Err(PairDenied::Cooldown(until.saturating_duration_since(now)));
+            }
+            guard.locked_until = None;
+        }
+        if let Some(ref p) = guard.pending {
+            if now < p.expires_at {
+                if p.requester_ip.is_none() || p.requester_ip == Some(ip) {
+                    // Reuse existing active PIN without triggering a duplicate popup
+                    return Ok((p.pin.clone(), false));
+                }
+                return Err(PairDenied::Cooldown(
+                    p.expires_at.saturating_duration_since(now).min(PER_IP_NEW_PIN_COOLDOWN),
+                ));
+            }
+        }
+
+        // Enforce per-IP cooldown before minting a brand-new PIN (prevents expiry-loop spam)
+        {
+            let mut limits = self.ip_limits.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(entry) = limits.get(&ip) {
+                if let Some(last) = entry.last_new_pin_at {
+                    let elapsed = now.saturating_duration_since(last);
+                    if elapsed < PER_IP_NEW_PIN_COOLDOWN {
+                        return Err(PairDenied::Cooldown(PER_IP_NEW_PIN_COOLDOWN - elapsed));
+                    }
+                }
+            }
+            limits.insert(
+                ip,
+                IpPairLimit {
+                    last_new_pin_at: Some(now),
+                    blocked_until: None,
+                },
+            );
+        }
+
+        // Rejection sampling avoids modulo bias across 000000..=999999
+        let n = random_u32_uniform(1_000_000);
+        let pin = format!("{:06}", n);
+        guard.pending = Some(PendingPin {
+            pin: pin.clone(),
+            expires_at: now + PIN_TTL,
+            failed_attempts: 0,
+            requester_ip: Some(ip),
+        });
+        Ok((pin, true))
+    }
+
+    /// Cancels the active PIN and blocks the requesting IP for 15 minutes.
+    pub fn decline_active_pin(&self) -> Option<IpAddr> {
+        let requester = {
+            let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.pending.take().and_then(|p| p.requester_ip)
+        };
+        if let Some(ip) = requester {
+            let now = Instant::now();
+            let mut limits = self.ip_limits.lock().unwrap_or_else(|e| e.into_inner());
+            if limits.len() >= MAX_TRACKED_IPS {
+                limits.retain(|_, v| v.blocked_until.is_some_and(|u| now < u));
+            }
+            limits.insert(
+                ip,
+                IpPairLimit {
+                    last_new_pin_at: Some(now),
+                    blocked_until: Some(now + DECLINE_BLOCK_DURATION),
+                },
+            );
+        }
+        requester
     }
 
     /// Issues (or reuses an unexpired) 6-digit pairing PIN unless pairing is temporarily locked
     /// due to repeated failed attempts. Returns `Err(remaining_cooldown)` while locked out.
+    #[allow(dead_code)]
     pub fn try_issue_pin(&self) -> Result<String, Duration> {
         let now = Instant::now();
         let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
@@ -64,13 +204,13 @@ impl AuthStore {
                 return Ok(p.pin.clone());
             }
         }
-        // Rejection sampling avoids modulo bias across 000000..=999999
         let n = random_u32_uniform(1_000_000);
         let pin = format!("{:06}", n);
         guard.pending = Some(PendingPin {
             pin: pin.clone(),
             expires_at: now + PIN_TTL,
             failed_attempts: 0,
+            requester_ip: None,
         });
         Ok(pin)
     }
@@ -88,8 +228,29 @@ impl AuthStore {
 
     /// Verifies a 6-digit PIN in constant time. After `MAX_PIN_ATTEMPTS` failed guesses,
     /// the active PIN is immediately invalidated and pairing enters a 30-second cooldown.
+    #[allow(dead_code)]
     pub fn verify_pin_and_issue_token(&self, pin: &str) -> Option<String> {
+        self.verify_pin_inner(None, pin)
+    }
+
+    /// IP-scoped PIN verification: prevents declined/blocked or unrelated third-party LAN IPs
+    /// from DoS-ing an active PIN via 5 wrong guesses, and clears the requester's cooldown on success.
+    pub fn verify_pin_and_issue_token_for_ip(&self, ip: IpAddr, pin: &str) -> Option<String> {
+        self.verify_pin_inner(Some(ip), pin)
+    }
+
+    fn verify_pin_inner(&self, caller_ip: Option<IpAddr>, pin: &str) -> Option<String> {
         let now = Instant::now();
+        if let Some(ip) = caller_ip {
+            let limits = self.ip_limits.lock().unwrap_or_else(|e| e.into_inner());
+            if limits
+                .get(&ip)
+                .and_then(|e| e.blocked_until)
+                .is_some_and(|until| now < until)
+            {
+                return None;
+            }
+        }
         let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(until) = guard.locked_until {
             if now < until {
@@ -99,6 +260,12 @@ impl AuthStore {
         }
         let ok = match guard.pending {
             Some(ref mut p) if now < p.expires_at => {
+                // Only the IP that requested this PIN may attempt verification (prevents third-party DoS)
+                if let (Some(req_ip), Some(ip)) = (p.requester_ip, caller_ip) {
+                    if req_ip != ip {
+                        return None;
+                    }
+                }
                 if constant_time_eq(p.pin.as_bytes(), pin.as_bytes()) {
                     true
                 } else {
@@ -118,8 +285,12 @@ impl AuthStore {
         if !ok {
             return None;
         }
-        guard.pending = None;
+        let paired_ip = guard.pending.take().and_then(|p| p.requester_ip).or(caller_ip);
         drop(guard);
+
+        if let Some(ip) = paired_ip {
+            self.ip_limits.lock().unwrap_or_else(|e| e.into_inner()).remove(&ip);
+        }
 
         let token = generate_secret_hex();
         let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
@@ -145,6 +316,14 @@ impl AuthStore {
     pub fn clear_tokens(&self) {
         let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         tokens.clear();
+        self.pairing_locked.store(false, Ordering::Release);
+        self.revocation_gen.fetch_add(1, Ordering::Release);
+        {
+            let mut pin = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
+            pin.pending = None;
+            pin.locked_until = None;
+        }
+        self.ip_limits.lock().unwrap_or_else(|e| e.into_inner()).clear();
         // Truncate in-place instead of removing the file so restrictive Windows service ACLs
         // on tokens.txt are preserved across clear/re-pair cycles.
         if self.tokens_path.exists() {
@@ -374,6 +553,84 @@ mod tests {
         assert!(store.verify_pin_and_issue_token(&pin).is_none());
         // Issuing a new PIN is blocked during cooldown
         assert!(store.try_issue_pin().is_err());
+
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn pairing_lock_decline_block_and_dedupe_work() {
+        let mut path = std::env::temp_dir();
+        path.push(format!("tvpower_auth_antispam_{}.txt", std::process::id()));
+        let _ = fs::remove_file(&path);
+
+        let store = AuthStore::new(path.clone());
+        let ip1: IpAddr = "192.168.1.50".parse().unwrap();
+        let ip2: IpAddr = "192.168.1.99".parse().unwrap();
+
+        // First request creates a new PIN; second request from same IP reuses it without re-notifying
+        let (pin1, is_new1) = store.try_issue_pin_for_ip(ip1).expect("first PIN");
+        assert!(is_new1);
+        let (pin2, is_new2) = store.try_issue_pin_for_ip(ip1).expect("reuse active PIN");
+        assert_eq!(pin1, pin2);
+        assert!(!is_new2);
+
+        // Another IP cannot hijack the active pairing window
+        assert!(matches!(store.try_issue_pin_for_ip(ip2), Err(PairDenied::Cooldown(_))));
+
+        // Declining cancels the PIN and blocks ip1 for 15 minutes
+        assert_eq!(store.decline_active_pin(), Some(ip1));
+        assert!(store.active_pin().is_none());
+        assert!(matches!(store.try_issue_pin_for_ip(ip1), Err(PairDenied::Blocked(_))));
+
+        // ip2 can pair once ip1's PIN was declined
+        let (pin_ip2, is_new_ip2) = store.try_issue_pin_for_ip(ip2).expect("ip2 PIN");
+        assert!(is_new_ip2);
+        let tok = store.verify_pin_and_issue_token(&pin_ip2).expect("token");
+        assert!(store.is_valid_token(&tok));
+
+        // Locking pairing rejects further requests once >=1 device is paired
+        store.set_pairing_locked(true);
+        assert_eq!(store.try_issue_pin_for_ip(ip2), Err(PairDenied::Locked));
+
+        // Clearing tokens unlocks pairing automatically so user can re-pair
+        store.clear_tokens();
+        assert!(!store.is_pairing_locked());
+
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn third_party_ip_cannot_dos_active_pin_and_clear_tokens_resets_limits() {
+        let mut path = std::env::temp_dir();
+        path.push(format!("tvpower_auth_ip_scope_{}.txt", std::process::id()));
+        let _ = fs::remove_file(&path);
+
+        let store = AuthStore::new(path.clone());
+        let ip1: IpAddr = "192.168.1.50".parse().unwrap();
+        let ip2: IpAddr = "192.168.1.99".parse().unwrap();
+
+        let (pin, _) = store.try_issue_pin_for_ip(ip1).expect("pin");
+        let wrong = if pin == "000000" { "111111" } else { "000000" };
+
+        // Third-party IP spamming wrong guesses must neither succeed nor exhaust ip1's attempts
+        for _ in 0..(MAX_PIN_ATTEMPTS + 2) {
+            assert!(store.verify_pin_and_issue_token_for_ip(ip2, wrong).is_none());
+            assert!(store.verify_pin_and_issue_token_for_ip(ip2, &pin).is_none());
+        }
+        assert_eq!(store.active_pin().as_deref(), Some(pin.as_str()));
+
+        // Legitimate requester pairs cleanly and its cooldown is cleared
+        let tok = store
+            .verify_pin_and_issue_token_for_ip(ip1, &pin)
+            .expect("legitimate ip1 should pair");
+        assert!(store.is_valid_token(&tok));
+
+        // Declining ip1 blocks it; clear_tokens() resets the decline block so user can re-pair immediately
+        let (_, _) = store.try_issue_pin_for_ip(ip1).expect("new pin after pairing");
+        assert_eq!(store.decline_active_pin(), Some(ip1));
+        assert!(matches!(store.try_issue_pin_for_ip(ip1), Err(PairDenied::Blocked(_))));
+        store.clear_tokens();
+        assert!(store.try_issue_pin_for_ip(ip1).is_ok());
 
         let _ = fs::remove_file(&path);
     }

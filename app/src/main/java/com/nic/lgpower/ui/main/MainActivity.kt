@@ -28,8 +28,8 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.content.res.AppCompatResources
+import android.app.AlertDialog
+import androidx.activity.ComponentActivity
 import androidx.core.widget.doAfterTextChanged
 import com.nic.lgpower.BuildConfig
 import com.nic.lgpower.R
@@ -45,7 +45,7 @@ import com.nic.lgpower.core.ReleaseNotes
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.core.network.LowLatencyWifi
-import com.nic.lgpower.core.toCommandResult
+import com.nic.lgpower.devices.webos.toCommandResult
 import com.nic.lgpower.devices.RemoteDriverRegistry
 import com.nic.lgpower.devices.RemoteKey
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
@@ -63,7 +63,7 @@ import com.nic.lgpower.devices.pc.WifiPcProto
 import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.roku.RokuProto
 import com.nic.lgpower.devices.samsung.SamsungProto
-import com.nic.lgpower.devices.samsung.SamsungTvClient
+import com.nic.lgpower.devices.samsung.SamsungClient
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeController
 import com.nic.lgpower.devices.webos.LgIrCodes
@@ -80,7 +80,7 @@ import com.nic.lgpower.ui.settings.SettingsActivity
 import com.nic.lgpower.ui.settings.SettingsBackupUi
 import com.nic.lgpower.ui.settings.showReleaseNotesDialog
 import com.nic.lgpower.ui.setup.SetupActivity
-import com.nic.lgpower.ui.smarthome.SmartHomeUi
+import com.nic.lgpower.ui.smarthome.SmartHomePanel
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.IconRenderer
 import com.nic.lgpower.ui.theme.SystemBars
@@ -94,10 +94,10 @@ import com.nic.lgpower.ui.widgets.WidgetRenderer
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : ComponentActivity() {
 
     internal val client by lazy { WebOsClient(this) }
-    internal val samsungClient by lazy { SamsungTvClient(this) }
+    internal val samsungClient by lazy { SamsungClient(this) }
     internal val rokuClient by lazy { RokuClient(this) }
     internal val fireTvClient by lazy { com.nic.lgpower.devices.firetv.FireTvClient(this) }
     internal val vizioClient by lazy { com.nic.lgpower.devices.vizio.VizioClient(this) }
@@ -105,14 +105,20 @@ class MainActivity : AppCompatActivity() {
     internal val kodiClient by lazy { com.nic.lgpower.devices.kodi.KodiClient(this) }
     internal val plexClient by lazy { com.nic.lgpower.devices.plex.PlexClient(this) }
     internal val jellyfinClient by lazy { com.nic.lgpower.devices.jellyfin.JellyfinClient(this) }
-    internal val shieldClient by lazy { ShieldClient(this) }
+    internal var shieldClientInitialized = false
+    internal val shieldClient by lazy {
+        shieldClientInitialized = true
+        ShieldClient(this)
+    }
     internal val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
     internal val btHid by lazy { BluetoothHidClient.getInstance(this) }
     internal val wifiPc by lazy { WifiPcClient.getInstance(this) }
     internal val airMouseSupported: Boolean by lazy {
         com.nic.lgpower.ui.gestures.AirMouseController.isSupported(this)
     }
+    internal var airMouseControllerInitialized = false
     internal val airMouseController: com.nic.lgpower.ui.gestures.AirMouseController by lazy {
+        airMouseControllerInitialized = true
         com.nic.lgpower.ui.gestures.AirMouseController(this) { dx, dy ->
             dispatchAirMouseMove(dx, dy)
         }.also { ctrl ->
@@ -123,6 +129,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+    internal val isAirMouseActive: Boolean
+        get() = airMouseControllerInitialized && airMouseController.isActive
     internal var activeMode: ActiveDeviceMode = ActiveDeviceMode.EMPTY
     internal val samsungMode: Boolean get() = activeMode.isSamsung
     internal val rokuMode: Boolean get() = activeMode.isRoku
@@ -138,7 +146,8 @@ class MainActivity : AppCompatActivity() {
     internal val wifiPcMode: Boolean get() = activeMode.isWifiPc
     internal val pcCouchMode: Boolean get() = activeMode.isCouchMode
     internal val smartHomeMode: Boolean get() = activeMode.isSmartHome
-    internal val lgMode: Boolean get() = TvStore.isLgTv(activeMode.device)
+    internal val noDeviceMode: Boolean get() = !activeMode.hasDevice
+    internal val lgMode: Boolean get() = activeMode.hasDevice && TvStore.isLgTv(activeMode.device)
 
     internal fun refreshActiveMode(device: TvStore.Tv? = TvStore.active(appPrefs)): ActiveDeviceMode {
         val next = ActiveDeviceMode.from(appPrefs, device)
@@ -155,7 +164,7 @@ class MainActivity : AppCompatActivity() {
         set(value) { pcState.btReconnectFailedOnce = value }
     internal var smartHomeProfileId: String? = null
     internal var smartHomeController: SmartHomeController? = null
-    internal var smartHomePanel: SmartHomeUi.Panel? = null
+    internal var smartHomePanel: SmartHomePanel? = null
     internal val pcDispatchSink: PcInputSink by lazy {
         object : PcInputSink {
             private fun raw(): PcInputSink = if (wifiPcMode) wifiPc else btHid
@@ -192,7 +201,8 @@ class MainActivity : AppCompatActivity() {
     }
     internal var lastActiveDeviceId: String? = null
     internal var textInputDialog: android.app.Dialog? = null
-    internal var wifiRepairDialog: androidx.appcompat.app.AlertDialog? = null
+    internal var wifiRepairDialog: AlertDialog? = null
+    internal var wifiPairToastGen: Int = -1
 
     internal fun maybeAutoSwitchLinkedTvOnInput() {
         if (!autoSwitchHdmiEligible) return
@@ -209,8 +219,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
-    internal fun bluetoothNotReadyError(): CommandResult.Error? {
-        if (!pcMode || wifiPcMode || btHid.isConnected()) return null
+    internal fun pcNotReadyError(): CommandResult? {
+        if (!pcMode) return null
+        if (wifiPcMode) {
+            if (wifiPc.isConnected()) return null
+            return when (wifiPc.state()) {
+                WifiPcClient.State.NeedsPairing -> CommandResult.NeedsPairing
+                WifiPcClient.State.Disconnected ->
+                    CommandResult.Error(getString(R.string.pc_not_connected_wifi))
+                else -> null
+            }
+        }
+        if (btHid.isConnected()) return null
         return when (btHid.state()) {
             is BluetoothHidClient.State.NotPaired ->
                 CommandResult.Error("PC not paired with this phone — tap status dot or banner to pair")
@@ -222,12 +242,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
     internal fun sendPcKeyResult(keyCode: Int, mods: Int = 0): CommandResult {
-        bluetoothNotReadyError()?.let { return it }
+        pcNotReadyError()?.let { return it }
         pcSink().sendKeyTap(keyCode, mods)
         return CommandResult.Success
     }
     internal fun sendPcConsumerResult(usage: Int): CommandResult {
-        bluetoothNotReadyError()?.let { return it }
+        pcNotReadyError()?.let { return it }
         pcSink().sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(usage))
         return CommandResult.Success
     }
@@ -323,12 +343,12 @@ class MainActivity : AppCompatActivity() {
         set(value) { pcState.bannerRevealRunnable = value }
 
     companion object {
+        const val PREF_SKIPPED_SETUP = "skipped_first_run_setup"
         internal const val MAX_KEY_BACKLOG = 2
         internal const val REQ_BT_PERMS = 501
     }
-    internal var shortcutPromptDialog: android.app.Dialog? = null
-    internal var shieldCompanionPromptDialog: androidx.appcompat.app.AlertDialog? = null
-    internal var shieldMousePairDialog: androidx.appcompat.app.AlertDialog? = null
+    internal var shieldCompanionPromptDialog: AlertDialog? = null
+    internal var shieldMousePairDialog: AlertDialog? = null
     // Key presses go through one thread so they reach the TV in the order they were tapped.
     // The idle thread times out automatically instead of shutting down mid-repeat.
     internal val keyExecutor = java.util.concurrent.ThreadPoolExecutor(
@@ -393,6 +413,10 @@ class MainActivity : AppCompatActivity() {
 
     internal enum class TvStatus { CHECKING, CONNECTED, SEARCHING, PAIRING, DISCONNECTED }
     @Volatile internal var tvConnected = false
+    internal var lastRenderedStatus: TvStatus? = null
+    internal var lastRenderedStatusDeviceId: String? = null
+    internal var lastAppliedMuted: Boolean? = null
+    internal var lastAppliedMuteThemeSig: String = ""
     @Volatile internal var wakeHomeGen = 0
     @Volatile internal var currentBrightness: Int? = null
     @Volatile internal var currentVolume: Int? = null
@@ -432,7 +456,7 @@ class MainActivity : AppCompatActivity() {
         override fun handleOnBackPressed() {
             when {
                 isLocked -> exitTouchpadFn?.invoke()
-                airMouseController.isActive -> stopAirMouse()
+                isAirMouseActive -> stopAirMouse()
                 pcShortcutsEditMode -> {
                     pcShortcutsEditMode = false
                     refreshPcShortcuts()
@@ -452,7 +476,7 @@ class MainActivity : AppCompatActivity() {
     }
     internal fun updateBackCallback() {
         backCallback.isEnabled = isLocked ||
-            airMouseController.isActive ||
+            isAirMouseActive ||
             pcShortcutsEditMode ||
             pcInputFocused ||
             colorRowOpen ||
@@ -513,8 +537,11 @@ class MainActivity : AppCompatActivity() {
             TvStore.switchTo(appPrefs, openTargetId)
             QuickAccessPrefs.notifyActiveDeviceChanged(this, appPrefs)
         }
-        // First launch: no device configured — go through setup before showing the remote
-        if (TvStore.list(appPrefs).isEmpty() && (client.tvIp.isBlank() || appPrefs.getString("client_key", "").isNullOrBlank())) {
+        // First launch: no device configured — go through setup unless user chose to explore first
+        if (TvStore.list(appPrefs).isEmpty() &&
+            !appPrefs.getBoolean(PREF_SKIPPED_SETUP, false) &&
+            (client.tvIp.isBlank() || appPrefs.getString("client_key", "").isNullOrBlank())
+        ) {
             // Fresh install: nothing is "new" to this user, so no what's-new on first open
             appPrefs.edit().putInt("last_seen_version", BuildConfig.VERSION_CODE).apply()
             val setupIntent = android.content.Intent(this, SetupActivity::class.java)
@@ -554,6 +581,10 @@ class MainActivity : AppCompatActivity() {
         }
         v<View>(R.id.status_dot).setOnClickListener {
             when {
+                noDeviceMode -> startActivity(
+                    android.content.Intent(this, SetupActivity::class.java)
+                        .putExtra(SetupActivity.EXTRA_ADD_TV, true)
+                )
                 pcMode && !pcSink().isConnected() -> reconnectActivePc(userTappedBanner = true)
                 !tvConnected -> {
                     Toast.makeText(this, getString(R.string.main_reconnecting_fmt, TvStore.activeName(appPrefs)), Toast.LENGTH_SHORT).show()
@@ -584,13 +615,13 @@ class MainActivity : AppCompatActivity() {
             if (samsungMode) {
                 if (samsungClient.isFrameTv) {
                     Toast.makeText(this, getString(R.string.main_powering_off_frame), Toast.LENGTH_SHORT).show()
-                    sendCommand { samsungClient.togglePower(fullPowerOff = true).toCommandResult() }
+                    sendCommand { samsungClient.togglePower(fullPowerOff = true) }
                 } else {
                     val irManager = getSystemService(CONSUMER_IR_SERVICE) as? ConsumerIrManager
                     if (irManager?.hasIrEmitter() == true) {
                         runCatching { irManager.transmit(38000, SamsungProto.SAMSUNG_IR_POWER_PATTERN) }
                     } else {
-                        sendCommand { samsungClient.togglePower(fullPowerOff = true).toCommandResult() }
+                        sendCommand { samsungClient.togglePower(fullPowerOff = true) }
                     }
                 }
                 return@setOnLongClickListener true
@@ -695,40 +726,33 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         TestLog.resumed(this)
         LowLatencyWifi.acquire(this)
-        if (TvStore.list(appPrefs).isEmpty()) {
+        if (TvStore.list(appPrefs).isEmpty() && !appPrefs.getBoolean(PREF_SKIPPED_SETUP, false)) {
             startActivity(android.content.Intent(this, SetupActivity::class.java))
             finish()
             return
         }
         TvStore.syncFromLive(appPrefs)
-        val activeIdNow = TvStore.activeId(appPrefs)
+        val activeDevNow = TvStore.active(appPrefs)
+        val activeIdNow = activeDevNow?.id
+        val nextMode = ActiveDeviceMode.from(appPrefs, activeDevNow)
         val modeChanged =
             activeIdNow != lastActiveDeviceId ||
-                samsungMode != TvStore.activeIsSamsung(appPrefs) ||
-                rokuMode != TvStore.activeIsRoku(appPrefs) ||
-                fireTvMode != TvStore.activeIsFireTv(appPrefs) ||
-                vizioMode != TvStore.activeIsVizio(appPrefs) ||
-                sonyMode != TvStore.activeIsSony(appPrefs) ||
-                kodiMode != TvStore.activeIsKodi(appPrefs) ||
-                plexMode != TvStore.activeIsPlex(appPrefs) ||
-                jellyfinMode != TvStore.activeIsJellyfin(appPrefs) ||
-                shieldMode != TvStore.activeIsAndroidTvFamily(appPrefs) ||
-                androidTvMode != TvStore.activeIsAndroidTv(appPrefs) ||
-                pcMode != TvStore.activeIsPc(appPrefs) ||
-                wifiPcMode != TvStore.activeIsWifiPc(appPrefs) ||
-                pcCouchMode != (TvStore.activeIsPc(appPrefs) && PcModePrefs.isCouchMode(appPrefs)) ||
-                smartHomeMode != TvStore.activeIsSmartHome(appPrefs)
+                nextMode.hasDevice != activeMode.hasDevice ||
+                nextMode.device?.type != activeMode.device?.type ||
+                nextMode.isCouchMode != activeMode.isCouchMode
         if (modeChanged) {
             // Apply device/mode changes in-place (instant, zero Activity recreation flash)
             switchActiveDeviceInPlace(newId = null)
             return
         }
-        findViewById<TextView>(R.id.tv_main_title).text = TvStore.activeName(appPrefs)
+        v<TextView>(R.id.tv_main_title).text = activeDevNow?.name ?: getString(R.string.main_no_device_title)
         refreshQuickSwitch()
-        airMouseController.setSensitivity(
-            com.nic.lgpower.core.AirMouseEngine.getSensitivity(appPrefs, TvStore.activeId(appPrefs))
-        )
-        airMouseController.setBaseGain(airMouseBaseGainForActiveDevice())
+        if (airMouseControllerInitialized) {
+            airMouseController.setSensitivity(
+                com.nic.lgpower.core.AirMouseEngine.getSensitivity(appPrefs, activeIdNow)
+            )
+            airMouseController.setBaseGain(airMouseBaseGainForActiveDevice())
+        }
         refreshAirMouseUi()
         TvHdmiLink.notifyDeviceActivity(activeIdNow)
         refreshAutoSwitchHdmiFlag()
@@ -804,7 +828,6 @@ class MainActivity : AppCompatActivity() {
         applyDeviceMode()
         applyVolumeVisibility()
         refreshShortcuts()
-        maybePromptShortcutStyle()
         maybePromptShieldCompanionPairing()
         // Restore cached values immediately only for LG webOS; other devices fetch fresh live state
         val activeDev = TvStore.active(appPrefs)
@@ -820,60 +843,25 @@ class MainActivity : AppCompatActivity() {
         startWatching()
     }
 
-    internal fun maybePromptShortcutStyle() {
-        if (appPrefs.contains(com.nic.lgpower.core.RemotePrefs.PREF_SHORTCUT_STYLE)) return
-        if (shortcutPromptDialog?.isShowing == true) return
-        val activeDev = TvStore.active(appPrefs)
-        val shortcuts = activeDev?.let { RemoteDriverRegistry.forDevice(it)?.loadShortcuts(this, it) }
-            ?: client.loadShortcuts()
-        if (shortcuts.isEmpty()) return
-
-        val gen = switchGeneration
-        findViewById<View>(R.id.main_root).postDelayed({
-            if (isFinishing || isDestroyed || switchGeneration != gen || pcMode || smartHomeMode ||
-                appPrefs.contains(com.nic.lgpower.core.RemotePrefs.PREF_SHORTCUT_STYLE) || shortcutPromptDialog?.isShowing == true
-            ) return@postDelayed
-            val theme = ThemeManager.getActiveTheme(this)
-            val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle(R.string.main_shortcut_style_title)
-                .setMessage(R.string.main_shortcut_style_message)
-                .setPositiveButton(R.string.main_shortcut_style_icons) { _, _ ->
-                    appPrefs.edit().putString(com.nic.lgpower.core.RemotePrefs.PREF_SHORTCUT_STYLE, com.nic.lgpower.core.RemotePrefs.STYLE_ICONS).apply()
-                    refreshShortcuts()
-                }
-                .setNegativeButton(R.string.main_shortcut_style_buttons) { _, _ ->
-                    appPrefs.edit().putString(com.nic.lgpower.core.RemotePrefs.PREF_SHORTCUT_STYLE, com.nic.lgpower.core.RemotePrefs.STYLE_BUTTONS).apply()
-                    refreshShortcuts()
-                }
-                .setCancelable(true)
-                .create()
-            shortcutPromptDialog = dialog
-            dialog.show()
-            UiKit.styleAlertDialog(dialog, theme)
-        }, 350)
-    }
-
     internal fun maybePromptShieldCompanionPairing() {
         if (!shieldMode || androidTvMode) return
         val ip = shieldClient.deviceIp
         if (ip.isBlank() || shieldClient.isServicePaired()) return
         val promptKey = "shield_companion_prompted_$ip"
         if (appPrefs.getBoolean(promptKey, false)) return
-        if (shortcutPromptDialog?.isShowing == true ||
-            shieldCompanionPromptDialog?.isShowing == true ||
+        if (shieldCompanionPromptDialog?.isShowing == true ||
             shieldMousePairDialog?.isShowing == true
         ) return
 
         findViewById<View>(R.id.main_root).postDelayed({
             if (isFinishing || isDestroyed || !shieldMode || shieldClient.deviceIp != ip || shieldClient.isServicePaired()) return@postDelayed
             if (appPrefs.getBoolean(promptKey, false) ||
-                shortcutPromptDialog?.isShowing == true ||
                 shieldCompanionPromptDialog?.isShowing == true ||
                 shieldMousePairDialog?.isShowing == true
             ) return@postDelayed
             appPrefs.edit().putBoolean(promptKey, true).apply()
             val theme = ThemeManager.getActiveTheme(this)
-            val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            val dialog = AlertDialog.Builder(this)
                 .setTitle(R.string.main_shield_companion_title)
                 .setMessage(R.string.main_shield_companion_message)
                 .setPositiveButton(R.string.main_shield_companion_pair_now) { _, _ ->
@@ -903,8 +891,6 @@ class MainActivity : AppCompatActivity() {
         wifiRepairDialog = null
         shieldMousePairDialog?.dismiss()
         shieldMousePairDialog = null
-        shortcutPromptDialog?.dismiss()
-        shortcutPromptDialog = null
         shieldCompanionPromptDialog?.dismiss()
         shieldCompanionPromptDialog = null
         stopKeyboardFocus?.invoke()
@@ -924,7 +910,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        airMouseController.setFocusPaused(!hasFocus)
+        if (airMouseControllerInitialized) airMouseController.setFocusPaused(!hasFocus)
         if (!hasFocus) releaseAllActiveHolds()
     }
 
@@ -977,11 +963,11 @@ class MainActivity : AppCompatActivity() {
         stopWatching?.invoke()
         stopWatching = null
         // Close warm foreground sockets asynchronously when leaving the app so battery isn't wasted.
-        shieldClient.disconnect()
-        shieldMouseClient.disconnect()
-        SamsungTvClient.resetConnection()
+        if (shieldClientInitialized) shieldClient.disconnect()
+        ShieldMouseClient.peekInstance()?.disconnect()
+        SamsungClient.resetConnection()
         com.nic.lgpower.devices.firetv.FireTvClient.resetConnection()
-        wifiPc.disconnect()
+        WifiPcClient.peekInstance()?.disconnect()
         SmartDriverRegistry.closeAll()
         lockAnimator?.cancel()
         lockAnimator = null
@@ -1078,7 +1064,7 @@ class MainActivity : AppCompatActivity() {
 
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (smartHomeMode) return super.onKeyDown(keyCode, event)
+        if (!activeMode.hasDevice || smartHomeMode) return super.onKeyDown(keyCode, event)
         if (pcMode) {
             return when (keyCode) {
                 KeyEvent.KEYCODE_VOLUME_UP -> {
@@ -1113,7 +1099,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        @Suppress("DEPRECATION")
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_BT_PERMS && pcMode && !wifiPcMode) {
             startWatching()
@@ -1167,17 +1155,23 @@ class MainActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 when (result) {
                     is CommandResult.NeedsPairing -> {
-                        val msg = when {
-                            kodiMode -> getString(R.string.err_kodi_login)
-                            plexMode -> getString(R.string.err_plex_rejected)
-                            jellyfinMode -> getString(R.string.err_jellyfin_login)
-                            sonyMode -> getString(R.string.err_sony_psk)
-                            vizioMode -> getString(R.string.err_vizio_pin)
-                            fireTvMode -> getString(R.string.err_fire_tv_adb)
-                            rokuMode -> getString(R.string.err_roku_control)
-                            else -> getString(R.string.err_tv_accept_pairing)
+                        if (wifiPcMode) {
+                            if (wifiRepairDialog?.isShowing != true) {
+                                reconnectActivePc(userTappedBanner = true)
+                            }
+                        } else {
+                            val msg = when {
+                                kodiMode -> getString(R.string.err_kodi_login)
+                                plexMode -> getString(R.string.err_plex_rejected)
+                                jellyfinMode -> getString(R.string.err_jellyfin_login)
+                                sonyMode -> getString(R.string.err_sony_psk)
+                                vizioMode -> getString(R.string.err_vizio_pin)
+                                fireTvMode -> getString(R.string.err_fire_tv_adb)
+                                rokuMode -> getString(R.string.err_roku_control)
+                                else -> getString(R.string.err_tv_accept_pairing)
+                            }
+                            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                         }
-                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                     }
                     is CommandResult.Error ->
                         Toast.makeText(this, result.message, Toast.LENGTH_SHORT).show()

@@ -167,6 +167,44 @@ interface RemoteDriver {
     ): QuickActionExecutor.ActionOutcome =
         QuickActionExecutor.ActionOutcome(false, target.name, "App launching isn't supported on ${target.name}")
 
+    /** Outcome of a live reachability / pairing probe for floating remote panels. */
+    sealed class ProbeStatus {
+        data object Connected : ProbeStatus()
+        data class NeedsPairing(val messageRes: Int? = null) : ProbeStatus()
+        data class Disconnected(val messageRes: Int? = null) : ProbeStatus()
+    }
+
+    /** Sets exact volume (0..100) on devices with [com.nic.lgpower.core.DeviceCapabilities.supportsExactVolumeSlider]. */
+    fun setVolume(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        level: Int,
+    ): CommandResult = CommandResult.Success
+
+    /**
+     * Switches a linked TV to [hdmiId] (e.g. `"HDMI_1"`), returning `(ok, switched, message)`.
+     * `ok == true && !switched` indicates the TV was already on that HDMI input.
+     */
+    fun switchLinkedHdmi(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        hdmiId: String,
+    ): Triple<Boolean, Boolean, String> =
+        Triple(false, false, "Auto-switch not supported on ${TvStore.deviceTypeLabel(target.type)}")
+
+    /** Probes live connectivity / pairing status for QuickPad and floating overlays. */
+    fun probeStatus(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        forceReconnect: Boolean = false,
+    ): ProbeStatus = if (hasLiveSession(context, target)) ProbeStatus.Connected else ProbeStatus.Disconnected()
+
+    /** Releases any warm idle sockets/sessions held by this driver when backgrounded or reaped. */
+    fun disconnectIdle(context: Context) = Unit
+
     /** Loads saved pinned app shortcuts scoped to [target]. */
     fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> = emptyList()
 
@@ -213,4 +251,12 @@ object RemoteDriverRegistry {
     fun forDevice(device: TvStore.Tv?): RemoteDriver? = forType(device?.type)
 
     fun registeredTypes(): Set<String> = synchronized(driversByType) { driversByType.keys.toSet() }
+
+    /** Disconnects warm idle sessions across every registered driver (used by [com.nic.lgpower.core.HeadlessIdleReaper]). */
+    fun disconnectAll(context: Context) {
+        val uniqueDrivers = synchronized(driversByType) { driversByType.values.distinct() }
+        uniqueDrivers.forEach { driver ->
+            runCatching { driver.disconnectIdle(context) }
+        }
+    }
 }

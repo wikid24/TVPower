@@ -1,4 +1,4 @@
-package com.nic.lgpower.ui.settings
+﻿package com.nic.lgpower.ui.settings
 
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -7,13 +7,16 @@ import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
+import android.app.AlertDialog
+import androidx.activity.ComponentActivity
+import com.nic.lgpower.ui.views.UiKit
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.macList
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
+import com.nic.lgpower.ui.pc.showWifiPcPairDialog
 import com.nic.lgpower.ui.setup.SetupActivity
 import com.nic.lgpower.ui.theme.SystemBars
 import com.nic.lgpower.ui.theme.ThemeManager
@@ -21,7 +24,7 @@ import com.nic.lgpower.ui.views.showWarningSheet
 import com.nic.lgpower.ui.widgets.WidgetRenderer
 
 /** One saved device: device type, name, address, MAC, and the switch / remove actions. */
-class TvDetailActivity : AppCompatActivity() {
+class DeviceDetailActivity : ComponentActivity() {
 
     private val prefs by lazy { AppPrefs.get(this) }
     private lateinit var tvId: String
@@ -115,7 +118,7 @@ class TvDetailActivity : AppCompatActivity() {
             }
             isRoku -> {
                 findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "Roku connects directly over Wi-Fi or Ethernet on ECP port 8060 with no PIN required. On Roku TVs, enable Settings › System › Power › Fast TV Start (or add the MAC address for Wake-on-LAN)."
+                    "Roku connects directly over Wi-Fi or Ethernet on ECP port 8060 with no PIN required. On Roku TVs, enable Settings â€º System â€º Power â€º Fast TV Start (or add the MAC address for Wake-on-LAN)."
                 findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_roku)
                 findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_roku)
             }
@@ -123,7 +126,7 @@ class TvDetailActivity : AppCompatActivity() {
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
                 findViewById<TextView>(R.id.tv_mac_hint).text =
-                    "Controls Amazon Fire TV directly over local LAN ADB (port 5555). Keep ADB Debugging enabled under My Fire TV › Developer Options."
+                    "Controls Amazon Fire TV directly over local LAN ADB (port 5555). Keep ADB Debugging enabled under My Fire TV â€º Developer Options."
                 findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_fire_tv)
                 findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_fire_tv)
             }
@@ -185,10 +188,24 @@ class TvDetailActivity : AppCompatActivity() {
                     setOnClickListener {
                         save(isBtPc = isBtPc, isSmartHome = isSmartHome)
                         startActivity(
-                            android.content.Intent(this@TvDetailActivity, SetupActivity::class.java)
+                            android.content.Intent(this@DeviceDetailActivity, SetupActivity::class.java)
                                 .putExtra(extraKey, tvId)
                         )
                         finish()
+                    }
+                }
+                isWifiPc -> {
+                    visibility = View.VISIBLE
+                    text = getString(R.string.detail_repair_wifi_pc)
+                    setOnClickListener {
+                        save(isBtPc = false, isSmartHome = false)
+                        val latest = TvStore.list(prefs).firstOrNull { it.id == tvId } ?: return@setOnClickListener
+                        showWifiPcPairDialog(
+                            prefs = prefs,
+                            deviceId = tvId,
+                            ip = latest.ip,
+                            name = latest.name,
+                        )
                     }
                 }
                 isKodi -> {
@@ -369,7 +386,7 @@ class TvDetailActivity : AppCompatActivity() {
             })
             addView(passField)
         }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.detail_kodi_login_title)
             .setView(col)
             .setPositiveButton(R.string.common_save) { _, _ ->
@@ -381,11 +398,8 @@ class TvDetailActivity : AppCompatActivity() {
             }
             .setNegativeButton(R.string.common_cancel, null)
             .create()
-        dialog.window?.setBackgroundDrawable(GradientDrawable().apply { setColor(theme.surfaceBg); cornerRadius = 16 * d })
         dialog.show()
-        dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
-        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(theme.btnAccentBg)
-        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)
+        UiKit.styleAlertDialog(dialog, theme)
     }
 
     private fun showEditJellyfinTokenDialog() {
@@ -411,7 +425,7 @@ class TvDetailActivity : AppCompatActivity() {
             setPadding((20 * d).toInt(), (12 * d).toInt(), (20 * d).toInt(), (4 * d).toInt())
             addView(field)
         }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.detail_jellyfin_token_title)
             .setView(wrap)
             .setPositiveButton(R.string.common_save) { _, _ ->
@@ -424,11 +438,8 @@ class TvDetailActivity : AppCompatActivity() {
             }
             .setNegativeButton(R.string.common_cancel, null)
             .create()
-        dialog.window?.setBackgroundDrawable(GradientDrawable().apply { setColor(theme.surfaceBg); cornerRadius = 16 * d })
         dialog.show()
-        dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
-        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(theme.btnAccentBg)
-        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)
+        UiKit.styleAlertDialog(dialog, theme)
     }
 
     private fun showEditSonyPskDialog() {
@@ -453,7 +464,7 @@ class TvDetailActivity : AppCompatActivity() {
             setPadding((20 * d).toInt(), (12 * d).toInt(), (20 * d).toInt(), (4 * d).toInt())
             addView(field)
         }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.detail_sony_psk_title)
             .setView(wrap)
             .setPositiveButton(R.string.common_save) { _, _ ->
@@ -463,11 +474,8 @@ class TvDetailActivity : AppCompatActivity() {
             }
             .setNegativeButton(R.string.common_cancel, null)
             .create()
-        dialog.window?.setBackgroundDrawable(GradientDrawable().apply { setColor(theme.surfaceBg); cornerRadius = 16 * d })
         dialog.show()
-        dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
-        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(theme.btnAccentBg)
-        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)
+        UiKit.styleAlertDialog(dialog, theme)
     }
 
     private fun applyTheme() {

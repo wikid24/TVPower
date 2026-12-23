@@ -1,17 +1,9 @@
 package com.nic.lgpower.devices.sony
 
 import android.content.Context
-import android.net.Network
-import android.net.wifi.WifiManager
-import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.network.AppHttp
 import com.nic.lgpower.core.network.LanHostValidator
-import com.nic.lgpower.core.network.LanNetwork
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
-import java.net.SocketTimeoutException
-import java.util.Collections
+import com.nic.lgpower.devices.common.LanDiscovery
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -34,18 +26,26 @@ internal object SonyDiscovery {
 
     /** Blocking — call on a background thread. */
     fun discover(context: Context, lanOnly: Boolean = false): List<FoundSony> {
-        val candidateIps = Collections.synchronizedSet(LinkedHashSet<String>())
-        val network = LanNetwork.get(context)
-        if (network != null || !lanOnly) {
-            ssdpScan(context, network, candidateIps)
-        }
-        if (candidateIps.isEmpty()) return emptyList()
-
-        val found = Collections.synchronizedList(mutableListOf<FoundSony>())
-        AppExecutors.runParallel(candidateIps, timeoutMs = 2_500L) { ip ->
-            probe(context, ip)?.let { found.add(it) }
-        }
-        return found.distinctBy { it.ip }.sortedBy { it.name.lowercase() }
+        val candidateIps = LanDiscovery.collectCandidateIps(
+            context = context,
+            lanOnly = lanOnly,
+            scanMs = SCAN_MS,
+            ssdpQueries = listOf(
+                LanDiscovery.SsdpQuery(
+                    searchTarget = SSDP_ST,
+                    lockTag = "tvpower_sony_ssdp",
+                ) { text, senderIp ->
+                    if (!text.contains("sony", ignoreCase = true) && !text.contains("IRCC", ignoreCase = true)) {
+                        null
+                    } else {
+                        SonyProto.parseSsdpLocationHost(text) ?: senderIp
+                    }
+                }
+            ),
+        )
+        return LanDiscovery.probeCandidates(candidateIps, timeoutMs = 2_500L) { ip -> probe(context, ip) }
+            .distinctBy { it.ip }
+            .sortedBy { it.name.lowercase() }
     }
 
     fun probe(context: Context, ip: String): FoundSony? {
@@ -73,46 +73,5 @@ internal object SonyDiscovery {
                 FoundSony(ip = ip, name = info.name, mac = info.mac)
             }
         }.getOrNull()
-    }
-
-    private fun ssdpScan(context: Context, network: Network?, out: MutableSet<String>) {
-        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-        val lock = runCatching { wm?.createMulticastLock("tvpower_sony_ssdp")?.apply { acquire() } }.getOrNull()
-        var sock: DatagramSocket? = null
-        try {
-            sock = DatagramSocket().apply { soTimeout = 450 }
-            network?.bindSocket(sock)
-            val mSearch = (
-                "M-SEARCH * HTTP/1.1\r\n" +
-                    "HOST: 239.255.255.250:1900\r\n" +
-                    "MAN: \"ssdp:discover\"\r\n" +
-                    "ST: $SSDP_ST\r\n" +
-                    "MX: 2\r\n\r\n"
-                ).toByteArray()
-            val group = InetAddress.getByName("239.255.255.250")
-            val sendPkt = DatagramPacket(mSearch, mSearch.size, group, 1900)
-            repeat(2) { runCatching { sock.send(sendPkt) } }
-            val buf = ByteArray(2048)
-            val deadline = System.currentTimeMillis() + SCAN_MS
-            while (System.currentTimeMillis() < deadline) {
-                try {
-                    val rx = DatagramPacket(buf, buf.size)
-                    sock.receive(rx)
-                    val text = String(rx.data, 0, rx.length)
-                    if (!text.contains("sony", ignoreCase = true) && !text.contains("IRCC", ignoreCase = true)) {
-                        continue
-                    }
-                    val host = SonyProto.parseSsdpLocationHost(text) ?: rx.address.hostAddress
-                    if (!host.isNullOrBlank() && LanHostValidator.isPrivateLanHost(host)) {
-                        out.add(host)
-                    }
-                } catch (_: SocketTimeoutException) {
-                }
-            }
-        } catch (_: Exception) {
-        } finally {
-            runCatching { sock?.close() }
-            runCatching { if (lock?.isHeld == true) lock.release() }
-        }
     }
 }

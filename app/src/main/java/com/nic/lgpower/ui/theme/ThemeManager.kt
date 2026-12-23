@@ -17,7 +17,8 @@ import java.util.Locale
 object ThemeManager {
 
     private const val PREF_KEY = "theme_id"
-    private val cache = mutableMapOf<String, ThemeConfig>()
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, ThemeConfig>()
+    @Volatile private var availableThemeIds: Set<String>? = null
 
     // Dark and Light are pinned to the top of the picker; other presets follow alphabetically.
     private val pinnedOrder = listOf("dark", "light")
@@ -67,22 +68,29 @@ object ThemeManager {
         return "$base:$accent:$okAccent"
     }
 
-    private fun themeExists(context: Context, id: String): Boolean {
-        if (cache.containsKey(id)) return true
-        return (context.assets.list("themes") ?: emptyArray()).contains("$id.json")
-    }
-
-    fun listThemes(context: Context): List<ThemeConfig> {
-        val builtIn = (context.assets.list("themes") ?: emptyArray())
+    private fun getAvailableThemeIds(context: Context): Set<String> {
+        availableThemeIds?.let { return it }
+        val ids = (context.assets.list("themes") ?: emptyArray())
+            .asSequence()
             .filter { it.endsWith(".json") }
             .map { it.removeSuffix(".json") }
-        return builtIn.distinct()
+            .toSet()
+        availableThemeIds = ids
+        return ids
+    }
+
+    private fun themeExists(context: Context, id: String): Boolean {
+        if (cache.containsKey(id)) return true
+        return id in getAvailableThemeIds(context)
+    }
+
+    fun listThemes(context: Context): List<ThemeConfig> =
+        getAvailableThemeIds(context)
             .mapNotNull { runCatching { loadTheme(context, it) }.getOrNull() }
             .sortedWith(compareBy(
                 { pinnedOrder.indexOf(it.id).let { i -> if (i == -1) Int.MAX_VALUE else i } },
                 { it.name.lowercase(Locale.ROOT) }
             ))
-    }
 
     private fun loadTheme(context: Context, id: String): ThemeConfig {
         cache[id]?.let { return it }

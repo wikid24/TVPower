@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/page_shortcuts"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -67,7 +66,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="?attr/selectableItemBackground"
+            android:background="?android:attr/selectableItemBackground"
             android:text="@string/settings_load_apps_from_tv"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
@@ -85,6 +84,56 @@
             android:layout_height="20dp"
             android:visibility="gone"
             android:indeterminateTint="#888888" />
+
+    </LinearLayout>
+
+    <View
+        android:id="@+id/divider_pc_apps_picker"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#242424"
+        android:tag="divider"
+        android:layout_marginStart="16dp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/row_pc_apps_picker"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="12dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:background="?android:attr/selectableItemBackground"
+        android:visibility="gone">
+
+        <TextView
+            android:tag="row_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/settings_pc_apps_games"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/tv_pc_apps_count"
+            android:tag="row_value"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/settings_pc_apps_pinned_default"
+            android:textColor="#8E8E93"
+            android:textSize="14sp"
+            android:layout_marginEnd="6dp" />
+
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:src="@drawable/ic_chevron_right"
+            android:scaleType="fitCenter"
+            android:tint="#555555" />
 
     </LinearLayout>
 
@@ -107,7 +156,7 @@
         android:paddingEnd="12dp"
         android:clickable="true"
         android:focusable="true"
-        android:background="?attr/selectableItemBackground"
+        android:background="?android:attr/selectableItemBackground"
         android:visibility="gone">
 
         <TextView
@@ -124,7 +173,7 @@
             android:layout_height="16dp"
             android:src="@drawable/ic_chevron_right"
             android:scaleType="fitCenter"
-            app:tint="#555555" />
+            android:tint="#555555" />
 
     </LinearLayout>
 
@@ -147,7 +196,7 @@
         android:paddingEnd="12dp"
         android:clickable="true"
         android:focusable="true"
-        android:background="?attr/selectableItemBackground"
+        android:background="?android:attr/selectableItemBackground"
         android:visibility="gone">
 
         <TextView
@@ -174,7 +223,7 @@
             android:layout_height="16dp"
             android:src="@drawable/ic_chevron_right"
             android:scaleType="fitCenter"
-            app:tint="#555555" />
+            android:tint="#555555" />
 
     </LinearLayout>
 
@@ -197,7 +246,7 @@
         android:paddingEnd="12dp"
         android:clickable="true"
         android:focusable="true"
-        android:background="?attr/selectableItemBackground"
+        android:background="?android:attr/selectableItemBackground"
         android:visibility="gone">
 
         <TextView
@@ -214,7 +263,7 @@
             android:layout_height="16dp"
             android:src="@drawable/ic_chevron_right"
             android:scaleType="fitCenter"
-            app:tint="#555555" />
+            android:tint="#555555" />
 
     </LinearLayout>
 
@@ -237,7 +286,7 @@
         android:paddingEnd="12dp"
         android:clickable="true"
         android:focusable="true"
-        android:background="?attr/selectableItemBackground"
+        android:background="?android:attr/selectableItemBackground"
         android:visibility="gone">
 
         <TextView
@@ -254,7 +303,7 @@
             android:layout_height="16dp"
             android:src="@drawable/ic_chevron_right"
             android:scaleType="fitCenter"
-            app:tint="#555555" />
+            android:tint="#555555" />
 
     </LinearLayout>
 
@@ -269,40 +318,48 @@
     <LinearLayout
         android:id="@+id/row_shortcut_style"
         android:layout_width="match_parent"
-        android:layout_height="52dp"
+        android:layout_height="wrap_content"
+        android:minHeight="52dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:paddingStart="16dp"
         android:paddingEnd="12dp"
-        android:clickable="true"
-        android:focusable="true"
-        android:background="?attr/selectableItemBackground">
+        android:paddingVertical="8dp">
 
-        <TextView
-            android:tag="row_label"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="@string/settings_shortcut_style"
-            android:textColor="#FFFFFF"
-            android:textSize="15sp" />
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/tv_shortcut_style"
-            android:tag="row_value"
+            <TextView
+                android:tag="row_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_shortcut_style_large_buttons"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp" />
+
+            <TextView
+                android:tag="row_value"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="@string/settings_shortcut_style_large_buttons_sub"
+                android:textColor="#8E8E93"
+                android:textSize="12sp" />
+
+        </LinearLayout>
+
+        <Switch
+            android:id="@+id/switch_shortcut_style"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/settings_shortcut_style_icons"
-            android:textColor="#8E8E93"
-            android:textSize="15sp"
-            android:layout_marginEnd="4dp" />
-
-        <ImageView
-            android:layout_width="16dp"
-            android:layout_height="16dp"
-            android:src="@drawable/ic_chevron_right"
-            android:scaleType="fitCenter"
-            app:tint="#555555" />
+            android:layout_marginStart="12dp"
+            android:scaleX="1.2"
+            android:scaleY="1.2"
+            android:thumbTint="@color/switch_thumb"
+            android:trackTint="@color/switch_track" />
 
     </LinearLayout>
 

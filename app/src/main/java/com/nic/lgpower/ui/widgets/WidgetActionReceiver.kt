@@ -22,7 +22,6 @@ import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.samsung.SamsungProto
-import com.nic.lgpower.devices.samsung.SamsungTvClient
 import com.nic.lgpower.devices.smarthome.SmartCommand
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.devices.webos.LgIrCodes

@@ -1,40 +1,36 @@
 package com.nic.lgpower.core
 
 import android.content.Context
-import android.content.Intent
-import android.content.SharedPreferences
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
-import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.FileProvider
 import com.nic.lgpower.BuildConfig
-import com.nic.lgpower.R
 import com.nic.lgpower.core.network.AppHttp
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.Request
 import org.json.JSONObject
 
 /**
- * Checks GitHub Releases for newer versions of TV Power, downloads the matching
- * `tvpower-android-<version>.apk` with live progress, and hands it to Android's package installer.
+ * Pure update-check, GitHub release parsing, HTTPS APK download, and signing-certificate
+ * verification engine. All UI dialogs & installer prompts live in
+ * `com.nic.lgpower.ui.settings.AppUpdaterUi`.
  */
 object AppUpdater {
 
     const val LATEST_RELEASE_API = "https://api.github.com/repos/wikid24/TVPower/releases/latest"
     const val RELEASES_URL = "https://github.com/wikid24/TVPower/releases"
 
-    private const val PREF_LAST_CHECK_MS = "update_last_check_ms"
-    private const val PREF_SKIPPED_VERSION = "update_skipped_version"
-    private const val AUTO_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+    internal const val PREF_LAST_CHECK_MS = "update_last_check_ms"
+    internal const val PREF_SKIPPED_VERSION = "update_skipped_version"
+    const val PREF_AUTO_CHECK_UPDATES = "auto_check_updates"
+    internal const val AUTO_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+
+    fun isAutoCheckEnabled(prefs: android.content.SharedPreferences): Boolean =
+        prefs.getBoolean(PREF_AUTO_CHECK_UPDATES, true)
+
+    fun setAutoCheckEnabled(prefs: android.content.SharedPreferences, enabled: Boolean) {
+        prefs.edit().putBoolean(PREF_AUTO_CHECK_UPDATES, enabled).apply()
+    }
 
     private val APK_VERSION_REGEX =
         Regex("""tvpower-android-v?(\d+(?:\.\d+)+)\.apk""", RegexOption.IGNORE_CASE)
@@ -190,9 +186,6 @@ object AppUpdater {
         }
     }
 
-    private val checkInFlight = AtomicBoolean(false)
-    private val downloadInFlight = AtomicBoolean(false)
-
     internal fun shouldAutoCheck(
         nowMs: Long,
         lastCheckMs: Long,
@@ -287,289 +280,12 @@ object AppUpdater {
         out
     }
 
-    /** Manual check invoked from Settings › Check for updates. */
-    fun checkInteractive(
-        activity: AppCompatActivity,
-        prefs: SharedPreferences,
-        onDone: (() -> Unit)? = null,
-    ) {
-        if (!checkInFlight.compareAndSet(false, true)) {
-            onDone?.invoke()
-            return
-        }
-        Toast.makeText(activity, activity.getString(R.string.updater_checking), Toast.LENGTH_SHORT).show()
-        AppExecutors.io {
-            try {
-                val res = fetchLatest()
-                if (res.isSuccess) {
-                    prefs.edit().putLong(PREF_LAST_CHECK_MS, System.currentTimeMillis()).apply()
-                }
-                activity.runOnUiThread {
-                    onDone?.invoke()
-                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                    val info = res.getOrNull()
-                    if (info == null) {
-                        val err = res.exceptionOrNull()?.message ?: "Could not reach GitHub"
-                        Toast.makeText(activity, activity.getString(R.string.updater_check_failed_fmt, err), Toast.LENGTH_LONG).show()
-                        return@runOnUiThread
-                    }
-                    if (isNewer(info.version, BuildConfig.VERSION_NAME)) {
-                        showUpdateDialog(activity, prefs, info, allowSkip = false)
-                    } else {
-                        Toast.makeText(
-                            activity,
-                            "TV Power v${BuildConfig.VERSION_NAME} is up to date",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                }
-            } finally {
-                checkInFlight.set(false)
-            }
-        }
-    }
-
-    /** Gentle once-per-24h background check on app launch; never nags for a skipped version. */
-    fun checkSilentlyIfDue(activity: AppCompatActivity, prefs: SharedPreferences) {
-        val now = System.currentTimeMillis()
-        val last = prefs.getLong(PREF_LAST_CHECK_MS, 0L)
-        if (now - last < AUTO_CHECK_INTERVAL_MS) return
-        if (!checkInFlight.compareAndSet(false, true)) return
-
-        AppExecutors.io {
-            try {
-                val info = fetchLatest().getOrNull() ?: return@io
-                // Stamp last-check timestamp only after a successful fetch so offline launches retry later
-                prefs.edit().putLong(PREF_LAST_CHECK_MS, System.currentTimeMillis()).apply()
-                if (!shouldAutoCheck(
-                        nowMs = now,
-                        lastCheckMs = last,
-                        skippedVersion = prefs.getString(PREF_SKIPPED_VERSION, null),
-                        remoteVersion = info.version,
-                        installedVersion = BuildConfig.VERSION_NAME,
-                    )
-                ) return@io
-                activity.runOnUiThread {
-                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                    showUpdateDialog(activity, prefs, info, allowSkip = true)
-                }
-            } finally {
-                checkInFlight.set(false)
-            }
-        }
-    }
-
-    private fun showUpdateDialog(
-        activity: AppCompatActivity,
-        prefs: SharedPreferences,
-        info: ReleaseInfo,
-        allowSkip: Boolean,
-    ) {
-        val sizeText = if (info.apkSizeBytes > 0) {
-            val mb = info.apkSizeBytes / (1024.0 * 1024.0)
-            String.format(java.util.Locale.US, " (%.1f MB)", mb)
-        } else ""
-
-        val summary = buildString {
-            append("Installed: v").append(BuildConfig.VERSION_NAME)
-            append("\nAvailable: v").append(info.version).append(sizeText)
-            val bullets = info.notes
-                .lines()
-                .map { it.trim() }
-                .filter { it.startsWith("-") || it.startsWith("*") }
-                .take(5)
-            if (bullets.isNotEmpty()) {
-                append("\n\nWhat's new:\n")
-                append(bullets.joinToString("\n"))
-            }
-        }
-
-        val builder = AlertDialog.Builder(activity)
-            .setTitle(activity.getString(R.string.updater_available_title_fmt, info.version))
-            .setMessage(summary)
-            .setPositiveButton(if (info.apkUrl != null) R.string.updater_download_install else R.string.updater_open_release) { _, _ ->
-                if (info.apkUrl != null) {
-                    startDownloadAndInstall(activity, info)
-                } else {
-                    openUrl(activity, info.htmlUrl)
-                }
-            }
-            .setNegativeButton(R.string.updater_later, null)
-
-        if (allowSkip) {
-            builder.setNeutralButton(activity.getString(R.string.updater_skip_version_fmt, info.version)) { _, _ ->
-                prefs.edit().putString(PREF_SKIPPED_VERSION, info.version).apply()
-            }
-        } else {
-            builder.setNeutralButton(R.string.updater_view_github) { _, _ ->
-                openUrl(activity, info.htmlUrl)
-            }
-        }
-        builder.show()
-    }
-
-    private fun startDownloadAndInstall(activity: AppCompatActivity, info: ReleaseInfo) {
-        val apkUrl = info.apkUrl ?: run {
-            openUrl(activity, info.htmlUrl)
-            return
-        }
-        if (!downloadInFlight.compareAndSet(false, true)) {
-            Toast.makeText(activity, activity.getString(R.string.updater_already_downloading), Toast.LENGTH_SHORT).show()
-            return
-        }
-        val d = activity.resources.displayMetrics.density
-        val bar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            isIndeterminate = true
-        }
-        val status = TextView(activity).apply {
-            text = activity.getString(R.string.updater_connecting_github)
-            setPadding(0, (8 * d).toInt(), 0, 0)
-        }
-        val content = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = (20 * d).toInt()
-            setPadding(pad, (16 * d).toInt(), pad, (8 * d).toInt())
-            addView(bar)
-            addView(status)
-        }
-
-        val cancelled = AtomicBoolean(false)
-        val activeCallRef = java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>(null)
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle(activity.getString(R.string.updater_downloading_title_fmt, info.version))
-            .setView(content)
-            .setCancelable(false)
-            .setNegativeButton(R.string.common_cancel) { _, _ ->
-                cancelled.set(true)
-                runCatching { activeCallRef.get()?.cancel() }
-            }
-            .show()
-
-        val destroyObserver = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_DESTROY) {
-                cancelled.set(true)
-                runCatching { activeCallRef.get()?.cancel() }
-                if (dialog.isShowing) runCatching { dialog.dismiss() }
-            }
-        }
-        activity.lifecycle.addObserver(destroyObserver)
-        dialog.setOnDismissListener { activity.lifecycle.removeObserver(destroyObserver) }
-
-        var lastUiUpdateMs = 0L
-        var lastPct = -1
-        AppExecutors.io {
-            try {
-                val res = downloadApk(
-                    context = activity.applicationContext,
-                    url = apkUrl,
-                    onProgress = { dl, total ->
-                        val now = System.currentTimeMillis()
-                        val effTotal = if (total > 0) total else info.apkSizeBytes
-                        val pct = if (effTotal > 0) ((dl * 100L) / effTotal).toInt().coerceIn(0, 100) else -1
-                        if (now - lastUiUpdateMs < 100L && pct == lastPct && pct < 100) return@downloadApk
-                        lastUiUpdateMs = now
-                        lastPct = pct
-                        activity.runOnUiThread {
-                            if (!dialog.isShowing) return@runOnUiThread
-                            if (effTotal > 0) {
-                                bar.isIndeterminate = false
-                                bar.progress = pct
-                                val dlMb = dl / (1024.0 * 1024.0)
-                                val totMb = effTotal / (1024.0 * 1024.0)
-                                status.text = activity.getString(R.string.updater_progress_mb_fmt, dlMb, totMb)
-                            } else {
-                                val dlMb = dl / (1024.0 * 1024.0)
-                                status.text = activity.getString(R.string.updater_downloaded_mb_fmt, dlMb)
-                            }
-                        }
-                    },
-                    isCancelled = { cancelled.get() },
-                    activeCallRef = activeCallRef,
-                )
-                val file = res.getOrNull()
-                // Verify signing certificates off the main thread before invoking the installer UI
-                val sigMatches = file != null && !cancelled.get() && hasMatchingSignature(activity.applicationContext, file)
-                if (file != null && !sigMatches) {
-                    runCatching { file.delete() }
-                }
-                activity.runOnUiThread {
-                    if (dialog.isShowing) dialog.dismiss()
-                    if (cancelled.get() || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                    if (file == null) {
-                        Toast.makeText(
-                            activity,
-                            "Download failed: ${res.exceptionOrNull()?.message ?: "unknown error"}",
-                            Toast.LENGTH_LONG,
-                        ).show()
-                        return@runOnUiThread
-                    }
-                    launchApkInstaller(activity, file, sigMatches)
-                }
-            } finally {
-                downloadInFlight.set(false)
-            }
-        }
-    }
-
-    private fun launchApkInstaller(activity: AppCompatActivity, apkFile: File, sigMatches: Boolean) {
-        if (!sigMatches) {
-            AlertDialog.Builder(activity)
-                .setTitle(R.string.updater_reinstall_title)
-                .setMessage(
-                    "This release was signed with a different key than your currently installed build " +
-                        "(e.g. switching from an unsigned/debug build to a signed release).\n\n" +
-                        "Uninstall TV Power once and install the release APK from GitHub — " +
-                        "every update after that will install seamlessly in-place."
-                )
-                .setPositiveButton(R.string.updater_open_github_release) { _, _ -> openUrl(activity, RELEASES_URL) }
-                .setNegativeButton(R.string.common_close, null)
-                .show()
-            return
-        }
-
-        if (!activity.packageManager.canRequestPackageInstalls()) {
-            AlertDialog.Builder(activity)
-                .setTitle(R.string.updater_allow_installs_title)
-                .setMessage(
-                    "Android needs permission for TV Power to install its own updates.\n\n" +
-                        "Enable \"Allow from this source\", then tap Install again."
-                )
-                .setPositiveButton(R.string.updater_open_settings) { _, _ ->
-                    runCatching {
-                        val intent = Intent(
-                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                            Uri.parse("package:${activity.packageName}"),
-                        )
-                        activity.startActivity(intent)
-                    }
-                }
-                .setNegativeButton(R.string.common_cancel, null)
-                .show()
-            return
-        }
-
-        val uri = FileProvider.getUriForFile(
-            activity,
-            "${activity.packageName}.fileprovider",
-            apkFile,
-        )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching { activity.startActivity(intent) }.onFailure {
-            Toast.makeText(activity, activity.getString(R.string.updater_installer_error), Toast.LENGTH_LONG).show()
-        }
-    }
-
     /**
      * Fails closed: requires the downloaded APK to declare our exact [Context.getPackageName]
      * and carry the exact same set of signing certificates as our installed app.
      */
     @Suppress("DEPRECATION")
-    private fun hasMatchingSignature(context: Context, apkFile: File): Boolean = runCatching {
+    internal fun hasMatchingSignature(context: Context, apkFile: File): Boolean = runCatching {
         val pm = context.packageManager
         val installedSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             pm.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
@@ -601,11 +317,4 @@ object AppUpdater {
         val archiveDigests = archiveSigs.map { sha256Hex(it.toByteArray()) }.toSet()
         installedDigests == archiveDigests
     }.getOrDefault(false)
-
-    private fun openUrl(activity: AppCompatActivity, url: String) {
-        val safeUrl = if (isTrustedGitHubUrl(url)) url else RELEASES_URL
-        runCatching {
-            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
-        }
-    }
 }

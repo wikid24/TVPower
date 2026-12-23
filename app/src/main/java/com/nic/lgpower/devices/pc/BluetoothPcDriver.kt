@@ -38,6 +38,14 @@ object BluetoothPcDriver : RemoteDriver {
         }
     }
 
+    override fun disconnectIdle(context: Context) {
+        if (BluetoothHidClient.isSupported() &&
+            !com.nic.lgpower.quickaccess.BluetoothWidgetService.isHoldingConnection()
+        ) {
+            BluetoothHidClient.peekInstance()?.cancelPendingConnection()
+        }
+    }
+
     override fun hasLiveSession(context: Context, target: TvStore.Tv): Boolean {
         if (!BluetoothHidClient.isSupported() || !BluetoothHidClient.hasConnectPermission(context)) return false
         val bt = BluetoothHidClient.peekInstance() ?: return false

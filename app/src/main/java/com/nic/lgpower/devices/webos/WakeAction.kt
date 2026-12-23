@@ -25,19 +25,19 @@ object WakeAction {
         }
     }
 
-    private fun key(prefs: SharedPreferences) =
-        TvStore.activeId(prefs)?.let { "wake_action_$it" } ?: "wake_action"
+    private fun key(deviceId: String?) =
+        if (deviceId.isNullOrBlank()) "wake_action" else "wake_action_$deviceId"
 
-    fun get(prefs: SharedPreferences): Action {
-        val json = prefs.getString(key(prefs), null) ?: return Action(HOME)
+    fun get(prefs: SharedPreferences, deviceId: String? = TvStore.activeId(prefs)): Action {
+        val json = prefs.getString(key(deviceId), null) ?: return Action(HOME)
         return runCatching {
             val o = JSONObject(json)
             Action(o.getString("kind"), o.optString("id"), o.optString("label"))
         }.getOrDefault(Action(HOME))
     }
 
-    fun set(prefs: SharedPreferences, a: Action) {
+    fun set(prefs: SharedPreferences, a: Action, deviceId: String? = TvStore.activeId(prefs)) {
         val o = JSONObject().put("kind", a.kind).put("id", a.id).put("label", a.label)
-        prefs.edit().putString(key(prefs), o.toString()).apply()
+        prefs.edit().putString(key(deviceId), o.toString()).apply()
     }
 }

@@ -81,6 +81,10 @@ object WifiPcDriver : RemoteDriver {
         return DeviceShortcutCodec.parse(raw)
     }
 
+    override fun disconnectIdle(context: Context) {
+        WifiPcClient.peekInstance()?.disconnect()
+    }
+
     override fun hasLiveSession(context: Context, target: TvStore.Tv): Boolean =
         WifiPcClient.peekInstance()?.isConnectedTo(target.ip) == true
 

@@ -137,6 +137,25 @@ object KodiDriver : RemoteDriver {
     override fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> =
         KodiClient(context, pinnedTarget = target).loadShortcuts(target.id)
 
+    override fun setVolume(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        level: Int,
+    ): CommandResult = clientFor(context, prefs, target).setVolume(level)
+
+    override fun probeStatus(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        forceReconnect: Boolean,
+    ): RemoteDriver.ProbeStatus = when (KodiClient(context, pinnedTarget = target).ping()) {
+        is CommandResult.Success -> RemoteDriver.ProbeStatus.Connected
+        is CommandResult.NeedsPairing ->
+            RemoteDriver.ProbeStatus.NeedsPairing(com.nic.lgpower.R.string.quickpad_check_kodi_login)
+        else -> RemoteDriver.ProbeStatus.Disconnected()
+    }
+
     override fun probePorts(target: TvStore.Tv): IntArray {
         val port = KodiProto.parseEndpoint(target.ip)?.port ?: KodiProto.DEFAULT_PORT
         return intArrayOf(port)

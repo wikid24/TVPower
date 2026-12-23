@@ -372,8 +372,9 @@
                         <View
                             android:id="@+id/volume_bar"
                             android:layout_width="match_parent"
-                            android:layout_height="0dp"
+                            android:layout_height="match_parent"
                             android:layout_gravity="bottom"
+                            android:scaleY="0"
                             android:background="#664FC3F7" />
 
                         <LinearLayout
@@ -715,8 +716,9 @@
                         <View
                             android:id="@+id/brightness_bar"
                             android:layout_width="match_parent"
-                            android:layout_height="0dp"
+                            android:layout_height="match_parent"
                             android:layout_gravity="bottom"
+                            android:scaleY="0"
                             android:background="#44FFB74D" />
 
                         <LinearLayout
@@ -1110,6 +1112,17 @@
             android:orientation="vertical"
             android:paddingTop="14dp"
             android:paddingBottom="12dp"
+            android:visibility="gone" />
+
+        <!-- Empty state when user skips first-run pairing to explore the app -->
+        <LinearLayout
+            android:id="@+id/empty_device_body"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:paddingVertical="16dp"
             android:visibility="gone" />
 
     </LinearLayout>

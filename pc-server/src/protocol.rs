@@ -272,15 +272,18 @@ pub fn decode_input_event(op: u8, payload: &[u8]) -> Option<InputEvent> {
     }
 }
 
+/// Zero-allocation 6-byte wire encoder for `InputEvent::MouseMove` shared by `encode_input_event`
+/// and the high-frequency Windows Session-0 input agent pipe.
+pub fn encode_mouse_move(dx: i16, dy: i16, wheel: i8, pan: i8) -> [u8; 6] {
+    let [dx_hi, dx_lo] = dx.to_be_bytes();
+    let [dy_hi, dy_lo] = dy.to_be_bytes();
+    [dx_hi, dx_lo, dy_hi, dy_lo, wheel as u8, pan as u8]
+}
+
 pub fn encode_input_event(ev: &InputEvent) -> (u8, Vec<u8>) {
     match ev {
         InputEvent::MouseMove { dx, dy, wheel, pan } => {
-            let mut p = Vec::with_capacity(6);
-            p.extend_from_slice(&dx.to_be_bytes());
-            p.extend_from_slice(&dy.to_be_bytes());
-            p.push(*wheel as u8);
-            p.push(*pan as u8);
-            (OP_MOUSE_MOVE, p)
+            (OP_MOUSE_MOVE, encode_mouse_move(*dx, *dy, *wheel, *pan).to_vec())
         }
         InputEvent::MouseButton { button_bit, down } => {
             (OP_MOUSE_BTN, vec![*button_bit, if *down { 1 } else { 0 }])
@@ -450,5 +453,20 @@ mod tests {
             reader2.next_frame(&mut bad_big).unwrap_err().kind(),
             io::ErrorKind::InvalidData
         );
+    }
+
+    #[test]
+    fn encode_mouse_move_matches_input_event_wire_format() {
+        let ev = InputEvent::MouseMove {
+            dx: -320,
+            dy: 145,
+            wheel: -3,
+            pan: 2,
+        };
+        let payload = encode_mouse_move(-320, 145, -3, 2);
+        let (op, vec_payload) = encode_input_event(&ev);
+        assert_eq!(op, OP_MOUSE_MOVE);
+        assert_eq!(payload.as_slice(), vec_payload.as_slice());
+        assert_eq!(decode_input_event(OP_MOUSE_MOVE, &payload), Some(ev));
     }
 }

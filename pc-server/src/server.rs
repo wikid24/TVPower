@@ -4,7 +4,7 @@
 //! - UDP 47892: Sub-millisecond authenticated mouse motion & scroll datagrams
 
 use crate::apps::{encode_apps_json, AppCatalog};
-use crate::auth::{generate_udp_key, AuthStore};
+use crate::auth::{generate_udp_key, AuthStore, PairDenied};
 use crate::protocol::{
     decode_input_event, format_discovery_reply, parse_udp_motion, write_frame, FrameReader,
     InputEvent, CAP_APP_LAUNCHER, CAP_KEY_REPEAT, DISCOVERY_MAGIC, DISCOVERY_PORT,
@@ -51,7 +51,7 @@ pub struct LogBuffer {
 impl LogBuffer {
     pub fn new() -> Self {
         Self {
-            entries: Mutex::new(VecDeque::with_capacity(256)),
+            entries: Mutex::new(VecDeque::with_capacity(32)),
             max_entries: 500,
         }
     }
@@ -174,8 +174,24 @@ impl ServerHandle {
             let mut g = self.client_threads.lock().unwrap_or_else(|e| e.into_inner());
             std::mem::take(&mut *g)
         };
-        for h in client_handles {
-            let _ = h.join();
+        // Wait briefly for active client handlers to observe `running == false` and send
+        // ReleaseAll, but never block shutdown indefinitely if a client thread is stuck inside
+        // a slow OS/Shell call or socket timeout.
+        let deadline = Instant::now() + Duration::from_millis(500);
+        let mut pending = client_handles;
+        while !pending.is_empty() && Instant::now() < deadline {
+            let mut still_running = Vec::new();
+            for h in pending {
+                if h.is_finished() {
+                    let _ = h.join();
+                } else {
+                    still_running.push(h);
+                }
+            }
+            pending = still_running;
+            if !pending.is_empty() {
+                thread::sleep(Duration::from_millis(20));
+            }
         }
         self.log.push("Server stopped.");
     }
@@ -241,11 +257,13 @@ pub fn start_server(
         let initial_reply = format_discovery_reply(&host_d, os_name, lan_mac.as_deref());
         let h = thread::Builder::new()
             .name("tvp-discover".into())
+            .stack_size(128 * 1024)
             .spawn(move || {
                 let mut buf = [0u8; 256];
                 let mut cached_ip = initial_ip;
                 let mut reply_str = initial_reply;
                 let mut last_refresh = Instant::now();
+                let mut mac_miss_retries: u8 = 0;
                 while running_d.load(Ordering::Relaxed) {
                     if let Ok((n, src)) = disc_sock.recv_from(&mut buf) {
                         if let Ok(msg) = std::str::from_utf8(&buf[..n]) {
@@ -253,9 +271,17 @@ pub fn start_server(
                                 if last_refresh.elapsed() >= Duration::from_secs(30) {
                                     last_refresh = Instant::now();
                                     let now_ip = local_lan_ip();
-                                    if now_ip != cached_ip || !reply_str.contains(':') {
+                                    let ip_changed = now_ip != cached_ip;
+                                    let retry_missing_mac = !reply_str.contains(':') && mac_miss_retries < 3;
+                                    if ip_changed || retry_missing_mac {
+                                        if ip_changed {
+                                            mac_miss_retries = 0;
+                                        }
                                         cached_ip = now_ip;
                                         let now_mac = local_lan_mac(&cached_ip);
+                                        if now_mac.is_none() {
+                                            mac_miss_retries = mac_miss_retries.saturating_add(1);
+                                        }
                                         reply_str = format_discovery_reply(
                                             &host_d,
                                             os_name,
@@ -281,6 +307,7 @@ pub fn start_server(
         let log_u = log.clone();
         let h = thread::Builder::new()
             .name("tvp-udp-motion".into())
+            .stack_size(128 * 1024)
             .spawn(move || {
                 let mut buf = [0u8; 64];
                 while running_u.load(Ordering::Relaxed) {
@@ -345,6 +372,7 @@ pub fn start_server(
         let catalog_t = app_catalog.clone();
         let h = thread::Builder::new()
             .name("tvp-tcp-accept".into())
+            .stack_size(128 * 1024)
             .spawn(move || {
                 while running_t.load(Ordering::Relaxed) {
                     match tcp_listener.accept() {
@@ -427,6 +455,7 @@ fn handle_tcp_client(
 
     let mut frame_reader = FrameReader::new();
     let mut authenticated = false;
+    let mut auth_gen: u64 = 0;
     let mut pairing_in_progress = false;
     let connected_at = Instant::now();
     let mut active_udp_key: Option<[u8; 8]> = None;
@@ -448,7 +477,15 @@ fn handle_tcp_client(
         true
     };
 
+    let is_same_host = is_local_interface_ip(addr.ip())
+        || stream.local_addr().map(|la| la.ip() == addr.ip()).unwrap_or(false);
+
     while running.load(Ordering::Relaxed) {
+        if authenticated && auth.revocation_gen() != auth_gen {
+            log.push(format!("Revoking active session '{}' after pairings were cleared", client_name));
+            let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Pairing cleared");
+            break;
+        }
         if !authenticated {
             let limit = if pairing_in_progress {
                 PAIRING_IDLE_TIMEOUT
@@ -472,8 +509,6 @@ fn handle_tcp_client(
         };
 
         if !authenticated {
-            let is_same_host = is_local_interface_ip(addr.ip())
-                || stream.local_addr().map(|la| la.ip() == addr.ip()).unwrap_or(false);
             match op {
                 OP_PAIR_REQ => {
                     // Reject same-host pairing (loopback OR local LAN interface) so unprivileged
@@ -486,29 +521,56 @@ fn handle_tcp_client(
                     if let Some(name) = parse_client_name(&payload) {
                         client_name = name;
                     }
-                    match auth.try_issue_pin() {
-                        Ok(pin) => {
+                    match auth.try_issue_pin_for_ip(addr.ip()) {
+                        Ok((pin, is_new)) => {
                             pairing_in_progress = true;
-                            log.push(format!(
-                                "Pairing requested by '{}' ({}) — 6-digit PIN shown on screen",
-                                client_name,
-                                addr.ip(),
-                            ));
-                            on_notice(ServerNotice::PairingPin {
-                                pin,
-                                client_name: client_name.clone(),
-                            });
+                            if is_new {
+                                log.push(format!(
+                                    "Pairing requested by '{}' ({}) — 6-digit PIN shown on screen",
+                                    client_name,
+                                    addr.ip(),
+                                ));
+                                on_notice(ServerNotice::PairingPin {
+                                    pin,
+                                    client_name: client_name.clone(),
+                                });
+                            }
                             if write_frame(&mut stream, OP_PAIR_CHALLENGE, &[]).is_err() {
                                 break;
                             }
                         }
-                        Err(wait) => {
+                        Err(PairDenied::Locked) => {
+                            log.push(format!(
+                                "Pairing locked — ignored request from '{}' ({})",
+                                client_name,
+                                addr.ip()
+                            ));
+                            let _ = write_frame(
+                                &mut stream,
+                                OP_AUTH_ERR,
+                                b"Pairing is locked on this PC (unlock in PC tray menu)",
+                            );
+                            thread::sleep(FAILED_AUTH_DELAY);
+                        }
+                        Err(PairDenied::Blocked(wait)) => {
+                            let mins = wait.as_secs().div_ceil(60).max(1);
+                            log.push(format!(
+                                "Blocked pairing request from {} ({}m remaining)",
+                                addr.ip(),
+                                mins
+                            ));
+                            let msg = format!("Pairing declined on PC — try again in {}m", mins);
+                            let _ = write_frame(&mut stream, OP_AUTH_ERR, msg.as_bytes());
+                            thread::sleep(FAILED_AUTH_DELAY);
+                        }
+                        Err(PairDenied::Cooldown(wait)) => {
                             let secs = wait.as_secs().max(1);
                             log.push(format!(
-                                "Pairing temporarily locked ({}s remaining) — request from {} rejected",
-                                secs, addr.ip()
+                                "Pairing cooldown ({}s remaining) — request from {} rejected",
+                                secs,
+                                addr.ip()
                             ));
-                            let msg = format!("Too many failed PIN attempts — wait {}s", secs);
+                            let msg = format!("Pairing busy or rate-limited — wait {}s", secs);
                             let _ = write_frame(&mut stream, OP_AUTH_ERR, msg.as_bytes());
                             thread::sleep(FAILED_AUTH_DELAY);
                         }
@@ -531,7 +593,7 @@ fn handle_tcp_client(
                             client_name = name;
                         }
                     }
-                    if let Some(token) = auth.verify_pin_and_issue_token(pin_str) {
+                    if let Some(token) = auth.verify_pin_and_issue_token_for_ip(addr.ip(), pin_str) {
                         let udp_key = generate_udp_key();
                         sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(
                             udp_key,
@@ -543,6 +605,7 @@ fn handle_tcp_client(
                         );
                         active_udp_key = Some(udp_key);
                         authenticated = true;
+                        auth_gen = auth.revocation_gen();
                         connected_clients
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
@@ -580,6 +643,7 @@ fn handle_tcp_client(
                         );
                         active_udp_key = Some(udp_key);
                         authenticated = true;
+                        auth_gen = auth.revocation_gen();
                         connected_clients
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
@@ -738,6 +802,8 @@ fn handle_tcp_client(
         log.push(format!("Disconnected: '{}' ({})", client_name, addr.ip()));
         if became_empty {
             backend.inject(&InputEvent::ReleaseAll);
+            app_catalog.clear_caches();
+            crate::platform::trim_working_set();
             on_notice(ServerNotice::ClientDisconnected);
         } else if let Some(other_name) = remaining {
             on_notice(ServerNotice::ClientConnected {

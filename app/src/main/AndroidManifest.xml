@@ -66,7 +66,7 @@
             android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <activity
-            android:name=".ui.settings.TvDetailActivity"
+            android:name=".ui.settings.DeviceDetailActivity"
             android:exported="false"
             android:label="@string/manifest_label_tv"
             android:windowSoftInputMode="adjustResize|stateHidden" />

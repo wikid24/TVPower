@@ -142,6 +142,26 @@ object FireTvDriver : RemoteDriver {
     override fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> =
         FireTvClient(context, pinnedTarget = target).loadShortcuts(target.id)
 
+    override fun probeStatus(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        forceReconnect: Boolean,
+    ): RemoteDriver.ProbeStatus {
+        if (!forceReconnect && FireTvClient.isConnectedTo(target.ip)) return RemoteDriver.ProbeStatus.Connected
+        return when (FireTvClient(context, pinnedTarget = target).probe()) {
+            is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.Connected ->
+                RemoteDriver.ProbeStatus.Connected
+            is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.AuthRejected ->
+                RemoteDriver.ProbeStatus.NeedsPairing(com.nic.lgpower.R.string.quickpad_accept_adb_fire_tv)
+            else -> RemoteDriver.ProbeStatus.Disconnected()
+        }
+    }
+
+    override fun disconnectIdle(context: Context) {
+        FireTvClient.resetConnection()
+    }
+
     override fun hasLiveSession(context: Context, target: TvStore.Tv): Boolean =
         FireTvClient.isConnectedTo(target.ip)
 

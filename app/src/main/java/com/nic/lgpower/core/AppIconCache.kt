@@ -11,7 +11,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.net.URI
-import java.util.concurrent.TimeUnit
 import okhttp3.Request
 import java.util.Locale
 
@@ -23,22 +22,7 @@ import java.util.Locale
 object AppIconCache {
 
     const val MAX_ICON_BYTES = 2 * 1024 * 1024
-
-    private val publicIconHttpShared by lazy {
-        AppHttp.newBuilder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(false)
-            .addNetworkInterceptor { chain ->
-                val req = chain.request()
-                if (LanHostValidator.isPrivateLanHost(req.url.host)) {
-                    throw java.io.IOException("Blocked redirect from public icon URL to private LAN host")
-                }
-                chain.proceed(req)
-            }
-            .build()
-    }
+    private val SAFE_ICON_ID_RE = Regex("[^a-zA-Z0-9._-]")
 
     private val BRAND_COLORS = mapOf(
         "youtube.leanback.v4"           to 0xFFCC0000.toInt(),
@@ -93,13 +77,14 @@ object AppIconCache {
     }
 
     fun iconFile(context: Context, appId: String): File {
-        val safe = appId.replace("..", "_").replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val safe = appId.replace("..", "_").replace(SAFE_ICON_ID_RE, "_")
         return File(context.applicationContext.filesDir, "icon_$safe.png")
     }
 
     /**
-     * Fetches an app/add-on icon bitmap from a public HTTPS CDN or private LAN host.
-     * Optional [authHeader] (e.g. Kodi HTTP Basic Auth) is attached strictly on verified private LAN hosts.
+     * Fetches an app/add-on icon bitmap strictly from a verified private LAN host (never phones out
+     * to public internet CDNs). Optional [authHeader] (e.g. Kodi HTTP Basic Auth) is attached only
+     * when the target URL matches the authenticated device's own origin.
      */
     fun fetchIcon(
         context: Context,
@@ -118,37 +103,33 @@ object AppIconCache {
         val scheme = parsed.scheme?.lowercase(Locale.ROOT) ?: return@runCatching null
         if (scheme != "http" && scheme != "https") return@runCatching null
         val host = parsed.host?.lowercase(Locale.ROOT) ?: return@runCatching null
-        val isLan = LanHostValidator.isPrivateLanHost(host)
-        val requestUrl = if (!isLan && scheme == "http") {
-            "https://" + resolved.substring(7)
-        } else {
-            resolved
-        }
-        val httpClient = if (isLan) {
-            AppHttp.lanClientFor(
-                context = context.applicationContext,
-                targetIp = host,
-                trustAll = true,
-                connectTimeoutMs = 6_000L,
-                readTimeoutMs = 10_000L,
-            ).newBuilder()
-                .followRedirects(false)
-                .followSslRedirects(false)
-                .build()
-        } else {
-            publicIconHttpShared
-        }
-        val reqBuilder = Request.Builder().url(requestUrl)
-        if (isLan && !authHeader.isNullOrBlank()) {
-            // Attach Basic Auth only when the target URL matches the authenticated device's own origin
+        if (!LanHostValidator.isPrivateLanHost(host)) return@runCatching null
+
+        val httpClient = AppHttp.lanClientFor(
+            context = context.applicationContext,
+            targetIp = host,
+            trustAll = true,
+            connectTimeoutMs = 6_000L,
+            readTimeoutMs = 10_000L,
+        ).newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+        val reqBuilder = Request.Builder().url(resolved)
+        if (!authHeader.isNullOrBlank()) {
+            // Attach Basic Auth only when the caller explicitly supplied the authenticated device's
+            // origin and the target URL matches its scheme, host, and normalized port.
             val originUri = relativeLanOrigin?.let { runCatching { URI(it) }.getOrNull() }
-            val sameOrigin = originUri == null || (
-                originUri.host.equals(host, ignoreCase = true) &&
-                    originUri.scheme.equals(scheme, ignoreCase = true) &&
-                    originUri.port == parsed.port
-                )
-            if (sameOrigin) {
-                reqBuilder.header("Authorization", authHeader)
+            if (originUri != null) {
+                val originScheme = originUri.scheme?.lowercase(Locale.ROOT)
+                val originPort = normalizedPort(originScheme, originUri.port)
+                val targetPort = normalizedPort(scheme, parsed.port)
+                val sameOrigin = originUri.host.equals(host, ignoreCase = true) &&
+                    originScheme == scheme &&
+                    originPort == targetPort
+                if (sameOrigin) {
+                    reqBuilder.header("Authorization", authHeader)
+                }
             }
         }
         httpClient.newCall(reqBuilder.build()).execute().use { response ->
@@ -156,11 +137,18 @@ object AppIconCache {
             val body = response.body ?: return@runCatching null
             if (body.contentLength() > MAX_ICON_BYTES) return@runCatching null
             val bytes = readBounded(body.byteStream(), MAX_ICON_BYTES) ?: return@runCatching null
-            decodeBoundedBitmap(bytes, maxDimPx = 512)
+            decodeBoundedBitmap(bytes)
         }
     }.getOrNull()
 
-    private fun decodeBoundedBitmap(bytes: ByteArray, maxDimPx: Int): Bitmap? {
+    private fun normalizedPort(scheme: String?, port: Int): Int = when {
+        port > 0 -> port
+        scheme == "https" -> 443
+        scheme == "http" -> 80
+        else -> -1
+    }
+
+    internal fun decodeBoundedBitmap(bytes: ByteArray, maxDimPx: Int = 320): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val w = bounds.outWidth

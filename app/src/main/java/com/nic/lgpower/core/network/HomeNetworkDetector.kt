@@ -228,6 +228,14 @@ object HomeNetworkDetector {
         prefs: SharedPreferences,
         target: TvStore.Tv?,
         allowQuickProbe: Boolean = false,
+    ): Reachability = checkTargetReachability(context, prefs, target, allowQuickProbe, wifiSnapshot = null)
+
+    internal fun checkTargetReachability(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv?,
+        allowQuickProbe: Boolean = false,
+        wifiSnapshot: WifiSnapshot? = null,
     ): Reachability {
         if (target == null) return Reachability.NO_TARGET
         val autoHide = QuickAccessPrefs.isAutoHideWhenAway(prefs)
@@ -241,7 +249,7 @@ object HomeNetworkDetector {
 
         val targetIps = collectTargetLanIps(prefs, target)
         val tethered = LanNetwork.isAnyTethered(appCtx, targetIps)
-        val snap = readWifiSnapshot(appCtx)
+        val snap = wifiSnapshot ?: readWifiSnapshot(appCtx)
         val savedFps = savedHomeFingerprints(prefs)
 
         val probeLambda: (() -> Boolean)? = if (snap.network != null && snap.fingerprint != null) {

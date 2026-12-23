@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 const MAX_TOTAL_APPS: usize = 500;
+const MAX_CACHED_ICONS: usize = 48;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PcApp {
@@ -27,18 +28,42 @@ pub struct PcApp {
 
 pub struct AppCatalog {
     by_id: Mutex<HashMap<String, PcApp>>,
+    steam_roots: Mutex<Option<Vec<PathBuf>>>,
+    icon_cache: Mutex<HashMap<String, Option<Vec<u8>>>>,
 }
 
 impl AppCatalog {
     pub fn new() -> Self {
         Self {
             by_id: Mutex::new(HashMap::new()),
+            steam_roots: Mutex::new(None),
+            icon_cache: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn cached_steam_roots(&self) -> Vec<PathBuf> {
+        {
+            let guard = self.steam_roots.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(ref roots) = *guard {
+                return roots.clone();
+            }
+        }
+        let roots = candidate_steam_roots();
+        *self.steam_roots.lock().unwrap_or_else(|e| e.into_inner()) = Some(roots.clone());
+        roots
+    }
+
+    /// Releases cached icons and Steam root paths when no phone is connected so idle RAM stays tiny.
+    pub fn clear_caches(&self) {
+        self.icon_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        *self.steam_roots.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     /// Scans Steam libraries and installed desktop apps, updates the allowlist, and returns the list.
     pub fn refresh(&self) -> Vec<PcApp> {
-        let apps = discover_all_apps();
+        let roots = candidate_steam_roots();
+        *self.steam_roots.lock().unwrap_or_else(|e| e.into_inner()) = Some(roots.clone());
+        let apps = discover_all_apps_with_roots(&roots);
         let mut guard = self.by_id.lock().unwrap_or_else(|e| e.into_inner());
         guard.clear();
         for a in &apps {
@@ -99,18 +124,34 @@ impl AppCatalog {
     /// Best-effort icon bytes (PNG or JPEG, capped at 60 KB) for an allowlisted PC app or Steam game.
     /// Returns `None` gracefully when the OS or app does not expose a local icon.
     pub fn icon_bytes(&self, raw_id: &str) -> Option<Vec<u8>> {
-        const MAX_ICON_BYTES: usize = 60 * 1024;
         let id = raw_id.trim();
         if id.is_empty() || id.len() > 128 {
             return None;
         }
+        {
+            let cache = self.icon_cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(hit) = cache.get(id) {
+                return hit.clone();
+            }
+        }
+        let computed = self.load_icon_bytes_uncached(id);
+        let mut cache = self.icon_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if cache.len() >= MAX_CACHED_ICONS {
+            cache.clear();
+        }
+        cache.insert(id.to_string(), computed.clone());
+        computed
+    }
+
+    fn load_icon_bytes_uncached(&self, id: &str) -> Option<Vec<u8>> {
+        const MAX_ICON_BYTES: usize = 60 * 1024;
         if id == "steam:bigpicture" {
             #[cfg(windows)]
             {
-                for root in candidate_steam_roots() {
+                for root in self.cached_steam_roots() {
                     let exe = root.join("steam.exe");
                     if exe.exists() {
-                        if let Some(png) = crate::win::extract_file_icon_png(&exe.to_string_lossy()) {
+                        if let Some(png) = crate::platform::extract_file_icon_png(&exe.to_string_lossy()) {
                             if png.len() <= MAX_ICON_BYTES {
                                 return Some(png);
                             }
@@ -122,7 +163,8 @@ impl AppCatalog {
         }
         if let Some(appid) = id.strip_prefix("steam:") {
             if !appid.is_empty() && appid.len() <= 12 && appid.bytes().all(|b| b.is_ascii_digit()) {
-                if let Some(img) = find_steam_icon_bytes(appid, MAX_ICON_BYTES) {
+                let roots = self.cached_steam_roots();
+                if let Some(img) = find_steam_icon_bytes(appid, &roots, MAX_ICON_BYTES) {
                     return Some(img);
                 }
             }
@@ -152,7 +194,7 @@ impl AppCatalog {
             if target.starts_with("shell:") {
                 None
             } else {
-                crate::win::extract_file_icon_png(&target).filter(|b| b.len() <= MAX_ICON_BYTES)
+                crate::platform::extract_file_icon_png(&target).filter(|b| b.len() <= MAX_ICON_BYTES)
             }
         }
         #[cfg(not(windows))]
@@ -163,8 +205,8 @@ impl AppCatalog {
     }
 }
 
-fn find_steam_icon_bytes(appid: &str, max_bytes: usize) -> Option<Vec<u8>> {
-    for root in candidate_steam_roots() {
+fn find_steam_icon_bytes(appid: &str, steam_roots: &[PathBuf], max_bytes: usize) -> Option<Vec<u8>> {
+    for root in steam_roots {
         let cache = root.join("appcache").join("librarycache");
         if !cache.exists() {
             continue;
@@ -228,31 +270,38 @@ pub fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> 
     if w == 0 || h == 0 || w > 128 || h > 128 || rgba.len() != w * h * 4 {
         return None;
     }
-    // Raw scanlines: 1 filter byte (0 = None) + width*4 RGBA bytes per row
-    let row_bytes = 1 + w * 4;
-    let mut raw = Vec::with_capacity(row_bytes * h);
-    for y in 0..h {
-        raw.push(0u8);
-        let start = y * w * 4;
-        raw.extend_from_slice(&rgba[start..start + w * 4]);
-    }
+    // 128x128 RGBA + filter bytes = 65,664 B; split stored DEFLATE blocks at <= 65,535 B directly
+    // into `zlib` with zero intermediate `raw` Vec allocation.
+    let stride = w * 4;
+    let row_bytes = 1 + stride;
+    let total_raw = row_bytes * h;
+    let max_rows_per_block = (65535 / row_bytes).max(1);
 
-    // Wrap raw scanlines in a valid zlib stream with stored (uncompressed) DEFLATE blocks
-    let mut zlib = Vec::with_capacity(raw.len() + 32);
+    let mut zlib = Vec::with_capacity(total_raw + 32);
     zlib.push(0x78); // CMF: deflate, 32K window
     zlib.push(0x01); // FLG: no dict, check bits valid (0x7801 % 31 == 0)
-    let mut offset = 0usize;
-    while offset < raw.len() {
-        let chunk_len = (raw.len() - offset).min(65535);
-        let is_final = offset + chunk_len >= raw.len();
+
+    let mut adler_a: u32 = 1;
+    let mut adler_b: u32 = 0;
+    let mut y = 0usize;
+    while y < h {
+        let rows_in_block = (h - y).min(max_rows_per_block);
+        let block_len = (rows_in_block * row_bytes) as u16;
+        let is_final = y + rows_in_block >= h;
         zlib.push(if is_final { 0x01 } else { 0x00 });
-        let len16 = chunk_len as u16;
-        zlib.extend_from_slice(&len16.to_le_bytes());
-        zlib.extend_from_slice(&(!len16).to_le_bytes());
-        zlib.extend_from_slice(&raw[offset..offset + chunk_len]);
-        offset += chunk_len;
+        zlib.extend_from_slice(&block_len.to_le_bytes());
+        zlib.extend_from_slice(&(!block_len).to_le_bytes());
+        for row_idx in y..(y + rows_in_block) {
+            zlib.push(0u8); // PNG filter byte 0 (None)
+            let start = row_idx * stride;
+            let row = &rgba[start..start + stride];
+            zlib.extend_from_slice(row);
+            adler32_update(&mut adler_a, &mut adler_b, &[0u8]);
+            adler32_update(&mut adler_a, &mut adler_b, row);
+        }
+        y += rows_in_block;
     }
-    let adler = adler32(&raw);
+    let adler = (adler_b << 16) | adler_a;
     zlib.extend_from_slice(&adler.to_be_bytes());
 
     let mut png = Vec::with_capacity(zlib.len() + 64);
@@ -281,16 +330,18 @@ fn push_png_chunk(dst: &mut Vec<u8>, chunk_type: &[u8; 4], data: &[u8]) {
     dst.extend_from_slice(&crc.to_be_bytes());
 }
 
+/// Deferred-modulo Adler-32 accumulator (5552 bytes per reduction avoids per-byte integer division).
 #[allow(dead_code)]
-fn adler32(data: &[u8]) -> u32 {
+fn adler32_update(a: &mut u32, b: &mut u32, data: &[u8]) {
     const MOD: u32 = 65521;
-    let mut a: u32 = 1;
-    let mut b: u32 = 0;
-    for &byte in data {
-        a = (a + byte as u32) % MOD;
-        b = (b + a) % MOD;
+    for chunk in data.chunks(5552) {
+        for &byte in chunk {
+            *a += byte as u32;
+            *b += *a;
+        }
+        *a %= MOD;
+        *b %= MOD;
     }
-    (b << 16) | a
 }
 
 #[allow(dead_code)]
@@ -477,12 +528,12 @@ fn is_shortcut_noise(name: &str) -> bool {
 
 // ── Cross-platform discovery ─────────────────────────────────────────────────
 
-fn discover_all_apps() -> Vec<PcApp> {
+fn discover_all_apps_with_roots(steam_roots: &[PathBuf]) -> Vec<PcApp> {
     let mut result = Vec::new();
-    let mut steam_games = discover_steam_games();
+    let mut steam_games = discover_steam_games(steam_roots);
     steam_games.sort_by_key(|a| a.name.to_ascii_lowercase());
 
-    if !steam_games.is_empty() || steam_install_exists() {
+    if !steam_games.is_empty() || !steam_roots.is_empty() {
         result.push(PcApp {
             id: "steam:bigpicture".into(),
             name: "Steam Big Picture".into(),
@@ -512,7 +563,7 @@ fn candidate_steam_roots() -> Vec<PathBuf> {
     };
     #[cfg(windows)]
     {
-        for pb in crate::win::steam_registry_paths() {
+        for pb in crate::platform::steam_registry_paths() {
             push_unique(pb);
         }
         if let Ok(pf86) = std::env::var("ProgramFiles(x86)") {
@@ -553,11 +604,7 @@ fn candidate_steam_roots() -> Vec<PathBuf> {
     roots
 }
 
-fn steam_install_exists() -> bool {
-    !candidate_steam_roots().is_empty()
-}
-
-fn discover_steam_games() -> Vec<PcApp> {
+fn discover_steam_games(steam_roots: &[PathBuf]) -> Vec<PcApp> {
     let mut lib_dirs = Vec::new();
     let mut seen_libs = HashSet::new();
     let mut push_lib = |pb: PathBuf| {
@@ -567,7 +614,7 @@ fn discover_steam_games() -> Vec<PcApp> {
         }
     };
 
-    for root in candidate_steam_roots() {
+    for root in steam_roots {
         push_lib(root.clone());
         for vdf_rel in [
             PathBuf::from("steamapps").join("libraryfolders.vdf"),
@@ -683,7 +730,7 @@ fn discover_windows_desktop_and_store_apps() -> Vec<PcApp> {
 
 #[cfg(windows)]
 fn collect_windows_store_apps(out: &mut Vec<PcApp>, seen_names: &mut HashSet<String>) {
-    for (pkg_full_name, pkg_root) in crate::win::enumerate_store_app_packages() {
+    for (pkg_full_name, pkg_root) in crate::platform::enumerate_store_app_packages() {
         if out.len() >= 380 {
             break;
         }
@@ -735,7 +782,7 @@ fn resolve_store_display_name(pkg_full_name: &str, app_id: &str, raw: &str) -> S
     if !trimmed.is_empty() && !trimmed.starts_with("ms-resource:") && !trimmed.starts_with("@{") {
         return trimmed.to_string();
     }
-    if let Some(cap_name) = crate::win::read_store_app_capability_name(pkg_full_name, app_id) {
+    if let Some(cap_name) = crate::platform::read_store_app_capability_name(pkg_full_name, app_id) {
         return cap_name;
     }
     if let Some(rest) = trimmed.strip_prefix("ms-resource:") {
@@ -754,12 +801,12 @@ fn resolve_store_display_name(pkg_full_name: &str, app_id: &str, raw: &str) -> S
             ]
         };
         for c in candidates {
-            if let Some(resolved) = crate::win::resolve_indirect_string(&c) {
+            if let Some(resolved) = crate::platform::resolve_indirect_string(&c) {
                 return resolved;
             }
         }
     } else if trimmed.starts_with("@{") {
-        if let Some(resolved) = crate::win::resolve_indirect_string(trimmed) {
+        if let Some(resolved) = crate::platform::resolve_indirect_string(trimmed) {
             return resolved;
         }
     }
@@ -1132,7 +1179,7 @@ fn discover_linux_desktop_apps() -> Vec<PcApp> {
 fn launch_target(target: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
-        crate::win::launch_target_as_user(target)
+        crate::platform::launch_target_as_user(target)
     }
     #[cfg(not(windows))]
     {

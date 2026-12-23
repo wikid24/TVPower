@@ -15,7 +15,7 @@ import android.widget.TextView
 import com.nic.lgpower.R
 import com.nic.lgpower.core.RemoteExtraButton
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.core.toCommandResult
+import com.nic.lgpower.devices.webos.toCommandResult
 import com.nic.lgpower.devices.RemoteKey
 import com.nic.lgpower.devices.androidtv.ShieldProto
 import com.nic.lgpower.ui.theme.ThemeManager

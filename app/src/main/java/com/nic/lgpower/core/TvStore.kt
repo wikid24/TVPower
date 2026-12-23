@@ -64,23 +64,8 @@ object TvStore {
         return if (c == ACCENT_OFF) null else c
     }
 
-    /** Clear human-readable device type & connection label for device info screens. */
-    fun deviceTypeLabel(type: String): String = when (type) {
-        TYPE_SHIELD     -> "NVIDIA Shield (Wi-Fi)"
-        TYPE_ANDROID_TV -> "Android TV / Google TV (Wi-Fi)"
-        TYPE_SAMSUNG    -> "Samsung Smart TV (Wi-Fi)"
-        TYPE_ROKU       -> "Roku TV / Device (Wi-Fi)"
-        TYPE_FIRE_TV    -> "Amazon Fire TV (Wi-Fi)"
-        TYPE_VIZIO      -> "Vizio SmartCast TV (Wi-Fi)"
-        TYPE_SONY       -> "Sony Bravia TV (Wi-Fi)"
-        TYPE_KODI       -> "Kodi Media Center (Wi-Fi)"
-        TYPE_PLEX       -> "Plex Player (Wi-Fi)"
-        TYPE_JELLYFIN   -> "Jellyfin Client (Wi-Fi)"
-        TYPE_WIFI_PC    -> "PC (Wi-Fi)"
-        TYPE_BT_PC      -> "PC (Bluetooth)"
-        TYPE_SMART_HOME -> "Smart Lights (Wi-Fi)"
-        else            -> "LG TV (webOS · Wi-Fi)"
-    }
+    /** Clear human-readable device type & connection label (single source of truth in [DeviceCapabilities]). */
+    fun deviceTypeLabel(type: String): String = DeviceCapabilities.forType(type).deviceTypeDescription
 
     data class Tv(
         val id: String,
@@ -103,7 +88,7 @@ object TvStore {
         val hostAddress: String get() {
             if (isBtPc(this) || isSmartHome(this)) return ""
             val trimmed = ip.trim()
-            if (isKodi(this) || isPlex(this) || isJellyfin(this)) {
+            if (capabilities.hasHostPortAddress) {
                 val noScheme = trimmed.removePrefix("http://").removePrefix("https://").substringBefore('/')
                 val colon = noScheme.lastIndexOf(':')
                 if (colon > 0 && noScheme.indexOf(':') == colon) return noScheme.substring(0, colon).trim()
@@ -136,9 +121,22 @@ object TvStore {
     fun shortcutsKeyFor(deviceId: String?): String =
         if (deviceId.isNullOrBlank()) SHORTCUTS else "${SHORTCUTS}_$deviceId"
 
+    /** Returns a SharedPreferences key scoped to [deviceId] (or unscoped when blank). */
+    fun devKeyFor(deviceId: String?, baseKey: String): String =
+        if (deviceId.isNullOrBlank()) baseKey else "${baseKey}_$deviceId"
+
     /** Returns a SharedPreferences key scoped to the currently active device ID. */
     fun devKey(prefs: SharedPreferences, baseKey: String): String =
-        activeId(prefs)?.let { "${baseKey}_$it" } ?: baseKey
+        devKeyFor(activeId(prefs), baseKey)
+
+    /** Reads a per-device boolean preference scoped explicitly to [deviceId]. */
+    fun devBoolFor(prefs: SharedPreferences, deviceId: String?, baseKey: String, default: Boolean): Boolean =
+        prefs.getBoolean(devKeyFor(deviceId, baseKey), default)
+
+    /** Writes a per-device boolean preference scoped explicitly to [deviceId]. */
+    fun setDevBoolFor(prefs: SharedPreferences, deviceId: String?, baseKey: String, value: Boolean) {
+        prefs.edit().putBoolean(devKeyFor(deviceId, baseKey), value).apply()
+    }
 
     /** Reads a per-device boolean preference for the active device (does not bleed across devices). */
     fun devBool(prefs: SharedPreferences, baseKey: String, default: Boolean): Boolean =
@@ -303,9 +301,15 @@ object TvStore {
     }
 
     /** Adds the live connection prefs as a new device and makes it the active one. */
-    @Synchronized fun addFromLive(prefs: SharedPreferences, name: String, udn: String = "", type: String = TYPE_WEBOS): Tv {
+    @Synchronized fun addFromLive(
+        prefs: SharedPreferences,
+        name: String,
+        udn: String = "",
+        type: String = TYPE_WEBOS,
+        id: String = UUID.randomUUID().toString(),
+    ): Tv {
         val tv = Tv(
-            UUID.randomUUID().toString(),
+            id,
             name.ifBlank { nextDefaultName(prefs, type) },
             prefs.getString("tv_ip", "") ?: "",
             prefs.getString("tv_mac", "") ?: "",
@@ -522,15 +526,21 @@ object TvStore {
     }
 
     // Installs from before saved TVs existed have only the flat prefs
-    @Synchronized private fun migrate(prefs: SharedPreferences) {
+    private fun migrate(prefs: SharedPreferences) {
         if (prefs.contains(LIST)) return
-        val ip = prefs.getString("tv_ip", "") ?: ""
-        if (ip.isBlank()) { write(prefs, emptyList()); return }
-        val tv = Tv(UUID.randomUUID().toString(), "LG TV", ip, prefs.getString("tv_mac", "") ?: "", prefs.getString("client_key", "") ?: "")
-        write(prefs, listOf(tv))
-        val e = prefs.edit().putString(ACTIVE, tv.id)
-        prefs.getString(SHORTCUTS, null)?.let { e.putString("${SHORTCUTS}_${tv.id}", it) }
-        e.apply()
+        synchronized(this) {
+            if (prefs.contains(LIST)) return
+            val ip = prefs.getString("tv_ip", "") ?: ""
+            if (ip.isBlank()) {
+                write(prefs, emptyList())
+                return
+            }
+            val tv = Tv(UUID.randomUUID().toString(), "LG TV", ip, prefs.getString("tv_mac", "") ?: "", prefs.getString("client_key", "") ?: "")
+            write(prefs, listOf(tv))
+            val e = prefs.edit().putString(ACTIVE, tv.id)
+            prefs.getString(SHORTCUTS, null)?.let { e.putString("${SHORTCUTS}_${tv.id}", it) }
+            e.apply()
+        }
     }
 
     private fun read(prefs: SharedPreferences): List<Tv> {

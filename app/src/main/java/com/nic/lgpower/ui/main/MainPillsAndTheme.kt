@@ -23,7 +23,6 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.content.res.AppCompatResources
 import com.nic.lgpower.BuildConfig
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
@@ -40,6 +39,7 @@ import com.nic.lgpower.ui.theme.SystemBars
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.DpadHighlightView
+import com.nic.lgpower.ui.views.vibrateTick
 import com.nic.lgpower.ui.widgets.WidgetRenderer
 import kotlin.math.abs
 
@@ -78,12 +78,6 @@ internal fun MainActivity.setDpadRepeatListener(
     commandBlock: () -> CommandResult,
 ) {
     val repeatHandler = Handler(Looper.getMainLooper())
-    val vibrator = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-        getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
-    } else {
-        @Suppress("DEPRECATION")
-        getSystemService(Vibrator::class.java)
-    }
     var hold = 0L
     var shieldHeld = false
     val longPressHaptic = Runnable {
@@ -102,7 +96,7 @@ internal fun MainActivity.setDpadRepeatListener(
     }
     val repeatRunnable = object : Runnable {
         override fun run() {
-            vibrator?.vibrate(VibrationEffect.createOneShot(24, 48))
+            vibrateTick()
             // While the TV is slow to answer, ticks would otherwise stack up and replay
             // for seconds after the finger lifts; a tick that has been overtaken or whose
             // hold has ended is dropped when its turn comes
@@ -234,7 +228,6 @@ internal fun MainActivity.applyTheme() {
     findViewById<android.widget.ImageButton>(R.id.btn_app_settings)?.imageTintList =
         ColorStateList.valueOf(theme.primaryText)
     applyDeviceAccentViews(theme)
-    val pcD = resources.displayMetrics.density
     val padCueTint = ColorStateList.valueOf(theme.secondaryText)
     listOf(
         R.id.iv_pad_icon,
@@ -253,6 +246,18 @@ internal fun MainActivity.applyTheme() {
             backgroundTintList = ColorStateList.valueOf(theme.circleBtnBg)
         }
     }
+    applyPcBodyTheme(theme)
+    if (noDeviceMode) renderEmptyDeviceBody(theme)
+    applyMuteUi(currentMuted, force = true)
+    // MainActivity's root paints theme.windowBg; clear default window drawable to avoid full-screen overdraw.
+    window.setBackgroundDrawable(null)
+    SystemBars.styleWindow(this, theme)
+}
+
+internal fun MainActivity.applyPcBodyTheme(theme: ThemeConfig) {
+    val pcBody = vOrNull<View>(R.id.pc_remote_body) ?: return
+    ThemeManager.applyToRoot(pcBody, theme)
+    val pcD = resources.displayMetrics.density
     // PC touchpad & bottom keyboard pill
     findViewById<TextView>(R.id.pc_touchpad_hint)?.setTextColor(
         ColorUtil.withAlpha(theme.secondaryText, 0x8C)
@@ -298,7 +303,6 @@ internal fun MainActivity.applyTheme() {
         }
     refreshPcModifierUi()
     refreshPcFnDrawerUi()
-    SystemBars.styleWindow(this, theme)
 }
 
 /**
@@ -619,8 +623,7 @@ internal fun MainActivity.setupPillDrag(
             interpolator = android.view.animation.DecelerateInterpolator(1.8f)
             addUpdateListener { a ->
                 val level = a.animatedValue as Int
-                bar.layoutParams = bar.layoutParams.also { it.height = (pillHeightPx * level / 100f).toInt() }
-                bar.requestLayout()
+                setPillBarLevel(bar, level)
                 label?.text = level.toString()
                 onDragMove?.invoke(level)
             }
@@ -737,10 +740,7 @@ internal fun MainActivity.setupPillDrag(
                     }
                     if (isDragging) {
                         val level = ((1f - event.y / pillHeightPx) * 100).toInt().coerceIn(0, 100)
-                        val targetHeight = (pillHeightPx * level / 100f).toInt()
-                        if (bar.layoutParams.height != targetHeight) {
-                            bar.layoutParams = bar.layoutParams.also { it.height = targetHeight }
-                        }
+                        setPillBarLevel(bar, level)
                         onDragMove?.invoke(level)
                         val parent = pill.parent as? android.view.ViewGroup
                         (parent?.getChildAt(0) as? TextView)?.text = level.toString()
@@ -762,8 +762,7 @@ internal fun MainActivity.setupPillDrag(
                         onDragEnd(level)
                         // Clear temporary swipe gauge on stepping-only volume devices so a fake % never freezes on screen
                         if (pillId == R.id.volume_pill && !activeMode.caps.supportsExactVolumeSlider && !shieldMode) {
-                            bar.layoutParams = bar.layoutParams.also { it.height = 0 }
-                            bar.requestLayout()
+                            setPillBarLevel(bar, 0)
                             ((pill.parent as? android.view.ViewGroup)?.getChildAt(0) as? TextView)?.text = ""
                         }
                     } else if (!swipeIgnored && !didHoldRepeat) {
@@ -780,8 +779,7 @@ internal fun MainActivity.setupPillDrag(
                     val level = ((1f - event.y / pillHeightPx) * 100).toInt().coerceIn(0, 100)
                     onDragEnd(level)
                     if (pillId == R.id.volume_pill && !activeMode.caps.supportsExactVolumeSlider && !shieldMode) {
-                        bar.layoutParams = bar.layoutParams.also { it.height = 0 }
-                        bar.requestLayout()
+                        setPillBarLevel(bar, 0)
                         ((pill.parent as? android.view.ViewGroup)?.getChildAt(0) as? TextView)?.text = ""
                     }
                 }
@@ -793,41 +791,48 @@ internal fun MainActivity.setupPillDrag(
     }
 }
 
+/** GPU-only pill bar fill via bottom-anchored `scaleY` (zero `requestLayout` passes during drag). */
+internal fun MainActivity.setPillBarLevel(bar: View, level: Int) {
+    val pillH = if (bar.height > 0) bar.height.toFloat() else resources.getDimensionPixelSize(R.dimen.dpad_size).toFloat()
+    bar.pivotY = pillH
+    val targetScale = level.coerceIn(0, 100) / 100f
+    if (bar.scaleY != targetScale) bar.scaleY = targetScale
+}
+
 internal fun MainActivity.scheduleVolumeRefresh() {
     statusHandler.removeCallbacks(volumeRefreshRunnable)
     statusHandler.postDelayed(volumeRefreshRunnable, 200)
 }
 
-internal fun MainActivity.applyMuteUi(muted: Boolean) {
+internal fun MainActivity.applyMuteUi(muted: Boolean, force: Boolean = false) {
     currentMuted = muted
+    val themeSig = lastAppliedVisualSig
+    if (!force && lastAppliedMuted == muted && lastAppliedMuteThemeSig == themeSig) return
+    lastAppliedMuted = muted
+    lastAppliedMuteThemeSig = themeSig
     AppPrefs.setMuted(appPrefs, TvStore.active(appPrefs), muted)
-    findViewById<View>(R.id.volume_bar)?.backgroundTintList = ColorStateList.valueOf(
+    vOrNull<View>(R.id.volume_bar)?.backgroundTintList = ColorStateList.valueOf(
         if (muted) 0x66888888.toInt() else 0x664FC3F7.toInt()
     )
-    val muteBtn = findViewById<android.widget.ImageButton>(R.id.btn_mute)
+    val muteBtn = vOrNull<android.widget.ImageButton>(R.id.btn_mute) ?: return
     val theme = ThemeManager.getActiveTheme(this)
+    val gd = (muteBtn.background as? GradientDrawable)?.mutate() as? GradientDrawable
+        ?: GradientDrawable().apply { shape = GradientDrawable.OVAL }.also { muteBtn.background = it }
+    gd.shape = GradientDrawable.OVAL
     if (muted) {
-        muteBtn?.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL; setColor(theme.btnAccentBg)
-        }
-        muteBtn?.imageTintList = ColorStateList.valueOf(theme.btnAccentText)
+        gd.setColor(theme.btnAccentBg)
+        muteBtn.imageTintList = ColorStateList.valueOf(theme.btnAccentText)
     } else {
-        muteBtn?.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL; setColor(theme.circleBtnBg)
-        }
-        muteBtn?.imageTintList = ColorStateList.valueOf(theme.circleBtnIconTint)
+        gd.setColor(theme.circleBtnBg)
+        muteBtn.imageTintList = ColorStateList.valueOf(theme.circleBtnIconTint)
     }
 }
 
-internal fun MainActivity.setVolumeState(level: Int, muted: Boolean) {
+internal fun MainActivity.setVolumeState(level: Int, muted: Boolean, persist: Boolean = true) {
     currentVolume = level
-    appPrefs.edit().putInt("last_volume", level).apply()
-    findViewById<TextView>(R.id.volume_label)?.text = level.toString()
-    val bar = findViewById<View>(R.id.volume_bar) ?: return
-    val pillHeightPx = resources.getDimensionPixelSize(R.dimen.dpad_size)
-    val targetHeight = (pillHeightPx * level / 100f).toInt()
-    bar.layoutParams = bar.layoutParams.also { it.height = targetHeight }
-    bar.requestLayout()
+    if (persist) appPrefs.edit().putInt("last_volume", level).apply()
+    vOrNull<TextView>(R.id.volume_label)?.text = level.toString()
+    vOrNull<View>(R.id.volume_bar)?.let { setPillBarLevel(it, level) }
     applyMuteUi(muted)
 }
 
@@ -836,16 +841,12 @@ internal fun MainActivity.scheduleBrightnessRefresh() {
     statusHandler.postDelayed(brightnessRefreshRunnable, 200)
 }
 
-internal fun MainActivity.setBrightnessBar(level: Int) {
+internal fun MainActivity.setBrightnessBar(level: Int, persist: Boolean = true) {
     currentBrightness = level
-    appPrefs.edit().putInt("last_brightness", level).apply()
+    if (persist) appPrefs.edit().putInt("last_brightness", level).apply()
     if (RightPill.get(appPrefs) == RightPill.CHANNEL) return
-    findViewById<TextView>(R.id.brightness_label)?.text = level.toString()
-    val bar = findViewById<View>(R.id.brightness_bar) ?: return
-    val pillHeightPx = resources.getDimensionPixelSize(R.dimen.dpad_size)
-    val targetHeight = (pillHeightPx * level / 100f).toInt()
-    bar.layoutParams = bar.layoutParams.also { it.height = targetHeight }
-    bar.requestLayout()
+    vOrNull<TextView>(R.id.brightness_label)?.text = level.toString()
+    vOrNull<View>(R.id.brightness_bar)?.let { setPillBarLevel(it, level) }
 }
 
 internal fun MainActivity.setScreenOffButton(isOff: Boolean) {

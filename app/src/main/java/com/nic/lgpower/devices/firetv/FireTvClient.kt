@@ -7,8 +7,6 @@ import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.LanHostValidator
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * Local-LAN Amazon Fire TV / Fire TV Stick client backed by TVPower's pure-Kotlin RSA-2048
@@ -96,23 +94,13 @@ class FireTvClient(
 
     fun loadShortcuts(deviceId: String? = pinnedTarget?.id): List<DeviceApp> {
         val key = if (deviceId != null) TvStore.shortcutsKeyFor(deviceId) else TvStore.shortcutsKey(prefs)
-        val raw = prefs.getString(key, null) ?: return FireTvProto.DEFAULT_SHORTCUTS
-        return runCatching {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                DeviceApp(o.getString("id"), o.getString("title"))
-            }
-        }.getOrDefault(FireTvProto.DEFAULT_SHORTCUTS)
+        if (!prefs.contains(key)) return FireTvProto.DEFAULT_SHORTCUTS
+        return com.nic.lgpower.devices.common.DeviceShortcutStore.loadForKey(prefs, key)
     }
 
     fun saveShortcuts(apps: List<DeviceApp>) {
-        val arr = JSONArray()
-        apps.forEach {
-            arr.put(JSONObject().put("id", it.id).put("title", it.title))
-        }
         val key = pinnedTarget?.let { TvStore.shortcutsKeyFor(it.id) } ?: TvStore.shortcutsKey(prefs)
-        prefs.edit().putString(key, arr.toString()).apply()
+        com.nic.lgpower.devices.common.DeviceShortcutStore.saveForKey(prefs, key, apps)
         ShieldAdbClient.seedAppColors(prefs, apps)
     }
 }

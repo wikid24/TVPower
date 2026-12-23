@@ -10,8 +10,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * Local-LAN Kodi Media Center JSON-RPC 2.0 HTTP client (default port 8080, optional Basic Auth).
@@ -149,6 +147,9 @@ class KodiClient(
 
     fun authHeader(creds: String = credentials): String? = KodiProto.basicAuthHeader(creds)
 
+    fun endpointOrigin(address: String = deviceAddress): String? =
+        KodiProto.parseEndpoint(address)?.let { KodiProto.originUrl(it) }
+
     fun listAddons(address: String = deviceAddress, creds: String = credentials): Pair<List<DeviceApp>, String?> {
         val ep = KodiProto.parseEndpoint(address)
         val combined = LinkedHashMap<String, DeviceApp>()
@@ -179,26 +180,12 @@ class KodiClient(
 
     fun loadShortcuts(deviceId: String? = pinnedTarget?.id): List<DeviceApp> {
         val key = if (deviceId != null) TvStore.shortcutsKeyFor(deviceId) else TvStore.shortcutsKey(prefs)
-        val raw = prefs.getString(key, null) ?: return emptyList()
-        return runCatching {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                val icon = o.optString("icon").ifBlank { null }
-                DeviceApp(o.getString("id"), o.getString("title"), icon)
-            }
-        }.getOrDefault(emptyList())
+        return com.nic.lgpower.devices.common.DeviceShortcutStore.loadForKey(prefs, key)
     }
 
     fun saveShortcuts(apps: List<DeviceApp>) {
-        val arr = JSONArray()
-        apps.forEach {
-            val o = JSONObject().put("id", it.id).put("title", it.title)
-            if (!it.iconUrl.isNullOrBlank()) o.put("icon", it.iconUrl)
-            arr.put(o)
-        }
         val key = pinnedTarget?.let { TvStore.shortcutsKeyFor(it.id) } ?: TvStore.shortcutsKey(prefs)
-        prefs.edit().putString(key, arr.toString()).apply()
+        com.nic.lgpower.devices.common.DeviceShortcutStore.saveForKey(prefs, key, apps)
     }
 
     private fun mapRpcResult(code: Int, text: String?): CommandResult = when {

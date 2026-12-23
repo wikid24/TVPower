@@ -23,7 +23,7 @@ import com.nic.lgpower.ui.views.showPickerSheet
 
 internal fun MainActivity.isAirMouseEligibleForCurrentDevice(): Boolean =
     airMouseSupported &&
-        (lgMode || (shieldMode && !androidTvMode) || pcMode) &&
+        activeMode.caps.supportsAirMouse &&
         AirMouseEngine.isEnabled(appPrefs, com.nic.lgpower.core.TvStore.activeId(appPrefs))
 
 internal fun MainActivity.dispatchAirMouseMove(dx: Int, dy: Int) {
@@ -46,7 +46,7 @@ internal fun MainActivity.dispatchAirMouseMove(dx: Int, dy: Int) {
 
 internal fun MainActivity.toggleAirMouse(anchor: View? = null) {
     anchor?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-    if (airMouseController.isActive) {
+    if (isAirMouseActive) {
         stopAirMouse()
         if (isDemoActive()) showDemoAction("Air Mouse OFF")
         return
@@ -100,14 +100,16 @@ internal fun MainActivity.showAirMouseSensitivityPicker(anchor: View? = null) {
     showPickerSheet(getString(R.string.air_mouse_sensitivity_title), items) { picked ->
         picked.toFloatOrNull()?.let { v ->
             AirMouseEngine.setSensitivity(appPrefs, devId, v)
-            airMouseController.setSensitivity(v)
-            airMouseController.setBaseGain(airMouseBaseGainForActiveDevice())
+            if (airMouseControllerInitialized) {
+                airMouseController.setSensitivity(v)
+                airMouseController.setBaseGain(airMouseBaseGainForActiveDevice())
+            }
         }
     }
 }
 
 internal fun MainActivity.stopAirMouse() {
-    if (airMouseController.isActive) {
+    if (isAirMouseActive) {
         airMouseController.stop()
     }
 }
@@ -119,13 +121,13 @@ internal fun MainActivity.refreshAirMouseUi() {
     val inlineTouchpadVisible = !pcTrackpadVisible && navPadMode == MainActivity.NavPadMode.TOUCHPAD
 
     val canStayActive = eligible && (pcTrackpadVisible || inlineTouchpadVisible || overlayVisible)
-    if (!canStayActive && airMouseController.isActive) {
+    if (!canStayActive && isAirMouseActive) {
         airMouseController.stop()
         return
     }
     updateBackCallback()
 
-    val active = airMouseController.isActive
+    val active = isAirMouseActive
     val theme = ThemeManager.getActiveTheme(this)
     val d = resources.displayMetrics.density
     val accentColor = ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg

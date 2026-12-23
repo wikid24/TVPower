@@ -4,7 +4,6 @@ import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.devices.pc.WifiPcClient
-import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeManager
 
@@ -16,10 +15,14 @@ import com.nic.lgpower.ui.theme.ThemeManager
 fun showPcAppPickerDialog(
     activity: android.app.Activity,
     wifiPc: WifiPcClient,
-    onSaved: () -> Unit,
+    initialSelection: List<DeviceApp>? = null,
+    preloadedApps: List<DeviceApp>? = null,
+    accentOverride: Int? = null,
+    onConfirmSelection: ((List<DeviceApp>) -> Unit)? = null,
+    onSaved: () -> Unit = {},
 ) {
     val theme = ThemeManager.getActiveTheme(activity)
-    val accent = ThemeManager.getActiveAccentColor(activity) ?: theme.btnAccentBg
+    val accent = accentOverride ?: ThemeManager.getActiveAccentColor(activity) ?: theme.btnAccentBg
     val accentFg = ColorUtil.contrastText(accent)
     val d = activity.resources.displayMetrics.density
     fun dp(v: Float) = (v * d).toInt()
@@ -102,8 +105,13 @@ fun showPcAppPickerDialog(
     scroll.addView(listBox)
     root.addView(scroll)
 
-    val chosen = ArrayList<DeviceApp>(wifiPc.loadShortcuts())
-    var allApps: List<DeviceApp> = chosen.toList()
+    val chosen = ArrayList<DeviceApp>(initialSelection ?: wifiPc.loadShortcuts())
+    var allApps: List<DeviceApp> = run {
+        val merged = LinkedHashMap<String, DeviceApp>()
+        chosen.forEach { merged[it.id] = it }
+        preloadedApps?.forEach { merged[it.id] = it }
+        merged.values.toList()
+    }
 
     fun refreshList(query: String) {
         listBox.removeAllViews()
@@ -179,8 +187,12 @@ fun showPcAppPickerDialog(
         background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 10f * d; setColor(accent) }
         layoutParams = android.widget.LinearLayout.LayoutParams(0, dp(42f), 1f)
         setOnClickListener {
-            wifiPc.saveShortcuts(chosen)
-            onSaved()
+            if (onConfirmSelection != null) {
+                onConfirmSelection(chosen.toList())
+            } else {
+                wifiPc.saveShortcuts(chosen)
+                onSaved()
+            }
             dialog.dismiss()
         }
     })
@@ -244,8 +256,17 @@ fun showPcAppPickerDialog(
 
     retryBtn.setOnClickListener { loadFromPc(forceReconnect = true) }
 
+    com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
     subtitleTv.text = activity.getString(R.string.pc_apps_pinned_hint_fmt, chosen.size)
-    refreshList("")
-    loadFromPc(forceReconnect = false)
+    if (!preloadedApps.isNullOrEmpty()) {
+        spinner.visibility = android.view.View.GONE
+        val steamCount = preloadedApps.count { it.id.startsWith("steam:") }
+        val appCount = preloadedApps.size - steamCount
+        statusText.text = activity.getString(R.string.pc_apps_found_fmt, steamCount, appCount)
+        refreshList("")
+    } else {
+        refreshList("")
+        loadFromPc(forceReconnect = false)
+    }
 }

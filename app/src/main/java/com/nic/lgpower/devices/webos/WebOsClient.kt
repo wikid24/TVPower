@@ -1430,3 +1430,15 @@ class WebOsClient(
         fun brandColor(appId: String): Int? = com.nic.lgpower.core.AppIconCache.brandColor(appId)
     }
 }
+
+fun WebOsClient.Result.toCommandResult(): com.nic.lgpower.core.CommandResult = when (this) {
+    WebOsClient.Result.Success -> com.nic.lgpower.core.CommandResult.Success
+    WebOsClient.Result.NeedsPairing -> com.nic.lgpower.core.CommandResult.NeedsPairing
+    is WebOsClient.Result.Error -> com.nic.lgpower.core.CommandResult.Error(message)
+}
+
+fun com.nic.lgpower.core.CommandResult.toWebOsResult(): WebOsClient.Result = when (this) {
+    com.nic.lgpower.core.CommandResult.Success -> WebOsClient.Result.Success
+    com.nic.lgpower.core.CommandResult.NeedsPairing -> WebOsClient.Result.NeedsPairing
+    is com.nic.lgpower.core.CommandResult.Error -> WebOsClient.Result.Error(message)
+}

@@ -12,9 +12,22 @@ use crate::server::{local_lan_ip, start_server, LogBuffer, ServerHandle, ServerN
 use crate::updater;
 use core::ffi::c_void;
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// Countdown (in 500 ms poller ticks) to trim the tray process's working set after any popup
+/// menu, MessageBox, or ShellExecuteW call pulls Windows Shell/UXTheme pages into RAM.
+static PENDING_TRIM_TICKS: AtomicU8 = AtomicU8::new(0);
+/// Epoch seconds of the last passive Windows Firewall status check (rate-limited to 60 s).
+static LAST_FW_CHECK_SECS: AtomicU64 = AtomicU64::new(0);
+/// Dynamic Win32 message ID for `"TaskbarCreated"` so the tray icon re-registers if Explorer restarts.
+static TASKBAR_CREATED_MSG: AtomicU32 = AtomicU32::new(0);
+
+pub(super) fn schedule_tray_trim() {
+    PENDING_TRIM_TICKS.store(4, Ordering::Relaxed);
+}
 
 // ── Native Win32 Taskbar Tray Icon, Persistent PIN Dialog & Log Viewer ───────
 
@@ -35,6 +48,10 @@ pub(super) struct TrayAppState {
     pub(super) local_server: Option<ServerHandle>,
     pub(super) service_mode: bool,
     pub(super) user_stopped: bool,
+    pub(super) fw_blocked: bool,
+    pub(super) fw_has_rules: bool,
+    pub(super) pairing_locked: bool,
+    pub(super) paired_count: usize,
     pub(super) connected_name: String,
     pub(super) active_pin: String,
     pub(super) active_pin_who: String,
@@ -87,6 +104,9 @@ fn spawn_local_server(
                     }
                     ServerNotice::ClientDisconnected => {
                         st.connected_name.clear();
+                        unsafe {
+                            PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0);
+                        }
                     }
                 }
             }
@@ -94,8 +114,55 @@ fn spawn_local_server(
     )
 }
 
+/// Queries Windows Firewall status off the Win32 UI thread so tray clicks & refreshes never stall
+/// on synchronous `netsh.exe` subprocesses. Passive menu checks are rate-limited to once per 60 s.
+pub(super) fn refresh_firewall_status_async(hwnd_raw: usize, log_startup_hints: bool) {
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if !log_startup_hints {
+        let prev = LAST_FW_CHECK_SECS.load(Ordering::Relaxed);
+        if prev != 0 && now_secs.saturating_sub(prev) < 60 {
+            return;
+        }
+    }
+    LAST_FW_CHECK_SECS.store(now_secs, Ordering::Relaxed);
+    let _ = thread::Builder::new()
+        .name("tvp-fw-check".into())
+        .stack_size(128 * 1024)
+        .spawn(move || {
+        let blocked = is_firewall_blocking_exe();
+        let has_rules = has_tvpower_firewall_rules();
+        let mut changed = false;
+        {
+            let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(ref mut st) = *guard {
+                if st.fw_blocked != blocked || st.fw_has_rules != has_rules {
+                    st.fw_blocked = blocked;
+                    st.fw_has_rules = has_rules;
+                    changed = true;
+                }
+                if log_startup_hints {
+                    if blocked {
+                        st.log.push("WARNING: Windows Firewall currently has a Block rule for tvpower-server.exe.");
+                    } else if !st.service_mode && !has_rules {
+                        st.log.push("Note: No TV Power firewall allow rule found yet — if your phone cannot connect, right-click the tray icon and choose 'Allow Through Windows Firewall'.");
+                    }
+                }
+            }
+        }
+        if changed || (log_startup_hints && blocked) {
+            unsafe {
+                PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0);
+            }
+        }
+        schedule_tray_trim();
+    });
+}
+
 pub(super) fn refresh_tray_visuals(modify: bool) {
-    // Snapshot state and drop TRAY_STATE lock BEFORE running blocking netsh / TCP IPC checks
+    // Snapshot state and drop TRAY_STATE lock BEFORE running any TCP IPC check
     let snap = {
         let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         guard.as_ref().map(|st| {
@@ -106,15 +173,15 @@ pub(super) fn refresh_tray_visuals(modify: bool) {
                 st.icon_stopped,
                 st.service_mode,
                 st.local_server.is_some(),
+                st.fw_blocked,
                 st.lan_ip.clone(),
                 st.connected_name.clone(),
             )
         })
     };
-    let Some((hwnd, icon_blocked, icon_running, icon_stopped, service_mode, has_local, lan_ip, connected_name)) = snap else {
+    let Some((hwnd, icon_blocked, icon_running, icon_stopped, service_mode, has_local, fw_blocked, lan_ip, connected_name)) = snap else {
         return;
     };
-    let fw_blocked = is_firewall_blocking_exe();
     let running = if service_mode {
         query_service_ipc("STATUS").is_some()
     } else {
@@ -138,22 +205,19 @@ pub(super) fn refresh_tray_visuals(modify: bool) {
     } else {
         format!("TV Power Server · {}", lan_ip)
     };
-    let info = Some((hwnd, icon, tip, fw_blocked));
-    if let Some((hwnd, icon, tip, fw_blocked)) = info {
-        if !modify && fw_blocked {
-            add_or_update_tray_icon(
-                hwnd,
-                icon,
-                &tip,
-                Some((
-                    "Windows Firewall Blocking TV Power",
-                    "Click this tray icon → Fix Windows Firewall so your phone can connect.",
-                )),
-                false,
-            );
-        } else {
-            add_or_update_tray_icon(hwnd, icon, &tip, None, modify);
-        }
+    if !modify && fw_blocked {
+        add_or_update_tray_icon(
+            hwnd,
+            icon,
+            &tip,
+            Some((
+                "Windows Firewall Blocking TV Power",
+                "Click this tray icon → Fix Windows Firewall so your phone can connect.",
+            )),
+            false,
+        );
+    } else {
+        add_or_update_tray_icon(hwnd, icon, &tip, None, modify);
     }
 }
 
@@ -163,7 +227,7 @@ pub fn run_tray_app() {
     // Windows Service is installed, offer to upgrade it in-place to this binary's version.
     unsafe {
         if !FindWindowW(class_name.as_ptr(), null()).is_null() {
-            if is_service_installed() {
+            if is_service_installed() && is_service_running() {
                 let svc_ver = query_service_version();
                 if svc_ver.as_deref() != Some(updater::CURRENT_VERSION) {
                     let current_desc = svc_ver.as_deref().unwrap_or("an older version (<= 2.1.7)");
@@ -198,6 +262,10 @@ pub fn run_tray_app() {
 
     let hinst = unsafe { GetModuleHandleW(null()) };
     unsafe {
+        TASKBAR_CREATED_MSG.store(
+            RegisterWindowMessageW(to_wide("TaskbarCreated").as_ptr()),
+            Ordering::Relaxed,
+        );
         register_window_class(hinst, "TVPowerTrayWindow", 0, tray_wnd_proc, null_mut());
         register_window_class(hinst, PIN_WND_CLASS, 0x0003, pin_wnd_proc, null_mut());
         register_window_class(hinst, LOG_WND_CLASS, 0x0003, log_wnd_proc, CreateSolidBrush(0x001E_1E1E));
@@ -229,21 +297,13 @@ pub fn run_tray_app() {
     let auth = Arc::new(AuthStore::new(user_tokens_path()));
     auth.merge_from_file(&service_tokens_path());
     let log = Arc::new(LogBuffer::new());
-    if is_firewall_blocking_exe() {
-        log.push("WARNING: Windows Firewall currently has a Block rule for tvpower-server.exe.");
-    }
 
     let local_server = if service_active {
         log.push("Attached to TVPowerPcService (Login Screen & UAC mode).");
         None
     } else {
         match spawn_local_server(hwnd as usize, auth.clone(), log.clone()) {
-            Ok(handle) => {
-                if !has_tvpower_firewall_rules() {
-                    log.push("Note: No TV Power firewall allow rule found yet — if your phone cannot connect, right-click the tray icon and choose 'Allow Through Windows Firewall'.");
-                }
-                Some(handle)
-            }
+            Ok(handle) => Some(handle),
             Err(e) => {
                 show_info_box(
                     "TV Power PC Server — Could Not Start",
@@ -274,6 +334,10 @@ pub fn run_tray_app() {
         local_server,
         service_mode: service_active,
         user_stopped: false,
+        fw_blocked: false,
+        fw_has_rules: true,
+        pairing_locked: false,
+        paired_count: 0,
         connected_name: String::new(),
         active_pin: String::new(),
         active_pin_who: String::new(),
@@ -288,12 +352,17 @@ pub fn run_tray_app() {
     });
 
     refresh_tray_visuals(false);
+    trim_working_set();
+    refresh_firewall_status_async(hwnd as usize, true);
     if service_active {
         let hwnd_raw = hwnd as usize;
         let _ = thread::spawn(move || {
             thread::sleep(Duration::from_millis(900));
             let svc_ver = query_service_version();
-            if is_service_installed() && svc_ver.as_deref() != Some(updater::CURRENT_VERSION) {
+            if is_service_installed()
+                && is_service_running()
+                && svc_ver.as_deref() != Some(updater::CURRENT_VERSION)
+            {
                 let current_desc = svc_ver.as_deref().unwrap_or("an older version (<= 2.1.7)");
                 let msg = format!(
                     "The installed TV Power Windows Service is running {}.\n\n\
@@ -314,24 +383,56 @@ pub fn run_tray_app() {
     // (including seamless runtime switches between User Mode and Service Mode).
     {
         let hwnd_raw = hwnd as usize;
-        let _ = thread::Builder::new().name("tvp-tray-poll".into()).spawn(move || {
+        let _ = thread::Builder::new()
+            .name("tvp-tray-poll".into())
+            .stack_size(128 * 1024)
+            .spawn(move || {
             let mut last_notified_pin = String::new();
             let mut was_connected = false;
             let mut was_svc_running = false;
+            let mut missing_svc_polls: u8 = 0;
+            let mut trimmed_after_startup = false;
+            let started_at = std::time::Instant::now();
             loop {
                 thread::sleep(Duration::from_millis(500));
-                let in_svc_mode = {
-                    let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
-                    let Some(ref st) = *guard else { break };
-                    st.service_mode
+                if !trimmed_after_startup && started_at.elapsed() >= Duration::from_secs(3) {
+                    trimmed_after_startup = true;
+                    trim_working_set();
+                }
+                let rem = PENDING_TRIM_TICKS.load(Ordering::Relaxed);
+                if rem > 0 {
+                    if rem == 1 {
+                        PENDING_TRIM_TICKS.store(0, Ordering::Relaxed);
+                        trim_working_set();
+                    } else {
+                        PENDING_TRIM_TICKS.store(rem - 1, Ordering::Relaxed);
+                    }
+                }
+                let (in_svc_mode, close_expired_user_pin) = {
+                    let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+                    let Some(ref mut st) = *guard else { break };
+                    let expired_user_pin = !st.service_mode
+                        && (!st.active_pin.is_empty() || !st.pin_hwnd.is_null())
+                        && st.auth.active_pin().is_none();
+                    let had_pin_window = !st.pin_hwnd.is_null();
+                    if expired_user_pin {
+                        st.active_pin.clear();
+                        st.active_pin_who.clear();
+                    }
+                    (st.service_mode, expired_user_pin && had_pin_window)
                 };
                 if !in_svc_mode {
                     was_svc_running = false;
                     was_connected = false;
+                    missing_svc_polls = 0;
                     last_notified_pin.clear();
+                    if close_expired_user_pin {
+                        unsafe { PostMessageW(hwnd_raw as HWND, WM_CLOSE_PIN, 0, 0); }
+                    }
                     continue;
                 }
                 if let Some(resp) = query_service_ipc("STATUS") {
+                    missing_svc_polls = 0;
                     if !was_svc_running {
                         was_svc_running = true;
                         unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
@@ -341,7 +442,10 @@ pub fn run_tray_app() {
                         let conn = parts[1].to_string();
                         let pin = parts[2].to_string();
                         let who = parts[3].to_string();
+                        let paired_n = parts.get(4).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+                        let locked = parts.get(5).is_some_and(|s| *s == "1");
                         let mut notify_pin = false;
+                        let mut close_pin = false;
                         let mut notify_connected = false;
                         {
                             let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -349,9 +453,16 @@ pub fn run_tray_app() {
                             st.connected_name = conn.clone();
                             st.active_pin = pin.clone();
                             st.active_pin_who = who;
+                            st.paired_count = paired_n;
+                            st.pairing_locked = locked;
                             if !pin.is_empty() && pin != last_notified_pin {
                                 last_notified_pin = pin;
                                 notify_pin = true;
+                            } else if pin.is_empty() {
+                                last_notified_pin.clear();
+                                if !st.pin_hwnd.is_null() {
+                                    close_pin = true;
+                                }
                             }
                             if !conn.is_empty() && !was_connected {
                                 was_connected = true;
@@ -366,6 +477,8 @@ pub fn run_tray_app() {
                         }
                         if notify_connected {
                             unsafe { PostMessageW(hwnd_raw as HWND, WM_CLIENT_CONNECTED, 0, 0); }
+                        } else if close_pin {
+                            unsafe { PostMessageW(hwnd_raw as HWND, WM_CLOSE_PIN, 0, 0); }
                         }
                     }
                 } else {
@@ -376,9 +489,17 @@ pub fn run_tray_app() {
                         }
                         unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
                     }
-                    // Self-heal if the Windows Service was uninstalled while tray stayed alive
-                    if !is_service_installed() {
-                        resume_user_mode_after_service_removal(hwnd_raw);
+                    // Self-heal if the Windows Service was uninstalled while tray stayed alive,
+                    // debounced (~6 s) so an in-place `--install-service` upgrade never races with
+                    // the tray stealing TCP port 47891 between delete and recreate.
+                    if is_service_installed() {
+                        missing_svc_polls = 0;
+                    } else {
+                        missing_svc_polls = missing_svc_polls.saturating_add(1);
+                        if missing_svc_polls >= 12 {
+                            missing_svc_polls = 0;
+                            resume_user_mode_after_service_removal(hwnd_raw);
+                        }
                     }
                 }
             }
@@ -401,6 +522,9 @@ pub fn run_tray_app() {
             unsafe { DestroyWindow(st.log_hwnd); }
         }
         remove_tray_icon(st.hwnd);
+        // Destroy TVPowerTrayWindow *before* stopping the server so COM/Shell broadcasts cannot
+        // deadlock against an unpumped top-level window and a quick relaunch never sees a ghost.
+        unsafe { DestroyWindow(st.hwnd); }
         if let Some(srv) = st.local_server {
             srv.stop();
         }
@@ -410,6 +534,8 @@ pub fn run_tray_app() {
             DestroyIcon(st.icon_blocked);
         }
     }
+    // Exit explicitly once cleanup finishes so no detached background thread can linger as a zombie.
+    std::process::exit(0);
 }
 
 unsafe extern "system" fn tray_wnd_proc(
@@ -418,7 +544,18 @@ unsafe extern "system" fn tray_wnd_proc(
     wParam: WPARAM,
     lParam: LPARAM,
 ) -> LRESULT {
+    let tb_msg = TASKBAR_CREATED_MSG.load(Ordering::Relaxed);
+    if tb_msg != 0 && msg == tb_msg {
+        refresh_tray_visuals(false);
+        return 0;
+    }
     match msg {
+        WM_ENDSESSION => {
+            if wParam != 0 {
+                PostQuitMessage(0);
+            }
+            0
+        }
         WM_TRAYICON => {
             let ev = (lParam & 0xFFFF) as u32;
             if ev == WM_RBUTTONUP || ev == WM_LBUTTONUP || ev == WM_CONTEXTMENU || ev == WM_LBUTTONDBLCLK {
@@ -427,10 +564,15 @@ unsafe extern "system" fn tray_wnd_proc(
             0
         }
         WM_NOTIFY_PIN => {
-            show_or_update_pin_window();
+            show_or_update_pin_window(false);
             0
         }
         WM_CLIENT_CONNECTED => {
+            close_pin_window();
+            refresh_tray_visuals(true);
+            0
+        }
+        WM_CLOSE_PIN => {
             close_pin_window();
             refresh_tray_visuals(true);
             0
@@ -450,7 +592,7 @@ unsafe extern "system" fn tray_wnd_proc(
                     toggle_server_running();
                 }
                 IDM_SHOW_PIN => {
-                    show_or_update_pin_window();
+                    show_or_update_pin_window(true);
                 }
                 IDM_VIEW_LOGS => {
                     open_or_focus_log_window();
@@ -467,15 +609,62 @@ unsafe extern "system" fn tray_wnd_proc(
                 IDM_AUTOSTART => {
                     set_autostart(!is_autostart_enabled());
                 }
-                IDM_CLEAR_TOKENS => {
-                    let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Some(ref st) = *guard {
-                        if st.service_mode {
-                            let _ = query_service_ipc("CLEAR");
+                IDM_TOGGLE_PAIR_LOCK => {
+                    let (svc_mode, next_locked) = {
+                        let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(ref mut st) = *guard {
+                            let cur = if st.service_mode {
+                                st.pairing_locked
+                            } else {
+                                st.auth.is_pairing_locked()
+                            };
+                            let next = !cur;
+                            st.pairing_locked = next;
+                            if !st.service_mode {
+                                st.auth.set_pairing_locked(next);
+                                st.log.push(if next {
+                                    "Locked new pairing requests."
+                                } else {
+                                    "Unlocked new pairing requests."
+                                });
+                            }
+                            if next {
+                                st.active_pin.clear();
+                                st.active_pin_who.clear();
+                            }
+                            (st.service_mode, next)
                         } else {
-                            st.auth.clear_tokens();
-                            st.log.push("Cleared all paired devices.");
+                            (false, false)
                         }
+                    };
+                    if next_locked {
+                        close_pin_window();
+                    }
+                    if svc_mode {
+                        let cmd = if next_locked { "LOCK_PAIR" } else { "UNLOCK_PAIR" };
+                        let _ = query_service_ipc(cmd);
+                    }
+                }
+                IDM_CLEAR_TOKENS => {
+                    let svc_mode = {
+                        let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(ref mut st) = *guard {
+                            // Clear %APPDATA% tokens even in Service Mode so revoked User Mode
+                            // tokens are never resurrected on service update or uninstall.
+                            st.auth.clear_tokens();
+                            st.active_pin.clear();
+                            st.active_pin_who.clear();
+                            if !st.service_mode {
+                                st.log.push("Cleared all paired devices.");
+                            }
+                            st.service_mode
+                        } else {
+                            false
+                        }
+                    };
+                    close_pin_window();
+                    if svc_mode {
+                        let _ = query_service_ipc("CLEAR");
                     }
                 }
                 IDM_FIX_FIREWALL => {
@@ -484,7 +673,13 @@ unsafe extern "system" fn tray_wnd_proc(
                     let _ = thread::spawn(move || {
                         for _ in 0..20 {
                             thread::sleep(Duration::from_millis(500));
-                            if !is_firewall_blocking_exe() && has_tvpower_firewall_rules() {
+                            let blocked = is_firewall_blocking_exe();
+                            let has_rules = has_tvpower_firewall_rules();
+                            if !blocked && has_rules {
+                                if let Some(ref mut st) = *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
+                                    st.fw_blocked = false;
+                                    st.fw_has_rules = true;
+                                }
                                 unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
                                 break;
                             }
@@ -498,6 +693,10 @@ unsafe extern "system" fn tray_wnd_proc(
                         for _ in 0..20 {
                             thread::sleep(Duration::from_millis(500));
                             if !has_tvpower_firewall_rules() {
+                                if let Some(ref mut st) = *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
+                                    st.fw_blocked = is_firewall_blocking_exe();
+                                    st.fw_has_rules = false;
+                                }
                                 unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
                                 break;
                             }
@@ -561,6 +760,8 @@ pub(super) fn install_service_keeping_tray(hwnd_raw: usize) {
             }
         }
         unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+        trim_working_set();
+        schedule_tray_trim();
     });
 }
 
@@ -607,6 +808,8 @@ fn resume_user_mode_after_service_removal(hwnd_raw: usize) {
         }
     }
     unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+    trim_working_set();
+    schedule_tray_trim();
 }
 
 /// Prompts the user with a warning explaining what changes when removing the Windows Service,
@@ -620,6 +823,8 @@ fn uninstall_service_keeping_tray(hwnd_raw: usize) {
                        • Automatic startup on boot will stop unless you enable \"Start on Windows Boot\" in the tray menu\n\n\
                        You can reinstall the Windows Service anytime from the tray icon.";
         if !ask_warning_yes_no_box("TV Power PC Server — Uninstall Windows Service?", warning) {
+            trim_working_set();
+            schedule_tray_trim();
             return;
         }
 
@@ -644,28 +849,48 @@ fn uninstall_service_keeping_tray(hwnd_raw: usize) {
             resume_user_mode_after_service_removal(hwnd_raw);
         } else {
             unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+            trim_working_set();
+            schedule_tray_trim();
         }
     });
 }
 
 fn toggle_server_running() {
-    let action = {
+    let svc_check = {
+        let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().map(|st| (st.service_mode, st.hwnd as usize))
+    };
+    let Some((is_svc, hwnd_raw)) = svc_check else { return };
+    if is_svc {
+        let alive = query_service_ipc("STATUS").is_some();
+        let arg = if alive { "--stop-service" } else { "--start-service" };
+        if let Some(ref st) = *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
+            st.log.push(if alive {
+                "Requesting Windows Service stop..."
+            } else {
+                "Requesting Windows Service start..."
+            });
+        }
+        let _ = thread::spawn(move || {
+            run_elevated_self(arg);
+            for _ in 0..16 {
+                thread::sleep(Duration::from_millis(350));
+                unsafe {
+                    PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0);
+                }
+            }
+        });
+        return;
+    }
+
+    let stop_srv = {
         let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(ref mut st) = *guard else { return };
-        if st.service_mode {
-            let alive = query_service_ipc("STATUS").is_some();
-            if alive {
-                st.log.push("Requesting Windows Service stop...");
-                Some(("--stop-service", None, st.hwnd as usize))
-            } else {
-                st.log.push("Requesting Windows Service start...");
-                Some(("--start-service", None, st.hwnd as usize))
-            }
-        } else if let Some(srv) = st.local_server.take() {
+        if let Some(srv) = st.local_server.take() {
             st.user_stopped = true;
             st.connected_name.clear();
             st.active_pin.clear();
-            Some(("", Some(srv), st.hwnd as usize))
+            Some(srv)
         } else {
             // Start server
             let hwnd_raw = st.hwnd as usize;
@@ -685,21 +910,33 @@ fn toggle_server_running() {
         }
     };
 
-    if let Some((svc_arg, maybe_srv, hwnd_raw)) = action {
-        if let Some(srv) = maybe_srv {
-            srv.stop();
-            close_pin_window();
-        } else if !svc_arg.is_empty() {
-            run_elevated_self(svc_arg);
-            let _ = thread::spawn(move || {
-                for _ in 0..16 {
-                    thread::sleep(Duration::from_millis(400));
-                    unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
-                }
-            });
-        }
+    if let Some(srv) = stop_srv {
+        srv.stop();
+        close_pin_window();
     }
     refresh_tray_visuals(true);
+}
+
+pub(super) fn decline_active_pairing() {
+    let svc_mode = {
+        let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(ref mut st) = *guard {
+            st.active_pin.clear();
+            st.active_pin_who.clear();
+            if !st.service_mode {
+                if let Some(ip) = st.auth.decline_active_pin() {
+                    st.log.push(format!("Declined pairing request from {} (blocked 15m).", ip));
+                }
+            }
+            st.service_mode
+        } else {
+            false
+        }
+    };
+    if svc_mode {
+        let _ = query_service_ipc("DECLINE_PIN");
+    }
+    close_pin_window();
 }
 
 unsafe fn show_tray_menu(hwnd: HWND) {
@@ -707,18 +944,28 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     if menu.is_null() {
         return;
     }
-    let (svc_mode, local_running, conn, pin, ip) = {
-        let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(ref st) = *guard {
+    let live_ip = local_lan_ip();
+    let (svc_mode, local_running, conn, pin, ip, fw_blocked, fw_has_rules, pair_locked, paired_n) = {
+        let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(ref mut st) = *guard {
+            if !live_ip.is_empty() && live_ip != "127.0.0.1" {
+                st.lan_ip = live_ip.clone();
+            }
+            let locked = if st.service_mode { st.pairing_locked } else { st.auth.is_pairing_locked() };
+            let count = if st.service_mode { st.paired_count } else { st.auth.paired_count() };
             (
                 st.service_mode,
                 st.local_server.is_some(),
                 st.connected_name.clone(),
                 st.active_pin.clone(),
                 st.lan_ip.clone(),
+                st.fw_blocked,
+                st.fw_has_rules,
+                locked,
+                count,
             )
         } else {
-            (false, false, String::new(), String::new(), local_lan_ip())
+            (false, false, String::new(), String::new(), live_ip, false, true, false, 0)
         }
     };
 
@@ -775,8 +1022,6 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     AppendMenuW(menu, MF_STRING, IDM_CHECK_UPDATES, to_wide("Check for Updates…").as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
 
-    let fw_blocked = is_firewall_blocking_exe();
-    let fw_has_rules = has_tvpower_firewall_rules();
     if fw_has_rules && !fw_blocked {
         AppendMenuW(
             menu,
@@ -792,6 +1037,8 @@ unsafe fn show_tray_menu(hwnd: HWND) {
         };
         AppendMenuW(menu, MF_STRING, IDM_FIX_FIREWALL, to_wide(fw_label).as_ptr());
     }
+    // Re-check firewall status in the background so any external change shows on next open
+    refresh_firewall_status_async(hwnd as usize, false);
 
     let svc_installed = is_service_installed();
     if svc_installed {
@@ -826,6 +1073,10 @@ unsafe fn show_tray_menu(hwnd: HWND) {
         };
         AppendMenuW(menu, auto_flags, IDM_AUTOSTART, to_wide("Start on Windows Boot").as_ptr());
     }
+    if paired_n > 0 || pair_locked {
+        let lock_flags = if pair_locked { MF_STRING | MF_CHECKED } else { MF_STRING };
+        AppendMenuW(menu, lock_flags, IDM_TOGGLE_PAIR_LOCK, to_wide("Lock New Pairings").as_ptr());
+    }
     AppendMenuW(menu, MF_STRING, IDM_CLEAR_TOKENS, to_wide("Clear All Paired Devices").as_ptr());
     if !svc_mode && !svc_installed {
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
@@ -837,6 +1088,8 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     SetForegroundWindow(hwnd);
     TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, hwnd, null());
     DestroyMenu(menu);
+    trim_working_set();
+    schedule_tray_trim();
 }
 
 

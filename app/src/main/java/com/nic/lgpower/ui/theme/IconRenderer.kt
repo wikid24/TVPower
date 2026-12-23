@@ -59,32 +59,120 @@ object IconRenderer {
         cache.put("file:$path", bitmap)
     }
 
+    /** Returns a software-readable, non-recycled copy of [bmp], or null if unusable. */
+    private fun ensureSoftwareReadable(bmp: Bitmap): Bitmap? {
+        if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return null
+        if (bmp.config == Bitmap.Config.HARDWARE) {
+            return runCatching { bmp.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+        }
+        return bmp
+    }
+
     /**
-     * Center-crops [src] into an anti-aliased circle, optionally downscaling to [maxSizePx]
+     * Renders [src] into an anti-aliased circle, optionally downscaling to [maxSizePx]
      * (useful for RemoteViews/widgets to keep Binder payloads tiny) and caching under [cacheKey].
+     *
+     * - Square / near-square icons (`aspect <= 1.25`) fill the circle edge-to-edge.
+     * - Wide landscape TV banners (e.g. NVIDIA Shield 320×180 Leanback banners & Roku banners)
+     *   are aspect-fitted inside the circle's inscribed safe area over a seamless gradient sampled
+     *   from the banner's own top/bottom edges so wide wordmarks aren't clipped off.
      */
     fun toCircle(src: Bitmap, cacheKey: String? = null, maxSizePx: Int = 0): Bitmap {
         val fullKey = cacheKey?.let { if (maxSizePx > 0) "circle:$it:$maxSizePx" else "circle:$it" }
         if (fullKey != null) {
             cache.get(fullKey)?.takeIf { !it.isRecycled }?.let { return it }
         }
-        val cropSize = minOf(src.width, src.height)
-        val outSize = if (maxSizePx > 0) minOf(cropSize, maxSizePx).coerceAtLeast(1) else cropSize
+        val readable = ensureSoftwareReadable(src) ?: return src
+        val w = readable.width
+        val h = readable.height
+
+        val isWideBanner = w > h * 1.25f
+        val baseSize = if (isWideBanner) maxOf(w, h).coerceAtMost(256) else minOf(w, h)
+        val outSize = if (maxSizePx > 0) minOf(baseSize, maxSizePx).coerceAtLeast(1) else baseSize
         val out = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        canvas.drawCircle(outSize / 2f, outSize / 2f, outSize / 2f, paint)
-        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-        val sx = (src.width - cropSize) / 2
-        val sy = (src.height - cropSize) / 2
-        canvas.drawBitmap(
-            src,
-            Rect(sx, sy, sx + cropSize, sy + cropSize),
-            RectF(0f, 0f, outSize.toFloat(), outSize.toFloat()),
-            paint,
-        )
+        val sizeF = outSize.toFloat()
+        val radius = sizeF / 2f
+
+        val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        canvas.drawCircle(radius, radius, radius, maskPaint)
+
+        val layerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+        }
+        val savedLayer = canvas.saveLayer(0f, 0f, sizeF, sizeF, layerPaint)
+        val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        if (isWideBanner) {
+            // Seamlessly extend the banner's own top & bottom edge colors into the circular backdrop
+            val fallbackBg = extractDominantColor(readable, fallback = 0xFF1E1E24.toInt())
+            val topBg = sampleHorizontalEdgeColor(readable, top = true, fallback = fallbackBg)
+            val botBg = sampleHorizontalEdgeColor(readable, top = false, fallback = topBg)
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                if (topBg == botBg) {
+                    color = topBg
+                } else {
+                    shader = android.graphics.LinearGradient(
+                        0f,
+                        0f,
+                        0f,
+                        sizeF,
+                        topBg,
+                        botBg,
+                        android.graphics.Shader.TileMode.CLAMP,
+                    )
+                }
+            }
+            canvas.drawRect(0f, 0f, sizeF, sizeF, bgPaint)
+
+            // Fit the full banner inside the circle's inscribed rectangle (94% for crisp edge margin)
+            val aspect = w.toFloat() / h.toFloat()
+            val maxInscribedW = sizeF / kotlin.math.sqrt(1f + (1f / (aspect * aspect)))
+            val dstW = maxInscribedW * 0.94f
+            val dstH = dstW / aspect
+            val left = (sizeF - dstW) / 2f
+            val top = (sizeF - dstH) / 2f
+            canvas.drawBitmap(readable, null, RectF(left, top, left + dstW, top + dstH), bmpPaint)
+        } else {
+            val cropSize = minOf(w, h)
+            val sx = (w - cropSize) / 2
+            val sy = (h - cropSize) / 2
+            canvas.drawBitmap(
+                readable,
+                Rect(sx, sy, sx + cropSize, sy + cropSize),
+                RectF(0f, 0f, sizeF, sizeF),
+                bmpPaint,
+            )
+        }
+        canvas.restoreToCount(savedLayer)
+
         if (fullKey != null) cache.put(fullKey, out)
         return out
+    }
+
+    /** Samples the dominant opaque color along the top or bottom edge strip of a wide TV banner. */
+    private fun sampleHorizontalEdgeColor(bmp: Bitmap, top: Boolean, fallback: Int): Int {
+        val readable = ensureSoftwareReadable(bmp) ?: return fallback
+        val w = readable.width
+        val h = readable.height
+        val y = if (top) (h * 0.04f).toInt().coerceIn(0, h - 1) else (h * 0.96f).toInt().coerceIn(0, h - 1)
+        val step = (w / 24).coerceAtLeast(1)
+        val counts = HashMap<Int, Int>(16)
+        val reps = HashMap<Int, Int>(16)
+        var x = step / 2
+        while (x < w) {
+            val px = readable.getPixel(x, y)
+            if (Color.alpha(px) >= 200) {
+                val opaque = Color.rgb(Color.red(px), Color.green(px), Color.blue(px))
+                val bucket = ((Color.red(opaque) ushr 3) shl 10) or
+                    ((Color.green(opaque) ushr 3) shl 5) or
+                    (Color.blue(opaque) ushr 3)
+                counts[bucket] = (counts[bucket] ?: 0) + 1
+                reps.putIfAbsent(bucket, opaque)
+            }
+            x += step
+        }
+        val bestBucket = counts.maxByOrNull { it.value }?.key ?: return fallback
+        return reps[bestBucket] ?: fallback
     }
 
     /**
@@ -97,15 +185,15 @@ object IconRenderer {
         if (fullKey != null) {
             cache.get(fullKey)?.takeIf { !it.isRecycled }?.let { return it }
         }
-        val w = src.width
-        val h = src.height
-        if (w <= 0 || h <= 0) return toCircle(src, cacheKey)
+        val readable = ensureSoftwareReadable(src) ?: return src
+        val w = readable.width
+        val h = readable.height
         val hasAlphaCorners =
-            Color.alpha(src.getPixel(0, 0)) < 240 ||
-                Color.alpha(src.getPixel(w - 1, 0)) < 240 ||
-                Color.alpha(src.getPixel(0, h - 1)) < 240 ||
-                Color.alpha(src.getPixel(w - 1, h - 1)) < 240
-        if (!hasAlphaCorners) return toCircle(src, cacheKey)
+            Color.alpha(readable.getPixel(0, 0)) < 240 ||
+                Color.alpha(readable.getPixel(w - 1, 0)) < 240 ||
+                Color.alpha(readable.getPixel(0, h - 1)) < 240 ||
+                Color.alpha(readable.getPixel(w - 1, h - 1)) < 240
+        if (!hasAlphaCorners) return toCircle(readable, cacheKey, maxSizePx = targetSize)
 
         val size = targetSize.coerceAtLeast(64)
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -118,7 +206,7 @@ object IconRenderer {
         val pad = size * 0.19f
         val dst = RectF(pad, pad, size - pad, size - pad)
         val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        canvas.drawBitmap(src, null, dst, bmpPaint)
+        canvas.drawBitmap(readable, null, dst, bmpPaint)
         if (fullKey != null) cache.put(fullKey, out)
         return out
     }
@@ -130,23 +218,24 @@ object IconRenderer {
         size: Int,
         textColor: Int = Color.WHITE,
     ): Bitmap {
+        val safeSize = size.coerceAtLeast(1)
         val letter = title.firstOrNull { it.isLetter() }?.uppercaseChar()?.toString()
             ?: title.firstOrNull()?.uppercaseChar()?.toString()
             ?: "?"
-        val key = "letter:$letter:$bgColor:$textColor:$size"
+        val key = "letter:$letter:$bgColor:$textColor:$safeSize"
         cache.get(key)?.takeIf { !it.isRecycled }?.let { return it }
 
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
-        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+        canvas.drawCircle(safeSize / 2f, safeSize / 2f, safeSize / 2f, paint)
         paint.apply {
             color = textColor
-            textSize = size * 0.42f
+            textSize = safeSize * 0.42f
             textAlign = Paint.Align.CENTER
             typeface = Typeface.DEFAULT_BOLD
         }
-        canvas.drawText(letter, size / 2f, size / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
+        canvas.drawText(letter, safeSize / 2f, safeSize / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
         cache.put(key, bmp)
         return bmp
     }
@@ -157,9 +246,9 @@ object IconRenderer {
      * to the dominant non-transparent pixel or [fallback]).
      */
     fun extractDominantColor(bmp: Bitmap, fallback: Int = 0xFF333355.toInt()): Int {
-        val w = bmp.width
-        val h = bmp.height
-        if (w <= 0 || h <= 0) return fallback
+        val readable = ensureSoftwareReadable(bmp) ?: return fallback
+        val w = readable.width
+        val h = readable.height
         val stepX = (w / 12).coerceAtLeast(1)
         val stepY = (h / 12).coerceAtLeast(1)
         val hsv = FloatArray(3)
@@ -170,7 +259,7 @@ object IconRenderer {
         while (y < h) {
             var x = stepX / 2
             while (x < w) {
-                val px = bmp.getPixel(x, y)
+                val px = readable.getPixel(x, y)
                 if (Color.alpha(px) >= 180) {
                     val bucket = ((Color.red(px) ushr 4) shl 8) or
                         ((Color.green(px) ushr 4) shl 4) or

@@ -28,8 +28,6 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.widget.doAfterTextChanged
 import com.nic.lgpower.BuildConfig
 import com.nic.lgpower.R
@@ -45,7 +43,6 @@ import com.nic.lgpower.core.ReleaseNotes
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.core.network.LowLatencyWifi
-import com.nic.lgpower.core.toCommandResult
 import com.nic.lgpower.devices.RemoteDriverRegistry
 import com.nic.lgpower.devices.RemoteKey
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
@@ -61,7 +58,6 @@ import com.nic.lgpower.devices.pc.WifiPcProto
 import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.roku.RokuProto
 import com.nic.lgpower.devices.samsung.SamsungProto
-import com.nic.lgpower.devices.samsung.SamsungTvClient
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeController
 import com.nic.lgpower.devices.webos.LgIrCodes
@@ -128,12 +124,9 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                     volumeSentLevel = level
                     AppExecutors.io {
                         try {
-                            when {
-                                sonyMode -> sonyClient.setVolume(level)
-                                kodiMode -> kodiClient.setVolume(level)
-                                plexMode -> plexClient.setVolume(level)
-                                jellyfinMode -> jellyfinClient.setVolume(level)
-                                else -> client.setVolume(level)
+                            val dev = TvStore.active(appPrefs)
+                            if (dev != null) {
+                                RemoteDriverRegistry.forDevice(dev)?.setVolume(this@setupMainPillsAndTouchpads, appPrefs, dev, level)
                             }
                         } finally { volumeSending.set(false) }
                     }
@@ -181,13 +174,10 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                 // this one the TV ends up at the older level, so wait it out first.
                 val until = System.currentTimeMillis() + 1_500
                 while (volumeSending.get() && System.currentTimeMillis() < until) Thread.sleep(20)
-                when {
-                    sonyMode -> sonyClient.setVolume(level)
-                    kodiMode -> kodiClient.setVolume(level)
-                    plexMode -> plexClient.setVolume(level)
-                    jellyfinMode -> jellyfinClient.setVolume(level)
-                    else -> {
-                        client.setVolume(level)
+                val dev = TvStore.active(appPrefs)
+                if (dev != null) {
+                    RemoteDriverRegistry.forDevice(dev)?.setVolume(this@setupMainPillsAndTouchpads, appPrefs, dev, level)
+                    if (lgMode) {
                         client.settleVolume(level)
                         scheduleVolumeRefresh()
                     }
@@ -365,11 +355,11 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
     }
     exitTouchpadFn = ::exitTouchpad
 
-    // Overlay & pad-surface multi-touch gestures (haptics per-device, off by default)
+    // Overlay & pad-surface multi-touch gestures (lazily created on first touch so startup avoids eager client init)
     val touchpadHaptic = { TvStore.devBool(appPrefs, PREF_TOUCHPAD_HAPTIC, false) }
-    val overlayGesture = LgTouchpadGesture(client, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
-    val shieldOverlayMouseGesture = ShieldTouchpadGesture(shieldMouseClient, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
-    val shieldPadMouseGesture = ShieldTouchpadGesture(shieldMouseClient, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
+    val overlayGesture by lazy { LgTouchpadGesture(client, resources.displayMetrics.density, hapticMovePx, touchpadHaptic) }
+    val shieldOverlayMouseGesture by lazy { ShieldTouchpadGesture(shieldMouseClient, resources.displayMetrics.density, hapticMovePx, touchpadHaptic) }
+    val shieldPadMouseGesture by lazy { ShieldTouchpadGesture(shieldMouseClient, resources.displayMetrics.density, hapticMovePx, touchpadHaptic) }
     val shieldStepPx = 28f * resources.displayMetrics.density
     var shieldPadMoved = false
     var shieldPadAccX = 0f
@@ -438,48 +428,50 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             .start()
     }
     val swipePadHaptic = { TvStore.devBool(appPrefs, PREF_SWIPE_PAD_HAPTIC, false) }
-    val swipePadGesture = SwipePadGesture(
-        density = resources.displayMetrics.density,
-        hapticEnabled = swipePadHaptic,
-        onDirection = { dir ->
-            val cueId = when (dir) {
-                SwipePadGesture.Direction.UP -> R.id.iv_swipe_up
-                SwipePadGesture.Direction.DOWN -> R.id.iv_swipe_down
-                SwipePadGesture.Direction.LEFT -> R.id.iv_swipe_left
-                SwipePadGesture.Direction.RIGHT -> R.id.iv_swipe_right
-            }
-            pulseSwipeCue(cueId, 0.32f)
-            sendKeyCommand(haptic = false) {
-                val key = when (dir) {
-                    SwipePadGesture.Direction.UP -> RemoteKey.UP
-                    SwipePadGesture.Direction.DOWN -> RemoteKey.DOWN
-                    SwipePadGesture.Direction.LEFT -> RemoteKey.LEFT
-                    SwipePadGesture.Direction.RIGHT -> RemoteKey.RIGHT
+    val swipePadGesture by lazy {
+        SwipePadGesture(
+            density = resources.displayMetrics.density,
+            hapticEnabled = swipePadHaptic,
+            onDirection = { dir ->
+                val cueId = when (dir) {
+                    SwipePadGesture.Direction.UP -> R.id.iv_swipe_up
+                    SwipePadGesture.Direction.DOWN -> R.id.iv_swipe_down
+                    SwipePadGesture.Direction.LEFT -> R.id.iv_swipe_left
+                    SwipePadGesture.Direction.RIGHT -> R.id.iv_swipe_right
                 }
-                dispatchActiveRemoteKey(key)
-            }
-        },
-        onOkTap = {
-            pulseSwipeCue(R.id.iv_swipe_center, 0.45f)
-            sendKeyCommand(haptic = false) { dispatchActiveRemoteKey(RemoteKey.OK) }
-        },
-        onOkHoldStart = {
-            pulseSwipeCue(R.id.iv_swipe_center, 0.45f)
-            if (shieldMode) {
-                sendKeyCommand(haptic = false) { shieldClient.sendKey(ShieldProto.KEYCODE_DPAD_CENTER, ShieldProto.DIR_START_LONG) }
-            } else {
+                pulseSwipeCue(cueId, 0.32f)
+                sendKeyCommand(haptic = false) {
+                    val key = when (dir) {
+                        SwipePadGesture.Direction.UP -> RemoteKey.UP
+                        SwipePadGesture.Direction.DOWN -> RemoteKey.DOWN
+                        SwipePadGesture.Direction.LEFT -> RemoteKey.LEFT
+                        SwipePadGesture.Direction.RIGHT -> RemoteKey.RIGHT
+                    }
+                    dispatchActiveRemoteKey(key)
+                }
+            },
+            onOkTap = {
+                pulseSwipeCue(R.id.iv_swipe_center, 0.45f)
                 sendKeyCommand(haptic = false) { dispatchActiveRemoteKey(RemoteKey.OK) }
-            }
-        },
-        onOkHoldEnd = {
-            if (shieldMode) {
-                sendShieldKeyRelease(ShieldProto.KEYCODE_DPAD_CENTER)
-            }
-        },
-    )
+            },
+            onOkHoldStart = {
+                pulseSwipeCue(R.id.iv_swipe_center, 0.45f)
+                if (shieldMode) {
+                    sendKeyCommand(haptic = false) { shieldClient.sendKey(ShieldProto.KEYCODE_DPAD_CENTER, ShieldProto.DIR_START_LONG) }
+                } else {
+                    sendKeyCommand(haptic = false) { dispatchActiveRemoteKey(RemoteKey.OK) }
+                }
+            },
+            onOkHoldEnd = {
+                if (shieldMode) {
+                    sendShieldKeyRelease(ShieldProto.KEYCODE_DPAD_CENTER)
+                }
+            },
+        )
+    }
 
     // Pad that stands in for the d-pad in Touchpad or Swipe Pad mode
-    val padGesture = LgTouchpadGesture(client, resources.displayMetrics.density, hapticMovePx, touchpadHaptic)
+    val padGesture by lazy { LgTouchpadGesture(client, resources.displayMetrics.density, hapticMovePx, touchpadHaptic) }
     findViewById<View>(R.id.btn_pad_air_mouse)?.apply {
         setOnClickListener { toggleAirMouse(it) }
         setOnLongClickListener { showAirMouseSensitivityPicker(it); true }
@@ -488,7 +480,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         if (navPadMode == NavPadMode.SWIPE_PAD) {
             return@setOnTouchListener swipePadGesture.onTouch(v, event)
         }
-        if (airMouseController.isActive) {
+        if (isAirMouseActive) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> airMouseController.setPaused(true)
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -529,7 +521,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    airMouseController.stabilizeForClick()
+                    if (isAirMouseActive) airMouseController.stabilizeForClick()
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     animPress(v)
                     if (pcCouchMode) {
@@ -581,7 +573,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         // Apply press animations BEFORE bindMouseButton / ov touch listener so mouse buttons aren't overwritten
         applyPressAnimations(ov)
         ov.setOnTouchListener { v, event ->
-            if (isLocked && airMouseController.isActive) {
+            if (isLocked && isAirMouseActive) {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> airMouseController.setPaused(true)
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {

@@ -28,6 +28,39 @@ object ColorUtil {
     fun contrastText(color: Int): Int =
         if (luminance(color) > 0.55f) 0xFF1A1A1A.toInt() else 0xFFFFFFFF.toInt()
 
+    /**
+     * Distinct, fixed transport tint for Wi-Fi PC (green) vs Bluetooth PC (blue) badges so both
+     * connections stay instantly distinguishable even when sharing the same device accent color.
+     */
+    fun pcTransportIconTint(isWifi: Boolean, bgColor: Int): Int {
+        val candidates = if (isWifi) {
+            intArrayOf(
+                0xFF34C759.toInt(), // vivid emerald (dark surfaces)
+                0xFF15803D.toInt(), // rich green (light surfaces)
+                0xFF86EFAC.toInt(), // bright mint green (saturated dark accents)
+                0xFF064E3B.toInt(), // deep forest green (bright/green accents)
+            )
+        } else {
+            intArrayOf(
+                0xFF5AC8FA.toInt(), // vivid sky blue (dark surfaces)
+                0xFF0066CC.toInt(), // classic Bluetooth blue (light surfaces)
+                0xFFBAE6FD.toInt(), // crisp ice blue (saturated dark accents)
+                0xFF0C2D6B.toInt(), // deep royal blue (bright/cyan accents)
+            )
+        }
+        fun score(fg: Int): Float {
+            val lumDiff = kotlin.math.abs(luminance(fg) - luminance(bgColor))
+            val dr = (Color.red(fg) - Color.red(bgColor)) / 255f
+            val dg = (Color.green(fg) - Color.green(bgColor)) / 255f
+            val db = (Color.blue(fg) - Color.blue(bgColor)) / 255f
+            val rgbDist = kotlin.math.sqrt((dr * dr + dg * dg + db * db) / 3f)
+            return lumDiff * 0.75f + rgbDist * 0.25f
+        }
+        val preferred = if (luminance(bgColor) > 0.55f) candidates[1] else candidates[0]
+        if (score(preferred) >= 0.34f) return preferred
+        return candidates.maxBy { score(it) }
+    }
+
     /** "#RRGGBB" (alpha dropped) for display in the editor. */
     fun toHex(color: Int): String =
         String.format(Locale.US, "#%06X", 0xFFFFFF and color)

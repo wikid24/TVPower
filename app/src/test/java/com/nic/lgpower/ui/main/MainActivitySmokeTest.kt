@@ -170,4 +170,80 @@ class MainActivitySmokeTest {
 
         controller.pause().stop().destroy()
     }
+
+    @Test
+    fun skippedFirstRunSetup_opensEmptyStateWithoutRedirect_andCanEnterDemoMode() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val prefs = AppPrefs.get(ctx)
+        prefs.edit().clear().putBoolean(MainActivity.PREF_SKIPPED_SETUP, true).commit()
+
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        ShadowLooper.idleMainLooper()
+
+        assertTrue("Activity should stay open in zero-device preview mode", !activity.isFinishing)
+        assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.empty_device_body).visibility)
+        assertEquals(View.GONE, activity.findViewById<View>(R.id.tv_remote_body).visibility)
+        assertEquals(
+            activity.getString(R.string.main_no_device_title),
+            activity.findViewById<TextView>(R.id.tv_main_title).text.toString(),
+        )
+
+        // Switching into Demo Mode from the empty state transitions cleanly to a live demo remote
+        DemoMode.setEnabled(prefs, true)
+        activity.switchActiveDeviceInPlace(null)
+        ShadowLooper.idleMainLooper()
+
+        assertEquals(View.GONE, activity.findViewById<View>(R.id.empty_device_body).visibility)
+        assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.tv_remote_body).visibility)
+
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun zeroDevicePreview_doesNotInterceptHardwareVolumeKeys() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val prefs = AppPrefs.get(ctx)
+        prefs.edit().clear().putBoolean(MainActivity.PREF_SKIPPED_SETUP, true).commit()
+
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        ShadowLooper.idleMainLooper()
+
+        val volUp = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_VOLUME_UP)
+        val volDown = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
+        org.junit.Assert.assertFalse("Zero-device mode must not hijack Volume Up", activity.onKeyDown(volUp.keyCode, volUp))
+        org.junit.Assert.assertFalse("Zero-device mode must not hijack Volume Down", activity.onKeyDown(volDown.keyCode, volDown))
+
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    @Config(sdk = [26])
+    fun api26MinSdk_launchesMainSettingsSetupAndIconRendererCleanly() {
+        val mainCtrl = Robolectric.buildActivity(MainActivity::class.java).setup()
+        ShadowLooper.idleMainLooper()
+        mainCtrl.pause().stop().destroy()
+
+        val settingsCtrl = Robolectric.buildActivity(com.nic.lgpower.ui.settings.SettingsActivity::class.java).setup()
+        ShadowLooper.idleMainLooper()
+        settingsCtrl.pause().stop().destroy()
+
+        val setupCtrl = Robolectric.buildActivity(com.nic.lgpower.ui.setup.SetupActivity::class.java).setup()
+        ShadowLooper.idleMainLooper()
+        setupCtrl.pause().stop().destroy()
+
+        // Exercise IconRenderer wide banner fitting, zero-size clamp, and recycled bitmap guard on API 26
+        val wideBanner = android.graphics.Bitmap.createBitmap(320, 180, android.graphics.Bitmap.Config.ARGB_8888)
+        wideBanner.eraseColor(android.graphics.Color.rgb(20, 40, 80))
+        val circle = com.nic.lgpower.ui.theme.IconRenderer.toCircle(wideBanner, maxSizePx = 144)
+        assertEquals(144, circle.width)
+        assertEquals(144, circle.height)
+
+        val letter = com.nic.lgpower.ui.theme.IconRenderer.makeLetterCircle("Shield", android.graphics.Color.BLUE, 0)
+        assertEquals(1, letter.width)
+
+        wideBanner.recycle()
+        assertEquals(wideBanner, com.nic.lgpower.ui.theme.IconRenderer.toCircle(wideBanner))
+    }
 }

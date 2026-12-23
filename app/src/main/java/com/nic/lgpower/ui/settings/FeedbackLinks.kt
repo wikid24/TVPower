@@ -8,11 +8,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
-import com.nic.lgpower.R
 import com.nic.lgpower.BuildConfig
+import com.nic.lgpower.R
 
 /** Opens a prefilled GitHub issue on wikid24/TVPower for feedback and bug reports. */
-object ContactMail {
+object FeedbackLinks {
     const val ISSUES_URL = "https://github.com/wikid24/TVPower/issues"
     const val NEW_ISSUE_URL = "https://github.com/wikid24/TVPower/issues/new"
 

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/page_backup"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -40,7 +39,7 @@
         android:paddingVertical="8dp"
         android:clickable="true"
         android:focusable="true"
-        android:background="?attr/selectableItemBackground">
+        android:background="?android:attr/selectableItemBackground">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -72,7 +71,7 @@
             android:layout_height="16dp"
             android:src="@drawable/ic_chevron_right"
             android:scaleType="fitCenter"
-            app:tint="#555555" />
+            android:tint="#555555" />
 
     </LinearLayout>
 
@@ -90,7 +89,7 @@
         android:paddingVertical="8dp"
         android:clickable="true"
         android:focusable="true"
-        android:background="?attr/selectableItemBackground">
+        android:background="?android:attr/selectableItemBackground">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -122,7 +121,7 @@
             android:layout_height="16dp"
             android:src="@drawable/ic_chevron_right"
             android:scaleType="fitCenter"
-            app:tint="#555555" />
+            android:tint="#555555" />
 
     </LinearLayout>
 

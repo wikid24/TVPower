@@ -1,18 +1,5 @@
-//! Linux backend (zero third-party Rust crates):
-//! - Input injection:
-//!   1. `/dev/uinput` kernel virtual Mouse + Keyboard (works on Wayland, X11, GDM/SDDM/LightDM
-//!      login screens, polkit prompts, and TTYs).
-//!   2. Zero-admin fallback via runtime `dlopen("libX11.so.6")` + `dlopen("libXtst.so.6")` on X11
-//!      desktops when `/dev/uinput` isn't accessible without root.
-//! - Tray icon:
-//!   - Runtime `dlopen` of GTK3 + Ayatana/AppIndicator3 when a desktop session is active,
-//!     plus `notify-send` balloon for 6-digit pairing PINs, falling back cleanly to headless mode
-//!     under systemd / login screens.
-//! - Optional 1-command systemd + udev installer (`--install-service` / `--uninstall-service`).
+//! Linux input backends (/dev/uinput + X11 XTest fallback), sysfs lock LEDs, and system actions.
 
-#![cfg(target_os = "linux")]
-
-use crate::auth::AuthStore;
 use crate::hid_map::{
     ascii_to_hid, consumer_to_evdev, hid_to_evdev, MOD_LEFT_ALT, MOD_LEFT_CTRL, MOD_LEFT_GUI,
     MOD_LEFT_SHIFT, MOD_RIGHT_ALT, MOD_RIGHT_CTRL, MOD_RIGHT_GUI, MOD_RIGHT_SHIFT, MOUSE_LEFT,
@@ -23,15 +10,14 @@ use crate::protocol::{
     SYS_DISPLAY_EXTEND, SYS_DISPLAY_EXTERNAL, SYS_DISPLAY_INTERNAL, SYS_LOCK, SYS_MONITOR_OFF,
     SYS_REBOOT, SYS_SHUTDOWN, SYS_SLEEP,
 };
-use crate::server::{local_lan_ip, start_server, InputBackend, ServerNotice};
-use crate::updater;
-use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void, CString};
+use crate::server::InputBackend;
+use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::os::unix::io::AsRawFd;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
@@ -39,13 +25,13 @@ use std::time::Duration;
 
 extern "C" {
     fn ioctl(fd: c_int, request: c_ulong, ...) -> c_int;
-    fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
-    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    pub(super) fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
+    pub(super) fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
     fn gethostname(name: *mut c_char, len: usize) -> c_int;
-    fn geteuid() -> c_uint;
+    pub(super) fn geteuid() -> c_uint;
 }
 
-const RTLD_LAZY: c_int = 1;
+pub(super) const RTLD_LAZY: c_int = 1;
 
 // evdev event types & codes
 const EV_SYN: u16 = 0x00;
@@ -213,8 +199,8 @@ impl UinputState {
         })
     }
 
-    fn emit(&mut self, ev_type: u16, code: u16, value: i32) {
-        let ev = LinuxInputEvent {
+    fn make_event(ev_type: u16, code: u16, value: i32) -> LinuxInputEvent {
+        LinuxInputEvent {
             time: TimeVal {
                 tv_sec: 0,
                 tv_usec: 0,
@@ -222,14 +208,25 @@ impl UinputState {
             ev_type,
             code,
             value,
-        };
+        }
+    }
+
+    fn emit_batch(&mut self, events: &[LinuxInputEvent]) {
+        if events.is_empty() {
+            return;
+        }
         let bytes = unsafe {
             std::slice::from_raw_parts(
-                (&ev as *const LinuxInputEvent) as *const u8,
-                std::mem::size_of::<LinuxInputEvent>(),
+                events.as_ptr() as *const u8,
+                std::mem::size_of_val(events),
             )
         };
         let _ = self.file.write_all(bytes);
+    }
+
+    fn emit(&mut self, ev_type: u16, code: u16, value: i32) {
+        let ev = Self::make_event(ev_type, code, value);
+        self.emit_batch(&[ev]);
     }
 
     fn sync(&mut self) {
@@ -290,25 +287,28 @@ impl UinputState {
                 wheel,
                 pan,
             } => {
-                let mut any = false;
+                let mut batch = [Self::make_event(EV_SYN, SYN_REPORT, 0); 5];
+                let mut n = 0usize;
                 if *dx != 0 {
-                    self.emit(EV_REL, REL_X, *dx as i32);
-                    any = true;
+                    batch[n] = Self::make_event(EV_REL, REL_X, *dx as i32);
+                    n += 1;
                 }
                 if *dy != 0 {
-                    self.emit(EV_REL, REL_Y, *dy as i32);
-                    any = true;
+                    batch[n] = Self::make_event(EV_REL, REL_Y, *dy as i32);
+                    n += 1;
                 }
                 if *wheel != 0 {
-                    self.emit(EV_REL, REL_WHEEL, *wheel as i32);
-                    any = true;
+                    batch[n] = Self::make_event(EV_REL, REL_WHEEL, *wheel as i32);
+                    n += 1;
                 }
                 if *pan != 0 {
-                    self.emit(EV_REL, REL_HWHEEL, *pan as i32);
-                    any = true;
+                    batch[n] = Self::make_event(EV_REL, REL_HWHEEL, *pan as i32);
+                    n += 1;
                 }
-                if any {
-                    self.sync();
+                if n > 0 {
+                    batch[n] = Self::make_event(EV_SYN, SYN_REPORT, 0);
+                    n += 1;
+                    self.emit_batch(&batch[..n]);
                 }
             }
             InputEvent::MouseButton { button_bit, down } => {
@@ -791,7 +791,7 @@ impl XTestState {
     }
 }
 
-fn spawn_and_reap(mut cmd: Command) {
+pub(super) fn spawn_and_reap(mut cmd: Command) {
     if let Ok(mut child) = cmd.spawn() {
         let _ = thread::Builder::new().name("tvp-reap".into()).spawn(move || {
             let _ = child.wait();
@@ -917,449 +917,40 @@ impl InputBackend for LinuxInputBackend {
 
 /// Reads live NumLock / CapsLock / ScrollLock state from kernel `/sys/class/leds/*::*lock/brightness`
 /// (works with zero admin privileges on both Wayland and X11, reflecting physical keyboard toggles).
+/// Caches the discovered sysfs LED paths after the first scan so 500 ms polls avoid `read_dir`.
 fn read_linux_lock_leds() -> Option<u8> {
-    let entries = fs::read_dir("/sys/class/leds").ok()?;
-    let mut found_any = false;
-    let mut mask = 0u8;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name_str) = name.to_str() else { continue };
-        let bit = if name_str.ends_with("::numlock") {
-            LED_NUM_LOCK
-        } else if name_str.ends_with("::capslock") {
-            LED_CAPS_LOCK
-        } else if name_str.ends_with("::scrolllock") {
-            LED_SCROLL_LOCK
-        } else {
-            continue;
-        };
-        found_any = true;
-        if let Ok(val) = fs::read_to_string(entry.path().join("brightness")) {
-            if val.trim().parse::<u32>().unwrap_or(0) > 0 {
-                mask |= bit;
+    static LED_PATHS: std::sync::OnceLock<Vec<(PathBuf, u8)>> = std::sync::OnceLock::new();
+    let paths = LED_PATHS.get_or_init(|| {
+        let mut found = Vec::new();
+        if let Ok(entries) = fs::read_dir("/sys/class/leds") {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let Some(name_str) = name.to_str() else { continue };
+                let bit = if name_str.ends_with("::numlock") {
+                    LED_NUM_LOCK
+                } else if name_str.ends_with("::capslock") {
+                    LED_CAPS_LOCK
+                } else if name_str.ends_with("::scrolllock") {
+                    LED_SCROLL_LOCK
+                } else {
+                    continue;
+                };
+                found.push((entry.path().join("brightness"), bit));
             }
         }
-    }
-    if found_any { Some(mask) } else { None }
-}
-
-// ============================================================================
-// 3. Optional GTK3 + AppIndicator3 System Tray (runtime dlopen)
-// ============================================================================
-
-fn send_desktop_notification(title: &str, body: &str) {
-    let mut cmd = Command::new("notify-send");
-    cmd.args(["-a", "TV Power PC Server", title, body]);
-    spawn_and_reap(cmd);
-}
-
-unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
-    if std::env::var("DISPLAY").is_err() && std::env::var("WAYLAND_DISPLAY").is_err() {
-        return false;
-    }
-    let gtk = dlopen(b"libgtk-3.so.0\0".as_ptr() as *const c_char, RTLD_LAZY);
-    if gtk.is_null() {
-        return false;
-    }
-    let ind_lib = {
-        let a = dlopen(
-            b"libayatana-appindicator3.so.1\0".as_ptr() as *const c_char,
-            RTLD_LAZY,
-        );
-        if !a.is_null() {
-            a
-        } else {
-            dlopen(
-                b"libappindicator3.so.1\0".as_ptr() as *const c_char,
-                RTLD_LAZY,
-            )
-        }
-    };
-    if ind_lib.is_null() {
-        return false;
-    }
-
-    type GtkInitCheckFn = unsafe extern "C" fn(*mut c_int, *mut *mut *mut c_char) -> c_int;
-    type GtkMainFn = unsafe extern "C" fn();
-    type GtkMainQuitFn = unsafe extern "C" fn();
-    type GtkMenuNewFn = unsafe extern "C" fn() -> *mut c_void;
-    type GtkMenuItemNewLabelFn = unsafe extern "C" fn(*const c_char) -> *mut c_void;
-    type GtkMenuShellAppendFn = unsafe extern "C" fn(*mut c_void, *mut c_void);
-    type GtkWidgetShowAllFn = unsafe extern "C" fn(*mut c_void);
-    type GtkWidgetSetSensitiveFn = unsafe extern "C" fn(*mut c_void, c_int);
-    type GSignalConnectDataFn = unsafe extern "C" fn(
-        *mut c_void,
-        *const c_char,
-        *const c_void,
-        *mut c_void,
-        *const c_void,
-        c_int,
-    ) -> c_ulong;
-    type AppIndNewFn = unsafe extern "C" fn(*const c_char, *const c_char, c_int) -> *mut c_void;
-    type AppIndSetStatusFn = unsafe extern "C" fn(*mut c_void, c_int);
-    type AppIndSetMenuFn = unsafe extern "C" fn(*mut c_void, *mut c_void);
-
-    let sym = |lib: *mut c_void, name: &[u8]| dlsym(lib, name.as_ptr() as *const c_char);
-    let (
-        s_init,
-        s_main,
-        s_quit,
-        s_menu,
-        s_item,
-        s_append,
-        s_show,
-        s_sens,
-        s_sig,
-        s_ind_new,
-        s_ind_status,
-        s_ind_menu,
-    ) = (
-        sym(gtk, b"gtk_init_check\0"),
-        sym(gtk, b"gtk_main\0"),
-        sym(gtk, b"gtk_main_quit\0"),
-        sym(gtk, b"gtk_menu_new\0"),
-        sym(gtk, b"gtk_menu_item_new_with_label\0"),
-        sym(gtk, b"gtk_menu_shell_append\0"),
-        sym(gtk, b"gtk_widget_show_all\0"),
-        sym(gtk, b"gtk_widget_set_sensitive\0"),
-        sym(gtk, b"g_signal_connect_data\0"),
-        sym(ind_lib, b"app_indicator_new\0"),
-        sym(ind_lib, b"app_indicator_set_status\0"),
-        sym(ind_lib, b"app_indicator_set_menu\0"),
-    );
-
-    if [
-        s_init,
-        s_main,
-        s_quit,
-        s_menu,
-        s_item,
-        s_append,
-        s_show,
-        s_sens,
-        s_sig,
-        s_ind_new,
-        s_ind_status,
-        s_ind_menu,
-    ]
-    .iter()
-    .any(|p| p.is_null())
-    {
-        return false;
-    }
-
-    let gtk_init_check: GtkInitCheckFn = std::mem::transmute(s_init);
-    let gtk_main: GtkMainFn = std::mem::transmute(s_main);
-    let gtk_menu_new: GtkMenuNewFn = std::mem::transmute(s_menu);
-    let gtk_item: GtkMenuItemNewLabelFn = std::mem::transmute(s_item);
-    let gtk_append: GtkMenuShellAppendFn = std::mem::transmute(s_append);
-    let gtk_show_all: GtkWidgetShowAllFn = std::mem::transmute(s_show);
-    let gtk_sens: GtkWidgetSetSensitiveFn = std::mem::transmute(s_sens);
-    let g_sig: GSignalConnectDataFn = std::mem::transmute(s_sig);
-    let ind_new: AppIndNewFn = std::mem::transmute(s_ind_new);
-    let ind_status: AppIndSetStatusFn = std::mem::transmute(s_ind_status);
-    let ind_menu: AppIndSetMenuFn = std::mem::transmute(s_ind_menu);
-
-    let mut argc: c_int = 0;
-    let mut argv: *mut *mut c_char = std::ptr::null_mut();
-    if gtk_init_check(&mut argc, &mut argv) == 0 {
-        return false;
-    }
-
-    let id = CString::new("tvpower-pc-server").unwrap();
-    let icon_name = if std::path::Path::new("/usr/share/icons/hicolor/scalable/apps/tvpower-server.svg").exists() {
-        "tvpower-server"
-    } else {
-        "input-mouse"
-    };
-    let icon = CString::new(icon_name).unwrap();
-    // Category 0 = APPLICATION_STATUS, Status 1 = ACTIVE
-    let ind = ind_new(id.as_ptr(), icon.as_ptr(), 0);
-    if ind.is_null() {
-        return false;
-    }
-    ind_status(ind, 1);
-
-    let menu = gtk_menu_new();
-    let lbl_title = CString::new(format!(
-        "TV Power PC Server v{} ({})",
-        updater::CURRENT_VERSION, ip
-    ))
-    .unwrap();
-    let lbl_backend = CString::new(format!("Backend: {}", backend_label)).unwrap();
-    let lbl_update = CString::new("Check for Updates").unwrap();
-    let lbl_quit = CString::new("Quit TV Power Server").unwrap();
-
-    let item_title = gtk_item(lbl_title.as_ptr());
-    gtk_sens(item_title, 0);
-    gtk_append(menu, item_title);
-
-    let item_backend = gtk_item(lbl_backend.as_ptr());
-    gtk_sens(item_backend, 0);
-    gtk_append(menu, item_backend);
-
-    extern "C" fn on_tray_check_update(_widget: *mut c_void, _data: *mut c_void) {
-        let _ = thread::spawn(|| {
-            if let Err(e) = check_for_updates(false) {
-                send_desktop_notification("TV Power Update Check Failed", &e);
-            }
-        });
-    }
-    let item_update = gtk_item(lbl_update.as_ptr());
-    g_sig(
-        item_update,
-        b"activate\0".as_ptr() as *const c_char,
-        on_tray_check_update as *const c_void,
-        std::ptr::null_mut(),
-        std::ptr::null(),
-        0,
-    );
-    gtk_append(menu, item_update);
-
-    let item_quit = gtk_item(lbl_quit.as_ptr());
-    g_sig(
-        item_quit,
-        b"activate\0".as_ptr() as *const c_char,
-        s_quit,
-        std::ptr::null_mut(),
-        std::ptr::null(),
-        0,
-    );
-    gtk_append(menu, item_quit);
-
-    gtk_show_all(menu);
-    ind_menu(ind, menu);
-
-    let _: GtkMainQuitFn = std::mem::transmute(s_quit);
-    gtk_main();
-    true
-}
-
-// ============================================================================
-// 4. Main Linux Entry + Systemd Service Installer
-// ============================================================================
-
-pub fn run_app(headless: bool) {
-    let backend = match LinuxInputBackend::open() {
-        Ok(b) => Arc::new(b),
-        Err(e) => {
-            eprintln!("TV Power PC Server error: {}", e);
-            std::process::exit(1);
-        }
-    };
-
-    let is_root = fs::read_to_string("/proc/self/status")
-        .ok()
-        .map(|s| s.lines().any(|l| l.starts_with("Uid:\t0\t")))
-        .unwrap_or(false);
-    let auth = Arc::new(AuthStore::new(token_store_path(headless && is_root)));
-    let ip = local_lan_ip();
-    let backend_label = backend.backend_label;
-
-    let notice_cb = Arc::new(move |n: ServerNotice| match n {
-        ServerNotice::PairingPin { pin, client_name } => {
-            println!(
-                "[TVPower] Pairing request from '{}' — Enter PIN on phone: {}",
-                client_name, pin
-            );
-            if !headless {
-                send_desktop_notification(
-                    "TV Power Pairing PIN",
-                    &format!("{} wants to connect.\nPIN: {}", client_name, pin),
-                );
-            }
-        }
-        ServerNotice::ClientConnected { client_name } => {
-            println!("[TVPower] Connected: {}", client_name);
-        }
-        ServerNotice::ClientDisconnected => {
-            println!("[TVPower] Client disconnected");
-        }
+        found
     });
-
-    let log = Arc::new(crate::server::LogBuffer::new());
-    let handle = match start_server(auth, backend, hostname(), "linux", log, notice_cb) {
-        Ok(h) => h,
-        Err(e) => {
-            eprintln!("TV Power PC Server failed to bind ports: {}", e);
-            std::process::exit(1);
-        }
-    };
-
-    println!(
-        "TV Power PC Server listening on {} (TCP 47891 / UDP 47892) via {}",
-        ip, backend_label
-    );
-
-    if !headless {
-        let ran_tray = unsafe { try_run_appindicator_tray(&ip, backend_label) };
-        if ran_tray {
-            handle.stop();
-            return;
-        }
+    if paths.is_empty() {
+        return None;
     }
-
-    // Headless / no tray fallback: sleep until terminated by signal
-    loop {
-        thread::sleep(Duration::from_secs(60));
-    }
-}
-
-pub fn install_systemd_service() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let target = PathBuf::from("/usr/local/bin/tvpower-server");
-    if exe != target {
-        fs::copy(&exe, &target)
-            .map_err(|e| format!("Failed copying binary to {} (run with sudo): {}", target.display(), e))?;
-    }
-
-    // udev rule so local desktop users in `input` group can also use /dev/uinput
-    let udev = "KERNEL==\"uinput\", MODE=\"0660\", GROUP=\"input\", OPTIONS+=\"static_node=uinput\"\n";
-    let _ = fs::write("/etc/udev/rules.d/99-tvpower-uinput.rules", udev);
-    let _ = Command::new("udevadm").args(["control", "--reload-rules"]).status();
-    let _ = Command::new("udevadm").args(["trigger", "/dev/uinput"]).status();
-
-    let unit = "\
-[Unit]
-Description=TV Power Wi-Fi PC Mouse & Keyboard Server
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-ExecStart=/usr/local/bin/tvpower-server --headless
-Restart=always
-RestartSec=2
-
-[Install]
-WantedBy=multi-user.target
-";
-    fs::write("/etc/systemd/system/tvpower-server.service", unit)
-        .map_err(|e| format!("Failed writing systemd unit (run with sudo): {}", e))?;
-
-    let st = Command::new("systemctl")
-        .args(["daemon-reload"])
-        .status()
-        .map_err(|e| e.to_string())?;
-    if !st.success() {
-        return Err("systemctl daemon-reload failed".into());
-    }
-    let st = Command::new("systemctl")
-        .args(["enable", "--now", "tvpower-server.service"])
-        .status()
-        .map_err(|e| e.to_string())?;
-    if !st.success() {
-        return Err("systemctl enable --now failed".into());
-    }
-    println!("Installed & started tvpower-server.service (Wayland, X11, and Login Screen ready).");
-    Ok(())
-}
-
-pub fn uninstall_systemd_service() -> Result<(), String> {
-    let _ = Command::new("systemctl")
-        .args(["disable", "--now", "tvpower-server.service"])
-        .status();
-    let _ = fs::remove_file("/etc/systemd/system/tvpower-server.service");
-    let _ = fs::remove_file("/etc/udev/rules.d/99-tvpower-uinput.rules");
-    let _ = Command::new("systemctl").args(["daemon-reload"]).status();
-    println!("Removed tvpower-server.service.");
-    Ok(())
-}
-
-/// Checks GitHub Releases for a newer Linux package; when `apply` is true, updates the
-/// running AppImage in-place or installs the matching `.deb`, Arch `.pkg.tar.zst`, or `.rpm`.
-pub fn check_for_updates(apply: bool) -> Result<(), String> {
-    let info = updater::fetch_latest_release()?;
-    if !updater::is_newer(&info.version, updater::CURRENT_VERSION) {
-        let msg = format!(
-            "TV Power PC Server v{} is up to date.",
-            updater::CURRENT_VERSION
-        );
-        println!("{}", msg);
-        send_desktop_notification("TV Power PC Server", &msg);
-        return Ok(());
-    }
-
-    let avail_msg = format!(
-        "TV Power PC Server v{} is available (installed: v{}). Run `tvpower-server --update` to install.",
-        info.version, updater::CURRENT_VERSION
-    );
-    println!("{}", avail_msg);
-    if !apply {
-        send_desktop_notification("TV Power Update Available", &avail_msg);
-        return Ok(());
-    }
-
-    // 1. Portable AppImage (zero-admin in-place replacement)
-    if let Ok(appimage_path) = std::env::var("APPIMAGE") {
-        if let Some((_, url)) = info.find_asset(|n| n.ends_with(".AppImage")) {
-            use std::os::unix::fs::PermissionsExt;
-            let tmp = PathBuf::from(format!("{}.new", appimage_path));
-            println!("Downloading {}...", url);
-            updater::download_to_file(url, &tmp)?;
-            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))
-                .map_err(|e| format!("Failed setting permissions on AppImage: {}", e))?;
-            fs::rename(&tmp, &appimage_path)
-                .map_err(|e| format!("Failed replacing AppImage: {}", e))?;
-            println!("Updated {} to v{}. Restart TV Power Server to use the new version.", appimage_path, info.version);
-            return Ok(());
-        }
-    }
-
-    let make_private_download_path = |asset_name: &str| -> Result<PathBuf, String> {
-        use std::os::unix::fs::PermissionsExt;
-        let safe_name = std::path::Path::new(asset_name)
-            .file_name()
-            .and_then(|s| s.to_str())
-            .filter(|s| !s.is_empty() && !s.contains(".."))
-            .ok_or_else(|| "Invalid update asset filename".to_string())?;
-        let dir = std::env::temp_dir().join(format!(
-            "tvpower-upd-{}-{}",
-            std::process::id(),
-            &crate::auth::generate_secret_hex()[..12]
-        ));
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
-            .map_err(|e| e.to_string())?;
-        Ok(dir.join(safe_name))
-    };
-
-    // 2. Distro package managers: Debian/Ubuntu (.deb), Arch (.pkg.tar.zst), Fedora/RHEL (.rpm)
-    let managers: &[(&str, &[&str], &str, &[&str], &str)] = &[
-        ("dpkg", &["-s", "tvpower-server"], ".deb", &["apt", "install", "-y"], "apt"),
-        ("pacman", &["-Q", "tvpower-server"], ".pkg.tar.zst", &["pacman", "-U", "--noconfirm"], "pacman"),
-        ("rpm", &["-q", "tvpower-server"], ".rpm", &["rpm", "-Uvh"], "rpm"),
-    ];
-    for &(probe_bin, probe_args, ext, install_args, mgr_name) in managers {
-        let installed = Command::new(probe_bin)
-            .args(probe_args)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if !installed {
-            continue;
-        }
-        if let Some((name, url)) = info.find_asset(|n| n.ends_with(ext)) {
-            let dest = make_private_download_path(name)?;
-            println!("Downloading {}...", name);
-            updater::download_to_file(url, &dest)?;
-            let mut cmd = Command::new("sudo");
-            cmd.args(install_args).arg(&dest);
-            let st = cmd.status().map_err(|e| e.to_string())?;
-            if st.success() {
-                let _ = fs::remove_file(&dest);
-                println!("Updated tvpower-server to v{} via {}.", info.version, mgr_name);
-                return Ok(());
+    let mut mask = 0u8;
+    for (path, bit) in paths {
+        if let Ok(val) = fs::read_to_string(path) {
+            if val.trim().parse::<u32>().unwrap_or(0) > 0 {
+                mask |= *bit;
             }
-            return Err(format!(
-                "Downloaded {} — install manually with: sudo {} {}",
-                dest.display(),
-                install_args.join(" "),
-                dest.display()
-            ));
         }
     }
-
-    println!("Download the latest package from: {}", info.html_url);
-    Ok(())
+    Some(mask)
 }
+

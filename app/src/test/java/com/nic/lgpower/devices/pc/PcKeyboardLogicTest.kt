@@ -97,6 +97,45 @@ class PcKeyboardLogicTest {
         val (text, pos) = applyOnRemotePc("book", 4, edit)
         assertEquals("boook", text)
         assertEquals(2, pos)
+
+        // Repeated-character deletion also disambiguates cleanly
+        val delEdit = PcKeyboardLogic.computeCursorEdit(
+            previous = "boook",
+            current = "book",
+            previousCursor = 5,
+            currentSelectionEnd = 1,
+        )
+        assertEquals(-3, delEdit.cursorDelta)
+        assertEquals(1, delEdit.backspaces)
+        assertEquals("", delEdit.textToType)
+        assertEquals(1, delEdit.newCursor)
+        assertEquals("book" to 1, applyOnRemotePc("boook", 5, delEdit))
+    }
+
+    @Test
+    fun gboardAutocorrectAtCaret_flushesImmediatelyAndStraySelectionDoesNotClobberPrefix() {
+        val autocorrect = PcKeyboardLogic.computeCursorEdit(
+            previous = "outpuling",
+            current = "outputting ",
+            previousCursor = 9,
+            currentSelectionEnd = 11,
+        )
+        assertEquals(0, autocorrect.cursorDelta)
+        assertEquals(4, autocorrect.backspaces)
+        assertEquals("tting ", autocorrect.textToType)
+        assertFalse("Autocorrect at current caret should flush immediately", autocorrect.shouldCoalesce)
+        assertEquals("outputting " to 11, applyOnRemotePc("outpuling", 9, autocorrect))
+
+        // If cursor moved elsewhere before flush, stray selectionEnd must NOT turn a 2-char fix into a full retype
+        val straySel = PcKeyboardLogic.computeCursorEdit(
+            previous = "hello wrold",
+            current = "hello world",
+            previousCursor = 11,
+            currentSelectionEnd = 2,
+        )
+        assertEquals(2, straySel.backspaces)
+        assertEquals("or", straySel.textToType)
+        assertEquals("hello world" to 9, applyOnRemotePc("hello wrold", 11, straySel))
     }
 
     @Test

@@ -3,22 +3,24 @@ package com.nic.lgpower.devices.samsung
 import android.content.Context
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
+import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.AppHttp
 import com.nic.lgpower.core.network.LanHostValidator
 import com.nic.lgpower.core.network.LanNetwork
+import com.nic.lgpower.core.network.WakeOnLan
 import com.nic.lgpower.core.network.macList
+import com.nic.lgpower.devices.common.DeviceShortcutStore
+import java.net.HttpURLConnection
 import java.net.URL
-import java.security.cert.X509Certificate
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
+import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -26,8 +28,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * Persistent WebSocket + REST client for Samsung Smart TVs (Tizen 2016–2026).
@@ -38,7 +38,7 @@ import org.json.JSONObject
  * - Supports native `Click`, `Press`, and `Release` remote key commands for smooth D-pad/volume
  *   holds, Base64 `SendInputString` typing, hybrid installed-app discovery, and Wake-on-LAN.
  */
-class SamsungTvClient(
+class SamsungClient(
     context: Context,
     private val pinnedTarget: TvStore.Tv? = null,
 ) {
@@ -63,11 +63,6 @@ class SamsungTvClient(
             prefs.edit().putBoolean("samsung_frame_${pinnedTarget?.id ?: TvStore.activeId(prefs).orEmpty()}", value).apply()
         }
 
-    sealed class Result {
-        data object Success : Result()
-        data class Error(val message: String) : Result()
-    }
-
     sealed class PairResult {
         data class Paired(val token: String, val info: SamsungProto.DeviceInfo?) : PairResult()
         data class Denied(val message: String) : PairResult()
@@ -78,7 +73,7 @@ class SamsungTvClient(
         private val lock = Any()
         private val connectLock = Any()
         private val appsQueryLock = Any()
-        private val tokenAuthSupportByIp = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+        private val tokenAuthSupportByIp = ConcurrentHashMap<String, Boolean>()
         @Volatile private var activeWs: WebSocket? = null
         @Volatile private var pendingWs: WebSocket? = null
         @Volatile private var activeIp: String = ""
@@ -141,22 +136,22 @@ class SamsungTvClient(
      * Fast power toggle for a pinned Samsung TV: probes HTTP 8001 (1 s) first so a sleeping/off
      * TV wakes immediately via Wake-on-LAN instead of waiting through WebSocket timeouts.
      */
-    fun togglePowerOnTarget(ip: String, savedToken: String, macStr: String): Result {
-        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) return Result.Error("Invalid TV IP")
+    fun togglePowerOnTarget(ip: String, savedToken: String, macStr: String): CommandResult {
+        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) return CommandResult.Error("Invalid TV IP")
         val info = SamsungDiscovery.probe(appContext, ip, timeoutMs = 1_000)?.info
         if (info == null || info.isStandby) {
             if (macList(macStr).isNotEmpty()) {
-                com.nic.lgpower.core.network.WakeOnLan.send(appContext, ip, macStr, repeats = 3, repeatDelayMs = 50L)
-                return Result.Success
+                WakeOnLan.send(appContext, ip, macStr, repeats = 3, repeatDelayMs = 50L)
+                return CommandResult.Success
             }
-            if (info == null) return Result.Error("TV is off and no MAC address is saved for Wake-on-LAN")
+            if (info == null) return CommandResult.Error("TV is off and no MAC address is saved for Wake-on-LAN")
         }
-        if (sendKeyToTarget(ip, savedToken, SamsungProto.KEY_POWER)) return Result.Success
+        if (sendKeyToTarget(ip, savedToken, SamsungProto.KEY_POWER)) return CommandResult.Success
         if (macList(macStr).isNotEmpty()) {
-            com.nic.lgpower.core.network.WakeOnLan.send(appContext, ip, macStr, repeats = 3, repeatDelayMs = 50L)
-            return Result.Success
+            WakeOnLan.send(appContext, ip, macStr, repeats = 3, repeatDelayMs = 50L)
+            return CommandResult.Success
         }
-        return Result.Error("Could not reach TV")
+        return CommandResult.Error("Could not reach TV")
     }
 
     private fun sendJsonToTarget(ip: String, savedToken: String, json: String): Boolean {
@@ -171,7 +166,7 @@ class SamsungTvClient(
             val rem = (overallDeadline - System.currentTimeMillis()).coerceAtMost(2_800L)
             if (rem < 500L) return false
             val latch = CountDownLatch(1)
-            val okRef = java.util.concurrent.atomic.AtomicBoolean(false)
+            val okRef = AtomicBoolean(false)
             val url = SamsungProto.remoteUrl(ip, token = savedToken, secure = secure)
             val req = Request.Builder().url(url).build()
             val ws = lanClientFor(ip).newWebSocket(req, object : WebSocketListener() {
@@ -347,69 +342,69 @@ class SamsungTvClient(
     }
 
     /** Ensures the persistent WebSocket is connected for the active Samsung TV. */
-    private fun ensureConnected(): Result {
+    private fun ensureConnected(): CommandResult {
         val ip = tvIp
-        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) return Result.Error("No TV IP configured")
+        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) return CommandResult.Error("No TV IP configured")
         synchronized(lock) {
-            if (activeWs != null && activeReady && activeIp == ip) return Result.Success
+            if (activeWs != null && activeReady && activeIp == ip) return CommandResult.Success
         }
         return synchronized(connectLock) {
             synchronized(lock) {
-                if (activeWs != null && activeReady && activeIp == ip) return Result.Success
+                if (activeWs != null && activeReady && activeIp == ip) return CommandResult.Success
             }
             val secure = tokenAuthSupportByIp[ip] ?: true
             val res = openAndWaitForConnect(ip, existingToken = token, secure = secure, timeoutMs = 5_000L)
             when (res) {
-                is PairResult.Paired -> Result.Success
-                is PairResult.Denied -> Result.Error(res.message)
+                is PairResult.Paired -> CommandResult.Success
+                is PairResult.Denied -> CommandResult.Error(res.message)
                 is PairResult.Error -> {
                     if (secure && token.isBlank()) {
                         val fallback = openAndWaitForConnect(ip, existingToken = "", secure = false, timeoutMs = 4_000L)
                         if (fallback is PairResult.Paired) {
                             tokenAuthSupportByIp[ip] = false
-                            return@synchronized Result.Success
+                            return@synchronized CommandResult.Success
                         }
                     } else if (!secure) {
                         val fallback = openAndWaitForConnect(ip, existingToken = token, secure = true, timeoutMs = 4_000L)
                         if (fallback is PairResult.Paired) {
                             tokenAuthSupportByIp[ip] = true
-                            return@synchronized Result.Success
+                            return@synchronized CommandResult.Success
                         }
                     }
-                    Result.Error(res.message)
+                    CommandResult.Error(res.message)
                 }
             }
         }
     }
 
-    private fun sendRaw(json: String): Result {
+    private fun sendRaw(json: String): CommandResult {
         val conn = ensureConnected()
-        if (conn is Result.Error) return conn
-        val ws = synchronized(lock) { activeWs } ?: return Result.Error("Disconnected")
-        return if (ws.send(json)) Result.Success else {
+        if (conn is CommandResult.Error) return conn
+        val ws = synchronized(lock) { activeWs } ?: return CommandResult.Error("Disconnected")
+        return if (ws.send(json)) CommandResult.Success else {
             resetConnection()
             val retry = ensureConnected()
-            if (retry is Result.Error) return retry
-            val ws2 = synchronized(lock) { activeWs } ?: return Result.Error("Disconnected")
-            if (ws2.send(json)) Result.Success else Result.Error("Failed to send command")
+            if (retry is CommandResult.Error) return retry
+            val ws2 = synchronized(lock) { activeWs } ?: return CommandResult.Error("Disconnected")
+            if (ws2.send(json)) CommandResult.Success else CommandResult.Error("Failed to send command")
         }
     }
 
     /** Sends a single click of a logical or Samsung `KEY_*` code. */
-    fun sendKey(key: String): Result = sendRaw(SamsungProto.sendKeyJson(SamsungProto.mapKey(key), "Click"))
+    fun sendKey(key: String): CommandResult = sendRaw(SamsungProto.sendKeyJson(SamsungProto.mapKey(key), "Click"))
 
     /** Native Tizen key hold start (`Cmd: "Press"`). Pair with [sendKeyUp]. */
-    fun sendKeyDown(key: String): Result = sendRaw(SamsungProto.sendKeyJson(SamsungProto.mapKey(key), "Press"))
+    fun sendKeyDown(key: String): CommandResult = sendRaw(SamsungProto.sendKeyJson(SamsungProto.mapKey(key), "Press"))
 
     /** Native Tizen key hold release (`Cmd: "Release"`). */
-    fun sendKeyUp(key: String): Result = sendRaw(SamsungProto.sendKeyJson(SamsungProto.mapKey(key), "Release"))
+    fun sendKeyUp(key: String): CommandResult = sendRaw(SamsungProto.sendKeyJson(SamsungProto.mapKey(key), "Release"))
 
     /** Sends text to an active Tizen IME text field using Base64 `SendInputString`. */
-    fun sendText(text: String, finishInput: Boolean = true): Result {
+    fun sendText(text: String, finishInput: Boolean = true): CommandResult {
         val r = sendRaw(SamsungProto.sendInputStringJson(text))
-        if (r is Result.Error) return r
+        if (r is CommandResult.Error) return r
         if (finishInput) sendRaw(SamsungProto.sendInputEndJson())
-        return Result.Success
+        return CommandResult.Success
     }
 
     /** Queries live TV power state via `GET http://<ip>:8001/api/v2/`. */
@@ -433,21 +428,21 @@ class SamsungTvClient(
      * - If the TV is unreachable or reports `PowerState == "standby"`, wakes it via Wake-on-LAN.
      * - If the TV is `"on"`, sends `KEY_POWER` (or 3s hold on Frame TV when [fullPowerOff] is true).
      */
-    fun togglePower(fullPowerOff: Boolean = false): Result {
+    fun togglePower(fullPowerOff: Boolean = false): CommandResult {
         val info = probeInfo(timeoutMs = 1000)
         if (info == null || info.isStandby) {
             return if (macList(tvMac).isNotEmpty()) {
                 sendWakeOnLan()
-                Result.Success
+                CommandResult.Success
             } else if (info != null) {
                 sendKey(SamsungProto.KEY_POWER)
             } else {
-                Result.Error("TV is off and no MAC address is saved for Wake-on-LAN")
+                CommandResult.Error("TV is off and no MAC address is saved for Wake-on-LAN")
             }
         }
         return if (fullPowerOff && info.frameTvSupport) {
             val down = sendKeyDown(SamsungProto.KEY_POWER)
-            if (down is Result.Error) return down
+            if (down is CommandResult.Error) return down
             runCatching { Thread.sleep(3000) }
             sendKeyUp(SamsungProto.KEY_POWER)
         } else {
@@ -457,7 +452,7 @@ class SamsungTvClient(
 
     /** Sends Wake-on-LAN magic packets to every saved MAC address for this Samsung TV. */
     fun sendWakeOnLan() {
-        com.nic.lgpower.core.network.WakeOnLan.send(appContext, tvIp, tvMac, repeats = 3, repeatDelayMs = 50L)
+        WakeOnLan.send(appContext, tvIp, tvMac, repeats = 3, repeatDelayMs = 50L)
     }
 
     /**
@@ -481,7 +476,7 @@ class SamsungTvClient(
         val latch = CountDownLatch(1)
         pendingAppsRef.set(null)
         pendingAppsLatch = latch
-        if (sendRaw(SamsungProto.getInstalledAppsJson()) is Result.Error) {
+        if (sendRaw(SamsungProto.getInstalledAppsJson()) is CommandResult.Error) {
             pendingAppsLatch = null
             return emptyList()
         }
@@ -499,7 +494,7 @@ class SamsungTvClient(
         AppExecutors.runParallel(catalog, timeoutMs = 2_500L) { app ->
             runCatching {
                 val url = URL("http://$ip:${SamsungProto.PORT_WS}/api/v2/applications/${app.id}")
-                val conn = (lan?.openConnection(url) ?: url.openConnection()) as java.net.HttpURLConnection
+                val conn = (lan?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
                 try {
                     conn.requestMethod = "GET"
                     conn.connectTimeout = 450
@@ -512,11 +507,11 @@ class SamsungTvClient(
                 }
             }
         }
-        return installed.sortedBy { it.title.lowercase() }
+        return synchronized(installed) { installed.sortedBy { it.title.lowercase() } }
     }
 
     /** Launches an installed Samsung Tizen app via WebSocket `ed.apps.launch` with REST POST fallback. */
-    fun launchApp(appId: String): Result = launchAppOnTarget(tvIp, token, appId, useActiveSession = true)
+    fun launchApp(appId: String): CommandResult = launchAppOnTarget(tvIp, token, appId, useActiveSession = true)
 
     /** Launches an installed Samsung Tizen app on a specific pinned TV IP without disturbing active prefs. */
     fun launchAppOnTarget(
@@ -524,20 +519,20 @@ class SamsungTvClient(
         savedToken: String,
         appId: String,
         useActiveSession: Boolean = false,
-    ): Result {
-        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) return Result.Error("No Samsung TV IP configured")
+    ): CommandResult {
+        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) return CommandResult.Error("No Samsung TV IP configured")
         val known = SamsungProto.POPULAR_TIZEN_APPS.firstOrNull { it.id == appId }
         val actionType = known?.actionType
             ?: if (appId.startsWith("org.tizen.")) "NATIVE_LAUNCH" else "DEEP_LINK"
         val wsOk = if (useActiveSession) {
-            sendRaw(SamsungProto.launchAppJson(appId, actionType)) is Result.Success
+            sendRaw(SamsungProto.launchAppJson(appId, actionType)) is CommandResult.Success
         } else {
             sendJsonToTarget(ip, savedToken, SamsungProto.launchAppJson(appId, actionType))
         }
-        if (wsOk) return Result.Success
+        if (wsOk) return CommandResult.Success
         // REST fallback: POST http://<ip>:8001/api/v2/applications/<appId>
         return runCatching {
-            val url = okhttp3.HttpUrl.Builder()
+            val url = HttpUrl.Builder()
                 .scheme("http")
                 .host(ip)
                 .port(SamsungProto.PORT_WS)
@@ -549,30 +544,22 @@ class SamsungTvClient(
                 .post("".toRequestBody("text/plain".toMediaType()))
                 .build()
             restClientFor(ip).newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) Result.Success else Result.Error("HTTP ${resp.code}")
+                if (resp.isSuccessful) CommandResult.Success else CommandResult.Error("HTTP ${resp.code}")
             }
-        }.getOrElse { Result.Error(it.message ?: "Failed to launch app") }
+        }.getOrElse { CommandResult.Error(it.message ?: "Failed to launch app") }
     }
 
-    // ── Per-TV App Shortcuts persistence (reuses TvStore.shortcutsKey) ────────
+    // ── Per-TV App Shortcuts persistence (reuses DeviceShortcutStore) ─────────
 
     fun loadShortcuts(): List<DeviceApp> {
         val key = pinnedTarget?.let { TvStore.shortcutsKeyFor(it.id) } ?: TvStore.shortcutsKey(prefs)
-        val json = prefs.getString(key, null) ?: return defaultShortcuts()
-        return runCatching {
-            val arr = JSONArray(json)
-            (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                DeviceApp(o.getString("id"), o.getString("title"))
-            }
-        }.getOrElse { defaultShortcuts() }
+        if (!prefs.contains(key)) return defaultShortcuts()
+        return DeviceShortcutStore.loadForKey(prefs, key)
     }
 
     fun saveShortcuts(apps: List<DeviceApp>) {
-        val arr = JSONArray()
-        apps.forEach { arr.put(JSONObject().put("id", it.id).put("title", it.title)) }
         val key = pinnedTarget?.let { TvStore.shortcutsKeyFor(it.id) } ?: TvStore.shortcutsKey(prefs)
-        prefs.edit().putString(key, arr.toString()).apply()
+        DeviceShortcutStore.saveForKey(prefs, key, apps)
     }
 
     internal fun defaultShortcuts(): List<DeviceApp> = listOf(

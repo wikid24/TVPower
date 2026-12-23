@@ -19,7 +19,6 @@ import com.nic.lgpower.core.AppIconCache
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.RemotePrefs
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.androidtv.PlayStoreMetadata
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
 import com.nic.lgpower.devices.roku.RokuProto
 import com.nic.lgpower.ui.theme.IconRenderer
@@ -129,7 +128,7 @@ internal fun MainActivity.refreshShortcuts() {
                 }
                 if (switchGeneration != gen) return@io
                 val res = samsungClient.launchApp(app.id)
-                if (res is com.nic.lgpower.devices.samsung.SamsungTvClient.Result.Error) {
+                if (res is com.nic.lgpower.core.CommandResult.Error) {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
                             Toast.makeText(this, res.message, Toast.LENGTH_SHORT).show()
@@ -408,7 +407,7 @@ internal fun MainActivity.loadMissingShortcutIcons(
                 val (app, iv) = pair
                 val diskBmp = AppIconCache.loadCachedIcon(this, app.id)
                 if (diskBmp != null) {
-                    val circle = IconRenderer.toCircle(diskBmp, cacheKey = app.id)
+                    val circle = IconRenderer.toCircle(diskBmp, cacheKey = app.id, maxSizePx = 144)
                     runOnUiThread {
                         if (!isFinishing) {
                             iv.setImageBitmap(circle)
@@ -425,41 +424,58 @@ internal fun MainActivity.loadMissingShortcutIcons(
             //    refresh launch points from the TV/Kodi once and retry with the fresh URL.
             val isKodiNow = kodiMode
             val kodiAuth = if (isKodiNow) kodiClient.authHeader() else null
-            val lgOrigin = if (lgMode) client.tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" } else null
+            val lanOrigin = when {
+                isKodiNow -> kodiClient.endpointOrigin()
+                lgMode -> client.tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" }
+                else -> null
+            }
+            val lookupLock = Any()
             var freshTvIconUrls: Map<String, String?>? = null
-            fun lookupFreshTvUrl(appId: String): String? {
+            fun lookupFreshTvUrl(appId: String): String? = synchronized(lookupLock) {
                 if (freshTvIconUrls == null) {
                     val (allTvApps, _) = client.listApps()
                     freshTvIconUrls = allTvApps.associate { it.id to it.iconUrl }
                 }
-                return freshTvIconUrls?.get(appId)
+                freshTvIconUrls?.get(appId)
             }
             var freshKodiIconUrls: Map<String, String?>? = null
-            fun lookupFreshKodiUrl(appId: String): String? {
+            fun lookupFreshKodiUrl(appId: String): String? = synchronized(lookupLock) {
                 if (freshKodiIconUrls == null) {
                     val (allAddons, _) = kodiClient.listAddons()
                     freshKodiIconUrls = allAddons.associate { it.id to it.iconUrl }
                 }
-                return freshKodiIconUrls?.get(appId)
+                freshKodiIconUrls?.get(appId)
+            }
+            var freshShieldIconUrls: Map<String, String?>? = null
+            fun lookupFreshShieldUrl(appId: String): String? = synchronized(lookupLock) {
+                if (freshShieldIconUrls == null) {
+                    val allShieldApps = if (!androidTvMode && shieldClient.isServicePaired()) {
+                        shieldClient.listApps()
+                    } else {
+                        emptyList()
+                    }
+                    freshShieldIconUrls = allShieldApps.associate { it.id to it.iconUrl }
+                }
+                freshShieldIconUrls?.get(appId)
             }
 
-            stillMissing.forEach { pair ->
+            AppExecutors.runParallel(stillMissing, timeoutMs = 15_000L) { pair ->
                 val (app, iv) = pair
-                var bmp = app.iconUrl?.takeIf { it.isNotBlank() }?.let { AppIconCache.cacheIcon(this, app.id, it, kodiAuth, lgOrigin) }
+                var bmp = app.iconUrl?.takeIf { it.isNotBlank() }?.let { AppIconCache.cacheIcon(this, app.id, it, kodiAuth, lanOrigin) }
                 if (bmp == null) {
                     val freshUrl = when {
                         isRoku -> rokuClient.deviceIp.takeIf { it.isNotBlank() }?.let { RokuProto.iconUrl(it, app.id) }
-                        isShield || fireTvMode -> PlayStoreMetadata.fetch(app.id)?.iconUrl
+                        isShield -> lookupFreshShieldUrl(app.id)
                         isKodiNow -> lookupFreshKodiUrl(app.id)
                         lgMode -> lookupFreshTvUrl(app.id)
                         else -> null
                     }
                     if (!freshUrl.isNullOrBlank() && freshUrl != app.iconUrl) {
-                        bmp = AppIconCache.cacheIcon(this, app.id, freshUrl, kodiAuth, lgOrigin)
+                        bmp = AppIconCache.cacheIcon(this, app.id, freshUrl, kodiAuth, lanOrigin)
                     }
                 }
                 if (bmp != null) {
-                    val circle = IconRenderer.toCircle(bmp, cacheKey = app.id)
+                    val circle = IconRenderer.toCircle(bmp, cacheKey = app.id, maxSizePx = 144)
                     runOnUiThread {
                         if (!isFinishing) {
                             iv.setImageBitmap(circle)

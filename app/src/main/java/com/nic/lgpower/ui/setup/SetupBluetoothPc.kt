@@ -17,7 +17,6 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
 import com.nic.lgpower.ui.main.MainActivity
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
@@ -142,14 +141,98 @@ internal fun SetupActivity.refreshNearbyBluetoothDevices() {
     if (!btScanning && nearbyBtDevices.isEmpty()) {
         label.visibility = View.GONE
         container.visibility = View.GONE
+        shownNearbyBtKeys.clear()
+        shownNearbyBtCard = null
         return
     }
     label.visibility = View.VISIBLE
     container.visibility = View.VISIBLE
-    container.removeAllViews()
 
     val theme = ThemeManager.getActiveTheme(this)
     val d = resources.displayMetrics.density
+    val bondedAddrs = btHid.bondedDevices().map { it.address.uppercase(Locale.ROOT) }.toSet()
+    val deduped = BluetoothHidClient.deduplicateNearbyHosts(nearbyBtDevices.values, bondedAddrs)
+
+    fun buildHostRow(host: BluetoothHidClient.NearbyHost): LinearLayout {
+        val isBonded = host.address.uppercase(Locale.ROOT) in bondedAddrs
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setPadding((16 * d).toInt(), 0, (16 * d).toInt(), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, (58 * d).toInt()
+            )
+            setOnClickListener { pairAndConnectBluetoothPc(host.address, host.name) }
+        }
+        row.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(TextView(context).apply {
+                text = host.name
+                textSize = 15f
+                setTextColor(theme.primaryText)
+            })
+            addView(TextView(context).apply {
+                text = getString(if (isBonded) R.string.setup_bt_paired_tap_fmt else R.string.setup_bt_tap_to_pair_fmt, host.address)
+                textSize = 12f
+                setTextColor(theme.secondaryText)
+            })
+        })
+        return row
+    }
+
+    fun appendHost(card: LinearLayout, host: BluetoothHidClient.NearbyHost) {
+        if (card.childCount > 0) {
+            card.addView(View(this).apply {
+                setBackgroundColor(theme.divider)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 1
+                ).also { it.marginStart = (16 * d).toInt() }
+            })
+        }
+        card.addView(buildHostRow(host))
+    }
+
+    if (deduped.isEmpty()) {
+        shownNearbyBtKeys.clear()
+        shownNearbyBtCard = null
+        container.removeAllViews()
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(theme.surfaceBg)
+                cornerRadius = 14 * d
+            }
+            addView(TextView(this@refreshNearbyBluetoothDevices).apply {
+                text = getString(R.string.setup_bt_searching_help)
+                textSize = 13f
+                setTextColor(theme.secondaryText)
+                setPadding((16 * d).toInt(), (14 * d).toInt(), (16 * d).toInt(), (14 * d).toInt())
+            })
+        }
+        container.addView(card)
+        return
+    }
+
+    // Append newly discovered Bluetooth hosts without tearing down existing rows mid-tap
+    val existingCard = shownNearbyBtCard
+    val canAppendOnly = existingCard != null &&
+        existingCard.parent === container &&
+        shownNearbyBtKeys.isNotEmpty() &&
+        deduped.size >= shownNearbyBtKeys.size &&
+        shownNearbyBtKeys.indices.all { idx -> deduped[idx].address.uppercase(Locale.ROOT) == shownNearbyBtKeys[idx] }
+
+    if (canAppendOnly) {
+        for (i in shownNearbyBtKeys.size until deduped.size) {
+            val host = deduped[i]
+            appendHost(existingCard, host)
+            shownNearbyBtKeys.add(host.address.uppercase(Locale.ROOT))
+        }
+        return
+    }
+
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = GradientDrawable().apply {
@@ -157,54 +240,13 @@ internal fun SetupActivity.refreshNearbyBluetoothDevices() {
             cornerRadius = 14 * d
         }
     }
-    val bondedAddrs = btHid.bondedDevices().map { it.address.uppercase(Locale.ROOT) }.toSet()
-    val deduped = BluetoothHidClient.deduplicateNearbyHosts(nearbyBtDevices.values, bondedAddrs)
-    if (deduped.isEmpty()) {
-        card.addView(TextView(this).apply {
-            text = getString(R.string.setup_bt_searching_help)
-            textSize = 13f
-            setTextColor(theme.secondaryText)
-            setPadding((16 * d).toInt(), (14 * d).toInt(), (16 * d).toInt(), (14 * d).toInt())
-        })
-    } else {
-        deduped.forEachIndexed { idx, host ->
-            if (idx > 0) {
-                card.addView(View(this).apply {
-                    setBackgroundColor(theme.divider)
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, 1
-                    ).also { it.marginStart = (16 * d).toInt() }
-                })
-            }
-            val isBonded = host.address.uppercase(Locale.ROOT) in bondedAddrs
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                isClickable = true
-                isFocusable = true
-                setPadding((16 * d).toInt(), 0, (16 * d).toInt(), 0)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, (58 * d).toInt()
-                )
-                setOnClickListener { pairAndConnectBluetoothPc(host.address, host.name) }
-            }
-            row.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                addView(TextView(context).apply {
-                    text = host.name
-                    textSize = 15f
-                    setTextColor(theme.primaryText)
-                })
-                addView(TextView(context).apply {
-                    text = getString(if (isBonded) R.string.setup_bt_paired_tap_fmt else R.string.setup_bt_tap_to_pair_fmt, host.address)
-                    textSize = 12f
-                    setTextColor(theme.secondaryText)
-                })
-            })
-            card.addView(row)
-        }
+    shownNearbyBtKeys.clear()
+    deduped.forEach { host ->
+        appendHost(card, host)
+        shownNearbyBtKeys.add(host.address.uppercase(Locale.ROOT))
     }
+    shownNearbyBtCard = card
+    container.removeAllViews()
     container.addView(card)
 }
 
@@ -361,7 +403,9 @@ internal fun SetupActivity.registerBtReceiver() {
         this,
         btStateReceiver,
         filter,
-        androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        // Bluetooth system broadcasts originate from com.android.bluetooth (UID 1002), not SYSTEM_UID,
+        // so Android 13–16 (API 33–36) requires RECEIVER_EXPORTED to deliver them.
+        androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
     )
     btReceiverRegistered = true
 }

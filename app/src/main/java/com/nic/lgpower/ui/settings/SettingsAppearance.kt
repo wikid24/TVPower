@@ -6,7 +6,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import android.app.AlertDialog
 import com.nic.lgpower.R
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
@@ -29,7 +29,8 @@ internal fun SettingsActivity.refreshDeviceProfileSwitcher() {
     val scroll = findViewById<View>(R.id.settings_device_switcher_scroll) ?: return
     val strip = findViewById<android.widget.LinearLayout>(R.id.settings_device_switcher) ?: return
     val active = TvStore.active(prefs)
-    if (active == null || devices.size <= 1) {
+    val showForPage = hubController.currentPage == SettingsPage.HUB || hubController.currentPage.deviceScoped
+    if (active == null || devices.size <= 1 || !showForPage) {
         scroll.visibility = View.GONE
         return
     }
@@ -44,6 +45,7 @@ internal fun SettingsActivity.refreshDeviceProfileSwitcher() {
         val isBtPc = TvStore.isBtPc(dev)
         val isSmartHome = TvStore.isSmartHome(dev)
         val devAccent = TvStore.effectiveAccent(dev)
+        val selectedBg = devAccent ?: theme.btnAccentBg
         val selectedFg = if (devAccent != null) ColorUtil.contrastText(devAccent) else theme.btnAccentText
         val pill = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
@@ -53,13 +55,7 @@ internal fun SettingsActivity.refreshDeviceProfileSwitcher() {
             isFocusable = !selected
             background = GradientDrawable().apply {
                 cornerRadius = 15f * d
-                setColor(
-                    when {
-                        selected && devAccent != null -> devAccent
-                        selected -> theme.btnAccentBg
-                        else -> theme.surfaceBg
-                    }
-                )
+                setColor(if (selected) selectedBg else theme.surfaceBg)
                 if (!selected) setStroke(dp(1f), theme.btnGhostBorder)
             }
             layoutParams = android.widget.LinearLayout.LayoutParams(
@@ -84,12 +80,8 @@ internal fun SettingsActivity.refreshDeviceProfileSwitcher() {
             }
             isWifiPc || isBtPc -> {
                 val iconRes = if (isWifiPc) R.drawable.ic_transport_wifi else R.drawable.ic_transport_bluetooth
-                val iconTint = when {
-                    selected -> selectedFg
-                    devAccent != null -> devAccent
-                    isWifiPc -> 0xFF34C759.toInt()
-                    else -> 0xFF5AC8FA.toInt()
-                }
+                val pillBg = if (selected) selectedBg else theme.surfaceBg
+                val iconTint = ColorUtil.pcTransportIconTint(isWifi = isWifiPc, bgColor = pillBg)
                 pill.addView(android.widget.ImageView(this).apply {
                     setImageResource(iconRes)
                     imageTintList = ColorStateList.valueOf(iconTint)

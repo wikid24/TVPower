@@ -102,6 +102,24 @@ object PlexDriver : RemoteDriver {
         }
     }
 
+    override fun setVolume(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        level: Int,
+    ): CommandResult = clientFor(context, prefs, target).setVolume(level)
+
+    override fun probeStatus(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        forceReconnect: Boolean,
+    ): RemoteDriver.ProbeStatus {
+        val ok = PlexClient(context, pinnedTarget = target).pollTimeline() != null
+        return if (ok) RemoteDriver.ProbeStatus.Connected
+        else RemoteDriver.ProbeStatus.Disconnected(com.nic.lgpower.R.string.quickpad_open_plex_player)
+    }
+
     override fun probePorts(target: TvStore.Tv): IntArray {
         val port = PlexProto.parseEndpoint(target.ip)?.port ?: PlexProto.DEFAULT_PORT
         return intArrayOf(port)

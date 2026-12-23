@@ -52,20 +52,60 @@ pub(super) unsafe fn register_window_class(
     RegisterClassW(&wc);
 }
 
-pub(super) fn show_or_update_pin_window() {
-    let (existing, icon, has_pin) = {
+/// Returns true when a fullscreen game/video/presentation or Busy/DND state is active,
+/// so automatic pairing popups never Alt-Tab or steal focus over the user's app.
+fn is_fullscreen_or_busy() -> bool {
+    const QUNS_BUSY: u32 = 2;
+    const QUNS_RUNNING_D3D_FULL_SCREEN: u32 = 3;
+    const QUNS_PRESENTATION_MODE: u32 = 4;
+    let mut state: u32 = 0;
+    let hr = unsafe { SHQueryUserNotificationState(&mut state) };
+    hr == 0 && matches!(state, QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE)
+}
+
+pub(super) fn show_or_update_pin_window(user_initiated: bool) {
+    let (hwnd_tray, existing, icon, pin, who) = {
         let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(ref st) = *guard else { return };
-        (st.pin_hwnd, st.icon_running, !st.active_pin.is_empty())
+        (
+            st.hwnd,
+            st.pin_hwnd,
+            st.icon_running,
+            st.active_pin.clone(),
+            st.active_pin_who.clone(),
+        )
     };
-    if !has_pin {
+    if pin.is_empty() {
+        if !existing.is_null() {
+            close_pin_window();
+        }
+        return;
+    }
+    // Never steal focus over a fullscreen game or video on an unsolicited pairing request;
+    // keep the PIN accessible via the tray menu and send a quiet taskbar notification instead.
+    if !user_initiated && existing.is_null() && is_fullscreen_or_busy() {
+        let body = if who.is_empty() {
+            format!("PIN: {} — click the tray icon to view or decline.", format_pin_spaced(&pin))
+        } else {
+            format!("{} requested pairing (PIN: {}). Click the tray icon to view or decline.", who, format_pin_spaced(&pin))
+        };
+        add_or_update_tray_icon(
+            hwnd_tray,
+            icon,
+            "TV Power Server · Pairing PIN waiting",
+            Some(("TV Power — Pairing Request", &body)),
+            true,
+        );
+        schedule_tray_trim();
         return;
     }
     unsafe {
         if !existing.is_null() {
             InvalidateRect(existing, null(), 1);
-            ShowWindow(existing, SW_RESTORE);
-            SetForegroundWindow(existing);
+            if user_initiated {
+                ShowWindow(existing, SW_RESTORE);
+                SetForegroundWindow(existing);
+            }
             FlashWindow(existing, 1);
             return;
         }
@@ -97,23 +137,38 @@ pub(super) fn show_or_update_pin_window() {
         SendMessageW(hwnd, WM_SETICON, 0, icon as LPARAM);
         SendMessageW(hwnd, WM_SETICON, 1, icon as LPARAM);
 
-        let btn = CreateWindowExW(
+        let btn_dismiss = CreateWindowExW(
             0,
             to_wide("BUTTON").as_ptr(),
             to_wide("Dismiss").as_ptr(),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-            (w - 130) / 2 - 8,
+            46,
             175,
-            130,
+            132,
             36,
             hwnd,
             IDC_PIN_DISMISS as HMENU,
             hinst,
             null_mut(),
         );
-        let btn_font = create_ui_font(16, 600, "Segoe UI");
+        let btn_decline = CreateWindowExW(
+            0,
+            to_wide("BUTTON").as_ptr(),
+            to_wide("Decline (15m)").as_ptr(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            194,
+            175,
+            136,
+            36,
+            hwnd,
+            IDC_PIN_DECLINE as HMENU,
+            hinst,
+            null_mut(),
+        );
+        let btn_font = create_ui_font(15, 600, "Segoe UI");
         if !btn_font.is_null() {
-            SendMessageW(btn, WM_SETFONT, btn_font as WPARAM, 1);
+            SendMessageW(btn_dismiss, WM_SETFONT, btn_font as WPARAM, 1);
+            SendMessageW(btn_decline, WM_SETFONT, btn_font as WPARAM, 1);
         }
 
         if let Some(ref mut st) = *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
@@ -133,14 +188,16 @@ pub(super) fn show_or_update_pin_window() {
 }
 
 pub(super) fn close_pin_window() {
-    let hwnd = {
+    let (hwnd, font) = {
         let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ref mut st) = *guard {
             let h = st.pin_hwnd;
+            let f = st.pin_btn_font;
             st.pin_hwnd = null_mut();
-            h
+            st.pin_btn_font = null_mut();
+            (h, f)
         } else {
-            null_mut()
+            (null_mut(), null_mut())
         }
     };
     if !hwnd.is_null() {
@@ -148,6 +205,13 @@ pub(super) fn close_pin_window() {
             DestroyWindow(hwnd);
         }
     }
+    if !font.is_null() {
+        unsafe {
+            DeleteObject(font);
+        }
+    }
+    trim_working_set();
+    schedule_tray_trim();
 }
 
 pub(super) unsafe extern "system" fn pin_wnd_proc(
@@ -231,8 +295,10 @@ pub(super) unsafe extern "system" fn pin_wnd_proc(
             0
         }
         WM_COMMAND => {
-            if (wParam & 0xFFFF) == IDC_PIN_DISMISS {
-                close_pin_window();
+            match wParam & 0xFFFF {
+                IDC_PIN_DISMISS => close_pin_window(),
+                IDC_PIN_DECLINE => decline_active_pairing(),
+                _ => {}
             }
             0
         }
@@ -495,15 +561,20 @@ pub(super) unsafe extern "system" fn log_wnd_proc(
                     copy_text_to_clipboard(hwnd, &txt);
                 }
                 IDC_LOG_CLEAR => {
-                    let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Some(ref st) = *guard {
-                        if st.service_mode {
-                            let _ = query_service_ipc("CLEAR_LOGS");
+                    let svc_mode = {
+                        let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(ref st) = *guard {
+                            if !st.service_mode {
+                                st.log.clear();
+                            }
+                            st.service_mode
                         } else {
-                            st.log.clear();
+                            false
                         }
+                    };
+                    if svc_mode {
+                        let _ = query_service_ipc("CLEAR_LOGS");
                     }
-                    drop(guard);
                     refresh_log_edit_box(true);
                 }
                 IDC_LOG_CLOSE => {
@@ -532,8 +603,11 @@ pub(super) unsafe extern "system" fn log_wnd_proc(
                         st.log_ui_font = null_mut();
                     }
                     st.log_last_text.clear();
+                    st.log_last_text.shrink_to_fit();
                 }
             }
+            trim_working_set();
+            schedule_tray_trim();
             0
         }
         _ => DefWindowProcW(hwnd, msg, wParam, lParam),

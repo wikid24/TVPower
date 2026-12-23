@@ -16,15 +16,14 @@ import androidx.core.widget.doAfterTextChanged
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.CommandResult
-import com.nic.lgpower.core.toCommandResult
+import com.nic.lgpower.devices.webos.toCommandResult
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.roku.RokuProto
-import com.nic.lgpower.devices.samsung.SamsungTvClient
 import com.nic.lgpower.devices.webos.TypingSupport
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.devices.webos.KeyboardFocus
 import com.nic.lgpower.devices.webos.isPermissionError
-import com.nic.lgpower.ui.setup.showShieldServicePairDialog
+import com.nic.lgpower.ui.views.showShieldServicePairDialog
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.PcKeyEditText
 import com.nic.lgpower.ui.views.showPickerSheet

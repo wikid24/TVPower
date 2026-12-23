@@ -69,10 +69,14 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
         hostname(),
         "windows",
         log.clone(),
-        Arc::new(move |notice| {
-            if let ServerNotice::PairingPin { pin, client_name } = notice {
+        Arc::new(move |notice| match notice {
+            ServerNotice::PairingPin { pin, client_name } => {
                 *last_pin_cb.lock().unwrap_or_else(|e| e.into_inner()) = Some((pin, client_name));
             }
+            ServerNotice::ClientConnected { .. } => {
+                *last_pin_cb.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            }
+            ServerNotice::ClientDisconnected => {}
         }),
     ) {
         Ok(h) => h,
@@ -89,7 +93,10 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
     let pin_ipc = last_pin.clone();
     let connected_ref = Arc::new(Mutex::new(server));
     let srv_ipc = connected_ref.clone();
-    let _ = thread::Builder::new().name("tvp-status-ipc".into()).spawn(move || {
+    let _ = thread::Builder::new()
+        .name("tvp-status-ipc".into())
+        .stack_size(128 * 1024)
+        .spawn(move || {
         if let Ok(l) = TcpListener::bind(("127.0.0.1", STATUS_IPC_PORT)) {
             let _ = l.set_nonblocking(true);
             while running_ipc.load(Ordering::Relaxed) {
@@ -106,6 +113,24 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                             "CLEAR" => {
                                 auth_ipc.clear_tokens();
                                 log_ipc.push("Cleared all paired devices.");
+                                let _ = writeln!(s, "OK");
+                            }
+                            "DECLINE_PIN" => {
+                                if let Some(ip) = auth_ipc.decline_active_pin() {
+                                    log_ipc.push(format!("Declined pairing request from {} (blocked 15m).", ip));
+                                }
+                                *pin_ipc.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                                let _ = writeln!(s, "OK");
+                            }
+                            "LOCK_PAIR" => {
+                                auth_ipc.set_pairing_locked(true);
+                                *pin_ipc.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                                log_ipc.push("Locked new pairing requests.");
+                                let _ = writeln!(s, "OK");
+                            }
+                            "UNLOCK_PAIR" => {
+                                auth_ipc.set_pairing_locked(false);
+                                log_ipc.push("Unlocked new pairing requests.");
                                 let _ = writeln!(s, "OK");
                             }
                             "CLEAR_LOGS" => {
@@ -137,13 +162,15 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                                     .filter(|(p, _)| *p == pin && !pin.is_empty())
                                     .map(|(_, c)| c.clone())
                                     .unwrap_or_default();
+                                let locked = if auth_ipc.is_pairing_locked() { 1 } else { 0 };
                                 let _ = writeln!(
                                     s,
-                                    "STATUS|{}|{}|{}|{}",
+                                    "STATUS|{}|{}|{}|{}|{}",
                                     conn,
                                     pin,
                                     pin_who,
-                                    auth_ipc.paired_count()
+                                    auth_ipc.paired_count(),
+                                    locked
                                 );
                             }
                         }
@@ -158,6 +185,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
     });
 
     report_service_status(SERVICE_RUNNING);
+    trim_working_set();
 
     while SERVICE_RUNNING_FLAG.load(Ordering::Relaxed) {
         thread::sleep(Duration::from_millis(250));
@@ -271,6 +299,18 @@ pub fn install_windows_service(user_tokens: Option<PathBuf>) -> Result<(), Strin
         let started = StartServiceW(svc, 0, null());
         CloseServiceHandle(svc);
         CloseServiceHandle(scm);
+        // Configure automatic recovery so SCM restarts TVPowerPcService after any unexpected exit
+        let _ = Command::new(system32_exe("sc.exe"))
+            .creation_flags(CREATE_NO_WINDOW)
+            .args([
+                "failure",
+                SERVICE_NAME,
+                "reset=",
+                "60",
+                "actions=",
+                "restart/3000/restart/5000",
+            ])
+            .status();
         if started == 0 {
             return Err("Service installed, but failed to start immediately.".into());
         }

@@ -13,8 +13,7 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
+import android.app.AlertDialog
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -29,7 +28,6 @@ import com.nic.lgpower.core.HeadlessIdleReaper
 import com.nic.lgpower.core.ReleaseNotes
 import com.nic.lgpower.core.RemoteExtraButton
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.androidtv.PlayStoreMetadata
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseClient
@@ -38,7 +36,6 @@ import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.roku.RokuClient
-import com.nic.lgpower.devices.samsung.SamsungTvClient
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.core.AppIconCache
@@ -50,7 +47,7 @@ import com.nic.lgpower.core.RightPill
 import com.nic.lgpower.ui.pc.showPcAppPickerDialog
 import com.nic.lgpower.ui.pc.showPcOrganizeShortcutsSheet
 import com.nic.lgpower.ui.setup.SetupActivity
-import com.nic.lgpower.ui.setup.showShieldServicePairDialog
+import com.nic.lgpower.ui.views.showShieldServicePairDialog
 import com.nic.lgpower.ui.smarthome.SmartHomeUi
 import com.nic.lgpower.ui.smarthome.showGroupEditorDialog
 import com.nic.lgpower.ui.smarthome.showManagePresetsDialog
@@ -68,10 +65,14 @@ import com.nic.lgpower.ui.widgets.WidgetRenderer
 
 // ── Per-device settings UI & shortcuts management extracted from SettingsActivity ──
 
-internal fun SettingsActivity.refreshShortcutStyleLabel() {
-    findViewById<TextView>(R.id.tv_shortcut_style).text = when (RemotePrefs.getShortcutStyle(prefs)) {
-        RemotePrefs.STYLE_BUTTONS -> getString(R.string.settings_shortcut_style_buttons)
-        else -> getString(R.string.settings_shortcut_style_icons_short)
+internal fun SettingsActivity.refreshShortcutStyleToggle() {
+    val sw = findViewById<Switch>(R.id.switch_shortcut_style) ?: return
+    sw.setOnCheckedChangeListener(null)
+    sw.isChecked = RemotePrefs.getShortcutStyle(prefs) == RemotePrefs.STYLE_BUTTONS
+    sw.setOnCheckedChangeListener { _, checked ->
+        val active = TvStore.active(prefs) ?: return@setOnCheckedChangeListener
+        val style = if (checked) RemotePrefs.STYLE_BUTTONS else RemotePrefs.STYLE_ICONS
+        TvStore.updateShortcutStyle(prefs, active.id, style)
     }
 }
 
@@ -94,7 +95,7 @@ internal fun SettingsActivity.showAddManualShieldAppDialog() {
         setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
     }
     val isGenericAndroidTv = TvStore.activeIsAndroidTv(prefs)
-    val nameField = styledField("App name (optional if package is on Play Store)")
+    val nameField = styledField("App name (optional)")
     val pkgField = styledField(
         if (isGenericAndroidTv) "App URL/link or package (e.g. plex:// or https://...)"
         else "Package or link (e.g. com.plexapp.android)"
@@ -105,7 +106,7 @@ internal fun SettingsActivity.showAddManualShieldAppDialog() {
         android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
     ).apply { topMargin = (10 * d).toInt() })
 
-    val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+    val dialog = AlertDialog.Builder(this)
         .setTitle(if (isGenericAndroidTv) R.string.settings_add_android_tv_app else R.string.settings_add_shield_app)
         .setView(wrap)
         .setPositiveButton(R.string.common_add) { _, _ ->
@@ -114,12 +115,16 @@ internal fun SettingsActivity.showAddManualShieldAppDialog() {
             if (pkg.isEmpty()) return@setPositiveButton
             val targetDeviceId = TvStore.activeId(prefs)
             AppExecutors.io {
-                val meta = PlayStoreMetadata.fetch(pkg)
-                val title = rawName.ifEmpty {
-                    meta?.title ?: ShieldAdbClient.KNOWN_APPS[pkg]?.first ?: ShieldAdbClient.fallbackTitle(pkg)
+                val installedMatch = if (!isGenericAndroidTv && shieldClient.isServicePaired()) {
+                    shieldClient.listApps().firstOrNull { it.id == pkg }
+                } else {
+                    null
                 }
-                val newApp = DeviceApp(pkg, title, meta?.iconUrl)
-                newApp.iconUrl?.let { client.cacheIcon(newApp.id, it) }
+                val title = rawName.ifEmpty {
+                    installedMatch?.title ?: ShieldAdbClient.KNOWN_APPS[pkg]?.first ?: ShieldAdbClient.fallbackTitle(pkg)
+                }
+                val newApp = DeviceApp(pkg, title, installedMatch?.iconUrl)
+                newApp.iconUrl?.let { AppIconCache.cacheIcon(this, newApp.id, it) }
                 runOnUiThread {
                     if (isFinishing || isDestroyed || TvStore.activeId(prefs) != targetDeviceId) return@runOnUiThread
                     val current = adapter.selectedApps.ifEmpty { shieldClient.loadShortcuts() }.toMutableList()
@@ -135,13 +140,9 @@ internal fun SettingsActivity.showAddManualShieldAppDialog() {
         }
         .setNegativeButton(R.string.common_cancel, null)
         .create()
-    dialog.window?.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
-        setColor(theme.surfaceBg); cornerRadius = 16 * d
-    })
+    UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
-    dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
-    dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(theme.btnAccentBg)
-    dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)
+    UiKit.styleAlertDialog(dialog, theme)
 }
 
 internal fun SettingsActivity.refreshDeviceSpecificUi() {
@@ -162,34 +163,27 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     val isKodi = TvStore.activeIsKodi(prefs)
     val isPc = TvStore.activeIsPc(prefs)
     val isSmartHome = TvStore.activeIsSmartHome(prefs)
-    val isLgTv = TvStore.activeIsLgTv(prefs)
 
+    val isPcCouch = isPc && PcModePrefs.isCouchMode(prefs, activeDev.id)
     val devPrefix = activeDev.name.uppercase()
     findViewById<TextView>(R.id.tv_section_device_appearance).text = "$devPrefix · APPEARANCE"
-    findViewById<TextView>(R.id.tv_section_controls).text = "$devPrefix · CONTROLS"
     findViewById<TextView>(R.id.tv_section_smart_home).text = "$devPrefix · SMART LIGHTS"
-    findViewById<TextView>(R.id.tv_section_pc_controls).text = "$devPrefix · PC CONTROLS"
+    findViewById<TextView>(R.id.tv_section_pc_controls).text = getString(R.string.settings_section_pc_controls)
     findViewById<TextView>(R.id.tv_section_tv_hdmi_link).text = "$devPrefix · TV HDMI LINK"
     findViewById<TextView>(R.id.tv_section_shortcuts).text = when {
-        isPc -> "$devPrefix · PC KEYBOARD SHORTCUTS"
+        TvStore.isWifiPc(activeDev) -> "$devPrefix · APPS & SHORTCUTS"
+        isPc -> "$devPrefix · KEYBOARD SHORTCUTS"
         isKodi -> "$devPrefix · KODI ADD-ONS"
         else -> "$devPrefix · APP SHORTCUTS"
     }
 
-    val caps = DeviceCapabilities.forDevice(activeDev)
-    val isPcCouch = isPc && PcModePrefs.isCouchMode(prefs, activeDev.id)
     // Hide device-irrelevant Controls & Shortcuts rows so Settings stays clean for the active device
-    val lgOnlyVis = if (isLgTv) View.VISIBLE else View.GONE
     val tvOrShieldVis = if ((isPc && !isPcCouch) || isSmartHome) View.GONE else View.VISIBLE
-    val hasTouchpadVis = if (isPcCouch || (!isPc && caps.supportsPointerTouchpad)) View.VISIBLE else View.GONE
-    val swipePadVis = if (caps.supportsSwipePad) View.VISIBLE else View.GONE
     val smartHomeVis = if (isSmartHome) View.VISIBLE else View.GONE
     val pcVis = if (isPc) View.VISIBLE else View.GONE
     val showHdmiLink = TvHdmiLink.supportsTvHdmiLink(activeDev, prefs)
     val hdmiLinkVis = if (showHdmiLink) View.VISIBLE else View.GONE
     val shortcutsSectionVis = if (isSmartHome) View.GONE else View.VISIBLE
-    findViewById<View>(R.id.tv_section_controls).visibility = tvOrShieldVis
-    findViewById<View>(R.id.group_controls).visibility = tvOrShieldVis
     findViewById<View>(R.id.tv_section_smart_home).visibility = smartHomeVis
     findViewById<View>(R.id.group_smart_home).visibility = smartHomeVis
     findViewById<View>(R.id.tv_section_pc_controls).visibility = pcVis
@@ -198,104 +192,32 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     findViewById<View>(R.id.group_tv_hdmi_link).visibility = hdmiLinkVis
     findViewById<View>(R.id.tv_section_shortcuts).visibility = shortcutsSectionVis
     findViewById<View>(R.id.group_shortcuts).visibility = shortcutsSectionVis
-    findViewById<View>(R.id.row_channel_pill).visibility = lgOnlyVis
-    findViewById<View>(R.id.row_wake_action).visibility = lgOnlyVis
 
-    val isBrightnessMode = isLgTv && RightPill.get(prefs) != RightPill.CHANNEL
-    val showBrightness = TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, true)
-    val showVolume = TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, true)
-    val defaultNavPad = QuickAccessPrefs.getInAppPreferredPadMode(prefs, activeDev)
+    // Delegate the entire Controls & Gestures card (values, visibility, dividers) to the shared binder
+    controlsBinder.refresh()
 
-    findViewById<Switch>(R.id.switch_channel_pill).isChecked = RightPill.get(prefs) == RightPill.CHANNEL
-    findViewById<TextView>(R.id.tv_default_nav_pad_value).text =
-        QuickAccessPrefs.padModeFullLabel(defaultNavPad, caps)
-    findViewById<Switch>(R.id.switch_fullscreen_touchpad).isChecked =
-        TvStore.devBool(prefs, RemotePrefs.PREF_FULLSCREEN_TOUCHPAD, false)
-    findViewById<Switch>(R.id.switch_touchpad_haptic).isChecked =
-        TvStore.devBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, false)
-    findViewById<Switch>(R.id.switch_swipe_pad_haptic).isChecked =
-        TvStore.devBool(prefs, RemotePrefs.PREF_SWIPE_PAD_HAPTIC, false)
-    findViewById<Switch>(R.id.switch_show_volume_buttons).isChecked = showVolume
-    findViewById<Switch>(R.id.switch_volume_swipe).isChecked =
-        TvStore.devBool(prefs, RemotePrefs.PREF_VOLUME_SWIPE, true)
-    findViewById<Switch>(R.id.switch_show_brightness_slider).isChecked = showBrightness
-    findViewById<Switch>(R.id.switch_brightness_swipe).isChecked =
-        TvStore.devBool(prefs, RemotePrefs.PREF_BRIGHTNESS_SWIPE, true)
-    refreshWakeActionLabel()
-
-    val showBrightnessVis = if (isBrightnessMode) View.VISIBLE else View.GONE
-    findViewById<View>(R.id.row_show_brightness_slider).visibility = showBrightnessVis
-    val brightnessSwipeVis = if (isBrightnessMode && showBrightness) View.VISIBLE else View.GONE
-    findViewById<View>(R.id.row_brightness_swipe).visibility = brightnessSwipeVis
-
-    findViewById<View>(R.id.row_pad_instead_of_dpad).visibility =
-        if (caps.supportsSwipePad || isPcCouch) View.VISIBLE else View.GONE
-    findViewById<View>(R.id.row_fullscreen_touchpad).visibility =
-        if (hasTouchpadVis == View.VISIBLE && defaultNavPad == QuickAccessPrefs.PadStartMode.DPAD) View.VISIBLE else View.GONE
-    findViewById<View>(R.id.row_touchpad_haptic).visibility = hasTouchpadVis
     val gyroSupported = com.nic.lgpower.ui.gestures.AirMouseController.isSupported(this)
-    // TVs/Shield configure Air Mouse under Controls & Gestures; PCs (both Trackpad and Couch Mode)
-    // always configure it in one place under PC Controls & Features so it never appears twice.
-    val hasTvAirMouse = gyroSupported && !isPc && hasTouchpadVis == View.VISIBLE
     val airMouseShown = com.nic.lgpower.core.AirMouseEngine.isEnabled(prefs, activeDev.id)
     val airSensLabel = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(
-        com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, activeDev.id)
+        com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, activeDev.id),
     )
-
-    val switchShowAir = findViewById<Switch>(R.id.switch_show_air_mouse)
     val switchPcShowAir = findViewById<Switch>(R.id.switch_pc_show_air_mouse)
-    fun applyAirMouseRowVisibility(enabled: Boolean) {
-        findViewById<View>(R.id.row_show_air_mouse).visibility =
-            if (hasTvAirMouse) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.row_air_mouse_sensitivity).visibility =
-            if (hasTvAirMouse && enabled) View.VISIBLE else View.GONE
+    fun applyPcAirMouseRowVisibility(enabled: Boolean) {
         findViewById<View>(R.id.row_pc_show_air_mouse).visibility =
             if (gyroSupported && isPc) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_pc_air_mouse_sensitivity).visibility =
             if (gyroSupported && isPc && enabled) View.VISIBLE else View.GONE
-        syncCardDividers(findViewById(R.id.group_controls))
         syncCardDividers(findViewById(R.id.group_pc_controls))
     }
-    switchShowAir.setOnCheckedChangeListener(null)
     switchPcShowAir.setOnCheckedChangeListener(null)
-    switchShowAir.isChecked = airMouseShown
     switchPcShowAir.isChecked = airMouseShown
-    var syncingAirToggle = false
-    val airToggleListener = android.widget.CompoundButton.OnCheckedChangeListener { _, checked ->
-        if (syncingAirToggle) return@OnCheckedChangeListener
-        syncingAirToggle = true
-        try {
-            com.nic.lgpower.core.AirMouseEngine.setEnabled(prefs, activeDev.id, checked)
-            if (switchShowAir.isChecked != checked) switchShowAir.isChecked = checked
-            if (switchPcShowAir.isChecked != checked) switchPcShowAir.isChecked = checked
-            applyAirMouseRowVisibility(checked)
-        } finally {
-            syncingAirToggle = false
-        }
+    switchPcShowAir.setOnCheckedChangeListener { _, checked ->
+        com.nic.lgpower.core.AirMouseEngine.setEnabled(prefs, activeDev.id, checked)
+        controlsBinder.refreshAirMouseFromExternal(checked)
+        applyPcAirMouseRowVisibility(checked)
     }
-    switchShowAir.setOnCheckedChangeListener(airToggleListener)
-    switchPcShowAir.setOnCheckedChangeListener(airToggleListener)
-    findViewById<TextView>(R.id.tv_air_mouse_sensitivity_value).text = airSensLabel
     findViewById<TextView>(R.id.tv_pc_air_mouse_sensitivity_value).text = airSensLabel
-    applyAirMouseRowVisibility(airMouseShown)
-    findViewById<View>(R.id.row_swipe_pad_haptic).visibility = swipePadVis
-    findViewById<View>(R.id.row_show_volume_buttons).visibility = tvOrShieldVis
-    val volSwipeVis = if (tvOrShieldVis == View.VISIBLE && showVolume) View.VISIBLE else View.GONE
-    findViewById<View>(R.id.row_volume_swipe).visibility = volSwipeVis
-    val hasExtras = !isPc && RemoteExtraButton.availableFor(activeDev.type).isNotEmpty()
-    val extraRow = findViewById<View>(R.id.row_extra_buttons)
-    val extraVal = findViewById<TextView>(R.id.tv_extra_buttons_value)
-    extraRow.visibility = if (hasExtras) View.VISIBLE else View.GONE
-    if (hasExtras) {
-        extraVal.text = RemoteExtraButton.summaryFor(prefs, activeDev.id, activeDev.type)
-        extraRow.setOnClickListener {
-            showExtraButtonsSheet(prefs, activeDev) {
-                extraVal.text = RemoteExtraButton.summaryFor(prefs, activeDev.id, activeDev.type)
-                hubController.refreshSummaries()
-            }
-        }
-    }
-    syncCardDividers(findViewById(R.id.group_controls))
+    applyPcAirMouseRowVisibility(airMouseShown)
 
     findViewById<View>(R.id.row_accent_ok_button).visibility = tvOrShieldVis
     findViewById<View>(R.id.divider_accent_ok_button).visibility = tvOrShieldVis
@@ -331,22 +253,18 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         return
     }
 
+    val isWifiPc = TvStore.isWifiPc(activeDev)
     findViewById<View>(R.id.row_load_apps).visibility = if (isPc) View.GONE else View.VISIBLE
-    findViewById<View>(R.id.divider_load_apps).visibility = if (isPc) View.GONE else View.VISIBLE
-    findViewById<View>(R.id.row_shortcut_style).visibility = if (isPc) View.GONE else View.VISIBLE
-    findViewById<View>(R.id.divider_shortcut_style).visibility = if (isPc) View.GONE else View.VISIBLE
-    findViewById<View>(R.id.divider_organize_pc_shortcuts).visibility = if (isPc) View.VISIBLE else View.GONE
+    findViewById<View>(R.id.row_pc_apps_picker).visibility = if (isWifiPc) View.VISIBLE else View.GONE
+    findViewById<View>(R.id.row_shortcut_style).visibility = if (!isPc || isPcCouch) View.VISIBLE else View.GONE
     findViewById<View>(R.id.row_organize_pc_shortcuts).visibility = if (isPc) View.VISIBLE else View.GONE
-    findViewById<View>(R.id.divider_pc_shortcut_size).visibility = if (isPc) View.VISIBLE else View.GONE
     findViewById<View>(R.id.row_pc_shortcut_size).visibility = if (isPc) View.VISIBLE else View.GONE
-    findViewById<View>(R.id.divider_reset_pc_defaults).visibility = if (isPc) View.VISIBLE else View.GONE
     findViewById<View>(R.id.row_reset_pc_defaults).visibility = if (isPc) View.VISIBLE else View.GONE
+    if (!isPc || isPcCouch) refreshShortcutStyleToggle()
 
     if (showHdmiLink) {
         val sourceId = activeDev.id
         fun refreshTvHdmiLinkCard() {
-            // Keep row_pc_apps_picker hidden inside TV HDMI Link since App Shortcuts has its own Hub row
-            findViewById<View>(R.id.row_pc_apps_picker).visibility = View.GONE
 
             val linkedTvId = TvHdmiLink.getLinkedTvId(prefs, sourceId)
             val linkableTvs = TvHdmiLink.linkableTvs(prefs, excludeDeviceId = sourceId)
@@ -383,12 +301,17 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
                     ?: TvHdmiLink.hdmiLabel(currentHdmi)
                 findViewById<TextView>(R.id.tv_hdmi_linked_input_value).text = currentLabel
                 findViewById<View>(R.id.row_hdmi_linked_input).setOnClickListener {
-                    val items = choices.map { Triple(it.first, it.second, it.first == currentHdmi) }
-                    showPickerSheet(getString(R.string.settings_hdmi_input_on_fmt, linkedTv.name), items) { chosenHdmi ->
-                        TvHdmiLink.setLinkedHdmiInput(prefs, sourceId, chosenHdmi)
-                        TvHdmiLink.resetAutoSwitchTracker()
-                        refreshTvHdmiLinkCard()
-                        hubController.refreshSummaries()
+                    TvHdmiLink.fetchInputChoicesForTv(this, prefs, linkedTv) { liveChoices ->
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            val items = liveChoices.map { Triple(it.first, it.second, it.first == currentHdmi) }
+                            showPickerSheet(getString(R.string.settings_hdmi_input_on_fmt, linkedTv.name), items) { chosenHdmi ->
+                                TvHdmiLink.setLinkedHdmiInput(prefs, sourceId, chosenHdmi)
+                                TvHdmiLink.resetAutoSwitchTracker()
+                                refreshTvHdmiLinkCard()
+                                hubController.refreshSummaries()
+                            }
+                        }
                     }
                 }
 
@@ -440,11 +363,6 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         }
         syncCardDividers(findViewById(R.id.group_pc_controls))
 
-        findViewById<View>(R.id.row_shortcut_style).visibility = if (isPcCouch) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.divider_shortcut_style).visibility = if (isPcCouch) View.VISIBLE else View.GONE
-        if (isPcCouch) refreshShortcutStyleLabel()
-
-        findViewById<View>(R.id.divider_add_shield_app).visibility = View.GONE
         findViewById<View>(R.id.row_add_shield_app).visibility = View.GONE
         appsGrid.visibility = View.GONE
         syncCardDividers(findViewById(R.id.group_shortcuts))
@@ -499,9 +417,9 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         else -> getString(R.string.settings_load_apps_from_tv)
     }
     val manualVis = if (isAndroidTvFamily) View.VISIBLE else View.GONE
-    findViewById<View>(R.id.divider_add_shield_app).visibility = manualVis
     findViewById<View>(R.id.row_add_shield_app).visibility = manualVis
-    refreshShortcutStyleLabel()
+    refreshShortcutStyleToggle()
+    syncCardDividers(findViewById(R.id.group_shortcuts))
     if (activeId == lastLoadedDeviceId) return
     lastLoadedDeviceId = activeId
 
@@ -527,24 +445,26 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         adapter.setApps(current, current)
         appsGrid.visibility = View.VISIBLE
         updateSummary(current)
-        if (isAndroidTvFamily) {
+        if (isShield && !isAndroidTv && shieldClient.isServicePaired()) {
             AppExecutors.io {
-                val enriched = shieldClient.enrichWithPlayStore(current)
-                val changed = enriched != current
-                if (changed) shieldClient.saveShortcuts(enriched)
-                enriched.forEach { app ->
-                    val url = app.iconUrl
-                    if (!url.isNullOrEmpty() && AppIconCache.loadCachedIcon(this, app.id) == null) {
-                        AppIconCache.cacheIcon(this, app.id, url)
-                    }
+                val missing = current.filter { AppIconCache.loadCachedIcon(this, it.id) == null }
+                if (missing.isEmpty()) return@io
+                val liveById = shieldClient.listApps().associateBy { it.id }
+                val updated = current.map { app ->
+                    val liveUrl = liveById[app.id]?.iconUrl
+                    if (!liveUrl.isNullOrBlank()) app.copy(iconUrl = liveUrl) else app
                 }
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed && activeId == TvStore.activeId(prefs)) {
-                        if (changed) {
-                            adapter.setApps(enriched, enriched)
-                            updateSummary(enriched)
-                        } else {
-                            enriched.forEach { adapter.refreshItem(it.id) }
+                val changed = updated != current
+                if (changed && !activeId.isNullOrBlank()) {
+                    com.nic.lgpower.devices.common.DeviceShortcutStore.saveForDevice(prefs, activeId, updated)
+                }
+                AppExecutors.runParallel(missing, timeoutMs = 10_000L) { app ->
+                    val url = liveById[app.id]?.iconUrl ?: app.iconUrl ?: return@runParallel
+                    if (AppIconCache.cacheIcon(this, app.id, url) != null) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed && activeId == TvStore.activeId(prefs)) {
+                                adapter.refreshItem(app.id)
+                            }
                         }
                     }
                 }
@@ -552,6 +472,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         } else if (isKodi) {
             AppExecutors.io {
                 val auth = kodiClient.authHeader()
+                val kodiOrigin = kodiClient.endpointOrigin()
                 var freshUrls: Map<String, String?>? = null
                 current.forEach { app ->
                     if (AppIconCache.loadCachedIcon(this, app.id) != null) return@forEach
@@ -562,7 +483,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
                             .also { freshUrls = it }
                         url = urls[app.id]
                     }
-                    if (!url.isNullOrBlank() && AppIconCache.cacheIcon(this, app.id, url, auth) != null) {
+                    if (!url.isNullOrBlank() && AppIconCache.cacheIcon(this, app.id, url, auth, kodiOrigin) != null) {
                         runOnUiThread {
                             if (!isFinishing && !isDestroyed && activeId == TvStore.activeId(prefs)) {
                                 adapter.refreshItem(app.id)

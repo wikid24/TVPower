@@ -205,5 +205,38 @@ object SonyDriver : RemoteDriver {
     override fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> =
         SonyClient(context, pinnedTarget = target).loadShortcuts(target.id)
 
+    override fun setVolume(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        level: Int,
+    ): CommandResult = clientFor(context, prefs, target).setVolume(level)
+
+    override fun switchLinkedHdmi(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        hdmiId: String,
+    ): Triple<Boolean, Boolean, String> {
+        val label = com.nic.lgpower.devices.TvHdmiLink.hdmiLabel(hdmiId)
+        val res = SonyClient(context.applicationContext, pinnedTarget = target)
+            .switchInputForLinkedTv(target.ip, target.clientKey, hdmiId)
+        return when (res) {
+            is CommandResult.Success -> Triple(true, true, "Switched ${target.name} to $label")
+            is CommandResult.NeedsPairing -> Triple(false, false, "Check Pre-Shared Key on ${target.name}")
+            is CommandResult.Error -> Triple(false, false, res.message)
+        }
+    }
+
+    override fun probeStatus(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        forceReconnect: Boolean,
+    ): RemoteDriver.ProbeStatus {
+        val on = SonyClient(context, pinnedTarget = target).getPowerStatus() == true
+        return if (on) RemoteDriver.ProbeStatus.Connected else RemoteDriver.ProbeStatus.Disconnected()
+    }
+
     override fun probePorts(target: TvStore.Tv): IntArray = intArrayOf(SonyProto.HTTP_PORT)
 }

@@ -7,7 +7,6 @@ import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.macList
-import com.nic.lgpower.core.toCommandResult
 import com.nic.lgpower.devices.NumpadKey
 import com.nic.lgpower.devices.RemoteDriver
 import com.nic.lgpower.devices.RemoteKey
@@ -170,8 +169,13 @@ object WebOsDriver : RemoteDriver {
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
-    ): Pair<List<com.nic.lgpower.core.DeviceInputSource>, String?> =
-        clientFor(context, prefs, target).getExternalInputList()
+    ): Pair<List<com.nic.lgpower.core.DeviceInputSource>, String?> {
+        val res = clientFor(context, prefs, target).getExternalInputList()
+        if (res.first.isNotEmpty()) {
+            com.nic.lgpower.devices.TvHdmiLink.cacheInputsForTv(prefs, target.id, res.first)
+        }
+        return res
+    }
 
     override fun switchInput(
         context: Context,
@@ -248,6 +252,35 @@ object WebOsDriver : RemoteDriver {
         val raw = prefs.getString(TvStore.shortcutsKeyFor(target.id), null)
             ?: return WebOsClient(context, pinnedTarget = target).loadShortcuts()
         return parseShortcutsJson(raw)
+    }
+
+    override fun setVolume(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        level: Int,
+    ): CommandResult = clientFor(context, prefs, target).setVolume(level).toCommandResult()
+
+    override fun switchLinkedHdmi(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        hdmiId: String,
+    ): Triple<Boolean, Boolean, String> {
+        val label = com.nic.lgpower.devices.TvHdmiLink.hdmiLabel(hdmiId)
+        val (res, alreadyOn) = WebOsClient(context.applicationContext)
+            .switchInputForLinkedTv(target.ip, target.clientKey, hdmiId)
+        return when (res) {
+            is WebOsClient.Result.Success ->
+                if (alreadyOn) Triple(true, false, "${target.name} is already on $label")
+                else Triple(true, true, "Switched ${target.name} to $label")
+            is WebOsClient.Result.NeedsPairing -> Triple(false, false, "${target.name} needs pairing")
+            is WebOsClient.Result.Error -> Triple(false, false, res.message)
+        }
+    }
+
+    override fun disconnectIdle(context: Context) {
+        WebOsClient(context.applicationContext).forceResetConnection()
     }
 
     override fun hasLiveSession(context: Context, target: TvStore.Tv): Boolean =

@@ -3,16 +3,9 @@ package com.nic.lgpower.devices
 import android.content.Context
 import android.content.SharedPreferences
 import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DemoMode
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.androidtv.ShieldClient
-import com.nic.lgpower.devices.androidtv.ShieldProto
-import com.nic.lgpower.devices.roku.RokuClient
-import com.nic.lgpower.devices.samsung.SamsungTvClient
-import com.nic.lgpower.devices.sony.SonyClient
-import com.nic.lgpower.devices.vizio.VizioClient
 import com.nic.lgpower.devices.webos.WebOsClient
 import java.util.Locale
 
@@ -117,15 +110,149 @@ object TvHdmiLink {
             it.id != excludeDeviceId && DeviceCapabilities.forDevice(it).supportsAutoHdmiTarget
         }
 
-    /** Returns input choices for [tv], using LG webOS cached custom labels when available. */
-    fun inputChoicesForTv(context: Context, tv: TvStore.Tv?): List<Pair<String, String>> {
-        if (tv != null && TvStore.isLgTv(tv)) {
-            val cached = WebOsClient(context).cachedInputsForTv(tv.id)
-            if (cached.isNotEmpty()) {
-                return cached.map { it.id to if (it.label == it.id) it.label else "${it.id.replace('_', ' ')} · ${it.label}" }
+    /** Caches live external inputs for [tvId] (shared key format with WebOsClient). */
+    fun cacheInputsForTv(
+        prefs: SharedPreferences,
+        tvId: String,
+        inputs: List<com.nic.lgpower.core.DeviceInputSource>,
+    ) {
+        if (tvId.isBlank() || inputs.isEmpty()) return
+        val arr = org.json.JSONArray()
+        for (inp in inputs) {
+            arr.put(org.json.JSONObject().put("id", inp.id).put("label", inp.label))
+        }
+        prefs.edit().putString("inputs_cache_$tvId", arr.toString()).apply()
+    }
+
+    /** Reads cached external inputs for [tvId], or empty when none have been fetched yet. */
+    fun cachedInputsForTv(
+        prefs: SharedPreferences,
+        tvId: String?,
+    ): List<com.nic.lgpower.core.DeviceInputSource> {
+        if (tvId.isNullOrBlank()) return emptyList()
+        val json = prefs.getString("inputs_cache_$tvId", null) ?: return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(json)
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                com.nic.lgpower.core.DeviceInputSource(o.getString("id"), o.getString("label"))
             }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun formatInputChoices(
+        tv: TvStore.Tv,
+        inputs: List<com.nic.lgpower.core.DeviceInputSource>,
+    ): List<Pair<String, String>> = inputs.map { inp ->
+        val niceId = inp.id.replace('_', ' ')
+        val label = when {
+            inp.label.isBlank() -> niceId
+            TvStore.isLgTv(tv) && !inp.label.equals(inp.id, ignoreCase = true) && !inp.label.equals(niceId, ignoreCase = true) ->
+                "$niceId · ${inp.label}"
+            else -> inp.label
+        }
+        inp.id to label
+    }
+
+    /** Returns input choices for [tv], using cached custom labels (LG, Sony, Vizio, Roku TV) when available. */
+    fun inputChoicesForTv(context: Context, tv: TvStore.Tv?): List<Pair<String, String>> {
+        if (tv != null) {
+            val cached = cachedInputsForTv(com.nic.lgpower.core.AppPrefs.get(context), tv.id)
+            if (cached.isNotEmpty()) return formatInputChoices(tv, cached)
         }
         return DEFAULT_HDMI_INPUTS
+    }
+
+    /**
+     * Returns cached labeled inputs for [tv] immediately if available; otherwise fetches live inputs
+     * from [tv] on a background thread (LG webOS, Sony Bravia, Vizio SmartCast, Roku TV), caches
+     * them for future use, and invokes [onResult] with the choices (falling back to [DEFAULT_HDMI_INPUTS]).
+     */
+    fun fetchInputChoicesForTv(
+        context: Context,
+        prefs: SharedPreferences,
+        tv: TvStore.Tv,
+        onResult: (List<Pair<String, String>>) -> Unit,
+    ) {
+        val cached = cachedInputsForTv(prefs, tv.id)
+        if (cached.isNotEmpty()) {
+            onResult(formatInputChoices(tv, cached))
+            return
+        }
+        val caps = DeviceCapabilities.forDevice(tv)
+        if (!caps.supportsLiveInputPicker || DemoMode.isDemoDevice(tv)) {
+            onResult(DEFAULT_HDMI_INPUTS)
+            return
+        }
+        val appCtx = context.applicationContext
+        AppExecutors.io {
+            val live = runCatching {
+                RemoteDriverRegistry.forDevice(tv)?.listInputs(appCtx, prefs, tv)?.first.orEmpty()
+            }.getOrDefault(emptyList())
+            if (live.isNotEmpty()) {
+                cacheInputsForTv(prefs, tv.id, live)
+            }
+            val choices = if (live.isNotEmpty()) formatInputChoices(tv, live) else DEFAULT_HDMI_INPUTS
+            onResult(choices)
+        }
+    }
+
+    /** Friendly display label for [inputId] on [tv], preferring its cached custom label when known. */
+    fun displayLabelForInput(context: Context, tv: TvStore.Tv?, inputId: String): String {
+        if (tv != null) {
+            inputChoicesForTv(context, tv).firstOrNull { it.first.equals(inputId, ignoreCase = true) }
+                ?.let { return it.second }
+        }
+        return hdmiLabel(inputId)
+    }
+
+    /**
+     * Best-effort match of a TV's labeled HDMI inputs against the paired source device's type or
+     * name (e.g. matching `"HDMI 2 · PC"` for a Wi-Fi/BT PC or `"HDMI 3 · Shield"` for Shield).
+     */
+    fun suggestMatchingInput(
+        choices: List<Pair<String, String>>,
+        sourceType: String,
+        sourceName: String = "",
+    ): Pair<String, String>? {
+        if (choices.isEmpty()) return null
+        val typeKeywords: List<String> = when (sourceType) {
+            TvStore.TYPE_WIFI_PC, TvStore.TYPE_BT_PC ->
+                listOf("pc", "computer", "desktop", "htpc", "laptop", "windows", "linux", "gaming")
+            TvStore.TYPE_SHIELD -> listOf("shield", "nvidia")
+            TvStore.TYPE_ANDROID_TV -> listOf("android", "google", "chromecast", "streamer", "onn")
+            TvStore.TYPE_FIRE_TV -> listOf("fire", "firetv", "firestick", "amazon")
+            TvStore.TYPE_ROKU -> listOf("roku")
+            TvStore.TYPE_KODI -> listOf("kodi", "htpc", "shield", "pc")
+            TvStore.TYPE_PLEX -> listOf("plex", "shield", "pc")
+            TvStore.TYPE_JELLYFIN -> listOf("jellyfin", "shield", "pc")
+            else -> emptyList()
+        }
+        val stopWords = setOf("the", "my", "room", "living", "bedroom", "tv", "demo")
+        val nameTokens = sourceName.lowercase(Locale.ROOT)
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.length >= 3 && it !in stopWords }
+
+        fun matchesWord(labelLower: String, kw: String): Boolean {
+            val tokens = labelLower.split(Regex("[^a-z0-9]+"))
+            return tokens.any { it == kw || (kw.length >= 4 && it.contains(kw)) }
+        }
+
+        // 1. Prefer exact name-token match (e.g. "Gaming PC" matching "HDMI 2 · Gaming")
+        if (nameTokens.isNotEmpty()) {
+            choices.firstOrNull { (_, lbl) ->
+                val low = lbl.lowercase(Locale.ROOT)
+                nameTokens.any { matchesWord(low, it) }
+            }?.let { return it }
+        }
+        // 2. Fall back to device-type keywords (e.g. "PC", "Shield", "Fire", "Roku")
+        if (typeKeywords.isNotEmpty()) {
+            choices.firstOrNull { (_, lbl) ->
+                val low = lbl.lowercase(Locale.ROOT)
+                typeKeywords.any { matchesWord(low, it) }
+            }?.let { return it }
+        }
+        return null
     }
 
     fun hdmiLabel(inputId: String): String =
@@ -263,73 +390,9 @@ object TvHdmiLink {
 
         AppExecutors.io {
             val (ok, switched, msg) = try {
-                when {
-                    TvStore.isLgTv(linkedTv) -> {
-                        val (res, alreadyOn) = WebOsClient(appCtx).switchInputForLinkedTv(linkedTv.ip, linkedTv.clientKey, hdmiId)
-                        when (res) {
-                            is WebOsClient.Result.Success ->
-                                if (alreadyOn) Triple(true, false, "${linkedTv.name} is already on ${hdmiLabel(hdmiId)}")
-                                else Triple(true, true, "Switched ${linkedTv.name} to ${hdmiLabel(hdmiId)}")
-                            is WebOsClient.Result.NeedsPairing -> Triple(false, false, "${linkedTv.name} needs pairing")
-                            is WebOsClient.Result.Error -> Triple(false, false, res.message)
-                        }
-                    }
-                    TvStore.isSamsung(linkedTv) -> {
-                        val key = when (hdmiId.uppercase(Locale.ROOT)) {
-                            "HDMI_1" -> "KEY_HDMI1"
-                            "HDMI_2" -> "KEY_HDMI2"
-                            "HDMI_3" -> "KEY_HDMI3"
-                            "HDMI_4" -> "KEY_HDMI4"
-                            else -> "KEY_HDMI"
-                        }
-                        // Best-effort Samsung discrete HDMI switch via WebSocket
-                        val okSend = SamsungTvClient(appCtx).sendKeyToTarget(linkedTv.ip, linkedTv.clientKey, key)
-                        if (okSend) Triple(true, true, "Sent ${hdmiLabel(hdmiId)} to ${linkedTv.name}")
-                        else Triple(false, false, "Could not reach ${linkedTv.name}")
-                    }
-                    TvStore.isAndroidTv(linkedTv) -> {
-                        val keyCode = when (hdmiId.uppercase(Locale.ROOT)) {
-                            "HDMI_1" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_1
-                            "HDMI_2" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_2
-                            "HDMI_3" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_3
-                            "HDMI_4" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_4
-                            else -> ShieldProto.KEYCODE_TV_INPUT
-                        }
-                        // Best-effort Android TV / Google TV discrete HDMI switch via Remote Protocol v2
-                        val okSend = ShieldClient(appCtx).sendKeyToTarget(linkedTv.ip, keyCode)
-                        if (okSend) Triple(true, true, "Sent ${hdmiLabel(hdmiId)} to ${linkedTv.name}")
-                        else Triple(false, false, "Could not reach ${linkedTv.name}")
-                    }
-                    TvStore.isRoku(linkedTv) -> {
-                        val (res, alreadyOn) = RokuClient(appCtx, pinnedTarget = linkedTv).switchInputForLinkedTv(linkedTv.ip, hdmiId)
-                        when (res) {
-                            is CommandResult.Success ->
-                                if (alreadyOn) Triple(true, false, "${linkedTv.name} is already on ${hdmiLabel(hdmiId)}")
-                                else Triple(true, true, "Switched ${linkedTv.name} to ${hdmiLabel(hdmiId)}")
-                            is CommandResult.NeedsPairing -> Triple(false, false, "${linkedTv.name} needs pairing")
-                            is CommandResult.Error -> Triple(false, false, res.message)
-                        }
-                    }
-                    TvStore.isVizio(linkedTv) -> {
-                        val res = VizioClient(appCtx, pinnedTarget = linkedTv)
-                            .switchInputForLinkedTv(linkedTv.ip, linkedTv.clientKey, hdmiId)
-                        when (res) {
-                            is CommandResult.Success -> Triple(true, true, "Switched ${linkedTv.name} to ${hdmiLabel(hdmiId)}")
-                            is CommandResult.NeedsPairing -> Triple(false, false, "${linkedTv.name} needs PIN pairing")
-                            is CommandResult.Error -> Triple(false, false, res.message)
-                        }
-                    }
-                    TvStore.isSony(linkedTv) -> {
-                        val res = SonyClient(appCtx, pinnedTarget = linkedTv)
-                            .switchInputForLinkedTv(linkedTv.ip, linkedTv.clientKey, hdmiId)
-                        when (res) {
-                            is CommandResult.Success -> Triple(true, true, "Switched ${linkedTv.name} to ${hdmiLabel(hdmiId)}")
-                            is CommandResult.NeedsPairing -> Triple(false, false, "Check Pre-Shared Key on ${linkedTv.name}")
-                            is CommandResult.Error -> Triple(false, false, res.message)
-                        }
-                    }
-                    else -> Triple(false, false, "Auto-switch not supported on ${TvStore.deviceTypeLabel(linkedTv.type)}")
-                }
+                val driver = RemoteDriverRegistry.forDevice(linkedTv)
+                driver?.switchLinkedHdmi(appCtx, prefs, linkedTv, hdmiId)
+                    ?: Triple(false, false, "Auto-switch not supported on ${TvStore.deviceTypeLabel(linkedTv.type)}")
             } catch (e: Exception) {
                 Triple(false, false, e.message ?: "Auto-switch failed")
             }

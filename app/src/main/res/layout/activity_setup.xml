@@ -11,8 +11,16 @@
         android:orientation="vertical"
         android:gravity="center_horizontal"
         android:paddingHorizontal="20dp"
-        android:paddingTop="36dp"
+        android:paddingTop="24dp"
         android:paddingBottom="32dp">
+
+        <ImageView
+            android:id="@+id/setup_app_icon"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:src="@mipmap/ic_launcher"
+            android:contentDescription="@string/app_name"
+            android:layout_marginBottom="10dp" />
 
         <TextView
             android:id="@+id/setup_title"
@@ -570,12 +578,27 @@
                         android:paddingHorizontal="12dp"
                         android:importantForAutofill="no" />
 
+                    <LinearLayout
+                        android:id="@+id/quick_config_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:layout_marginTop="14dp" />
+
                     <Button
                         android:id="@+id/btn_name_done"
                         android:layout_width="match_parent"
+                        android:layout_height="46dp"
+                        android:layout_marginTop="16dp"
+                        android:text="@string/setup_start_using_remote"
+                        android:textAllCaps="false" />
+
+                    <Button
+                        android:id="@+id/btn_pair_another"
+                        android:layout_width="match_parent"
                         android:layout_height="44dp"
-                        android:layout_marginTop="14dp"
-                        android:text="@string/common_done"
+                        android:layout_marginTop="10dp"
+                        android:text="@string/setup_pair_another"
                         android:textAllCaps="false" />
 
                 </LinearLayout>
@@ -766,6 +789,22 @@
             android:layout_marginTop="10dp"
             android:text="@string/setup_restore_backup"
             android:textAllCaps="false"
+            android:visibility="gone" />
+
+        <!-- Let first-run users enter the app without pairing to explore settings, themes & Demo Mode -->
+        <TextView
+            android:id="@+id/btn_skip_setup"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="14dp"
+            android:minHeight="48dp"
+            android:gravity="center"
+            android:paddingHorizontal="16dp"
+            android:text="@string/setup_skip_explore"
+            android:textSize="14sp"
+            android:clickable="true"
+            android:focusable="true"
             android:visibility="gone" />
 
     </LinearLayout>

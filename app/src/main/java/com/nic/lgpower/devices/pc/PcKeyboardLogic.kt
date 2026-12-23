@@ -25,11 +25,11 @@ object PcKeyboardLogic {
         val isNoOp: Boolean get() = cursorDelta == 0 && backspaces == 0 && textToType.isEmpty()
 
         /**
-         * Normal single-character typing or single-character backspace right at the current PC
-         * caret flushes immediately (0 ms). Cursor jumps or multi-char replacements coalesce briefly
-         * so rapid mid-sentence corrections send ONE concise edit instead of cascading repeatedly.
+         * Typing, single backspaces, and Gboard autocorrect replacements right at the current PC
+         * caret (`cursorDelta == 0`) flush immediately (0 ms). Only mid-string cursor jumps
+         * (`cursorDelta != 0`) coalesce briefly so rapid mid-sentence edits move the PC caret ONCE.
          */
-        val shouldCoalesce: Boolean get() = cursorDelta != 0 || backspaces > 1
+        val shouldCoalesce: Boolean get() = cursorDelta != 0
     }
 
     /**
@@ -72,11 +72,28 @@ object PcKeyboardLogic {
             prefix++
         }
 
-        // Disambiguate repeated-character edits using the Android EditText's caret when valid
+        // Disambiguate repeated-character insertions/deletions (e.g. "book" <-> "boook") using
+        // Android's caret, ONLY when the surrounding text around selectionEnd actually matches so
+        // a stray cursor tap elsewhere in the sentence never clobbers `prefix`.
         if (currentSelectionEnd in 0..current.length) {
             val delta = current.length - previous.length
-            val selBound = if (delta > 0) (currentSelectionEnd - delta).coerceAtLeast(0) else currentSelectionEnd
-            if (selBound < prefix) prefix = selBound
+            if (delta > 0) {
+                val selBound = currentSelectionEnd - delta
+                if (selBound in 0 until prefix &&
+                    previous.substring(selBound) == current.substring(currentSelectionEnd)
+                ) {
+                    prefix = selBound
+                }
+            } else if (delta < 0) {
+                val selBound = currentSelectionEnd
+                val prevResume = selBound - delta
+                if (selBound in 0 until prefix &&
+                    prevResume <= previous.length &&
+                    previous.substring(prevResume) == current.substring(selBound)
+                ) {
+                    prefix = selBound
+                }
+            }
         }
 
         // Never split a UTF-16 surrogate pair

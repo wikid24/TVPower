@@ -248,17 +248,47 @@ class ShieldProtoTest {
     }
 
     @Test
-    fun playStoreMetadataParsesTitleAndIconUrl() {
-        val html = """
-            <html><head>
-            <meta property="og:title" content="Plex: Stream Movies &amp; TV - Apps on Google Play">
-            <meta property="og:image" content="https://play-lh.googleusercontent.com/abc123=w240-h480-rw">
-            </head></html>
-        """.trimIndent()
-        val meta = PlayStoreMetadata.parseHtml(html)
-        assertNotNull(meta)
-        assertEquals("Plex: Stream Movies & TV", meta!!.title)
-        assertEquals("https://play-lh.googleusercontent.com/abc123=s256", meta.iconUrl)
+    fun shieldMouseProtoExtractsNativeLocalLanIconUrlsFromAppDb() {
+        fun encodeLenField(fieldNum: Int, bytes: ByteArray): ByteArray {
+            val out = ByteArrayOutputStream()
+            out.write((fieldNum shl 3) or 2)
+            var len = bytes.size
+            while (len >= 0x80) {
+                out.write((len and 0x7F) or 0x80)
+                len = len ushr 7
+            }
+            out.write(len)
+            out.write(bytes)
+            return out.toByteArray()
+        }
+
+        fun appEntry(pkg: String, title: String, iconUrl: String?): ByteArray {
+            val out = ByteArrayOutputStream()
+            out.write(encodeLenField(1, pkg.toByteArray(Charsets.UTF_8)))
+            out.write(encodeLenField(2, title.toByteArray(Charsets.UTF_8)))
+            if (iconUrl != null) {
+                out.write(encodeLenField(4, iconUrl.toByteArray(Charsets.UTF_8)))
+            }
+            return out.toByteArray()
+        }
+
+        val listBytes = ByteArrayOutputStream().apply {
+            write(encodeLenField(1, appEntry("com.netflix.ninja", "Netflix", "http://192.168.1.42:41723/com.netflix.ninja")))
+            write(encodeLenField(1, appEntry("com.wolf.firelauncher", "Wolf Launcher", "http://192.168.1.42:41723/com.wolf.firelauncher")))
+            // Non-LAN URLs must be rejected so we never hit external hosts
+            write(encodeLenField(1, appEntry("com.example.ext", "External", "https://play-lh.googleusercontent.com/abc")))
+        }.toByteArray()
+
+        val body = ByteArrayOutputStream().apply {
+            write(0x08); write(ShieldMouseProto.APP_RESPONSE_DB)
+            write(encodeLenField(2, listBytes))
+        }.toByteArray()
+
+        val parsed = ShieldMouseProto.parseAppResponse(body) as ShieldMouseProto.AppResponse.AppList
+        val byId = parsed.apps.associateBy { it.id }
+        assertEquals("http://192.168.1.42:41723/com.netflix.ninja", byId["com.netflix.ninja"]?.iconUrl)
+        assertEquals("http://192.168.1.42:41723/com.wolf.firelauncher", byId["com.wolf.firelauncher"]?.iconUrl)
+        assertNull(byId["com.example.ext"]?.iconUrl)
     }
 
     @Test

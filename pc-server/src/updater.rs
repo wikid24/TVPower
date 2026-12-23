@@ -506,9 +506,7 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
         fn WinHttpCloseHandle(hInternet: HINTERNET) -> BOOL;
     }
 
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(core::iter::once(0)).collect()
-    }
+    use crate::platform::to_wide as wide;
 
     let stripped = url
         .strip_prefix("https://")

@@ -6,13 +6,13 @@ A tiny, zero-dependency native Rust companion server that lets **TV Power** cont
 
 ## Highlights
 
-- **Tiny & lightweight:** Single standalone native binary (~445 KB on Windows, zero runtime or framework dependencies, <5 MB RAM).
+- **Tiny & lightweight:** Single standalone native binary (~450 KB on Windows, zero runtime or framework dependencies, ~1–2 MB RAM in User Mode or ~3 MB total across Windows Service processes).
 - **Zero-admin by default:** Double-click `tvpower-server-windows-x86_64-<ver>.exe` (Windows) or run the `.AppImage` / desktop app (Linux) — sits quietly in the taskbar/system tray with no admin privileges required.
 - **Optional One-Time Service Setup (Full System Control):**
   - **Windows:** Accept the brief first-run prompt or click the tray icon → **Install Windows Service (One-Time Setup)**. This asks for admin permission once and then runs automatically on every boot with no further prompts, allowing your phone to control apps that require administrator rights, UAC admin prompts, and the Windows login screen while keeping the tray icon alive (with 1-click **Uninstall Windows Service**).
   - **Linux:** Native `.deb`, Arch `.pkg.tar.zst`, and `.rpm` packages install `/usr/lib/udev/rules.d/99-tvpower-uinput.rules` and `tvpower-server.service` — enable system-wide Wayland/X11 `/dev/uinput` support anytime with `sudo systemctl enable --now tvpower-server.service`.
-- **Hardware-level keyboard & fast text editing:** Uses PS/2 hardware scan codes (Windows) and `uinput`/`XTest` (Linux) with live Caps Lock & Scroll Lock state streaming and fast batched cursor/backspace repeats (`OP_KEY_REPEAT`).
-- **Tray Controls & Diagnostics (Windows):** Always-on-top 6-digit PIN dialog, Start/Stop Server, Allow/Remove Windows Firewall Rules, Start on Windows Boot, Check for Updates, and live Connection Logs viewer.
+- **Hardware-level keyboard & fast text editing:** Uses PS/2 hardware scan codes (Windows) and `uinput`/`XTest` (Linux) with live Caps Lock & Scroll Lock state streaming and paced batched cursor/backspace repeats (`OP_KEY_REPEAT`).
+- **Tray Controls, Pairing Protection & Diagnostics (Windows):** Auto-closing 6-digit PIN dialog with **Decline (15m)**, **Lock New Pairings**, per-IP rate limiting, fullscreen focus protection, Start/Stop Server, Allow/Remove Windows Firewall Rules, Start on Windows Boot, Check for Updates, and live Connection Logs viewer.
 
 ## Installing Prebuilt Packages
 

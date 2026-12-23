@@ -66,6 +66,9 @@ internal class PcModeState(private val onBackStateChanged: () -> Unit) {
     var lastSentText: String = ""
     var cursorPos: Int = 0
     var pendingEditRunnable: Runnable? = null
+    var pendingEditStartMs: Long = 0L
+    var pendingEditSelectionEnd: Int = -1
+    var pendingEditText: String? = null
     var fnDrawerOpen: Boolean = false
     var keyRepeatRunnable: Runnable? = null
     var bannerRevealRunnable: Runnable? = null
@@ -108,6 +111,7 @@ internal data class ActiveDeviceMode(
     val isPc: Boolean get() = TvStore.isPc(device)
     val isWifiPc: Boolean get() = TvStore.isWifiPc(device)
     val isSmartHome: Boolean get() = TvStore.isSmartHome(device)
+    val hasDevice: Boolean get() = device != null
     val hasPointerTouchpad: Boolean get() = caps.supportsPointerTouchpad
 
     companion object {

@@ -10,9 +10,9 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.app.AlertDialog
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.nic.lgpower.ui.theme.ThemeConfig
@@ -26,11 +26,22 @@ internal fun Context.dpf(value: Float): Float = value * resources.displayMetrics
 /** True when this Activity is still safe to host dialogs or UI updates. */
 internal fun Activity.isAlive(): Boolean = !isFinishing && !isDestroyed
 
+/** Emits a light tactile vibration tick using the appropriate API 26–36 Vibrator service. */
+internal fun Context.vibrateTick(durationMs: Long = 24L, amplitude: Int = 48) {
+    val vibrator = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+    } else {
+        @Suppress("DEPRECATION")
+        getSystemService(android.os.Vibrator::class.java)
+    }
+    vibrator?.vibrate(android.os.VibrationEffect.createOneShot(durationMs, amplitude))
+}
+
 /**
  * Shows [dialog] only if this Activity is alive and binds an `ON_DESTROY` observer so the window
  * is always dismissed before teardown (preventing `WindowLeaked` crashes).
  */
-internal fun AppCompatActivity.showManagedDialog(dialog: Dialog): Boolean {
+internal fun ComponentActivity.showManagedDialog(dialog: Dialog): Boolean {
     if (!isAlive()) return false
     UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
@@ -93,7 +104,11 @@ internal object UiKit {
     fun styleAlertDialog(dialog: AlertDialog, theme: ThemeConfig) {
         val ctx = dialog.context
         dialog.window?.setBackgroundDrawable(roundedBg(theme.surfaceBg, ctx.dpf(16f)))
-        dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(theme.primaryText)
+        @Suppress("DiscouragedApi")
+        val titleId = ctx.resources.getIdentifier("alertTitle", "id", "android")
+        val titleView: TextView? = (if (titleId != 0) dialog.findViewById(titleId) else null)
+            ?: dialog.findViewById(android.R.id.title)
+        titleView?.setTextColor(theme.primaryText)
         dialog.findViewById<TextView>(android.R.id.message)?.setTextColor(theme.secondaryText)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(theme.btnAccentBg)
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(theme.secondaryText)

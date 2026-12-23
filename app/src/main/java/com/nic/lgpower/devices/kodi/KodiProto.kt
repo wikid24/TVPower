@@ -20,37 +20,55 @@ internal object KodiProto {
     data class Endpoint(val host: String, val port: Int)
 
     /**
-     * Parses `"host"` or `"host:port"` into a validated private-LAN [Endpoint], or returns null
-     * when the host is blank, invalid, or outside private LAN address space.
+     * Parses `"host"`, `"host:port"`, `"[ipv6]"`, `"[ipv6]:port"`, or bare `"ipv6"` into a
+     * validated private-LAN [Endpoint], or returns null when invalid or outside private LAN space.
      */
     fun parseEndpoint(raw: String): Endpoint? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
-        val colon = trimmed.lastIndexOf(':')
         val host: String
         val port: Int
-        if (colon > 0 && trimmed.indexOf(':') == colon) {
-            host = trimmed.substring(0, colon).trim()
-            port = trimmed.substring(colon + 1).trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+        if (trimmed.startsWith("[")) {
+            val close = trimmed.indexOf(']')
+            if (close <= 1) return null
+            host = trimmed.substring(1, close).trim()
+            val rest = trimmed.substring(close + 1).trim()
+            port = when {
+                rest.isEmpty() -> DEFAULT_PORT
+                rest.startsWith(":") -> rest.substring(1).trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+                else -> return null
+            }
         } else {
-            host = trimmed
-            port = DEFAULT_PORT
+            val colon = trimmed.lastIndexOf(':')
+            if (colon > 0 && trimmed.indexOf(':') == colon) {
+                host = trimmed.substring(0, colon).trim()
+                port = trimmed.substring(colon + 1).trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            } else {
+                host = trimmed
+                port = DEFAULT_PORT
+            }
         }
         if (!LanHostValidator.isPrivateLanHost(host)) return null
         return Endpoint(host = host, port = port)
     }
 
-    fun jsonRpcUrl(endpoint: Endpoint): String = "http://${endpoint.host}:${endpoint.port}/jsonrpc"
+    private fun formatAuthorityHost(host: String): String =
+        if (':' in host && !host.startsWith("[")) "[$host]" else host
 
-    /** Builds Kodi's `/image/<encoded>` HTTP URL for an add-on `thumbnail` (`image://...`) URI. */
+    fun originUrl(endpoint: Endpoint): String = "http://${formatAuthorityHost(endpoint.host)}:${endpoint.port}"
+
+    fun jsonRpcUrl(endpoint: Endpoint): String = "${originUrl(endpoint)}/jsonrpc"
+
+    /** Builds Kodi's `/image/<encoded>` LAN URL for an add-on `thumbnail` (`image://...`) URI. */
     fun imageUrl(endpoint: Endpoint, thumbnail: String): String? {
         val trimmed = thumbnail.trim()
         if (trimmed.isEmpty()) return null
         if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-            return trimmed
+            val host = runCatching { java.net.URI(trimmed).host }.getOrNull() ?: return null
+            return if (LanHostValidator.isPrivateLanHost(host)) trimmed else null
         }
         val encoded = java.net.URLEncoder.encode(trimmed, StandardCharsets.UTF_8.name()).replace("+", "%20")
-        return "http://${endpoint.host}:${endpoint.port}/image/$encoded"
+        return "${originUrl(endpoint)}/image/$encoded"
     }
 
     /** Formats optional `"user:password"` credentials as an HTTP `Basic ...` Authorization header. */
@@ -195,7 +213,12 @@ internal object KodiProto {
                 val url = line.substringAfter(':').trim()
                 val afterScheme = url.substringAfter("://", "")
                 if (afterScheme.isNotEmpty()) {
-                    val host = afterScheme.substringBefore('/').substringBefore(':').trim()
+                    val authority = afterScheme.substringBefore('/').trim()
+                    val host = if (authority.startsWith("[")) {
+                        authority.substringAfter('[').substringBefore(']').trim()
+                    } else {
+                        authority.substringBefore(':').trim()
+                    }
                     if (LanHostValidator.isPrivateLanHost(host)) return host
                 }
             }

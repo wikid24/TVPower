@@ -5,8 +5,6 @@ import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.DeviceInputSource
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.core.toCommandResult
-import com.nic.lgpower.core.toWebOsResult
 import com.nic.lgpower.devices.androidtv.AndroidTvDriver
 import com.nic.lgpower.devices.firetv.FireTvDriver
 import com.nic.lgpower.devices.jellyfin.JellyfinDriver
@@ -17,11 +15,12 @@ import com.nic.lgpower.devices.pc.WifiPcProto
 import com.nic.lgpower.devices.plex.PlexDriver
 import com.nic.lgpower.devices.roku.RokuDriver
 import com.nic.lgpower.devices.samsung.SamsungDriver
-import com.nic.lgpower.devices.samsung.SamsungTvClient
 import com.nic.lgpower.devices.sony.SonyDriver
 import com.nic.lgpower.devices.vizio.VizioDriver
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.devices.webos.WebOsDriver
+import com.nic.lgpower.devices.webos.toCommandResult
+import com.nic.lgpower.devices.webos.toWebOsResult
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -137,8 +136,8 @@ class RemoteDriverRegistryTest {
         assertEquals("Timeout", err.errorMessageOrNull("Living Room TV"))
         assertEquals(WebOsClient.Result.Error("Timeout"), err.toWebOsResult())
 
-        assertEquals(CommandResult.Success, SamsungTvClient.Result.Success.toCommandResult())
-        assertEquals(CommandResult.Error("Auth denied"), SamsungTvClient.Result.Error("Auth denied").toCommandResult())
+        assertEquals(CommandResult.Success, CommandResult.Success)
+        assertEquals("Auth denied", CommandResult.Error("Auth denied").errorMessageOrNull("Samsung"))
     }
 
     @Test

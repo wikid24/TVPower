@@ -193,6 +193,32 @@ object VizioDriver : RemoteDriver {
     override fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> =
         VizioClient(context, pinnedTarget = target).loadShortcuts(target.id)
 
+    override fun switchLinkedHdmi(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        hdmiId: String,
+    ): Triple<Boolean, Boolean, String> {
+        val label = com.nic.lgpower.devices.TvHdmiLink.hdmiLabel(hdmiId)
+        val res = VizioClient(context.applicationContext, pinnedTarget = target)
+            .switchInputForLinkedTv(target.ip, target.clientKey, hdmiId)
+        return when (res) {
+            is CommandResult.Success -> Triple(true, true, "Switched ${target.name} to $label")
+            is CommandResult.NeedsPairing -> Triple(false, false, "${target.name} needs PIN pairing")
+            is CommandResult.Error -> Triple(false, false, res.message)
+        }
+    }
+
+    override fun probeStatus(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        forceReconnect: Boolean,
+    ): RemoteDriver.ProbeStatus {
+        val on = VizioClient(context, pinnedTarget = target).probePowerMode() == true
+        return if (on) RemoteDriver.ProbeStatus.Connected else RemoteDriver.ProbeStatus.Disconnected()
+    }
+
     override fun probePorts(target: TvStore.Tv): IntArray =
         intArrayOf(VizioProto.PORT_PRIMARY, VizioProto.PORT_LEGACY)
 }

@@ -273,7 +273,7 @@ object WifiPcProto {
 
     /**
      * Parses the JSON app & Steam game list returned by `pc-server` over [OP_APP_LIST_CHUNK].
-     * Steam games get official Steam HTTPS capsule artwork URLs automatically.
+     * Icons are fetched locally from `pc-server` over LAN via [OP_GET_APP_ICON] (never external CDNs).
      */
     fun parseAppListJson(raw: String): List<DeviceApp> {
         if (raw.isBlank()) return emptyList()
@@ -284,11 +284,7 @@ object WifiPcProto {
                 val id = o.optString("id").trim()
                 val name = o.optString("n").trim()
                 if (id.isEmpty() || name.isEmpty()) return@mapNotNull null
-                val steamAppId = o.optString("s").trim().takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
-                val iconUrl = steamAppId?.let {
-                    "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/$it/capsule_184x69.jpg"
-                }
-                DeviceApp(id = id, title = name, iconUrl = iconUrl)
+                DeviceApp(id = id, title = name, iconUrl = null)
             }
         }.getOrDefault(emptyList())
     }

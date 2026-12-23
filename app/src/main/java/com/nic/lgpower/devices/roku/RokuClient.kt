@@ -13,8 +13,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * Local LAN Roku External Control Protocol (ECP, HTTP port 8060) client.
@@ -212,28 +210,15 @@ class RokuClient(
         val defaultList = DEFAULT_SHORTCUTS.map {
             if (ip.isNotBlank()) it.copy(iconUrl = RokuProto.iconUrl(ip, it.id)) else it
         }
-        val json = prefs.getString(key, null) ?: return defaultList
-        return runCatching {
-            val arr = JSONArray(json)
-            (0 until arr.length()).map { i ->
-                val obj = arr.getJSONObject(i)
-                val id = obj.getString("id")
-                val savedUrl = obj.optString("iconUrl").takeIf { it.isNotEmpty() }
-                DeviceApp(id, obj.getString("title"), savedUrl ?: ip.takeIf { it.isNotBlank() }?.let { RokuProto.iconUrl(it, id) })
-            }
-        }.getOrElse { defaultList }
+        if (!prefs.contains(key)) return defaultList
+        return com.nic.lgpower.devices.common.DeviceShortcutStore.loadForKey(prefs, key).map { app ->
+            if (!app.iconUrl.isNullOrEmpty() || ip.isBlank()) app
+            else app.copy(iconUrl = RokuProto.iconUrl(ip, app.id))
+        }
     }
 
     fun saveShortcuts(apps: List<DeviceApp>) {
-        val arr = JSONArray()
-        apps.forEach { app ->
-            arr.put(JSONObject().apply {
-                put("id", app.id)
-                put("title", app.title)
-                if (!app.iconUrl.isNullOrEmpty()) put("iconUrl", app.iconUrl)
-            })
-        }
         val key = pinnedTarget?.let { TvStore.shortcutsKeyFor(it.id) } ?: TvStore.shortcutsKey(prefs)
-        prefs.edit().putString(key, arr.toString()).apply()
+        com.nic.lgpower.devices.common.DeviceShortcutStore.saveForKey(prefs, key, apps)
     }
 }

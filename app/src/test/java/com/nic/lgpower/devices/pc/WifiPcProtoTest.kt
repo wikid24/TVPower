@@ -343,10 +343,8 @@ class WifiPcProtoTest {
         assertEquals("Steam Big Picture", parsed[0].title)
         assertEquals(null, parsed[0].iconUrl)
         assertEquals("steam:1091500", parsed[1].id)
-        assertEquals(
-            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/capsule_184x69.jpg",
-            parsed[1].iconUrl,
-        )
+        assertEquals("Cyberpunk 2077", parsed[1].title)
+        assertEquals(null, parsed[1].iconUrl)
         assertEquals("app:0123456789abcdef", parsed[2].id)
         assertEquals("Spotify", parsed[2].title)
         assertEquals(null, parsed[2].iconUrl)

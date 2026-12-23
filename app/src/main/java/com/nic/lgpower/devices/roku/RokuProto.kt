@@ -142,13 +142,19 @@ object RokuProto {
         else -> KEY_INPUT_HDMI1
     }
 
-    fun hdmiAppIdFor(hdmiId: String): String = when (hdmiId.uppercase(Locale.ROOT)) {
-        "HDMI_1" -> "tvinput.hdmi1"
-        "HDMI_2" -> "tvinput.hdmi2"
-        "HDMI_3" -> "tvinput.hdmi3"
-        "HDMI_4" -> "tvinput.hdmi4"
-        "TUNER", "TV" -> "tvinput.dtv"
-        else -> "tvinput.hdmi1"
+    fun hdmiAppIdFor(hdmiId: String): String {
+        val trimmed = hdmiId.trim()
+        if (trimmed.startsWith("tvinput.", ignoreCase = true)) {
+            return trimmed.lowercase(Locale.ROOT)
+        }
+        return when (trimmed.uppercase(Locale.ROOT)) {
+            "HDMI_1" -> "tvinput.hdmi1"
+            "HDMI_2" -> "tvinput.hdmi2"
+            "HDMI_3" -> "tvinput.hdmi3"
+            "HDMI_4" -> "tvinput.hdmi4"
+            "TUNER", "TV" -> "tvinput.dtv"
+            else -> "tvinput.hdmi1"
+        }
     }
 
     /** Extracts a host IP from a Roku SSDP `LOCATION: http://<ip>:8060/` response packet. */

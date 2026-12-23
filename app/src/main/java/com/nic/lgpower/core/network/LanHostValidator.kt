@@ -62,13 +62,23 @@ object LanHostValidator {
     /** Strips whitespace, scheme prefixes, and path/port suffixes from user-entered host input. */
     fun sanitizeHost(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
-        return raw.trim()
+        val authority = raw.trim()
             .removePrefix("http://")
             .removePrefix("https://")
             .substringBefore('/')
             .substringBefore('?')
             .substringBefore('#')
-            .substringBefore(':')
             .trim()
+        if (authority.startsWith("[")) {
+            val close = authority.indexOf(']')
+            if (close > 1) return authority.substring(1, close).trim()
+        }
+        val firstColon = authority.indexOf(':')
+        // Preserve bare IPv6 literals (multiple colons); only strip `:port` when there is a single colon.
+        return if (firstColon >= 0 && firstColon == authority.lastIndexOf(':')) {
+            authority.substring(0, firstColon).trim()
+        } else {
+            authority
+        }
     }
 }

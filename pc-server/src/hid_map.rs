@@ -24,6 +24,7 @@ pub const CONSUMER_VOL_UP: u16 = 0x00E9;
 pub const CONSUMER_VOL_DOWN: u16 = 0x00EA;
 
 /// Maps USB HID Usage Page 0x07 code to Windows VK_* code (and whether KEYEVENTF_EXTENDEDKEY applies).
+#[cfg(any(windows, test))]
 pub fn hid_to_vk(hid: u8) -> Option<(u16, bool)> {
     let (vk, ext): (u16, bool) = match hid {
         0x04..=0x1D => (0x41 + (hid - 0x04) as u16, false), // A..Z
@@ -70,7 +71,7 @@ pub fn hid_to_vk(hid: u8) -> Option<(u16, bool)> {
 /// Maps USB HID Usage Page 0x07 keycode directly to its IBM PC AT Set-1 hardware scan code
 /// `(make_code, extended_e0)` — identical to Windows' `kbdhid.sys` driver for USB/Bluetooth keyboards.
 /// Returns `None` for Pause/PrintScreen (handled via VK fallback).
-#[allow(dead_code)]
+#[cfg(any(windows, test))]
 pub fn hid_to_scancode(hid: u8) -> Option<(u16, bool)> {
     let pair: (u16, bool) = match hid {
         0x04 => (0x1E, false), // A
@@ -189,6 +190,7 @@ pub fn ascii_to_hid(ch: char) -> Option<(u8, bool)> {
     Some(pair)
 }
 
+#[cfg(any(windows, test))]
 pub fn consumer_to_vk(usage: u16) -> Option<u16> {
     match usage {
         CONSUMER_PLAY_PAUSE => Some(0xB3), // VK_MEDIA_PLAY_PAUSE
@@ -203,7 +205,7 @@ pub fn consumer_to_vk(usage: u16) -> Option<u16> {
 }
 
 /// Maps USB HID Usage Page 0x07 code to Linux evdev KEY_* code.
-#[allow(dead_code)]
+#[cfg(any(target_os = "linux", test))]
 pub fn hid_to_evdev(hid: u8) -> Option<u16> {
     let code: u16 = match hid {
         0x04 => 30,  // A
@@ -273,7 +275,7 @@ pub fn hid_to_evdev(hid: u8) -> Option<u16> {
     Some(code)
 }
 
-#[allow(dead_code)]
+#[cfg(any(target_os = "linux", test))]
 pub fn consumer_to_evdev(usage: u16) -> Option<u16> {
     match usage {
         CONSUMER_PLAY_PAUSE => Some(164),

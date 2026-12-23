@@ -126,23 +126,28 @@ class AirMouseController(
         if (isActive) engine.suppressForClick(SystemClock.uptimeMillis())
     }
 
+    private val deltaOut = IntArray(2)
+
     override fun onSensorChanged(event: SensorEvent) {
         if (!isActive || event.values.size < 3) return
-        val rot = cachedDisplayRotation
+        val x = event.values[0]
+        val y = event.values[1]
+        val z = event.values[2]
+        val rx: Float
+        val ry: Float
+        when (cachedDisplayRotation) {
+            Surface.ROTATION_90 -> { rx = -y; ry = x }
+            Surface.ROTATION_180 -> { rx = -x; ry = -y }
+            Surface.ROTATION_270 -> { rx = y; ry = -x }
+            else -> { rx = x; ry = y }
+        }
         when (event.sensor.type) {
             Sensor.TYPE_GRAVITY, Sensor.TYPE_ACCELEROMETER -> {
-                val (gx, gy, gz) = AirMouseEngine.remapForDisplayRotation(
-                    event.values[0], event.values[1], event.values[2], rot,
-                )
-                engine.updateGravity(gx, gy, gz)
+                engine.updateGravity(rx, ry, z)
             }
             Sensor.TYPE_GYROSCOPE -> {
-                val (wx, wy, wz) = AirMouseEngine.remapForDisplayRotation(
-                    event.values[0], event.values[1], event.values[2], rot,
-                )
-                val delta = engine.onGyroSample(wx, wy, wz, event.timestamp, SystemClock.uptimeMillis())
-                if (delta != null) {
-                    onMove(delta.first, delta.second)
+                if (engine.processGyroSample(rx, ry, z, event.timestamp, SystemClock.uptimeMillis(), deltaOut)) {
+                    onMove(deltaOut[0], deltaOut[1])
                 }
             }
         }

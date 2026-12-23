@@ -4,15 +4,8 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import com.nic.lgpower.core.network.AppHttp
-import com.nic.lgpower.devices.androidtv.ShieldClient
-import com.nic.lgpower.devices.androidtv.ShieldMouseClient
-import com.nic.lgpower.devices.firetv.FireTvClient
-import com.nic.lgpower.devices.pc.BluetoothHidClient
-import com.nic.lgpower.devices.pc.WifiPcClient
-import com.nic.lgpower.devices.samsung.SamsungTvClient
+import com.nic.lgpower.devices.RemoteDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
-import com.nic.lgpower.devices.webos.WebOsClient
-import com.nic.lgpower.quickaccess.BluetoothWidgetService
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -137,15 +130,7 @@ object HeadlessIdleReaper {
 
     private fun reapAllIdleConnections(appCtx: Context) {
         if (coordinator.isBusy) return
-        runCatching { WebOsClient(appCtx).forceResetConnection() }
-        runCatching { SamsungTvClient.resetConnection() }
-        runCatching { ShieldClient(appCtx).disconnect() }
-        runCatching { ShieldMouseClient.peekInstance()?.disconnect() }
-        runCatching { FireTvClient.resetConnection() }
-        runCatching { WifiPcClient.peekInstance()?.disconnect() }
-        if (BluetoothHidClient.isSupported() && !BluetoothWidgetService.isHoldingConnection()) {
-            runCatching { BluetoothHidClient.peekInstance()?.cancelPendingConnection() }
-        }
+        RemoteDriverRegistry.disconnectAll(appCtx)
         runCatching { SmartDriverRegistry.closeAll() }
         runCatching { AppHttp.base.connectionPool.evictAll() }
     }

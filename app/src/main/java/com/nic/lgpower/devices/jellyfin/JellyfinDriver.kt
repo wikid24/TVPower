@@ -159,6 +159,29 @@ object JellyfinDriver : RemoteDriver {
         return CommandResult.Success
     }
 
+    override fun setVolume(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        level: Int,
+    ): CommandResult = clientFor(context, prefs, target).setVolume(level)
+
+    override fun probeStatus(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        forceReconnect: Boolean,
+    ): RemoteDriver.ProbeStatus {
+        val (sessions, res) = JellyfinClient(context, pinnedTarget = target).listControllableSessions()
+        return when {
+            res is CommandResult.Success && sessions.isNotEmpty() -> RemoteDriver.ProbeStatus.Connected
+            res is CommandResult.NeedsPairing ->
+                RemoteDriver.ProbeStatus.NeedsPairing(com.nic.lgpower.R.string.quickpad_check_jellyfin_login)
+            else ->
+                RemoteDriver.ProbeStatus.Disconnected(com.nic.lgpower.R.string.quickpad_no_jellyfin_player)
+        }
+    }
+
     override fun probePorts(target: TvStore.Tv): IntArray {
         val port = JellyfinProto.parseEndpoint(target.ip)?.port ?: JellyfinProto.DEFAULT_PORT
         return intArrayOf(port)

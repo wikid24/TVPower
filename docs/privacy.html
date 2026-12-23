@@ -28,11 +28,13 @@
 </head>
 <body>
 <h1>TV Power — Privacy Policy</h1>
-<p class="updated">Last updated: 20 December 2026</p>
+<p class="updated">Last updated: 22 December 2026</p>
 
 <p>TV Power is a free, open-source Android remote control app for <strong>LG webOS TVs</strong>,
-<strong>Samsung Smart TVs</strong>, <strong>Roku TVs &amp; streaming devices</strong>,
+<strong>Samsung Smart TVs</strong>, <strong>Sony Bravia TVs</strong>, <strong>Vizio SmartCast TVs</strong>,
+<strong>Roku TVs &amp; streaming devices</strong>, <strong>Amazon Fire TV</strong>,
 <strong>Android TV / Google TV</strong>, <strong>NVIDIA Shield</strong>,
+<strong>Kodi</strong>, <strong>Plex</strong>, <strong>Jellyfin</strong>,
 <strong>PCs (mouse &amp; keyboard over Wi-Fi or Bluetooth)</strong>,
 and <strong>Smart Lights (Yeelight LAN)</strong>. In short: <strong>TV Power does not collect,
 track, sell, or share any personal data.</strong> It has no user accounts, no analytics,
@@ -71,11 +73,12 @@ backup files or passphrase.</p>
 </ul>
 
 <h2>Limited internet requests</h2>
-<p>TV Power does not send telemetry, usage statistics, or crash reports. It makes internet
-requests over HTTPS only for the following optional features:</p>
+<p>TV Power does not send telemetry, usage statistics, or crash reports, and all device control
+and app shortcut icons are loaded strictly from your own devices over your local Wi-Fi (LAN)
+— never from Google Play, Steam CDNs, or third-party cloud servers. The app makes an HTTPS
+internet request only for the following optional feature:</p>
 <ul>
-  <li><strong>App update checks (GitHub):</strong> The app checks the official GitHub repository (<code>api.github.com/repos/wikid24/TVPower/releases/latest</code>) periodically or when you tap <strong>Check for Updates</strong> in Settings. If you choose to install an update, the APK is downloaded over HTTPS from GitHub and its package name and SHA-256 signing certificate are verified against the installed app before launching Android's installer.</li>
-  <li><strong>Public app shortcut icons:</strong> When displaying configured TV or Android TV / NVIDIA Shield app shortcuts whose icons are not yet cached on your device, the app may fetch public app icon images/metadata (such as from Google Play's public app listing for that package ID) and cache them locally.</li>
+  <li><strong>App update checks (GitHub):</strong> When <strong>Automatically check for updates</strong> is enabled in <strong>Settings › About &amp; Updates</strong> (or when you tap <strong>Check for Updates</strong> manually), the app checks the official GitHub repository (<code>api.github.com/repos/wikid24/TVPower/releases/latest</code>). You can turn automatic update checks off anytime for 100% LAN-only operation. If you choose to install an update, the APK is downloaded over HTTPS from GitHub and its package name and SHA-256 signing certificate are verified against the installed app before launching Android's installer.</li>
 </ul>
 
 <h2>Optional TV Power PC Server (Windows &amp; Linux)</h2>
@@ -86,7 +89,7 @@ the server tray menu.</p>
 
 <h2>Permissions</h2>
 <ul>
-  <li><code>INTERNET</code> — communicate with your TVs, PCs, and smart lights over your local network, check GitHub for app updates, and fetch public app shortcut icons.</li>
+  <li><code>INTERNET</code> — communicate with your TVs, streamers, media centers, PCs, and smart lights over your local network, and optionally check GitHub for app updates.</li>
   <li><code>ACCESS_WIFI_STATE</code> / <code>ACCESS_NETWORK_STATE</code> / <code>CHANGE_WIFI_MULTICAST_STATE</code> — discover TVs, PCs, and smart lights on your local Wi-Fi (SSDP/mDNS/UDP multicast) and route local device traffic over Wi-Fi instead of mobile data.</li>
   <li><code>BLUETOOTH_CONNECT</code> / <code>BLUETOOTH_SCAN</code> (<code>neverForLocation</code>) / <code>BLUETOOTH_ADVERTISE</code> — discover, pair, and operate your phone as a Bluetooth HID mouse and keyboard for your PC. On Android 11 and earlier, Android also requires <code>BLUETOOTH</code>, <code>BLUETOOTH_ADMIN</code>, and <code>ACCESS_FINE_LOCATION</code> for Bluetooth scanning; TV Power never collects, stores, or uses your location.</li>
   <li><code>TRANSMIT_IR</code> — send optional infrared codes on phones equipped with an IR blaster.</li>

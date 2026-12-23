@@ -33,7 +33,6 @@ import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.roku.RokuClient
-import com.nic.lgpower.devices.samsung.SamsungTvClient
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.quickaccess.QuickActionExecutor
@@ -584,7 +583,7 @@ internal fun QuickPadActivity.renderAppsPanel(theme: ThemeConfig) {
             com.nic.lgpower.core.AppIconCache.loadCachedIconMemoryOnly(this, app.id)
         }
         val iconBmp = if (memIcon != null) {
-            IconRenderer.toCircle(memIcon, cacheKey = "qpad_${app.id}")
+            IconRenderer.toCircle(memIcon, cacheKey = app.id, maxSizePx = 144)
         } else {
             IconRenderer.makeLetterCircle(app.title, accent, dp(26))
         }
@@ -603,7 +602,7 @@ internal fun QuickPadActivity.renderAppsPanel(theme: ThemeConfig) {
                 } else {
                     com.nic.lgpower.core.AppIconCache.loadCachedIcon(appCtx, appId)
                 } ?: return@io
-                val circle = IconRenderer.toCircle(diskIcon, cacheKey = "qpad_$appId")
+                val circle = IconRenderer.toCircle(diskIcon, cacheKey = appId, maxSizePx = 144)
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed && iconView.isAttachedToWindow) {
                         iconView.setImageBitmap(circle)

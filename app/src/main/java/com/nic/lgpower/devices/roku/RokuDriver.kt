@@ -201,5 +201,33 @@ object RokuDriver : RemoteDriver {
     override fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> =
         RokuClient(context, pinnedTarget = target).loadShortcuts(target.id)
 
+    override fun switchLinkedHdmi(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        hdmiId: String,
+    ): Triple<Boolean, Boolean, String> {
+        val label = com.nic.lgpower.devices.TvHdmiLink.hdmiLabel(hdmiId)
+        val (res, alreadyOn) = RokuClient(context.applicationContext, pinnedTarget = target)
+            .switchInputForLinkedTv(target.ip, hdmiId)
+        return when (res) {
+            is CommandResult.Success ->
+                if (alreadyOn) Triple(true, false, "${target.name} is already on $label")
+                else Triple(true, true, "Switched ${target.name} to $label")
+            is CommandResult.NeedsPairing -> Triple(false, false, "${target.name} needs pairing")
+            is CommandResult.Error -> Triple(false, false, res.message)
+        }
+    }
+
+    override fun probeStatus(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        forceReconnect: Boolean,
+    ): RemoteDriver.ProbeStatus {
+        val online = RokuClient(context).probeInfo(target.ip)?.isPoweredOn == true
+        return if (online) RemoteDriver.ProbeStatus.Connected else RemoteDriver.ProbeStatus.Disconnected()
+    }
+
     override fun probePorts(target: TvStore.Tv): IntArray = intArrayOf(8060)
 }

@@ -59,6 +59,7 @@ pub(super) const WM_DESTROY: u32 = 0x0002;
 pub(super) const WM_SIZE: u32 = 0x0005;
 pub(super) const WM_PAINT: u32 = 0x000F;
 pub(super) const WM_CLOSE: u32 = 0x0010;
+pub(super) const WM_ENDSESSION: u32 = 0x0016;
 pub(super) const WM_SETFONT: u32 = 0x0030;
 pub(super) const WM_SETICON: u32 = 0x0080;
 pub(super) const WM_KEYDOWN: u32 = 0x0100;
@@ -70,6 +71,7 @@ pub(super) const WM_NOTIFY_PIN: u32 = WM_USER + 2;
 pub(super) const WM_CLIENT_CONNECTED: u32 = WM_USER + 3;
 pub(super) const WM_REFRESH_TRAY: u32 = WM_USER + 4;
 pub(super) const WM_QUIT_FOR_UPDATE: u32 = WM_USER + 5;
+pub(super) const WM_CLOSE_PIN: u32 = WM_USER + 6;
 pub(super) const WM_LBUTTONUP: u32 = 0x0202;
 pub(super) const WM_RBUTTONUP: u32 = 0x0205;
 pub(super) const WM_LBUTTONDBLCLK: u32 = 0x0203;
@@ -102,8 +104,10 @@ pub(super) const IDM_VIEW_LOGS: usize = 1008;
 pub(super) const IDM_SHOW_PIN: usize = 1009;
 pub(super) const IDM_REMOVE_FIREWALL: usize = 1010;
 pub(super) const IDM_CHECK_UPDATES: usize = 1011;
+pub(super) const IDM_TOGGLE_PAIR_LOCK: usize = 1012;
 
 pub(super) const IDC_PIN_DISMISS: usize = 2001;
+pub(super) const IDC_PIN_DECLINE: usize = 2002;
 pub(super) const IDC_LOG_EDIT: usize = 3001;
 pub(super) const IDC_LOG_REFRESH: usize = 3002;
 pub(super) const IDC_LOG_COPY: usize = 3003;
@@ -369,6 +373,7 @@ extern "system" {
     pub(super) fn SetThreadDesktop(hDesktop: HDESK) -> BOOL;
     pub(super) fn CloseDesktop(hDesktop: HDESK) -> BOOL;
     pub(super) fn RegisterClassW(lpWndClass: *const WNDCLASSW) -> u16;
+    pub(super) fn RegisterWindowMessageW(lpString: *const u16) -> u32;
     pub(super) fn FindWindowW(lpClassName: *const u16, lpWindowName: *const u16) -> HWND;
     pub(super) fn CreateWindowExW(
         dwExStyle: u32,
@@ -516,6 +521,7 @@ extern "system" {
 #[link(name = "shell32")]
 extern "system" {
     pub(super) fn Shell_NotifyIconW(dwMessage: u32, lpData: *const NOTIFYICONDATAW) -> BOOL;
+    pub(super) fn SHQueryUserNotificationState(pquns: *mut u32) -> i32;
     pub(super) fn SHGetFileInfoW(
         pszPath: *const u16,
         dwFileAttributes: u32,
@@ -547,10 +553,23 @@ extern "system" {
     pub(super) fn TerminateProcess(hProcess: HANDLE, uExitCode: u32) -> BOOL;
     pub(super) fn WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: u32) -> u32;
     pub(super) fn SetPriorityClass(hProcess: HANDLE, dwPriorityClass: u32) -> BOOL;
+    pub(super) fn SetProcessWorkingSetSize(
+        hProcess: HANDLE,
+        dwMinimumWorkingSetSize: usize,
+        dwMaximumWorkingSetSize: usize,
+    ) -> BOOL;
     pub(super) fn GlobalAlloc(uFlags: u32, dwBytes: usize) -> HANDLE;
     pub(super) fn GlobalLock(hMem: HANDLE) -> *mut c_void;
     pub(super) fn GlobalUnlock(hMem: HANDLE) -> BOOL;
     pub(super) fn GlobalFree(hMem: HANDLE) -> HANDLE;
+}
+
+/// Asks Windows to release cold startup/idle pages from this process's working set back to the
+/// OS standby list, keeping resident RAM minimal without affecting hot input/network paths.
+pub(crate) fn trim_working_set() {
+    unsafe {
+        SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
 }
 
 pub(super) const CREATE_UNICODE_ENVIRONMENT: u32 = 0x0000_0400;
@@ -677,7 +696,7 @@ pub(super) fn system32_exe(name: &str) -> std::path::PathBuf {
     windows_root().join("System32").join(name)
 }
 
-pub(super) fn to_wide(s: &str) -> Vec<u16> {
+pub(crate) fn to_wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(core::iter::once(0)).collect()
 }
 

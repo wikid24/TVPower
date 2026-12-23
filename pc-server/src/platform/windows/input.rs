@@ -22,15 +22,18 @@ use std::net::{TcpListener, TcpStream};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 // ── Direct Win32 Input Injector ──────────────────────────────────────────────
 
 pub struct WinDirectInjector {
     switch_desktop: bool,
+    started_at: Instant,
+    last_desktop_check_ms: AtomicU64,
+    active_desk: AtomicPtr<c_void>,
     state: Mutex<HeldState>,
 }
 
@@ -44,40 +47,71 @@ impl WinDirectInjector {
     pub fn new(switch_desktop: bool) -> Self {
         Self {
             switch_desktop,
+            started_at: Instant::now(),
+            last_desktop_check_ms: AtomicU64::new(0),
+            active_desk: AtomicPtr::new(null_mut()),
             state: Mutex::new(HeldState::default()),
         }
     }
 
-    fn ensure_input_desktop(&self) {
+    fn ensure_input_desktop(&self, force: bool) {
         if !self.switch_desktop {
             return;
         }
+        let now_ms = self.started_at.elapsed().as_millis() as u64;
+        if !force {
+            let prev = self.last_desktop_check_ms.load(Ordering::Relaxed);
+            if prev != 0 && now_ms.saturating_sub(prev) < 250 {
+                return;
+            }
+        }
+        self.last_desktop_check_ms.store(now_ms.max(1), Ordering::Relaxed);
         unsafe {
             let desk = OpenInputDesktop(0, 0, MAXIMUM_ALLOWED);
             if !desk.is_null() {
-                let _ = SetThreadDesktop(desk);
-                CloseDesktop(desk);
+                // CloseDesktop fails while a handle is still assigned to the calling thread,
+                // so keep the current handle and close the previous one after switching away.
+                if SetThreadDesktop(desk) != 0 {
+                    let prev = self.active_desk.swap(desk, Ordering::AcqRel);
+                    if !prev.is_null() && prev != desk {
+                        CloseDesktop(prev);
+                    }
+                } else {
+                    CloseDesktop(desk);
+                }
             }
+        }
+    }
+
+    fn dispatch_inputs(&self, inputs: &[INPUT]) {
+        if send_inputs(inputs) == 0 && self.switch_desktop && !inputs.is_empty() {
+            // Desktop likely transitioned (e.g. UAC prompt or lock screen) — switch immediately and retry once.
+            self.ensure_input_desktop(true);
+            let _ = send_inputs(inputs);
         }
     }
 }
 
 impl InputBackend for WinDirectInjector {
     fn inject(&self, ev: &InputEvent) {
-        self.ensure_input_desktop();
+        self.ensure_input_desktop(false);
         match ev {
             InputEvent::MouseMove { dx, dy, wheel, pan } => {
-                let mut inputs = Vec::with_capacity(3);
+                let mut buf = [mouse_input(0, 0, 0, 0); 3];
+                let mut len = 0usize;
                 if *dx != 0 || *dy != 0 {
-                    inputs.push(mouse_input(*dx as i32, *dy as i32, 0, MOUSEEVENTF_MOVE));
+                    buf[len] = mouse_input(*dx as i32, *dy as i32, 0, MOUSEEVENTF_MOVE);
+                    len += 1;
                 }
                 if *wheel != 0 {
-                    inputs.push(mouse_input(0, 0, (*wheel as i32 * WHEEL_DELTA) as u32, MOUSEEVENTF_WHEEL));
+                    buf[len] = mouse_input(0, 0, (*wheel as i32 * WHEEL_DELTA) as u32, MOUSEEVENTF_WHEEL);
+                    len += 1;
                 }
                 if *pan != 0 {
-                    inputs.push(mouse_input(0, 0, (*pan as i32 * WHEEL_DELTA) as u32, MOUSEEVENTF_HWHEEL));
+                    buf[len] = mouse_input(0, 0, (*pan as i32 * WHEEL_DELTA) as u32, MOUSEEVENTF_HWHEEL);
+                    len += 1;
                 }
-                send_inputs(&inputs);
+                self.dispatch_inputs(&buf[..len]);
             }
             InputEvent::MouseButton { button_bit, down } => {
                 {
@@ -89,7 +123,7 @@ impl InputBackend for WinDirectInjector {
                     }
                 }
                 if let Some(flag) = mouse_btn_flag(*button_bit, *down) {
-                    send_inputs(&[mouse_input(0, 0, 0, flag)]);
+                    self.dispatch_inputs(&[mouse_input(0, 0, 0, flag)]);
                 }
             }
             InputEvent::MouseClick { button_bit } => {
@@ -97,9 +131,9 @@ impl InputBackend for WinDirectInjector {
                     mouse_btn_flag(*button_bit, true),
                     mouse_btn_flag(*button_bit, false),
                 ) {
-                    send_inputs(&[mouse_input(0, 0, 0, d)]);
+                    self.dispatch_inputs(&[mouse_input(0, 0, 0, d)]);
                     thread::sleep(Duration::from_millis(MOUSE_CLICK_HOLD_MS));
-                    send_inputs(&[mouse_input(0, 0, 0, u)]);
+                    self.dispatch_inputs(&[mouse_input(0, 0, 0, u)]);
                 }
             }
             InputEvent::KeyModifier { mod_bit, down } => {
@@ -113,7 +147,7 @@ impl InputBackend for WinDirectInjector {
                 }
                 let mut inputs = Vec::new();
                 push_mod_inputs(&mut inputs, *mod_bit, *down);
-                send_inputs(&inputs);
+                self.dispatch_inputs(&inputs);
             }
             InputEvent::KeyTap { mods, hid_code } => {
                 let (Some(down), Some(up)) = (
@@ -127,17 +161,17 @@ impl InputBackend for WinDirectInjector {
                 if extra != 0 {
                     let mut mod_down = Vec::new();
                     push_mod_inputs(&mut mod_down, extra, true);
-                    send_inputs(&mod_down);
+                    self.dispatch_inputs(&mod_down);
                     thread::sleep(Duration::from_millis(MOD_SETTLE_MS));
                 }
-                send_inputs(&[down]);
+                self.dispatch_inputs(&[down]);
                 thread::sleep(Duration::from_millis(KEY_HOLD_MS));
-                send_inputs(&[up]);
+                self.dispatch_inputs(&[up]);
                 if extra != 0 {
                     thread::sleep(Duration::from_millis(MOD_SETTLE_MS));
                     let mut mod_up = Vec::new();
                     push_mod_inputs(&mut mod_up, extra, false);
-                    send_inputs(&mod_up);
+                    self.dispatch_inputs(&mod_up);
                 }
             }
             InputEvent::KeyRepeat { mods, hid_code, count } => {
@@ -156,13 +190,12 @@ impl InputBackend for WinDirectInjector {
                 if extra != 0 {
                     let mut mod_down = Vec::new();
                     push_mod_inputs(&mut mod_down, extra, true);
-                    send_inputs(&mod_down);
+                    self.dispatch_inputs(&mod_down);
                     thread::sleep(Duration::from_millis(MOD_SETTLE_MS));
                 }
-                // Batch up to 16 down/up pairs per SendInput call with 2ms pacing so
-                // cursor navigation and multi-backspace complete in milliseconds without
-                // overflowing slower foreground app message queues.
-                const CHUNK: usize = 16;
+                // Pace SendInput in small 4-key chunks with 3ms gaps + 6ms post-settle so
+                // browsers, Electron, and IDEs never drop a LEFT/RIGHT/BACKSPACE before text arrives.
+                const CHUNK: usize = 4;
                 let mut remaining = n;
                 let mut batch = Vec::with_capacity(CHUNK * 2);
                 while remaining > 0 {
@@ -172,17 +205,18 @@ impl InputBackend for WinDirectInjector {
                         batch.push(down);
                         batch.push(up);
                     }
-                    send_inputs(&batch);
+                    self.dispatch_inputs(&batch);
                     remaining -= step;
                     if remaining > 0 {
-                        thread::sleep(Duration::from_millis(2));
+                        thread::sleep(Duration::from_millis(3));
                     }
                 }
+                thread::sleep(Duration::from_millis(6));
                 if extra != 0 {
                     thread::sleep(Duration::from_millis(MOD_SETTLE_MS));
                     let mut mod_up = Vec::new();
                     push_mod_inputs(&mut mod_up, extra, false);
-                    send_inputs(&mod_up);
+                    self.dispatch_inputs(&mod_up);
                 }
             }
             InputEvent::KeyCombo { mods, hid_codes } => {
@@ -191,7 +225,7 @@ impl InputBackend for WinDirectInjector {
                 if extra != 0 {
                     let mut mod_down = Vec::new();
                     push_mod_inputs(&mut mod_down, extra, true);
-                    send_inputs(&mod_down);
+                    self.dispatch_inputs(&mod_down);
                     thread::sleep(Duration::from_millis(MOD_SETTLE_MS));
                 }
                 let mut downs = Vec::with_capacity(hid_codes.len());
@@ -207,15 +241,15 @@ impl InputBackend for WinDirectInjector {
                     }
                 }
                 if !downs.is_empty() {
-                    send_inputs(&downs);
+                    self.dispatch_inputs(&downs);
                     thread::sleep(Duration::from_millis(KEY_HOLD_MS));
-                    send_inputs(&ups);
+                    self.dispatch_inputs(&ups);
                 }
                 if extra != 0 {
                     thread::sleep(Duration::from_millis(MOD_SETTLE_MS));
                     let mut mod_up = Vec::new();
                     push_mod_inputs(&mut mod_up, extra, false);
-                    send_inputs(&mod_up);
+                    self.dispatch_inputs(&mod_up);
                 }
             }
             InputEvent::TextUtf8(text) => {
@@ -236,13 +270,13 @@ impl InputBackend for WinDirectInjector {
                             };
                             let need_shift = effective_shift && !shift_held;
                             if need_shift {
-                                send_inputs(&[scancode_input(0x2A, false, false)]);
+                                self.dispatch_inputs(&[scancode_input(0x2A, false, false)]);
                             }
-                            send_inputs(&[down]);
+                            self.dispatch_inputs(&[down]);
                             thread::sleep(Duration::from_millis(hold_ms));
-                            send_inputs(&[up]);
+                            self.dispatch_inputs(&[up]);
                             if need_shift {
-                                send_inputs(&[scancode_input(0x2A, false, true)]);
+                                self.dispatch_inputs(&[scancode_input(0x2A, false, true)]);
                             }
                             continue;
                         }
@@ -253,14 +287,14 @@ impl InputBackend for WinDirectInjector {
                         inputs.push(unicode_input(u, false));
                         inputs.push(unicode_input(u, true));
                     }
-                    send_inputs(&inputs);
+                    self.dispatch_inputs(&inputs);
                 }
             }
             InputEvent::ConsumerTap { usage } => {
                 if let Some(vk) = consumer_to_vk(*usage) {
-                    send_inputs(&[vk_only_input(vk, true, false)]);
+                    self.dispatch_inputs(&[vk_only_input(vk, true, false)]);
                     thread::sleep(Duration::from_millis(MOUSE_CLICK_HOLD_MS));
-                    send_inputs(&[vk_only_input(vk, true, true)]);
+                    self.dispatch_inputs(&[vk_only_input(vk, true, true)]);
                 }
             }
             InputEvent::ReleaseAll => {
@@ -280,7 +314,7 @@ impl InputBackend for WinDirectInjector {
                     }
                 }
                 push_mod_inputs(&mut inputs, mods, false);
-                send_inputs(&inputs);
+                self.dispatch_inputs(&inputs);
             }
             InputEvent::SystemAction { action } => {
                 execute_windows_system_action(*action);
@@ -289,7 +323,7 @@ impl InputBackend for WinDirectInjector {
     }
 
     fn lock_led_mask(&self) -> Option<u8> {
-        self.ensure_input_desktop();
+        self.ensure_input_desktop(false);
         Some(read_windows_lock_leds())
     }
 }
@@ -374,16 +408,16 @@ fn execute_windows_system_action(action: u8) {
     }
 }
 
-fn send_inputs(inputs: &[INPUT]) {
+fn send_inputs(inputs: &[INPUT]) -> u32 {
     if inputs.is_empty() {
-        return;
+        return 0;
     }
     unsafe {
         SendInput(
             inputs.len() as u32,
             inputs.as_ptr(),
             core::mem::size_of::<INPUT>() as i32,
-        );
+        )
     }
 }
 
@@ -501,7 +535,10 @@ impl SessionAgentBackend {
         let b_accept = backend.clone();
         let r_accept = running.clone();
         let secret_accept = secret.clone();
-        let _ = thread::Builder::new().name("tvp-agent-accept".into()).spawn(move || {
+        let _ = thread::Builder::new()
+            .name("tvp-agent-accept".into())
+            .stack_size(128 * 1024)
+            .spawn(move || {
             while r_accept.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((mut s, _)) => {
@@ -509,12 +546,15 @@ impl SessionAgentBackend {
                         let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
                         if let Ok((0xFE, payload)) = read_frame(&mut s) {
                             if constant_time_eq(&payload, secret_accept.as_bytes()) {
-                                let _ = s.set_write_timeout(Some(Duration::from_millis(500)));
+                                let _ = s.set_write_timeout(Some(Duration::from_millis(1500)));
                                 if let Ok(mut reader) = s.try_clone() {
                                     let _ = reader.set_read_timeout(Some(Duration::from_millis(500)));
                                     let led_ref = b_accept.led_mask.clone();
                                     let r_led = r_accept.clone();
-                                    let _ = thread::Builder::new().name("tvp-agent-leds".into()).spawn(move || {
+                                    let _ = thread::Builder::new()
+                                        .name("tvp-agent-leds".into())
+                                        .stack_size(128 * 1024)
+                                        .spawn(move || {
                                         let mut fr = crate::protocol::FrameReader::new();
                                         while r_led.load(Ordering::Relaxed) {
                                             match fr.next_frame(&mut reader) {
@@ -533,7 +573,10 @@ impl SessionAgentBackend {
                                         }
                                     });
                                 }
-                                *b_accept.conn.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
+                                let prev = b_accept.conn.lock().unwrap_or_else(|e| e.into_inner()).replace(s);
+                                if let Some(old) = prev {
+                                    let _ = old.shutdown(std::net::Shutdown::Both);
+                                }
                             }
                         }
                     }
@@ -548,9 +591,13 @@ impl SessionAgentBackend {
         // Monitor WTSGetActiveConsoleSessionId() and keep --input-agent alive in that session
         let b_mon = backend.clone();
         let r_mon = running.clone();
-        let _ = thread::Builder::new().name("tvp-agent-mon".into()).spawn(move || {
+        let _ = thread::Builder::new()
+            .name("tvp-agent-mon".into())
+            .stack_size(128 * 1024)
+            .spawn(move || {
             let mut active_proc: HANDLE = null_mut();
             let mut active_session: u32 = u32::MAX;
+            let mut spawned_at = std::time::Instant::now();
             while r_mon.load(Ordering::Relaxed) {
                 let cur_session = unsafe { WTSGetActiveConsoleSessionId() };
                 let proc_dead = if active_proc.is_null() {
@@ -558,21 +605,31 @@ impl SessionAgentBackend {
                 } else {
                     unsafe { WaitForSingleObject(active_proc, 0) == 0 }
                 };
-                if cur_session != 0xFFFF_FFFF && (cur_session != active_session || proc_dead) {
+                // Also recover if the agent's IPC socket was dropped after a write error
+                let conn_lost = !active_proc.is_null()
+                    && spawned_at.elapsed() >= Duration::from_secs(3)
+                    && b_mon.conn.lock().unwrap_or_else(|e| e.into_inner()).is_none();
+                if cur_session != 0xFFFF_FFFF && (cur_session != active_session || proc_dead || conn_lost) {
                     if !active_proc.is_null() {
+                        if let Some(old) = b_mon.conn.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                            let _ = old.shutdown(std::net::Shutdown::Both);
+                        }
                         unsafe {
                             TerminateProcess(active_proc, 0);
                             CloseHandle(active_proc);
                         }
                         active_proc = null_mut();
-                        *b_mon.conn.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     }
                     if let Some(h) = spawn_input_agent_in_session(cur_session, port, &secret) {
                         active_proc = h;
                         active_session = cur_session;
+                        spawned_at = std::time::Instant::now();
                     }
                 }
                 thread::sleep(Duration::from_millis(500));
+            }
+            if let Some(old) = b_mon.conn.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                let _ = old.shutdown(std::net::Shutdown::Both);
             }
             if !active_proc.is_null() {
                 unsafe {
@@ -588,10 +645,31 @@ impl SessionAgentBackend {
 
 impl InputBackend for SessionAgentBackend {
     fn inject(&self, ev: &InputEvent) {
+        // Fast stack-allocated path for high-frequency MouseMove events (zero heap allocs at 250 Hz)
+        if let InputEvent::MouseMove { dx, dy, wheel, pan } = ev {
+            let payload = crate::protocol::encode_mouse_move(*dx, *dy, *wheel, *pan);
+            let mut guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(ref mut s) = *guard {
+                if let Err(e) = write_frame(s, crate::protocol::OP_MOUSE_MOVE, &payload) {
+                    // Don't tear down the agent pipe if it's transiently back-pressured during a
+                    // paced TextUtf8/KeyRepeat burst; only close on a real broken socket error.
+                    if e.kind() != std::io::ErrorKind::WouldBlock
+                        && e.kind() != std::io::ErrorKind::TimedOut
+                    {
+                        let _ = s.shutdown(std::net::Shutdown::Both);
+                        *guard = None;
+                    }
+                }
+            }
+            return;
+        }
         let (op, payload) = encode_input_event(ev);
         let mut guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ref mut s) = *guard {
             if write_frame(s, op, &payload).is_err() {
+                // Explicitly shutdown so both run_input_agent and tvp-agent-leds (which holds a
+                // cloned socket handle) immediately see EOF, release keys, and trigger respawn.
+                let _ = s.shutdown(std::net::Shutdown::Both);
                 *guard = None;
             }
         }
@@ -859,7 +937,7 @@ pub fn extract_file_icon_png(path: &str) -> Option<Vec<u8>> {
 
                 if rows > 0 {
                     let any_alpha = bgra.as_chunks::<4>().0.iter().any(|px| px[3] != 0);
-                    let mut mask_bgra = if !any_alpha && !ii.hbmMask.is_null() {
+                    let mask_bgra = if !any_alpha && !ii.hbmMask.is_null() {
                         let mut m = vec![0u8; pixel_count * 4];
                         let mut mbmi = bmi;
                         let mrows = GetDIBits(
@@ -875,24 +953,19 @@ pub fn extract_file_icon_png(path: &str) -> Option<Vec<u8>> {
                     } else {
                         None
                     };
-                    let mut rgba = Vec::with_capacity(pixel_count * 4);
+                    // Swizzle BGRA -> RGBA in place (zero second pixel buffer allocation)
                     for i in 0..pixel_count {
-                        let b = bgra[i * 4];
-                        let g = bgra[i * 4 + 1];
-                        let r = bgra[i * 4 + 2];
-                        let a = if any_alpha {
-                            bgra[i * 4 + 3]
-                        } else if let Some(ref mut m) = mask_bgra {
-                            if m[i * 4] == 0 && m[i * 4 + 1] == 0 && m[i * 4 + 2] == 0 { 255 } else { 0 }
-                        } else {
-                            255
-                        };
-                        rgba.push(r);
-                        rgba.push(g);
-                        rgba.push(b);
-                        rgba.push(a);
+                        let off = i * 4;
+                        bgra.swap(off, off + 2);
+                        if !any_alpha {
+                            bgra[off + 3] = if let Some(ref m) = mask_bgra {
+                                if m[off] == 0 && m[off + 1] == 0 && m[off + 2] == 0 { 255 } else { 0 }
+                            } else {
+                                255
+                            };
+                        }
                     }
-                    crate::apps::encode_rgba_png(w as u32, h as u32, &rgba)
+                    crate::apps::encode_rgba_png(w as u32, h as u32, &bgra)
                 } else {
                     None
                 }
@@ -950,6 +1023,7 @@ pub fn run_input_agent(port: u16, secret: &str) {
         true
     };
     let _ = push_agent_leds(&mut stream, &injector, &mut last_led);
+    trim_working_set();
     let mut frame_reader = crate::protocol::FrameReader::new();
     loop {
         match frame_reader.next_frame(&mut stream) {
@@ -991,6 +1065,30 @@ pub fn run_input_agent(port: u16, secret: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_agent_backend_encodes_mouse_move_without_panicking() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = TcpStream::connect(addr).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        let _ = server.set_read_timeout(Some(Duration::from_secs(2)));
+
+        let backend = SessionAgentBackend {
+            conn: Mutex::new(Some(client)),
+            led_mask: Arc::new(AtomicU8::new(0)),
+        };
+        let ev = InputEvent::MouseMove {
+            dx: 42,
+            dy: -17,
+            wheel: -1,
+            pan: 3,
+        };
+        backend.inject(&ev);
+
+        let (op, payload) = read_frame(&mut server).unwrap();
+        assert_eq!(decode_input_event(op, &payload), Some(ev));
+    }
 
     #[test]
     fn function_keys_use_hardware_scancodes() {

@@ -17,7 +17,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
@@ -33,7 +33,7 @@ import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.roku.RokuDiscovery
 import com.nic.lgpower.devices.samsung.SamsungDiscovery
 import com.nic.lgpower.devices.samsung.SamsungProto
-import com.nic.lgpower.devices.samsung.SamsungTvClient
+import com.nic.lgpower.devices.samsung.SamsungClient
 import com.nic.lgpower.devices.smarthome.SmartDiscoveredDevice
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
@@ -49,10 +49,10 @@ import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.showWarningSheet
 
-class SetupActivity : AppCompatActivity() {
+class SetupActivity : ComponentActivity() {
 
     internal val client by lazy { WebOsClient(this) }
-    internal val samsungClient by lazy { SamsungTvClient(this) }
+    internal val samsungClient by lazy { SamsungClient(this) }
     internal val rokuClient by lazy { RokuClient(this) }
     internal val fireTvClient by lazy { com.nic.lgpower.devices.firetv.FireTvClient(this) }
     internal val vizioClient by lazy { com.nic.lgpower.devices.vizio.VizioClient(this) }
@@ -61,11 +61,14 @@ class SetupActivity : AppCompatActivity() {
     internal val plexClient by lazy { com.nic.lgpower.devices.plex.PlexClient(this) }
     internal val jellyfinClient by lazy { com.nic.lgpower.devices.jellyfin.JellyfinClient(this) }
     internal val shieldClient by lazy { ShieldClient(this) }
+    internal val shieldMouseClient by lazy { com.nic.lgpower.devices.androidtv.ShieldMouseClient.getInstance(this) }
     internal val btHid by lazy { BluetoothHidClient.getInstance(this) }
     internal val wifiPc by lazy { WifiPcClient.getInstance(this) }
     internal val prefs by lazy { AppPrefs.get(this) }
     // Adding a second device from the remote, as opposed to first-run setup
     internal val addMode by lazy { intent.getBooleanExtra(EXTRA_ADD_TV, false) }
+    // Becomes true when in addMode OR after pairing a device and tapping "+ Pair Another Device"
+    internal var inAddSession: Boolean = false
     // Re-pairing an existing Bluetooth PC or Shield/Android TV profile in place (keeps shortcuts & settings)
     internal val repairBtId by lazy { intent.getStringExtra(EXTRA_REPAIR_BT_ID)?.takeIf { it.isNotBlank() } }
     internal val repairShieldId by lazy { intent.getStringExtra(EXTRA_REPAIR_SHIELD_ID)?.takeIf { it.isNotBlank() } }
@@ -93,6 +96,10 @@ class SetupActivity : AppCompatActivity() {
     internal var btScanAfterPerm = false
     internal var btScanning = false
     internal val nearbyBtDevices = LinkedHashMap<String, BluetoothHidClient.NearbyHost>()
+    internal val shownDiscoveryKeys = ArrayList<String>()
+    internal var shownDiscoveryCard: LinearLayout? = null
+    internal val shownNearbyBtKeys = ArrayList<String>()
+    internal var shownNearbyBtCard: LinearLayout? = null
     internal var btPairingTargetName: String = ""
     internal var btReceiverRegistered = false
 
@@ -123,6 +130,7 @@ class SetupActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("setup_screen", currentScreen.name)
+        outState.putBoolean("setup_in_add_session", inAddSession)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -139,6 +147,7 @@ class SetupActivity : AppCompatActivity() {
         // Settles the saved-TV list before pairing writes the live prefs, so a fresh
         // install is not mistaken for an upgrade with an unnamed TV
         TvStore.list(prefs)
+        inAddSession = savedInstanceState?.getBoolean("setup_in_add_session", addMode) ?: addMode
         val repairTarget = repairBtId?.let { id -> TvStore.list(prefs).firstOrNull { it.id == id } }
         val repairShieldTarget = repairShieldId?.let { id -> TvStore.list(prefs).firstOrNull { it.id == id } }
         if (repairTarget != null) {
@@ -151,7 +160,7 @@ class SetupActivity : AppCompatActivity() {
         } else if (addMode) {
             // A recreated activity (rotation) must not run this again: by then the live prefs may
             // already hold the new TV, and beginAdd would copy them into the active entry
-            if (savedInstanceState == null) TvStore.beginAdd(prefs)
+            if (savedInstanceState == null && TvStore.list(prefs).isNotEmpty()) TvStore.beginAdd(prefs)
             findViewById<TextView>(R.id.setup_subtitle).text = getString(R.string.setup_add_device_subtitle)
         }
         findViewById<View>(R.id.btn_bt_pc_mode).setOnClickListener { openBluetoothPcSetup() }
@@ -162,6 +171,15 @@ class SetupActivity : AppCompatActivity() {
             }.onFailure {
                 Toast.makeText(this, getString(R.string.settings_file_picker_failed), Toast.LENGTH_SHORT).show()
             }
+        }
+        findViewById<View>(R.id.btn_skip_setup).setOnClickListener {
+            discoveryGen.incrementAndGet()
+            prefs.edit().putBoolean(MainActivity.PREF_SKIPPED_SETUP, true).apply()
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            )
+            finish()
         }
         findViewById<View>(R.id.btn_bt_scan).setOnClickListener { startNearbyPcScan() }
         findViewById<View>(R.id.btn_bt_discoverable).setOnClickListener { requestDiscoverableForPc() }
@@ -284,6 +302,7 @@ class SetupActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        discoveryGen.incrementAndGet()
         btHid.onAnyHostConnected = null
         btHid.onRegistrationChanged = null
         unregisterBtReceiver()
@@ -307,7 +326,7 @@ class SetupActivity : AppCompatActivity() {
 
     private fun cancelAddIfAbandoned() {
         if (added || addCancelled || !isFinishing) return
-        if (!addMode) {
+        if (!inAddSession) {
             // First-run setup backed out after pairing (before tapping Done): clear orphaned live
             // prefs so next launch returns to Setup instead of opening a ghost LG remote.
             if (TvStore.list(prefs).isEmpty()) {
@@ -328,6 +347,12 @@ class SetupActivity : AppCompatActivity() {
         stopPairing?.invoke()
         stopPairing = null
         TvStore.cancelAdd(prefs)
+        if (!addMode && TvStore.list(prefs).isNotEmpty()) {
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            )
+        }
     }
 
 
@@ -335,7 +360,9 @@ class SetupActivity : AppCompatActivity() {
     internal val btStateReceiver: BroadcastReceiver by lazy { createBtStateReceiver() }
 
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        @Suppress("DEPRECATION")
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_BT_PERMS) {
             if (BluetoothHidClient.hasConnectPermission(this)) {
@@ -385,7 +412,12 @@ class SetupActivity : AppCompatActivity() {
         findViewById<View>(R.id.btn_smart_lights_mode).visibility =
             if (s == Screen.SEARCHING || s == Screen.TV_LIST) View.VISIBLE else View.GONE
         findViewById<View>(R.id.btn_restore_backup).visibility =
-            if (!addMode && (s == Screen.SEARCHING || s == Screen.TV_LIST)) View.VISIBLE else View.GONE
+            if (!inAddSession && (s == Screen.SEARCHING || s == Screen.TV_LIST)) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.btn_skip_setup).visibility =
+            if (!inAddSession && (s == Screen.SEARCHING || s == Screen.TV_LIST)) View.VISIBLE else View.GONE
+        if (s != Screen.PAIRING) {
+            applyQuickAccentBackdrop(ThemeManager.getActiveTheme(this), null)
+        }
         updateBackCallback()
     }
 
@@ -402,7 +434,7 @@ class SetupActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyTheme() {
+    internal fun applyTheme() {
         val theme = ThemeManager.getActiveTheme(this)
         ThemeManager.applyToRoot(findViewById(R.id.setup_root), theme)
         SystemBars.styleWindow(this, theme)
@@ -426,6 +458,10 @@ class SetupActivity : AppCompatActivity() {
         applyButton(findViewById(R.id.btn_restore_backup), theme, accent = false)
         applyButton(findViewById(R.id.btn_bt_scan), theme, accent = true)
         applyButton(findViewById(R.id.btn_bt_discoverable), theme, accent = false)
+        findViewById<TextView>(R.id.btn_skip_setup).apply {
+            setTextColor(theme.secondaryText)
+            paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+        }
         findViewById<TextView>(R.id.btn_bt_back_network).apply {
             setTextColor(theme.secondaryText)
             paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG

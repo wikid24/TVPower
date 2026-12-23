@@ -230,6 +230,42 @@ object AndroidTvDriver : RemoteDriver {
         return DeviceShortcutCodec.parse(raw)
     }
 
+    override fun switchLinkedHdmi(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        hdmiId: String,
+    ): Triple<Boolean, Boolean, String> {
+        if (!TvStore.isAndroidTv(target)) return super.switchLinkedHdmi(context, prefs, target, hdmiId)
+        val keyCode = when (hdmiId.uppercase(java.util.Locale.ROOT)) {
+            "HDMI_1" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_1
+            "HDMI_2" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_2
+            "HDMI_3" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_3
+            "HDMI_4" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_4
+            else -> ShieldProto.KEYCODE_TV_INPUT
+        }
+        val label = com.nic.lgpower.devices.TvHdmiLink.hdmiLabel(hdmiId)
+        val okSend = ShieldClient(context.applicationContext).sendKeyToTarget(target.ip, keyCode)
+        return if (okSend) Triple(true, true, "Sent $label to ${target.name}")
+        else Triple(false, false, "Could not reach ${target.name}")
+    }
+
+    override fun probeStatus(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        forceReconnect: Boolean,
+    ): RemoteDriver.ProbeStatus {
+        val shield = clientFor(context, prefs, target)
+        if (forceReconnect) shield.disconnect()
+        return if (shield.ensureReady(2_500L)) RemoteDriver.ProbeStatus.Connected else RemoteDriver.ProbeStatus.Disconnected()
+    }
+
+    override fun disconnectIdle(context: Context) {
+        ShieldClient(context.applicationContext).disconnect()
+        ShieldMouseClient.peekInstance()?.disconnect()
+    }
+
     override fun hasLiveSession(context: Context, target: TvStore.Tv): Boolean =
         ShieldClient.isConnectedTo(target.ip) ||
             (TvStore.isShield(target) && ShieldMouseClient.peekInstance()?.isReadyFor(target.ip) == true)

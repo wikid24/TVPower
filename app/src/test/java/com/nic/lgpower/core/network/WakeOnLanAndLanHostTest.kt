@@ -2,12 +2,11 @@ package com.nic.lgpower.core.network
 
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
+import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.core.toCommandResult
-
-import com.nic.lgpower.devices.samsung.SamsungTvClient
 import com.nic.lgpower.devices.webos.WebOsClient
+import com.nic.lgpower.devices.webos.toCommandResult
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -85,10 +84,10 @@ class WakeOnLanAndLanHostTest {
             "Timed out",
             WebOsClient.Result.Error("Timed out").toCommandResult().errorMessageOrNull("LG"),
         )
-        assertTrue(SamsungTvClient.Result.Success.toCommandResult().isSuccess)
+        assertTrue(CommandResult.Success.isSuccess)
         assertEquals(
             "Could not reach Samsung",
-            SamsungTvClient.Result.Error("").toCommandResult().errorMessageOrNull("Samsung"),
+            CommandResult.Error("").errorMessageOrNull("Samsung"),
         )
     }
 
@@ -167,6 +166,10 @@ class WakeOnLanAndLanHostTest {
         assertTrue(LanHostValidator.isPrivateLanHost("[fd12:3456::1]"))
         assertTrue(LanHostValidator.isPrivateLanHost("fc00::42"))
         assertTrue(LanHostValidator.isPrivateLanHost("fe80::1"))
+
+        assertEquals("192.168.1.50", LanHostValidator.sanitizeHost("http://192.168.1.50:8080/path"))
+        assertEquals("fd00::1", LanHostValidator.sanitizeHost("http://[fd00::1]:8080/jsonrpc"))
+        assertEquals("fd00::1", LanHostValidator.sanitizeHost("fd00::1"))
     }
 
     @Test
