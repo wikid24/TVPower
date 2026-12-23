@@ -17,6 +17,7 @@ use std::sync::OnceLock;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Locale {
     En,
+    Fr,
 }
 
 static ACTIVE_LOCALE: OnceLock<Locale> = OnceLock::new();
@@ -70,6 +71,8 @@ pub fn parse_locale_tag(tag: &str) -> Option<Locale> {
         .unwrap_or("");
     if base.eq_ignore_ascii_case("en") {
         Some(Locale::En)
+    } else if base.eq_ignore_ascii_case("fr") {
+        Some(Locale::Fr)
     } else {
         None
     }
@@ -80,6 +83,7 @@ pub fn parse_locale_tag(tag: &str) -> Option<Locale> {
 pub fn locale_from_win_lang_id(lang_id: u16) -> Option<Locale> {
     match lang_id & 0x03FF {
         0x09 => Some(Locale::En), // LANG_ENGLISH
+        0x0C => Some(Locale::Fr), // LANG_FRENCH
         _ => None,
     }
 }
@@ -218,6 +222,7 @@ pub fn fmt3(key: Str, a0: &str, a1: &str, a2: &str) -> String {
 pub fn translate(locale: Locale, key: Str) -> &'static str {
     match locale {
         Locale::En => translate_en(key),
+        Locale::Fr => translate_fr(key),
     }
 }
 
@@ -322,6 +327,107 @@ fn translate_en(key: Str) -> &'static str {
     }
 }
 
+fn translate_fr(key: Str) -> &'static str {
+    match key {
+        Str::AppName => "TV Power PC Server",
+        Str::CommonDismiss => "Ignorer",
+        Str::CommonDecline15m => "Refuser (15m)",
+        Str::CommonRefresh => "Actualiser",
+        Str::CommonCopyAll => "Tout copier",
+        Str::CommonClear => "Effacer",
+        Str::CommonClose => "Fermer",
+        Str::CommonExit => "Quitter",
+
+        Str::TrayTipFirewallBlocked => "TV Power Server (Pare-feu bloqué !) · {0}",
+        Str::TrayTipStopped => "TV Power Server (Arrêté) · {0}",
+        Str::TrayTipConnected => "TV Power Server · Connecté : {0}",
+        Str::TrayTipService => "TV Power Server (Service : accès système complet) · {0}",
+        Str::TrayTipRunning => "TV Power Server · {0}",
+        Str::TrayTipPinWaiting => "TV Power Server · Code PIN en attente",
+        Str::TrayBalloonFirewallTitle => "Le pare-feu Windows bloque TV Power",
+        Str::TrayBalloonFirewallBody => "Cliquez sur cette icône → Corriger le pare-feu Windows pour permettre la connexion.",
+        Str::TrayBalloonPinTitle => "TV Power — Demande d'appairage",
+        Str::TrayBalloonPinBodyAnon => "PIN : {0} — cliquez sur l'icône de la barre des tâches pour voir ou refuser.",
+        Str::TrayBalloonPinBodyWho => "{0} demande un appairage (PIN : {1}). Cliquez sur l'icône pour voir ou refuser.",
+
+        Str::MenuStatusStopped => "TV Power v{0} · Arrêté",
+        Str::MenuStatusServiceOutdated => "Service TV Power ({0}) · Mettre à jour vers v{1}",
+        Str::MenuStatusServiceOldLabel => "ancien",
+        Str::MenuStatusConnected => "TV Power v{0} · Connecté : {1}",
+        Str::MenuStatusService => "TV Power v{0} · Service (accès système complet)",
+        Str::MenuStatusUserMode => "TV Power v{0} · Actif (mode utilisateur)",
+        Str::MenuWifiIp => "IP Wi-Fi : {0} (Port 47891)",
+        Str::MenuShowPin => "Afficher le code PIN ({0})…",
+        Str::MenuStopServerService => "Arrêter le serveur (Service)",
+        Str::MenuStartServerService => "Démarrer le serveur (Service)",
+        Str::MenuStopServer => "Arrêter le serveur",
+        Str::MenuStartServer => "Démarrer le serveur",
+        Str::MenuViewLogs => "Voir les journaux de connexion…",
+        Str::MenuCheckUpdates => "Rechercher des mises à jour…",
+        Str::MenuRemoveFirewall => "Supprimer les règles du pare-feu Windows",
+        Str::MenuFixFirewallBlocked => "Corriger le pare-feu Windows (bloqué !)",
+        Str::MenuAllowFirewall => "Autoriser dans le pare-feu Windows",
+        Str::MenuUpdateService => "Mettre à jour le service Windows vers v{0}",
+        Str::MenuUninstallService => "Désinstaller le service Windows",
+        Str::MenuInstallService => "Installer le service Windows (configuration unique)",
+        Str::MenuStartOnBoot => "Démarrer avec Windows",
+        Str::MenuLockPairings => "Verrouiller les nouveaux appairages",
+        Str::MenuClearPaired => "Effacer tous les appareils appairés",
+
+        Str::PinWindowTitle => "TV Power — Code PIN d'appairage",
+        Str::PinHeaderAnon => "Demande d'appairage",
+        Str::PinHeaderFrom => "Demande d'appairage de {0}",
+        Str::PinCaption => "Saisissez ce code dans TV Power sur votre téléphone (IP PC : {0}).\nSe ferme automatiquement une fois appairé.",
+        Str::LogWindowTitle => "TV Power PC Server — Journaux de connexion",
+
+        Str::DialogAlreadyRunningTitle => "TV Power PC Server est déjà en cours d'exécution",
+        Str::DialogAlreadyRunningBody => "Une autre instance de TV Power PC Server est déjà active dans la barre des tâches.\n\nFaites un clic droit sur l'icône existante, cliquez sur Quitter, puis relancez la v{0}.",
+        Str::DialogFirstRunTitle => "TV Power PC Server — Configuration unique",
+        Str::DialogFirstRunBody => "TV Power PC Server fonctionne maintenant dans votre barre des tâches.\n\nVoulez-vous installer le service Windows facultatif ?\n• Configuration unique — ne redemande jamais les droits administrateur, même après redémarrage\n• Permet à votre téléphone de contrôler les applis administrateur, les fenêtres UAC et l'écran de connexion Windows\n• Désinstallable en 1 clic à tout moment depuis l'icône de la barre des tâches\n\nCliquez sur « Non » pour rester en mode utilisateur standard sans droits administrateur.",
+        Str::DialogUpdateServiceTitle => "TV Power PC Server — Mettre à jour le service Windows",
+        Str::DialogUpdateServiceOlderLabel => "une ancienne version (<= 2.1.7)",
+        Str::DialogUpdateServiceBodyDuplicate => "Le service Windows TV Power installé exécute {0}.\n\nMettre à jour le service Windows vers la v{1} maintenant ?\n\nCela remplace C:\\ProgramData\\TVPowerServer\\tvpower-server.exe et redémarre le service (les appareils appairés restent connectés).",
+        Str::DialogUpdateServiceBodyStartup => "Le service Windows TV Power installé exécute {0}.\n\nMettre à jour le service Windows vers la v{1} maintenant pour profiter des dernières fonctionnalités PC ?",
+        Str::DialogUninstallServiceTitle => "TV Power PC Server — Désinstaller le service Windows ?",
+        Str::DialogUninstallServiceBody => "Voulez-vous vraiment désinstaller le service Windows TV Power ?\n\nSi vous continuez :\n• TV Power reviendra en mode utilisateur standard (les appareils appairés restent connectés)\n• Votre téléphone ne pourra plus contrôler les applis administrateur, les fenêtres UAC ni l'écran de connexion Windows\n• Le démarrage automatique s'arrêtera sauf si vous activez « Démarrer avec Windows » dans le menu\n\nVous pourrez réinstaller le service Windows à tout moment depuis l'icône.",
+        Str::DialogStartServerFailed => "Impossible de démarrer le serveur :\n{0}",
+        Str::DialogInstallServiceOk => "Service Windows installé et démarré !\n\nL'icône restera dans la barre des tâches pour le statut et les codes PIN.",
+        Str::DialogInstallServiceFailTitle => "TV Power PC Server — Échec de l'installation",
+        Str::DialogInstallServiceFailBody => "Impossible d'installer le service Windows :\n{0}",
+        Str::DialogUninstallServiceOk => "Service Windows désinstallé.\n\nVous pouvez toujours utiliser TV Power PC Server à tout moment sans droits administrateur.",
+        Str::DialogUninstallServiceFailTitle => "TV Power PC Server — Échec de la désinstallation",
+        Str::DialogUninstallServiceFailBody => "Impossible de désinstaller le service Windows :\n{0}",
+        Str::DialogFirewallOk => "Règles du pare-feu Windows mises à jour !\n\nLes anciennes règles bloquantes ont été supprimées et TV Power est autorisé sur les ports 47890–47892.\nVotre téléphone devrait maintenant détecter ce PC immédiatement.",
+        Str::DialogFirewallFailTitle => "TV Power PC Server — Échec de la mise à jour du pare-feu",
+        Str::DialogFirewallFailBody => "Impossible de mettre à jour le pare-feu Windows :\n{0}",
+        Str::DialogFirewallRemoveOk => "Toutes les règles du pare-feu Windows pour TV Power ont été supprimées.",
+        Str::DialogFirewallRemoveFailTitle => "TV Power PC Server — Échec de la suppression du pare-feu",
+        Str::DialogFirewallRemoveFailBody => "Impossible de supprimer les règles du pare-feu Windows :\n{0}",
+
+        Str::DialogUpdateCheckTitle => "TV Power PC Server — Recherche de mise à jour",
+        Str::DialogUpdateCheckFailed => "Impossible de rechercher les mises à jour :\n{0}",
+        Str::DialogUpToDateTitle => "TV Power PC Server — À jour",
+        Str::DialogUpToDateBody => "Vous utilisez déjà la dernière version (v{0}).",
+        Str::DialogUpdateAvailTitle => "TV Power PC Server — Mise à jour disponible",
+        Str::DialogUpdateAvailManualBody => "TV Power v{0} est disponible (installée : v{1}).\n\nTéléchargez-la depuis :\n{2}",
+        Str::DialogUpdateAvailPromptBody => "Une nouvelle version de TV Power PC Server est disponible !\n\nInstallée : v{0}\nDisponible : v{1}\n\nTélécharger et installer la mise à jour maintenant ?",
+        Str::DialogUpdateFailTitle => "TV Power PC Server — Échec de la mise à jour",
+        Str::DialogUpdateDownloadFailed => "Échec du téléchargement :\n{0}",
+        Str::DialogUpdateInvalidExe => "Le fichier téléchargé n'est pas un exécutable Windows valide.",
+
+        Str::LinuxTrayTitle => "TV Power PC Server v{0} ({1})",
+        Str::LinuxTrayBackend => "Moteur : {0}",
+        Str::LinuxTrayCheckUpdates => "Rechercher des mises à jour",
+        Str::LinuxTrayQuit => "Quitter TV Power Server",
+        Str::LinuxNotifUpdateCheckFailedTitle => "Échec de la recherche de mise à jour TV Power",
+        Str::LinuxNotifPinTitle => "Code PIN d'appairage TV Power",
+        Str::LinuxNotifPinBody => "{0} souhaite se connecter.\nPIN : {1}",
+        Str::LinuxNotifUpToDateBody => "TV Power PC Server v{0} est à jour.",
+        Str::LinuxNotifUpdateAvailTitle => "Mise à jour TV Power disponible",
+        Str::LinuxNotifUpdateAvailBody => "TV Power PC Server v{0} est disponible (installée : v{1}). Lancez `tvpower-server --update` pour l'installer.",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,16 +437,26 @@ mod tests {
         assert_eq!(parse_locale_tag("en_US.UTF-8"), Some(Locale::En));
         assert_eq!(parse_locale_tag("EN-gb"), Some(Locale::En));
         assert_eq!(parse_locale_tag("en@euro"), Some(Locale::En));
+        assert_eq!(parse_locale_tag("fr_FR.UTF-8"), Some(Locale::Fr));
+        assert_eq!(parse_locale_tag("fr-CA"), Some(Locale::Fr));
         assert_eq!(parse_locale_tag("C"), None);
         assert_eq!(parse_locale_tag(""), None);
-        assert_eq!(parse_locale_tag("fr_FR.UTF-8"), None);
+        assert_eq!(parse_locale_tag("de_DE.UTF-8"), None);
     }
 
     #[test]
-    fn win_primary_lang_id_maps_english() {
+    fn win_primary_lang_id_maps_english_and_french() {
         assert_eq!(locale_from_win_lang_id(0x0409), Some(Locale::En)); // en-US
         assert_eq!(locale_from_win_lang_id(0x0809), Some(Locale::En)); // en-GB
-        assert_eq!(locale_from_win_lang_id(0x040C), None); // fr-FR -> falls back to En in detect_locale
+        assert_eq!(locale_from_win_lang_id(0x040C), Some(Locale::Fr)); // fr-FR
+        assert_eq!(locale_from_win_lang_id(0x0C0C), Some(Locale::Fr)); // fr-CA
+        assert_eq!(locale_from_win_lang_id(0x0407), None); // de-DE -> falls back to En
+    }
+
+    #[test]
+    fn french_translations_are_non_empty() {
+        assert_eq!(translate(Locale::Fr, Str::CommonExit), "Quitter");
+        assert_eq!(translate(Locale::Fr, Str::MenuStartOnBoot), "Démarrer avec Windows");
     }
 
     #[test]

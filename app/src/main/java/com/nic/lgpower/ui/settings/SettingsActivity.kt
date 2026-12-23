@@ -65,6 +65,10 @@ import com.nic.lgpower.ui.widgets.WidgetRenderer
 
 class SettingsActivity : ComponentActivity() {
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(com.nic.lgpower.core.AppLocaleManager.wrapContext(newBase))
+    }
+
     internal val prefs by lazy { AppPrefs.get(this) }
     internal val client by lazy { WebOsClient(this) }
     internal val samsungClient by lazy { SamsungClient(this) }
@@ -325,9 +329,11 @@ class SettingsActivity : ComponentActivity() {
 
         // Theme picker & per-device appearance settings
         refreshThemeLabel()
+        refreshLanguageLabel()
         refreshDeviceProfileSwitcher()
         refreshDeviceAppearanceRows()
         findViewById<View>(R.id.row_theme).setOnClickListener { openThemePicker() }
+        findViewById<View>(R.id.row_language).setOnClickListener { openLanguagePicker() }
         findViewById<View>(R.id.row_device_theme_settings).setOnClickListener {
             openActiveDeviceThemePicker()
         }

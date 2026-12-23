@@ -45,6 +45,10 @@ import com.nic.lgpower.ui.views.UiKit
  */
 class WidgetConfigActivity : ComponentActivity() {
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(com.nic.lgpower.core.AppLocaleManager.wrapContext(newBase))
+    }
+
     internal val prefs by lazy { AppPrefs.get(this) }
     private var widgetId = AppWidgetManager.INVALID_APPWIDGET_ID
     internal var kind = WidgetKind.QUICK_ACTION

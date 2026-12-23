@@ -71,6 +71,10 @@ import org.json.JSONArray
  */
 class QuickPadActivity : ComponentActivity() {
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(com.nic.lgpower.core.AppLocaleManager.wrapContext(newBase))
+    }
+
     internal enum class PadMode(@param:androidx.annotation.StringRes val labelRes: Int) {
         TOUCHPAD(R.string.setup_quick_trackpad),
         SWIPE(R.string.remote_swipe_pad),

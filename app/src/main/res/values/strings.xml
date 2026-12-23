@@ -282,6 +282,8 @@
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_section_general">General</string>
     <string name="settings_keep_screen_on">Keep Screen On</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_system">System default</string>
     <string name="settings_keep_screen_on_sub">Prevents your phone from sleeping while using any remote</string>
 
     <!-- Settings Sub-Pages: PC Controls, TV HDMI Link & Shortcuts -->
@@ -626,8 +628,8 @@
     <string name="setup_bt_back_to_list">Back to Bluetooth list</string>
     <string name="setup_bt_paired_ok_fmt">Paired %1$s with this phone</string>
     <plurals name="setup_devices_found">
-        <item quantity="one">Device found</item>
-        <item quantity="other">Devices found</item>
+        <item quantity="one">%1$d device found</item>
+        <item quantity="other">%1$d devices found</item>
     </plurals>
     <string name="setup_devices_scanning">Devices Found · Scanning…</string>
     <string name="setup_device_already_added">✓ Added</string>

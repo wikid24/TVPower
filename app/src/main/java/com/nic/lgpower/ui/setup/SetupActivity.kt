@@ -51,6 +51,10 @@ import com.nic.lgpower.ui.views.showWarningSheet
 
 class SetupActivity : ComponentActivity() {
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(com.nic.lgpower.core.AppLocaleManager.wrapContext(newBase))
+    }
+
     internal val client by lazy { WebOsClient(this) }
     internal val samsungClient by lazy { SamsungClient(this) }
     internal val rokuClient by lazy { RokuClient(this) }

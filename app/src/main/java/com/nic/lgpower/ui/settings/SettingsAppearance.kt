@@ -21,7 +21,32 @@ internal fun SettingsActivity.refreshThemeLabel() {
     val themes = ThemeManager.listThemes(this)
     val globalId = ThemeManager.getGlobalThemeId(this)
     findViewById<TextView>(R.id.tv_current_theme).text =
-        themes.firstOrNull { it.id == globalId }?.name ?: "Dark"
+        themes.firstOrNull { it.id == globalId }?.name ?: getString(R.string.settings_theme_dark)
+}
+
+internal fun SettingsActivity.refreshLanguageLabel() {
+    findViewById<TextView>(R.id.tv_current_language)?.text =
+        com.nic.lgpower.core.AppLocaleManager.displayLabel(this)
+}
+
+internal fun SettingsActivity.openLanguagePicker() {
+    val current = com.nic.lgpower.core.AppLocaleManager.getSelectedTag(this)
+    val items = buildList {
+        add(
+            Triple(
+                com.nic.lgpower.core.AppLocaleManager.TAG_SYSTEM,
+                getString(R.string.settings_language_system),
+                current.isEmpty(),
+            ),
+        )
+        com.nic.lgpower.core.AppLocaleManager.SUPPORTED_LANGUAGES.forEach { lang ->
+            add(Triple(lang.tag, lang.nativeName, current.equals(lang.tag, ignoreCase = true)))
+        }
+    }
+    showPickerSheet(getString(R.string.settings_language), items) { chosenTag ->
+        com.nic.lgpower.core.AppLocaleManager.setSelectedTag(this, chosenTag)
+        refreshLanguageLabel()
+    }
 }
 
 internal fun SettingsActivity.refreshDeviceProfileSwitcher() {

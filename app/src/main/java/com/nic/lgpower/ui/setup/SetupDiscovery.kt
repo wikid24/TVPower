@@ -336,7 +336,7 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>, scanning:
     label.text = if (scanning) {
         getString(R.string.setup_devices_scanning)
     } else {
-        resources.getQuantityString(R.plurals.setup_devices_found, devices.size)
+        resources.getQuantityString(R.plurals.setup_devices_found, devices.size, devices.size)
     }
     noTvs.visibility = View.GONE
 

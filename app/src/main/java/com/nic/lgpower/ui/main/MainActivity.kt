@@ -96,6 +96,14 @@ import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
 
+    private var appliedLocaleTag: String = ""
+
+    override fun attachBaseContext(newBase: android.content.Context) {
+        val wrapped = com.nic.lgpower.core.AppLocaleManager.wrapContext(newBase)
+        appliedLocaleTag = com.nic.lgpower.core.AppLocaleManager.getSelectedTag(wrapped)
+        super.attachBaseContext(wrapped)
+    }
+
     internal val client by lazy { WebOsClient(this) }
     internal val samsungClient by lazy { SamsungClient(this) }
     internal val rokuClient by lazy { RokuClient(this) }
@@ -724,6 +732,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU &&
+            com.nic.lgpower.core.AppLocaleManager.getSelectedTag(this) != appliedLocaleTag
+        ) {
+            recreate()
+            return
+        }
         TestLog.resumed(this)
         LowLatencyWifi.acquire(this)
         if (TvStore.list(appPrefs).isEmpty() && !appPrefs.getBoolean(PREF_SKIPPED_SETUP, false)) {

@@ -26,6 +26,10 @@ import com.nic.lgpower.ui.widgets.WidgetRenderer
 /** One saved device: device type, name, address, MAC, and the switch / remove actions. */
 class DeviceDetailActivity : ComponentActivity() {
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(com.nic.lgpower.core.AppLocaleManager.wrapContext(newBase))
+    }
+
     private val prefs by lazy { AppPrefs.get(this) }
     private lateinit var tvId: String
     private var removed = false
