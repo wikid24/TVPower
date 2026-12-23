@@ -315,6 +315,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/setup_label_device_ip"
+                    android:textAllCaps="true"
                     android:textSize="12sp"
                     android:letterSpacing="0.06"
                     android:layout_marginBottom="8dp" />
@@ -404,6 +405,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/setup_label_pairing_code"
+                        android:textAllCaps="true"
                         android:textSize="12sp"
                         android:letterSpacing="0.06"
                         android:layout_marginBottom="8dp" />
@@ -463,6 +465,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/setup_label_username"
+                        android:textAllCaps="true"
                         android:textSize="12sp"
                         android:letterSpacing="0.06"
                         android:layout_marginBottom="6dp" />
@@ -493,6 +496,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/setup_label_password"
+                            android:textAllCaps="true"
                             android:textSize="12sp"
                             android:letterSpacing="0.06" />
 
@@ -561,7 +565,8 @@
                         android:id="@+id/name_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/setup_label_name_tv"
+                        android:text="@string/setup_label_name_device"
+                        android:textAllCaps="true"
                         android:textSize="12sp"
                         android:letterSpacing="0.06"
                         android:layout_marginBottom="8dp" />
@@ -686,6 +691,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/setup_bt_nearby_devices"
+                android:textAllCaps="true"
                 android:textSize="12sp"
                 android:letterSpacing="0.06"
                 android:paddingHorizontal="4dp"
@@ -714,6 +720,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="@string/setup_bt_paired_devices"
+                    android:textAllCaps="true"
                     android:textSize="12sp"
                     android:letterSpacing="0.06" />
 

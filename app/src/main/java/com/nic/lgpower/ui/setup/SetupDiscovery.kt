@@ -332,10 +332,11 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>, scanning:
         return
     }
 
-    label.text = when {
-        scanning -> getString(R.string.setup_devices_scanning)
-        devices.size == 1 -> getString(R.string.setup_device_found_one)
-        else -> getString(R.string.setup_devices_found_many)
+    label.isAllCaps = true
+    label.text = if (scanning) {
+        getString(R.string.setup_devices_scanning)
+    } else {
+        resources.getQuantityString(R.plurals.setup_devices_found, devices.size)
     }
     noTvs.visibility = View.GONE
 
@@ -560,7 +561,7 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
             TvStore.TYPE_JELLYFIN -> R.string.setup_manual_hint_jellyfin
             TvStore.TYPE_SHIELD -> R.string.setup_manual_hint_shield
             TvStore.TYPE_WIFI_PC -> R.string.setup_manual_hint_wifi_pc
-            else -> R.string.setup_manual_hint_lg
+            else -> R.string.setup_manual_ip_help
         })
         pcServerLink.visibility = if (manualType == TvStore.TYPE_WIFI_PC) View.VISIBLE else View.GONE
     }

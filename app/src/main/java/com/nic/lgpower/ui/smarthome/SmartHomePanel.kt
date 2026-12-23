@@ -511,6 +511,7 @@ class SmartHomePanel(
 
         addView(TextView(activity).apply {
             text = title
+            isAllCaps = true
             textSize = 11.5f
             letterSpacing = 0.08f
             setTypeface(null, Typeface.BOLD)

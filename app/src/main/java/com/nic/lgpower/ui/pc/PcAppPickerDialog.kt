@@ -128,7 +128,7 @@ fun showPcAppPickerDialog(
         }
         filtered.forEach { app ->
             val isSelected = chosen.any { it.id == app.id }
-            val badge = activity.getString(if (app.id.startsWith("steam:")) R.string.pc_badge_steam else R.string.pc_badge_app)
+            val badge = activity.getString(if (app.id.startsWith("steam:")) R.string.pc_badge_steam else R.string.action_app_short)
             val cb = android.widget.CheckBox(activity).apply {
                 text = "${app.title}  ·  $badge"
                 textSize = 14f

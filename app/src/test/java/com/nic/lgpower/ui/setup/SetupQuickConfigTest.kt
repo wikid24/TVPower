@@ -65,11 +65,11 @@ class SetupQuickConfigTest {
         assertTrue("Expected Swipe Pad for LG", "Swipe Pad" in lgTexts)
         assertTrue(
             "Expected App Shortcuts section for LG",
-            activity.getString(R.string.setup_quick_apps_label) in lgTexts,
+            activity.getString(R.string.settings_hub_app_shortcuts) in lgTexts,
         )
         assertTrue(
             "Expected Controls & Gestures section for LG",
-            activity.getString(R.string.setup_quick_controls_label) in lgTexts,
+            activity.getString(R.string.settings_hub_controls) in lgTexts,
         )
         assertTrue(
             "Expected later-editable hint text",
@@ -99,7 +99,7 @@ class SetupQuickConfigTest {
         assertTrue("Expected Cobalt accent swatch in Quick Setup", cobaltDot != null)
         cobaltDot!!.performClick()
         assertTrue(setupRoot.background is android.graphics.drawable.LayerDrawable)
-        val offPill = findByText(quickContainer, activity.getString(R.string.setup_quick_accent_off))
+        val offPill = findByText(quickContainer, activity.getString(R.string.common_off))
         assertTrue("Expected Off accent pill in Quick Setup", offPill != null)
         offPill!!.performClick()
         assertFalse(
@@ -144,7 +144,7 @@ class SetupQuickConfigTest {
         val plexTexts = collectTexts(quickContainer)
         assertFalse(
             "Plex should not show App Shortcuts section",
-            activity.getString(R.string.setup_quick_apps_label) in plexTexts,
+            activity.getString(R.string.settings_hub_app_shortcuts) in plexTexts,
         )
 
         // Wi-Fi PC: default Suggested accent + "+ Pair Another Device" chaining + Couch Mode + HDMI Link
@@ -159,7 +159,7 @@ class SetupQuickConfigTest {
         val pcTexts = collectTexts(quickContainer)
         assertTrue(
             "Expected PC Apps & Steam Games section for Wi-Fi PC",
-            activity.getString(R.string.setup_quick_pc_apps_label) in pcTexts,
+            activity.getString(R.string.settings_pc_apps_games) in pcTexts,
         )
 
         assertEquals("Gaming PC", activity.findViewById<EditText>(R.id.edit_tv_name).text.toString())

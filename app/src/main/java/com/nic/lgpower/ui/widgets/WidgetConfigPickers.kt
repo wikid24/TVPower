@@ -311,6 +311,7 @@ internal fun WidgetConfigActivity.sectionHeader(text: String, theme: ThemeConfig
     val d = resources.displayMetrics.density
     return TextView(this).apply {
         this.text = text
+        isAllCaps = true
         textSize = 11.5f
         letterSpacing = 0.06f
         setTextColor(theme.secondaryText)

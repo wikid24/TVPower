@@ -57,7 +57,6 @@ class DeviceDetailActivity : ComponentActivity() {
         val isBtPc = TvStore.isBtPc(tv)
         val isWifiPc = TvStore.isWifiPc(tv)
         val isSmartHome = TvStore.isSmartHome(tv)
-        val isPc = isBtPc || isWifiPc
         val typeLabel = TvStore.deviceTypeLabel(tv.type)
         findViewById<TextView>(R.id.tv_detail_title).text = tv.name
         findViewById<TextView>(R.id.tv_detail_type_subtitle).text = typeLabel
@@ -90,19 +89,13 @@ class DeviceDetailActivity : ComponentActivity() {
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
                 findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_bt_pc)
-                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_pc)
-                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_pc)
             }
             isWifiPc -> {
                 findViewById<TextView>(R.id.label_tv_ip).text = getString(R.string.detail_pc_ip_address)
                 findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_wifi_pc)
-                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_pc)
-                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_pc)
             }
             isShield -> {
                 findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_shield)
-                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_shield)
-                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_shield)
             }
             isAndroidTv -> {
                 findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_android_tv)
@@ -112,25 +105,17 @@ class DeviceDetailActivity : ComponentActivity() {
             }
             isRoku -> {
                 findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_roku)
-                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_roku)
-                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_roku)
             }
             isFireTv -> {
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
                 findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_fire_tv)
-                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_fire_tv)
-                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_fire_tv)
             }
             isVizio -> {
                 findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_vizio)
-                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_vizio)
-                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_tv)
             }
             isSony -> {
                 findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_sony)
-                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_sony)
-                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_tv)
             }
             isKodi -> {
                 findViewById<TextView>(R.id.label_tv_ip).text = getString(R.string.detail_kodi_address)
@@ -138,8 +123,6 @@ class DeviceDetailActivity : ComponentActivity() {
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
                 findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_kodi)
-                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_kodi)
-                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_kodi)
             }
             isPlex -> {
                 findViewById<TextView>(R.id.label_tv_ip).text = getString(R.string.detail_plex_address)
@@ -147,8 +130,6 @@ class DeviceDetailActivity : ComponentActivity() {
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
                 findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_plex)
-                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_plex)
-                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_plex)
             }
             isJellyfin -> {
                 findViewById<TextView>(R.id.label_tv_ip).text = getString(R.string.detail_jellyfin_address)
@@ -156,8 +137,6 @@ class DeviceDetailActivity : ComponentActivity() {
                 findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
                 findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_jellyfin)
-                findViewById<Button>(R.id.btn_use_tv).text = getString(R.string.detail_use_jellyfin)
-                findViewById<Button>(R.id.btn_remove_tv).text = getString(R.string.detail_remove_jellyfin)
             }
         }
         findViewById<Button>(R.id.btn_use_tv).visibility = if (isActive) View.GONE else View.VISIBLE
@@ -165,10 +144,9 @@ class DeviceDetailActivity : ComponentActivity() {
             when {
                 isBtPc || isShield || isAndroidTv || isVizio -> {
                     val (extraKey, btnLabel) = when {
-                        isBtPc -> SetupActivity.EXTRA_REPAIR_BT_ID to getString(R.string.detail_repair_bt)
-                        isShield -> SetupActivity.EXTRA_REPAIR_SHIELD_ID to getString(R.string.detail_repair_shield)
-                        isAndroidTv -> SetupActivity.EXTRA_REPAIR_SHIELD_ID to getString(R.string.detail_repair_android_tv)
-                        else -> SetupActivity.EXTRA_REPAIR_VIZIO_ID to getString(R.string.detail_repair_vizio)
+                        isBtPc -> SetupActivity.EXTRA_REPAIR_BT_ID to getString(R.string.detail_repair)
+                        isShield || isAndroidTv -> SetupActivity.EXTRA_REPAIR_SHIELD_ID to getString(R.string.detail_repair_device)
+                        else -> SetupActivity.EXTRA_REPAIR_VIZIO_ID to getString(R.string.detail_repair_device)
                     }
                     visibility = View.VISIBLE
                     text = btnLabel
@@ -183,7 +161,7 @@ class DeviceDetailActivity : ComponentActivity() {
                 }
                 isWifiPc -> {
                     visibility = View.VISIBLE
-                    text = getString(R.string.detail_repair_wifi_pc)
+                    text = getString(R.string.detail_repair_device)
                     setOnClickListener {
                         save(isBtPc = false, isSmartHome = false)
                         val latest = TvStore.list(prefs).firstOrNull { it.id == tvId } ?: return@setOnClickListener
@@ -231,31 +209,14 @@ class DeviceDetailActivity : ComponentActivity() {
         }
         findViewById<Button>(R.id.btn_remove_tv).setOnClickListener {
             showWarningSheet(
-                chipText = when {
-                    isSmartHome -> getString(R.string.detail_remove_badge_lights)
-                    isPc -> getString(R.string.detail_remove_badge_pc)
-                    isShield -> getString(R.string.detail_remove_badge_shield)
-                    isRoku -> getString(R.string.detail_remove_badge_roku)
-                    isFireTv -> getString(R.string.detail_remove_badge_fire_tv)
-                    isKodi -> getString(R.string.detail_remove_badge_kodi)
-                    isPlex -> getString(R.string.detail_remove_badge_plex)
-                    isJellyfin -> getString(R.string.detail_remove_badge_jellyfin)
-                    else -> getString(R.string.detail_remove_badge_tv)
-                },
+                chipText = getString(if (isSmartHome) R.string.device_remove_lights_chip else R.string.device_remove_chip),
                 title = getString(R.string.dialog_remove_device_title_fmt, tv.name),
-                body = when {
-                    isSmartHome -> getString(R.string.detail_remove_msg_lights)
-                    isBtPc -> getString(R.string.detail_remove_msg_bt_pc)
-                    isWifiPc -> getString(R.string.detail_remove_msg_wifi_pc)
-                    isShield -> getString(R.string.detail_remove_msg_shield)
-                    isRoku -> getString(R.string.detail_remove_msg_roku)
-                    isFireTv -> getString(R.string.detail_remove_msg_fire_tv)
-                    isSony -> getString(R.string.detail_remove_msg_sony)
-                    isKodi -> getString(R.string.detail_remove_msg_kodi)
-                    isPlex -> getString(R.string.detail_remove_msg_plex)
-                    isJellyfin -> getString(R.string.detail_remove_msg_jellyfin)
-                    else -> getString(R.string.detail_remove_msg_tv)
-                },
+                body = getString(when {
+                    isSmartHome -> R.string.detail_remove_msg_lights
+                    isBtPc -> R.string.detail_remove_msg_bt_pc
+                    isRoku || isFireTv || isSony || isKodi || isPlex || isJellyfin -> R.string.detail_remove_msg_device
+                    else -> R.string.detail_remove_msg_paired
+                }),
                 buttonText = getString(R.string.common_remove),
                 cancelClosesScreen = false,
                 onAccept = {
@@ -363,12 +324,12 @@ class DeviceDetailActivity : ComponentActivity() {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding((20 * d).toInt(), (12 * d).toInt(), (20 * d).toInt(), (4 * d).toInt())
             addView(TextView(context).apply {
-                text = getString(R.string.setup_label_username); textSize = 11f; setTextColor(theme.sectionLabel)
+                text = getString(R.string.setup_label_username); isAllCaps = true; textSize = 11f; setTextColor(theme.sectionLabel)
                 setPadding(0, 0, 0, (4 * d).toInt())
             })
             addView(userField)
             addView(TextView(context).apply {
-                text = getString(R.string.setup_label_password); textSize = 11f; setTextColor(theme.sectionLabel)
+                text = getString(R.string.setup_label_password); isAllCaps = true; textSize = 11f; setTextColor(theme.sectionLabel)
                 setPadding(0, (12 * d).toInt(), 0, (4 * d).toInt())
             })
             addView(passField)

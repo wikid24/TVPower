@@ -47,6 +47,7 @@ fun android.app.Activity.showWarningSheet(
     })
     content.addView(TextView(this).apply {
         text = chipText
+        isAllCaps = true
         textSize = 10f
         letterSpacing = 0.09f
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)

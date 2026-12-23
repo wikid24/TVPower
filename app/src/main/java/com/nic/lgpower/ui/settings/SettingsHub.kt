@@ -32,16 +32,16 @@ internal enum class SettingsPage(
     val deviceScoped: Boolean = false,
 ) {
     HUB(R.id.page_settings_hub, R.string.common_settings),
-    DEVICES(R.id.page_devices, R.string.settings_page_devices),
-    CONTROLS(R.id.page_controls, R.string.settings_page_controls, deviceScoped = true),
+    DEVICES(R.id.page_devices, R.string.settings_hub_manage_devices),
+    CONTROLS(R.id.page_controls, R.string.settings_hub_controls, deviceScoped = true),
     SHORTCUTS(R.id.page_shortcuts, R.string.settings_hub_app_shortcuts, deviceScoped = true),
     PC_FEATURES(R.id.page_pc_features, R.string.settings_hub_tv_hdmi_link, deviceScoped = true),
     SMART_HOME(R.id.page_smart_home, R.string.settings_page_smart_home, deviceScoped = true),
-    DEVICE_APPEARANCE(R.id.page_device_appearance, R.string.settings_page_device_appearance, deviceScoped = true),
-    QUICK_ACCESS(R.id.page_quick_access, R.string.settings_page_quick_access),
-    APPEARANCE_GENERAL(R.id.page_appearance_general, R.string.settings_page_appearance_general),
-    BACKUP(R.id.page_backup, R.string.settings_page_backup),
-    ABOUT(R.id.page_about, R.string.settings_page_about),
+    DEVICE_APPEARANCE(R.id.page_device_appearance, R.string.settings_hub_device_appearance, deviceScoped = true),
+    QUICK_ACCESS(R.id.page_quick_access, R.string.settings_hub_lock_screen),
+    APPEARANCE_GENERAL(R.id.page_appearance_general, R.string.settings_hub_appearance),
+    BACKUP(R.id.page_backup, R.string.settings_hub_backup),
+    ABOUT(R.id.page_about, R.string.settings_hub_about),
 }
 
 internal class SettingsHubController(private val activity: SettingsActivity) {
@@ -365,7 +365,7 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
             activity.getString(R.string.settings_hub_lock_screen_off)
         }
 
-        val darkFallback = activity.getString(R.string.settings_theme_dark_fallback)
+        val darkFallback = activity.getString(R.string.settings_theme_dark)
         val globalThemeName = activity.findViewById<TextView>(R.id.tv_current_theme)?.text?.toString()
             ?.ifBlank { darkFallback } ?: darkFallback
         val keepScreenOn = prefs.getBoolean("keep_screen_on", false)

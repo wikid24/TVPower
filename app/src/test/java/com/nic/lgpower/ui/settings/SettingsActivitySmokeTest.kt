@@ -109,7 +109,7 @@ class SettingsActivitySmokeTest {
         assertEquals(View.VISIBLE, activity.findViewById<View>(com.nic.lgpower.R.id.group_controls_buttons).visibility)
         assertEquals(View.GONE, activity.findViewById<View>(com.nic.lgpower.R.id.group_controls_power).visibility)
         assertEquals(
-            "VOLUME",
+            activity.getString(com.nic.lgpower.R.string.settings_section_controls_volume),
             activity.findViewById<android.widget.TextView>(com.nic.lgpower.R.id.tv_section_controls_sliders).text.toString(),
         )
 

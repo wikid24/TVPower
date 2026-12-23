@@ -181,10 +181,6 @@ enum class RemoteExtraButton(
     @androidx.annotation.StringRes
     fun descriptionResFor(deviceType: String): Int = when {
         this == CAPTIONS && deviceType == TvStore.TYPE_KODI -> R.string.extra_captions_kodi_desc
-        this == DEVICE_SETTINGS && deviceType == TvStore.TYPE_FIRE_TV -> R.string.extra_device_settings_fire_desc
-        this == DEVICE_SETTINGS && deviceType == TvStore.TYPE_SHIELD -> R.string.extra_device_settings_shield_desc
-        this == DEVICE_SETTINGS && deviceType == TvStore.TYPE_ANDROID_TV -> R.string.extra_device_settings_android_tv_desc
-        this == DEVICE_SETTINGS && deviceType == TvStore.TYPE_JELLYFIN -> R.string.extra_device_settings_jellyfin_desc
         else -> descriptionRes
     }
 

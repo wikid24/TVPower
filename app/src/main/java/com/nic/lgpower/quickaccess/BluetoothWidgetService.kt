@@ -530,7 +530,7 @@ class BluetoothWidgetService : Service() {
             val title = if (connected) {
                 context.getString(R.string.notif_bt_widget_connected_fmt, deviceName)
             } else {
-                context.getString(R.string.notif_bt_widget_connecting_fmt, deviceName)
+                context.getString(R.string.quickpad_connecting_fmt, deviceName)
             }
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_transport_bluetooth)

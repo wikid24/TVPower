@@ -940,7 +940,7 @@ class QuickPadActivity : ComponentActivity() {
                     )
                 }
                 val hint = TextView(this).apply {
-                    text = getString(if (caps.isPc) R.string.quickpad_pc_trackpad_hint else R.string.quickpad_tv_touchpad_hint)
+                    text = getString(if (caps.isPc) R.string.quickpad_pc_touchpad_hint else R.string.quickpad_tv_touchpad_hint)
                     textSize = 12.5f
                     gravity = Gravity.CENTER
                     setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xAA))

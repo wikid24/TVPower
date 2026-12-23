@@ -192,14 +192,14 @@
                         android:layout_height="match_parent"
                         android:src="@drawable/ic_dpad"
                         android:scaleType="center"
-                        android:contentDescription="@string/remote_dpad" />
+                        android:contentDescription="@string/remote_dpad_title" />
 
                 </FrameLayout>
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/remote_dpad"
+                    android:text="@string/remote_dpad_title"
                     android:textColor="#888888" android:tag="btn_label"
                     android:textSize="11sp"
                     android:layout_marginTop="4dp" />
@@ -985,7 +985,7 @@
                         android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
                         android:src="@drawable/ic_fast_forward"
                         android:scaleType="center"
-                        android:contentDescription="@string/remote_fast_forward" />
+                        android:contentDescription="@string/action_fast_forward" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"

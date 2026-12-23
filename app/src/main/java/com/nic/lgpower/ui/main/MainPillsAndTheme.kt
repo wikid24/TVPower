@@ -443,8 +443,8 @@ internal fun MainActivity.applyPadMode() {
         }
         MainActivity.NavPadMode.DPAD -> {
             setImgRes(topIcon, R.drawable.ic_dpad)
-            topIcon.contentDescription = getString(R.string.remote_dpad)
-            topLabel.text = getString(R.string.remote_dpad)
+            topIcon.contentDescription = getString(R.string.remote_dpad_title)
+            topLabel.text = getString(R.string.remote_dpad_title)
         }
     }
     refreshAirMouseUi()

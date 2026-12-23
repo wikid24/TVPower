@@ -206,7 +206,7 @@ fun SmartHomeUi.showControlSheet(
             textSize = 12f
             setTextColor(theme.secondaryText)
         }
-        root.addView(labeledSliderHeader(activity.getString(R.string.lights_section_brightness), brightValue, theme))
+        root.addView(labeledSliderHeader(activity.getString(R.string.right_pill_brightness), brightValue, theme))
         root.addView(SeekBar(activity).apply {
             max = 99
             progress = liveBright - 1
@@ -272,6 +272,7 @@ fun SmartHomeUi.showControlSheet(
     if (currentTargets.any { it.supports(SmartCapability.COLOR_RGB) }) {
         root.addView(TextView(activity).apply {
             text = activity.getString(R.string.lights_section_color)
+            isAllCaps = true
             textSize = 11f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
@@ -331,6 +332,7 @@ fun SmartHomeUi.showControlSheet(
         }
         presetsHeader.addView(TextView(activity).apply {
             text = activity.getString(R.string.lights_section_presets_hint)
+            isAllCaps = true
             textSize = 11f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
@@ -446,6 +448,7 @@ fun SmartHomeUi.showControlSheet(
         if (allDevices.isNotEmpty()) {
             root.addView(TextView(activity).apply {
                 text = activity.getString(R.string.lights_section_in_group)
+                isAllCaps = true
                 textSize = 11f
                 letterSpacing = 0.06f
                 setTypeface(null, Typeface.BOLD)

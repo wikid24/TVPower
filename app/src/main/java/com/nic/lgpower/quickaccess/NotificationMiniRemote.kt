@@ -428,7 +428,7 @@ object NotificationMiniRemote {
         if (existing != null) return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            context.getString(R.string.notif_lock_screen_channel_name),
+            context.getString(R.string.settings_hub_lock_screen),
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
             description = context.getString(R.string.notif_lock_screen_channel_desc)

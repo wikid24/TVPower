@@ -117,6 +117,7 @@ internal fun SetupActivity.buildQuickConfigUi(
     fun sectionLabel(textRes: Int, theme: ThemeConfig, topMarginDp: Int): TextView =
         TextView(this).apply {
             text = getString(textRes)
+            isAllCaps = true
             textSize = 11.5f
             letterSpacing = 0.06f
             setTextColor(theme.sectionLabel)
@@ -136,7 +137,7 @@ internal fun SetupActivity.buildQuickConfigUi(
         container.removeAllViews()
 
         // 1. Accent Color Swatches (Suggested default + Off + curated palette)
-        container.addView(sectionLabel(R.string.setup_quick_accent, theme, topMarginDp = 0))
+        container.addView(sectionLabel(R.string.settings_accent_color, theme, topMarginDp = 0))
         val swatchScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
         }
@@ -210,7 +211,7 @@ internal fun SetupActivity.buildQuickConfigUi(
                 layoutParams = LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(6) }
             })
             addView(TextView(this@buildQuickConfigUi).apply {
-                text = getString(R.string.setup_quick_accent_suggested)
+                text = getString(R.string.settings_accent_suggested)
                 textSize = 12f
                 setTypeface(null, Typeface.BOLD)
             })
@@ -224,7 +225,7 @@ internal fun SetupActivity.buildQuickConfigUi(
 
         // Off pill
         val offPill = TextView(this).apply {
-            text = getString(R.string.setup_quick_accent_off)
+            text = getString(R.string.common_off)
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -271,7 +272,7 @@ internal fun SetupActivity.buildQuickConfigUi(
                     theme = theme,
                     options = listOf(
                         false to getString(R.string.setup_quick_trackpad),
-                        true to getString(R.string.setup_quick_couch),
+                        true to getString(R.string.settings_pc_couch_remote),
                     ),
                     selectedValue = selection.pcCouchMode,
                     onSelected = { couch ->
@@ -288,9 +289,9 @@ internal fun SetupActivity.buildQuickConfigUi(
                     buildSegmentedControl(
                         theme = theme,
                         options = listOf(
-                            PadStartMode.DPAD to getString(R.string.setup_quick_dpad),
-                            PadStartMode.TOUCHPAD to getString(R.string.setup_quick_touchpad),
-                            PadStartMode.SWIPE to getString(R.string.setup_quick_swipe),
+                            PadStartMode.DPAD to getString(R.string.remote_dpad_title),
+                            PadStartMode.TOUCHPAD to getString(R.string.remote_touchpad),
+                            PadStartMode.SWIPE to getString(R.string.remote_swipe_pad),
                         ),
                         selectedValue = selection.defaultNavPad,
                         onSelected = {
@@ -302,9 +303,9 @@ internal fun SetupActivity.buildQuickConfigUi(
             }
         } else {
             val navOptions = buildList {
-                if (caps.supportsTvNav) add(PadStartMode.DPAD to getString(R.string.setup_quick_dpad))
-                if (caps.supportsPointerTouchpad) add(PadStartMode.TOUCHPAD to getString(R.string.setup_quick_touchpad))
-                if (caps.supportsSwipePad) add(PadStartMode.SWIPE to getString(R.string.setup_quick_swipe))
+                if (caps.supportsTvNav) add(PadStartMode.DPAD to getString(R.string.remote_dpad_title))
+                if (caps.supportsPointerTouchpad) add(PadStartMode.TOUCHPAD to getString(R.string.remote_touchpad))
+                if (caps.supportsSwipePad) add(PadStartMode.SWIPE to getString(R.string.remote_swipe_pad))
             }
             if (navOptions.size >= 2) {
                 if (navOptions.none { it.first == selection.defaultNavPad }) {
@@ -328,9 +329,9 @@ internal fun SetupActivity.buildQuickConfigUi(
         // 3. App Shortcuts / Kodi Add-ons / PC Apps & Steam Games picker
         if (caps.supportsAppShortcuts) {
             val labelRes = when (type) {
-                TvStore.TYPE_KODI -> R.string.setup_quick_kodi_addons_label
-                TvStore.TYPE_WIFI_PC -> R.string.setup_quick_pc_apps_label
-                else -> R.string.setup_quick_apps_label
+                TvStore.TYPE_KODI -> R.string.settings_hub_kodi_addons
+                TvStore.TYPE_WIFI_PC -> R.string.settings_pc_apps_games
+                else -> R.string.settings_hub_app_shortcuts
             }
             container.addView(sectionLabel(labelRes, theme, topMarginDp = 14))
             val appsBtn = TextView(this).apply {
@@ -408,7 +409,7 @@ internal fun SetupActivity.buildQuickConfigUi(
                     accentColor = selection.accentColor,
                 )
             }
-            container.addView(sectionLabel(R.string.setup_quick_controls_label, theme, topMarginDp = 14))
+            container.addView(sectionLabel(R.string.settings_hub_controls, theme, topMarginDp = 14))
             val controlsBtn = TextView(this).apply {
                 textSize = 13.5f
                 maxLines = 1
@@ -459,7 +460,7 @@ internal fun SetupActivity.buildQuickConfigUi(
             caps.category == DeviceCapabilities.DeviceCategory.STREAMING_BOX ||
             type == TvStore.TYPE_ROKU
         if (canLinkHdmi && linkableTvs.isNotEmpty()) {
-            container.addView(sectionLabel(R.string.setup_quick_hdmi_link, theme, topMarginDp = 14))
+            container.addView(sectionLabel(R.string.settings_hdmi_auto_switch, theme, topMarginDp = 14))
             val hdmiBtn = TextView(this).apply {
                 textSize = 13.5f
                 maxLines = 1
@@ -496,7 +497,7 @@ internal fun SetupActivity.buildQuickConfigUi(
                     hdmiBtn.setTextColor(theme.secondaryText)
                 } else {
                     hdmiBtn.text = getString(
-                        R.string.setup_quick_hdmi_linked_fmt,
+                        R.string.settings_section_fmt,
                         tv.name,
                         TvHdmiLink.displayLabelForInput(this, tv, selection.linkedHdmiInput),
                     )
@@ -559,7 +560,7 @@ internal fun SetupActivity.buildQuickConfigUi(
                         add(Triple(tv.id, tv.name, selection.linkedTvId == tv.id))
                     }
                 }
-                showPickerSheet(getString(R.string.setup_quick_hdmi_link), tvChoices) { pickedTvId ->
+                showPickerSheet(getString(R.string.settings_hdmi_auto_switch), tvChoices) { pickedTvId ->
                     if (pickedTvId == "__off") {
                         selection.linkedTvId = null
                         updateHdmiLabel()
@@ -574,7 +575,7 @@ internal fun SetupActivity.buildQuickConfigUi(
 
         // 6. App Theme quick strip (first device only — live previews the theme immediately)
         if (isFirstDevice) {
-            container.addView(sectionLabel(R.string.setup_quick_app_theme, theme, topMarginDp = 14))
+            container.addView(sectionLabel(R.string.settings_app_theme_title, theme, topMarginDp = 14))
             val themeScroll = HorizontalScrollView(this).apply {
                 isHorizontalScrollBarEnabled = false
             }

@@ -44,6 +44,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/detail_section_device_info"
+            android:textAllCaps="true"
             android:textColor="#8E8E93"
             android:textSize="12sp"
             android:letterSpacing="0.06"
@@ -247,7 +248,7 @@
             android:id="@+id/btn_use_tv"
             android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:text="@string/detail_use_this_tv"
+            android:text="@string/detail_use_device"
             android:textAllCaps="false"
             android:textStyle="bold"
             android:layout_marginBottom="12dp" />
@@ -266,7 +267,7 @@
             android:id="@+id/btn_remove_tv"
             android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:text="@string/detail_remove_tv"
+            android:text="@string/detail_remove_device"
             android:textAllCaps="false"
             android:textStyle="bold" />
 

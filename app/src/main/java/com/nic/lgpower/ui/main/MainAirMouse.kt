@@ -97,7 +97,7 @@ internal fun MainActivity.showAirMouseSensitivityPicker(anchor: View? = null) {
     val items = AirMouseEngine.SENSITIVITY_PRESETS.map { preset ->
         Triple(preset.multiplier.toString(), getString(preset.labelRes), kotlin.math.abs(preset.multiplier - cur) < 0.05f)
     }
-    showPickerSheet(getString(R.string.air_mouse_sensitivity_title), items) { picked ->
+    showPickerSheet(getString(R.string.settings_air_mouse_sensitivity), items) { picked ->
         picked.toFloatOrNull()?.let { v ->
             AirMouseEngine.setSensitivity(appPrefs, devId, v)
             if (airMouseControllerInitialized) {

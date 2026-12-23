@@ -125,7 +125,7 @@ internal fun SettingsActivity.refreshDeviceAppearanceRows() {
     val active = TvStore.active(prefs) ?: return
     val themes = ThemeManager.listThemes(this)
     val globalId = ThemeManager.getGlobalThemeId(this)
-    val globalName = themes.firstOrNull { it.id == globalId }?.name ?: getString(R.string.settings_theme_dark_fallback)
+    val globalName = themes.firstOrNull { it.id == globalId }?.name ?: getString(R.string.settings_theme_dark)
     val overrideName = active.themeId?.let { id -> themes.firstOrNull { it.id == id }?.name }
     findViewById<TextView>(R.id.tv_device_theme_settings_value)?.text =
         overrideName ?: getString(R.string.settings_follow_app_theme_fmt, globalName)
@@ -151,7 +151,7 @@ internal fun SettingsActivity.openActiveDeviceThemePicker() {
     val active = TvStore.active(prefs) ?: return
     val themes = ThemeManager.listThemes(this)
     val globalId = ThemeManager.getGlobalThemeId(this)
-    val globalName = themes.firstOrNull { it.id == globalId }?.name ?: getString(R.string.settings_theme_dark_fallback)
+    val globalName = themes.firstOrNull { it.id == globalId }?.name ?: getString(R.string.settings_theme_dark)
     val items = buildList {
         add(Triple("__follow", getString(R.string.settings_follow_app_theme_fmt, globalName), active.themeId.isNullOrBlank()))
         themes.forEach { t -> add(Triple(t.id, t.name, t.id == active.themeId)) }

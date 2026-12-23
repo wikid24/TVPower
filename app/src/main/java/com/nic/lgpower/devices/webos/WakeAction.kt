@@ -19,7 +19,7 @@ object WakeAction {
 
     data class Action(val kind: String, val id: String = "", val label: String = "") {
         fun display(context: android.content.Context): String = when (kind) {
-            HOME -> context.getString(com.nic.lgpower.R.string.wake_action_home)
+            HOME -> context.getString(com.nic.lgpower.R.string.settings_wake_action_home)
             STAY -> context.getString(com.nic.lgpower.R.string.wake_action_stay)
             else -> label
         }

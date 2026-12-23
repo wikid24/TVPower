@@ -241,6 +241,7 @@ fun Activity.showPcShortcutDialog(
 
     fun sectionLabel(text: String) = TextView(this).apply {
         this.text = text
+        isAllCaps = true
         textSize = 11f
         letterSpacing = 0.06f
         setTextColor(theme.sectionLabel)
@@ -400,11 +401,11 @@ fun Activity.showPcShortcutDialog(
     // Categorized 1-tap Presets (Media, Miscellaneous, Display, Power, Keyboard)
     root.addView(sectionLabel(getString(R.string.pc_shortcut_sec_presets)))
     val presetGroups = listOf(
-        PcShortcutStore.Category.MEDIA to getString(R.string.pc_preset_cat_media),
+        PcShortcutStore.Category.MEDIA to getString(R.string.remote_media),
         PcShortcutStore.Category.MISC to getString(R.string.pc_preset_cat_misc),
         PcShortcutStore.Category.DISPLAY to getString(R.string.pc_preset_cat_display_wifi),
         PcShortcutStore.Category.POWER to getString(R.string.pc_preset_cat_power),
-        PcShortcutStore.Category.CUSTOM to getString(R.string.pc_preset_cat_keyboard),
+        PcShortcutStore.Category.CUSTOM to getString(R.string.remote_keyboard),
     )
     presetGroups.forEach { (cat, heading) ->
         val groupItems = PcShortcutStore.PRESETS.filter { it.category == cat }

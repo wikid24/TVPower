@@ -106,7 +106,7 @@ internal fun SettingsActivity.showAddManualShieldAppDialog() {
     ).apply { topMargin = (10 * d).toInt() })
 
     val dialog = AlertDialog.Builder(this)
-        .setTitle(if (isGenericAndroidTv) R.string.settings_add_android_tv_app else R.string.settings_add_shield_app)
+        .setTitle(R.string.settings_add_app_manually)
         .setView(wrap)
         .setPositiveButton(R.string.common_add) { _, _ ->
             val rawName = nameField.text.toString().trim()
@@ -166,21 +166,21 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     val isPcCouch = isPc && PcModePrefs.isCouchMode(prefs, activeDev.id)
     val devPrefix = activeDev.name.uppercase()
     findViewById<TextView>(R.id.tv_section_device_appearance).text =
-        getString(R.string.settings_section_fmt, devPrefix, getString(R.string.settings_section_appearance_caps))
+        getString(R.string.settings_section_fmt, devPrefix, getString(R.string.settings_section_appearance))
     findViewById<TextView>(R.id.tv_section_smart_home).text =
-        getString(R.string.settings_section_fmt, devPrefix, getString(R.string.settings_section_smart_lights_caps))
+        getString(R.string.settings_section_fmt, devPrefix, getString(R.string.settings_page_smart_home))
     findViewById<TextView>(R.id.tv_section_pc_controls).text = getString(R.string.settings_section_pc_controls)
     findViewById<TextView>(R.id.tv_section_tv_hdmi_link).text =
-        getString(R.string.settings_section_fmt, devPrefix, getString(R.string.settings_section_tv_hdmi_link_caps))
+        getString(R.string.settings_section_fmt, devPrefix, getString(R.string.settings_hub_tv_hdmi_link))
     findViewById<TextView>(R.id.tv_section_shortcuts).text = getString(
         R.string.settings_section_fmt,
         devPrefix,
         getString(
             when {
-                TvStore.isWifiPc(activeDev) -> R.string.settings_section_apps_shortcuts_caps
-                isPc -> R.string.settings_section_keyboard_shortcuts_caps
-                isKodi -> R.string.settings_section_kodi_addons_caps
-                else -> R.string.settings_section_app_shortcuts_caps
+                TvStore.isWifiPc(activeDev) -> R.string.settings_hub_apps_and_shortcuts
+                isPc -> R.string.settings_hub_keyboard_shortcuts
+                isKodi -> R.string.settings_hub_kodi_addons
+                else -> R.string.settings_hub_app_shortcuts
             },
         ),
     )
@@ -412,14 +412,10 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     }
 
     findViewById<Button>(R.id.btn_load_apps).text = when {
-        isShield -> getString(R.string.settings_load_apps_shield)
-        isAndroidTv -> getString(R.string.settings_browse_apps_android_tv)
+        isAndroidTv || isVizio -> getString(R.string.settings_browse_apps)
         isRoku -> getString(R.string.settings_load_channels_roku)
-        isFireTv -> getString(R.string.settings_load_apps_fire_tv)
-        isVizio -> getString(R.string.settings_browse_apps_vizio)
-        isSony -> getString(R.string.settings_load_apps_sony)
         isKodi -> getString(R.string.settings_load_addons_kodi)
-        else -> getString(R.string.settings_load_apps_from_tv)
+        else -> getString(R.string.settings_load_apps)
     }
     val manualVis = if (isAndroidTvFamily) View.VISIBLE else View.GONE
     findViewById<View>(R.id.row_add_shield_app).visibility = manualVis
@@ -502,14 +498,10 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         adapter.setApps(emptyList(), emptyList())
         appsGrid.visibility = View.GONE
         tvShortcutsSummary.text = when {
-            isShield -> getString(R.string.settings_no_shortcuts_shield)
-            isAndroidTv -> getString(R.string.settings_no_shortcuts_android_tv)
+            isAndroidTv || isVizio -> getString(R.string.settings_no_shortcuts_browse)
             isRoku -> getString(R.string.settings_no_shortcuts_roku)
-            isFireTv -> getString(R.string.settings_no_shortcuts_fire_tv)
-            isVizio -> getString(R.string.settings_no_shortcuts_vizio)
-            isSony -> getString(R.string.settings_no_shortcuts_sony)
             isKodi -> getString(R.string.settings_no_addons_kodi_empty)
-            else -> getString(R.string.settings_no_shortcuts_tv)
+            else -> getString(R.string.settings_no_shortcuts_load)
         }
     }
 }

@@ -410,7 +410,7 @@ class WidgetConfigActivity : ComponentActivity() {
                 val caps = target?.let { DeviceCapabilities.forDevice(it) }
                 val overlayPad = QuickAccessPrefs.preferredOverlayPadForDpadWidget(prefs, target)
 
-                contentContainer.addView(sectionHeader(getString(R.string.widget_section_device), theme, topMarginDp = 0))
+                contentContainer.addView(sectionHeader(getString(R.string.common_device), theme, topMarginDp = 0))
                 val card = makeCard(theme)
                 card.addView(pickerRow(
                     title = getString(R.string.settings_lock_screen_target),
@@ -432,7 +432,7 @@ class WidgetConfigActivity : ComponentActivity() {
             }
 
             WidgetKind.MINI_REMOTE -> {
-                contentContainer.addView(sectionHeader(getString(R.string.widget_section_device), theme, topMarginDp = 0))
+                contentContainer.addView(sectionHeader(getString(R.string.common_device), theme, topMarginDp = 0))
                 val targetCard = makeCard(theme)
                 targetCard.addView(pickerRow(
                     title = getString(R.string.settings_lock_screen_target),

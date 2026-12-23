@@ -81,7 +81,7 @@ object SmartHomeUi {
 
     internal fun stylePowerButton(btn: ImageButton, isOn: Boolean, activity: Activity, theme: ThemeConfig, d: Float) {
         val devAccent = ThemeManager.getActiveAccentColor(activity)
-        val targetDesc = btn.context.getString(if (isOn) R.string.lights_turn_off_desc else R.string.lights_turn_on_desc)
+        val targetDesc = btn.context.getString(if (isOn) R.string.lights_turn_off else R.string.lights_turn_on)
         if (btn.contentDescription != targetDesc) btn.contentDescription = targetDesc
         val gd = (btn.background as? GradientDrawable)?.mutate() as? GradientDrawable
             ?: GradientDrawable().apply { shape = GradientDrawable.OVAL }.also { btn.background = it }

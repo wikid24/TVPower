@@ -35,9 +35,9 @@
                         <LinearLayout android:id="@+id/dpad_btn_col" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center" android:visibility="gone">
                             <FrameLayout android:id="@+id/btn_dpad" android:layout_width="@dimen/top_btn_size" android:layout_height="@dimen/top_btn_size" android:clickable="true" android:focusable="true">
                                 <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" />
-                                <ImageView android:id="@+id/iv_dpad_icon" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/ic_dpad" android:scaleType="center" android:contentDescription="@string/remote_dpad" />
+                                <ImageView android:id="@+id/iv_dpad_icon" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/ic_dpad" android:scaleType="center" android:contentDescription="@string/remote_dpad_title" />
                             </FrameLayout>
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/remote_dpad" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/remote_dpad_title" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
                         </LinearLayout>
                         <Space android:id="@+id/space_top_right" android:layout_width="@dimen/top_btn_gap" android:layout_height="1dp" />
                         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
@@ -68,7 +68,7 @@
                                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/remote_play_pause" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
                             </LinearLayout>
                             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
-                                <ImageButton android:id="@+id/btn_media_ff" android:layout_width="56dp" android:layout_height="56dp" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" android:src="@drawable/ic_fast_forward" android:scaleType="center" android:contentDescription="@string/remote_fast_forward" />
+                                <ImageButton android:id="@+id/btn_media_ff" android:layout_width="56dp" android:layout_height="56dp" android:background="@drawable/bg_circle_dark" android:tag="circle_btn" android:src="@drawable/ic_fast_forward" android:scaleType="center" android:contentDescription="@string/action_fast_forward" />
                                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/remote_forward" android:textColor="#888888" android:tag="btn_label" android:textSize="10sp" android:layout_marginTop="2dp" />
                             </LinearLayout>
                         </LinearLayout>

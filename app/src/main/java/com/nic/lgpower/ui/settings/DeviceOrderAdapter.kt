@@ -217,11 +217,13 @@ internal class DeviceOrderAdapter(
         holder.title.text = tv.name
         holder.title.setTextColor(theme.primaryText)
         val kind = DeviceCapabilities.forDevice(tv).displayLabel
-        val themeSuffix = tv.themeId?.let { ThemeManager.getThemeById(context, it)?.name }
-            ?.let { " · $it" } ?: ""
-        val hiddenSuffix = if (tv.hiddenFromPills) context.getString(R.string.device_hidden_from_bar_suffix) else ""
-        val ipPart = if (tv.ip.isBlank() || isSmartHome) "" else " · ${tv.ip}"
-        holder.subtitle.text = "$kind$ipPart$themeSuffix$hiddenSuffix"
+        val parts = buildList {
+            add(kind)
+            if (tv.ip.isNotBlank() && !isSmartHome) add(tv.ip)
+            tv.themeId?.let { ThemeManager.getThemeById(context, it)?.name }?.let { add(it) }
+            if (tv.hiddenFromPills) add(context.getString(R.string.device_hidden_from_bar))
+        }
+        holder.subtitle.text = parts.joinToString(" · ")
         holder.subtitle.setTextColor(theme.secondaryText)
 
         holder.inUse.visibility = if (tv.id == activeId) View.VISIBLE else View.GONE

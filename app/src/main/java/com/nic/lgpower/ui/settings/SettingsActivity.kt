@@ -192,7 +192,7 @@ class SettingsActivity : ComponentActivity() {
             val items = com.nic.lgpower.core.AirMouseEngine.SENSITIVITY_PRESETS.map { preset ->
                 Triple(preset.multiplier.toString(), getString(preset.labelRes), kotlin.math.abs(preset.multiplier - cur) < 0.05f)
             }
-            showPickerSheet(getString(R.string.air_mouse_sensitivity_title), items) { picked ->
+            showPickerSheet(getString(R.string.settings_air_mouse_sensitivity), items) { picked ->
                 picked.toFloatOrNull()?.let { v ->
                     com.nic.lgpower.core.AirMouseEngine.setSensitivity(prefs, devId, v)
                     tvPcAirMouseSens.text = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(this, v)
@@ -215,7 +215,7 @@ class SettingsActivity : ComponentActivity() {
                 chipText = getString(R.string.settings_keep_screen_chip),
                 title = getString(R.string.settings_oled_warning_title),
                 body = getString(R.string.settings_keep_screen_warn),
-                buttonText = getString(R.string.settings_keep_screen_confirm),
+                buttonText = getString(R.string.settings_keep_screen_on),
                 cancelClosesScreen = false,
                 onAccept = { prefs.edit().putBoolean("keep_screen_on", true).apply() },
                 onCancel = { sw.isChecked = false }
@@ -271,7 +271,7 @@ class SettingsActivity : ComponentActivity() {
         makeRowToggle(switchAutoUpdates)
         findViewById<View>(R.id.row_release_notes).setOnClickListener {
             showReleaseNotesDialog(
-                getString(R.string.settings_release_notes_title),
+                getString(R.string.settings_release_notes),
                 ReleaseNotes.all,
                 getString(R.string.common_close),
                 markLatest = true,
@@ -433,7 +433,7 @@ class SettingsActivity : ComponentActivity() {
                         loadAppsSpinner.visibility = View.GONE
                         loadBtn.isEnabled = true
                         if (apps.isEmpty()) {
-                            Toast.makeText(this, getString(R.string.settings_no_apps_samsung), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, getString(R.string.settings_no_apps_device), Toast.LENGTH_SHORT).show()
                             return@runOnUiThread
                         }
                         adapter.setApps(apps, adapter.selectedApps.ifEmpty { samsungClient.loadShortcuts() })
@@ -457,7 +457,7 @@ class SettingsActivity : ComponentActivity() {
                             return@runOnUiThread
                         }
                         if (apps.isEmpty()) {
-                            Toast.makeText(this, getString(R.string.settings_no_apps_roku), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, getString(R.string.settings_no_apps_device), Toast.LENGTH_SHORT).show()
                             return@runOnUiThread
                         }
                         adapter.setApps(apps, adapter.selectedApps.ifEmpty { rokuClient.loadShortcuts() })
@@ -506,7 +506,7 @@ class SettingsActivity : ComponentActivity() {
                             return@runOnUiThread
                         }
                         if (apps.isEmpty()) {
-                            Toast.makeText(this, getString(R.string.settings_no_apps_sony), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, getString(R.string.settings_no_apps_device), Toast.LENGTH_SHORT).show()
                             return@runOnUiThread
                         }
                         adapter.setApps(apps, adapter.selectedApps.ifEmpty { sonyClient.loadShortcuts() })
@@ -555,7 +555,7 @@ class SettingsActivity : ComponentActivity() {
                         return@runOnUiThread
                     }
                     if (apps.isEmpty()) {
-                        Toast.makeText(this, getString(R.string.settings_no_apps_tv), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, getString(R.string.settings_no_apps_device), Toast.LENGTH_SHORT).show()
                         return@runOnUiThread
                     }
                     adapter.setApps(apps, adapter.selectedApps.ifEmpty { client.loadShortcuts() })
@@ -599,7 +599,7 @@ class SettingsActivity : ComponentActivity() {
         apps.forEach { options.add(WakeAction.Action(WakeAction.APP, it.id, it.title)) }
         val keyOf = { a: WakeAction.Action -> "${a.kind}:${a.id}" }
         showPickerSheet(
-            getString(R.string.settings_wake_picker_title),
+            getString(R.string.settings_wake_action),
             options.map { Triple(keyOf(it), it.display(this), keyOf(it) == keyOf(current)) }
         ) { key ->
             options.firstOrNull { keyOf(it) == key }?.let { WakeAction.set(prefs, it) }

@@ -36,7 +36,7 @@
         android:ellipsize="end"
         android:gravity="center"
         android:maxLines="1"
-        android:text="@string/widget_quick_action_default_title"
+        android:text="@string/remote_power"
         android:textColor="@color/widget_fg"
         android:textSize="11.5sp"
         android:textStyle="bold" />

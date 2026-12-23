@@ -113,20 +113,26 @@ object AppUpdaterUi {
         info: AppUpdater.ReleaseInfo,
         allowSkip: Boolean,
     ) {
-        val sizeText = if (info.apkSizeBytes > 0) {
-            val mb = info.apkSizeBytes / (1024.0 * 1024.0)
-            activity.getString(R.string.updater_size_mb_fmt, mb)
-        } else ""
-
         val summary = buildString {
-            append(
-                activity.getString(
-                    R.string.updater_installed_available_fmt,
-                    BuildConfig.VERSION_NAME,
-                    info.version,
-                    sizeText,
-                ),
-            )
+            if (info.apkSizeBytes > 0) {
+                val mb = info.apkSizeBytes / (1024.0 * 1024.0)
+                append(
+                    activity.getString(
+                        R.string.updater_installed_available_size_fmt,
+                        BuildConfig.VERSION_NAME,
+                        info.version,
+                        mb,
+                    ),
+                )
+            } else {
+                append(
+                    activity.getString(
+                        R.string.updater_installed_available_fmt,
+                        BuildConfig.VERSION_NAME,
+                        info.version,
+                    ),
+                )
+            }
             val bullets = info.notes
                 .lines()
                 .map { it.trim() }

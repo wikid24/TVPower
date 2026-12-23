@@ -679,7 +679,7 @@ internal fun MainActivity.refreshPcFnDrawerUi() {
             anyLockOn -> "Fn ▴ ●"
             else -> "Fn ▴"
         }
-        contentDescription = getString(if (pcFnDrawerOpen) R.string.pc_fn_hide_desc else R.string.pc_fn_show_desc)
+        contentDescription = getString(if (pcFnDrawerOpen) R.string.pc_fn_hide_desc else R.string.pc_fn_toggle_desc)
         tooltipText = getString(R.string.pc_fn_tooltip)
         setTextColor(
             when {
@@ -780,7 +780,7 @@ internal fun MainActivity.applyBluetoothPcState(state: BluetoothHidClient.State)
         }
         BluetoothHidClient.State.Connecting -> {
             setStatus(MainActivity.TvStatus.CHECKING)
-            schedulePcConnectingBanner(banner, getString(R.string.pc_banner_bt_connecting))
+            schedulePcConnectingBanner(banner, getString(R.string.quickpad_connecting_bt))
         }
         BluetoothHidClient.State.NeedsPermission -> {
             cancelPendingPcBannerReveal()

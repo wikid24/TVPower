@@ -362,7 +362,7 @@ internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
     activeKeyboardInput = input
 
     val sendBtn = TextView(this).apply {
-        text = getString(R.string.quickpad_send)
+        text = getString(R.string.common_send)
         textSize = 14f
         setTypeface(null, Typeface.BOLD)
         setTextColor(ColorUtil.contrastText(accent))
@@ -495,7 +495,7 @@ internal fun QuickPadActivity.renderPcShortcutsPanel(theme: ThemeConfig) {
     }
     if (shortcuts.isEmpty()) {
         scroll.addView(TextView(this).apply {
-            text = getString(R.string.quickpad_no_pc_shortcuts)
+            text = getString(R.string.widget_no_pc_shortcuts)
             textSize = 13.5f
             gravity = Gravity.CENTER
             setTextColor(theme.secondaryText)
@@ -633,7 +633,7 @@ internal fun QuickPadActivity.launchSavedApp(app: DeviceApp) {
         val err = if (outcome.ok) null else outcome.message
         runOnUiThread {
             if (isFinishing || isDestroyed) return@runOnUiThread
-            val msg = err ?: getString(R.string.quickpad_launching_fmt, app.title)
+            val msg = err ?: getString(R.string.main_launching_app_fmt, app.title)
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
     }

@@ -191,7 +191,7 @@ internal fun SetupActivity.showShieldPinPrompt(
     }
     val pinGroup = findViewById<View>(R.id.pin_group)
     val (pinField, pinError, pinSubmit) = configurePinGroup(
-        labelText = getString(if (needsCompanionStep) R.string.setup_shield_step1_label else R.string.setup_pairing_code_label),
+        labelText = getString(if (needsCompanionStep) R.string.setup_shield_step1_label else R.string.setup_label_pairing_code),
         hintText = "A1B2C3",
         inputType = android.text.InputType.TYPE_CLASS_TEXT or
             android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
@@ -619,17 +619,10 @@ internal fun SetupActivity.showSuccess(
     val done  = findViewById<android.widget.Button>(R.id.btn_name_done)
     val pairAnother = findViewById<android.widget.Button>(R.id.btn_pair_another)
     findViewById<TextView>(R.id.name_label).apply {
-        text = when (type) {
-            TvStore.TYPE_SHIELD -> getString(R.string.setup_name_this_shield)
-            TvStore.TYPE_FIRE_TV -> getString(R.string.setup_name_this_fire_tv)
-            TvStore.TYPE_KODI -> getString(R.string.setup_name_this_kodi)
-            TvStore.TYPE_PLEX -> getString(R.string.setup_name_this_plex)
-            TvStore.TYPE_JELLYFIN -> getString(R.string.setup_name_this_jellyfin)
-            TvStore.TYPE_ROKU -> getString(R.string.setup_name_this_roku)
-            TvStore.TYPE_BT_PC, TvStore.TYPE_WIFI_PC -> getString(R.string.setup_name_this_pc)
-            TvStore.TYPE_SMART_HOME -> getString(R.string.setup_label_name_lights)
-            else -> getString(R.string.setup_label_name_tv)
-        }
+        text = getString(
+            if (type == TvStore.TYPE_SMART_HOME) R.string.setup_label_name_lights
+            else R.string.setup_label_name_device
+        )
     }
     field.setText(suggestedName?.takeIf { it.isNotBlank() } ?: TvStore.nextDefaultName(prefs, type))
     field.selectAll()

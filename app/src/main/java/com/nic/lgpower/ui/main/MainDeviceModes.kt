@@ -670,7 +670,7 @@ internal fun MainActivity.showTvActions(id: String) {
     )
     val actions = buildList {
         if (TvStore.isWifiPc(tv)) {
-            add(Triple("repair_wifi_pc", getString(R.string.detail_repair_wifi_pc), false))
+            add(Triple("repair_wifi_pc", getString(R.string.detail_repair_device), false))
         }
         add(Triple("toggle_pill", pillToggleLabel, false))
         add(Triple("rename", getString(R.string.common_rename), false))

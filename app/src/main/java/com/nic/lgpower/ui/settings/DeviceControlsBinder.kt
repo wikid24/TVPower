@@ -128,7 +128,7 @@ internal class DeviceControlsBinder(
             val items = options.map { mode ->
                 Triple(mode.id, QuickAccessPrefs.padModeFullLabel(activity, mode, caps), mode == current)
             }
-            activity.showPickerSheet(activity.getString(R.string.settings_default_nav_pad_title), items) { id ->
+            activity.showPickerSheet(activity.getString(R.string.settings_default_nav_pad), items) { id ->
                 QuickAccessPrefs.setInAppPreferredPadMode(prefs, dev.id, QuickAccessPrefs.PadStartMode.fromId(id))
                 refreshNavPadAndTouchpadRows(dev)
                 onNavPadChanged?.invoke()
@@ -165,7 +165,7 @@ internal class DeviceControlsBinder(
             val items = AirMouseEngine.SENSITIVITY_PRESETS.map { preset ->
                 Triple(preset.multiplier.toString(), activity.getString(preset.labelRes), kotlin.math.abs(preset.multiplier - cur) < 0.05f)
             }
-            activity.showPickerSheet(activity.getString(R.string.air_mouse_sensitivity_title), items) { picked ->
+            activity.showPickerSheet(activity.getString(R.string.settings_air_mouse_sensitivity), items) { picked ->
                 picked.toFloatOrNull()?.let { v ->
                     AirMouseEngine.setSensitivity(prefs, dev.id, v)
                     tvAirMouseSens.text = AirMouseEngine.sensitivityLabel(activity, v)
@@ -369,7 +369,7 @@ internal fun buildControlsSummary(
         val isCouch = PcModePrefs.isCouchMode(prefs, device.id)
         val parts = buildList {
             if (isCouch) {
-                add(context.getString(R.string.settings_hub_couch_remote))
+                add(context.getString(R.string.settings_pc_couch_remote))
                 add(QuickAccessPrefs.padModeFullLabel(context, QuickAccessPrefs.getInAppPreferredPadMode(prefs, device), caps))
             } else {
                 add(context.getString(R.string.setup_quick_trackpad))
@@ -484,7 +484,7 @@ internal fun Activity.showDeviceControlsSheet(
                         apps.forEach { options.add(WakeAction.Action(WakeAction.APP, it.id, it.title)) }
                         val keyOf = { a: WakeAction.Action -> "${a.kind}:${a.id}" }
                         showPickerSheet(
-                            getString(R.string.settings_wake_picker_title),
+                            getString(R.string.settings_wake_action),
                             options.map { Triple(keyOf(it), it.display(this), keyOf(it) == keyOf(current)) },
                         ) { key ->
                             options.firstOrNull { keyOf(it) == key }?.let { WakeAction.set(prefs, it, dev.id) }

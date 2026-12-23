@@ -71,7 +71,7 @@ object PcShortcutStore {
         val gapDp: Int,
     ) {
         SMALL("small", R.string.pc_size_label_small, 11f, 10, 5, 6),
-        MEDIUM("medium", R.string.pc_size_label_medium, 13.5f, 13, 8, 7),
+        MEDIUM("medium", R.string.settings_pc_shortcut_size_medium, 13.5f, 13, 8, 7),
         LARGE("large", R.string.pc_size_label_large, 15.5f, 16, 11, 8);
 
         fun label(context: Context): String = context.getString(labelRes)

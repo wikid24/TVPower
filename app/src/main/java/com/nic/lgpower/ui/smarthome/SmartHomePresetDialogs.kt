@@ -117,7 +117,7 @@ fun SmartHomeUi.showPresetEditorDialog(
         textSize = 12f
         setTextColor(theme.secondaryText)
     }
-    root.addView(labeledSliderHeader(activity.getString(R.string.lights_section_brightness), brightValue, theme))
+    root.addView(labeledSliderHeader(activity.getString(R.string.right_pill_brightness), brightValue, theme))
     root.addView(SeekBar(activity).apply {
         max = 99
         progress = chosenBright - 1
@@ -600,6 +600,7 @@ internal fun labeledSliderHeader(label: String, valueView: TextView, theme: Them
         gravity = Gravity.CENTER_VERTICAL
         addView(TextView(context).apply {
             text = label
+            isAllCaps = true
             textSize = 11f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)

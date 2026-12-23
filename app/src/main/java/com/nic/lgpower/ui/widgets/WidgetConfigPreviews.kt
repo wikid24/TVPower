@@ -397,6 +397,7 @@ private fun WidgetConfigActivity.buildDpadRemotePreview(theme: ThemeConfig): Vie
     // Subtle divider + label for the optional bottom quick bar (visible when resized taller)
     card.addView(TextView(this).apply {
         text = getString(R.string.widget_bottom_bar_header)
+        isAllCaps = true
         textSize = 9.5f
         letterSpacing = 0.06f
         setTextColor(0xFF8E919B.toInt())

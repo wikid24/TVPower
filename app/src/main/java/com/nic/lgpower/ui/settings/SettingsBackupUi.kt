@@ -125,8 +125,8 @@ object SettingsBackupUi {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
         }
-        val shareBtn = sheetButton(activity, activity.getString(R.string.backup_btn_share), theme, accent = false, dp = ::dp)
-        val saveBtn = sheetButton(activity, activity.getString(R.string.backup_btn_save_file), theme, accent = true, dp = ::dp)
+        val shareBtn = sheetButton(activity, activity.getString(R.string.common_share), theme, accent = false, dp = ::dp)
+        val saveBtn = sheetButton(activity, activity.getString(R.string.backup_save_file), theme, accent = true, dp = ::dp)
 
         btnRow.addView(
             shareBtn,

@@ -85,7 +85,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
         ).also { it.bottomMargin = dp(4) }
     }
     val titleView = TextView(this).apply {
-        text = getString(if (editMode) R.string.pc_organize_shortcuts_title else R.string.pc_more_title)
+        text = getString(if (editMode) R.string.pc_organize_shortcuts_title else R.string.common_more)
         textSize = 17.5f
         typeface = android.graphics.Typeface.DEFAULT_BOLD
         maxLines = 1
@@ -417,9 +417,13 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                     ).also { it.bottomMargin = dp(10) }
                 }
-                val keepOpenHint = if (cat.key == PcShortcutStore.Category.MEDIA.key) getString(R.string.pc_sheet_stays_open_suffix) else ""
+                val catTitle = if (cat.key == PcShortcutStore.Category.MEDIA.key) {
+                    getString(R.string.pc_sheet_cat_stays_open_fmt, cat.label.uppercase())
+                } else {
+                    cat.label.uppercase()
+                }
                 catHeader.addView(TextView(this).apply {
-                    text = cat.label.uppercase() + keepOpenHint
+                    text = catTitle
                     textSize = 12f
                     letterSpacing = 0.06f
                     typeface = android.graphics.Typeface.DEFAULT_BOLD

@@ -134,6 +134,7 @@ fun SmartHomeUi.showScanAndAddDialog(
 
     root.addView(TextView(activity).apply {
         text = activity.getString(R.string.lights_add_by_ip_header)
+        isAllCaps = true
         textSize = 11f
         letterSpacing = 0.06f
         setTypeface(null, Typeface.BOLD)
@@ -389,6 +390,7 @@ fun SmartHomeUi.showGroupEditorDialog(
     if (devices.isNotEmpty()) {
         root.addView(TextView(activity).apply {
             text = activity.getString(R.string.lights_section_in_group_drag)
+            isAllCaps = true
             textSize = 11f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
