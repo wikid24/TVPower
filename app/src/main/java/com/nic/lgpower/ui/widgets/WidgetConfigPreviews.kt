@@ -362,6 +362,7 @@ private fun WidgetConfigActivity.buildDpadRemotePreview(theme: ThemeConfig): Vie
     // Interactive 3×3 D-Pad Grid: tap ANY slot to change, drag ANY slot onto another to swap!
     val gridWrap = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
         clipChildren = false
         clipToPadding = false
     }

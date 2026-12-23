@@ -581,6 +581,7 @@
                         android:layout_gravity="bottom"
                         android:layout_marginHorizontal="10dp"
                         android:layout_marginBottom="10dp"
+                        android:layoutDirection="ltr"
                         android:orientation="horizontal"
                         android:visibility="gone">
 
@@ -616,7 +617,8 @@
                 <FrameLayout
                     android:id="@+id/dpad_group"
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent">
+                    android:layout_height="match_parent"
+                    android:layoutDirection="ltr">
 
                     <View
                         android:layout_width="match_parent"
@@ -872,6 +874,7 @@
                 android:id="@+id/media_buttons_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layoutDirection="ltr"
                 android:orientation="horizontal"
                 android:weightSum="4"
                 android:visibility="gone">
@@ -1001,6 +1004,7 @@
                 android:id="@+id/color_buttons_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layoutDirection="ltr"
                 android:orientation="horizontal"
                 android:weightSum="4"
                 android:visibility="gone">

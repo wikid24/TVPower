@@ -267,6 +267,7 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
     // Arrow keys row for quick cursor/menu navigation while typing
     val arrowRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(40),
@@ -653,6 +654,7 @@ internal fun QuickPadActivity.renderDpadGrid(theme: ThemeConfig) {
     val grid = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
         layoutParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -920,6 +922,7 @@ internal fun QuickPadActivity.switchInputOnTarget(inp: DeviceInputSource) {
 internal fun QuickPadActivity.addMouseClickButtons(theme: ThemeConfig, onLeft: () -> Unit, onRight: () -> Unit) {
     val d = resources.displayMetrics.density
     fun dp(v: Int) = (v * d).toInt()
+    mouseBtnRow.layoutDirection = View.LAYOUT_DIRECTION_LTR
     mouseBtnRow.visibility = View.VISIBLE
     val left = TextView(this).apply {
         text = getString(R.string.quickpad_left_click)

@@ -57,6 +57,7 @@ android {
 
     buildTypes {
         debug {
+            pseudoLocalesEnabled true
             if (hasReleaseKeystore) {
                 signingConfig signingConfigs.release
             }

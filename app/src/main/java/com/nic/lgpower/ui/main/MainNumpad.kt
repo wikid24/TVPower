@@ -180,6 +180,7 @@ internal fun MainActivity.showNumpadSheet() {
     digitRows.forEachIndexed { rowIdx, digits ->
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 keyHeight,
@@ -201,6 +202,7 @@ internal fun MainActivity.showNumpadSheet() {
     // Bottom dialer row: Dash (–) | 0 | OK
     val bottomDialRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             keyHeight,

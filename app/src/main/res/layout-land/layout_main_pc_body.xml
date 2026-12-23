@@ -16,7 +16,7 @@
         <LinearLayout android:id="@+id/pc_keyboard_panel" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="vertical">
             <!-- Modifier toggles (tap = next key/click, tap again or long-press = lock) + special keys -->
             <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none">
-                <LinearLayout android:id="@+id/pc_mod_row" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                <LinearLayout android:id="@+id/pc_mod_row" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layoutDirection="ltr" android:orientation="horizontal" android:gravity="center_vertical">
                     <TextView android:id="@+id/btn_pc_mod_ctrl" android:layout_width="wrap_content" android:layout_height="32dp" android:layout_marginEnd="5dp" android:gravity="center" android:paddingHorizontal="9dp" android:text="@string/pc_key_ctrl" android:textSize="12sp" android:textStyle="bold" android:clickable="true" android:focusable="true" />
                     <TextView android:id="@+id/btn_pc_mod_shift" android:layout_width="wrap_content" android:layout_height="32dp" android:layout_marginEnd="5dp" android:gravity="center" android:paddingHorizontal="9dp" android:text="@string/pc_key_shift" android:textSize="12sp" android:textStyle="bold" android:clickable="true" android:focusable="true" />
                     <TextView android:id="@+id/btn_pc_mod_alt" android:layout_width="wrap_content" android:layout_height="32dp" android:layout_marginEnd="5dp" android:gravity="center" android:paddingHorizontal="9dp" android:text="@string/pc_key_alt" android:textSize="12sp" android:textStyle="bold" android:clickable="true" android:focusable="true" />
@@ -33,7 +33,7 @@
                 </LinearLayout>
             </HorizontalScrollView>
             <!-- Collapsible Fn drawer: F1-F12 + Home/End/PgUp/PgDn/Ins/Del/PrtSc/ScrLk/Pause/Caps/Menu -->
-            <LinearLayout android:id="@+id/pc_fn_drawer" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="vertical" android:visibility="gone">
+            <LinearLayout android:id="@+id/pc_fn_drawer" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:layoutDirection="ltr" android:orientation="vertical" android:visibility="gone">
                 <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none">
                     <LinearLayout android:id="@+id/pc_fn_nav_row" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
                 </HorizontalScrollView>
