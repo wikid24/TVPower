@@ -352,7 +352,9 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>, scanning:
                 LinearLayout.LayoutParams.MATCH_PARENT, (60 * d).toInt()
             )
             if (already == null) {
+                com.nic.lgpower.ui.views.UiKit.applyRipple(this, theme, radiusDp = 0f)
                 setOnClickListener {
+                    it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                     // Freeze the scan immediately on tap so late arrivals can't interfere or double-trigger
                     discoveryGen.incrementAndGet()
                     when (dev.type) {

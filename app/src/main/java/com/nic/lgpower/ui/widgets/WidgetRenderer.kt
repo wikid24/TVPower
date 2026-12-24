@@ -223,7 +223,7 @@ object WidgetRenderer {
 
                 views.setViewVisibility(R.id.widget_qa_device_row, if (fit.showSubtitle) View.VISIBLE else View.GONE)
                 if (fit.showSubtitle) {
-                    applyTransportIcon(views, R.id.widget_qa_transport_icon, target, reachability.isAvailable)
+                    applyTransportIcon(appCtx, views, R.id.widget_qa_transport_icon, target, reachability.isAvailable)
                     applyStatusDot(views, R.id.widget_qa_status_dot, target, statusDotColor)
                     views.setTextViewText(R.id.widget_qa_subtitle, displaySubtitle)
                 }
@@ -309,7 +309,7 @@ object WidgetRenderer {
             val fit = WidgetLayoutFit.forMiniRemote(wDp, hDp, buttons.size, fontScale)
             RemoteViews(appCtx.packageName, R.layout.widget_mini_remote).also { views ->
                 views.setViewVisibility(R.id.widget_mini_header, View.VISIBLE)
-                applyTransportIcon(views, R.id.widget_mini_transport_icon, target, reachability.isAvailable)
+                applyTransportIcon(appCtx, views, R.id.widget_mini_transport_icon, target, reachability.isAvailable)
                 applyStatusDot(views, R.id.widget_mini_status_dot, target, statusDotColor)
                 views.setTextViewText(R.id.widget_mini_title, headerTitle)
                 views.setTextViewText(R.id.widget_mini_type, rightBadge)
@@ -352,16 +352,8 @@ object WidgetRenderer {
         val opts = options ?: runCatching { mgr.getAppWidgetOptions(widgetId) }.getOrNull()
         val fontScale = appCtx.resources.configuration.fontScale.coerceAtLeast(1f)
 
-        // For "Follow active device", keep targetId blank when the active device is already a TV
-        // so switching devices takes effect instantly; only pin the resolved TV fallback when the
-        // active device is a PC/Lights profile without D-Pad TV nav.
         val target = resolveDpadTarget(prefs, cfg.targetDeviceId)
-        val activeDev = TvStore.active(prefs)
-        val effectiveTargetId = when {
-            cfg.targetDeviceId.isNotBlank() -> cfg.targetDeviceId
-            activeDev != null && DeviceCapabilities.forDevice(activeDev).supportsTvNav -> ""
-            else -> target?.id.orEmpty()
-        }
+        val effectiveTargetId = cfg.targetDeviceId
         val caps = DeviceCapabilities.forDevice(target)
         val reachability = HomeNetworkDetector.checkTargetReachability(
             appCtx, prefs, target, allowQuickProbe = false, wifiSnapshot = wifiSnapshot,
@@ -447,7 +439,7 @@ object WidgetRenderer {
         val remoteViews = buildResponsiveViews(appCtx, opts, breakpoints, defaultW = 200, defaultH = 248) { wDp, hDp ->
             val fit = WidgetLayoutFit.forDpadRemote(wDp, hDp, bottomButtons.size, fontScale)
             RemoteViews(appCtx.packageName, R.layout.widget_dpad_remote).also { views ->
-                applyTransportIcon(views, R.id.widget_dpad_transport_icon, target, reachability.isAvailable)
+                applyTransportIcon(appCtx, views, R.id.widget_dpad_transport_icon, target, reachability.isAvailable)
                 applyStatusDot(views, R.id.widget_dpad_status_dot, target, statusDotColor)
                 views.setTextViewText(R.id.widget_dpad_title, headerTitle)
                 views.setOnClickPendingIntent(R.id.widget_dpad_title, openRemoteIntent)
@@ -570,18 +562,11 @@ object WidgetRenderer {
         return w to h
     }
 
-    private fun resolveDpadTarget(prefs: android.content.SharedPreferences, configuredTargetId: String): TvStore.Tv? {
-        val controllable = QuickAccessPrefs.controllableDevices(prefs)
-        if (controllable.isEmpty()) return null
-        if (configuredTargetId.isNotBlank()) {
-            controllable.firstOrNull { it.id == configuredTargetId }?.let { return it }
-        }
-        val active = TvStore.active(prefs)
-        if (active != null && DeviceCapabilities.forDevice(active).supportsTvNav) return active
-        return controllable.firstOrNull { DeviceCapabilities.forDevice(it).supportsTvNav } ?: active ?: controllable.first()
-    }
+    private fun resolveDpadTarget(prefs: android.content.SharedPreferences, configuredTargetId: String): TvStore.Tv? =
+        QuickAccessPrefs.resolveControllableDevice(prefs, configuredTargetId)
 
     private fun applyTransportIcon(
+        context: Context,
         views: RemoteViews,
         viewId: Int,
         target: TvStore.Tv?,
@@ -591,20 +576,24 @@ object WidgetRenderer {
             views.setViewVisibility(viewId, View.GONE)
             return
         }
+        val isNight = (context.resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val surfaceBg = if (isNight) 0xFF141418.toInt() else 0xFFF7F7FA.toInt()
         val iconRes: Int
         val tint: Int
         when {
             TvStore.isBtPc(target) -> {
                 iconRes = R.drawable.ic_transport_bluetooth
-                tint = if (isAvailable) 0xFF5AC8FA.toInt() else AWAY_DOT_COLOR
+                tint = if (isAvailable) com.nic.lgpower.ui.theme.ColorUtil.pcTransportIconTint(false, surfaceBg) else AWAY_DOT_COLOR
             }
             TvStore.isSmartHome(target) -> {
                 iconRes = R.drawable.ic_lightbulb
-                tint = if (isAvailable) 0xFFF59E0B.toInt() else AWAY_DOT_COLOR
+                tint = if (isAvailable) com.nic.lgpower.ui.theme.ColorUtil.warningText(surfaceBg) else AWAY_DOT_COLOR
             }
             else -> {
                 iconRes = R.drawable.ic_transport_wifi
-                tint = if (isAvailable) 0xFF34C759.toInt() else AWAY_DOT_COLOR
+                tint = if (isAvailable) com.nic.lgpower.ui.theme.ColorUtil.pcTransportIconTint(true, surfaceBg) else AWAY_DOT_COLOR
             }
         }
         views.setViewVisibility(viewId, View.VISIBLE)

@@ -113,11 +113,7 @@ class MainActivity : ComponentActivity() {
     internal val kodiClient by lazy { com.nic.lgpower.devices.kodi.KodiClient(this) }
     internal val plexClient by lazy { com.nic.lgpower.devices.plex.PlexClient(this) }
     internal val jellyfinClient by lazy { com.nic.lgpower.devices.jellyfin.JellyfinClient(this) }
-    internal var shieldClientInitialized = false
-    internal val shieldClient by lazy {
-        shieldClientInitialized = true
-        ShieldClient(this)
-    }
+    internal val shieldClient by lazy { ShieldClient(this) }
     internal val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
     internal val btHid by lazy { BluetoothHidClient.getInstance(this) }
     internal val wifiPc by lazy { WifiPcClient.getInstance(this) }
@@ -210,6 +206,7 @@ class MainActivity : ComponentActivity() {
     }
     internal var lastActiveDeviceId: String? = null
     internal var textInputDialog: android.app.Dialog? = null
+    internal var lastAutoOpenedShieldImeKey: String? = null
     internal var wifiRepairDialog: AlertDialog? = null
     internal var wifiPairToastGen: Int = -1
     internal var handingOffToGamepad: Boolean = false
@@ -815,6 +812,7 @@ class MainActivity : ComponentActivity() {
 
         HomeNetworkDetector.syncNetworkMonitor(this, appPrefs)
         QuickAccessPrefs.notifyActiveDeviceChanged(this, appPrefs)
+        refreshDevToolsButton()
 
         if (smartHomeMode) {
             applyDeviceMode()
@@ -984,8 +982,13 @@ class MainActivity : ComponentActivity() {
         WebOsIpHeal.end()
         stopWatching?.invoke()
         stopWatching = null
-        // Close warm foreground sockets asynchronously when leaving the app so battery isn't wasted.
-        if (shieldClientInitialized) shieldClient.disconnect()
+        com.nic.lgpower.core.DevDiagnostics.log(
+            "Lifecycle",
+            "MainActivity.onPause active=${TvStore.active(appPrefs)?.type ?: "none"} shieldMode=$shieldMode",
+        )
+        // Close warm foreground sockets asynchronously when leaving the app so battery isn't wasted
+        // and Shield never holds onto a mobile keyboard session in the background.
+        ShieldClient.disconnectShared()
         ShieldMouseClient.peekInstance()?.disconnect()
         SamsungClient.resetConnection()
         com.nic.lgpower.devices.firetv.FireTvClient.resetConnection()

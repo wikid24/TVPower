@@ -1316,4 +1316,10 @@
     <string name="pc_right_click_desc">Right click</string>
     <string name="settings_swap_pills">Swap Volume &amp; Right Pill</string>
     <string name="settings_swap_pills_sub">Move Volume to the right side of the D-Pad for easier right-handed reach</string>
+    <string name="lights_confirm_delete_group_fmt">Delete light group \"%1$s\"? Individual lights stay saved.</string>
+    <string name="lights_confirm_remove_light_fmt">Remove \"%1$s\" from this Smart Home profile?</string>
+    <string name="lights_confirm_delete_preset_fmt">Delete light preset \"%1$s\"?</string>
+    <string name="lights_confirm_reset_presets">Restore the default light presets and replace your current list?</string>
+    <string name="dev_lab_badge">DEV</string>
+    <string name="dev_lab_title">Developer Test Lab</string>
 </resources>

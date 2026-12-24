@@ -43,6 +43,9 @@ import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
+import com.nic.lgpower.ui.views.UiKit
+import com.nic.lgpower.ui.views.isAlive
+import com.nic.lgpower.ui.views.showWarningSheet
 import com.nic.lgpower.ui.views.WrapLayout
 
 // ── Reusable Scan & Add Lights Dialog ────────────────────────────────────
@@ -333,8 +336,11 @@ fun SmartHomeUi.showScanAndAddDialog(
         setLayout((activity.resources.displayMetrics.widthPixels * 0.92f).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
         setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
-    dialog.show()
-    runScan()
+    if (activity.isAlive()) {
+        UiKit.bindDestroyAutoDismiss(dialog)
+        dialog.show()
+        runScan()
+    }
 }
 
 // ── Reusable Create / Edit Group Dialog (used from Settings; pre-fills default name) ──
@@ -426,15 +432,24 @@ fun SmartHomeUi.showGroupEditorDialog(
         btnRow.addView(Button(activity).apply {
             text = activity.getString(R.string.common_delete)
             isAllCaps = false
-            setTextColor(SmartHomeUi.REMOVE_RED)
+            setTextColor(ColorUtil.dangerText(theme.surfaceBg))
             background = GradientDrawable().apply {
                 cornerRadius = 10f * d; setColor(0); setStroke(dp(1f), theme.btnGhostBorder)
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).also { it.marginEnd = dp(8f) }
             setOnClickListener {
-                SmartHomeStore.removeGroup(prefs, profileId, existing.id)
-                onSaved()
-                dialog.dismiss()
+                activity.showWarningSheet(
+                    chipText = activity.getString(R.string.lights_delete_group),
+                    title = activity.getString(R.string.lights_delete_group),
+                    body = activity.getString(R.string.lights_confirm_delete_group_fmt, existing.name),
+                    buttonText = activity.getString(R.string.common_delete),
+                    cancelClosesScreen = false,
+                    onAccept = {
+                        SmartHomeStore.removeGroup(prefs, profileId, existing.id)
+                        onSaved()
+                        if (dialog.isShowing) dialog.dismiss()
+                    },
+                )
             }
         })
     }
@@ -476,6 +491,9 @@ fun SmartHomeUi.showGroupEditorDialog(
         clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
-    dialog.show()
+    if (activity.isAlive()) {
+        UiKit.bindDestroyAutoDismiss(dialog)
+        dialog.show()
+    }
 }
 

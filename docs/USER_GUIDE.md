@@ -116,7 +116,7 @@ You can hide any buttons you don't use (or hide all of them for a clean, minimal
 
 ### On-Screen Keyboard
 Available on LG, Samsung, Sony, Roku, Fire TV, Shield, Android TV, Kodi, Jellyfin, and PCs *(Vizio and Plex do not expose text input)* — tap **Keyboard** to type using your phone's full keyboard:
-- **NVIDIA Shield, Android TV & PC Couch Remote:** Streams keystrokes live as you type, including Backspace on an empty field and Enter to submit.
+- **NVIDIA Shield, Android TV & PC Couch Remote:** Streams keystrokes live as you type with instant in-place mid-sentence editing, autocorrect, Backspace (including on an empty field), and Enter to submit. On NVIDIA Shield and Android TV, TV Power also auto-opens the keyboard dialog whenever a TV text field gains focus while keeping the TV's own on-screen Gboard intact when you switch away.
 - **LG webOS, Samsung, Sony, Roku, Fire TV, Kodi & Jellyfin:** Type your phrase and tap **Send**. *(On newer webOS 25/26 TVs that restrict third-party typing, TV Power automatically falls back to opening your text as a TV web search.)*
 
 ---
@@ -321,7 +321,7 @@ Open **Settings › Appearance & Display** (app-wide) or **Settings › Theme & 
 
 ### Developer Preview Mode
 Want to preview how another TV brand, streamer, or PC remote looks before pairing?
-Open **Settings › About & Updates › Developer Preview Mode** to add offline demo remotes for any of the 14 supported device ecosystems with sample shortcuts, inputs, and live toast action feedback.
+Open **Settings › About & Updates › Developer Preview Mode** to add offline demo remotes for any of the 14 supported device ecosystems — including full PC controls (Audio Output Switcher, Now Playing, Air Mouse, scroll wheel, click zone, and Gamepad) with live toast feedback. Enabling Developer Preview Mode also reveals a top-left **DEV** pill opening the draggable **Developer Test Lab** for live connection status, protocol isolation switches, and shareable diagnostics.
 
 ---
 
@@ -343,7 +343,7 @@ Move your entire setup to a new phone or keep an offline backup with zero cloud 
 
 ### Common Setup Fixes
 - **TV won't wake from standby:** Enable **Wake on LAN / Turn on via Wi-Fi + Quick Start+** (LG), **Power On with Mobile** (Samsung), or **IP Control** (Sony) in your TV's Network settings.
-- **NVIDIA Shield trackpad or OK hold not working:** Accept the one-time **Shield Companion** pairing prompt (port `8987`) when switching to Touchpad or tapping Menu on Shield.
+- **NVIDIA Shield trackpad or installed app list not working:** Accept the one-time **Shield Companion** pairing prompt (port `8987`) when switching to Touchpad or opening Apps on Shield.
 - **Bluetooth PC fails to connect:** If your phone was previously paired to the PC in Android's system Bluetooth settings, **unpair/forget the device on both your phone and PC**, then pair directly from inside **TV Power › Add Device › Connect PC via Bluetooth**.
 - **Wi-Fi PC not discovered or won't connect:** Check the PC Server tray icon — if it shows an alert badge, click **Fix Windows Firewall**. Ensure your phone and PC are on the same LAN/subnet (guest Wi-Fi with AP isolation blocks local connections). If the PC's pairing was cleared, tap the orange status banner/dot or **Settings › Manage Devices › [PC] › Re-pair Wi-Fi PC**; if you see *"Pairing is locked"*, uncheck **Lock New Pairings** in the PC tray menu.
 - **Jellyfin or Kodi not auto-discovered:** Tap **Enter IP address manually** (no need to wait for the scan) and enter your server's LAN `IP:port` (default `8096` for Jellyfin, `8080` for Kodi). This is especially helpful when Jellyfin runs inside Docker on a bridge network.

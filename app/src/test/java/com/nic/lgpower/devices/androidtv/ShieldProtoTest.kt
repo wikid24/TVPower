@@ -143,6 +143,30 @@ class ShieldProtoTest {
         val batchEdit = ShieldProto.remoteImeBatchEdit(14, 3, 5, 5, "hello")
         assertEquals(ShieldProto.IncomingRemote.ImeBatchEdit(14, 3), ShieldProto.parseRemote(batchEdit))
 
+        // First IME field on Android TV / Shield often omits proto3 default fieldCounter=0 while setting imeCounter
+        val imeFirstField = ShieldProto.Writer().apply {
+            msg(20) {
+                msg(1) {
+                    int32(1, 5)
+                    string(12, "com.google.android.youtube.tv")
+                }
+                msg(2) {
+                    string(2, "")
+                }
+            }
+        }.toByteArray()
+        assertEquals(
+            ShieldProto.IncomingRemote.ImeKeyInject(
+                imeCounter = 5,
+                currentApp = "com.google.android.youtube.tv",
+                fieldCounter = null,
+                value = "",
+                start = 0,
+                end = 0,
+            ),
+            ShieldProto.parseRemote(imeFirstField),
+        )
+
         val voiceBegin = ShieldProto.Writer().apply {
             msg(30) {
                 int32(1, 99)
@@ -480,5 +504,194 @@ class ShieldProtoTest {
         val inputFrame = ShieldProto.remoteKeyInject(ShieldProto.KEYCODE_TV_INPUT)
         val inner = ShieldProto.parseFields(ShieldProto.parseFields(inputFrame).first { it.number == 10 }.bytes)
         assertEquals(178L, inner.first { it.number == 1 }.varint)
+    }
+
+    @Test
+    fun shieldKeyboardLogicStreamsEndsImmediatelyAndCoalescesMidSentenceEdits() {
+        val append = ShieldKeyboardLogic.computeEdit("hello", "hello ")
+        assertEquals(ShieldKeyboardLogic.TextEdit(deletes = 0, inserts = " ", shouldCoalesce = false), append)
+
+        val bksp = ShieldKeyboardLogic.computeEdit("hello", "hell")
+        assertEquals(ShieldKeyboardLogic.TextEdit(deletes = 1, inserts = "", shouldCoalesce = false), bksp)
+
+        val midInsert = ShieldKeyboardLogic.computeEdit("hello world", "hello my world")
+        assertEquals(ShieldKeyboardLogic.TextEdit(deletes = 5, inserts = "my world", shouldCoalesce = true), midInsert)
+
+        val midDelete = ShieldKeyboardLogic.computeEdit("hello world", "helo world")
+        assertEquals(ShieldKeyboardLogic.TextEdit(deletes = 8, inserts = "o world", shouldCoalesce = true), midDelete)
+
+        assertTrue(ShieldKeyboardLogic.computeEdit("same", "same").isNoOp)
+
+        // Reconciling against the TV's actual echoed text heals prior drift instead of corrupting
+        val healed = ShieldKeyboardLogic.reconcileWithServer(
+            serverText = "hello worldd",
+            targetText = "hello big world",
+            fallbackDeletes = 5,
+            fallbackInserts = "big world",
+        )
+        assertEquals(ShieldKeyboardLogic.TextEdit(deletes = 6, inserts = "big world", shouldCoalesce = true), healed)
+
+        // When serverText is unavailable (e.g. non-echoing YouTube), falls back cleanly to local diff
+        val fallback = ShieldKeyboardLogic.reconcileWithServer(
+            serverText = null,
+            targetText = "hello big world",
+            fallbackDeletes = 5,
+            fallbackInserts = "big world",
+        )
+        assertEquals(ShieldKeyboardLogic.TextEdit(deletes = 5, inserts = "big world", shouldCoalesce = true), fallback)
+    }
+
+    @Test
+    fun parseImeShowRequestExtractsImeCounterAndHandlesEmptyStatusAndAppSwitch() {
+        // msg 22 with RemoteAppInfo (field 1) + RemoteTextFieldStatus (field 2)
+        val showWithAppInfo = ShieldProto.Writer().apply {
+            msg(22) {
+                msg(1) { int32(1, 9) }
+                msg(2) {
+                    int32(1, 2)
+                    string(2, "matrix")
+                    int32(3, 6)
+                    int32(4, 6)
+                }
+            }
+        }.toByteArray()
+        assertEquals(
+            ShieldProto.IncomingRemote.ImeState(fieldCounter = 2, value = "matrix", start = 6, end = 6, imeCounter = 9),
+            ShieldProto.parseRemote(showWithAppInfo),
+        )
+
+        // msg 22 with omitted/default proto3 RemoteTextFieldStatus is STILL an active show request
+        val emptyShow = ShieldProto.Writer().apply {
+            msg(22) {
+                msg(1) { int32(1, 9) }
+            }
+        }.toByteArray()
+        assertEquals(
+            ShieldProto.IncomingRemote.ImeState(fieldCounter = 0, value = "", start = 0, end = 0, imeCounter = 9),
+            ShieldProto.parseRemote(emptyShow),
+        )
+
+        // msg 20 without field 2 (app switch / bare keypress ping) -> hasStatus = false
+        val appSwitch = ShieldProto.Writer().apply {
+            msg(20) {
+                msg(1) {
+                    int32(1, 12)
+                    string(12, "org.xbmc.kodi")
+                }
+            }
+        }.toByteArray()
+        val parsed = ShieldProto.parseRemote(appSwitch) as ShieldProto.IncomingRemote.ImeKeyInject
+        assertEquals(12, parsed.imeCounter)
+        assertEquals("org.xbmc.kodi", parsed.currentApp)
+        assertFalse(parsed.hasStatus)
+
+        // Real NVIDIA Shield field 22 wire frame: field 1 is a varint flag `08 01` (wire type 0),
+        // NOT a RemoteAppInfo submessage; imeCounter MUST remain null so the real counter is never
+        // overwritten with 1.
+        val shieldCapturedField22 = byteArrayOf(
+            0xb2.toByte(), 0x01, 0x17, 0x08, 0x01, 0x12, 0x13, 0x08, 0x4a, 0x12, 0x01, 0x68,
+            0x18, 0x01, 0x20, 0x01, 0x28, 0x01, 0x32, 0x06, 0x53, 0x65, 0x61, 0x72, 0x63, 0x68,
+        )
+        assertEquals(
+            ShieldProto.IncomingRemote.ImeState(
+                fieldCounter = 74,
+                value = "h",
+                start = 1,
+                end = 1,
+                imeCounter = null,
+            ),
+            ShieldProto.parseRemote(shieldCapturedField22),
+        )
+
+        // RemoteImeBatchEdit omits proto3 default zero counters and empty value on range deletes
+        val batchZero = ShieldProto.remoteImeBatchEdit(0, 0, 1, 1, "h")
+        val batchFields = ShieldProto.parseFields(ShieldProto.parseFields(batchZero).first { it.number == 21 }.bytes)
+        assertFalse(batchFields.any { it.number == 1 })
+        assertFalse(batchFields.any { it.number == 2 })
+        assertTrue(batchFields.any { it.number == 3 })
+
+        val rangeDelete = ShieldProto.remoteImeBatchEdit(imeCounter = 21, fieldCounter = 95, start = 2, end = 5, value = "")
+        val delOuter = ShieldProto.parseFields(ShieldProto.parseFields(rangeDelete).first { it.number == 21 }.bytes)
+        assertEquals(21L, delOuter.first { it.number == 1 }.varint)
+        assertEquals(95L, delOuter.first { it.number == 2 }.varint)
+        val editInfo = ShieldProto.parseFields(delOuter.first { it.number == 3 }.bytes)
+        val imeObj = ShieldProto.parseFields(editInfo.first { it.number == 2 }.bytes)
+        assertEquals(2L, imeObj.first { it.number == 1 }.varint)
+        assertEquals(5L, imeObj.first { it.number == 2 }.varint)
+        assertFalse(imeObj.any { it.number == 3 })
+    }
+
+    @Test
+    fun shieldCompanionServiceImePacketsMatchCapturedWireBytes() {
+        fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+        assertEquals("08ec07120708011201611801", ShieldMouseProto.imeCommitTextPacket("a").toHex())
+        assertEquals("08ec07120d08081205616263646532020a0a", ShieldMouseProto.imeSetTextPacket("abcde", 5, 5).toHex())
+        assertEquals("08ec0712020806", ShieldMouseProto.imeQueryStatePacket().toHex())
+        assertEquals("08e9071209081410012001320138", ShieldMouseProto.submitKeyPacket().toHex())
+
+        // Idle Home screen SERVICE_IME cmd=7 carries only locale (field 4) + packageName (field 8)
+        val idleBody = ShieldProto.Writer().apply {
+            int32(1, ShieldMouseProto.IME_CMD_STATE)
+            msg(4) {
+                string(4, "en_US")
+                string(8, "com.google.android.tvlauncher")
+            }
+        }.toByteArray()
+        assertEquals(
+            ShieldMouseProto.ImeEvent.Inactive("com.google.android.tvlauncher"),
+            ShieldMouseProto.parseImeMessage(idleBody),
+        )
+
+        // Focused text box SERVICE_IME cmd=7 includes active EditorInfo inputType (field 1 != 0)
+        val activeBody = ShieldProto.Writer().apply {
+            int32(1, ShieldMouseProto.IME_CMD_STATE)
+            string(2, "dune")
+            msg(4) {
+                int32(1, 1) // TYPE_CLASS_TEXT
+                string(4, "en_US")
+                string(8, "com.google.android.youtube.tv")
+            }
+        }.toByteArray()
+        assertEquals(
+            ShieldMouseProto.ImeEvent.Show(text = "dune", packageName = "com.google.android.youtube.tv"),
+            ShieldMouseProto.parseImeMessage(activeBody),
+        )
+
+        // Ack cmd=3
+        val ackBody = ShieldProto.Writer().apply { int32(1, ShieldMouseProto.IME_CMD_ACK) }.toByteArray()
+        assertEquals(ShieldMouseProto.ImeEvent.Ack, ShieldMouseProto.parseImeMessage(ackBody))
+
+        // Text sync cmd=8
+        val syncBody = ShieldProto.Writer().apply {
+            int32(1, ShieldMouseProto.IME_CMD_SET_TEXT)
+            string(2, "interstellar")
+        }.toByteArray()
+        assertEquals(
+            ShieldMouseProto.ImeEvent.TextUpdate("interstellar"),
+            ShieldMouseProto.parseImeMessage(syncBody),
+        )
+    }
+
+    @Test
+    fun featuresNoImeOmitsImeBitWhilePreservingAllControlFeatures() {
+        val frame = ShieldProto.remoteConfigure(
+            model = "Pixel",
+            vendor = "Google",
+            packageName = "com.nic.lgpower",
+            appVersion = "1.0",
+            features = ShieldProto.FEATURES_NO_IME,
+        )
+        val parsed = ShieldProto.parseRemote(frame) as ShieldProto.IncomingRemote.Configure
+        assertEquals(0, parsed.features and ShieldProto.FEATURE_IME)
+        assertEquals(
+            ShieldProto.FEATURE_PING or
+                ShieldProto.FEATURE_KEY or
+                ShieldProto.FEATURE_VOICE or
+                ShieldProto.FEATURE_POWER or
+                ShieldProto.FEATURE_VOLUME or
+                ShieldProto.FEATURE_APP_LINK,
+            parsed.features,
+        )
     }
 }

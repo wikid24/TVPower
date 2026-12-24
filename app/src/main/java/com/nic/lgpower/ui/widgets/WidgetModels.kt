@@ -93,6 +93,13 @@ enum class WidgetCommand(
         MUTE, VOL_DOWN, VOL_UP, PLAY_PAUSE, OPEN_PAD -> true
     }
 
+    /**
+     * D-Pad grid capability check: PCs execute arrows + OK (Enter) via `PcDriverHelpers` even
+     * though TV-only Home/Back/Menu buttons remain hidden from PC mini bars.
+     */
+    fun isSupportedInDpadGrid(caps: DeviceCapabilities): Boolean =
+        isSupportedBy(caps) || (caps.isPc && (this == UP || this == DOWN || this == LEFT || this == RIGHT || this == OK))
+
     @androidx.annotation.StringRes
     fun labelResFor(caps: DeviceCapabilities?): Int {
         if (caps == null) return labelRes
@@ -210,6 +217,15 @@ enum class WidgetCommand(
         /** Default bottom quick-bar (1–5 buttons) for the D-Pad Remote widget when resized taller. */
         fun defaultDpadBottomFor(target: TvStore.Tv?, gridSlots: List<WidgetCommand>): List<WidgetCommand> {
             val caps = DeviceCapabilities.forDevice(target)
+            if (target != null && caps.isPc) {
+                return buildList {
+                    if (caps.supportsPower && POWER !in gridSlots) add(POWER)
+                    if (MUTE !in gridSlots) add(MUTE)
+                    if (PLAY_PAUSE !in gridSlots) add(PLAY_PAUSE)
+                    if (KEYBOARD !in gridSlots) add(KEYBOARD)
+                    if (KEY_SHORTCUTS !in gridSlots) add(KEY_SHORTCUTS)
+                }.take(MAX_MINI_BUTTONS)
+            }
             val hasMuteInGrid = MUTE in gridSlots
             return buildList {
                 if (caps.supportsPower) add(POWER)
@@ -227,7 +243,7 @@ enum class WidgetCommand(
             if (target == null) return configured
             val caps = DeviceCapabilities.forDevice(target)
             return configured.mapIndexed { idx, cmd ->
-                if (cmd.isSupportedBy(caps)) cmd else defaults[idx]
+                if (cmd.isSupportedInDpadGrid(caps)) cmd else defaults[idx]
             }
         }
 
@@ -248,8 +264,15 @@ enum class WidgetCommand(
         }
 
         /** All commands offered when customizing any D-Pad grid slot (includes arrows + OK + actions). */
-        fun dpadSlotOptionsFor(target: TvStore.Tv?, fallbackDevices: List<TvStore.Tv> = emptyList()): List<WidgetCommand> =
-            filterOptions(entries.toList(), target, fallbackDevices)
+        fun dpadSlotOptionsFor(target: TvStore.Tv?, fallbackDevices: List<TvStore.Tv> = emptyList()): List<WidgetCommand> {
+            if (target != null) {
+                val caps = DeviceCapabilities.forDevice(target)
+                return entries.filter { it.isSupportedInDpadGrid(caps) }
+            }
+            val capsList = fallbackDevices.map { DeviceCapabilities.forDevice(it) }
+            if (capsList.isEmpty()) return entries.toList()
+            return entries.filter { cmd -> capsList.any { cmd.isSupportedInDpadGrid(it) } }
+        }
 
         fun requiresInputOverlay(cmd: WidgetCommand, target: TvStore.Tv?): Boolean =
             cmd == INPUT && target != null && DeviceCapabilities.forDevice(target).supportsLiveInputPicker

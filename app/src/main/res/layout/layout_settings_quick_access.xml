@@ -119,6 +119,7 @@
         </LinearLayout>
 
         <ImageView
+            android:tag="chevron"
             android:layout_width="16dp"
             android:layout_height="16dp"
             android:src="@drawable/ic_chevron_right"
@@ -170,6 +171,7 @@
         </LinearLayout>
 
         <ImageView
+            android:tag="chevron"
             android:layout_width="16dp"
             android:layout_height="16dp"
             android:src="@drawable/ic_chevron_right"

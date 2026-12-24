@@ -131,6 +131,7 @@ object DemoMode {
             } else if (remaining.isNotEmpty() && TvStore.active(prefs) == null) {
                 TvStore.switchTo(prefs, remaining.first().id)
             }
+            DevDiagnostics.resetOverrides(prefs)
             prefs.edit()
                 .putBoolean(PREF_ENABLED, false)
                 .remove(PREF_PREV_ACTIVE)

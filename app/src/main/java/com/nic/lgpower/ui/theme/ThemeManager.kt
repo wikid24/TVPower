@@ -106,7 +106,22 @@ object ThemeManager {
 
     private fun walkViews(view: View, theme: ThemeConfig) {
         applyTag(view, theme)
+        if (view is android.widget.Switch) {
+            styleSwitch(view, theme)
+        }
         if (view is ViewGroup) repeat(view.childCount) { walkViews(view.getChildAt(it), theme) }
+    }
+
+    fun styleSwitch(sw: android.widget.Switch, theme: ThemeConfig) {
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        sw.trackTintList = android.content.res.ColorStateList(
+            states,
+            intArrayOf(theme.switchTrackOn, theme.switchTrackOff),
+        )
+        sw.thumbTintList = android.content.res.ColorStateList(
+            states,
+            intArrayOf(theme.switchThumbOn, theme.switchThumbOff),
+        )
     }
 
     private fun applyTag(view: View, theme: ThemeConfig) {
@@ -119,6 +134,8 @@ object ThemeManager {
             "row_label"     -> (view as? TextView)?.setTextColor(theme.primaryText)
             "row_value"     -> (view as? TextView)?.setTextColor(theme.secondaryText)
             "divider"       -> view.setBackgroundColor(theme.divider)
+            "chevron"       -> (view as? android.widget.ImageView)?.imageTintList =
+                android.content.res.ColorStateList.valueOf(ColorUtil.withAlpha(theme.secondaryText, 0x99))
             "circle_btn"    -> view.background = oval(theme.circleBtnBg)
             "dpad_ring"     -> view.background = oval(theme.dpadRingBg)
             "pill"          -> view.background = roundRect(theme.pillBg, 28f * density)

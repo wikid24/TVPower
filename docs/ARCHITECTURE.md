@@ -36,7 +36,7 @@ TVPower/
 `TvPowerApp.kt` is the single root `Application` class; every other production file lives cleanly inside one of 4 top-level feature domains:
 
 ### 1. `core/` — App-Wide Infrastructure
-- **`core/`** — app-wide primitives & maintenance: `TvStore.kt`, `RemotePrefs.kt` (`RemotePrefs`, `RightPill`), `AirMouseEngine.kt`, `DeviceCapabilities.kt`, `RemoteExtras.kt`, `DemoMode.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`, `DeviceShortcutCodec`), `IconFileCache.kt`, `AppIconCache.kt`, `AppLocaleManager.kt`, `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`, `AppUpdater.kt`, `ReleaseNotes.kt`
+- **`core/`** — app-wide primitives & maintenance: `TvStore.kt`, `RemotePrefs.kt` (`RemotePrefs`, `RightPill`), `AirMouseEngine.kt`, `DeviceCapabilities.kt`, `RemoteExtras.kt`, `DemoMode.kt`, `DevDiagnostics.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`, `DeviceShortcutCodec`), `IconFileCache.kt`, `AppIconCache.kt`, `AppLocaleManager.kt`, `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`, `AppUpdater.kt`, `ReleaseNotes.kt`
 - **`core/network/`** — all LAN, VPN (Tailscale / WireGuard), HTTP, Wi-Fi, WoL & home-network detection: `AppHttp.kt`, `NoDelaySocketFactory.kt`, `LanNetwork.kt`, `LanHostValidator.kt`, `NetworkIdentifiers.kt` (`macList`, `sameUdn`, `scrubAddresses`), `LowLatencyWifi.kt`, `WakeOnLan.kt`, `HomeNetworkDetector.kt`
 
 ### 2. `devices/` — Pure Device Protocols, Discovery, Clients & Drivers (Zero UI / QuickAccess / `R.*`)
@@ -47,7 +47,7 @@ Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Prot
 - `devices/webos/` — `WebOsDriver.kt`, `WebOsClient.kt`, `WebOsCommands.kt`, `WebOsSession.kt`, `WebOsDiscovery.kt`, `WebOsIpHeal.kt`, `WebOsIconCache.kt`, `LgIrCodes.kt`, `TypingSupport.kt`, `WakeAction.kt`
 - `devices/samsung/` — `SamsungDriver.kt`, `SamsungClient.kt`, `SamsungProto.kt`, `SamsungDiscovery.kt`
 - `devices/roku/` — `RokuDriver.kt`, `RokuClient.kt`, `RokuProto.kt`, `RokuDiscovery.kt`
-- `devices/androidtv/` — `AndroidTvDriver.kt`, `ShieldClient.kt`, `ShieldProto.kt`, `ShieldCert.kt`, `ShieldDiscovery.kt`, `ShieldMouseClient.kt`, `ShieldMouseProto.kt`, `ShieldAdbClient.kt`
+- `devices/androidtv/` — `AndroidTvDriver.kt`, `ShieldClient.kt`, `ShieldProto.kt`, `ShieldKeyboardLogic.kt`, `ShieldCert.kt`, `ShieldDiscovery.kt`, `ShieldMouseClient.kt`, `ShieldMouseProto.kt`, `ShieldAdbClient.kt`
 - `devices/firetv/` — `FireTvDriver.kt`, `FireTvClient.kt`, `FireTvProto.kt`, `FireTvDiscovery.kt`
 - `devices/vizio/` — `VizioDriver.kt`, `VizioClient.kt`, `VizioProto.kt`, `VizioDiscovery.kt`
 - `devices/sony/` — `SonyDriver.kt`, `SonyClient.kt`, `SonyProto.kt`, `SonyDiscovery.kt`
@@ -66,7 +66,7 @@ Shared background execution & services backing home-screen widgets and the Lock 
 
 ### 4. `ui/` — Presentation Layer
 All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen Widgets:
-- `ui/main/` — `MainActivity.kt`, `MainState.kt`, `MainDeviceModes.kt`, `MainDeviceWatchers.kt`, `MainAirMouse.kt`, `MainExtrasBar.kt`, `MainPillsAndTheme.kt`, `MainPillsInput.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainPcControls.kt`, `MainPcMedia.kt`, `MainPcSheets.kt`
+- `ui/main/` — `MainActivity.kt`, `MainState.kt`, `MainDeviceModes.kt`, `MainDeviceWatchers.kt`, `MainAirMouse.kt`, `MainExtrasBar.kt`, `MainPillsAndTheme.kt`, `MainPillsInput.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainDevTools.kt`, `MainPcControls.kt`, `MainPcMedia.kt`, `MainPcSheets.kt`
 - `ui/gestures/` — touch-surface & gyroscope handlers: `LgTouchpadGesture.kt`, `ShieldTouchpadGesture.kt`, `SwipePadGesture.kt`, `PcTouchpadGesture.kt`, `AirMouseController.kt`
 - `ui/quickpad/` — floating bottom-sheet overlay launched from widgets & Lock Screen Remote: `QuickPadActivity.kt`, `QuickPadPanels.kt`
 - `ui/widgets/` — unified home-screen widgets: `WidgetModels.kt`, `WidgetProviders.kt`, `WidgetRenderer.kt`, `WidgetActionReceiver.kt`, `WidgetConnectionStatus.kt`, `WidgetConfigActivity.kt`, `WidgetConfigPreviews.kt`, `WidgetConfigPickers.kt`

@@ -178,8 +178,75 @@ fun Activity.createSheetHandleZone(
 }
 
 /**
- * Attaches smooth vertical drag-to-dismiss (and subtle upward rubber-band feedback) to one or more
- * handle/header views on a fixed-height bottom sheet dialog.
+ * Attaches smooth vertical drag-to-dismiss to one or more handle/header views on any bottom-sheet
+ * container (whether hosted in a [Dialog] or a floating [Activity] overlay). If a target is
+ * clickable, short taps without vertical movement still trigger `performClick()`.
+ */
+@SuppressLint("ClickableViewAccessibility")
+fun attachViewDragToDismiss(
+    sheetRoot: View,
+    vararg dragTargets: View,
+    onDismiss: () -> Unit,
+) {
+    val d = sheetRoot.resources.displayMetrics.density
+    fun dp(v: Int) = (v * d).toInt()
+    val touchSlop = android.view.ViewConfiguration.get(sheetRoot.context).scaledTouchSlop
+    dragTargets.forEach { target ->
+        var downRawY = 0f
+        var prevRawY = 0f
+        var lastDy = 0f
+        var dragged = false
+        target.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sheetRoot.animate().cancel()
+                    downRawY = event.rawY
+                    prevRawY = downRawY
+                    lastDy = 0f
+                    dragged = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val totalDy = event.rawY - downRawY
+                    lastDy = event.rawY - prevRawY
+                    prevRawY = event.rawY
+                    if (!dragged && kotlin.math.abs(totalDy) > touchSlop) {
+                        dragged = true
+                    }
+                    if (dragged) {
+                        sheetRoot.translationY = totalDy.coerceAtLeast(0f)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!dragged) {
+                        if (v.isClickable) v.performClick()
+                    } else if (sheetRoot.translationY > dp(72) || (sheetRoot.translationY > dp(18) && lastDy > dp(5))) {
+                        sheetRoot.animate()
+                            .translationY(sheetRoot.height.toFloat().coerceAtLeast(dp(300).toFloat()))
+                            .setDuration(150)
+                            .withEndAction { onDismiss() }
+                            .start()
+                    } else if (sheetRoot.translationY != 0f) {
+                        sheetRoot.animate().translationY(0f).setDuration(160).start()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    if (sheetRoot.translationY != 0f) {
+                        sheetRoot.animate().translationY(0f).setDuration(160).start()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+}
+
+/**
+ * Attaches smooth vertical drag-to-dismiss to one or more handle/header views on a fixed-height
+ * bottom sheet dialog.
  */
 @SuppressLint("ClickableViewAccessibility")
 fun attachSheetDragToDismiss(
@@ -188,46 +255,9 @@ fun attachSheetDragToDismiss(
     vararg dragTargets: View,
     onDismiss: (() -> Unit)? = null,
 ) {
-    val d = sheetRoot.resources.displayMetrics.density
-    fun dp(v: Int) = (v * d).toInt()
-    dragTargets.forEach { target ->
-        var downRawY = 0f
-        var prevRawY = 0f
-        var lastDy = 0f
-        target.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    sheetRoot.animate().cancel()
-                    downRawY = event.rawY
-                    prevRawY = downRawY
-                    lastDy = 0f
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val totalDy = event.rawY - downRawY
-                    lastDy = event.rawY - prevRawY
-                    prevRawY = event.rawY
-                    sheetRoot.translationY = totalDy.coerceAtLeast(0f)
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (sheetRoot.translationY > dp(72) || (sheetRoot.translationY > dp(18) && lastDy > dp(5))) {
-                        sheetRoot.animate()
-                            .translationY(sheetRoot.height.toFloat().coerceAtLeast(dp(300).toFloat()))
-                            .setDuration(150)
-                            .withEndAction {
-                                if (dialog.isShowing) {
-                                    if (onDismiss != null) onDismiss() else dialog.dismiss()
-                                }
-                            }
-                            .start()
-                    } else if (sheetRoot.translationY != 0f) {
-                        sheetRoot.animate().translationY(0f).setDuration(160).start()
-                    }
-                    true
-                }
-                else -> false
-            }
+    attachViewDragToDismiss(sheetRoot, *dragTargets) {
+        if (dialog.isShowing) {
+            if (onDismiss != null) onDismiss() else dialog.dismiss()
         }
     }
 }

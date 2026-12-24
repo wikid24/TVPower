@@ -38,9 +38,10 @@ fun Activity.showColorPicker(
     var current = initial or 0xFF000000.toInt()
 
     val dialog = Dialog(this)
+    val modalW = (resources.displayMetrics.widthPixels - dp(48f)).coerceAtMost(dp(420f))
     dialog.window?.apply {
         setBackgroundDrawableResource(android.R.color.transparent)
-        setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+        setLayout(modalW, WindowManager.LayoutParams.WRAP_CONTENT)
         setGravity(Gravity.CENTER)
         addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         setDimAmount(0.55f)
@@ -50,9 +51,7 @@ fun Activity.showColorPicker(
         orientation = LinearLayout.VERTICAL
         setPadding(dp(20f), dp(20f), dp(20f), dp(16f))
         background = GradientDrawable().apply { setColor(theme.surfaceBg); cornerRadius = 22f * d }
-        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        lp.setMargins(dp(28f), 0, dp(28f), 0)
-        layoutParams = lp
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
     }
 
     root.addView(TextView(this).apply {

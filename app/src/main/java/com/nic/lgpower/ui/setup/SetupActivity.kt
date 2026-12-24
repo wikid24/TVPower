@@ -129,6 +129,9 @@ class SetupActivity : ComponentActivity() {
     private fun updateBackCallback() {
         setupBackCallback?.isEnabled = !repairModeActive &&
             (currentScreen == Screen.PAIRING || currentScreen == Screen.BT_PC)
+        val showBack = inAddSession || repairModeActive ||
+            currentScreen == Screen.PAIRING || currentScreen == Screen.BT_PC
+        findViewById<View>(R.id.btn_setup_back)?.visibility = if (showBack) View.VISIBLE else View.GONE
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -166,6 +169,10 @@ class SetupActivity : ComponentActivity() {
             // already hold the new TV, and beginAdd would copy them into the active entry
             if (savedInstanceState == null && TvStore.list(prefs).isNotEmpty()) TvStore.beginAdd(prefs)
             findViewById<TextView>(R.id.setup_subtitle).text = getString(R.string.setup_add_device_subtitle)
+        }
+        findViewById<View>(R.id.btn_setup_back).setOnClickListener {
+            it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            onBackPressedDispatcher.onBackPressed()
         }
         findViewById<View>(R.id.btn_bt_pc_mode).setOnClickListener { openBluetoothPcSetup() }
         findViewById<View>(R.id.btn_smart_lights_mode).setOnClickListener { openSmartLightsSetup(discoveredSmartLights) }
@@ -444,6 +451,8 @@ class SetupActivity : ComponentActivity() {
         SystemBars.styleWindow(this, theme)
 
         findViewById<TextView>(R.id.setup_title).setTextColor(theme.primaryText)
+        findViewById<android.widget.ImageButton>(R.id.btn_setup_back)?.imageTintList =
+            android.content.res.ColorStateList.valueOf(theme.primaryText)
         findViewById<TextView>(R.id.setup_subtitle).setTextColor(theme.secondaryText)
         findViewById<TextView>(R.id.search_label).setTextColor(theme.secondaryText)
         findViewById<TextView>(R.id.no_tvs_label).setTextColor(theme.secondaryText)

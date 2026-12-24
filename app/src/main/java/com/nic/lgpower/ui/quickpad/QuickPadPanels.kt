@@ -36,6 +36,8 @@ import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.quickaccess.QuickActionExecutor
+import com.nic.lgpower.ui.confirmMessage
+import com.nic.lgpower.ui.pc.applyPcShortcutMediaIcon
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.IconRenderer
 import com.nic.lgpower.ui.theme.ThemeConfig
@@ -43,6 +45,7 @@ import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.PcKeyEditText
 import com.nic.lgpower.ui.views.UiKit
 import com.nic.lgpower.ui.views.WrapLayout
+import com.nic.lgpower.ui.views.showWarningSheet
 import com.nic.lgpower.ui.widgets.WidgetCommand
 
 /** Direct, simple PC keyboard typing panel (no autocorrect fight, reliable Backspace & Enter). */
@@ -275,8 +278,8 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
     }
     val arrows = listOf(
         Triple(R.drawable.ic_arrow_left, HidProtocol.KEY_LEFT, getString(R.string.pc_key_left_desc)),
-        Triple(R.drawable.ic_arrow_down, HidProtocol.KEY_DOWN, getString(R.string.pc_key_down_desc)),
         Triple(R.drawable.ic_arrow_up, HidProtocol.KEY_UP, getString(R.string.pc_key_up_desc)),
+        Triple(R.drawable.ic_arrow_down, HidProtocol.KEY_DOWN, getString(R.string.pc_key_down_desc)),
         Triple(R.drawable.ic_arrow_right, HidProtocol.KEY_RIGHT, getString(R.string.pc_key_right_desc)),
     )
     arrows.forEachIndexed { idx, (iconRes, hidCode, desc) ->
@@ -312,11 +315,19 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
     }
 }
 
-/** Lightweight text-entry panel for TVs, streaming boxes, and Kodi launched from home-screen widgets. */
+/**
+ * Lightweight text-entry panel for TVs, streaming boxes, and media centers launched from
+ * home-screen widgets. NVIDIA Shield / Android TV stream live character deltas & backspaces
+ * immediately as you type (matching the in-app keyboard dialog), while other TVs send on Submit.
+ */
 internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
     val d = resources.displayMetrics.density
     fun dp(v: Int) = (v * d).toInt()
     val accent = TvStore.effectiveAccent(targetDevice) ?: theme.btnAccentBg
+    val isShieldOrAtv = TvStore.isShield(targetDevice) || TvStore.isAndroidTv(targetDevice)
+    val isDemo = com.nic.lgpower.core.DemoMode.isDemoDevice(targetDevice)
+    val dangerColor = ColorUtil.dangerText(theme.surfaceBg)
+    val shield = if (isShieldOrAtv) shieldClientFor(targetDevice) else null
 
     val panel = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -354,8 +365,12 @@ internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
         background = UiKit.roundedBg(theme.windowBg, 14f * d, strokeWidthPx = dp(1), strokeColor = theme.divider)
         setPadding(dp(14), 0, dp(14), 0)
         isSingleLine = true
-        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
-        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        inputType = if (isShieldOrAtv) {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        } else {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        }
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
             marginEnd = dp(8)
         }
@@ -369,6 +384,7 @@ internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
         setTextColor(ColorUtil.contrastText(accent))
         gravity = Gravity.CENTER
         background = UiKit.roundedBg(accent, 14f * d)
+        UiKit.applyRipple(this, theme, radiusDp = 14f)
         setPadding(dp(16), 0, dp(16), 0)
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -376,15 +392,246 @@ internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
         )
     }
 
+    var syncedText = ""
+    var shieldWorkerSyncedText = ""
+    var shieldUserEdited = false
+    var resetting = false
+    var shieldPendingEdit: Runnable? = null
+    val shieldPendingTarget = java.util.concurrent.atomic.AtomicReference<Pair<String, Int>?>(null)
+    val shieldDrainActive = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun cancelShieldPendingEdit() {
+        shieldPendingEdit?.let { input.removeCallbacks(it) }
+        shieldPendingEdit = null
+    }
+
+    fun drainShieldQuickPadOnWorker(sh: ShieldClient) {
+        while (true) {
+            val target = shieldPendingTarget.getAndSet(null)
+            if (target == null) {
+                shieldDrainActive.set(false)
+                if (shieldPendingTarget.get() != null && shieldDrainActive.compareAndSet(false, true)) {
+                    continue
+                }
+                break
+            }
+            val (targetText, cursorPos) = target
+            val authoritative = sh.hasAuthoritativeImeState()
+            val edit = com.nic.lgpower.devices.androidtv.ShieldKeyboardLogic.computeEdit(
+                shieldWorkerSyncedText,
+                targetText,
+            )
+            if (edit.isNoOp && (!authoritative || sh.currentImeText() == targetText)) continue
+            shieldWorkerSyncedText = targetText
+            maybeAutoSwitchLinkedTv()
+            val res = sh.applyTextEdit(
+                deletes = edit.deletes,
+                inserts = edit.inserts,
+                fullText = targetText,
+                cursorPos = cursorPos,
+            )
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !statusText.isAttachedToWindow) return@runOnUiThread
+                when (res) {
+                    is com.nic.lgpower.core.CommandResult.Success -> {
+                        statusText.visibility = View.GONE
+                    }
+                    is com.nic.lgpower.core.CommandResult.Error -> {
+                        statusText.text = res.message
+                        statusText.setTextColor(dangerColor)
+                        statusText.visibility = View.VISIBLE
+                    }
+                    is com.nic.lgpower.core.CommandResult.NeedsPairing -> {
+                        statusText.text = getString(R.string.quickpad_pair_auth_first_fmt, targetDevice.name)
+                        statusText.setTextColor(dangerColor)
+                        statusText.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }
+    }
+
+    fun flushShieldQuickPadEdit() {
+        val sh = shield ?: return
+        cancelShieldPendingEdit()
+        val now = input.text?.toString().orEmpty()
+        val cursorPos = input.selectionEnd.takeIf { it >= 0 } ?: now.length
+        val edit = com.nic.lgpower.devices.androidtv.ShieldKeyboardLogic.computeEdit(syncedText, now)
+        if (edit.isNoOp && (!sh.hasAuthoritativeImeState() || sh.currentImeText() == now)) return
+        syncedText = now
+        shieldPendingTarget.set(now to cursorPos)
+        if (shieldDrainActive.compareAndSet(false, true)) {
+            val devId = targetDevice.id
+            AppExecutors.forDevice(devId) { drainShieldQuickPadOnWorker(sh) }
+        }
+    }
+
+    if (shield != null && !isDemo) {
+        shield.resumeConnection(forceStart = true)
+        val initialIme = shield.currentImeText()
+        if (initialIme.isNotEmpty()) {
+            syncedText = initialIme
+            shieldWorkerSyncedText = initialIme
+            input.setText(initialIme)
+            input.setSelection(initialIme.length)
+        }
+        val brandLabel = if (TvStore.isAndroidTv(targetDevice)) "Android TV" else "Shield"
+        if (!shield.hasActiveImeField()) {
+            statusText.text = getString(R.string.remote_select_field_shield_fmt, brandLabel)
+            statusText.setTextColor(theme.secondaryText)
+            statusText.visibility = View.VISIBLE
+        }
+        val mouseClient = if (!TvStore.isAndroidTv(targetDevice)) {
+            com.nic.lgpower.devices.androidtv.ShieldMouseClient.getInstance(this)
+        } else null
+        val focusCb: (Boolean) -> Unit = { hasField ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !statusText.isAttachedToWindow) return@runOnUiThread
+                val active = hasField || shield.hasActiveImeField()
+                if (active) {
+                    statusText.visibility = View.GONE
+                    val live = shield.currentImeText()
+                    if (!shieldUserEdited && input.text.isNullOrEmpty() && live.isNotEmpty()) {
+                        resetting = true
+                        syncedText = live
+                        shieldWorkerSyncedText = live
+                        input.setText(live)
+                        input.setSelection(live.length)
+                        resetting = false
+                    }
+                } else {
+                    statusText.text = getString(R.string.remote_select_field_shield_fmt, brandLabel)
+                    statusText.setTextColor(theme.secondaryText)
+                    statusText.visibility = View.VISIBLE
+                }
+            }
+        }
+        shield.onImeFocusChanged = focusCb
+        mouseClient?.addImeFocusListener(focusCb)
+        input.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                if (shieldPendingEdit != null) {
+                    flushShieldQuickPadEdit()
+                } else {
+                    cancelShieldPendingEdit()
+                }
+                if (shield.onImeFocusChanged === focusCb) shield.onImeFocusChanged = null
+                mouseClient?.removeImeFocusListener(focusCb)
+            }
+        })
+
+        val devId = targetDevice.id
+        input.onEmptyBackspace = {
+            cancelShieldPendingEdit()
+            AppExecutors.forDevice(devId) {
+                maybeAutoSwitchLinkedTv()
+                shield.sendBackspace(1)
+            }
+        }
+        input.setOnKeyListener { _, keyCode, ev ->
+            if (ev.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DEL && input.text.isNullOrEmpty()) {
+                cancelShieldPendingEdit()
+                AppExecutors.forDevice(devId) {
+                    maybeAutoSwitchLinkedTv()
+                    shield.sendBackspace(1)
+                }
+                true
+            } else false
+        }
+        input.doAfterTextChanged { editable ->
+            if (resetting) return@doAfterTextChanged
+            shieldUserEdited = true
+            val current = editable?.toString().orEmpty()
+            val preview = com.nic.lgpower.devices.androidtv.ShieldKeyboardLogic.computeEdit(syncedText, current)
+            if (preview.isNoOp && (!shield.hasAuthoritativeImeState() || shield.currentImeText() == current)) {
+                cancelShieldPendingEdit()
+                return@doAfterTextChanged
+            }
+            val needsDebounce = !shield.hasAuthoritativeImeState() && (preview.shouldCoalesce || shieldPendingEdit != null)
+            if (needsDebounce) {
+                cancelShieldPendingEdit()
+                val task = Runnable {
+                    shieldPendingEdit = null
+                    flushShieldQuickPadEdit()
+                }
+                shieldPendingEdit = task
+                input.postDelayed(task, 140L)
+            } else {
+                flushShieldQuickPadEdit()
+            }
+        }
+    }
+
     fun submitText() {
         val text = input.text?.toString().orEmpty()
-        if (text.isEmpty() || !sendBtn.isEnabled) return
+        if (!sendBtn.isEnabled) return
+        if (isDemo) {
+            sendBtn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            resetting = true
+            syncedText = ""
+            input.setText("")
+            resetting = false
+            statusText.text = getString(R.string.quickpad_sent_to_fmt, targetDevice.name)
+            statusText.setTextColor(theme.secondaryText)
+            statusText.visibility = View.VISIBLE
+            return
+        }
+        if (shield != null) {
+            cancelShieldPendingEdit()
+            val cursorPos = input.selectionEnd.takeIf { it >= 0 } ?: text.length
+            syncedText = text
+            shieldPendingTarget.set(text to cursorPos)
+            sendBtn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            sendBtn.isEnabled = false
+            sendBtn.alpha = 0.6f
+            val dev = targetDevice
+            AppExecutors.forDevice(dev.id) {
+                maybeAutoSwitchLinkedTv()
+                if (shieldDrainActive.compareAndSet(false, true)) {
+                    drainShieldQuickPadOnWorker(shield)
+                }
+                val res = shield.sendEnter()
+                if (res is com.nic.lgpower.core.CommandResult.Success) {
+                    shieldWorkerSyncedText = ""
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    sendBtn.isEnabled = true
+                    sendBtn.alpha = 1f
+                    when (res) {
+                        is com.nic.lgpower.core.CommandResult.Success -> {
+                            resetting = true
+                            syncedText = ""
+                            shieldUserEdited = false
+                            input.setText("")
+                            resetting = false
+                            statusText.text = getString(R.string.quickpad_sent_to_fmt, dev.name)
+                            statusText.setTextColor(theme.secondaryText)
+                            statusText.visibility = View.VISIBLE
+                        }
+                        is com.nic.lgpower.core.CommandResult.NeedsPairing -> {
+                            statusText.text = getString(R.string.quickpad_pair_auth_first_fmt, dev.name)
+                            statusText.setTextColor(dangerColor)
+                            statusText.visibility = View.VISIBLE
+                        }
+                        is com.nic.lgpower.core.CommandResult.Error -> {
+                            statusText.text = res.message
+                            statusText.setTextColor(dangerColor)
+                            statusText.visibility = View.VISIBLE
+                        }
+                    }
+                }
+            }
+            return
+        }
+        if (text.isEmpty()) return
         sendBtn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         sendBtn.isEnabled = false
         sendBtn.alpha = 0.6f
         statusText.visibility = View.GONE
         val dev = targetDevice
-        AppExecutors.io {
+        AppExecutors.forDevice(dev.id) {
             val driver = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(dev)
             val res = driver?.sendText(this, prefs, dev, text)
                 ?: com.nic.lgpower.core.CommandResult.Error(getString(R.string.quickpad_text_unsupported_fmt, dev.name))
@@ -401,12 +648,12 @@ internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
                     }
                     is com.nic.lgpower.core.CommandResult.NeedsPairing -> {
                         statusText.text = getString(R.string.quickpad_pair_auth_first_fmt, dev.name)
-                        statusText.setTextColor(0xFFE05555.toInt())
+                        statusText.setTextColor(dangerColor)
                         statusText.visibility = View.VISIBLE
                     }
                     is com.nic.lgpower.core.CommandResult.Error -> {
                         statusText.text = res.message
-                        statusText.setTextColor(0xFFE05555.toInt())
+                        statusText.setTextColor(dangerColor)
                         statusText.visibility = View.VISIBLE
                     }
                 }
@@ -416,8 +663,8 @@ internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
 
     sendBtn.setOnClickListener { submitText() }
     input.setOnEditorActionListener { _, actionId, _ ->
-        if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
-            actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        if (actionId == EditorInfo.IME_ACTION_SEND ||
+            actionId == EditorInfo.IME_ACTION_DONE
         ) {
             submitText()
             true
@@ -428,7 +675,7 @@ internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
     inputRow.addView(sendBtn)
     panel.addView(inputRow)
 
-    // Quick companion keys below the input so users can focus/confirm search fields cleanly
+    // Quick companion keys below the input so users can focus/delete/confirm search fields cleanly
     val quickRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         layoutParams = LinearLayout.LayoutParams(
@@ -436,36 +683,55 @@ internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
             dp(40),
         ).apply { topMargin = dp(10) }
     }
-    val quickActions = buildList {
-        add(getString(R.string.remote_back) to QuickAccessPrefs.MiniAction.BACK)
-        add(getString(R.string.common_ok) to QuickAccessPrefs.MiniAction.OK)
-        if (caps.supportsSearch) add(getString(R.string.action_search) to QuickAccessPrefs.MiniAction.SEARCH)
-        add(getString(R.string.remote_home) to QuickAccessPrefs.MiniAction.HOME)
+    val quickItems = buildList<Pair<String, () -> Unit>> {
+        if (shield != null) {
+            add("⌫" to {
+                if (!input.text.isNullOrEmpty()) {
+                    input.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+                    input.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+                } else if (!isDemo) {
+                    val devId = targetDevice.id
+                    AppExecutors.forDevice(devId) {
+                        maybeAutoSwitchLinkedTv()
+                        shield.sendBackspace(1)
+                    }
+                }
+            })
+        }
+        fun fireMini(act: QuickAccessPrefs.MiniAction): () -> Unit = {
+            val dev = targetDevice
+            AppExecutors.forDevice(dev.id) {
+                val outcome = QuickActionExecutor.executeAction(this@renderTvKeyboardPanel, prefs, dev.id, act)
+                if (!outcome.ok && !outcome.message.isNullOrBlank()) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(this@renderTvKeyboardPanel, outcome.message, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+        add(getString(R.string.remote_back) to fireMini(QuickAccessPrefs.MiniAction.BACK))
+        add(getString(R.string.common_ok) to fireMini(QuickAccessPrefs.MiniAction.OK))
+        if (caps.supportsSearch) add(getString(R.string.action_search) to fireMini(QuickAccessPrefs.MiniAction.SEARCH))
+        add(getString(R.string.remote_home) to fireMini(QuickAccessPrefs.MiniAction.HOME))
     }
-    quickActions.forEachIndexed { idx, (label, action) ->
+    quickItems.forEachIndexed { idx, (label, onTap) ->
         quickRow.addView(TextView(this).apply {
             text = label
+            if (label == "⌫") contentDescription = getString(R.string.pc_key_backspace_desc)
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(theme.primaryText)
             gravity = Gravity.CENTER
             background = UiKit.roundedBg(theme.circleBtnBg, 12f * d)
+            UiKit.applyRipple(this, theme, radiusDp = 12f)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
                 if (idx > 0) marginStart = dp(6)
             }
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                val dev = targetDevice
-                AppExecutors.io {
-                    val outcome = QuickActionExecutor.executeAction(this@renderTvKeyboardPanel, prefs, dev.id, action)
-                    if (!outcome.ok && !outcome.message.isNullOrBlank()) {
-                        runOnUiThread {
-                            if (!isFinishing && !isDestroyed) {
-                                Toast.makeText(this@renderTvKeyboardPanel, outcome.message, Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                }
+                onTap()
             }
         })
     }
@@ -514,29 +780,56 @@ internal fun QuickPadActivity.renderPcShortcutsPanel(theme: ThemeConfig) {
     shortcuts.forEach { item ->
         val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
         val isDanger = sys == PcShortcutStore.SystemAction.SHUTDOWN || sys == PcShortcutStore.SystemAction.REBOOT
-        val textColor = if (isDanger) 0xFFFF6B6B.toInt() else theme.primaryText
+        val isWol = sys == PcShortcutStore.SystemAction.WAKE_ON_LAN
+        val textColor = when {
+            isDanger -> ColorUtil.dangerText(theme.circleBtnBg)
+            isWol -> ColorUtil.successText(theme.circleBtnBg)
+            else -> theme.primaryText
+        }
+        val runShortcut = {
+            AppExecutors.io {
+                val outcome = QuickActionExecutor.executePcShortcut(
+                    this@renderPcShortcutsPanel,
+                    prefs,
+                    targetDevice.id,
+                    item.spec,
+                    item.label,
+                )
+                if (!outcome.ok && outcome.message != null) {
+                    runOnUiThread {
+                        if (!isFinishing) Toast.makeText(this@renderPcShortcutsPanel, outcome.message, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
         wrap.addView(TextView(this).apply {
-            text = item.label
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
             setTextColor(textColor)
-            background = UiKit.roundedBg(theme.circleBtnBg, 12f * d)
+            applyPcShortcutMediaIcon(
+                spec = item.spec,
+                rawLabel = item.label,
+                iconSizePx = dp(16),
+                tintColor = textColor,
+            )
+            background = UiKit.roundedBg(theme.circleBtnBg, 12f * d, strokeWidthPx = dp(1), strokeColor = theme.btnGhostBorder)
+            UiKit.applyRipple(this, theme, radiusDp = 12f)
             setPadding(dp(13), dp(9), dp(13), dp(9))
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                AppExecutors.io {
-                    val outcome = QuickActionExecutor.executePcShortcut(
-                        this@renderPcShortcutsPanel,
-                        prefs,
-                        targetDevice.id,
-                        item.spec,
-                        item.label,
+                val confirm = sys?.takeIf { isDanger }?.confirmMessage(this@renderPcShortcutsPanel)
+                if (confirm != null) {
+                    showWarningSheet(
+                        chipText = item.label,
+                        title = item.label,
+                        body = confirm,
+                        buttonText = item.label,
+                        cancelClosesScreen = false,
+                        onAccept = runShortcut,
                     )
-                    if (!outcome.ok && outcome.message != null) {
-                        runOnUiThread {
-                            if (!isFinishing) Toast.makeText(this@renderPcShortcutsPanel, outcome.message, Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                } else {
+                    runShortcut()
                 }
             }
         })
@@ -917,42 +1210,5 @@ internal fun QuickPadActivity.switchInputOnTarget(inp: DeviceInputSource) {
             if (err == null) finishAndRemoveTask()
         }
     }
-}
-
-internal fun QuickPadActivity.addMouseClickButtons(theme: ThemeConfig, onLeft: () -> Unit, onRight: () -> Unit) {
-    val d = resources.displayMetrics.density
-    fun dp(v: Int) = (v * d).toInt()
-    mouseBtnRow.layoutDirection = View.LAYOUT_DIRECTION_LTR
-    mouseBtnRow.visibility = View.VISIBLE
-    val left = TextView(this).apply {
-        text = getString(R.string.quickpad_left_click)
-        textSize = 13.5f
-        setTypeface(null, Typeface.BOLD)
-        gravity = Gravity.CENTER
-        setTextColor(theme.primaryText)
-        background = UiKit.roundedBg(theme.circleBtnBg, 14f * d)
-        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-            marginEnd = dp(8)
-        }
-        setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            onLeft()
-        }
-    }
-    val right = TextView(this).apply {
-        text = getString(R.string.quickpad_right_click)
-        textSize = 13.5f
-        setTypeface(null, Typeface.BOLD)
-        gravity = Gravity.CENTER
-        setTextColor(theme.primaryText)
-        background = UiKit.roundedBg(theme.circleBtnBg, 14f * d)
-        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-        setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            onRight()
-        }
-    }
-    mouseBtnRow.addView(left)
-    mouseBtnRow.addView(right)
 }
 

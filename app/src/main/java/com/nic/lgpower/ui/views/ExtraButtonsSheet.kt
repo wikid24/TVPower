@@ -144,8 +144,9 @@ fun Activity.showExtraButtonsSheet(
     val listCard = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = GradientDrawable().apply {
-            setColor(theme.windowBg)
+            setColor(theme.surfaceBg)
             cornerRadius = 14f * d
+            setStroke(dp(1), theme.divider)
         }
         clipToOutline = true
     }
@@ -216,14 +217,7 @@ fun Activity.showExtraButtonsSheet(
 
         val sw = Switch(this).apply {
             isChecked = btn in visibleSet
-            thumbTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(Color.WHITE, theme.secondaryText),
-            )
-            trackTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(accent, ColorUtil.withAlpha(theme.secondaryText, 0x44)),
-            )
+            ThemeManager.styleSwitch(this, theme)
             setOnCheckedChangeListener { _, checked ->
                 if (suppressSwitchCallbacks) return@setOnCheckedChangeListener
                 if (checked) visibleSet.add(btn) else visibleSet.remove(btn)
@@ -232,7 +226,10 @@ fun Activity.showExtraButtonsSheet(
         }
         switches[btn] = sw
         row.addView(sw)
-        row.setOnClickListener { sw.toggle() }
+        row.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            sw.toggle()
+        }
         listCard.addView(row)
     }
 

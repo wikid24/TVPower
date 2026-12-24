@@ -443,16 +443,18 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
             }
         }
         findViewById<View>(R.id.row_reset_pc_defaults).setOnClickListener {
-            AlertDialog.Builder(this)
-                .setTitle(R.string.settings_reset_categories_title)
-                .setMessage(R.string.settings_reset_categories_msg)
-                .setPositiveButton(R.string.common_reset) { _, _ ->
+            showWarningSheet(
+                chipText = getString(R.string.common_reset),
+                title = getString(R.string.settings_reset_categories_title),
+                body = getString(R.string.settings_reset_categories_msg),
+                buttonText = getString(R.string.common_reset),
+                cancelClosesScreen = false,
+                onAccept = {
                     PcShortcutStore.resetDefaultCategories(prefs)
                     refreshSettingsPcShortcuts()
                     Toast.makeText(this, getString(R.string.settings_reset_categories_done), Toast.LENGTH_SHORT).show()
-                }
-                .setNegativeButton(R.string.common_cancel, null)
-                .show()
+                },
+            )
         }
         refreshSettingsPcShortcuts()
         lastLoadedDeviceId = activeId

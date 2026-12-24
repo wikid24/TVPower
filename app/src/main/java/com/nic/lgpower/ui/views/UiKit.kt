@@ -70,15 +70,40 @@ internal object UiKit {
         cornerRadii = floatArrayOf(radiusPx, radiusPx, radiusPx, radiusPx, 0f, 0f, 0f, 0f)
     }
 
+    const val TAG_SHEET_DRAG_HANDLE = "sheet_drag_handle"
+
     fun sheetHandle(activity: Activity, color: Int, bottomMarginDp: Int = 14): View {
         val d = activity.resources.displayMetrics.density
-        return View(activity).apply {
+        val pill = View(activity).apply {
             background = roundedBg(color, 2f * d)
-            layoutParams = LinearLayout.LayoutParams((36f * d).toInt(), (4f * d).toInt()).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = (bottomMarginDp * d).toInt()
-            }
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                (38f * d).toInt(),
+                (4f * d).toInt(),
+                Gravity.CENTER,
+            )
         }
+        return android.widget.FrameLayout(activity).apply {
+            tag = TAG_SHEET_DRAG_HANDLE
+            contentDescription = activity.getString(com.nic.lgpower.R.string.sheet_drag_desc)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (28f * d).toInt(),
+            ).apply {
+                bottomMargin = ((bottomMarginDp - 8).coerceAtLeast(2) * d).toInt()
+            }
+            addView(pill)
+        }
+    }
+
+    /** Applies a rounded foreground Material ripple without disturbing the view's existing background. */
+    fun applyRipple(view: View, theme: ThemeConfig, radiusDp: Float = 12f, pressedAlpha: Int = 0x2A) {
+        val rippleColor = com.nic.lgpower.ui.theme.ColorUtil.withAlpha(theme.primaryText, pressedAlpha)
+        val mask = roundedBg(android.graphics.Color.WHITE, view.context.dpf(radiusDp))
+        view.foreground = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(rippleColor),
+            null,
+            mask,
+        )
     }
 
     fun themedEditText(
@@ -198,6 +223,9 @@ internal object UiKit {
         }
         applyBottomSheetInsets(dialog, content)
         bindDestroyAutoDismiss(dialog)
+        content.findViewWithTag<View>(TAG_SHEET_DRAG_HANDLE)?.let { handle ->
+            attachSheetDragToDismiss(dialog, content, handle)
+        }
         dialog.show()
     }
 

@@ -91,8 +91,10 @@ internal fun MainActivity.styleQuickSwitchPill(
     }
     bg.setColor(if (selected) selectedBg else theme.surfaceBg)
     if (selected) {
+        pill.foreground = null
         pill.setOnClickListener(null)
     } else {
+        com.nic.lgpower.ui.views.UiKit.applyRipple(pill, theme, radiusDp = 14f)
         pill.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             switchActiveDeviceInPlace(dev.id)

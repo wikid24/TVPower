@@ -196,9 +196,9 @@ internal class DeviceOrderAdapter(
 
         val devAccent = TvStore.effectiveAccent(tv)
         val badgeTint = devAccent ?: when {
-            isSmartHome -> 0xFFF59E0B.toInt()
-            isWifiPc -> 0xFF34C759.toInt()
-            isBtPc -> 0xFF5AC8FA.toInt()
+            isSmartHome -> ColorUtil.warningText(theme.surfaceBg)
+            isWifiPc -> ColorUtil.pcTransportIconTint(true, theme.surfaceBg)
+            isBtPc -> ColorUtil.pcTransportIconTint(false, theme.surfaceBg)
             else -> theme.secondaryText
         }
         holder.badge.setImageResource(

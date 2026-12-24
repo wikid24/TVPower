@@ -36,16 +36,28 @@ internal fun WidgetConfigActivity.renderLivePreview(theme: ThemeConfig) {
     }
 }
 
+private fun WidgetConfigActivity.widgetFgColor(): Int =
+    androidx.core.content.ContextCompat.getColor(this, R.color.widget_fg)
+
+private fun WidgetConfigActivity.widgetSubColor(): Int =
+    androidx.core.content.ContextCompat.getColor(this, R.color.widget_sub)
+
+private fun WidgetConfigActivity.widgetSurfaceColor(): Int =
+    androidx.core.content.ContextCompat.getColor(this, R.color.widget_surface_bg)
+
 internal fun WidgetConfigActivity.widgetCardBg(d: Float): GradientDrawable = GradientDrawable().apply {
-    setColor(0xEE181A1F.toInt())
-    cornerRadius = 18f * d
-    setStroke((1 * d).toInt().coerceAtLeast(1), 0x26FFFFFF)
+    setColor(widgetSurfaceColor())
+    cornerRadius = 22f * d
+    setStroke(
+        (1 * d).toInt().coerceAtLeast(1),
+        androidx.core.content.ContextCompat.getColor(this@widgetCardBg, R.color.widget_surface_stroke),
+    )
 }
 
 internal fun WidgetConfigActivity.widgetBtnBg(d: Float, strokeColor: Int = 0, dashed: Boolean = false): GradientDrawable =
     GradientDrawable().apply {
-        setColor(0xFF282B33.toInt())
-        cornerRadius = 13f * d
+        setColor(androidx.core.content.ContextCompat.getColor(this@widgetBtnBg, R.color.widget_btn_bg))
+        cornerRadius = 14f * d
         if (strokeColor != 0) {
             val w = (1.5f * d).toInt().coerceAtLeast(1)
             if (dashed) setStroke(w, strokeColor, 6f * d, 4f * d) else setStroke(w, strokeColor)
@@ -54,24 +66,31 @@ internal fun WidgetConfigActivity.widgetBtnBg(d: Float, strokeColor: Int = 0, da
 
 internal fun WidgetConfigActivity.buildTransportIconView(target: TvStore.Tv?, sizeDp: Int): ImageView {
     val d = resources.displayMetrics.density
+    if (target == null) {
+        return ImageView(this).apply { visibility = View.GONE }
+    }
+    val reachability = com.nic.lgpower.core.network.HomeNetworkDetector.checkTargetReachability(
+        this,
+        prefs,
+        target,
+        allowQuickProbe = false,
+    )
+    val surface = widgetSurfaceColor()
+    val awayTint = 0xFF666666.toInt()
     val iconRes: Int
     val tint: Int
     when {
-        target == null -> {
-            iconRes = R.drawable.ic_transport_wifi
-            tint = 0xFF8E8E93.toInt()
-        }
         TvStore.isBtPc(target) -> {
             iconRes = R.drawable.ic_transport_bluetooth
-            tint = 0xFF5AC8FA.toInt()
+            tint = if (reachability.isAvailable) ColorUtil.pcTransportIconTint(false, surface) else awayTint
         }
         TvStore.isSmartHome(target) -> {
             iconRes = R.drawable.ic_lightbulb
-            tint = 0xFFF59E0B.toInt()
+            tint = if (reachability.isAvailable) ColorUtil.warningText(surface) else awayTint
         }
         else -> {
             iconRes = R.drawable.ic_transport_wifi
-            tint = 0xFF34C759.toInt()
+            tint = if (reachability.isAvailable) ColorUtil.pcTransportIconTint(true, surface) else awayTint
         }
     }
     return ImageView(this).apply {
@@ -177,7 +196,7 @@ private fun WidgetConfigActivity.buildQuickActionPreview(theme: ThemeConfig): Vi
         }
         card.addView(ImageView(this).apply {
             setImageResource(iconRes)
-            imageTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
+            imageTintList = ColorStateList.valueOf(widgetFgColor())
             scaleType = ImageView.ScaleType.FIT_CENTER
             layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
         })
@@ -187,7 +206,7 @@ private fun WidgetConfigActivity.buildQuickActionPreview(theme: ThemeConfig): Vi
         text = title
         textSize = 12f
         setTypeface(null, Typeface.BOLD)
-        setTextColor(0xFFFFFFFF.toInt())
+        setTextColor(widgetFgColor())
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         gravity = Gravity.CENTER
@@ -214,7 +233,7 @@ private fun WidgetConfigActivity.buildQuickActionPreview(theme: ThemeConfig): Vi
         subRow.addView(TextView(this).apply {
             text = subtitle
             textSize = 11f
-            setTextColor(0xFFB4B7C0.toInt())
+            setTextColor(widgetSubColor())
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL
@@ -258,7 +277,7 @@ private fun WidgetConfigActivity.buildMiniRemotePreview(theme: ThemeConfig): Vie
         text = headerTitle
         textSize = 12f
         setTypeface(null, Typeface.BOLD)
-        setTextColor(0xFFFFFFFF.toInt())
+        setTextColor(widgetFgColor())
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -266,7 +285,7 @@ private fun WidgetConfigActivity.buildMiniRemotePreview(theme: ThemeConfig): Vie
     headerRow.addView(TextView(this).apply {
         text = rightBadge
         textSize = 11f
-        setTextColor(0xFFB4B7C0.toInt())
+        setTextColor(widgetSubColor())
     })
     card.addView(headerRow)
 
@@ -333,7 +352,7 @@ private fun WidgetConfigActivity.buildDpadRemotePreview(theme: ThemeConfig): Vie
         text = headerTitle
         textSize = 12.5f
         setTypeface(null, Typeface.BOLD)
-        setTextColor(0xFFFFFFFF.toInt())
+        setTextColor(widgetFgColor())
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -346,14 +365,14 @@ private fun WidgetConfigActivity.buildDpadRemotePreview(theme: ThemeConfig): Vie
     }
     padPill.addView(ImageView(this).apply {
         setImageResource(QuickAccessPrefs.padModeIcon(overlayPad))
-        imageTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
+        imageTintList = ColorStateList.valueOf(widgetFgColor())
         layoutParams = LinearLayout.LayoutParams(dp(14), dp(14))
     })
     padPill.addView(TextView(this).apply {
         text = QuickAccessPrefs.padModeShortLabel(this@buildDpadRemotePreview, overlayPad, caps)
         textSize = 11f
         setTypeface(null, Typeface.BOLD)
-        setTextColor(0xFFFFFFFF.toInt())
+        setTextColor(widgetFgColor())
         setPadding(dp(4), 0, 0, 0)
     })
     headerRow.addView(padPill)
@@ -401,7 +420,7 @@ private fun WidgetConfigActivity.buildDpadRemotePreview(theme: ThemeConfig): Vie
         isAllCaps = true
         textSize = 9.5f
         letterSpacing = 0.06f
-        setTextColor(0xFF8E919B.toInt())
+        setTextColor(widgetSubColor())
         setPadding(dp(2), dp(10), dp(2), dp(5))
     })
 
@@ -475,7 +494,7 @@ private fun WidgetConfigActivity.buildDpadPreviewCell(
                 text = getString(R.string.common_ok)
                 textSize = 14.5f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(0xFFFFFFFF.toInt())
+                setTextColor(widgetFgColor())
                 gravity = Gravity.CENTER
                 textAlignment = View.TEXT_ALIGNMENT_CENTER
                 layoutParams = LinearLayout.LayoutParams(
@@ -486,7 +505,7 @@ private fun WidgetConfigActivity.buildDpadPreviewCell(
         } else {
             addView(ImageView(this@buildDpadPreviewCell).apply {
                 setImageResource(iconRes)
-                imageTintList = ColorStateList.valueOf(if (isArrow) 0xFFFFFFFF.toInt() else 0xFFD0D3DC.toInt())
+                imageTintList = ColorStateList.valueOf(widgetFgColor())
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 layoutParams = LinearLayout.LayoutParams(
                     dp(if (isArrow) 23 else 19),
@@ -497,7 +516,7 @@ private fun WidgetConfigActivity.buildDpadPreviewCell(
                 addView(TextView(this@buildDpadPreviewCell).apply {
                     text = shortLbl
                     textSize = 9.5f
-                    setTextColor(0xFF9EA2AE.toInt())
+                    setTextColor(widgetSubColor())
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     gravity = Gravity.CENTER
@@ -717,7 +736,7 @@ private fun WidgetConfigActivity.buildDraggableHorizontalBar(
             }
             addView(ImageView(this@buildDraggableHorizontalBar).apply {
                 setImageResource(iconRes)
-                imageTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
+                imageTintList = ColorStateList.valueOf(widgetFgColor())
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 layoutParams = LinearLayout.LayoutParams(dp(if (showLabels) 20 else 18), dp(if (showLabels) 20 else 18))
             })
@@ -725,7 +744,7 @@ private fun WidgetConfigActivity.buildDraggableHorizontalBar(
                 addView(TextView(this@buildDraggableHorizontalBar).apply {
                     text = shortLbl
                     textSize = 10f
-                    setTextColor(0xFFB4B7C0.toInt())
+                    setTextColor(widgetSubColor())
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     gravity = Gravity.CENTER
@@ -745,10 +764,16 @@ private fun WidgetConfigActivity.buildDraggableHorizontalBar(
     // Dashed "+" slot when fewer than 5 buttons exist
     var addTileView: View? = null
     if (buttons.size < WidgetCommand.MAX_MINI_BUTTONS) {
+        val surfaceColor = widgetSurfaceColor()
+        val addTint = if (kotlin.math.abs(ColorUtil.luminance(accent) - ColorUtil.luminance(surfaceColor)) >= 0.25f) {
+            accent
+        } else {
+            widgetFgColor()
+        }
         val addTile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = widgetBtnBg(d, strokeColor = ColorUtil.withAlpha(accent, 0xCC), dashed = true)
+            background = widgetBtnBg(d, strokeColor = ColorUtil.withAlpha(addTint, 0xCC), dashed = true)
             layoutParams = LinearLayout.LayoutParams(
                 if (buttons.isEmpty()) LinearLayout.LayoutParams.MATCH_PARENT else dp(44),
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -759,7 +784,7 @@ private fun WidgetConfigActivity.buildDraggableHorizontalBar(
                 text = if (buttons.isEmpty()) getString(R.string.widget_add_button_chip) else "+"
                 textSize = if (buttons.isEmpty()) 13f else 20f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(accent)
+                setTextColor(addTint)
                 gravity = Gravity.CENTER
                 textAlignment = View.TEXT_ALIGNMENT_CENTER
                 layoutParams = LinearLayout.LayoutParams(

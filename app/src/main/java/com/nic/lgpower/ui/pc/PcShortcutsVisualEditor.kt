@@ -101,8 +101,10 @@ object PcShortcutsVisualEditor {
     private fun chipColorFor(item: PcShortcutStore.Shortcut, theme: ThemeConfig): Int {
         val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
         return when {
-            sys == PcShortcutStore.SystemAction.SHUTDOWN || sys == PcShortcutStore.SystemAction.REBOOT -> 0xFFFF6B6B.toInt()
-            sys == PcShortcutStore.SystemAction.WAKE_ON_LAN -> 0xFF34C759.toInt()
+            sys == PcShortcutStore.SystemAction.SHUTDOWN || sys == PcShortcutStore.SystemAction.REBOOT ->
+                ColorUtil.dangerText(theme.circleBtnBg)
+            sys == PcShortcutStore.SystemAction.WAKE_ON_LAN ->
+                ColorUtil.successText(theme.circleBtnBg)
             else -> theme.primaryText
         }
     }

@@ -160,11 +160,15 @@ internal fun SetupActivity.refreshNearbyBluetoothDevices() {
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
+            com.nic.lgpower.ui.views.UiKit.applyRipple(this, theme, radiusDp = 0f)
             setPadding((16 * d).toInt(), 0, (16 * d).toInt(), 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, (58 * d).toInt()
             )
-            setOnClickListener { pairAndConnectBluetoothPc(host.address, host.name) }
+            setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                pairAndConnectBluetoothPc(host.address, host.name)
+            }
         }
         row.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -454,11 +458,15 @@ internal fun SetupActivity.refreshBluetoothDevices() {
                 gravity = Gravity.CENTER_VERTICAL
                 isClickable = true
                 isFocusable = true
+                com.nic.lgpower.ui.views.UiKit.applyRipple(this, theme, radiusDp = 0f)
                 setPadding((16 * d).toInt(), 0, (8 * d).toInt(), 0)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, (60 * d).toInt()
                 )
-                setOnClickListener { selectBluetoothPc(host.address, displayName) }
+                setOnClickListener {
+                    it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                    selectBluetoothPc(host.address, displayName)
+                }
             }
             row.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL

@@ -384,6 +384,7 @@ internal fun MainActivity.loadMissingShortcutIcons(
     val snapshot = pendingShortcutIcons[deviceId]?.toList() ?: return
     if (snapshot.isEmpty()) return
     if (!shortcutIconLoadInFlight.add(deviceId)) return
+    val gen = switchGeneration
 
     AppExecutors.io {
         try {
@@ -448,6 +449,7 @@ internal fun MainActivity.loadMissingShortcutIcons(
             }
             var freshShieldIconUrls: Map<String, String?>? = null
             fun lookupFreshShieldUrl(appId: String): String? = synchronized(lookupLock) {
+                if (switchGeneration != gen || !shieldMode) return@synchronized null
                 if (freshShieldIconUrls == null) {
                     val allShieldApps = if (!androidTvMode && shieldClient.isServicePaired()) {
                         shieldClient.listApps()

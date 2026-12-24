@@ -93,6 +93,33 @@ class WidgetCommandRoutingTest {
     }
 
     @Test
+    fun wifiAndBluetoothPcSupportDpadWidgetGridCustomizationAndNoDuplicateBottomBar() {
+        for (pc in listOf(wifiPc, btPc)) {
+            val options = WidgetCommand.dpadSlotOptionsFor(pc, allDevices)
+            assertTrue("${pc.name} D-Pad slot picker includes UP", WidgetCommand.UP in options)
+            assertTrue("${pc.name} D-Pad slot picker includes DOWN", WidgetCommand.DOWN in options)
+            assertTrue("${pc.name} D-Pad slot picker includes LEFT", WidgetCommand.LEFT in options)
+            assertTrue("${pc.name} D-Pad slot picker includes RIGHT", WidgetCommand.RIGHT in options)
+            assertTrue("${pc.name} D-Pad slot picker includes OK", WidgetCommand.OK in options)
+            assertFalse("${pc.name} D-Pad slot picker excludes TV-only INPUT", WidgetCommand.INPUT in options)
+
+            val customGrid = listOf(
+                WidgetCommand.MUTE, WidgetCommand.UP, WidgetCommand.OPEN_PAD,
+                WidgetCommand.LEFT, WidgetCommand.OK, WidgetCommand.RIGHT,
+                WidgetCommand.PREV_TRACK, WidgetCommand.DOWN, WidgetCommand.NEXT_TRACK,
+            )
+            assertEquals(customGrid, WidgetCommand.effectiveDpadSlotsFor(customGrid, pc))
+
+            val defaultGrid = WidgetCommand.defaultDpadSlotsFor(pc)
+            val defaultBottom = WidgetCommand.defaultDpadBottomFor(pc, defaultGrid)
+            assertTrue(
+                "${pc.name} default D-Pad bottom bar has no duplicates with default grid",
+                defaultBottom.none { it in defaultGrid },
+            )
+        }
+    }
+
+    @Test
     fun inputOverlayAppliesOnlyToLgAndRoku() {
         assertTrue(WidgetCommand.requiresInputOverlay(WidgetCommand.INPUT, lgTv))
         assertTrue(WidgetCommand.requiresInputOverlay(WidgetCommand.INPUT, rokuTv))

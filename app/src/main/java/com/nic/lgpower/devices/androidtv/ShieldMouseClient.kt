@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Base64
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
+import com.nic.lgpower.core.DevDiagnostics
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.network.LanNetwork
 import java.io.ByteArrayInputStream
@@ -71,6 +72,7 @@ class ShieldMouseClient(context: Context) {
 
     @Volatile private var activeIp = ""
     @Volatile private var socket: SSLSocket? = null
+    @Volatile private var connectingSocket: SSLSocket? = null
     @Volatile private var outStream: OutputStream? = null
     @Volatile private var connecting = false
     @Volatile private var ready = false
@@ -78,8 +80,13 @@ class ShieldMouseClient(context: Context) {
     @Volatile private var pendingDy = 0
     @Volatile private var flushScheduled = false
     @Volatile private var sessionGeneration = 0
+    @Volatile private var disconnectGeneration = 0
     @Volatile private var keepAliveFuture: ScheduledFuture<*>? = null
     @Volatile private var mouseRangeSent = false
+    @Volatile private var imeFieldActive = false
+    @Volatile private var imeText = ""
+    @Volatile private var imeOpenSeq = 0
+    @Volatile private var lastImeSendAtMs = 0L
 
     private val requestLock = Any()
     private val readyWaiters = java.util.Collections.synchronizedList(ArrayList<CountDownLatch>())
@@ -99,6 +106,8 @@ class ShieldMouseClient(context: Context) {
     @Volatile var onPairingNeeded: (() -> Unit)? = null
     @Volatile var onError: ((String) -> Unit)? = null
     private val connectionListeners = java.util.concurrent.CopyOnWriteArraySet<(Boolean) -> Unit>()
+    private val imeFocusListeners = java.util.concurrent.CopyOnWriteArraySet<(Boolean) -> Unit>()
+    private val imeShowListeners = java.util.concurrent.CopyOnWriteArraySet<(String, String) -> Unit>()
 
     fun addConnectionListener(listener: (Boolean) -> Unit) {
         connectionListeners.add(listener)
@@ -107,6 +116,30 @@ class ShieldMouseClient(context: Context) {
     fun removeConnectionListener(listener: (Boolean) -> Unit) {
         connectionListeners.remove(listener)
     }
+
+    fun addImeFocusListener(listener: (Boolean) -> Unit) {
+        imeFocusListeners.add(listener)
+    }
+
+    fun removeImeFocusListener(listener: (Boolean) -> Unit) {
+        imeFocusListeners.remove(listener)
+    }
+
+    fun addImeShowListener(listener: (imeKey: String, value: String) -> Unit) {
+        imeShowListeners.add(listener)
+    }
+
+    fun removeImeShowListener(listener: (imeKey: String, value: String) -> Unit) {
+        imeShowListeners.remove(listener)
+    }
+
+    fun hasActiveImeField(ip: String = activeIp): Boolean =
+        imeFieldActive && isReadyFor(ip)
+
+    fun currentImeText(ip: String = activeIp): String =
+        if (hasActiveImeField(ip)) imeText else ""
+
+    fun currentImeSessionKey(): String = "nv:$imeOpenSeq"
 
     private fun notifyConnectionChanged(connected: Boolean) {
         connectionListeners.forEach { it(connected) }
@@ -131,12 +164,28 @@ class ShieldMouseClient(context: Context) {
         if (ip == activeIp) disconnect()
     }
 
+    fun diagnosticStatus(targetIp: String = activeIp): String {
+        val state = when {
+            ready && outStream != null && socket?.isClosed == false -> "READY"
+            connecting || connectingSocket != null -> "CONNECTING"
+            else -> "CLOSED"
+        }
+        val ipShow = targetIp.ifBlank { activeIp }.ifBlank { "-" }
+        val paired = targetIp.isNotBlank() && isPaired(targetIp)
+        return "8987=$state ip=$ipShow paired=$paired imeActive=$imeFieldActive"
+    }
+
     fun connectIfPaired(ip: String) {
         connectIfPaired(ip, waiter = null)
     }
 
     private fun connectIfPaired(ip: String, waiter: CountDownLatch?) {
         if (ip.isBlank()) {
+            waiter?.countDown()
+            return
+        }
+        if (DevDiagnostics.isShield8987Blocked(prefs)) {
+            DevDiagnostics.log("Shield8987", "connectIfPaired blocked by dev override (ip=$ip)")
             waiter?.countDown()
             return
         }
@@ -190,14 +239,17 @@ class ShieldMouseClient(context: Context) {
      */
     fun fetchInstalledApps(ip: String, timeoutMs: Long = 6_000L): List<DeviceApp>? {
         if (ip.isBlank() || !isPaired(ip)) return null
+        val startDisconnectGen = disconnectGeneration
         synchronized(requestLock) {
             repeat(2) { attempt ->
+                if (disconnectGeneration != startDisconnectGen) return null
                 if (!ensureConnectedBlocking(ip)) return null
+                if (disconnectGeneration != startDisconnectGen) return null
                 val waiter = ResponseWaiter<List<DeviceApp>>()
                 appListWaiter.set(waiter)
                 if (!sendRaw(ShieldMouseProto.listAppsPacket())) {
                     appListWaiter.compareAndSet(waiter, null)
-                    if (attempt == 1) return cachedAppsByIp[ip]
+                    if (disconnectGeneration != startDisconnectGen || attempt == 1) return cachedAppsByIp[ip]
                     return@repeat
                 }
                 val result = waiter.await(timeoutMs)
@@ -206,6 +258,7 @@ class ShieldMouseClient(context: Context) {
                     cachedAppsByIp[ip] = result
                     return result
                 }
+                if (disconnectGeneration != startDisconnectGen) return cachedAppsByIp[ip]
                 if (attempt == 0) {
                     // Socket may have been half-open; force reconnect for the retry attempt.
                     synchronized(sessionLock) { closeSessionLocked() }
@@ -223,19 +276,23 @@ class ShieldMouseClient(context: Context) {
      */
     fun launchApp(ip: String, packageName: String, timeoutMs: Long = 3_500L): Boolean? {
         if (ip.isBlank() || packageName.isBlank() || !isPaired(ip)) return null
+        val startDisconnectGen = disconnectGeneration
         synchronized(requestLock) {
             repeat(2) { attempt ->
+                if (disconnectGeneration != startDisconnectGen) return null
                 if (!ensureConnectedBlocking(ip)) return null
+                if (disconnectGeneration != startDisconnectGen) return null
                 val waiter = ResponseWaiter<Boolean>()
                 appStartWaiter.set(waiter)
                 if (!sendRaw(ShieldMouseProto.startAppPacket(packageName))) {
                     appStartWaiter.compareAndSet(waiter, null)
-                    if (attempt == 1) return null
+                    if (disconnectGeneration != startDisconnectGen || attempt == 1) return null
                     return@repeat
                 }
                 val started = waiter.await(timeoutMs)
                 appStartWaiter.compareAndSet(waiter, null)
                 if (started != null) return started
+                if (disconnectGeneration != startDisconnectGen) return null
                 if (attempt == 0) {
                     synchronized(sessionLock) { closeSessionLocked() }
                 } else {
@@ -300,10 +357,63 @@ class ShieldMouseClient(context: Context) {
     fun sendMenuKey(ip: String = activeIp): Boolean =
         sendKeyTap(ip, ShieldMouseProto.KEY_EVDEV_MENU)
 
+    /** Commits [text] into the active Shield text field via native SERVICE_IME (1004). */
+    fun sendImeCommitText(ip: String, text: String): Boolean {
+        if (ip.isBlank() || text.isEmpty() || !isPaired(ip)) return false
+        lastImeSendAtMs = System.currentTimeMillis()
+        repeat(2) { attempt ->
+            if (!ensureConnectedBlocking(ip, timeoutMs = 2_000L)) return false
+            if (sendRaw(ShieldMouseProto.imeCommitTextPacket(text))) {
+                imeText += text
+                return true
+            }
+            if (attempt == 1) return false
+        }
+        return false
+    }
+
+    /** Replaces the active Shield text buffer and cursor via native SERVICE_IME (1004). */
+    fun sendImeSetText(
+        ip: String,
+        text: String,
+        selStart: Int = text.length,
+        selEnd: Int = text.length,
+    ): Boolean {
+        if (ip.isBlank() || !isPaired(ip)) return false
+        lastImeSendAtMs = System.currentTimeMillis()
+        repeat(2) { attempt ->
+            if (!ensureConnectedBlocking(ip, timeoutMs = 2_000L)) return false
+            if (sendRaw(ShieldMouseProto.imeSetTextPacket(text, selStart, selEnd))) {
+                imeText = text
+                return true
+            }
+            if (attempt == 1) return false
+        }
+        return false
+    }
+
+    fun sendImeBackspace(ip: String): Boolean =
+        sendKeyTap(ip, ShieldMouseProto.KEY_EVDEV_BACKSPACE)
+
+    fun sendImeSubmit(ip: String): Boolean {
+        if (ip.isBlank() || !isPaired(ip)) return false
+        repeat(2) { attempt ->
+            if (!ensureConnectedBlocking(ip, timeoutMs = 2_000L)) return false
+            if (sendRaw(ShieldMouseProto.submitKeyPacket())) return true
+            if (attempt == 1) return false
+        }
+        return false
+    }
+
     fun disconnect() {
+        val hadSock = socket != null || connectingSocket != null
         synchronized(sessionLock) {
+            disconnectGeneration++
             sessionGeneration++
             closeSessionLocked()
+        }
+        if (hadSock) {
+            DevDiagnostics.log("Shield8987", "disconnect gen=$disconnectGeneration ip=${activeIp.ifBlank { "-" }}")
         }
         val oldPin = pinSocket
         pinSocket = null
@@ -537,6 +647,13 @@ class ShieldMouseClient(context: Context) {
                 throw e
             }
             sock = ssl
+            synchronized(sessionLock) {
+                if (sessionGeneration != gen) {
+                    runCatching { ssl.close() }
+                    return
+                }
+                connectingSocket = ssl
+            }
             ssl.tcpNoDelay = true
             ssl.keepAlive = true
             ssl.soTimeout = 4_000
@@ -572,6 +689,7 @@ class ShieldMouseClient(context: Context) {
             }
 
             synchronized(sessionLock) {
+                if (connectingSocket === sock) connectingSocket = null
                 if (sessionGeneration != gen) {
                     runCatching { sock.close() }
                     return
@@ -598,6 +716,11 @@ class ShieldMouseClient(context: Context) {
             }
             onReady?.invoke()
             notifyConnectionChanged(true)
+            // Do NOT send imeQueryStatePacket() (08ec0712020806) on connect: NVIDIA's BeyonderServer
+            // immediately switches Shield's system default_input_method to BeyonderIME ("Use the
+            // keyboard on your mobile device") and never restores Gboard on disconnect. The stock
+            // NVIDIA SHIELD TV app never sends 08ec07 on connect either.
+            DevDiagnostics.log("Shield8987", "connected ip=$ip")
 
             while (true) {
                 val (service, body) = ShieldMouseProto.readPacket(inp)
@@ -611,12 +734,74 @@ class ShieldMouseClient(context: Context) {
                             break
                         }
                     }
+                    ShieldMouseProto.SERVICE_IME -> {
+                        val ev = ShieldMouseProto.parseImeMessage(body)
+                        val fieldSummary = ShieldProto.parseFields(body)
+                            .joinToString(",") { "${it.number}:${it.wireType}" }
+                        android.util.Log.d(
+                            "TVPowerIme",
+                            "8987 SERVICE_IME fields=[$fieldSummary] ev=${ev::class.simpleName} active=$imeFieldActive",
+                        )
+                        DevDiagnostics.log(
+                            "Shield8987",
+                            "SERVICE_IME ev=${ev::class.simpleName} fields=[$fieldSummary] active=$imeFieldActive",
+                        )
+                        when (ev) {
+                            is ShieldMouseProto.ImeEvent.Show -> {
+                                val wasActive = imeFieldActive
+                                imeFieldActive = true
+                                imeText = ev.text
+                                val fresh = !wasActive ||
+                                    (System.currentTimeMillis() - lastImeSendAtMs > 600L)
+                                if (fresh) imeOpenSeq++
+                                imeFocusListeners.forEach { it(true) }
+                                if (fresh) {
+                                    val key = currentImeSessionKey()
+                                    imeShowListeners.forEach { it(key, imeText) }
+                                }
+                            }
+                            is ShieldMouseProto.ImeEvent.TextUpdate -> {
+                                val wasActive = imeFieldActive
+                                imeFieldActive = true
+                                imeText = ev.text
+                                val fresh = !wasActive &&
+                                    (System.currentTimeMillis() - lastImeSendAtMs > 600L)
+                                if (fresh) imeOpenSeq++
+                                imeFocusListeners.forEach { it(true) }
+                                if (fresh) {
+                                    val key = currentImeSessionKey()
+                                    imeShowListeners.forEach { it(key, imeText) }
+                                }
+                            }
+                            is ShieldMouseProto.ImeEvent.Inactive -> {
+                                if (imeFieldActive) {
+                                    imeFieldActive = false
+                                    imeText = ""
+                                    imeFocusListeners.forEach { it(false) }
+                                }
+                            }
+                            is ShieldMouseProto.ImeEvent.Ack,
+                            is ShieldMouseProto.ImeEvent.Other -> Unit
+                        }
+                    }
                     ShieldMouseProto.SERVICE_APP -> {
                         when (val resp = ShieldMouseProto.parseAppResponse(body)) {
                             is ShieldMouseProto.AppResponse.AppList -> appListWaiter.getAndSet(null)?.complete(resp.apps)
                             is ShieldMouseProto.AppResponse.StartResult -> appStartWaiter.getAndSet(null)?.complete(resp.success)
                             is ShieldMouseProto.AppResponse.Other -> Unit
                         }
+                    }
+                    else -> {
+                        val fieldSummary = ShieldProto.parseFields(body)
+                            .joinToString(",") { "${it.number}:${it.wireType}" }
+                        android.util.Log.d(
+                            "TVPowerIme",
+                            "8987 svc=$service len=${body.size} fields=[$fieldSummary]",
+                        )
+                        DevDiagnostics.log(
+                            "Shield8987",
+                            "rx svc=$service len=${body.size} fields=[$fieldSummary]",
+                        )
                     }
                 }
             }
@@ -626,6 +811,7 @@ class ShieldMouseClient(context: Context) {
             }
         } finally {
             synchronized(sessionLock) {
+                if (connectingSocket === sock) connectingSocket = null
                 if (sessionGeneration == gen) {
                     closeSessionLocked()
                 }
@@ -638,12 +824,17 @@ class ShieldMouseClient(context: Context) {
         keepAliveFuture?.cancel(false)
         keepAliveFuture = null
         val wasReady = ready
+        val wasImeActive = imeFieldActive
         mouseRangeSent = false
+        imeFieldActive = false
+        imeText = ""
         connecting = false
         ready = false
         outStream = null
         val oldSocket = socket
+        val oldConnecting = connectingSocket
         socket = null
+        connectingSocket = null
         synchronized(readyWaiters) {
             readyWaiters.forEach { it.countDown() }
         }
@@ -655,11 +846,19 @@ class ShieldMouseClient(context: Context) {
             pendingDy = 0
             flushScheduled = false
         }
+        if (wasImeActive) {
+            imeFocusListeners.forEach { it(false) }
+        }
         if (wasReady) {
             notifyConnectionChanged(false)
         }
-        if (oldSocket != null) {
-            AppExecutors.io { runCatching { oldSocket.close() } }
+        if (oldSocket != null || oldConnecting != null) {
+            AppExecutors.io {
+                if (oldSocket != null) runCatching { oldSocket.close() }
+                if (oldConnecting != null && oldConnecting !== oldSocket) {
+                    runCatching { oldConnecting.close() }
+                }
+            }
         }
     }
 

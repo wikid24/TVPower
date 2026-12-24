@@ -131,6 +131,7 @@ internal fun MainActivity.showNumpadSheet() {
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(theme.circleBtnBg)
+            setStroke(dp(1), theme.btnGhostBorder)
         }
         layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
         setRipple(this, ripple)
@@ -159,6 +160,7 @@ internal fun MainActivity.showNumpadSheet() {
         background = GradientDrawable().apply {
             setColor(if (isAccent) accent else keyBgColor)
             cornerRadius = 14f * d
+            if (!isAccent) setStroke(dp(1), theme.btnGhostBorder)
         }
         setRipple(this, ripple, 14f)
         setOnClickListener {
@@ -287,6 +289,7 @@ internal fun MainActivity.showNumpadSheet() {
         setGravity(Gravity.BOTTOM)
         addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         setDimAmount(0.55f)
+        attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
     }
     attachSheetDragToDismiss(dialog, root, handleZone, headerRow)
     com.nic.lgpower.ui.views.UiKit.applyBottomSheetInsets(dialog, root)

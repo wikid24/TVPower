@@ -1293,4 +1293,10 @@
     <string name="pc_right_click_desc">Clic droit</string>
     <string name="settings_swap_pills">Inverser Volume et bouton droit</string>
     <string name="settings_swap_pills_sub">Placer le volume à droite du pavé directionnel pour un accès facile d\'une main</string>
+    <string name="lights_confirm_delete_group_fmt">Supprimer le groupe « %1$s » ? Les lampes individuelles restent enregistrées.</string>
+    <string name="lights_confirm_remove_light_fmt">Retirer « %1$s » de ce profil Maison connectée ?</string>
+    <string name="lights_confirm_delete_preset_fmt">Supprimer le préréglage « %1$s » ?</string>
+    <string name="lights_confirm_reset_presets">Restaurer les préréglages lumineux par défaut et remplacer votre liste actuelle ?</string>
+    <string name="dev_lab_badge">DEV</string>
+    <string name="dev_lab_title">Labo de test développeur</string>
 </resources>

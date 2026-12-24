@@ -94,6 +94,13 @@ internal fun MainActivity.setStatus(status: MainActivity.TvStatus) {
 internal fun MainActivity.startWatching() {
     stopWatching?.invoke()
     stopWatching = null
+    if (!shieldMode || isDemoActive()) {
+        // Release any warm Shield / Android TV IME sessions (ports 6466 & 8987) immediately when
+        // controlling another remote or Demo Mode so Shield never keeps showing "Use the keyboard
+        // on your mobile device".
+        ShieldClient.disconnectShared()
+        com.nic.lgpower.devices.androidtv.ShieldMouseClient.peekInstance()?.disconnect()
+    }
     if (noDeviceMode) {
         setStatus(MainActivity.TvStatus.CHECKING)
         stopWatching = {}
@@ -249,6 +256,24 @@ internal fun MainActivity.startWatching() {
             shieldMouseClient.connectIfPaired(targetIp)
             cb
         } else null
+        val onShieldImeShow: (String, String) -> Unit = { imeKey, _ ->
+            runOnUiThread {
+                if (!watchAlive.get() || !shieldMode || isDemoActive() || isFinishing || isDestroyed) {
+                    return@runOnUiThread
+                }
+                if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                    textInputDialog?.isShowing != true &&
+                    lastAutoOpenedShieldImeKey != imeKey
+                ) {
+                    lastAutoOpenedShieldImeKey = imeKey
+                    showTextInputDialog()
+                }
+            }
+        }
+        val shieldMouseImeShowListener: ((String, String) -> Unit)? = if (!androidTvMode) {
+            shieldMouseClient.addImeShowListener(onShieldImeShow)
+            onShieldImeShow
+        } else null
         shieldClient.onVolumeChanged = { info ->
             runOnUiThread {
                 if (!watchAlive.get()) return@runOnUiThread
@@ -256,6 +281,7 @@ internal fun MainActivity.startWatching() {
                 if (lvl != null) setVolumeState(lvl, info.muted) else applyMuteUi(info.muted)
             }
         }
+        shieldClient.onImeShowRequested = onShieldImeShow
         val stopShield = shieldClient.watchConnection(keepSocketOnStop = true) { st ->
             runOnUiThread {
                 lastRemoteStatus = st
@@ -265,7 +291,9 @@ internal fun MainActivity.startWatching() {
         stopWatching = {
             watchAlive.set(false)
             shieldClient.onVolumeChanged = null
+            shieldClient.onImeShowRequested = null
             shieldMouseListener?.let { shieldMouseClient.removeConnectionListener(it) }
+            shieldMouseImeShowListener?.let { shieldMouseClient.removeImeShowListener(it) }
             stopShield()
         }
         updateShieldStatusDot()

@@ -23,9 +23,17 @@ internal object ShieldMouseProto {
     const val SERVICE_HANDSHAKE = 1
     const val SERVICE_AUTH = 10
     const val SERVICE_VIRTUAL_INPUT = 1001
+    const val SERVICE_IME = 1004
     const val SERVICE_APP = 1009
 
     const val CAPABILITIES_ALL = 0x13ffb
+
+    // Native Shield IME commands (SERVICE_IME = 1004, wire tag 08 ec 07)
+    const val IME_CMD_COMMIT_TEXT = 1
+    const val IME_CMD_ACK = 3
+    const val IME_CMD_QUERY_STATE = 6
+    const val IME_CMD_STATE = 7
+    const val IME_CMD_SET_TEXT = 8
 
     // Auth commands
     const val AUTH_ACCESS = 1000
@@ -49,11 +57,14 @@ internal object ShieldMouseProto {
     const val MOUSE_SET_RANGE = 12
     const val MOUSE_COMMAND = 20
 
+    const val INPUT_SUBMIT = 1
     const val INPUT_KEY = 10
     const val INPUT_BUTTON = 10
     const val INPUT_RELATIVE = 20
     const val INPUT_WHEEL = 22
 
+    const val KEY_EVDEV_BACKSPACE = 14
+    const val KEY_EVDEV_ENTER = 28
     const val KEY_EVDEV_UP = 103
     const val KEY_EVDEV_LEFT = 105
     const val KEY_EVDEV_RIGHT = 106
@@ -134,6 +145,10 @@ internal object ShieldMouseProto {
 
         fun bytes(field: Int, value: ByteArray) {
             if (value.isEmpty()) return
+            bytesAlways(field, value)
+        }
+
+        fun bytesAlways(field: Int, value: ByteArray) {
             writeVarint(out, ((field shl 3) or 2).toLong())
             writeVarint(out, value.size.toLong())
             out.write(value)
@@ -197,14 +212,26 @@ internal object ShieldMouseProto {
         }
     }
 
-    fun helloPacket(name: String = "TV Power"): ByteArray {
+    fun helloPacket(
+        name: String = "TV Power",
+        capabilities: Int = CAPABILITIES_ALL,
+        command: Int = 1,
+    ): ByteArray {
         val body = Writer().apply {
-            uint32(1, 1) // command
+            uint32(1, command)
             string(2, name)
             uint32(3, 1) // os
-            uint32(5, CAPABILITIES_ALL)
+            if (capabilities > 0) uint32(5, capabilities) else uint32Always(5, 0)
         }.toByteArray()
         return packet(SERVICE_HANDSHAKE, body)
+    }
+
+    /** Sends a bare command ID on [service] (used by Developer Test Lab protocol probes). */
+    fun simpleServiceCommandPacket(service: Int, command: Int): ByteArray {
+        val body = Writer().apply {
+            uint32Always(1, command)
+        }.toByteArray()
+        return packet(service, body)
     }
 
     /**
@@ -279,6 +306,96 @@ internal object ShieldMouseProto {
             packedSint32(6, values)
         }.toByteArray()
         return packet(SERVICE_VIRTUAL_INPUT, body)
+    }
+
+    fun submitKeyPacket(): ByteArray {
+        val body = Writer().apply {
+            uint32(1, MOUSE_COMMAND)
+            uint32(2, ACCESSORY_REMOTE)
+            uint32(4, INPUT_SUBMIT)
+            packedSint32(6, intArrayOf(KEY_EVDEV_ENTER))
+        }.toByteArray()
+        return packet(SERVICE_VIRTUAL_INPUT, body)
+    }
+
+    /** Commits [text] at the current cursor via NVIDIA Shield's native SERVICE_IME (1004). */
+    fun imeCommitTextPacket(text: String, newCursorPos: Int = 1): ByteArray {
+        val body = Writer().apply {
+            uint32(1, IME_CMD_COMMIT_TEXT)
+            string(2, text)
+            uint32(3, newCursorPos)
+        }.toByteArray()
+        return packet(SERVICE_IME, body)
+    }
+
+    /** Sets the full text buffer and selection `[selStart, selEnd]` via SERVICE_IME (1004). */
+    fun imeSetTextPacket(
+        text: String,
+        selStart: Int = text.length,
+        selEnd: Int = text.length,
+    ): ByteArray {
+        val body = Writer().apply {
+            uint32(1, IME_CMD_SET_TEXT)
+            bytesAlways(2, text.toByteArray(Charsets.UTF_8))
+            packedSint32(6, intArrayOf(selStart, selEnd))
+        }.toByteArray()
+        return packet(SERVICE_IME, body)
+    }
+
+    /** Queries current IME / active-app state from Shield over SERVICE_IME (1004). */
+    fun imeQueryStatePacket(): ByteArray {
+        val body = Writer().apply {
+            uint32(1, IME_CMD_QUERY_STATE)
+        }.toByteArray()
+        return packet(SERVICE_IME, body)
+    }
+
+    sealed class ImeEvent {
+        data class Show(val text: String, val packageName: String = "") : ImeEvent()
+        data class TextUpdate(val text: String) : ImeEvent()
+        data class Inactive(val packageName: String = "") : ImeEvent()
+        data object Ack : ImeEvent()
+        data class Other(val command: Int) : ImeEvent()
+    }
+
+    fun parseImeMessage(body: ByteArray): ImeEvent {
+        val f = ShieldProto.parseFields(body)
+        val cmd = f.firstOrNull { it.number == 1 && it.wireType == 0 }?.varint?.toInt()
+            ?: return ImeEvent.Other(0)
+        val bodyText = f.firstOrNull { it.number == 2 && it.wireType == 2 }?.bytes
+            ?.toString(Charsets.UTF_8)
+        val hasSelection = f.any { it.number == 6 && it.wireType == 2 }
+        val editorBytes = f.firstOrNull { it.number == 4 && it.wireType == 2 }?.bytes
+        val editorFields = editorBytes?.let { ShieldProto.parseFields(it) }.orEmpty()
+        val pkgName = editorFields.firstOrNull { it.number == 8 && it.wireType == 2 }?.bytes
+            ?.toString(Charsets.UTF_8).orEmpty()
+        // When no textbox is focused (e.g. Home screen), Shield's SERVICE_IME cmd=7 EditorInfo
+        // carries only locale (field 4) and packageName (field 8). When a textbox IS focused,
+        // EditorInfo includes inputType/imeOptions/hint/fieldId (fields 1,2,3,5,6,7) or body
+        // includes text/selection (fields 2 or 6).
+        val editorHasActiveInput = editorFields.any { ef ->
+            ef.number != 4 && ef.number != 8 && (
+                (ef.wireType == 0 && ef.varint != 0L) ||
+                    (ef.wireType == 2 && ef.bytes.isNotEmpty())
+                )
+        }
+        return when (cmd) {
+            IME_CMD_ACK -> ImeEvent.Ack
+            IME_CMD_STATE -> {
+                if (editorHasActiveInput || bodyText != null || hasSelection) {
+                    ImeEvent.Show(text = bodyText.orEmpty(), packageName = pkgName)
+                } else {
+                    ImeEvent.Inactive(packageName = pkgName)
+                }
+            }
+            IME_CMD_SET_TEXT -> ImeEvent.TextUpdate(text = bodyText.orEmpty())
+            else -> when {
+                editorHasActiveInput || bodyText != null || hasSelection ->
+                    ImeEvent.Show(text = bodyText.orEmpty(), packageName = pkgName)
+                cmd == 4 || cmd == 5 -> ImeEvent.Inactive(packageName = pkgName)
+                else -> ImeEvent.Other(cmd)
+            }
+        }
     }
 
     data class AuthMsg(val command: Int, val detail: ByteArray)

@@ -241,21 +241,8 @@ class WidgetConfigActivity : ComponentActivity() {
         dpadCustomized = b.getBoolean("w_dpad_custom", dpadCustomized)
     }
 
-    internal fun resolveEffectiveTarget(): TvStore.Tv? {
-        if (kind == WidgetKind.DPAD_REMOTE) {
-            val controllable = QuickAccessPrefs.controllableDevices(prefs)
-            if (controllable.isEmpty()) return null
-            if (targetDeviceId.isNotBlank()) {
-                controllable.firstOrNull { it.id == targetDeviceId }?.let { return it }
-            }
-            val active = TvStore.active(prefs)
-            if (active != null && DeviceCapabilities.forDevice(active).supportsTvNav) return active
-            return controllable.firstOrNull { DeviceCapabilities.forDevice(it).supportsTvNav }
-                ?: active
-                ?: controllable.first()
-        }
-        return QuickAccessPrefs.resolveControllableDevice(prefs, targetDeviceId)
-    }
+    internal fun resolveEffectiveTarget(): TvStore.Tv? =
+        QuickAccessPrefs.resolveControllableDevice(prefs, targetDeviceId)
 
     internal fun syncButtonsForTargetChange() {
         val target = resolveEffectiveTarget()
@@ -421,7 +408,7 @@ class WidgetConfigActivity : ComponentActivity() {
                     value = QuickAccessPrefs.targetDisplayLabel(this, prefs, targetDeviceId),
                     theme = theme,
                 ) {
-                    openDevicePicker(theme, filter = { DeviceCapabilities.forDevice(it).supportsTvNav })
+                    openDevicePicker(theme)
                 })
                 card.addView(divider(theme))
                 card.addView(infoRow(

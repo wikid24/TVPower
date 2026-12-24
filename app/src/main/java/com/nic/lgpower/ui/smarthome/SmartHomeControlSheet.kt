@@ -43,6 +43,9 @@ import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
+import com.nic.lgpower.ui.views.UiKit
+import com.nic.lgpower.ui.views.isAlive
+import com.nic.lgpower.ui.views.showWarningSheet
 import com.nic.lgpower.ui.views.WrapLayout
 
 // ── 1-Tap Light / Group Settings & Control Sheet (inline editable name + instant keyboard) ──
@@ -500,15 +503,24 @@ fun SmartHomeUi.showControlSheet(
         manageRow.addView(Button(activity).apply {
             text = activity.getString(R.string.lights_delete_group)
             isAllCaps = false
-            setTextColor(SmartHomeUi.REMOVE_RED)
+            setTextColor(ColorUtil.dangerText(theme.surfaceBg))
             background = GradientDrawable().apply {
                 cornerRadius = 10f * d; setColor(0); setStroke(dp(1f), theme.btnGhostBorder)
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).also { it.marginEnd = dp(8f) }
             setOnClickListener {
-                SmartHomeStore.removeGroup(prefs, profileId, group.id)
-                structureDirty = true
-                dialog.dismiss()
+                activity.showWarningSheet(
+                    chipText = activity.getString(R.string.lights_delete_group),
+                    title = activity.getString(R.string.lights_delete_group),
+                    body = activity.getString(R.string.lights_confirm_delete_group_fmt, group.name),
+                    buttonText = activity.getString(R.string.common_delete),
+                    cancelClosesScreen = false,
+                    onAccept = {
+                        SmartHomeStore.removeGroup(prefs, profileId, group.id)
+                        structureDirty = true
+                        if (dialog.isShowing) dialog.dismiss()
+                    },
+                )
             }
         })
     } else if (currentTargets.size == 1) {
@@ -516,15 +528,24 @@ fun SmartHomeUi.showControlSheet(
         manageRow.addView(Button(activity).apply {
             text = activity.getString(R.string.lights_remove_light)
             isAllCaps = false
-            setTextColor(SmartHomeUi.REMOVE_RED)
+            setTextColor(ColorUtil.dangerText(theme.surfaceBg))
             background = GradientDrawable().apply {
                 cornerRadius = 10f * d; setColor(0); setStroke(dp(1f), theme.btnGhostBorder)
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).also { it.marginEnd = dp(8f) }
             setOnClickListener {
-                SmartHomeStore.removeDevice(prefs, profileId, dev.id)
-                structureDirty = true
-                dialog.dismiss()
+                activity.showWarningSheet(
+                    chipText = activity.getString(R.string.lights_remove_light),
+                    title = activity.getString(R.string.lights_remove_light),
+                    body = activity.getString(R.string.lights_confirm_remove_light_fmt, dev.name),
+                    buttonText = activity.getString(R.string.common_remove),
+                    cancelClosesScreen = false,
+                    onAccept = {
+                        SmartHomeStore.removeDevice(prefs, profileId, dev.id)
+                        structureDirty = true
+                        if (dialog.isShowing) dialog.dismiss()
+                    },
+                )
             }
         })
     }
@@ -554,6 +575,9 @@ fun SmartHomeUi.showControlSheet(
         clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
-    dialog.show()
+    if (activity.isAlive()) {
+        UiKit.bindDestroyAutoDismiss(dialog)
+        dialog.show()
+    }
 }
 

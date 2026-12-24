@@ -148,10 +148,10 @@ class AirMouseScrollWheelView @JvmOverloads constructor(
         pillClipPath.addRoundRect(pillRect, pillRadius, pillRadius, Path.Direction.CW)
 
         val trackW = (w * 0.34f).coerceIn(10f * density, 18f * density)
-        val topMargin = (h * 0.25f).coerceAtLeast(22f * density)
+        val topMargin = (h * 0.22f).coerceIn(8f * density, 22f * density)
         val cx = w * 0.5f
-        val wheelTop = topMargin.coerceAtMost(h * 0.44f)
-        val wheelBottom = (h - topMargin).coerceAtLeast(h * 0.56f)
+        val wheelTop = topMargin.coerceAtMost(h * 0.36f)
+        val wheelBottom = (h - topMargin).coerceAtLeast(h * 0.64f)
         wheelRect.set(cx - trackW * 0.5f, wheelTop, cx + trackW * 0.5f, wheelBottom)
         val wheelRadius = trackW * 0.5f
         wheelClipPath.reset()

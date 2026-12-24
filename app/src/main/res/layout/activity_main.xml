@@ -1194,6 +1194,25 @@
     </LinearLayout>
 </ScrollView>
 
+<!-- Developer Test Lab button — top-left corner (only visible in Developer Mode) -->
+<TextView
+    android:id="@+id/btn_dev_tools"
+    android:layout_width="wrap_content"
+    android:layout_height="30dp"
+    android:layout_gravity="top|start"
+    android:layout_marginStart="12dp"
+    android:layout_marginTop="19dp"
+    android:gravity="center"
+    android:paddingHorizontal="10dp"
+    android:text="@string/dev_lab_badge"
+    android:textSize="11sp"
+    android:textStyle="bold"
+    android:letterSpacing="0.08"
+    android:clickable="true"
+    android:focusable="true"
+    android:visibility="gone"
+    android:contentDescription="@string/dev_lab_title" />
+
 <!-- Status dot + settings button — top-right corner -->
 <LinearLayout
     android:layout_width="wrap_content"

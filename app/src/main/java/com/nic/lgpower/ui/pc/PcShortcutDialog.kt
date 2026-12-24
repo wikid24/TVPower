@@ -10,6 +10,7 @@ import android.content.SharedPreferences
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -29,6 +30,7 @@ import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.WrapLayout
+import com.nic.lgpower.ui.views.createDraggableBottomSheet
 import java.util.Locale
 
 /**
@@ -44,19 +46,106 @@ fun Activity.showPcCategoryVisibilityDialog(
     }.toTypedArray()
     val checked = BooleanArray(cats.size) { i -> PcShortcutStore.isCategoryVisible(prefs, cats[i].key) }
 
-    AlertDialog.Builder(this)
-        .setTitle(R.string.pc_categories_show_hide)
-        .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-            checked[which] = isChecked
+    val theme = ThemeManager.getActiveTheme(this)
+    val accent = ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg
+    val d = resources.displayMetrics.density
+    fun dp(v: Int) = (v * d).toInt()
+    val sheet = createDraggableBottomSheet(
+        theme = theme,
+        horizontalPaddingDp = 18,
+        bottomPaddingDp = 22,
+        defaultHeightFraction = 0.52f,
+    )
+    val root = sheet.sheetRoot
+    val titleView = TextView(this).apply {
+        text = getString(R.string.pc_categories_show_hide)
+        textSize = 18f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(theme.primaryText)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).also { it.bottomMargin = dp(12) }
+    }
+    root.addView(titleView)
+
+    val listCard = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = GradientDrawable().apply {
+            setColor(theme.surfaceBg)
+            cornerRadius = 14f * d
+            setStroke(dp(1), theme.divider)
         }
-        .setPositiveButton(R.string.common_done) { _, _ ->
+        clipToOutline = true
+    }
+    cats.forEachIndexed { i, _ ->
+        if (i > 0) {
+            listCard.addView(View(this).apply {
+                setBackgroundColor(theme.divider)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
+                    .also { it.marginStart = dp(14) }
+            })
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            isClickable = true
+            isFocusable = true
+        }
+        row.addView(TextView(this).apply {
+            text = labels[i]
+            textSize = 15f
+            setTextColor(theme.primaryText)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .also { it.marginEnd = dp(10) }
+        })
+        val sw = android.widget.Switch(this).apply {
+            isChecked = checked[i]
+            ThemeManager.styleSwitch(this, theme)
+            setOnCheckedChangeListener { _, isChecked -> checked[i] = isChecked }
+        }
+        row.addView(sw)
+        row.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            sw.toggle()
+        }
+        listCard.addView(row)
+    }
+    val scroll = ScrollView(this).apply {
+        isVerticalScrollBarEnabled = false
+        addView(listCard)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        )
+    }
+    root.addView(scroll)
+    root.addView(TextView(this).apply {
+        text = getString(R.string.common_done)
+        textSize = 15f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(ColorUtil.contrastText(accent))
+        gravity = Gravity.CENTER
+        background = GradientDrawable().apply {
+            setColor(accent)
+            cornerRadius = 12f * d
+        }
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(46),
+        ).also { it.topMargin = dp(14) }
+        setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             cats.forEachIndexed { i, cat ->
                 PcShortcutStore.setCategoryVisible(prefs, cat.key, checked[i])
             }
             onChanged()
+            sheet.dialog.dismiss()
         }
-        .setNegativeButton(R.string.common_cancel, null)
-        .show()
+    })
+    sheet.bindScrollableContent(scroll, titleView)
+    sheet.show()
 }
 
 /**
@@ -179,7 +268,7 @@ fun Activity.showCustomCategoryDialog(
             } else {
                 getString(R.string.pc_cat_delete_empty_fmt, editing.label)
             }
-            AlertDialog.Builder(this)
+            val delDialog = AlertDialog.Builder(this)
                 .setTitle(R.string.pc_category_delete_title)
                 .setMessage(msg)
                 .setPositiveButton(R.string.common_delete) { _, _ ->
@@ -187,12 +276,16 @@ fun Activity.showCustomCategoryDialog(
                     onChanged()
                 }
                 .setNegativeButton(R.string.common_cancel, null)
-                .show()
+                .create()
+            com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(delDialog)
+            delDialog.show()
+            com.nic.lgpower.ui.views.UiKit.styleAlertDialog(delDialog, theme)
         }
     }
 
     val dialog = builder.create()
     dialog.setOnShowListener {
+        com.nic.lgpower.ui.views.UiKit.styleAlertDialog(dialog, theme)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val clean = nameField.text.toString().trim()
             if (clean.isEmpty()) {
@@ -217,6 +310,7 @@ fun Activity.showCustomCategoryDialog(
             onChanged()
         }
     }
+    com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
 }
 
@@ -479,6 +573,7 @@ fun Activity.showPcShortcutDialog(
     @Suppress("DEPRECATION")
     dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     dialog.setOnShowListener {
+        com.nic.lgpower.ui.views.UiKit.styleAlertDialog(dialog, theme)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val rawSpec = specField.text.toString().trim()
             if (!PcShortcutStore.isValidSpec(rawSpec)) {
@@ -508,6 +603,7 @@ fun Activity.showPcShortcutDialog(
             onChanged()
         }
     }
+    com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
 }
 

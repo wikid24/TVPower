@@ -5,6 +5,7 @@ import android.os.Build
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.CommandResult
+import com.nic.lgpower.core.DevDiagnostics
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.LanHostValidator
@@ -44,6 +45,7 @@ class ShieldClient(
         private val sessionLock = Any()
         private val writeLock = Any()
         @Volatile private var remoteSocket: SSLSocket? = null
+        @Volatile private var connectingSocket: SSLSocket? = null
         @Volatile private var remoteOut: OutputStream? = null
         @Volatile private var connectedIp: String = ""
         @Volatile private var handshakeReady = false
@@ -54,9 +56,21 @@ class ShieldClient(
         @Volatile private var negotiatedFeatures = ShieldProto.FEATURES_ALL
         @Volatile private var imeFieldCounter = 0
         @Volatile private var imeValue = ""
+        @Volatile private var imeStart = 0
+        @Volatile private var imeEnd = 0
+        @Volatile private var hasServerImeValue = false
         @Volatile private var imeCounter = 0
-        @Volatile private var hasImeFieldCounter = false
         @Volatile private var hasImeCounter = false
+        @Volatile private var hasImeFieldCounter = false
+        @Volatile private var imeFieldActive = false
+        @Volatile private var imeOpenSeq = 0
+        @Volatile private var currentApp = ""
+        @Volatile private var lastTextSendAtMs = 0L
+        @Volatile private var lastBatchEditSentAtMs = 0L
+        @Volatile private var lastBatchEditSeq = 0
+        private val imeStateLock = java.util.concurrent.locks.ReentrantLock()
+        private val imeStateChanged = imeStateLock.newCondition()
+        @Volatile private var imeStateSeq = 0
         @Volatile private var readyLatch = CountDownLatch(1)
         @Volatile private var voiceLatch: CountDownLatch? = null
         @Volatile private var voiceSessionId: Int? = null
@@ -65,10 +79,13 @@ class ShieldClient(
         @Volatile private var held6466CenterDownAtMs = 0L
         @Volatile private var lastEndLongAtMs = 0L
         private var readerGeneration = 0
+        @Volatile private var sessionThread: Thread? = null
+        @Volatile private var inBackoffSleep = false
 
         @Volatile private var sharedStatusChanged: ((Status) -> Unit)? = null
         @Volatile private var sharedVolumeChanged: ((VolumeInfo) -> Unit)? = null
         @Volatile private var sharedImeFocusChanged: ((hasField: Boolean) -> Unit)? = null
+        @Volatile private var sharedImeShowRequested: ((imeKey: String, value: String) -> Unit)? = null
         @Volatile private var sharedVoiceEndedRemotely: ((sessionId: Int) -> Unit)? = null
 
         fun isConnectedTo(ip: String): Boolean =
@@ -77,6 +94,114 @@ class ShieldClient(
                 remoteOut != null &&
                 connectedIp == ip &&
                 remoteSocket?.isClosed == false
+
+        /**
+         * Immediately tears down the shared port-6466 Android TV / Shield session without needing
+         * a [ShieldClient] instance (so non-Shield remotes never leave Shield's IME session active).
+         */
+        fun disconnectShared() {
+            sharedStatusChanged = null
+            sharedVolumeChanged = null
+            sharedImeFocusChanged = null
+            sharedImeShowRequested = null
+            sharedVoiceEndedRemotely = null
+            val toClose: SSLSocket?
+            val toCloseConnecting: SSLSocket?
+            val toCloseOut: OutputStream?
+            val wasReady: Boolean
+            val hadIme: Boolean
+            synchronized(sessionLock) {
+                watching = false
+                sessionActive = false
+                readerGeneration++
+                sessionThread?.interrupt()
+                toClose = remoteSocket
+                toCloseConnecting = connectingSocket
+                toCloseOut = remoteOut
+                wasReady = handshakeReady
+                hadIme = (negotiatedFeatures and ShieldProto.FEATURE_IME) != 0
+                remoteSocket = null
+                connectingSocket = null
+                remoteOut = null
+                connectedIp = ""
+                handshakeReady = false
+                currentStarted = false
+                hasReceivedStart = false
+                readyLatch.countDown()
+                readyLatch = CountDownLatch(1)
+                negotiatedFeatures = ShieldProto.FEATURES_ALL
+                imeCounter = 0
+                imeFieldCounter = 0
+                hasImeCounter = false
+                hasImeFieldCounter = false
+                imeFieldActive = false
+                imeValue = ""
+                imeStart = 0
+                imeEnd = 0
+                hasServerImeValue = false
+                lastBatchEditSentAtMs = 0L
+                currentApp = ""
+                voiceSessionId = null
+                voiceLatch?.countDown()
+                voiceLatch = null
+                heldKeys.clear()
+                heldKeyTransport.entries.removeIf { it.value == 6466 }
+                held6466CenterDownAtMs = 0L
+                lastEndLongAtMs = 0L
+            }
+            if (toClose != null || toCloseConnecting != null) {
+                DevDiagnostics.log(
+                    "Shield6466",
+                    "disconnectShared wasReady=$wasReady hadIme=$hadIme sock=${toClose != null} connSock=${toCloseConnecting != null}",
+                )
+                AppExecutors.io {
+                    // Explicitly relinquish active IME/remote control before closing the socket
+                    // so Android TV releases Virtual Remote Keyboard immediately instead of
+                    // waiting for keepalive timeout.
+                    if (toClose != null && wasReady && hadIme && toCloseOut != null && !toClose.isClosed) {
+                        runCatching {
+                            synchronized(writeLock) {
+                                ShieldProto.writeFrame(toCloseOut, ShieldProto.remoteSetActive(0))
+                            }
+                            DevDiagnostics.log("Shield6466", "sent RemoteSetActive(0) before close")
+                        }
+                        runCatching { Thread.sleep(60L) }
+                    }
+                    if (toClose != null) runCatching { toClose.close() }
+                    if (toCloseConnecting != null && toCloseConnecting !== toClose) {
+                        runCatching { toCloseConnecting.close() }
+                    }
+                }
+            }
+        }
+
+        /** Human-readable live snapshot for the Developer Test Lab. */
+        fun diagnosticStatus(): String {
+            val state = when {
+                handshakeReady && remoteSocket?.isClosed == false -> "READY"
+                sessionActive || connectingSocket != null -> "CONNECTING"
+                else -> "CLOSED"
+            }
+            val hasIme = (negotiatedFeatures and ShieldProto.FEATURE_IME) != 0
+            return "6466=$state ip=${connectedIp.ifBlank { "-" }} " +
+                "feat=0x${negotiatedFeatures.toString(16)}(IME=${if (hasIme) "ON" else "OFF"}) " +
+                "imeActive=$imeFieldActive c=$imeCounter/$imeFieldCounter"
+        }
+
+        /** Developer Test Lab helper: sends an explicit RemoteSetActive([active]) on the live socket. */
+        fun sendRawSetActive(active: Int): Boolean {
+            val out = remoteOut ?: return false
+            return runCatching {
+                synchronized(writeLock) {
+                    ShieldProto.writeFrame(out, ShieldProto.remoteSetActive(active))
+                }
+                DevDiagnostics.log("Shield6466", "manual RemoteSetActive(0x${active.toString(16)}) sent")
+                true
+            }.getOrElse {
+                DevDiagnostics.log("Shield6466", "manual RemoteSetActive failed: ${it.message}")
+                false
+            }
+        }
 
         fun pickDefaultShortcuts(installed: List<DeviceApp>): List<DeviceApp> {
             val preferred = listOf(
@@ -274,15 +399,36 @@ class ShieldClient(
     var onImeFocusChanged: ((hasField: Boolean) -> Unit)?
         get() = sharedImeFocusChanged
         set(value) { sharedImeFocusChanged = value }
+    var onImeShowRequested: ((imeKey: String, value: String) -> Unit)?
+        get() = sharedImeShowRequested
+        set(value) { sharedImeShowRequested = value }
     var onVoiceEndedRemotely: ((sessionId: Int) -> Unit)?
         get() = sharedVoiceEndedRemotely
         set(value) { sharedVoiceEndedRemotely = value }
 
-    fun hasActiveImeField(): Boolean = hasImeFieldCounter
+    fun hasActiveImeField(): Boolean = imeFieldActive
+
+    /**
+     * True when Shield/Android TV is actively echoing `RemoteTextFieldStatus` on port 6466 so
+     * [applyTextEdit] can apply atomic `[start, end) -> value` `RemoteImeBatchEdit` updates
+     * directly against the TV's real text buffer with zero debounce or `KEYCODE_DEL` loops.
+     */
+    fun hasAuthoritativeImeState(): Boolean = hasServerImeValue && imeFieldActive
+
+    /** Stable token identifying the active IME text field instance on Shield/Android TV. */
+    fun currentImeSessionKey(): String = "$imeOpenSeq:$imeCounter"
+
+    /** Returns the current text reported by the focused Shield/Android TV IME field, or empty. */
+    fun currentImeText(): String = if (imeFieldActive) imeValue else ""
 
     fun watchConnection(keepSocketOnStop: Boolean = false, onStatus: (Status) -> Unit): () -> Unit {
         val targetIp = deviceIp
         onStatusChanged = onStatus
+        if (DevDiagnostics.isShield6466Blocked(prefs)) {
+            DevDiagnostics.log("Shield6466", "watchConnection blocked by dev override (ip=$targetIp)")
+            onStatus(Status.Disconnected)
+            return { if (onStatusChanged === onStatus) onStatusChanged = null }
+        }
         synchronized(sessionLock) {
             val reuseLive = watching &&
                 sessionActive &&
@@ -290,6 +436,9 @@ class ShieldClient(
                 connectedIp == targetIp &&
                 (remoteSocket == null || remoteSocket?.isClosed == false)
             if (reuseLive) {
+                if (inBackoffSleep) {
+                    sessionThread?.interrupt()
+                }
                 val gen = readerGeneration
                 val status = when {
                     !handshakeReady -> Status.Connecting
@@ -306,6 +455,7 @@ class ShieldClient(
                                 watching = false
                                 sessionActive = false
                                 readerGeneration++
+                                sessionThread?.interrupt()
                                 closeSocketLocked()
                             }
                         }
@@ -318,7 +468,9 @@ class ShieldClient(
             connectedIp = targetIp
             val gen = ++readerGeneration
             onStatus(Status.Connecting)
-            Thread({ runSessionLoop(gen, targetIp) }, "shield-session-$gen").start()
+            val t = Thread({ runSessionLoop(gen, targetIp) }, "shield-session-$gen")
+            sessionThread = t
+            t.start()
             return {
                 if (keepSocketOnStop) {
                     if (onStatusChanged === onStatus) onStatusChanged = null
@@ -328,6 +480,7 @@ class ShieldClient(
                             watching = false
                             sessionActive = false
                             readerGeneration++
+                            sessionThread?.interrupt()
                             closeSocketLocked()
                         }
                     }
@@ -337,35 +490,39 @@ class ShieldClient(
     }
 
     fun disconnect() {
-        onStatusChanged = null
-        onVolumeChanged = null
-        synchronized(sessionLock) {
-            watching = false
-            sessionActive = false
-            readerGeneration++
-            closeSocketLocked()
-        }
+        disconnectShared()
     }
 
     fun resumeConnection(forceStart: Boolean = false) {
         val targetIp = deviceIp
         if (targetIp.isBlank()) return
+        if (DevDiagnostics.isShield6466Blocked(prefs)) {
+            DevDiagnostics.log("Shield6466", "resumeConnection blocked by dev override (ip=$targetIp)")
+            return
+        }
         synchronized(sessionLock) {
             if (!watching) {
                 if (!forceStart) return
                 watching = true
             }
-            // Do not kill an already-running connection/handshake attempt for the same target IP!
+            // Do not kill an already-running connection/handshake attempt for the same target IP,
+            // but immediately wake the session thread if it is sleeping in reconnect backoff.
             val alreadyLiveOrConnecting = sessionActive &&
                 connectedIp == targetIp &&
                 (!handshakeReady || (remoteSocket != null && remoteSocket?.isClosed == false))
-            if (!alreadyLiveOrConnecting) {
-                closeSocketLocked()
-                sessionActive = true
-                connectedIp = targetIp
-                val gen = ++readerGeneration
-                Thread({ runSessionLoop(gen, targetIp) }, "shield-session-$gen").start()
+            if (alreadyLiveOrConnecting) {
+                if (inBackoffSleep) {
+                    sessionThread?.interrupt()
+                }
+                return
             }
+            closeSocketLocked()
+            sessionActive = true
+            connectedIp = targetIp
+            val gen = ++readerGeneration
+            val t = Thread({ runSessionLoop(gen, targetIp) }, "shield-session-$gen")
+            sessionThread = t
+            t.start()
         }
     }
 
@@ -395,6 +552,13 @@ class ShieldClient(
                         throw e
                     }
                     sock = ssl
+                    synchronized(sessionLock) {
+                        if (!watching || readerGeneration != gen) {
+                            AppExecutors.io { runCatching { ssl.close() } }
+                            return
+                        }
+                        connectingSocket = ssl
+                    }
                     ssl.tcpNoDelay = true
                     ssl.keepAlive = true
                     ssl.soTimeout = 10_000
@@ -404,6 +568,7 @@ class ShieldClient(
                     // Android TV sends keepalive pings every ~5–10 s; 45 s timeout detects half-open drops
                     ssl.soTimeout = 45_000
                     synchronized(sessionLock) {
+                        if (connectingSocket === ssl) connectingSocket = null
                         if (!watching || readerGeneration != gen) {
                             AppExecutors.io { runCatching { sock.close() } }
                             return
@@ -423,7 +588,7 @@ class ShieldClient(
                     val inp = sock.inputStream
                     while (true) {
                         val frame = ShieldProto.readFrame(inp)
-                        handleIncoming(frame)
+                        handleIncoming(frame, targetIp)
                     }
                 } catch (_: Exception) {
                     val toCloseSock = sock
@@ -431,6 +596,7 @@ class ShieldClient(
                         AppExecutors.io { runCatching { toCloseSock.close() } }
                     }
                     synchronized(sessionLock) {
+                        if (connectingSocket === sock) connectingSocket = null
                         if (remoteSocket === sock) closeSocketLocked()
                         if (!watching || readerGeneration != gen) {
                             readyLatch.countDown()
@@ -445,27 +611,66 @@ class ShieldClient(
                         }
                     }
                     onStatusChanged?.invoke(Status.Disconnected)
-                    try { Thread.sleep(backoffMs) } catch (_: InterruptedException) { return }
-                    backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+                    inBackoffSleep = true
+                    val wokenForImmediateReconnect = try {
+                        Thread.sleep(backoffMs)
+                        false
+                    } catch (_: InterruptedException) {
+                        // Clear interrupt flag and check whether we were woken for an immediate
+                        // reconnect vs stopped/superseded.
+                        val keepGoing = synchronized(sessionLock) { watching && readerGeneration == gen }
+                        if (!keepGoing) return
+                        true
+                    } finally {
+                        inBackoffSleep = false
+                    }
+                    backoffMs = if (wokenForImmediateReconnect) 1000L else (backoffMs * 2).coerceAtMost(30_000L)
                 }
             }
         } finally {
             synchronized(sessionLock) {
                 if (readerGeneration == gen) {
                     sessionActive = false
+                    sessionThread = null
+                    inBackoffSleep = false
                 }
             }
         }
     }
 
-    private fun handleIncoming(frame: ByteArray) {
+    /**
+     * Features requested on Android TV Remote Protocol v2 (port 6466) for live sessions.
+     * Always includes `FEATURE_IME`: unlike Shield's port-8987 `BeyonderIME` (which permanently
+     * overwrites `default_input_method` until reboot), port-6466 `AtvRemote` (`ImeBridgeService`)
+     * preserves Gboard (`LatinIME`) and restores it cleanly on disconnect.
+     */
+    internal fun requestedFeaturesForTarget(): Int =
+        if (DevDiagnostics.isShield6466ImeDisabled(prefs)) {
+            ShieldProto.FEATURES_NO_IME
+        } else {
+            ShieldProto.FEATURES_ALL
+        }
+
+    private fun handleIncoming(frame: ByteArray, targetIp: String) {
         when (val msg = ShieldProto.parseRemote(frame)) {
             is ShieldProto.IncomingRemote.Configure -> {
+                val requested = requestedFeaturesForTarget()
                 negotiatedFeatures = if (msg.features != 0) {
-                    msg.features and ShieldProto.FEATURES_ALL
+                    msg.features and requested
                 } else {
-                    ShieldProto.FEATURES_ALL
+                    requested
                 }
+                val hasIme = (negotiatedFeatures and ShieldProto.FEATURE_IME) != 0
+                android.util.Log.d(
+                    "TVPowerIme",
+                    "6466 Configure server=${msg.features} requested=$requested negotiated=$negotiatedFeatures",
+                )
+                DevDiagnostics.log(
+                    "Shield6466",
+                    "Configure ip=$targetIp srv=0x${msg.features.toString(16)} req=0x${requested.toString(16)} " +
+                        "neg=0x${negotiatedFeatures.toString(16)} IME=${if (hasIme) "ON" else "OFF"} " +
+                        "atv=$isGenericAndroidTv paired8987=${shieldService.isPaired(targetIp)}",
+                )
                 val appVersion = runCatching {
                     appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: "1.0"
                 }.getOrDefault("1.0")
@@ -483,6 +688,7 @@ class ShieldClient(
                 writeFrameRaw(ShieldProto.remoteSetActive(negotiatedFeatures))
                 handshakeReady = true
                 readyLatch.countDown()
+                DevDiagnostics.log("Shield6466", "SetActive ready ip=$targetIp neg=0x${negotiatedFeatures.toString(16)}")
                 onStatusChanged?.invoke(
                     if (!hasReceivedStart || currentStarted) Status.Connected else Status.Sleeping
                 )
@@ -506,18 +712,52 @@ class ShieldClient(
                 onVolumeChanged?.invoke(VolumeInfo(pct, msg.muted))
             }
             is ShieldProto.IncomingRemote.ImeKeyInject -> {
+                val appChanged = msg.currentApp.isNotEmpty() && msg.currentApp != currentApp
+                if (msg.currentApp.isNotEmpty()) currentApp = msg.currentApp
                 msg.imeCounter?.let { c ->
                     imeCounter = c
                     hasImeCounter = c != 0
                 }
-                msg.fieldCounter?.let { fc ->
+                val wasActive = imeFieldActive
+                val prevField = imeFieldCounter
+                if (msg.hasStatus) {
+                    val fc = msg.fieldCounter ?: 0
                     imeFieldCounter = fc
-                    hasImeFieldCounter = fc != 0
+                    hasImeFieldCounter = true
+                    imeFieldActive = true
+                    imeValue = msg.value
+                    imeStart = msg.start
+                    imeEnd = msg.end
+                    hasServerImeValue = true
+                    val isOwnEditEcho = System.currentTimeMillis() - lastTextSendAtMs <= 800L
+                    val freshField = !wasActive || (!isOwnEditEcho && imeFieldCounter != prevField)
+                    if (freshField) imeOpenSeq++
+                    signalImeStateChanged()
+                    android.util.Log.d(
+                        "TVPowerIme",
+                        "6466 ImeKeyInject(status) c=$imeCounter fc=$imeFieldCounter len=${msg.value.length} fresh=$freshField",
+                    )
+                    onImeFocusChanged?.invoke(true)
+                    if (freshField && !isOwnEditEcho) {
+                        onImeShowRequested?.invoke(currentImeSessionKey(), imeValue)
+                    }
+                } else if (appChanged) {
+                    // Android TV sends bare ImeKeyInject(app_info) pings on keypresses in the same
+                    // app; only reset field focus when switching to a different app.
+                    imeFieldCounter = 0
+                    hasImeFieldCounter = false
+                    imeFieldActive = false
+                    imeValue = ""
+                    imeStart = 0
+                    imeEnd = 0
+                    hasServerImeValue = false
+                    signalImeStateChanged()
+                    onImeFocusChanged?.invoke(hasActiveImeField())
                 }
-                imeValue = msg.value
-                onImeFocusChanged?.invoke(hasImeFieldCounter)
             }
             is ShieldProto.IncomingRemote.ImeBatchEdit -> {
+                // Match androidtvremote2 PR #51: never overwrite known counters from incoming
+                // ImeBatchEdit frames (which caused Shield/Android TV to reject subsequent edits).
                 if (!hasImeCounter && msg.imeCounter != null) {
                     imeCounter = msg.imeCounter
                     hasImeCounter = msg.imeCounter != 0
@@ -528,10 +768,35 @@ class ShieldClient(
                 }
             }
             is ShieldProto.IncomingRemote.ImeState -> {
+                val wasActive = imeFieldActive
+                val prevField = imeFieldCounter
+                msg.imeCounter?.let { c ->
+                    imeCounter = c
+                    if (c != 0) hasImeCounter = true
+                }
                 imeFieldCounter = msg.fieldCounter
                 hasImeFieldCounter = true
+                imeFieldActive = true
                 imeValue = msg.value
+                imeStart = msg.start
+                imeEnd = msg.end
+                hasServerImeValue = true
+                val isOwnEditEcho = System.currentTimeMillis() - lastTextSendAtMs <= 800L
+                val freshRequest = !wasActive || (!isOwnEditEcho && imeFieldCounter != prevField)
+                if (freshRequest) imeOpenSeq++
+                signalImeStateChanged()
+                android.util.Log.d(
+                    "TVPowerIme",
+                    "6466 ImeShowRequest c=$imeCounter fc=$imeFieldCounter len=${msg.value.length} s=$imeStart e=$imeEnd fresh=$freshRequest",
+                )
+                DevDiagnostics.log(
+                    "Shield6466",
+                    "ImeShowRequest c=$imeCounter fc=$imeFieldCounter len=${msg.value.length} fresh=$freshRequest",
+                )
                 onImeFocusChanged?.invoke(true)
+                if (freshRequest && !isOwnEditEcho) {
+                    onImeShowRequested?.invoke(currentImeSessionKey(), imeValue)
+                }
             }
             is ShieldProto.IncomingRemote.VoiceBegin -> {
                 voiceSessionId = msg.sessionId
@@ -541,8 +806,25 @@ class ShieldClient(
                 if (voiceSessionId == msg.sessionId) voiceSessionId = null
                 onVoiceEndedRemotely?.invoke(msg.sessionId)
             }
-            is ShieldProto.IncomingRemote.Error,
-            is ShieldProto.IncomingRemote.Other -> Unit
+            is ShieldProto.IncomingRemote.Error -> {
+                android.util.Log.d("TVPowerIme", "6466 RemoteError value=${msg.value}")
+            }
+            is ShieldProto.IncomingRemote.Other -> {
+                val fields = ShieldProto.parseFields(frame).joinToString(",") { "${it.number}:${it.wireType}" }
+                if (fields.isNotEmpty()) {
+                    android.util.Log.d("TVPowerIme", "6466 Other fields=[$fields]")
+                }
+            }
+        }
+    }
+
+    private fun signalImeStateChanged() {
+        imeStateLock.lock()
+        try {
+            imeStateSeq++
+            imeStateChanged.signalAll()
+        } finally {
+            imeStateLock.unlock()
         }
     }
 
@@ -555,7 +837,9 @@ class ShieldClient(
 
     private fun closeSocketLocked() {
         val toClose = remoteSocket
+        val toCloseConnecting = connectingSocket
         remoteSocket = null
+        connectingSocket = null
         remoteOut = null
         connectedIp = ""
         handshakeReady = false
@@ -568,7 +852,13 @@ class ShieldClient(
         imeFieldCounter = 0
         hasImeCounter = false
         hasImeFieldCounter = false
+        imeFieldActive = false
         imeValue = ""
+        imeStart = 0
+        imeEnd = 0
+        hasServerImeValue = false
+        lastBatchEditSentAtMs = 0L
+        currentApp = ""
         voiceSessionId = null
         voiceLatch?.countDown()
         voiceLatch = null
@@ -576,16 +866,20 @@ class ShieldClient(
         heldKeyTransport.entries.removeIf { it.value == 6466 }
         held6466CenterDownAtMs = 0L
         lastEndLongAtMs = 0L
-        if (toClose != null) {
-            AppExecutors.io { runCatching { toClose.close() } }
+        if (toClose != null || toCloseConnecting != null) {
+            AppExecutors.io {
+                if (toClose != null) runCatching { toClose.close() }
+                if (toCloseConnecting != null && toCloseConnecting !== toClose) {
+                    runCatching { toCloseConnecting.close() }
+                }
+            }
         }
     }
 
     /**
      * Standalone key send to a specific Android TV / NVIDIA Shield IP without disturbing active
-     * device prefs. Uses paired Shield Companion (port 8987) first for supported navigation/media
-     * keys (instant, ~35 ms), then reuses the warm shared port-6466 session if already connected
-     * to [targetIp], and finally falls back to a strictly deadline-bounded mutual-TLS attempt.
+     * device prefs. Uses port 6466 (with `FEATURES_NO_IME` on one-shot connections) so widgets
+     * never touch Shield's port-8987 `beyonder-remote` input bridge or hijack Gboard.
      */
     fun sendKeyToTarget(
         targetIp: String,
@@ -595,10 +889,6 @@ class ShieldClient(
         isPower: Boolean = false,
     ): Boolean {
         if (targetIp.isBlank() || !LanHostValidator.isPrivateLanHost(targetIp)) return false
-        val evdev = ShieldMouseProto.evdevForAndroidKeyCode(keyCode)
-        if (evdev != null && shieldService.isPaired(targetIp) && shieldService.sendKeyTap(targetIp, evdev)) {
-            return true
-        }
         return sendPayloadToTarget(
             targetIp = targetIp,
             payload = ShieldProto.remoteKeyInject(keyCode, ShieldProto.DIR_SHORT),
@@ -629,6 +919,10 @@ class ShieldClient(
         isPower: Boolean = false,
     ): Boolean {
         if (targetIp.isBlank() || !LanHostValidator.isPrivateLanHost(targetIp)) return false
+        if (DevDiagnostics.isShield6466Blocked(prefs)) {
+            DevDiagnostics.log("Shield6466", "sendPayloadToTarget blocked by dev override (ip=$targetIp)")
+            return false
+        }
 
         // Fast path: reuse warm shared session if it is already connected to this exact Shield IP
         val warmSock = remoteSocket
@@ -684,7 +978,7 @@ class ShieldClient(
                 verifyPeerCertificate(ssl, serverCertRef.get(), expectedFp)
                 val inp = sock.inputStream
                 val out = sock.outputStream
-                var features = ShieldProto.FEATURES_ALL
+                var features = ShieldProto.FEATURES_NO_IME
                 while (System.currentTimeMillis() < attemptDeadline) {
                     val readRem = (attemptDeadline - System.currentTimeMillis()).toInt()
                     if (readRem < 250) break
@@ -692,7 +986,9 @@ class ShieldClient(
                     val frame = ShieldProto.readFrame(inp)
                     when (val msg = ShieldProto.parseRemote(frame)) {
                         is ShieldProto.IncomingRemote.Configure -> {
-                            features = if (msg.features != 0) msg.features and ShieldProto.FEATURES_ALL else ShieldProto.FEATURES_ALL
+                            // One-shot key/power/app-link calls never send IME text; never
+                            // request FEATURE_IME here so widgets never hijack the TV keyboard.
+                            features = if (msg.features != 0) msg.features and ShieldProto.FEATURES_NO_IME else ShieldProto.FEATURES_NO_IME
                             ShieldProto.writeFrame(
                                 out,
                                 ShieldProto.remoteConfigure(
@@ -766,15 +1062,12 @@ class ShieldClient(
     }
 
     fun sendKey(keyCode: Int, direction: Int = ShieldProto.DIR_SHORT): CommandResult {
-        val ip = deviceIp
-        val evdev = if (useShieldCompanion) ShieldMouseProto.evdevForAndroidKeyCode(keyCode) else null
-
+        // Route remote keys over port 6466 (AtvRemote virtual-remote) rather than port 8987
+        // (beyonder-remote): injecting keys via beyonder-remote causes Shield's
+        // InputMethodManagerService to switch default_input_method to BeyonderIME ("Use the
+        // keyboard on your mobile device") and never restore Gboard on disconnect.
         when (direction) {
             ShieldProto.DIR_START_LONG -> {
-                if (evdev != null && shieldService.sendKeyState(ip, evdev, down = true)) {
-                    heldKeyTransport[keyCode] = 8987
-                    return CommandResult.Success
-                }
                 heldKeyTransport[keyCode] = 6466
                 heldKeys.add(keyCode)
                 if (keyCode == ShieldProto.KEYCODE_DPAD_CENTER) {
@@ -782,14 +1075,7 @@ class ShieldClient(
                 }
             }
             ShieldProto.DIR_END_LONG -> {
-                val transport = heldKeyTransport.remove(keyCode)
-                if (transport == 8987 || (transport == null && evdev != null && shieldService.isReadyFor(ip))) {
-                    if (evdev != null) {
-                        shieldService.sendKeyState(ip, evdev, down = false)
-                        lastEndLongAtMs = System.currentTimeMillis()
-                    }
-                    return CommandResult.Success
-                }
+                heldKeyTransport.remove(keyCode)
                 heldKeys.remove(keyCode)
                 val wasSustainedCenterHold = keyCode == ShieldProto.KEYCODE_DPAD_CENTER &&
                     held6466CenterDownAtMs > 0L &&
@@ -822,13 +1108,6 @@ class ShieldClient(
                     heldKeyTransport.keys.any { it != keyCode }
                 if (hasOtherHeld) {
                     releaseAllHeldKeys()
-                }
-                val elapsedSinceEnd = System.currentTimeMillis() - lastEndLongAtMs
-                if (lastEndLongAtMs > 0L && elapsedSinceEnd in 0 until 35L) {
-                    runCatching { Thread.sleep(35L - elapsedSinceEnd) }
-                }
-                if (evdev != null && shieldService.sendKeyTap(ip, evdev)) {
-                    return CommandResult.Success
                 }
             }
         }
@@ -877,13 +1156,7 @@ class ShieldClient(
         return sendKey(ShieldProto.KEYCODE_SETTINGS)
     }
 
-    fun pressMenu(): CommandResult {
-        val ip = deviceIp
-        if (useShieldCompanion && shieldService.sendMenuKey(ip)) {
-            return CommandResult.Success
-        }
-        return sendKey(ShieldProto.KEYCODE_MENU)
-    }
+    fun pressMenu(): CommandResult = sendKey(ShieldProto.KEYCODE_MENU)
 
     fun pressPower() = sendKey(ShieldProto.KEYCODE_POWER)
     fun volumeUp() = sendKey(ShieldProto.KEYCODE_VOLUME_UP)
@@ -1027,38 +1300,223 @@ class ShieldClient(
 
     fun sendTextDelta(text: String): CommandResult {
         if (text.isEmpty()) return CommandResult.Success
-        if (deviceIp.isBlank()) return CommandResult.Error("No $deviceLabel configured")
-        if (!ensureReady()) return CommandResult.Error("$deviceLabel unreachable")
-        if (hasImeFieldCounter || hasImeCounter) {
-            return try {
+        val ip = deviceIp
+        if (ip.isBlank()) return CommandResult.Error("No $deviceLabel configured")
+        lastTextSendAtMs = System.currentTimeMillis()
+        // Use Android TV Remote Protocol v2 (port 6466) IME so Shield never switches
+        // default_input_method to sticky BeyonderIME (port 8987).
+        repeat(2) { attempt ->
+            if (!ensureReady()) {
+                return CommandResult.Error("$deviceLabel unreachable")
+            }
+            val useRemoteIme = imeFieldActive ||
+                hasImeFieldCounter ||
+                hasImeCounter ||
+                (negotiatedFeatures and ShieldProto.FEATURE_IME) != 0
+            if (useRemoteIme) {
+                awaitPendingBatchEditEcho()
+                val startPos = if (hasServerImeValue) imeValue.length else text.length
+                val range = if (hasServerImeValue) {
+                    ShieldKeyboardLogic.computeRangeEdit(
+                        serverText = imeValue,
+                        targetText = imeValue + text,
+                        serverCursorStart = imeStart,
+                        serverCursorEnd = imeEnd,
+                    )
+                } else null
+                val start = range?.start ?: startPos
+                val end = range?.end ?: startPos
+                val value = range?.value ?: text
+                val res = writeBatchEditAndAwait(start = start, end = end, value = value, awaitEcho = hasServerImeValue)
+                if (res is CommandResult.Success) {
+                    if (!hasServerImeValue) {
+                        imeValue += text
+                        imeStart = imeValue.length
+                        imeEnd = imeValue.length
+                    }
+                    return res
+                }
+                if (attempt == 1) return res
+            } else {
+                return typeViaKeycodes(text)
+            }
+        }
+        return CommandResult.Error("Failed to send text")
+    }
+
+    /**
+     * Applies any text edit (append, trailing backspace, mid-sentence insert, mid-sentence delete,
+     * autocorrect replacement, or clear) to Shield/Android TV over port 6466.
+     *
+     * When Shield reports authoritative `RemoteTextFieldStatus` ([hasServerImeValue]), computes a
+     * single atomic `[start, end) -> value` `RemoteImeBatchEdit` against Shield's real echoed text
+     * buffer (zero `KEYCODE_DEL` loops, ~35–50 ms RTT), awaits Shield's confirmation echo, and
+     * automatically self-heals with one corrective retry if a concurrent TV update shifted state.
+     *
+     * Falls back to `KEYCODE_DEL` + `sendTextDelta` only for custom non-echoing TV apps.
+     */
+    fun applyTextEdit(
+        deletes: Int,
+        inserts: String,
+        fullText: String? = null,
+        @Suppress("UNUSED_PARAMETER") cursorPos: Int? = null,
+    ): CommandResult {
+        if (deletes <= 0 && inserts.isEmpty() && fullText == null) return CommandResult.Success
+        val ip = deviceIp
+        if (ip.isBlank()) return CommandResult.Error("No $deviceLabel configured")
+        lastTextSendAtMs = System.currentTimeMillis()
+
+        val usesPort6466Ime =
+            imeFieldActive || hasImeFieldCounter || hasImeCounter || (negotiatedFeatures and ShieldProto.FEATURE_IME) != 0
+
+        if (usesPort6466Ime && hasServerImeValue && fullText != null) {
+            if (!ensureReady()) return CommandResult.Error("$deviceLabel unreachable")
+            awaitPendingBatchEditEcho()
+            // Up to 2 passes: pass 1 applies the atomic RangeEdit and awaits Shield's ~35 ms echo;
+            // pass 2 runs only if Shield's confirmed buffer still differs from fullText.
+            repeat(2) { pass ->
+                val range = ShieldKeyboardLogic.computeRangeEdit(
+                    serverText = imeValue,
+                    targetText = fullText,
+                    serverCursorStart = imeStart,
+                    serverCursorEnd = imeEnd,
+                ) ?: return CommandResult.Success
+                val res = writeBatchEditAndAwait(
+                    start = range.start,
+                    end = range.end,
+                    value = range.value,
+                    awaitEcho = true,
+                )
+                if (res !is CommandResult.Success) return res
+                if (imeValue == fullText || pass == 1) return CommandResult.Success
+            }
+            return CommandResult.Success
+        }
+
+        if (deletes <= 0 && inserts.isEmpty()) return CommandResult.Success
+        if (deletes <= 0) return sendTextDelta(inserts)
+        if (inserts.isEmpty()) return sendBackspace(deletes)
+
+        // Fallback for non-echoing TV apps (e.g. YouTube TV Cobalt): pace KEYCODE_DEL then insert.
+        val delRes = sendBackspace(deletes)
+        if (delRes !is CommandResult.Success) return delRes
+        if (usesPort6466Ime) {
+            runCatching { Thread.sleep((80L + deletes * 20L).coerceAtMost(360L)) }
+        }
+        return sendTextDelta(inserts)
+    }
+
+    private fun writeBatchEditAndAwait(
+        start: Int,
+        end: Int,
+        value: String,
+        awaitEcho: Boolean,
+    ): CommandResult {
+        repeat(2) { attempt ->
+            if (!ensureReady()) return CommandResult.Error("$deviceLabel unreachable")
+            try {
+                val seqBefore = imeStateSeq
+                val prevVal = imeValue
+                val prevStart = imeStart
+                val prevEnd = imeEnd
                 val payload = ShieldProto.remoteImeBatchEdit(
                     imeCounter = imeCounter,
                     fieldCounter = imeFieldCounter,
-                    start = text.length,
-                    end = text.length,
-                    value = text,
+                    start = start,
+                    end = end,
+                    value = value,
+                )
+                android.util.Log.d(
+                    "TVPowerIme",
+                    "6466 OUT batchEdit c=$imeCounter fc=$imeFieldCounter [$start,$end)->'$value' cur='$prevVal'($prevStart,$prevEnd)",
                 )
                 writeFrameRaw(payload)
-                imeValue += text
-                CommandResult.Success
+                lastBatchEditSeq = seqBefore
+                lastBatchEditSentAtMs = System.currentTimeMillis()
+                if (awaitEcho) {
+                    val expectedCursor = start + value.length
+                    // Android's InputMethodService.onUpdateSelection does not fire an echo when
+                    // the resulting cursor equals the previous selection (e.g. clearing from (0,0)
+                    // or replacing [start, end) with same-length text while cursor is at end).
+                    val selectionUnchanged = expectedCursor == prevStart && expectedCursor == prevEnd
+                    awaitImeEchoSince(seqBefore, maxWaitMs = if (selectionUnchanged) 55L else 130L)
+                    if (selectionUnchanged && imeStateSeq == seqBefore && hasServerImeValue) {
+                        val s = start.coerceIn(0, prevVal.length)
+                        val e = end.coerceIn(s, prevVal.length)
+                        imeValue = prevVal.substring(0, s) + value + prevVal.substring(e)
+                        imeStart = expectedCursor
+                        imeEnd = expectedCursor
+                        lastBatchEditSentAtMs = 0L
+                    }
+                }
+                return CommandResult.Success
             } catch (e: Exception) {
-                CommandResult.Error(e.message ?: "Failed to send text")
+                synchronized(sessionLock) { closeSocketLocked() }
+                if (attempt == 1) return CommandResult.Error(e.message ?: "Failed to send text")
             }
         }
-        return typeViaKeycodes(text)
+        return CommandResult.Error("Failed to send text")
+    }
+
+    private fun awaitImeEchoSince(seqBefore: Int, maxWaitMs: Long) {
+        if (!hasServerImeValue || imeStateSeq != seqBefore) return
+        val deadline = System.currentTimeMillis() + maxWaitMs
+        imeStateLock.lock()
+        try {
+            while (imeStateSeq == seqBefore) {
+                val rem = deadline - System.currentTimeMillis()
+                if (rem <= 0L) break
+                try {
+                    imeStateChanged.await(rem, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
+        } finally {
+            imeStateLock.unlock()
+        }
+    }
+
+    private fun awaitPendingBatchEditEcho() {
+        if (!hasServerImeValue) return
+        val sentAt = lastBatchEditSentAtMs
+        if (sentAt <= 0L) return
+        val elapsed = System.currentTimeMillis() - sentAt
+        if (elapsed >= 130L || imeStateSeq != lastBatchEditSeq) return
+        awaitImeEchoSince(lastBatchEditSeq, maxWaitMs = (130L - elapsed).coerceIn(15L, 130L))
     }
 
     fun sendBackspace(count: Int = 1): CommandResult {
         if (count <= 0) return CommandResult.Success
+        lastTextSendAtMs = System.currentTimeMillis()
+        if (hasServerImeValue && imeFieldActive && imeValue.isNotEmpty()) {
+            awaitPendingBatchEditEcho()
+            val curLen = imeValue.length
+            val delEnd = imeEnd.coerceIn(0, curLen)
+            val delStart = (delEnd - count).coerceAtLeast(0)
+            if (delStart < delEnd) {
+                return writeBatchEditAndAwait(start = delStart, end = delEnd, value = "", awaitEcho = true)
+            }
+        }
         var last: CommandResult = CommandResult.Success
-        repeat(count) {
+        repeat(count) { idx ->
             last = sendKey(ShieldProto.KEYCODE_DEL)
             if (last !is CommandResult.Success) return last
+            if (!hasServerImeValue && imeValue.isNotEmpty()) {
+                imeValue = imeValue.dropLast(1)
+            }
+            if (count > 1 && idx < count - 1) {
+                runCatching { Thread.sleep(12L) }
+            }
         }
         return last
     }
 
-    fun sendEnter(): CommandResult = sendKey(ShieldProto.KEYCODE_ENTER)
+    fun sendEnter(): CommandResult {
+        awaitPendingBatchEditEcho()
+        return sendKey(ShieldProto.KEYCODE_ENTER)
+    }
 
     fun typeViaKeycodes(text: String): CommandResult {
         if (deviceIp.isBlank()) return CommandResult.Error("No $deviceLabel configured")

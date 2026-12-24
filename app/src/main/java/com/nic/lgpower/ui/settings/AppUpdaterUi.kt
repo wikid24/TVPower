@@ -165,7 +165,9 @@ object AppUpdaterUi {
                 openUrl(activity, info.htmlUrl)
             }
         }
-        activity.showManagedDialog(builder.create())
+        val dialog = builder.create()
+        activity.showManagedDialog(dialog)
+        com.nic.lgpower.ui.views.UiKit.styleAlertDialog(dialog, com.nic.lgpower.ui.theme.ThemeManager.getActiveTheme(activity))
     }
 
     private fun startDownloadAndInstall(activity: ComponentActivity, info: AppUpdater.ReleaseInfo) {
@@ -177,12 +179,14 @@ object AppUpdaterUi {
             Toast.makeText(activity, activity.getString(R.string.updater_already_downloading), Toast.LENGTH_SHORT).show()
             return
         }
+        val theme = com.nic.lgpower.ui.theme.ThemeManager.getActiveTheme(activity)
         val bar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             isIndeterminate = true
         }
         val status = TextView(activity).apply {
             text = activity.getString(R.string.updater_connecting_github)
+            setTextColor(theme.secondaryText)
             setPadding(0, activity.dp(8), 0, 0)
         }
         val content = LinearLayout(activity).apply {
@@ -204,6 +208,7 @@ object AppUpdaterUi {
                 runCatching { activeCallRef.get()?.cancel() }
             }
             .show()
+        com.nic.lgpower.ui.views.UiKit.styleAlertDialog(dialog, theme)
 
         val destroyObserver = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_DESTROY) {
@@ -273,6 +278,7 @@ object AppUpdaterUi {
     }
 
     private fun launchApkInstaller(activity: ComponentActivity, apkFile: File, sigMatches: Boolean) {
+        val theme = com.nic.lgpower.ui.theme.ThemeManager.getActiveTheme(activity)
         if (!sigMatches) {
             val dialog = AlertDialog.Builder(activity)
                 .setTitle(R.string.updater_reinstall_title)
@@ -281,6 +287,7 @@ object AppUpdaterUi {
                 .setNegativeButton(R.string.common_close, null)
                 .create()
             activity.showManagedDialog(dialog)
+            com.nic.lgpower.ui.views.UiKit.styleAlertDialog(dialog, theme)
             return
         }
 
@@ -300,6 +307,7 @@ object AppUpdaterUi {
                 .setNegativeButton(R.string.common_cancel, null)
                 .create()
             activity.showManagedDialog(dialog)
+            com.nic.lgpower.ui.views.UiKit.styleAlertDialog(dialog, theme)
             return
         }
 

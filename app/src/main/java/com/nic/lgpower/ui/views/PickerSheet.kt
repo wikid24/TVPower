@@ -28,7 +28,7 @@ fun Activity.showPickerSheet(
         setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
         setGravity(Gravity.BOTTOM)
         addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        setDimAmount(0.5f)
+        setDimAmount(0.55f)
         attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
     }
 
@@ -38,12 +38,18 @@ fun Activity.showPickerSheet(
         val r = 20 * d
         cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
     }
+    val handleZone = createSheetHandleZone(
+        color = ColorUtil.withAlpha(theme.secondaryText, 0x55),
+        bottomMarginDp = 4,
+    )
+    root.addView(handleZone, 0)
     UiKit.applyBottomSheetInsets(dialog, root)
 
-    dialog.findViewById<TextView>(R.id.dialog_picker_title).apply {
+    val titleView = dialog.findViewById<TextView>(R.id.dialog_picker_title).apply {
         text = title.uppercase()
         setTextColor(theme.sectionLabel)
     }
+    attachSheetDragToDismiss(dialog, root, handleZone, titleView)
 
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -92,6 +98,7 @@ fun Activity.showPickerSheet(
         // Let the ripple show before the sheet goes away (guarded across all rows against double-taps)
         row.setOnClickListener {
             if (!picked.compareAndSet(false, true)) return@setOnClickListener
+            it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
             row.postDelayed({
                 if (isAlive() && dialog.isShowing) {
                     dialog.dismiss()

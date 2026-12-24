@@ -39,7 +39,11 @@ fun android.app.Activity.showWarningSheet(
             cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
         }
     }
-    val handleZone = createSheetHandleZone(color = theme.divider, pillWidthDp = 36, bottomMarginDp = 6)
+    val handleZone = createSheetHandleZone(
+        color = com.nic.lgpower.ui.theme.ColorUtil.withAlpha(theme.secondaryText, 0x55),
+        pillWidthDp = 38,
+        bottomMarginDp = 6,
+    )
     content.addView(handleZone)
     content.addView(TextView(this).apply {
         text = chipText

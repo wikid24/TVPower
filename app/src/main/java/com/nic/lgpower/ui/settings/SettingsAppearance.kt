@@ -489,16 +489,18 @@ internal fun SettingsActivity.openDeviceAccentDialog() {
     root.addView(btnDone)
 
     dialog.setContentView(root)
+    val modalW = (resources.displayMetrics.widthPixels - dp(40f)).coerceAtMost(dp(420f))
     dialog.window?.apply {
         setBackgroundDrawableResource(android.R.color.transparent)
         setLayout(
-            android.view.WindowManager.LayoutParams.MATCH_PARENT,
+            modalW,
             android.view.WindowManager.LayoutParams.WRAP_CONTENT,
         )
         setGravity(android.view.Gravity.CENTER)
         addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         setDimAmount(0.55f)
     }
+    com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
 }
 

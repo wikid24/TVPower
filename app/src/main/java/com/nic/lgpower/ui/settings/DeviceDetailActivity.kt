@@ -18,8 +18,10 @@ import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.ui.pc.showWifiPcPairDialog
 import com.nic.lgpower.ui.setup.SetupActivity
+import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.SystemBars
 import com.nic.lgpower.ui.theme.ThemeManager
+import com.nic.lgpower.ui.views.isAlive
 import com.nic.lgpower.ui.views.showWarningSheet
 import com.nic.lgpower.ui.widgets.WidgetRenderer
 
@@ -68,13 +70,13 @@ class DeviceDetailActivity : ComponentActivity() {
         findViewById<EditText>(R.id.edit_name).setText(tv.name)
         findViewById<EditText>(R.id.edit_tv_ip).setText(tv.ip)
         findViewById<EditText>(R.id.edit_tv_mac).setText(tv.mac)
+        findViewById<View>(R.id.btn_detail_back).setOnClickListener {
+            it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            finish()
+        }
         val pillSwitch = findViewById<android.widget.Switch>(R.id.switch_show_in_pills)
         pillSwitch.isChecked = !tv.hiddenFromPills
-        pillSwitch.isClickable = false
-        pillSwitch.isFocusable = false
-        findViewById<View>(R.id.row_show_in_pills).setOnClickListener {
-            pillSwitch.toggle()
-        }
+        makeRowToggle(pillSwitch)
         pillSwitch.setOnCheckedChangeListener { _, isChecked ->
             TvStore.setHiddenFromPills(prefs, tvId, !isChecked)
         }
@@ -143,6 +145,7 @@ class DeviceDetailActivity : ComponentActivity() {
                 findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_jellyfin)
             }
         }
+        syncCardDividers(findViewById(R.id.card_device_info))
         findViewById<Button>(R.id.btn_use_tv).visibility = if (isActive) View.GONE else View.VISIBLE
         findViewById<Button>(R.id.btn_repair_bt).apply {
             when {
@@ -350,8 +353,11 @@ class DeviceDetailActivity : ComponentActivity() {
             }
             .setNegativeButton(R.string.common_cancel, null)
             .create()
-        dialog.show()
-        UiKit.styleAlertDialog(dialog, theme)
+        if (isAlive()) {
+            UiKit.bindDestroyAutoDismiss(dialog)
+            dialog.show()
+            UiKit.styleAlertDialog(dialog, theme)
+        }
     }
 
     private fun showEditJellyfinTokenDialog() {
@@ -390,8 +396,11 @@ class DeviceDetailActivity : ComponentActivity() {
             }
             .setNegativeButton(R.string.common_cancel, null)
             .create()
-        dialog.show()
-        UiKit.styleAlertDialog(dialog, theme)
+        if (isAlive()) {
+            UiKit.bindDestroyAutoDismiss(dialog)
+            dialog.show()
+            UiKit.styleAlertDialog(dialog, theme)
+        }
     }
 
     private fun showEditSonyPskDialog() {
@@ -426,26 +435,19 @@ class DeviceDetailActivity : ComponentActivity() {
             }
             .setNegativeButton(R.string.common_cancel, null)
             .create()
-        dialog.show()
-        UiKit.styleAlertDialog(dialog, theme)
+        if (isAlive()) {
+            UiKit.bindDestroyAutoDismiss(dialog)
+            dialog.show()
+            UiKit.styleAlertDialog(dialog, theme)
+        }
     }
 
     private fun applyTheme() {
         val theme = ThemeManager.getActiveTheme(this)
         ThemeManager.applyToRoot(findViewById(R.id.tv_detail_root), theme)
         SystemBars.styleWindow(this, theme)
-        findViewById<android.widget.Switch>(R.id.switch_show_in_pills)?.let { sw ->
-            val checked = intArrayOf(android.R.attr.state_checked)
-            val unchecked = intArrayOf(-android.R.attr.state_checked)
-            sw.thumbTintList = android.content.res.ColorStateList(
-                arrayOf(checked, unchecked),
-                intArrayOf(theme.btnAccentBg, theme.secondaryText),
-            )
-            sw.trackTintList = android.content.res.ColorStateList(
-                arrayOf(checked, unchecked),
-                intArrayOf(com.nic.lgpower.ui.theme.ColorUtil.withAlpha(theme.btnAccentBg, 0x66), theme.btnGhostBorder),
-            )
-        }
+        findViewById<android.widget.ImageButton>(R.id.btn_detail_back)?.imageTintList =
+            android.content.res.ColorStateList.valueOf(theme.primaryText)
         val dp = resources.displayMetrics.density
         fun ghost() = GradientDrawable().apply {
             cornerRadius = 10f * dp; setColor(0)
@@ -461,7 +463,7 @@ class DeviceDetailActivity : ComponentActivity() {
         }
         findViewById<Button>(R.id.btn_remove_tv).apply {
             background = ghost()
-            setTextColor(0xFFE05555.toInt())
+            setTextColor(ColorUtil.dangerText(theme.windowBg))
         }
         listOf(R.id.edit_name, R.id.edit_tv_ip, R.id.edit_tv_mac).forEach { id ->
             val et = findViewById<EditText>(id)

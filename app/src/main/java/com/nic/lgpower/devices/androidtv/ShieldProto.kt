@@ -25,6 +25,10 @@ internal object ShieldProto {
     const val FEATURE_APP_LINK = 512
     const val FEATURES_ALL =
         FEATURE_PING or FEATURE_KEY or FEATURE_IME or FEATURE_VOICE or FEATURE_POWER or FEATURE_VOLUME or FEATURE_APP_LINK
+    // Same feature set without FEATURE_IME: used for one-shot commands and for NVIDIA Shield
+    // when paired with native port-8987 SERVICE_IME so Android TV Remote Service never hijacks
+    // the Shield's system keyboard into a sticky "Use the keyboard on your mobile device" state.
+    const val FEATURES_NO_IME = FEATURES_ALL and FEATURE_IME.inv()
 
     const val DIR_START_LONG = 1
     const val DIR_END_LONG = 2
@@ -66,6 +70,7 @@ internal object ShieldProto {
     const val KEYCODE_MEDIA_STOP = 86
     const val KEYCODE_MEDIA_REWIND = 89
     const val KEYCODE_MEDIA_FAST_FORWARD = 90
+    const val KEYCODE_MOVE_END = 123
     const val KEYCODE_MEDIA_PLAY = 126
     const val KEYCODE_MEDIA_PAUSE = 127
     const val KEYCODE_VOLUME_MUTE = 164
@@ -398,16 +403,17 @@ internal object ShieldProto {
         start: Int,
         end: Int,
         value: String,
+        insertOp: Int = 1,
     ): ByteArray = Writer().apply {
         msg(21) {
-            int32(1, imeCounter)
-            int32(2, fieldCounter)
+            if (imeCounter != 0) int32(1, imeCounter)
+            if (fieldCounter != 0) int32(2, fieldCounter)
             msg(3) {
-                int32(1, 1)
+                if (insertOp != 0) int32(1, insertOp)
                 msg(2) {
-                    int32(1, start)
-                    int32(2, end)
-                    string(3, value)
+                    if (start != 0) int32(1, start)
+                    if (end != 0) int32(2, end)
+                    if (value.isNotEmpty()) string(3, value)
                 }
             }
         }
@@ -426,9 +432,16 @@ internal object ShieldProto {
             val value: String,
             val start: Int,
             val end: Int,
+            val hasStatus: Boolean = true,
         ) : IncomingRemote()
         data class ImeBatchEdit(val imeCounter: Int?, val fieldCounter: Int?) : IncomingRemote()
-        data class ImeState(val fieldCounter: Int, val value: String, val start: Int, val end: Int) : IncomingRemote()
+        data class ImeState(
+            val fieldCounter: Int,
+            val value: String,
+            val start: Int,
+            val end: Int,
+            val imeCounter: Int? = null,
+        ) : IncomingRemote()
         data class VoiceBegin(val sessionId: Int, val packageName: String) : IncomingRemote()
         data class VoiceEnd(val sessionId: Int) : IncomingRemote()
         data class Error(val value: Boolean) : IncomingRemote()
@@ -471,6 +484,7 @@ internal object ShieldProto {
                     value = value,
                     start = status?.int(3) ?: value.length,
                     end = status?.int(4) ?: value.length,
+                    hasStatus = status != null,
                 )
             }
             f.has(21) -> {
@@ -482,8 +496,26 @@ internal object ShieldProto {
             }
             f.has(22) -> {
                 val outer = parseFields(f.bytes(22) ?: ByteArray(0))
-                val statusBytes = outer.bytes(2) ?: return IncomingRemote.Other
-                parseImeStatus(parseFields(statusBytes))
+                // Only extract ime_counter when field 1 is a length-delimited RemoteAppInfo
+                // submessage (wire type 2). NVIDIA Shield sends a varint flag `08 01` (wire type 0)
+                // in field 1 of RemoteImeShowRequest; reading that varint as ime_counter overwrote
+                // the real counter (e.g. 9, 13, 21) with 1 and caused Shield to drop all subsequent
+                // RemoteImeBatchEdit packets!
+                val imeCounter = outer.bytes(1)?.let { parseFields(it).int(1) }
+                val statusBytes = outer.bytes(2)
+                if (statusBytes != null) {
+                    parseImeStatus(parseFields(statusBytes), imeCounter = imeCounter)
+                } else {
+                    // RemoteImeShowRequest with empty/default proto3 RemoteTextFieldStatus is
+                    // still an active show request for an empty text field (never a hide event).
+                    IncomingRemote.ImeState(
+                        fieldCounter = 0,
+                        value = "",
+                        start = 0,
+                        end = 0,
+                        imeCounter = imeCounter,
+                    )
+                }
             }
             f.has(30) -> {
                 val inner = parseFields(f.bytes(30) ?: ByteArray(0))
@@ -504,7 +536,7 @@ internal object ShieldProto {
         }
     }
 
-    private fun parseImeStatus(status: List<Field>): IncomingRemote.ImeState {
+    private fun parseImeStatus(status: List<Field>, imeCounter: Int? = null): IncomingRemote.ImeState {
         val valBytes = status.bytes(2)
         val value = valBytes?.toString(Charsets.UTF_8) ?: ""
         return IncomingRemote.ImeState(
@@ -512,6 +544,7 @@ internal object ShieldProto {
             value = value,
             start = status.int(3) ?: value.length,
             end = status.int(4) ?: value.length,
+            imeCounter = imeCounter,
         )
     }
 }

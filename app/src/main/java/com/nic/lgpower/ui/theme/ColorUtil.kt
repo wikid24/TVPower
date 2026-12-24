@@ -28,6 +28,18 @@ object ColorUtil {
     fun contrastText(color: Int): Int =
         if (luminance(color) > 0.55f) 0xFF1A1A1A.toInt() else 0xFFFFFFFF.toInt()
 
+    /** Theme-aware destructive/error text color with >= 4.5:1 contrast on both light and dark surfaces. */
+    fun dangerText(bgColor: Int): Int =
+        if (luminance(bgColor) > 0.55f) 0xFFC62828.toInt() else 0xFFFF6B6B.toInt()
+
+    /** Theme-aware positive/Wake-on-LAN text color with crisp contrast on both light and dark surfaces. */
+    fun successText(bgColor: Int): Int =
+        if (luminance(bgColor) > 0.55f) 0xFF15803D.toInt() else 0xFF34C759.toInt()
+
+    /** Theme-aware amber/warning accent with crisp contrast on both light and dark surfaces. */
+    fun warningText(bgColor: Int): Int =
+        if (luminance(bgColor) > 0.55f) 0xFFB45309.toInt() else 0xFFF59E0B.toInt()
+
     /**
      * Distinct, fixed transport tint for Wi-Fi PC (green) vs Bluetooth PC (blue) badges so both
      * connections stay instantly distinguishable even when sharing the same device accent color.

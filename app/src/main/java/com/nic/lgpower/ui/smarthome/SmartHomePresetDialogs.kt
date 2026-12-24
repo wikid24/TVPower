@@ -43,6 +43,9 @@ import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
+import com.nic.lgpower.ui.views.UiKit
+import com.nic.lgpower.ui.views.isAlive
+import com.nic.lgpower.ui.views.showWarningSheet
 import com.nic.lgpower.ui.views.WrapLayout
 import java.util.Locale
 
@@ -299,15 +302,24 @@ fun SmartHomeUi.showPresetEditorDialog(
         btnRow.addView(Button(activity).apply {
             text = activity.getString(R.string.common_delete)
             isAllCaps = false
-            setTextColor(SmartHomeUi.REMOVE_RED)
+            setTextColor(ColorUtil.dangerText(theme.surfaceBg))
             background = GradientDrawable().apply {
                 cornerRadius = 10f * d; setColor(0); setStroke(dp(1f), theme.btnGhostBorder)
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).also { it.marginEnd = dp(8f) }
             setOnClickListener {
-                SmartHomeStore.removeScene(prefs, profileId, existing.id)
-                onSaved()
-                dialog.dismiss()
+                activity.showWarningSheet(
+                    chipText = activity.getString(R.string.common_delete),
+                    title = activity.getString(R.string.common_delete),
+                    body = activity.getString(R.string.lights_confirm_delete_preset_fmt, existing.name),
+                    buttonText = activity.getString(R.string.common_delete),
+                    cancelClosesScreen = false,
+                    onAccept = {
+                        SmartHomeStore.removeScene(prefs, profileId, existing.id)
+                        onSaved()
+                        if (dialog.isShowing) dialog.dismiss()
+                    },
+                )
             }
         })
     }
@@ -352,7 +364,10 @@ fun SmartHomeUi.showPresetEditorDialog(
         clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
-    dialog.show()
+    if (activity.isAlive()) {
+        UiKit.bindDestroyAutoDismiss(dialog)
+        dialog.show()
+    }
 }
 
 // ── Manage All Light Presets Dialog (for Settings & Group Sheet) ─────────
@@ -516,9 +531,18 @@ fun SmartHomeUi.showManagePresetsDialog(
         }
         layoutParams = LinearLayout.LayoutParams(0, dp(42f), 1f).also { it.marginEnd = dp(8f) }
         setOnClickListener {
-            SmartHomeStore.resetDefaultScenes(prefs, profileId)
-            rebuildList()
-            onChanged()
+            activity.showWarningSheet(
+                chipText = activity.getString(R.string.lights_reset_defaults),
+                title = activity.getString(R.string.lights_reset_defaults),
+                body = activity.getString(R.string.lights_confirm_reset_presets),
+                buttonText = activity.getString(R.string.common_reset),
+                cancelClosesScreen = false,
+                onAccept = {
+                    SmartHomeStore.resetDefaultScenes(prefs, profileId)
+                    rebuildList()
+                    onChanged()
+                },
+            )
         }
     })
     bottomRow.addView(Button(activity).apply {
@@ -538,7 +562,10 @@ fun SmartHomeUi.showManagePresetsDialog(
         setBackgroundDrawable(GradientDrawable().apply { cornerRadius = 18f * d; setColor(theme.surfaceBg) })
         setLayout((activity.resources.displayMetrics.widthPixels * 0.92f).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
     }
-    dialog.show()
+    if (activity.isAlive()) {
+        UiKit.bindDestroyAutoDismiss(dialog)
+        dialog.show()
+    }
 }
 
 

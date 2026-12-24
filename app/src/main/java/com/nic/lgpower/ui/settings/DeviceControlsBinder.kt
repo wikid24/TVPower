@@ -546,7 +546,12 @@ internal fun Activity.makeRowToggle(sw: Switch) {
     val row = sw.parent as View
     val tv = android.util.TypedValue()
     theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
-    row.background = ContextCompat.getDrawable(this, tv.resourceId)
+    val ripple = ContextCompat.getDrawable(this, tv.resourceId)
+    if (row.background != null) {
+        row.foreground = ripple
+    } else {
+        row.background = ripple
+    }
     row.isClickable = true
     row.isFocusable = true
     sw.isClickable = false

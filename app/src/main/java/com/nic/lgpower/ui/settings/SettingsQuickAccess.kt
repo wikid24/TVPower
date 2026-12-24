@@ -88,10 +88,10 @@ internal fun SettingsActivity.setupQuickAccessControls() {
         }
     }
 
-    findViewById<View>(R.id.row_mini_remote_enabled).setOnClickListener { swMiniEnabled.toggle() }
-    findViewById<View>(R.id.row_mini_remote_dpad).setOnClickListener { swMiniDpad.toggle() }
-    findViewById<View>(R.id.row_qa_auto_hide_away).setOnClickListener { swAutoHideAway.toggle() }
-    findViewById<View>(R.id.row_bt_widget_keep_connected).setOnClickListener { swKeepBtConnected.toggle() }
+    makeRowToggle(swMiniEnabled)
+    makeRowToggle(swMiniDpad)
+    makeRowToggle(swAutoHideAway)
+    makeRowToggle(swKeepBtConnected)
 
     refreshQuickAccessUi()
 }

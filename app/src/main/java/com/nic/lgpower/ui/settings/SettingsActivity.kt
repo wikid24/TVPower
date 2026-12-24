@@ -335,7 +335,7 @@ class SettingsActivity : ComponentActivity() {
                 Toast.LENGTH_SHORT,
             ).show()
         }
-        findViewById<View>(R.id.row_demo_mode).setOnClickListener { switchDemoMode.toggle() }
+        makeRowToggle(switchDemoMode)
 
         // Theme picker & per-device appearance settings
         refreshThemeLabel()

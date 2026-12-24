@@ -24,8 +24,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
 import com.nic.lgpower.R
+import com.nic.lgpower.core.AirMouseEngine
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
+import com.nic.lgpower.core.DemoMode
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.HeadlessIdleReaper
 import com.nic.lgpower.core.RemotePrefs
@@ -45,6 +47,7 @@ import com.nic.lgpower.devices.pc.WifiPcProto
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.quickaccess.QuickActionExecutor
+import com.nic.lgpower.ui.gestures.AirMouseController
 import com.nic.lgpower.ui.gestures.PcTouchpadGesture
 import com.nic.lgpower.ui.gestures.LgTouchpadGesture
 import com.nic.lgpower.ui.gestures.ShieldTouchpadGesture
@@ -55,9 +58,12 @@ import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.IconRenderer
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
+import com.nic.lgpower.ui.views.AirMouseScrollWheelView
 import com.nic.lgpower.ui.views.PcKeyEditText
 import com.nic.lgpower.ui.views.UiKit
 import com.nic.lgpower.ui.views.WrapLayout
+import com.nic.lgpower.ui.views.attachViewDragToDismiss
+import com.nic.lgpower.ui.views.showPickerSheet
 import com.nic.lgpower.ui.widgets.WidgetConnectionStatus
 import org.json.JSONArray
 
@@ -95,6 +101,7 @@ class QuickPadActivity : ComponentActivity() {
     private lateinit var modeTabsRow: LinearLayout
     internal lateinit var padHost: FrameLayout
     internal lateinit var mouseBtnRow: LinearLayout
+    private var adaptivePadHeightPx: Int = 0
     private var pcTouchpad: PcTouchpadGesture? = null
     private var statusBadge: TextView? = null
     private var statusDot: View? = null
@@ -102,7 +109,17 @@ class QuickPadActivity : ComponentActivity() {
     private var btStateCallback: ((BluetoothHidClient.State) -> Unit)? = null
     private var wifiStateCallback: ((WifiPcClient.State) -> Unit)? = null
     private var shieldMouseCallback: ((Boolean) -> Unit)? = null
+    private var shieldMouseImeShowCallback: ((String, String) -> Unit)? = null
+    private var shieldStatusCallback: ((ShieldClient.Status) -> Unit)? = null
+    private var shieldImeShowCallback: ((String, String) -> Unit)? = null
+    private var lastAutoOpenedShieldImeKey: String? = null
     private var lgClientCache: Pair<String, WebOsClient>? = null
+    private var shieldClientCache: Pair<String, ShieldClient>? = null
+    private val airMouseSupported: Boolean by lazy { AirMouseController.isSupported(this) }
+    private var airMouseController: AirMouseController? = null
+    private var activeScrollLeft: AirMouseScrollWheelView? = null
+    private var activeScrollRight: AirMouseScrollWheelView? = null
+    private var onAirMouseUiRefresh: (() -> Unit)? = null
 
     private fun lgWebOsClientFor(dev: TvStore.Tv): WebOsClient {
         val cached = lgClientCache
@@ -111,6 +128,124 @@ class QuickPadActivity : ComponentActivity() {
         val created = if (isActive) WebOsClient(this) else WebOsClient(this, pinnedTarget = dev)
         lgClientCache = dev.id to created
         return created
+    }
+
+    internal fun shieldClientFor(dev: TvStore.Tv): ShieldClient {
+        val cached = shieldClientCache
+        if (cached != null && cached.first == dev.id) return cached.second
+        val isActive = dev.id == TvStore.activeId(prefs)
+        val created = if (isActive) ShieldClient(this) else ShieldClient(this, pinnedTarget = dev)
+        shieldClientCache = dev.id to created
+        return created
+    }
+
+    private fun ensureAirMouseController(): AirMouseController {
+        airMouseController?.let { return it }
+        return AirMouseController(this) { dx, dy ->
+            dispatchQuickPadAirMouseMove(dx, dy)
+        }.also { ctrl ->
+            ctrl.setOnStateChanged {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) onAirMouseUiRefresh?.invoke()
+                }
+            }
+            airMouseController = ctrl
+        }
+    }
+
+    private fun isQuickPadAirMouseActive(): Boolean = airMouseController?.isActive == true
+
+    private fun stopQuickPadAirMouse() {
+        activeScrollLeft?.cancelInteraction()
+        activeScrollRight?.cancelInteraction()
+        airMouseController?.stop()
+    }
+
+    private fun quickPadAirMouseBaseGain(): Float = when {
+        TvStore.isLgTv(targetDevice) -> 1050f
+        TvStore.isShield(targetDevice) -> 920f
+        else -> 1750f
+    }
+
+    private fun dispatchQuickPadAirMouseMove(dx: Int, dy: Int) {
+        if (!::targetDevice.isInitialized || DemoMode.isDemoDevice(targetDevice)) return
+        when {
+            caps.isPc -> if (pcSink().isConnected()) pcSink().move(dx, dy)
+            TvStore.isShield(targetDevice) -> {
+                val mouse = ShieldMouseClient.getInstance(this)
+                if (mouse.isReadyFor(targetDevice.ip)) {
+                    maybeAutoSwitchLinkedTv()
+                    mouse.move(dx, dy)
+                }
+            }
+            TvStore.isLgTv(targetDevice) -> lgWebOsClientFor(targetDevice).pointerMove(dx, dy)
+        }
+    }
+
+    private fun dispatchQuickPadScroll(delta: Int) {
+        if (delta == 0 || !::targetDevice.isInitialized || DemoMode.isDemoDevice(targetDevice)) return
+        when {
+            caps.isPc -> {
+                if (pcSink().isConnected()) {
+                    maybeAutoSwitchLinkedTv()
+                    pcSink().scroll(wheel = delta, pan = 0)
+                }
+            }
+            TvStore.isShield(targetDevice) -> {
+                val mouse = ShieldMouseClient.getInstance(this)
+                if (mouse.isReadyFor(targetDevice.ip)) {
+                    maybeAutoSwitchLinkedTv()
+                    mouse.scroll(delta)
+                }
+            }
+            TvStore.isLgTv(targetDevice) -> lgWebOsClientFor(targetDevice).pointerScroll(0, delta)
+        }
+    }
+
+    private fun toggleQuickPadAirMouse(anchor: View) {
+        anchor.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        if (isQuickPadAirMouseActive()) {
+            airMouseController?.stop()
+            return
+        }
+        if (!airMouseSupported || !caps.supportsAirMouse || !AirMouseEngine.isEnabled(prefs, targetDevice.id)) return
+        if (!DemoMode.isDemoDevice(targetDevice)) {
+            when {
+                caps.isPc -> if (!pcSink().isConnected()) warmTargetConnection(forceReconnect = false)
+                TvStore.isShield(targetDevice) -> {
+                    val mouse = ShieldMouseClient.getInstance(this)
+                    if (!mouse.isPaired(targetDevice.ip)) {
+                        Toast.makeText(this, getString(R.string.quickpad_shield_pair_toast), Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                    mouse.connectIfPaired(targetDevice.ip)
+                }
+                TvStore.isLgTv(targetDevice) -> {
+                    val webOs = lgWebOsClientFor(targetDevice)
+                    AppExecutors.io { webOs.warmPointerSession() }
+                }
+            }
+        }
+        val sens = AirMouseEngine.getSensitivity(prefs, targetDevice.id)
+        if (!ensureAirMouseController().start(sens, quickPadAirMouseBaseGain())) {
+            Toast.makeText(this, getString(R.string.air_mouse_unavailable), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showQuickPadAirMouseSensitivityPicker(anchor: View) {
+        anchor.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        val devId = targetDevice.id
+        val cur = AirMouseEngine.getSensitivity(prefs, devId)
+        val items = AirMouseEngine.SENSITIVITY_PRESETS.map { preset ->
+            Triple(preset.multiplier.toString(), getString(preset.labelRes), kotlin.math.abs(preset.multiplier - cur) < 0.05f)
+        }
+        showPickerSheet(getString(R.string.settings_air_mouse_sensitivity), items) { picked ->
+            picked.toFloatOrNull()?.let { v ->
+                AirMouseEngine.setSensitivity(prefs, devId, v)
+                airMouseController?.setSensitivity(v)
+                airMouseController?.setBaseGain(quickPadAirMouseBaseGain())
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -174,9 +309,11 @@ class QuickPadActivity : ComponentActivity() {
         val requested = QuickAccessPrefs.PadStartMode.fromId(intent.getStringExtra(EXTRA_START_MODE))
         if (resolved.id != targetDevice.id || resolved.ip != targetDevice.ip || resolved.name != targetDevice.name) {
             hideSoftKeyboard()
+            stopQuickPadAirMouse()
             pcTouchpad?.cancelActiveState()
             detachPcStateListeners()
             lgClientCache = null
+            shieldClientCache = null
             targetDevice = resolved
             caps = DeviceCapabilities.forDevice(resolved)
             TvHdmiLink.notifyDeviceActivity(resolved.id)
@@ -203,6 +340,7 @@ class QuickPadActivity : ComponentActivity() {
         val desired = pickInitialMode(requested)
         if (desired != activeMode) {
             if (activeMode == PadMode.KEYBOARD) hideSoftKeyboard()
+            if (activeMode == PadMode.TOUCHPAD) stopQuickPadAirMouse()
             activeMode = desired
             val theme = ThemeManager.getActiveTheme(this)
             renderModeTabs(theme)
@@ -226,7 +364,13 @@ class QuickPadActivity : ComponentActivity() {
         warmTargetConnection()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        airMouseController?.setFocusPaused(!hasFocus)
+    }
+
     override fun onPause() {
+        stopQuickPadAirMouse()
         if (!openingMainApp && !isChangingConfigurations && ::targetDevice.isInitialized && TvStore.isBtPc(targetDevice)) {
             com.nic.lgpower.quickaccess.BluetoothWidgetService.handoffFromForegroundIfConnected(
                 this,
@@ -239,9 +383,18 @@ class QuickPadActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        stopQuickPadAirMouse()
         detachPcStateListeners()
         hideSoftKeyboard()
         pcTouchpad?.cancelActiveState()
+        if (!isChangingConfigurations && !openingMainApp && ::targetDevice.isInitialized &&
+            (TvStore.isShield(targetDevice) || TvStore.isAndroidTv(targetDevice))
+        ) {
+            // Release Shield's remote IME sessions immediately when QuickPad closes so the TV
+            // never lingers on "Use the keyboard on your mobile device".
+            ShieldClient.disconnectShared()
+            ShieldMouseClient.peekInstance()?.disconnect()
+        }
     }
 
     private fun detachPcStateListeners() {
@@ -259,6 +412,22 @@ class QuickPadActivity : ComponentActivity() {
         shieldMouseCallback?.let { cb ->
             ShieldMouseClient.getInstance(this).removeConnectionListener(cb)
             shieldMouseCallback = null
+        }
+        shieldMouseImeShowCallback?.let { cb ->
+            ShieldMouseClient.getInstance(this).removeImeShowListener(cb)
+            shieldMouseImeShowCallback = null
+        }
+        shieldStatusCallback?.let { cb ->
+            shieldClientCache?.second?.let { sc ->
+                if (sc.onStatusChanged === cb) sc.onStatusChanged = null
+            }
+            shieldStatusCallback = null
+        }
+        shieldImeShowCallback?.let { cb ->
+            shieldClientCache?.second?.let { sc ->
+                if (sc.onImeShowRequested === cb) sc.onImeShowRequested = null
+            }
+            shieldImeShowCallback = null
         }
     }
 
@@ -405,6 +574,15 @@ class QuickPadActivity : ComponentActivity() {
     private fun warmTargetConnection(forceReconnect: Boolean = false) {
         val dev = targetDevice
         detachPcStateListeners()
+        val isShieldTarget = TvStore.isShield(dev) || TvStore.isAndroidTv(dev)
+        if (!isShieldTarget || DemoMode.isDemoDevice(dev)) {
+            ShieldClient.disconnectShared()
+            ShieldMouseClient.peekInstance()?.disconnect()
+        }
+        if (DemoMode.isDemoDevice(dev)) {
+            setHeaderStatus(getString(R.string.quickpad_connected_fmt, caps.displayLabel), WidgetConnectionStatus.COLOR_CONNECTED)
+            return
+        }
         when {
             TvStore.isWifiPc(dev) -> {
                 val wifi = WifiPcClient.getInstance(this)
@@ -507,42 +685,93 @@ class QuickPadActivity : ComponentActivity() {
                     }
                 }
             }
-            TvStore.isShield(dev) -> {
-                val mouse = ShieldMouseClient.getInstance(this)
-                val cb: (Boolean) -> Unit = { ready ->
+            TvStore.isShield(dev) || TvStore.isAndroidTv(dev) -> {
+                val isShieldDev = TvStore.isShield(dev)
+                val brand = if (isShieldDev) "NVIDIA Shield" else "Android TV"
+                val mouse = if (isShieldDev) ShieldMouseClient.getInstance(this) else null
+                val shield = shieldClientFor(dev)
+                val stCb: (ShieldClient.Status) -> Unit = { st ->
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
-                            if (ready || ShieldClient.isConnectedTo(dev.ip)) {
-                                setHeaderStatus(getString(R.string.quickpad_connected_fmt, "NVIDIA Shield"), WidgetConnectionStatus.COLOR_CONNECTED)
-                                WidgetConnectionStatus.recordResult(this, dev.id, connected = true)
+                            when (st) {
+                                ShieldClient.Status.Connected -> {
+                                    setHeaderStatus(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED)
+                                    HomeNetworkDetector.recordHomeNetwork(this, prefs)
+                                    WidgetConnectionStatus.recordResult(this, dev.id, connected = true)
+                                }
+                                ShieldClient.Status.Connecting -> {
+                                    if (mouse?.isReadyFor(dev.ip) != true) {
+                                        setHeaderStatus(getString(R.string.quickpad_connecting_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTING)
+                                    }
+                                }
+                                ShieldClient.Status.Sleeping -> {
+                                    setHeaderStatus(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED)
+                                }
+                                ShieldClient.Status.Disconnected -> {
+                                    if (mouse?.isReadyFor(dev.ip) != true) {
+                                        setHeaderStatus(getString(R.string.quickpad_not_connected_retry), WidgetConnectionStatus.COLOR_DISCONNECTED)
+                                        WidgetConnectionStatus.recordResult(this, dev.id, connected = false)
+                                    }
+                                }
                             }
                         }
                     }
                 }
-                shieldMouseCallback = cb
-                mouse.addConnectionListener(cb)
-                if (!forceReconnect && (mouse.isReadyFor(dev.ip) || ShieldClient.isConnectedTo(dev.ip))) {
-                    setHeaderStatus(getString(R.string.quickpad_connected_fmt, "NVIDIA Shield"), WidgetConnectionStatus.COLOR_CONNECTED)
+                shieldStatusCallback = stCb
+                shield.onStatusChanged = stCb
+                val imeShowCb: (String, String) -> Unit = { imeKey, _ ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && targetDevice.id == dev.id &&
+                            activeMode != PadMode.KEYBOARD &&
+                            PadMode.KEYBOARD in availableModes &&
+                            lastAutoOpenedShieldImeKey != imeKey
+                        ) {
+                            lastAutoOpenedShieldImeKey = imeKey
+                            stopQuickPadAirMouse()
+                            activeMode = PadMode.KEYBOARD
+                            val t = ThemeManager.getActiveTheme(this)
+                            renderModeTabs(t)
+                            renderPadSurface(t)
+                        }
+                    }
+                }
+                shieldImeShowCallback = imeShowCb
+                shield.onImeShowRequested = imeShowCb
+                if (mouse != null) {
+                    shieldMouseImeShowCallback = imeShowCb
+                    mouse.addImeShowListener(imeShowCb)
+                    val cb: (Boolean) -> Unit = { ready ->
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
+                                if (ready || ShieldClient.isConnectedTo(dev.ip)) {
+                                    setHeaderStatus(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED)
+                                    WidgetConnectionStatus.recordResult(this, dev.id, connected = true)
+                                }
+                            }
+                        }
+                    }
+                    shieldMouseCallback = cb
+                    mouse.addConnectionListener(cb)
+                }
+                if (!forceReconnect && (mouse?.isReadyFor(dev.ip) == true || ShieldClient.isConnectedTo(dev.ip))) {
+                    setHeaderStatus(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED)
                 } else {
-                    setHeaderStatus(getString(R.string.quickpad_connecting_fmt, "Shield"), WidgetConnectionStatus.COLOR_CONNECTING)
+                    setHeaderStatus(getString(R.string.quickpad_connecting_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTING)
                 }
                 AppExecutors.io {
-                    val shield = if (dev.id == TvStore.activeId(prefs)) {
-                        ShieldClient(this)
-                    } else {
-                        ShieldClient(this, pinnedTarget = dev)
-                    }
                     if (forceReconnect) {
                         shield.disconnect()
-                        mouse.disconnect()
+                        shield.onStatusChanged = stCb
+                        shield.onImeShowRequested = imeShowCb
+                        mouse?.disconnect()
                     }
                     shield.resumeConnection(forceStart = true)
-                    mouse.connectIfPaired(dev.ip)
-                    val ready = shield.ensureReady(2_500L) || mouse.isReadyFor(dev.ip)
+                    mouse?.connectIfPaired(dev.ip)
+                    val ready = shield.ensureReady(2_500L) || mouse?.isReadyFor(dev.ip) == true
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
                             if (ready) {
-                                setHeaderStatus(getString(R.string.quickpad_connected_fmt, "NVIDIA Shield"), WidgetConnectionStatus.COLOR_CONNECTED)
+                                setHeaderStatus(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED)
                                 HomeNetworkDetector.recordHomeNetwork(this, prefs)
                                 WidgetConnectionStatus.recordResult(this, dev.id, connected = true)
                             } else {
@@ -635,7 +864,8 @@ class QuickPadActivity : ComponentActivity() {
             insets
         }
 
-        sheet.addView(UiKit.sheetHandle(this, ColorUtil.withAlpha(theme.secondaryText, 0x55), bottomMarginDp = 10))
+        val handleZone = UiKit.sheetHandle(this, ColorUtil.withAlpha(theme.secondaryText, 0x55), bottomMarginDp = 10)
+        sheet.addView(handleZone)
 
         // Header: Transport Icon + Device Name + Live Connection Status + Open App + Close
         val header = LinearLayout(this).apply {
@@ -662,6 +892,34 @@ class QuickPadActivity : ComponentActivity() {
                         )
                         return@setOnClickListener
                     }
+                } else if (TvStore.isBtPc(targetDevice)) {
+                    val bt = BluetoothHidClient.getInstance(this@QuickPadActivity)
+                    if (!BluetoothHidClient.hasConnectPermission(this@QuickPadActivity)) {
+                        val perms = BluetoothHidClient.requiredPermissions()
+                        if (perms.isNotEmpty()) requestPermissions(perms, 405)
+                        return@setOnClickListener
+                    }
+                    if (!bt.isBluetoothEnabled()) {
+                        try {
+                            startActivity(Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                        } catch (_: SecurityException) {
+                            // Permission denied or revoked mid-tap
+                        } catch (_: Throwable) {
+                        }
+                        return@setOnClickListener
+                    }
+                    val needsPair = bt.state() is BluetoothHidClient.State.NotPaired ||
+                        (targetDevice.ip.isNotBlank() && !bt.isHostBonded(targetDevice.ip))
+                    if (needsPair) {
+                        openingMainApp = true
+                        startActivity(
+                            Intent(this@QuickPadActivity, com.nic.lgpower.ui.setup.SetupActivity::class.java)
+                                .putExtra(com.nic.lgpower.ui.setup.SetupActivity.EXTRA_REPAIR_BT_ID, targetDevice.id)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                        finishAndRemoveTask()
+                        return@setOnClickListener
+                    }
                 }
                 warmTargetConnection(forceReconnect = true)
             }
@@ -675,7 +933,10 @@ class QuickPadActivity : ComponentActivity() {
         } else {
             R.drawable.ic_transport_wifi
         }
-        val transportTint = if (TvStore.isBtPc(targetDevice)) 0xFF5AC8FA.toInt() else 0xFF34C759.toInt()
+        val transportTint = ColorUtil.pcTransportIconTint(
+            isWifi = !TvStore.isBtPc(targetDevice),
+            bgColor = theme.surfaceBg,
+        )
         titleRow.addView(ImageView(this).apply {
             setImageResource(transportIconRes)
             imageTintList = ColorStateList.valueOf(transportTint)
@@ -713,6 +974,7 @@ class QuickPadActivity : ComponentActivity() {
         statusRow.addView(statusBadge)
         titleCol.addView(statusRow)
         header.addView(titleCol)
+        attachViewDragToDismiss(sheet, handleZone, titleCol) { finishAndRemoveTask() }
 
         val openAppPill = TextView(this).apply {
             text = getString(R.string.quickpad_open_app)
@@ -720,8 +982,10 @@ class QuickPadActivity : ComponentActivity() {
             setTypeface(null, Typeface.BOLD)
             setTextColor(theme.primaryText)
             background = UiKit.roundedBg(theme.circleBtnBg, 99f * d)
+            UiKit.applyRipple(this, theme, radiusDp = 99f)
             setPadding(dp(12), dp(7), dp(12), dp(7))
             setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 openingMainApp = true
                 TvStore.switchTo(prefs, targetDevice.id)
                 QuickAccessPrefs.notifyActiveDeviceChanged(this@QuickPadActivity, prefs)
@@ -737,9 +1001,13 @@ class QuickPadActivity : ComponentActivity() {
             setImageResource(R.drawable.ic_close)
             imageTintList = ColorStateList.valueOf(theme.secondaryText)
             background = null
+            UiKit.applyRipple(this, theme, radiusDp = 18f)
             contentDescription = getString(R.string.common_close)
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(6) }
-            setOnClickListener { finishAndRemoveTask() }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                finishAndRemoveTask()
+            }
         }
         header.addView(closeBtn)
         sheet.addView(header)
@@ -755,14 +1023,14 @@ class QuickPadActivity : ComponentActivity() {
         sheet.addView(modeTabsRow)
 
         // Interactive Surface Container (adapts cleanly to phone landscape & split-screen multi-window heights)
-        val adaptivePadHeight = minOf(
-            dp(250),
-            (resources.displayMetrics.heightPixels * 0.38f).toInt().coerceAtLeast(dp(124)),
+        adaptivePadHeightPx = minOf(
+            dp(276),
+            (resources.displayMetrics.heightPixels * 0.42f).toInt().coerceAtLeast(dp(140)),
         )
         padHost = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                adaptivePadHeight,
+                adaptivePadHeightPx,
             )
         }
         sheet.addView(padHost)
@@ -810,6 +1078,7 @@ class QuickPadActivity : ComponentActivity() {
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
                 contentDescription = act.labelFor(this@QuickPadActivity, caps)
                 background = UiKit.roundedBg(theme.circleBtnBg, 14f * d)
+                UiKit.applyRipple(this, theme, radiusDp = 14f)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
                     if (idx > 0) marginStart = dp(8)
                 }
@@ -856,6 +1125,7 @@ class QuickPadActivity : ComponentActivity() {
                 setPadding(dp(4), 0, dp(4), 0)
                 setTextColor(if (selected) ColorUtil.contrastText(accent) else theme.secondaryText)
                 background = UiKit.roundedBg(if (selected) accent else theme.circleBtnBg, 12f * d)
+                UiKit.applyRipple(this, theme, radiusDp = 12f)
                 layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply {
                     if (idx > 0) marginStart = dp(6)
                 }
@@ -878,6 +1148,14 @@ class QuickPadActivity : ComponentActivity() {
     internal fun renderPadSurface(theme: ThemeConfig) {
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
+        if (activeMode != PadMode.TOUCHPAD) {
+            stopQuickPadAirMouse()
+        }
+        activeScrollLeft?.cancelInteraction()
+        activeScrollRight?.cancelInteraction()
+        activeScrollLeft = null
+        activeScrollRight = null
+        onAirMouseUiRefresh = null
         pcTouchpad?.cancelActiveState()
         pcTouchpad = null
         activeKeyboardInput = null
@@ -890,7 +1168,7 @@ class QuickPadActivity : ComponentActivity() {
             height = if (activeMode == PadMode.KEYBOARD) {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             } else {
-                dp(250)
+                adaptivePadHeightPx.takeIf { it > 0 } ?: dp(276)
             }
         }
 
@@ -902,7 +1180,7 @@ class QuickPadActivity : ComponentActivity() {
             PadMode.INPUTS -> renderInputsPanel(theme)
             PadMode.SWIPE -> {
                 val surface = FrameLayout(this).apply {
-                    background = UiKit.roundedBg(theme.windowBg, 20f * d, strokeWidthPx = dp(1), strokeColor = theme.divider)
+                    background = UiKit.roundedBg(theme.windowBg, 22f * d, strokeWidthPx = dp(1), strokeColor = theme.divider)
                     layoutParams = FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT,
                         FrameLayout.LayoutParams.MATCH_PARENT,
@@ -937,16 +1215,73 @@ class QuickPadActivity : ComponentActivity() {
                 padHost.addView(surface)
             }
             PadMode.TOUCHPAD -> {
+                val accent = TvStore.effectiveAccent(targetDevice)
+                    ?: ThemeManager.getActiveAccentColor(this)
+                    ?: theme.btnAccentBg
+                val onAccent = ColorUtil.contrastText(accent)
+                val isShieldDev = TvStore.isShield(targetDevice)
+                val isLgDev = TvStore.isLgTv(targetDevice)
+                val hasClickZone = caps.isPc || isShieldDev
+                val clickZoneHeightDp = 38
+
                 val surface = FrameLayout(this).apply {
-                    background = UiKit.roundedBg(theme.windowBg, 20f * d, strokeWidthPx = dp(1), strokeColor = theme.divider)
+                    background = UiKit.roundedBg(
+                        theme.windowBg,
+                        22f * d,
+                        strokeWidthPx = (1.5f * d).toInt().coerceAtLeast(1),
+                        strokeColor = theme.divider,
+                    )
+                    clipToOutline = true
+                    layoutDirection = View.LAYOUT_DIRECTION_LTR
+                    isMotionEventSplittingEnabled = true
                     layoutParams = FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT,
                         FrameLayout.LayoutParams.MATCH_PARENT,
                     )
                 }
+
+                // Full-area touch drag layer underneath overlay pills, scroll wheels, and bottom click zone
+                val dragLayer = View(this).apply {
+                    isClickable = true
+                    isFocusable = false
+                    layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                    )
+                }
+                surface.addView(dragLayer)
+
+                // Middle zone: centered touchpad icon/hint + left/right scroll wheels (never collides with top pills or bottom click zone)
+                val middleZone = FrameLayout(this).apply {
+                    layoutDirection = View.LAYOUT_DIRECTION_LTR
+                    isMotionEventSplittingEnabled = true
+                    isClickable = false
+                    isFocusable = false
+                    layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                    ).apply {
+                        topMargin = dp(44)
+                        bottomMargin = dp(if (hasClickZone) clickZoneHeightDp + 4 else 10)
+                    }
+                }
+
+                val padIcon = ImageView(this).apply {
+                    setImageResource(R.drawable.ic_touchpad)
+                    imageTintList = ColorStateList.valueOf(theme.secondaryText)
+                    alpha = 0.45f
+                    layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        Gravity.CENTER,
+                    )
+                }
+                middleZone.addView(padIcon)
+
+                var dragLocked = false
+                var shieldUnpaired = false
                 val hint = TextView(this).apply {
-                    text = getString(if (caps.isPc) R.string.quickpad_pc_touchpad_hint else R.string.quickpad_tv_touchpad_hint)
-                    textSize = 12.5f
+                    textSize = 12f
                     gravity = Gravity.CENTER
                     setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xAA))
                     setPadding(dp(16), 0, dp(16), 0)
@@ -956,7 +1291,333 @@ class QuickPadActivity : ComponentActivity() {
                         Gravity.CENTER,
                     )
                 }
-                surface.addView(hint)
+                middleZone.addView(hint)
+
+                fun buildScrollWheel(gravity: Int, isLeft: Boolean): AirMouseScrollWheelView {
+                    return AirMouseScrollWheelView(this).apply {
+                        contentDescription = getString(R.string.air_mouse_scroll_wheel_desc)
+                        visibility = View.GONE
+                        layoutParams = FrameLayout.LayoutParams(
+                            dp(44),
+                            FrameLayout.LayoutParams.WRAP_CONTENT,
+                            gravity or Gravity.CENTER_VERTICAL,
+                        ).apply {
+                            if (isLeft) marginStart = dp(10) else marginEnd = dp(10)
+                            topMargin = dp(4)
+                            bottomMargin = dp(4)
+                        }
+                        onScroll = { delta -> dispatchQuickPadScroll(delta) }
+                        onInteractionChanged = { touching ->
+                            if (touching && !DemoMode.isDemoDevice(targetDevice)) {
+                                when {
+                                    caps.isPc -> pcSink().wakeLink()
+                                    isShieldDev -> {
+                                        val m = ShieldMouseClient.getInstance(this@QuickPadActivity)
+                                        if (!m.isPaired(targetDevice.ip)) {
+                                            Toast.makeText(this@QuickPadActivity, getString(R.string.quickpad_shield_pair_toast), Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            m.connectIfPaired(targetDevice.ip)
+                                        }
+                                    }
+                                    isLgDev -> {
+                                        val w = lgWebOsClientFor(targetDevice)
+                                        AppExecutors.io { w.warmPointerSession() }
+                                    }
+                                }
+                            }
+                            if (isQuickPadAirMouseActive()) {
+                                airMouseController?.setPaused(touching, if (isLeft) "qp_scroll_l" else "qp_scroll_r")
+                                if (!touching) airMouseController?.stabilizeForClick()
+                            }
+                        }
+                    }
+                }
+                val scrollLeft = buildScrollWheel(Gravity.START, isLeft = true)
+                val scrollRight = buildScrollWheel(Gravity.END, isLeft = false)
+                activeScrollLeft = scrollLeft
+                activeScrollRight = scrollRight
+                middleZone.addView(scrollLeft)
+                middleZone.addView(scrollRight)
+                surface.addView(middleZone)
+
+                // Top-right pill cluster matching in-app touchpad: Scroll-side toggle + Air Mouse toggle
+                val pillsCluster = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP or Gravity.END,
+                    ).apply {
+                        topMargin = dp(10)
+                        marginEnd = dp(10)
+                    }
+                }
+
+                val scrollToggleIcon = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(16), dp(16))
+                }
+                val scrollTogglePill = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                    isClickable = true
+                    isFocusable = true
+                    setPadding(dp(8), 0, dp(8), 0)
+                    UiKit.applyRipple(this, theme, radiusDp = 99f)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        dp(30),
+                    )
+                    addView(scrollToggleIcon)
+                }
+
+                val airMouseIcon = ImageView(this).apply {
+                    setImageResource(R.drawable.ic_air_mouse)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(15), dp(15))
+                }
+                val airMouseLabel = TextView(this).apply {
+                    text = getString(R.string.remote_air_short)
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { marginStart = dp(5) }
+                }
+                val airMousePill = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = getString(R.string.remote_toggle_air_mouse)
+                    setPadding(dp(10), 0, dp(10), 0)
+                    UiKit.applyRipple(this, theme, radiusDp = 99f)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        dp(30),
+                    )
+                    addView(airMouseIcon)
+                    addView(airMouseLabel)
+                    setOnClickListener { toggleQuickPadAirMouse(it) }
+                    setOnLongClickListener {
+                        showQuickPadAirMouseSensitivityPicker(it)
+                        true
+                    }
+                }
+                pillsCluster.addView(scrollTogglePill)
+                pillsCluster.addView(airMousePill)
+                surface.addView(pillsCluster)
+
+                fun refreshTouchpadOverlayUi() {
+                    val eligibleAir = airMouseSupported &&
+                        caps.supportsAirMouse &&
+                        AirMouseEngine.isEnabled(prefs, targetDevice.id)
+                    val supportsScroll = caps.supportsAirMouse
+                    val airActive = eligibleAir && isQuickPadAirMouseActive()
+                    val scrollSide = AirMouseEngine.getScrollWheelSide(prefs, targetDevice.id, caps.type)
+
+                    // Air Mouse pill
+                    airMousePill.visibility = if (eligibleAir) View.VISIBLE else View.GONE
+                    if (eligibleAir) {
+                        airMousePill.background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = 99f * d
+                            if (airActive) {
+                                setColor(accent)
+                            } else {
+                                setColor(ColorUtil.withAlpha(theme.circleBtnBg, 0xCC))
+                                setStroke(dp(1).coerceAtLeast(1), theme.btnGhostBorder)
+                            }
+                        }
+                        val fg = if (airActive) onAccent else theme.primaryText
+                        airMouseIcon.imageTintList = ColorStateList.valueOf(fg)
+                        airMouseLabel.setTextColor(fg)
+                    }
+
+                    // Scroll-side toggle pill
+                    scrollTogglePill.visibility = if (supportsScroll) View.VISIBLE else View.GONE
+                    if (supportsScroll) {
+                        (scrollTogglePill.layoutParams as LinearLayout.LayoutParams).let { lp ->
+                            lp.marginEnd = if (eligibleAir) dp(6) else 0
+                            scrollTogglePill.layoutParams = lp
+                        }
+                        val scrollEnabled = scrollSide != AirMouseEngine.ScrollWheelSide.OFF
+                        scrollTogglePill.background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = 99f * d
+                            setColor(ColorUtil.withAlpha(theme.circleBtnBg, if (scrollEnabled) 0xCC else 0xA6))
+                            setStroke(
+                                dp(1).coerceAtLeast(1),
+                                if (scrollEnabled) ColorUtil.withAlpha(accent, 0x88) else theme.btnGhostBorder,
+                            )
+                        }
+                        val fg = if (scrollEnabled) theme.primaryText else theme.secondaryText
+                        scrollToggleIcon.setImageResource(scrollSide.iconRes)
+                        scrollToggleIcon.imageTintList = ColorStateList.valueOf(fg)
+                        val desc = getString(scrollSide.descRes)
+                        scrollTogglePill.contentDescription = desc
+                        scrollTogglePill.tooltipText = desc
+                    }
+
+                    // Left / Right scroll wheels
+                    val showLeft = supportsScroll && scrollSide.showLeft
+                    val showRight = supportsScroll && scrollSide.showRight
+                    if (showLeft) {
+                        scrollLeft.applyTheme(theme, accent)
+                        scrollLeft.visibility = View.VISIBLE
+                    } else {
+                        scrollLeft.cancelInteraction()
+                        scrollLeft.visibility = View.GONE
+                    }
+                    if (showRight) {
+                        scrollRight.applyTheme(theme, accent)
+                        scrollRight.visibility = View.VISIBLE
+                    } else {
+                        scrollRight.cancelInteraction()
+                        scrollRight.visibility = View.GONE
+                    }
+
+                    // Center icon & hint (matching in-app LG/Shield/PC touchpad style)
+                    val leftPad = if (showLeft) dp(62) else dp(18)
+                    val rightPad = if (showRight) dp(62) else dp(18)
+                    hint.setPadding(leftPad, 0, rightPad, 0)
+                    when {
+                        dragLocked -> {
+                            padIcon.visibility = View.GONE
+                            hint.text = getString(R.string.quickpad_dragging_release)
+                            hint.visibility = View.VISIBLE
+                        }
+                        shieldUnpaired -> {
+                            padIcon.visibility = View.GONE
+                            hint.text = getString(R.string.quickpad_shield_pair_hint)
+                            hint.visibility = View.VISIBLE
+                        }
+                        airActive -> {
+                            padIcon.visibility = View.GONE
+                            hint.text = getString(if (caps.isPc) R.string.air_mouse_pc_hint else R.string.remote_air_mouse_pad_hint)
+                            hint.visibility = View.VISIBLE
+                        }
+                        caps.isPc -> {
+                            padIcon.visibility = View.GONE
+                            hint.text = getString(R.string.quickpad_pc_touchpad_hint)
+                            hint.visibility = View.VISIBLE
+                        }
+                        else -> {
+                            padIcon.visibility = View.VISIBLE
+                            hint.visibility = View.GONE
+                        }
+                    }
+                }
+
+                scrollTogglePill.setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    AirMouseEngine.cycleScrollWheelSide(prefs, targetDevice.id, caps.type)
+                    refreshTouchpadOverlayUi()
+                }
+                onAirMouseUiRefresh = { refreshTouchpadOverlayUi() }
+
+                // Integrated laptop-style Left / Right click zone at bottom of surface (multi-touch hold & drag)
+                fun addIntegratedClickZone(
+                    onLeftState: (Boolean) -> Unit,
+                    onRightState: (Boolean) -> Unit,
+                ) {
+                    val zone = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutDirection = View.LAYOUT_DIRECTION_LTR
+                        isMotionEventSplittingEnabled = true
+                        layoutParams = FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            dp(clickZoneHeightDp),
+                            Gravity.BOTTOM,
+                        ).apply {
+                            val inset = (1.5f * d).toInt().coerceAtLeast(1)
+                            setMargins(inset, 0, inset, inset)
+                        }
+                    }
+                    zone.addView(View(this).apply {
+                        setBackgroundColor(ColorUtil.withAlpha(theme.divider, 0xCC))
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1))
+                    })
+                    val btnRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        isMotionEventSplittingEnabled = true
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            0,
+                            1f,
+                        )
+                    }
+                    fun makeZoneHalf(isLeft: Boolean, descRes: Int, onState: (Boolean) -> Unit): TextView {
+                        val r = 20.5f * d
+                        val radii = if (isLeft) {
+                            floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, r, r)
+                        } else {
+                            floatArrayOf(0f, 0f, 0f, 0f, r, r, 0f, 0f)
+                        }
+                        fun styleHalf(v: TextView, pressed: Boolean) {
+                            v.background = GradientDrawable().apply {
+                                cornerRadii = radii
+                                setColor(
+                                    if (pressed) ColorUtil.mix(theme.windowBg, accent, 0.28f)
+                                    else ColorUtil.withAlpha(theme.circleBtnBg, 0x55),
+                                )
+                            }
+                        }
+                        return TextView(this).apply {
+                            contentDescription = getString(descRes)
+                            isClickable = true
+                            isFocusable = true
+                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                            styleHalf(this, false)
+                            var held = false
+                            setOnTouchListener { v, ev ->
+                                when (ev.actionMasked) {
+                                    android.view.MotionEvent.ACTION_DOWN -> {
+                                        held = true
+                                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                        styleHalf(this, true)
+                                        if (isQuickPadAirMouseActive()) airMouseController?.stabilizeForClick()
+                                        onState(true)
+                                        true
+                                    }
+                                    android.view.MotionEvent.ACTION_UP,
+                                    android.view.MotionEvent.ACTION_CANCEL -> {
+                                        if (held) {
+                                            held = false
+                                            styleHalf(this, false)
+                                            onState(false)
+                                        }
+                                        true
+                                    }
+                                    else -> true
+                                }
+                            }
+                        }
+                    }
+                    btnRow.addView(makeZoneHalf(isLeft = true, descRes = R.string.remote_left, onState = onLeftState))
+                    btnRow.addView(View(this).apply {
+                        setBackgroundColor(ColorUtil.withAlpha(theme.divider, 0xCC))
+                        layoutParams = LinearLayout.LayoutParams(dp(1).coerceAtLeast(1), LinearLayout.LayoutParams.MATCH_PARENT)
+                    })
+                    btnRow.addView(makeZoneHalf(isLeft = false, descRes = R.string.pc_right_click_desc, onState = onRightState))
+                    zone.addView(btnRow)
+                    surface.addView(zone)
+                }
+
+                // Touch-clutch helper so touching the pad pauses gyro aiming cleanly (matching MainActivity)
+                fun updateAirClutch(ev: android.view.MotionEvent) {
+                    if (!isQuickPadAirMouseActive()) return
+                    when (ev.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> airMouseController?.setPaused(true, "qp_pad")
+                        android.view.MotionEvent.ACTION_UP,
+                        android.view.MotionEvent.ACTION_CANCEL -> {
+                            airMouseController?.setPaused(false, "qp_pad")
+                            airMouseController?.stabilizeForClick()
+                        }
+                    }
+                }
 
                 when {
                     caps.isPc -> {
@@ -965,55 +1626,61 @@ class QuickPadActivity : ComponentActivity() {
                             hid = sink,
                             density = d,
                             onDragLockChanged = { locked ->
-                                hint.text = getString(if (locked) R.string.quickpad_dragging_release else R.string.quickpad_pc_touchpad_hint)
+                                dragLocked = locked
+                                refreshTouchpadOverlayUi()
+                            },
+                            onMouseClick = {
+                                if (isQuickPadAirMouseActive()) airMouseController?.stabilizeForClick()
                             },
                         )
                         pcTouchpad = gesture
-                        surface.setOnTouchListener { v, ev -> gesture.onTouch(v, ev) }
-                        addMouseClickButtons(
-                            theme = theme,
-                            onLeft = { sink.click(HidProtocol.MOUSE_LEFT) },
-                            onRight = { sink.click(HidProtocol.MOUSE_RIGHT) },
+                        dragLayer.setOnTouchListener { v, ev ->
+                            updateAirClutch(ev)
+                            gesture.onTouch(v, ev)
+                        }
+                        addIntegratedClickZone(
+                            onLeftState = { down -> sink.setMouseButton(HidProtocol.MOUSE_LEFT, down) },
+                            onRightState = { down -> sink.setMouseButton(HidProtocol.MOUSE_RIGHT, down) },
                         )
                     }
-                    TvStore.isShield(targetDevice) -> {
+                    isShieldDev -> {
                         val mouse = ShieldMouseClient.getInstance(this)
-                        val paired = mouse.isPaired(targetDevice.ip)
-                        if (!paired) {
-                            hint.text = getString(R.string.quickpad_shield_pair_hint)
-                        }
+                        shieldUnpaired = !DemoMode.isDemoDevice(targetDevice) && !mouse.isPaired(targetDevice.ip)
                         val gesture = ShieldTouchpadGesture(
                             mouse = mouse,
                             density = d,
                             hapticMovePx = 28f * d,
                             hapticEnabled = { TvStore.devBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, false) },
                         )
-                        surface.setOnTouchListener { v, ev ->
+                        dragLayer.setOnTouchListener { v, ev ->
+                            if (DemoMode.isDemoDevice(targetDevice)) return@setOnTouchListener true
                             if (!mouse.isPaired(targetDevice.ip)) {
                                 if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) {
                                     Toast.makeText(this, getString(R.string.quickpad_shield_pair_toast), Toast.LENGTH_SHORT).show()
                                 }
                                 true
                             } else {
+                                updateAirClutch(ev)
                                 if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) maybeAutoSwitchLinkedTv()
                                 gesture.onTouch(v, ev)
                             }
                         }
-                        addMouseClickButtons(
-                            theme = theme,
-                            onLeft = {
+                        addIntegratedClickZone(
+                            onLeftState = { down ->
+                                if (DemoMode.isDemoDevice(targetDevice)) return@addIntegratedClickZone
                                 if (mouse.isPaired(targetDevice.ip)) {
-                                    maybeAutoSwitchLinkedTv()
-                                    mouse.click(com.nic.lgpower.devices.androidtv.ShieldMouseProto.BTN_LEFT)
-                                } else {
+                                    if (down) maybeAutoSwitchLinkedTv()
+                                    mouse.button(com.nic.lgpower.devices.androidtv.ShieldMouseProto.BTN_LEFT, down)
+                                } else if (down) {
                                     Toast.makeText(this, getString(R.string.quickpad_shield_pair_toast), Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            onRight = {
+                            onRightState = { down ->
+                                if (DemoMode.isDemoDevice(targetDevice)) return@addIntegratedClickZone
                                 if (mouse.isPaired(targetDevice.ip)) {
-                                    maybeAutoSwitchLinkedTv()
-                                    mouse.click(com.nic.lgpower.devices.androidtv.ShieldMouseProto.BTN_RIGHT)
-                                } else {
+                                    if (down) maybeAutoSwitchLinkedTv()
+                                    mouse.button(com.nic.lgpower.devices.androidtv.ShieldMouseProto.BTN_RIGHT, down)
+                                } else if (down) {
                                     Toast.makeText(this, getString(R.string.quickpad_shield_pair_toast), Toast.LENGTH_SHORT).show()
                                 }
                             },
@@ -1022,16 +1689,23 @@ class QuickPadActivity : ComponentActivity() {
                     else -> {
                         // Reuse the warm LG WebOsClient (active or pinnedTarget) without switching active device!
                         val webOs = lgWebOsClientFor(targetDevice)
-                        AppExecutors.io { webOs.warmCommandAndPointer() }
+                        if (!DemoMode.isDemoDevice(targetDevice)) {
+                            AppExecutors.io { webOs.warmCommandAndPointer() }
+                        }
                         val gesture = LgTouchpadGesture(
                             client = webOs,
                             density = d,
                             hapticMovePx = 28f * d,
                             hapticEnabled = { TvStore.devBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, false) },
                         )
-                        surface.setOnTouchListener { v, ev -> gesture.onTouch(v, ev) }
+                        dragLayer.setOnTouchListener { v, ev ->
+                            if (DemoMode.isDemoDevice(targetDevice)) return@setOnTouchListener true
+                            updateAirClutch(ev)
+                            gesture.onTouch(v, ev)
+                        }
                     }
                 }
+                refreshTouchpadOverlayUi()
                 padHost.addView(surface)
             }
         }

@@ -262,7 +262,7 @@ object AndroidTvDriver : RemoteDriver {
     }
 
     override fun disconnectIdle(context: Context) {
-        ShieldClient(context.applicationContext).disconnect()
+        ShieldClient.disconnectShared()
         ShieldMouseClient.peekInstance()?.disconnect()
     }
 

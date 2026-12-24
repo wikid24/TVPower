@@ -199,7 +199,7 @@ internal fun MainActivity.setRipple(view: View?, color: Int, radiusDp: Float? = 
 // The d-pad arrows are left out: the sector highlight is their press visual, a ripple on top doubled it
 internal fun MainActivity.applyRipples(theme: ThemeConfig) {
     val color = rippleColor(theme)
-    listOf(R.id.btn_power, R.id.btn_dpad, R.id.btn_keyboard, R.id.btn_home, R.id.btn_mute, R.id.btn_input,
+    listOf(R.id.btn_power, R.id.btn_dpad, R.id.btn_touchpad, R.id.btn_keyboard, R.id.btn_home, R.id.btn_mute, R.id.btn_input,
            R.id.btn_back, R.id.btn_media, R.id.btn_settings,
            R.id.btn_media_rew, R.id.btn_media_play, R.id.btn_media_pause, R.id.btn_media_play_pause, R.id.btn_media_ff,
            R.id.btn_color_red, R.id.btn_color_green, R.id.btn_color_yellow, R.id.btn_color_blue,
@@ -227,6 +227,7 @@ internal fun MainActivity.applyTheme() {
     // App settings gear: tint with primaryText so it's visible in both modes
     findViewById<android.widget.ImageButton>(R.id.btn_app_settings)?.imageTintList =
         ColorStateList.valueOf(theme.primaryText)
+    refreshDevToolsButton(theme)
     applyDeviceAccentViews(theme)
     val padCueTint = ColorStateList.valueOf(theme.secondaryText)
     listOf(

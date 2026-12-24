@@ -11,6 +11,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(115, "1.68.0", "2026-12-24", listOf(
+            "Fixed NVIDIA Shield getting stuck on \"Use the keyboard on your mobile device\" when switching to another device or closing TV Power: stopped sending port-8987 IME queries on connect and routed Shield D-pad and text input cleanly over Android TV Remote Protocol v2 (port 6466) so Gboard stays intact",
+            "Rebuilt NVIDIA Shield & Android TV typing for instant response and consistent mid-sentence editing: fixed RemoteImeShowRequest counter parsing that caused dropped characters and delays, switched to atomic in-place range edits (~20–50 ms per edit) with zero UI debounce, kept automatic keyboard popup on Shield text fields, and moved IME sync to a dedicated worker lane",
+            "UX/UI consistency & widget fixes: made all bottom-sheet drawers draggable by their top handle, restored PC Wi-Fi & Bluetooth device selection in Widget setup, aligned QuickPad LG/Shield touchpads with Air Mouse and scroll wheel controls, unified dialog/theme styling, and replaced the legacy About & Updates icon",
+            "Expanded Developer Preview Mode with full PC remote controls (Audio Output Switcher, Now Playing, Air Mouse, scroll wheel, integrated click zone, Gamepad) and a draggable DEV Test Lab sheet for live connection inspection and protocol diagnostics",
+        )),
         Release(114, "1.67.0", "2026-12-23", listOf(
             "Added end-to-end ChaCha20-Poly1305 AEAD encrypted Wi-Fi PC transport with HMAC-SHA256 challenge-response authentication, V2 downgrade pinning, verified MAC IP-heal, and 8-byte HMAC-SHA256 authenticated UDP motion & gamepad datagrams (zero re-pairing, backward-compatible with older PC Server <= v2.4.1)",
             "Added adaptive Wi-Fi PC keepalive (2.5 s while actively typing/moving, relaxing to 8 s when idle) and aligned 2 MB + 2 MB disk/RAM icon cache caps for lower radio wakeups and predictable memory footprint",

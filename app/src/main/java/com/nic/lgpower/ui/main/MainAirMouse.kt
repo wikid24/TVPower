@@ -218,7 +218,7 @@ internal fun MainActivity.refreshAirMouseUi() {
             if (active) {
                 setColor(accentColor)
             } else {
-                setColor(ColorUtil.withAlpha(theme.surfaceBg, 0xCC))
+                setColor(ColorUtil.withAlpha(theme.circleBtnBg, 0xCC))
                 setStroke((1f * d).toInt().coerceAtLeast(1), theme.btnGhostBorder)
             }
         }
@@ -265,7 +265,7 @@ internal fun MainActivity.refreshAirMouseUi() {
         pill.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusDp * d
-            setColor(ColorUtil.withAlpha(theme.surfaceBg, if (enabled) 0xDD else 0xAA))
+            setColor(ColorUtil.withAlpha(theme.circleBtnBg, if (enabled) 0xCC else 0xA6))
             setStroke(
                 (1f * d).toInt().coerceAtLeast(1),
                 if (enabled) ColorUtil.withAlpha(accentColor, 0x88) else theme.btnGhostBorder,
@@ -371,14 +371,14 @@ internal fun MainActivity.refreshAirMouseUi() {
         vOrNull(R.id.iv_pc_air_mouse),
         vOrNull(R.id.tv_pc_air_mouse),
         visible = showPcAirPill,
-        radiusDp = 15f,
+        radiusDp = 99f,
     )
     styleScrollToggle(
         vOrNull(R.id.btn_pc_scroll_toggle),
         vOrNull(R.id.iv_pc_scroll_toggle),
         label = null,
         visible = showPcScrollBase,
-        radiusDp = 15f,
+        radiusDp = 99f,
         gapDp = 6f,
         gapIsStart = false,
         hasNeighborPill = showPcAirPill,

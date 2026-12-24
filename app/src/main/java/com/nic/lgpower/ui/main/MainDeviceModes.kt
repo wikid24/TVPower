@@ -128,8 +128,34 @@ internal fun MainActivity.setupTitlePicker() {
 
 internal fun MainActivity.ensurePcCouchGestures() {
     if (pcCouchMode && pcCouchOverlayGesture == null) {
-        pcCouchOverlayGesture = PcTouchpadGesture(pcSink(), resources.displayMetrics.density, onDragLockChanged = {})
-        pcCouchPadGesture = PcTouchpadGesture(pcSink(), resources.displayMetrics.density, onDragLockChanged = {})
+        pcCouchOverlayGesture = PcTouchpadGesture(
+            hid = pcSink(),
+            density = resources.displayMetrics.density,
+            onDragLockChanged = { locked ->
+                vOrNull<TextView>(R.id.touchpad_hint)?.text = if (locked) {
+                    getString(R.string.quickpad_dragging_release)
+                } else {
+                    getString(if (isAirMouseActive) R.string.air_mouse_overlay_hint else R.string.remote_touchpad_drag_hint)
+                }
+            },
+        )
+        pcCouchPadGesture = PcTouchpadGesture(
+            hid = pcSink(),
+            density = resources.displayMetrics.density,
+            onDragLockChanged = { locked ->
+                val hintView = vOrNull<TextView>(R.id.tv_pad_air_hint)
+                val iconView = vOrNull<View>(R.id.iv_pad_icon)
+                if (locked) {
+                    iconView?.visibility = View.GONE
+                    hintView?.text = getString(R.string.quickpad_dragging_release)
+                    hintView?.visibility = View.VISIBLE
+                } else {
+                    hintView?.text = getString(R.string.remote_air_mouse_pad_hint)
+                    hintView?.visibility = if (isAirMouseActive) View.VISIBLE else View.GONE
+                    iconView?.visibility = if (!isAirMouseActive) View.VISIBLE else View.GONE
+                }
+            },
+        )
     }
 }
 
@@ -183,7 +209,6 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     wakeHint?.dismiss()
     wakeHint = null
     val wasWifiPc = wifiPcMode
-    val wasShield = shieldMode
 
     // 1. Cleanly reset transient UI state & stop prior watchers immediately (zero blocking I/O / IPC)
     WebOsIpHeal.end()
@@ -240,11 +265,16 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
         )
         airMouseController.setBaseGain(airMouseBaseGainForActiveDevice())
     }
-    // Stop background keepalive pings/reconnects when switching away from Wi-Fi PC or Shield
+    // Stop background keepalive pings/reconnects when switching away from Wi-Fi PC or onto a non-Shield remote
+    com.nic.lgpower.core.DevDiagnostics.log(
+        "Switch",
+        "switchActiveDevice -> ${activeDev?.name ?: "none"} [${activeDev?.type ?: "-"}] shieldMode=$shieldMode",
+    )
+    refreshDevToolsButton()
     if (wasWifiPc && !wifiPcMode) wifiPc.disconnect()
-    if (wasShield && !shieldMode) {
-        shieldClient.disconnect()
-        shieldMouseClient.disconnect()
+    if (!shieldMode) {
+        com.nic.lgpower.devices.androidtv.ShieldClient.disconnectShared()
+        com.nic.lgpower.devices.androidtv.ShieldMouseClient.peekInstance()?.disconnect()
     }
     currentVolume = null
     currentBrightness = null
@@ -447,8 +477,22 @@ internal fun MainActivity.showPcCouchPowerSheet() {
             "lock" -> pcSink().sendSystemAction(WifiPcProto.SYS_LOCK)
             "sleep" -> pcSink().sendSystemAction(WifiPcProto.SYS_SLEEP)
             "screen_off" -> pcSink().sendSystemAction(WifiPcProto.SYS_MONITOR_OFF)
-            "reboot" -> pcSink().sendSystemAction(WifiPcProto.SYS_REBOOT)
-            "shutdown" -> pcSink().sendSystemAction(WifiPcProto.SYS_SHUTDOWN)
+            "reboot" -> showWarningSheet(
+                chipText = getString(R.string.pc_action_reboot),
+                title = getString(R.string.pc_action_reboot),
+                body = getString(R.string.pc_confirm_reboot),
+                buttonText = getString(R.string.pc_action_reboot),
+                cancelClosesScreen = false,
+                onAccept = { pcSink().sendSystemAction(WifiPcProto.SYS_REBOOT) },
+            )
+            "shutdown" -> showWarningSheet(
+                chipText = getString(R.string.pc_action_shutdown),
+                title = getString(R.string.pc_action_shutdown),
+                body = getString(R.string.pc_confirm_shutdown),
+                buttonText = getString(R.string.pc_action_shutdown),
+                cancelClosesScreen = false,
+                onAccept = { pcSink().sendSystemAction(WifiPcProto.SYS_SHUTDOWN) },
+            )
         }
     }
 }

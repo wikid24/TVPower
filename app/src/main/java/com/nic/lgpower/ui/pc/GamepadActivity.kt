@@ -40,6 +40,7 @@ import com.nic.lgpower.ui.theme.SystemBars
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.UiKit
 import com.nic.lgpower.ui.views.createDraggableBottomSheet
+import com.nic.lgpower.ui.views.showPickerSheet
 import kotlin.math.abs
 
 /**
@@ -294,6 +295,7 @@ class GamepadActivity : ComponentActivity() {
                 setColor(theme.circleBtnBg)
                 setStroke(dp(1), theme.btnGhostBorder)
             }
+            UiKit.applyRipple(this, theme, radiusDp = 17f)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             contentDescription = getString(R.string.common_back)
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
@@ -304,28 +306,50 @@ class GamepadActivity : ComponentActivity() {
         }
         hud.addView(backBtn)
 
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(6), dp(4), dp(8), dp(4))
+            UiKit.applyRipple(this, theme, radiusDp = 8f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also {
+                it.marginStart = dp(4)
+                it.marginEnd = dp(4)
+            }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                if (!demoMode && !wifiPc.isConnected() && deviceIp.isNotBlank() && deviceToken.isNotBlank()) {
+                    wifiPc.connect(deviceIp, deviceToken, deviceName)
+                    refreshConnectionDot()
+                    Toast.makeText(this@GamepadActivity, getString(R.string.pc_apps_reconnecting), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
         statusDot = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).also {
-                it.marginStart = dp(10)
                 it.marginEnd = dp(7)
             }
         }
-        hud.addView(statusDot)
+        statusRow.addView(statusDot)
 
-        hud.addView(TextView(this).apply {
+        statusRow.addView(TextView(this).apply {
             text = deviceName
             textSize = 13.5f
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setTextColor(theme.primaryText)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
+        hud.addView(statusRow)
 
         fun makeHudPill(): TextView = TextView(this).apply {
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             setPadding(dp(11), dp(6), dp(11), dp(6))
+            UiKit.applyRipple(this, theme, radiusDp = 99f)
             isClickable = true
             isFocusable = true
         }
@@ -403,10 +427,19 @@ class GamepadActivity : ComponentActivity() {
     }
 
     private fun refreshConnectionDot() {
-        val connected = demoMode || wifiPc.isConnected()
+        val color = if (demoMode) {
+            com.nic.lgpower.ui.widgets.WidgetConnectionStatus.COLOR_CONNECTED
+        } else {
+            when (wifiPc.state()) {
+                is WifiPcClient.State.Connected -> com.nic.lgpower.ui.widgets.WidgetConnectionStatus.COLOR_CONNECTED
+                is WifiPcClient.State.Connecting -> com.nic.lgpower.ui.widgets.WidgetConnectionStatus.COLOR_CONNECTING
+                is WifiPcClient.State.NeedsPairing -> com.nic.lgpower.ui.widgets.WidgetConnectionStatus.COLOR_PAIRING
+                else -> com.nic.lgpower.ui.widgets.WidgetConnectionStatus.COLOR_DISCONNECTED
+            }
+        }
         statusDot.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(if (connected) 0xFF4CAF50.toInt() else 0xFFF44336.toInt())
+            setColor(color)
         }
     }
 
@@ -669,6 +702,7 @@ class GamepadActivity : ComponentActivity() {
             .create()
         UiKit.bindDestroyAutoDismiss(d)
         d.show()
+        UiKit.styleAlertDialog(d, ThemeManager.getActiveTheme(this))
     }
 
     private fun showMappingSheet() {
@@ -732,6 +766,7 @@ class GamepadActivity : ComponentActivity() {
                             setStroke(dp(1), theme.btnGhostBorder)
                         }
                     }
+                    UiKit.applyRipple(this, theme, radiusDp = 10f)
                     setOnClickListener {
                         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         applyPreset(p)
@@ -833,6 +868,7 @@ class GamepadActivity : ComponentActivity() {
                         setColor(theme.surfaceBg)
                         setStroke(dp(1), theme.btnGhostBorder)
                     }
+                    UiKit.applyRipple(this, theme, radiusDp = 10f)
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -880,14 +916,14 @@ class GamepadActivity : ComponentActivity() {
 
     private fun showKeyPickDialog(btn: GamepadButton, onSelected: (GamepadBinding) -> Unit) {
         val options = GamepadBinding.ALL_BINDABLE_OPTIONS
-        val labels = options.map { it.shortLabel }.toTypedArray()
-        val d = AlertDialog.Builder(this)
-            .setTitle(getString(R.string.pc_gamepad_pick_key_fmt, btn.shortLabel))
-            .setItems(labels) { _, which ->
-                onSelected(options[which])
+        val current = bindings[btn]
+        showPickerSheet(
+            title = getString(R.string.pc_gamepad_pick_key_fmt, btn.shortLabel),
+            items = options.mapIndexed { idx, opt -> Triple(idx.toString(), opt.shortLabel, opt == current) },
+        ) { chosenIdx ->
+            chosenIdx.toIntOrNull()?.let { i ->
+                if (i in options.indices) onSelected(options[i])
             }
-            .create()
-        UiKit.bindDestroyAutoDismiss(d)
-        d.show()
+        }
     }
 }

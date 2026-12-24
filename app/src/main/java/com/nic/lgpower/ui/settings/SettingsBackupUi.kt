@@ -526,8 +526,8 @@ object SettingsBackupUi {
                 cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             }
             val handleZone = activity.createSheetHandleZone(
-                color = theme.divider,
-                pillWidthDp = 36,
+                color = ColorUtil.withAlpha(theme.secondaryText, 0x55),
+                pillWidthDp = 38,
                 bottomMarginDp = 6,
             ).also { it.tag = "sheet_drag_handle" }
             addView(handleZone)

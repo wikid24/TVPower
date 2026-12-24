@@ -117,6 +117,9 @@ internal fun MainActivity.promptShieldMousePairing(onPaired: () -> Unit = {}) {
 }
 
 internal fun MainActivity.showTextInputDialog() {
+    if (shieldMode && !isDemoActive()) {
+        shieldClient.resumeConnection(forceStart = true)
+    }
     val dialog = android.app.Dialog(this)
     dialog.setContentView(R.layout.dialog_keyboard_input)
     dialog.window?.apply {
@@ -147,11 +150,12 @@ internal fun MainActivity.showTextInputDialog() {
     }
 
     val sendBtn = dialog.findViewById<ImageButton>(R.id.keyboard_send)
+    val sendAccent = ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg
     sendBtn.background = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(Color.parseColor("#555555"))
+        setColor(sendAccent)
     }
-    sendBtn.imageTintList = ColorStateList.valueOf(Color.WHITE)
+    sendBtn.imageTintList = ColorStateList.valueOf(com.nic.lgpower.ui.theme.ColorUtil.contrastText(sendAccent))
 
     val status = dialog.findViewById<TextView>(R.id.keyboard_status)
     status.background = GradientDrawable().apply {
@@ -162,12 +166,84 @@ internal fun MainActivity.showTextInputDialog() {
     // Once the TV has refused typing, Send opens the text as a web search on the TV instead
     var error: String? = null
     var syncedText = ""
+    var shieldWorkerSyncedText = ""
+    var shieldUserEdited = false
+    var shieldResetting = false
+    val shieldPendingTarget = java.util.concurrent.atomic.AtomicReference<Pair<String, Int>?>(null)
+    val shieldDrainActive = java.util.concurrent.atomic.AtomicBoolean(false)
     var pcDialogCursorPos = 0
     var pcDialogPendingEdit: Runnable? = null
+    var shieldPendingEdit: Runnable? = null
 
     fun cancelPcDialogPendingEdit() {
         pcDialogPendingEdit?.let { statusHandler.removeCallbacks(it) }
         pcDialogPendingEdit = null
+    }
+
+    fun cancelShieldPendingEdit() {
+        shieldPendingEdit?.let { statusHandler.removeCallbacks(it) }
+        shieldPendingEdit = null
+    }
+
+    fun drainShieldTargetOnWorker() {
+        while (true) {
+            val target = shieldPendingTarget.getAndSet(null)
+            if (target == null) {
+                shieldDrainActive.set(false)
+                if (shieldPendingTarget.get() != null && shieldDrainActive.compareAndSet(false, true)) {
+                    continue
+                }
+                break
+            }
+            val (targetText, cursorPos) = target
+            val authoritative = shieldClient.hasAuthoritativeImeState()
+            val edit = com.nic.lgpower.devices.androidtv.ShieldKeyboardLogic.computeEdit(
+                shieldWorkerSyncedText,
+                targetText,
+            )
+            if (edit.isNoOp && (!authoritative || shieldClient.currentImeText() == targetText)) continue
+            shieldWorkerSyncedText = targetText
+            val res = shieldClient.applyTextEdit(
+                deletes = edit.deletes,
+                inserts = edit.inserts,
+                fullText = targetText,
+                cursorPos = cursorPos,
+            )
+            if (res is com.nic.lgpower.core.CommandResult.Error) {
+                runOnUiThread {
+                    if (dialog.isShowing) {
+                        error = res.message
+                        status.text = res.message
+                        status.setTextColor(0xFFE05555.toInt())
+                        status.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }
+    }
+
+    fun enqueueShieldSync(targetText: String, cursorPos: Int) {
+        syncedText = targetText
+        shieldPendingTarget.set(targetText to cursorPos)
+        if (shieldDrainActive.compareAndSet(false, true)) {
+            AppExecutors.forDevice("shield_ime") { drainShieldTargetOnWorker() }
+        }
+    }
+
+    // Prefill with the TV's live focused IME text when opening Shield keyboard so mid-sentence
+    // edits match what is already on screen, and record this IME session so closing the dialog
+    // won't immediately re-auto-open for the same text field.
+    if (shieldMode && !isDemoActive()) {
+        if (shieldClient.hasActiveImeField()) {
+            lastAutoOpenedShieldImeKey = shieldClient.currentImeSessionKey()
+        }
+        val initialIme = shieldClient.currentImeText()
+        if (initialIme.isNotEmpty()) {
+            syncedText = initialIme
+            shieldWorkerSyncedText = initialIme
+            editText.setText(initialIme)
+            editText.setSelection(initialIme.length)
+        }
     }
 
     fun flushPcDialogEdit(): Boolean {
@@ -276,14 +352,16 @@ internal fun MainActivity.showTextInputDialog() {
             return
         }
         if (shieldMode) {
-            val pending = if (text.length > syncedText.length && text.startsWith(syncedText)) {
-                text.substring(syncedText.length)
-            } else ""
+            cancelShieldPendingEdit()
+            val cursorPos = editText.selectionEnd.takeIf { it >= 0 } ?: text.length
             syncedText = text
+            shieldPendingTarget.set(text to cursorPos)
             sendBtn.isEnabled = false
             window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            keyExecutor.execute {
-                if (pending.isNotEmpty()) shieldClient.sendTextDelta(pending)
+            AppExecutors.forDevice("shield_ime") {
+                if (shieldDrainActive.compareAndSet(false, true)) {
+                    drainShieldTargetOnWorker()
+                }
                 val res = shieldClient.sendEnter()
                 runOnUiThread {
                     sendBtn.isEnabled = true
@@ -384,7 +462,7 @@ internal fun MainActivity.showTextInputDialog() {
                 }
             }
         } else if (shieldMode && !isDemoActive()) {
-            keyExecutor.execute { shieldClient.sendBackspace(1) }
+            AppExecutors.forDevice("shield_ime") { shieldClient.sendBackspace(1) }
         }
     }
     editText.setOnKeyListener { _, keyCode, event ->
@@ -401,7 +479,7 @@ internal fun MainActivity.showTextInputDialog() {
                             }
                         }
                     } else if (!isDemoActive()) {
-                        keyExecutor.execute { shieldClient.sendBackspace(1) }
+                        AppExecutors.forDevice("shield_ime") { shieldClient.sendBackspace(1) }
                     }
                     return@setOnKeyListener true
                 }
@@ -441,41 +519,69 @@ internal fun MainActivity.showTextInputDialog() {
             }
             return@doAfterTextChanged
         }
-        val prev = syncedText
-        if (current == prev) return@doAfterTextChanged
-        syncedText = current
-        var prefix = 0
-        val minLen = minOf(prev.length, current.length)
-        while (prefix < minLen && prev[prefix] == current[prefix]) prefix++
-        val deletes = prev.length - prefix
-        val inserts = current.substring(prefix)
-        keyExecutor.execute {
-            if (deletes > 0) shieldClient.sendBackspace(deletes)
-            if (inserts.isNotEmpty()) {
-                val res = shieldClient.sendTextDelta(inserts)
-                if (res is com.nic.lgpower.core.CommandResult.Error) {
-                    runOnUiThread {
-                        if (dialog.isShowing) {
-                            error = res.message
-                            showStatus()
-                        }
-                    }
-                }
+        if (shieldResetting) return@doAfterTextChanged
+        shieldUserEdited = true
+        fun flushShieldDialogEdit() {
+            cancelShieldPendingEdit()
+            val now = editText.text?.toString().orEmpty()
+            val cursorPos = editText.selectionEnd.takeIf { it >= 0 } ?: now.length
+            val edit = com.nic.lgpower.devices.androidtv.ShieldKeyboardLogic.computeEdit(syncedText, now)
+            if (edit.isNoOp && (!shieldClient.hasAuthoritativeImeState() || shieldClient.currentImeText() == now)) return
+            enqueueShieldSync(now, cursorPos)
+        }
+        val preview = com.nic.lgpower.devices.androidtv.ShieldKeyboardLogic.computeEdit(syncedText, current)
+        if (preview.isNoOp && (!shieldClient.hasAuthoritativeImeState() || shieldClient.currentImeText() == current)) {
+            cancelShieldPendingEdit()
+            return@doAfterTextChanged
+        }
+        // When Shield echoes authoritative IME state, every edit (including mid-sentence edits and
+        // autocorrect) applies in a single ~35 ms atomic RemoteImeBatchEdit — flush immediately
+        // with zero UI debounce. Only debounce non-echoing apps that fall back to KEYCODE_DEL loops.
+        val needsDebounce = !shieldClient.hasAuthoritativeImeState() && (preview.shouldCoalesce || shieldPendingEdit != null)
+        if (needsDebounce) {
+            cancelShieldPendingEdit()
+            val task = Runnable {
+                shieldPendingEdit = null
+                flushShieldDialogEdit()
             }
+            shieldPendingEdit = task
+            statusHandler.postDelayed(task, 140L)
+        } else {
+            flushShieldDialogEdit()
         }
     }
 
     val stopFocusWatch: () -> Unit = when {
         !lgMode && !shieldMode -> { {} }
         shieldMode -> {
-            shieldClient.onImeFocusChanged = { hasField ->
+            val onFocusChange: (Boolean) -> Unit = { hasField ->
                 runOnUiThread {
+                    val active = hasField || shieldClient.hasActiveImeField()
+                    if (!active) lastAutoOpenedShieldImeKey = null
                     if (!dialog.isShowing) return@runOnUiThread
-                    focus = if (hasField) KeyboardFocus.FIELD else KeyboardFocus.NO_FIELD
+                    focus = if (active) KeyboardFocus.FIELD else KeyboardFocus.NO_FIELD
+                    if (active) {
+                        lastAutoOpenedShieldImeKey = shieldClient.currentImeSessionKey()
+                        val live = shieldClient.currentImeText()
+                        if (!shieldUserEdited && editText.text.isNullOrEmpty() && live.isNotEmpty()) {
+                            shieldResetting = true
+                            syncedText = live
+                            shieldWorkerSyncedText = live
+                            editText.setText(live)
+                            editText.setSelection(live.length)
+                            shieldResetting = false
+                        }
+                    }
                     showStatus()
                 }
             }
-            { shieldClient.onImeFocusChanged = null }
+            shieldClient.onImeFocusChanged = onFocusChange
+            if (!androidTvMode) shieldMouseClient.addImeFocusListener(onFocusChange)
+            val stopShieldFocus: () -> Unit = {
+                if (shieldClient.onImeFocusChanged === onFocusChange) shieldClient.onImeFocusChanged = null
+                if (!androidTvMode) shieldMouseClient.removeImeFocusListener(onFocusChange)
+            }
+            stopShieldFocus
         }
         else -> {
             client.watchKeyboardFocus { f ->
@@ -498,6 +604,16 @@ internal fun MainActivity.showTextInputDialog() {
             flushPcDialogEdit()
         }
         cancelPcDialogPendingEdit()
+        if (shieldMode && shieldPendingEdit != null) {
+            cancelShieldPendingEdit()
+            val now = editText.text?.toString().orEmpty()
+            val cursorPos = editText.selectionEnd.takeIf { it >= 0 } ?: now.length
+            val edit = com.nic.lgpower.devices.androidtv.ShieldKeyboardLogic.computeEdit(syncedText, now)
+            if (!edit.isNoOp) {
+                enqueueShieldSync(now, cursorPos)
+            }
+        }
+        cancelShieldPendingEdit()
         if (textInputDialog === dialog) textInputDialog = null
         stopFocusWatch()
         stopKeyboardFocus = null
@@ -533,5 +649,15 @@ internal fun MainActivity.showTextInputDialog() {
     com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
     editText.requestFocus()
+    editText.post {
+        if (!dialog.isShowing) return@post
+        editText.requestFocus()
+        dialog.window?.let { win ->
+            androidx.core.view.WindowCompat.getInsetsController(win, editText)
+                .show(androidx.core.view.WindowInsetsCompat.Type.ime())
+        }
+        val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        imm?.showSoftInput(editText, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+    }
 }
 

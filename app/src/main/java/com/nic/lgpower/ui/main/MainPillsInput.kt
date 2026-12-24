@@ -300,6 +300,12 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         startActivity(android.content.Intent(this, SettingsActivity::class.java))
     }
 
+    // Developer Test Lab (only visible when Developer Preview Mode is enabled)
+    findViewById<View>(R.id.btn_dev_tools)?.setOnClickListener {
+        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        showDevToolsSheet()
+    }
+
     // Keyboard
     findViewById<View>(R.id.btn_keyboard).setOnClickListener {
         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -653,15 +659,20 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         if (!useFullscreen) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    animPress(v)
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    animRelease(v)
                     cycleNavPadMode()
                     v.performClick()
                     true
                 }
-                MotionEvent.ACTION_CANCEL -> true
+                MotionEvent.ACTION_CANCEL -> {
+                    animRelease(v)
+                    true
+                }
                 else -> false
             }
         } else when (event.actionMasked) {

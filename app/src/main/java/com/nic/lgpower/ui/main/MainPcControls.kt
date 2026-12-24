@@ -141,9 +141,10 @@ internal fun MainActivity.refreshPcMouseButtonsVisibility() {
         com.nic.lgpower.devices.pc.PcModePrefs.isShowMouseButtons(appPrefs, TvStore.activeId(appPrefs))
     row.visibility = if (show) View.VISIBLE else View.GONE
     val d = resources.displayMetrics.density
+    val isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     findViewById<View>(R.id.pc_status_banner)?.let { banner ->
         (banner.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
-            val targetBottom = ((if (show) 48f else 14f) * d).toInt()
+            val targetBottom = ((if (show) (if (isLandscape) 46f else 48f) else (if (isLandscape) 12f else 14f)) * d).toInt()
             if (lp.bottomMargin != targetBottom) {
                 lp.bottomMargin = targetBottom
                 banner.layoutParams = lp
@@ -152,7 +153,7 @@ internal fun MainActivity.refreshPcMouseButtonsVisibility() {
     }
     findViewById<View>(R.id.pc_touchpad_middle_zone)?.let { zone ->
         (zone.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
-            val targetBottom = ((if (show) 44f else 10f) * d).toInt()
+            val targetBottom = ((if (show) (if (isLandscape) 40f else 44f) else (if (isLandscape) 8f else 10f)) * d).toInt()
             if (lp.bottomMargin != targetBottom) {
                 lp.bottomMargin = targetBottom
                 zone.layoutParams = lp
@@ -1237,8 +1238,8 @@ internal fun MainActivity.buildPcShortcutChip(
     val isDanger = sys == PcShortcutStore.SystemAction.SHUTDOWN || sys == PcShortcutStore.SystemAction.REBOOT
     val isWol = sys == PcShortcutStore.SystemAction.WAKE_ON_LAN
     val textColor = when {
-        isDanger -> 0xFFFF6B6B.toInt()
-        isWol -> 0xFF34C759.toInt()
+        isDanger -> com.nic.lgpower.ui.theme.ColorUtil.dangerText(theme.circleBtnBg)
+        isWol -> com.nic.lgpower.ui.theme.ColorUtil.successText(theme.circleBtnBg)
         else -> theme.primaryText
     }
     return TextView(this).apply {
@@ -1260,6 +1261,7 @@ internal fun MainActivity.buildPcShortcutChip(
             setColor(theme.circleBtnBg)
             setStroke(dp(1), theme.btnGhostBorder)
         }
+        UiKit.applyRipple(this, theme, radiusDp = 10f)
         setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             onTap()
