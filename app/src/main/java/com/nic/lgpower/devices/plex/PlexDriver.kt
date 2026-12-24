@@ -4,10 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.ActionOutcome
+import com.nic.lgpower.devices.RemoteAction
 import com.nic.lgpower.devices.RemoteDriver
 import com.nic.lgpower.devices.RemoteKey
-import com.nic.lgpower.quickaccess.QuickAccessPrefs
-import com.nic.lgpower.quickaccess.QuickActionExecutor
 
 /**
  * [RemoteDriver] implementation for Plex clients via the local Plex Companion HTTP API (port 32500).
@@ -23,48 +23,48 @@ object PlexDriver : RemoteDriver {
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
-        action: QuickAccessPrefs.MiniAction,
+        action: RemoteAction,
         deadlineMs: Long,
-    ): QuickActionExecutor.ActionOutcome {
+    ): ActionOutcome {
         val plex = clientFor(context, prefs, target)
         val res = when (action) {
-            QuickAccessPrefs.MiniAction.MUTE -> plex.toggleMute()
-            QuickAccessPrefs.MiniAction.VOL_UP -> plex.stepVolume(up = true)
-            QuickAccessPrefs.MiniAction.VOL_DOWN -> plex.stepVolume(up = false)
-            QuickAccessPrefs.MiniAction.PREV_TRACK -> plex.sendPlayback("skipPrevious")
-            QuickAccessPrefs.MiniAction.REWIND -> plex.sendPlayback("stepBack")
-            QuickAccessPrefs.MiniAction.PLAY_PAUSE -> plex.playPause()
-            QuickAccessPrefs.MiniAction.STOP -> plex.sendPlayback("stop")
-            QuickAccessPrefs.MiniAction.FAST_FORWARD -> plex.sendPlayback("stepForward")
-            QuickAccessPrefs.MiniAction.NEXT_TRACK -> plex.sendPlayback("skipNext")
-            QuickAccessPrefs.MiniAction.OK -> plex.sendNavigation("select")
-            QuickAccessPrefs.MiniAction.BACK -> plex.sendNavigation("back")
-            QuickAccessPrefs.MiniAction.HOME -> plex.sendNavigation("home")
-            QuickAccessPrefs.MiniAction.MENU -> plex.sendNavigation("contextMenu")
-            QuickAccessPrefs.MiniAction.UP -> plex.sendNavigation("moveUp")
-            QuickAccessPrefs.MiniAction.DOWN -> plex.sendNavigation("moveDown")
-            QuickAccessPrefs.MiniAction.LEFT -> plex.sendNavigation("moveLeft")
-            QuickAccessPrefs.MiniAction.RIGHT -> plex.sendNavigation("moveRight")
-            QuickAccessPrefs.MiniAction.POWER,
-            QuickAccessPrefs.MiniAction.CH_DOWN,
-            QuickAccessPrefs.MiniAction.CH_UP,
-            QuickAccessPrefs.MiniAction.INPUT,
-            QuickAccessPrefs.MiniAction.CAPTIONS,
-            QuickAccessPrefs.MiniAction.AMBIENT,
-            QuickAccessPrefs.MiniAction.TV_GUIDE,
-            QuickAccessPrefs.MiniAction.INSTANT_REPLAY,
-            QuickAccessPrefs.MiniAction.FIND_REMOTE,
-            QuickAccessPrefs.MiniAction.SEARCH,
-            QuickAccessPrefs.MiniAction.DEVICE_SETTINGS,
-            QuickAccessPrefs.MiniAction.OPEN_PAD,
-            QuickAccessPrefs.MiniAction.KEYBOARD,
-            QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
-            QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> CommandResult.Success
+            RemoteAction.MUTE -> plex.toggleMute()
+            RemoteAction.VOL_UP -> plex.stepVolume(up = true)
+            RemoteAction.VOL_DOWN -> plex.stepVolume(up = false)
+            RemoteAction.PREV_TRACK -> plex.sendPlayback("skipPrevious")
+            RemoteAction.REWIND -> plex.sendPlayback("stepBack")
+            RemoteAction.PLAY_PAUSE -> plex.playPause()
+            RemoteAction.STOP -> plex.sendPlayback("stop")
+            RemoteAction.FAST_FORWARD -> plex.sendPlayback("stepForward")
+            RemoteAction.NEXT_TRACK -> plex.sendPlayback("skipNext")
+            RemoteAction.OK -> plex.sendNavigation("select")
+            RemoteAction.BACK -> plex.sendNavigation("back")
+            RemoteAction.HOME -> plex.sendNavigation("home")
+            RemoteAction.MENU -> plex.sendNavigation("contextMenu")
+            RemoteAction.UP -> plex.sendNavigation("moveUp")
+            RemoteAction.DOWN -> plex.sendNavigation("moveDown")
+            RemoteAction.LEFT -> plex.sendNavigation("moveLeft")
+            RemoteAction.RIGHT -> plex.sendNavigation("moveRight")
+            RemoteAction.POWER,
+            RemoteAction.CH_DOWN,
+            RemoteAction.CH_UP,
+            RemoteAction.INPUT,
+            RemoteAction.CAPTIONS,
+            RemoteAction.AMBIENT,
+            RemoteAction.TV_GUIDE,
+            RemoteAction.INSTANT_REPLAY,
+            RemoteAction.FIND_REMOTE,
+            RemoteAction.SEARCH,
+            RemoteAction.DEVICE_SETTINGS,
+            RemoteAction.OPEN_PAD,
+            RemoteAction.KEYBOARD,
+            RemoteAction.KEY_SHORTCUTS,
+            RemoteAction.APP_SHORTCUTS -> CommandResult.Success
         }
         return when (res) {
-            is CommandResult.Success -> QuickActionExecutor.ActionOutcome(true, target.name)
-            is CommandResult.NeedsPairing -> QuickActionExecutor.ActionOutcome(false, target.name, "Plex player rejected request")
-            is CommandResult.Error -> QuickActionExecutor.ActionOutcome(false, target.name, res.message)
+            is CommandResult.Success -> ActionOutcome(true, target.name)
+            is CommandResult.NeedsPairing -> ActionOutcome(false, target.name, "Plex player rejected request")
+            is CommandResult.Error -> ActionOutcome(false, target.name, res.message)
         }
     }
 
@@ -117,7 +117,7 @@ object PlexDriver : RemoteDriver {
     ): RemoteDriver.ProbeStatus {
         val ok = PlexClient(context, pinnedTarget = target).pollTimeline() != null
         return if (ok) RemoteDriver.ProbeStatus.Connected
-        else RemoteDriver.ProbeStatus.Disconnected(com.nic.lgpower.R.string.quickpad_open_plex_player)
+        else RemoteDriver.ProbeStatus.Disconnected(RemoteDriver.ProbeReason.OPEN_PLEX_PLAYER)
     }
 
     override fun probePorts(target: TvStore.Tv): IntArray {

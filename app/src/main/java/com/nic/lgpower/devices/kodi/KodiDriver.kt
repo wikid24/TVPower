@@ -5,10 +5,10 @@ import android.content.SharedPreferences
 import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.ActionOutcome
+import com.nic.lgpower.devices.RemoteAction
 import com.nic.lgpower.devices.RemoteDriver
 import com.nic.lgpower.devices.RemoteKey
-import com.nic.lgpower.quickaccess.QuickAccessPrefs
-import com.nic.lgpower.quickaccess.QuickActionExecutor
 
 /**
  * [RemoteDriver] implementation for Kodi Media Center (JSON-RPC 2.0 over HTTP).
@@ -24,48 +24,48 @@ object KodiDriver : RemoteDriver {
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
-        action: QuickAccessPrefs.MiniAction,
+        action: RemoteAction,
         deadlineMs: Long,
-    ): QuickActionExecutor.ActionOutcome {
+    ): ActionOutcome {
         val kodi = clientFor(context, prefs, target)
         val res = when (action) {
-            QuickAccessPrefs.MiniAction.MUTE -> kodi.toggleMute()
-            QuickAccessPrefs.MiniAction.VOL_UP -> kodi.stepVolume(up = true)
-            QuickAccessPrefs.MiniAction.VOL_DOWN -> kodi.stepVolume(up = false)
-            QuickAccessPrefs.MiniAction.PREV_TRACK -> kodi.skipTrack(next = false)
-            QuickAccessPrefs.MiniAction.REWIND -> kodi.seekStep(forward = false)
-            QuickAccessPrefs.MiniAction.PLAY_PAUSE -> kodi.playPause()
-            QuickAccessPrefs.MiniAction.STOP -> kodi.stop()
-            QuickAccessPrefs.MiniAction.FAST_FORWARD -> kodi.seekStep(forward = true)
-            QuickAccessPrefs.MiniAction.NEXT_TRACK -> kodi.skipTrack(next = true)
-            QuickAccessPrefs.MiniAction.OK -> kodi.sendInput("Select")
-            QuickAccessPrefs.MiniAction.BACK -> kodi.sendInput("Back")
-            QuickAccessPrefs.MiniAction.HOME -> kodi.sendInput("Home")
-            QuickAccessPrefs.MiniAction.MENU -> kodi.sendInput("ContextMenu")
-            QuickAccessPrefs.MiniAction.UP -> kodi.sendInput("Up")
-            QuickAccessPrefs.MiniAction.DOWN -> kodi.sendInput("Down")
-            QuickAccessPrefs.MiniAction.LEFT -> kodi.sendInput("Left")
-            QuickAccessPrefs.MiniAction.RIGHT -> kodi.sendInput("Right")
-            QuickAccessPrefs.MiniAction.CAPTIONS -> kodi.cycleSubtitles()
-            QuickAccessPrefs.MiniAction.POWER,
-            QuickAccessPrefs.MiniAction.CH_DOWN,
-            QuickAccessPrefs.MiniAction.CH_UP,
-            QuickAccessPrefs.MiniAction.INPUT,
-            QuickAccessPrefs.MiniAction.AMBIENT,
-            QuickAccessPrefs.MiniAction.TV_GUIDE,
-            QuickAccessPrefs.MiniAction.INSTANT_REPLAY,
-            QuickAccessPrefs.MiniAction.FIND_REMOTE,
-            QuickAccessPrefs.MiniAction.SEARCH,
-            QuickAccessPrefs.MiniAction.DEVICE_SETTINGS,
-            QuickAccessPrefs.MiniAction.OPEN_PAD,
-            QuickAccessPrefs.MiniAction.KEYBOARD,
-            QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
-            QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> CommandResult.Success
+            RemoteAction.MUTE -> kodi.toggleMute()
+            RemoteAction.VOL_UP -> kodi.stepVolume(up = true)
+            RemoteAction.VOL_DOWN -> kodi.stepVolume(up = false)
+            RemoteAction.PREV_TRACK -> kodi.skipTrack(next = false)
+            RemoteAction.REWIND -> kodi.seekStep(forward = false)
+            RemoteAction.PLAY_PAUSE -> kodi.playPause()
+            RemoteAction.STOP -> kodi.stop()
+            RemoteAction.FAST_FORWARD -> kodi.seekStep(forward = true)
+            RemoteAction.NEXT_TRACK -> kodi.skipTrack(next = true)
+            RemoteAction.OK -> kodi.sendInput("Select")
+            RemoteAction.BACK -> kodi.sendInput("Back")
+            RemoteAction.HOME -> kodi.sendInput("Home")
+            RemoteAction.MENU -> kodi.sendInput("ContextMenu")
+            RemoteAction.UP -> kodi.sendInput("Up")
+            RemoteAction.DOWN -> kodi.sendInput("Down")
+            RemoteAction.LEFT -> kodi.sendInput("Left")
+            RemoteAction.RIGHT -> kodi.sendInput("Right")
+            RemoteAction.CAPTIONS -> kodi.cycleSubtitles()
+            RemoteAction.POWER,
+            RemoteAction.CH_DOWN,
+            RemoteAction.CH_UP,
+            RemoteAction.INPUT,
+            RemoteAction.AMBIENT,
+            RemoteAction.TV_GUIDE,
+            RemoteAction.INSTANT_REPLAY,
+            RemoteAction.FIND_REMOTE,
+            RemoteAction.SEARCH,
+            RemoteAction.DEVICE_SETTINGS,
+            RemoteAction.OPEN_PAD,
+            RemoteAction.KEYBOARD,
+            RemoteAction.KEY_SHORTCUTS,
+            RemoteAction.APP_SHORTCUTS -> CommandResult.Success
         }
         return when (res) {
-            is CommandResult.Success -> QuickActionExecutor.ActionOutcome(true, target.name)
-            is CommandResult.NeedsPairing -> QuickActionExecutor.ActionOutcome(false, target.name, "Check Kodi web server credentials")
-            is CommandResult.Error -> QuickActionExecutor.ActionOutcome(false, target.name, res.message)
+            is CommandResult.Success -> ActionOutcome(true, target.name)
+            is CommandResult.NeedsPairing -> ActionOutcome(false, target.name, "Check Kodi web server credentials")
+            is CommandResult.Error -> ActionOutcome(false, target.name, res.message)
         }
     }
 
@@ -123,7 +123,7 @@ object KodiDriver : RemoteDriver {
         target: TvStore.Tv,
         appId: String,
         appTitle: String,
-    ): QuickActionExecutor.ActionOutcome {
+    ): ActionOutcome {
         val label = appTitle.ifBlank { appId }
         val res = clientFor(context, prefs, target).launchAddon(appId)
         val err = when (res) {
@@ -131,7 +131,7 @@ object KodiDriver : RemoteDriver {
             CommandResult.NeedsPairing -> "Check Kodi web server credentials"
             is CommandResult.Error -> res.message.ifBlank { "Could not open $label" }
         }
-        return QuickActionExecutor.ActionOutcome(err == null, target.name, err)
+        return ActionOutcome(err == null, target.name, err)
     }
 
     override fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> =
@@ -152,7 +152,7 @@ object KodiDriver : RemoteDriver {
     ): RemoteDriver.ProbeStatus = when (KodiClient(context, pinnedTarget = target).ping()) {
         is CommandResult.Success -> RemoteDriver.ProbeStatus.Connected
         is CommandResult.NeedsPairing ->
-            RemoteDriver.ProbeStatus.NeedsPairing(com.nic.lgpower.R.string.quickpad_check_kodi_login)
+            RemoteDriver.ProbeStatus.NeedsPairing(RemoteDriver.ProbeReason.CHECK_KODI_LOGIN)
         else -> RemoteDriver.ProbeStatus.Disconnected()
     }
 

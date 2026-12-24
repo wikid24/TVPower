@@ -1,5 +1,6 @@
 package com.nic.lgpower.ui.settings
 
+import com.nic.lgpower.ui.display
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable

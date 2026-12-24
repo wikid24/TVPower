@@ -301,6 +301,9 @@ impl FrameReader {
         let op = self.buf[2];
         let payload = self.buf[3..needed].to_vec();
         self.buf.drain(..needed);
+        if self.buf.is_empty() && self.buf.capacity() > 4096 {
+            self.buf.shrink_to(512);
+        }
         Ok(Some((op, payload)))
     }
 }
@@ -309,6 +312,17 @@ pub fn write_frame<W: Write>(w: &mut W, op: u8, payload: &[u8]) -> io::Result<()
     let total = 1 + payload.len();
     if total > MAX_FRAME_LEN {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "frame too large"));
+    }
+    // Zero-allocation fast path for small control/mouse/key/LED frames (<= 128 bytes).
+    if total <= 128 {
+        let mut stack = [0u8; 130];
+        let len_bytes = (total as u16).to_be_bytes();
+        stack[0] = len_bytes[0];
+        stack[1] = len_bytes[1];
+        stack[2] = op;
+        stack[3..3 + payload.len()].copy_from_slice(payload);
+        w.write_all(&stack[..2 + total])?;
+        return w.flush();
     }
     let mut buf = Vec::with_capacity(2 + total);
     buf.extend_from_slice(&(total as u16).to_be_bytes());
@@ -561,6 +575,36 @@ mod tests {
         assert_eq!(
             reader2.next_frame(&mut bad_big).unwrap_err().kind(),
             io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn accepted_stream_from_nonblocking_listener_blocks_until_read_timeout() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let _client = std::net::TcpStream::connect(addr).unwrap();
+        let mut accepted = loop {
+            match listener.accept() {
+                Ok((s, _)) => break s,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                Err(e) => panic!("accept failed: {}", e),
+            }
+        };
+        // Critical on Windows Winsock: clear inherited non-blocking flag before relying on read_timeout.
+        accepted.set_nonblocking(false).unwrap();
+        accepted
+            .set_read_timeout(Some(std::time::Duration::from_millis(80)))
+            .unwrap();
+        let mut fr = FrameReader::new();
+        let start = std::time::Instant::now();
+        assert_eq!(fr.next_frame(&mut accepted).unwrap(), None);
+        assert!(
+            start.elapsed() >= std::time::Duration::from_millis(50),
+            "FrameReader returned immediately instead of blocking for read_timeout (elapsed={:?})",
+            start.elapsed()
         );
     }
 

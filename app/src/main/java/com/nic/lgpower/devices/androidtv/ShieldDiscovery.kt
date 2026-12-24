@@ -84,7 +84,7 @@ internal object ShieldDiscovery {
     private fun isCompanionPortOpen(context: Context, ip: String): Boolean {
         if (!com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)) return false
         return try {
-            val network = if (LanNetwork.isTethered(context, ip)) null else LanNetwork.get(context)
+            val network = LanNetwork.networkForTarget(context, ip)
             val socket = network?.socketFactory?.createSocket() ?: Socket()
             socket.use { it.connect(InetSocketAddress(ip, SHIELD_COMPANION_PORT), 800) }
             true

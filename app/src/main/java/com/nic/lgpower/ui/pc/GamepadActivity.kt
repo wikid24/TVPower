@@ -1,5 +1,6 @@
 package com.nic.lgpower.ui.pc
 
+import com.nic.lgpower.ui.labelRes
 import android.app.AlertDialog
 import android.content.Context
 import android.content.res.ColorStateList
@@ -417,7 +418,7 @@ class GamepadActivity : ComponentActivity() {
 
         presetPill.visibility = if (isXbox) View.GONE else View.VISIBLE
         mapBtn.visibility = if (isXbox) View.GONE else View.VISIBLE
-        presetPill.text = getString(preset.labelRes)
+        presetPill.text = getString(preset.labelRes())
         presetPill.setTextColor(theme.primaryText)
         presetPill.background = GradientDrawable().apply {
             cornerRadius = 99f * d
@@ -693,7 +694,7 @@ class GamepadActivity : ComponentActivity() {
             GamepadPreset.entries.forEachIndexed { idx, p ->
                 val selected = p == preset
                 val chip = TextView(this).apply {
-                    text = getString(p.labelRes)
+                    text = getString(p.labelRes())
                     textSize = 12f
                     typeface = Typeface.DEFAULT_BOLD
                     gravity = Gravity.CENTER

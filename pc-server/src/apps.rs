@@ -53,9 +53,17 @@ impl AppCatalog {
         roots
     }
 
-    /// Releases cached icons and Steam root paths when no phone is connected so idle RAM stays tiny.
+    /// Releases cached icons, app allowlist entries, and Steam root paths when no phone is
+    /// connected so idle RAM stays tiny (launch/icon lookups auto-refresh on cache miss).
     pub fn clear_caches(&self) {
-        self.icon_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let mut icons = self.icon_cache.lock().unwrap_or_else(|e| e.into_inner());
+        icons.clear();
+        icons.shrink_to_fit();
+        drop(icons);
+        let mut by_id = self.by_id.lock().unwrap_or_else(|e| e.into_inner());
+        by_id.clear();
+        by_id.shrink_to_fit();
+        drop(by_id);
         *self.steam_roots.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 

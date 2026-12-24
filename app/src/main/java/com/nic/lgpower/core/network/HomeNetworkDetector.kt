@@ -156,11 +156,21 @@ object HomeNetworkDetector {
         savedHomeFingerprints: Set<String>,
         targetIps: List<String>,
         isTethered: Boolean = false,
+        hasVpn: Boolean = false,
         probeReachable: (() -> Boolean)? = null,
     ): Reachability {
         if (!autoHideEnabled) return Reachability.AVAILABLE
         if (isTethered) return Reachability.AVAILABLE
-        if (!hasWifi) return Reachability.AWAY_NO_WIFI
+        if (hasVpn && targetIps.any { LanHostValidator.isTailscaleAddress(it) }) {
+            return Reachability.AVAILABLE
+        }
+        if (!hasWifi) {
+            return if (hasVpn && probeReachable != null && probeReachable()) {
+                Reachability.AVAILABLE
+            } else {
+                Reachability.AWAY_NO_WIFI
+            }
+        }
 
         // Recognized home Wi-Fi fingerprint wins immediately (supports routed / multi-VLAN home LANs).
         if (currentFingerprint != null && currentFingerprint in savedHomeFingerprints) {
@@ -172,7 +182,13 @@ object HomeNetworkDetector {
             val matchesSubnet = validTargets.any { targetIp ->
                 wifiSubnets.any { (localIp, prefix) -> isSameSubnet(localIp, prefix, targetIp) }
             }
-            if (!matchesSubnet) return Reachability.AWAY_DIFFERENT_NETWORK
+            if (!matchesSubnet) {
+                return if (hasVpn && probeReachable != null && probeReachable()) {
+                    Reachability.AVAILABLE
+                } else {
+                    Reachability.AWAY_DIFFERENT_NETWORK
+                }
+            }
         }
 
         if (savedHomeFingerprints.isEmpty()) {
@@ -255,18 +271,20 @@ object HomeNetworkDetector {
 
         val targetIps = collectTargetLanIps(prefs, target)
         val tethered = LanNetwork.isAnyTethered(appCtx, targetIps)
+        val hasVpn = LanNetwork.hasActiveVpn(appCtx)
         val snap = wifiSnapshot ?: readWifiSnapshot(appCtx)
         val savedFps = savedHomeFingerprints(prefs)
+        val probeFp = if (hasVpn) "vpn:${snap.fingerprint.orEmpty()}" else snap.fingerprint
 
-        val probeLambda: (() -> Boolean)? = if (snap.network != null && snap.fingerprint != null) {
+        val probeLambda: (() -> Boolean)? = if (probeFp != null && (snap.network != null || hasVpn)) {
             {
                 checkCachedOrProbeLan(
                     context = appCtx,
                     prefs = prefs,
-                    wifiNetwork = snap.network,
-                    fingerprint = snap.fingerprint,
+                    fingerprint = probeFp,
                     primaryTarget = target,
                     allowLiveProbe = allowQuickProbe,
+                    recordHomeOnSuccess = !hasVpn,
                 )
             }
         } else {
@@ -281,6 +299,7 @@ object HomeNetworkDetector {
             savedHomeFingerprints = savedFps,
             targetIps = targetIps,
             isTethered = tethered,
+            hasVpn = hasVpn,
             probeReachable = probeLambda,
         )
     }
@@ -309,19 +328,26 @@ object HomeNetworkDetector {
     fun needsAsyncProbe(context: Context, prefs: SharedPreferences, target: TvStore.Tv?): Boolean {
         if (target == null || TvStore.isBtPc(target)) return false
         if (!QuickAccessPrefs.isAutoHideWhenAway(prefs)) return false
-        val snap = readWifiSnapshot(context.applicationContext)
-        if (snap.network == null || snap.fingerprint == null) return false
-        val savedFps = savedHomeFingerprints(prefs)
-        if (savedFps.isEmpty() || snap.fingerprint in savedFps) return false
-
+        val appCtx = context.applicationContext
+        val hasVpn = LanNetwork.hasActiveVpn(appCtx)
+        val snap = readWifiSnapshot(appCtx)
         val targetIps = collectTargetLanIps(prefs, target)
-        val matchesSubnet = targetIps.isEmpty() || targetIps.any { ip ->
-            snap.subnets.any { (localIp, prefix) -> isSameSubnet(localIp, prefix, ip) }
-        }
-        if (!matchesSubnet) return false
+        if (hasVpn && targetIps.any { LanHostValidator.isTailscaleAddress(it) }) return false
+        if (!hasVpn && (snap.network == null || snap.fingerprint == null)) return false
+        val savedFps = savedHomeFingerprints(prefs)
+        if (!hasVpn && (savedFps.isEmpty() || snap.fingerprint in savedFps)) return false
+        if (hasVpn && snap.fingerprint != null && snap.fingerprint in savedFps) return false
 
+        if (!hasVpn) {
+            val matchesSubnet = targetIps.isEmpty() || targetIps.any { ip ->
+                snap.subnets.any { (localIp, prefix) -> isSameSubnet(localIp, prefix, ip) }
+            }
+            if (!matchesSubnet) return false
+        }
+
+        val probeFp = if (hasVpn) "vpn:${snap.fingerprint.orEmpty()}" else snap.fingerprint
         synchronized(probeLock) {
-            val fresh = cachedProbeFingerprint == snap.fingerprint &&
+            val fresh = cachedProbeFingerprint == probeFp &&
                 (System.currentTimeMillis() - cachedProbeTimeMs) < PROBE_CACHE_TTL_MS
             return !fresh
         }
@@ -399,10 +425,10 @@ object HomeNetworkDetector {
     private fun checkCachedOrProbeLan(
         context: Context,
         prefs: SharedPreferences,
-        wifiNetwork: Network,
         fingerprint: String,
         primaryTarget: TvStore.Tv,
         allowLiveProbe: Boolean,
+        recordHomeOnSuccess: Boolean = true,
     ): Boolean {
         val now = System.currentTimeMillis()
         synchronized(probeLock) {
@@ -414,14 +440,15 @@ object HomeNetworkDetector {
 
         val endpoints = collectProbeEndpoints(prefs, primaryTarget)
         val anyReached = endpoints.any { (ip, port) ->
-            probeTcpPort(wifiNetwork, ip, port, PROBE_TIMEOUT_MS)
+            val net = LanNetwork.networkForTarget(context, ip)
+            probeTcpPort(net, ip, port, PROBE_TIMEOUT_MS)
         }
         synchronized(probeLock) {
             cachedProbeFingerprint = fingerprint
             cachedProbeResult = anyReached
             cachedProbeTimeMs = System.currentTimeMillis()
         }
-        if (anyReached) {
+        if (anyReached && recordHomeOnSuccess) {
             recordHomeNetwork(context, prefs)
         }
         return anyReached
@@ -477,11 +504,11 @@ object HomeNetworkDetector {
         return out.take(5)
     }
 
-    private fun probeTcpPort(network: Network, ip: String, port: Int, timeoutMs: Int): Boolean {
+    private fun probeTcpPort(network: Network?, ip: String, port: Int, timeoutMs: Int): Boolean {
         return try {
             val socket = Socket()
             try {
-                runCatching { network.bindSocket(socket) }
+                network?.let { runCatching { it.bindSocket(socket) } }
                 socket.connect(InetSocketAddress(ip, port), timeoutMs)
                 true
             } finally {
@@ -593,9 +620,10 @@ object HomeNetworkDetector {
     private fun computeMonitorNetworkKey(appCtx: Context): String {
         val snap = readWifiSnapshot(appCtx)
         val onWifi = snap.network != null
+        val onVpn = LanNetwork.hasActiveVpn(appCtx)
         val handle = snap.network?.networkHandle ?: 0L
-        lastMonitorTransportKey = "$handle:$onWifi"
-        return "$handle:$onWifi:${snap.fingerprint.orEmpty()}"
+        lastMonitorTransportKey = "$handle:$onWifi:$onVpn"
+        return "$handle:$onWifi:$onVpn:${snap.fingerprint.orEmpty()}"
     }
 
     private fun scheduleRefreshIfChanged(appCtx: Context, force: Boolean = false) {
@@ -616,8 +644,8 @@ object HomeNetworkDetector {
                     val prefs = AppPrefs.get(appCtx)
                     // Always invalidate per-device widget status cache on network transitions
                     WidgetConnectionStatus.clearCache()
-                    // If Wi-Fi dropped completely, clear stale probe cache & reap idle LAN sockets
-                    if (LanNetwork.get(appCtx) == null) {
+                    // If both Wi-Fi and VPN dropped completely, clear stale probe cache & reap idle LAN sockets
+                    if (LanNetwork.get(appCtx) == null && !LanNetwork.hasActiveVpn(appCtx)) {
                         clearProbeCache()
                         val btConnected = BluetoothHidClient.isSupported() &&
                             BluetoothHidClient.peekInstance()?.isConnected() == true

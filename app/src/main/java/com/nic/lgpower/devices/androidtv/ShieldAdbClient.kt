@@ -338,7 +338,7 @@ internal class ShieldAdbClient(context: Context? = null) {
             throw IllegalArgumentException("Refusing non-LAN ADB target")
         }
         val network = appContext?.let {
-            if (LanNetwork.isTethered(it, ip)) null else LanNetwork.get(it)
+            LanNetwork.networkForTarget(it, ip)
         }
         val socket = network?.socketFactory?.createSocket() ?: Socket()
         try {

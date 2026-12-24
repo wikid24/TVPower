@@ -5,11 +5,11 @@ import android.content.SharedPreferences
 import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.ActionOutcome
 import com.nic.lgpower.devices.NumpadKey
+import com.nic.lgpower.devices.RemoteAction
 import com.nic.lgpower.devices.RemoteDriver
 import com.nic.lgpower.devices.RemoteKey
-import com.nic.lgpower.quickaccess.QuickAccessPrefs
-import com.nic.lgpower.quickaccess.QuickActionExecutor
 
 /**
  * [RemoteDriver] implementation for Roku TVs and Roku streaming players (ECP over HTTP 8060).
@@ -25,48 +25,48 @@ object RokuDriver : RemoteDriver {
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
-        action: QuickAccessPrefs.MiniAction,
+        action: RemoteAction,
         deadlineMs: Long,
-    ): QuickActionExecutor.ActionOutcome {
+    ): ActionOutcome {
         val roku = clientFor(context, prefs, target)
         val res = when (action) {
-            QuickAccessPrefs.MiniAction.POWER -> roku.togglePower()
-            QuickAccessPrefs.MiniAction.MUTE -> roku.pressKey(RokuProto.KEY_VOLUME_MUTE)
-            QuickAccessPrefs.MiniAction.VOL_UP -> roku.pressKey(RokuProto.KEY_VOLUME_UP)
-            QuickAccessPrefs.MiniAction.VOL_DOWN -> roku.pressKey(RokuProto.KEY_VOLUME_DOWN)
-            QuickAccessPrefs.MiniAction.CH_UP -> roku.pressKey(RokuProto.KEY_CHANNEL_UP)
-            QuickAccessPrefs.MiniAction.CH_DOWN -> roku.pressKey(RokuProto.KEY_CHANNEL_DOWN)
-            QuickAccessPrefs.MiniAction.PREV_TRACK,
-            QuickAccessPrefs.MiniAction.REWIND -> roku.pressKey(RokuProto.KEY_REV)
-            QuickAccessPrefs.MiniAction.PLAY_PAUSE -> roku.pressKey(RokuProto.KEY_PLAY)
-            QuickAccessPrefs.MiniAction.NEXT_TRACK,
-            QuickAccessPrefs.MiniAction.FAST_FORWARD -> roku.pressKey(RokuProto.KEY_FWD)
-            QuickAccessPrefs.MiniAction.OK -> roku.pressKey(RokuProto.KEY_SELECT)
-            QuickAccessPrefs.MiniAction.BACK -> roku.pressKey(RokuProto.KEY_BACK)
-            QuickAccessPrefs.MiniAction.HOME -> roku.pressKey(RokuProto.KEY_HOME)
-            QuickAccessPrefs.MiniAction.MENU -> roku.pressKey(RokuProto.KEY_INFO)
-            QuickAccessPrefs.MiniAction.INPUT -> roku.pressKey(RokuProto.KEY_HOME)
-            QuickAccessPrefs.MiniAction.UP -> roku.pressKey(RokuProto.KEY_UP)
-            QuickAccessPrefs.MiniAction.DOWN -> roku.pressKey(RokuProto.KEY_DOWN)
-            QuickAccessPrefs.MiniAction.LEFT -> roku.pressKey(RokuProto.KEY_LEFT)
-            QuickAccessPrefs.MiniAction.RIGHT -> roku.pressKey(RokuProto.KEY_RIGHT)
-            QuickAccessPrefs.MiniAction.INSTANT_REPLAY -> roku.pressKey(RokuProto.KEY_INSTANT_REPLAY)
-            QuickAccessPrefs.MiniAction.FIND_REMOTE -> roku.pressKey(RokuProto.KEY_FIND_REMOTE)
-            QuickAccessPrefs.MiniAction.SEARCH -> roku.pressKey(RokuProto.KEY_SEARCH)
-            QuickAccessPrefs.MiniAction.STOP,
-            QuickAccessPrefs.MiniAction.CAPTIONS,
-            QuickAccessPrefs.MiniAction.AMBIENT,
-            QuickAccessPrefs.MiniAction.TV_GUIDE,
-            QuickAccessPrefs.MiniAction.DEVICE_SETTINGS,
-            QuickAccessPrefs.MiniAction.OPEN_PAD,
-            QuickAccessPrefs.MiniAction.KEYBOARD,
-            QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
-            QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> CommandResult.Success
+            RemoteAction.POWER -> roku.togglePower()
+            RemoteAction.MUTE -> roku.pressKey(RokuProto.KEY_VOLUME_MUTE)
+            RemoteAction.VOL_UP -> roku.pressKey(RokuProto.KEY_VOLUME_UP)
+            RemoteAction.VOL_DOWN -> roku.pressKey(RokuProto.KEY_VOLUME_DOWN)
+            RemoteAction.CH_UP -> roku.pressKey(RokuProto.KEY_CHANNEL_UP)
+            RemoteAction.CH_DOWN -> roku.pressKey(RokuProto.KEY_CHANNEL_DOWN)
+            RemoteAction.PREV_TRACK,
+            RemoteAction.REWIND -> roku.pressKey(RokuProto.KEY_REV)
+            RemoteAction.PLAY_PAUSE -> roku.pressKey(RokuProto.KEY_PLAY)
+            RemoteAction.NEXT_TRACK,
+            RemoteAction.FAST_FORWARD -> roku.pressKey(RokuProto.KEY_FWD)
+            RemoteAction.OK -> roku.pressKey(RokuProto.KEY_SELECT)
+            RemoteAction.BACK -> roku.pressKey(RokuProto.KEY_BACK)
+            RemoteAction.HOME -> roku.pressKey(RokuProto.KEY_HOME)
+            RemoteAction.MENU -> roku.pressKey(RokuProto.KEY_INFO)
+            RemoteAction.INPUT -> roku.pressKey(RokuProto.KEY_HOME)
+            RemoteAction.UP -> roku.pressKey(RokuProto.KEY_UP)
+            RemoteAction.DOWN -> roku.pressKey(RokuProto.KEY_DOWN)
+            RemoteAction.LEFT -> roku.pressKey(RokuProto.KEY_LEFT)
+            RemoteAction.RIGHT -> roku.pressKey(RokuProto.KEY_RIGHT)
+            RemoteAction.INSTANT_REPLAY -> roku.pressKey(RokuProto.KEY_INSTANT_REPLAY)
+            RemoteAction.FIND_REMOTE -> roku.pressKey(RokuProto.KEY_FIND_REMOTE)
+            RemoteAction.SEARCH -> roku.pressKey(RokuProto.KEY_SEARCH)
+            RemoteAction.STOP,
+            RemoteAction.CAPTIONS,
+            RemoteAction.AMBIENT,
+            RemoteAction.TV_GUIDE,
+            RemoteAction.DEVICE_SETTINGS,
+            RemoteAction.OPEN_PAD,
+            RemoteAction.KEYBOARD,
+            RemoteAction.KEY_SHORTCUTS,
+            RemoteAction.APP_SHORTCUTS -> CommandResult.Success
         }
         return when (res) {
-            is CommandResult.Success -> QuickActionExecutor.ActionOutcome(true, target.name)
-            is CommandResult.NeedsPairing -> QuickActionExecutor.ActionOutcome(false, target.name, "Enable ECP on ${target.name}")
-            is CommandResult.Error -> QuickActionExecutor.ActionOutcome(false, target.name, res.message)
+            is CommandResult.Success -> ActionOutcome(true, target.name)
+            is CommandResult.NeedsPairing -> ActionOutcome(false, target.name, "Enable ECP on ${target.name}")
+            is CommandResult.Error -> ActionOutcome(false, target.name, res.message)
         }
     }
 
@@ -187,7 +187,7 @@ object RokuDriver : RemoteDriver {
         target: TvStore.Tv,
         appId: String,
         appTitle: String,
-    ): QuickActionExecutor.ActionOutcome {
+    ): ActionOutcome {
         val label = appTitle.ifBlank { appId }
         val res = clientFor(context, prefs, target).launchApp(appId)
         val err = when (res) {
@@ -195,7 +195,7 @@ object RokuDriver : RemoteDriver {
             CommandResult.NeedsPairing -> "Enable ECP on ${target.name}"
             is CommandResult.Error -> res.message.ifBlank { "Could not launch $label" }
         }
-        return QuickActionExecutor.ActionOutcome(err == null, target.name, err)
+        return ActionOutcome(err == null, target.name, err)
     }
 
     override fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> =

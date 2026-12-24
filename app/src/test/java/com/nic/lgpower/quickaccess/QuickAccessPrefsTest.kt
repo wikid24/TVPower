@@ -178,5 +178,11 @@ class QuickAccessPrefsTest {
         assertEquals(com.nic.lgpower.R.string.remote_dpad_title, QuickAccessPrefs.padModeShortLabelRes(QuickAccessPrefs.PadStartMode.DPAD, DeviceCapabilities.SHIELD))
     }
 
+    @Test
+    fun miniActionMapsOneToOneWithDeviceRemoteAction() {
+        val mapped = QuickAccessPrefs.MiniAction.entries.map { it.toRemoteAction() }.toSet()
+        assertEquals(com.nic.lgpower.devices.RemoteAction.entries.toSet(), mapped)
+    }
+
     private fun fakePrefs(): SharedPreferences = com.nic.lgpower.testutil.InMemorySharedPreferences()
 }

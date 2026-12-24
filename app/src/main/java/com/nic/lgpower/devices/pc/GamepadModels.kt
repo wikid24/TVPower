@@ -1,9 +1,7 @@
 package com.nic.lgpower.devices.pc
 
 import android.content.SharedPreferences
-import androidx.annotation.StringRes
 import androidx.core.content.edit
-import com.nic.lgpower.R
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -129,11 +127,11 @@ sealed class GamepadBinding(val token: String, val shortLabel: String) {
     }
 }
 
-enum class GamepadPreset(val id: String, @param:StringRes val labelRes: Int) {
-    FPS("fps", R.string.pc_gamepad_preset_fps),
-    PLATFORMER("platformer", R.string.pc_gamepad_preset_platformer),
-    RETRO("retro", R.string.pc_gamepad_preset_retro),
-    CUSTOM("custom", R.string.pc_gamepad_preset_custom);
+enum class GamepadPreset(val id: String) {
+    FPS("fps"),
+    PLATFORMER("platformer"),
+    RETRO("retro"),
+    CUSTOM("custom");
 
     fun defaultBindings(): Map<GamepadButton, GamepadBinding> = when (this) {
         FPS, CUSTOM -> mapOf(

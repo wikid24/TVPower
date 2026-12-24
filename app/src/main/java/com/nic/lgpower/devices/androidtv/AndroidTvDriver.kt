@@ -7,11 +7,11 @@ import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.DeviceShortcutCodec
+import com.nic.lgpower.devices.ActionOutcome
 import com.nic.lgpower.devices.NumpadKey
+import com.nic.lgpower.devices.RemoteAction
 import com.nic.lgpower.devices.RemoteDriver
 import com.nic.lgpower.devices.RemoteKey
-import com.nic.lgpower.quickaccess.QuickAccessPrefs
-import com.nic.lgpower.quickaccess.QuickActionExecutor
 
 /**
  * [RemoteDriver] implementation for NVIDIA Shield TV and generic Android TV / Google TV devices.
@@ -27,60 +27,60 @@ object AndroidTvDriver : RemoteDriver {
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
-        action: QuickAccessPrefs.MiniAction,
+        action: RemoteAction,
         deadlineMs: Long,
-    ): QuickActionExecutor.ActionOutcome {
+    ): ActionOutcome {
         val keyCode = when (action) {
-            QuickAccessPrefs.MiniAction.POWER -> ShieldProto.KEYCODE_POWER
-            QuickAccessPrefs.MiniAction.MUTE -> ShieldProto.KEYCODE_VOLUME_MUTE
-            QuickAccessPrefs.MiniAction.VOL_UP -> ShieldProto.KEYCODE_VOLUME_UP
-            QuickAccessPrefs.MiniAction.VOL_DOWN -> ShieldProto.KEYCODE_VOLUME_DOWN
-            QuickAccessPrefs.MiniAction.CH_UP -> ShieldProto.KEYCODE_CHANNEL_UP
-            QuickAccessPrefs.MiniAction.CH_DOWN -> ShieldProto.KEYCODE_CHANNEL_DOWN
-            QuickAccessPrefs.MiniAction.PREV_TRACK,
-            QuickAccessPrefs.MiniAction.REWIND -> ShieldProto.KEYCODE_MEDIA_REWIND
-            QuickAccessPrefs.MiniAction.PLAY_PAUSE -> ShieldProto.KEYCODE_MEDIA_PLAY_PAUSE
-            QuickAccessPrefs.MiniAction.STOP -> ShieldProto.KEYCODE_MEDIA_STOP
-            QuickAccessPrefs.MiniAction.NEXT_TRACK,
-            QuickAccessPrefs.MiniAction.FAST_FORWARD -> ShieldProto.KEYCODE_MEDIA_FAST_FORWARD
-            QuickAccessPrefs.MiniAction.OK -> ShieldProto.KEYCODE_DPAD_CENTER
-            QuickAccessPrefs.MiniAction.BACK -> ShieldProto.KEYCODE_BACK
-            QuickAccessPrefs.MiniAction.HOME -> ShieldProto.KEYCODE_HOME
-            QuickAccessPrefs.MiniAction.MENU,
-            QuickAccessPrefs.MiniAction.DEVICE_SETTINGS -> ShieldProto.KEYCODE_SETTINGS
-            QuickAccessPrefs.MiniAction.INPUT -> ShieldProto.KEYCODE_TV_INPUT
-            QuickAccessPrefs.MiniAction.UP -> ShieldProto.KEYCODE_DPAD_UP
-            QuickAccessPrefs.MiniAction.DOWN -> ShieldProto.KEYCODE_DPAD_DOWN
-            QuickAccessPrefs.MiniAction.LEFT -> ShieldProto.KEYCODE_DPAD_LEFT
-            QuickAccessPrefs.MiniAction.RIGHT -> ShieldProto.KEYCODE_DPAD_RIGHT
-            QuickAccessPrefs.MiniAction.CAPTIONS -> ShieldProto.KEYCODE_CAPTIONS
-            QuickAccessPrefs.MiniAction.TV_GUIDE -> ShieldProto.KEYCODE_GUIDE
-            QuickAccessPrefs.MiniAction.SEARCH -> ShieldProto.KEYCODE_SEARCH
-            QuickAccessPrefs.MiniAction.AMBIENT,
-            QuickAccessPrefs.MiniAction.INSTANT_REPLAY,
-            QuickAccessPrefs.MiniAction.FIND_REMOTE,
-            QuickAccessPrefs.MiniAction.OPEN_PAD,
-            QuickAccessPrefs.MiniAction.KEYBOARD,
-            QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
-            QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> return QuickActionExecutor.ActionOutcome(true, target.name)
+            RemoteAction.POWER -> ShieldProto.KEYCODE_POWER
+            RemoteAction.MUTE -> ShieldProto.KEYCODE_VOLUME_MUTE
+            RemoteAction.VOL_UP -> ShieldProto.KEYCODE_VOLUME_UP
+            RemoteAction.VOL_DOWN -> ShieldProto.KEYCODE_VOLUME_DOWN
+            RemoteAction.CH_UP -> ShieldProto.KEYCODE_CHANNEL_UP
+            RemoteAction.CH_DOWN -> ShieldProto.KEYCODE_CHANNEL_DOWN
+            RemoteAction.PREV_TRACK,
+            RemoteAction.REWIND -> ShieldProto.KEYCODE_MEDIA_REWIND
+            RemoteAction.PLAY_PAUSE -> ShieldProto.KEYCODE_MEDIA_PLAY_PAUSE
+            RemoteAction.STOP -> ShieldProto.KEYCODE_MEDIA_STOP
+            RemoteAction.NEXT_TRACK,
+            RemoteAction.FAST_FORWARD -> ShieldProto.KEYCODE_MEDIA_FAST_FORWARD
+            RemoteAction.OK -> ShieldProto.KEYCODE_DPAD_CENTER
+            RemoteAction.BACK -> ShieldProto.KEYCODE_BACK
+            RemoteAction.HOME -> ShieldProto.KEYCODE_HOME
+            RemoteAction.MENU,
+            RemoteAction.DEVICE_SETTINGS -> ShieldProto.KEYCODE_SETTINGS
+            RemoteAction.INPUT -> ShieldProto.KEYCODE_TV_INPUT
+            RemoteAction.UP -> ShieldProto.KEYCODE_DPAD_UP
+            RemoteAction.DOWN -> ShieldProto.KEYCODE_DPAD_DOWN
+            RemoteAction.LEFT -> ShieldProto.KEYCODE_DPAD_LEFT
+            RemoteAction.RIGHT -> ShieldProto.KEYCODE_DPAD_RIGHT
+            RemoteAction.CAPTIONS -> ShieldProto.KEYCODE_CAPTIONS
+            RemoteAction.TV_GUIDE -> ShieldProto.KEYCODE_GUIDE
+            RemoteAction.SEARCH -> ShieldProto.KEYCODE_SEARCH
+            RemoteAction.AMBIENT,
+            RemoteAction.INSTANT_REPLAY,
+            RemoteAction.FIND_REMOTE,
+            RemoteAction.OPEN_PAD,
+            RemoteAction.KEYBOARD,
+            RemoteAction.KEY_SHORTCUTS,
+            RemoteAction.APP_SHORTCUTS -> return ActionOutcome(true, target.name)
         }
         val isActive = target.id == TvStore.activeId(prefs)
         val shield = clientFor(context, prefs, target)
-        if ((action == QuickAccessPrefs.MiniAction.MENU || action == QuickAccessPrefs.MiniAction.DEVICE_SETTINGS) && TvStore.isShield(target)) {
+        if ((action == RemoteAction.MENU || action == RemoteAction.DEVICE_SETTINGS) && TvStore.isShield(target)) {
             val ok = if (isActive) {
                 shield.pressSettings() is CommandResult.Success || shield.openSettingsOnTarget(target)
             } else {
                 shield.openSettingsOnTarget(target)
             }
-            return if (ok) QuickActionExecutor.ActionOutcome(true, target.name)
-            else QuickActionExecutor.ActionOutcome(false, target.name, "Could not reach ${target.name}")
+            return if (ok) ActionOutcome(true, target.name)
+            else ActionOutcome(false, target.name, "Could not reach ${target.name}")
         }
-        val isPower = action == QuickAccessPrefs.MiniAction.POWER
+        val isPower = action == RemoteAction.POWER
         if (isActive) {
             val first = shield.sendKey(keyCode)
-            if (first is CommandResult.Success) return QuickActionExecutor.ActionOutcome(true, target.name)
+            if (first is CommandResult.Success) return ActionOutcome(true, target.name)
             if (first is CommandResult.NeedsPairing) {
-                return QuickActionExecutor.ActionOutcome(false, target.name, "Re-pair ${target.name} in app")
+                return ActionOutcome(false, target.name, "Re-pair ${target.name} in app")
             }
         }
         val fallbackOk = shield.sendKeyToTarget(
@@ -90,8 +90,8 @@ object AndroidTvDriver : RemoteDriver {
             mac = target.mac,
             isPower = isPower,
         )
-        return if (fallbackOk) QuickActionExecutor.ActionOutcome(true, target.name)
-        else QuickActionExecutor.ActionOutcome(false, target.name, "Could not reach ${target.name}")
+        return if (fallbackOk) ActionOutcome(true, target.name)
+        else ActionOutcome(false, target.name, "Could not reach ${target.name}")
     }
 
     override fun sendRemoteKey(
@@ -208,7 +208,7 @@ object AndroidTvDriver : RemoteDriver {
         target: TvStore.Tv,
         appId: String,
         appTitle: String,
-    ): QuickActionExecutor.ActionOutcome {
+    ): ActionOutcome {
         val label = appTitle.ifBlank { appId }
         val isActive = target.id == TvStore.activeId(prefs)
         val shield = clientFor(context, prefs, target)
@@ -218,7 +218,7 @@ object AndroidTvDriver : RemoteDriver {
             CommandResult.NeedsPairing -> "Pair ${target.name} in the app"
             is CommandResult.Error -> res.message.ifBlank { "Could not launch $label" }
         }
-        return QuickActionExecutor.ActionOutcome(err == null, target.name, err)
+        return ActionOutcome(err == null, target.name, err)
     }
 
     override fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> {

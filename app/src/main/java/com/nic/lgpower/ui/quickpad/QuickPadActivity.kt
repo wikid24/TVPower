@@ -1,5 +1,6 @@
 package com.nic.lgpower.ui.quickpad
 
+import com.nic.lgpower.ui.toStringRes
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -568,13 +569,13 @@ class QuickPadActivity : ComponentActivity() {
                             Triple(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED, true)
                         is RemoteDriver.ProbeStatus.NeedsPairing ->
                             Triple(
-                                getString(result.messageRes ?: R.string.quickpad_not_connected_retry),
+                                getString(result.reason.toStringRes()),
                                 WidgetConnectionStatus.COLOR_PAIRING,
                                 false,
                             )
                         is RemoteDriver.ProbeStatus.Disconnected ->
                             Triple(
-                                getString(result.messageRes ?: R.string.quickpad_not_connected_retry),
+                                getString(result.reason.toStringRes()),
                                 WidgetConnectionStatus.COLOR_DISCONNECTED,
                                 false,
                             )

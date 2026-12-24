@@ -1,5 +1,10 @@
 # TV Power PC Server Changelog
 
+## v2.4.1 (2026-12-23)
+- **Eliminated 6% idle CPU busy-spin on Windows:** explicitly cleared the Winsock-inherited non-blocking flag (`set_nonblocking(false)`) on accepted TCP sockets in `server.rs`, `input.rs`, and `service.rs` so `SO_RCVTIMEO` sleeps cleanly instead of spinning `tvp-client` and `tvp-agent-leds` threads at 100% core each (dropping all 3 Windows processes to `0.0%` idle CPU).
+- **Eliminated WinRT Now Playing RPC churn & working-set thrashing:** cached the WinRT `GlobalSystemMediaTransportControlsSessionManager` COM pointer per thread (auto-released on disconnect), checked synchronous `GetPlaybackInfo()` before invoking async `TryGetMediaPropertiesAsync()` on fallback sessions, removed periodic `trim_working_set()` calls from active polling loops, and added a localhost UDP instant-wake ping from the Windows Service to the tray poller (cutting tray Private Memory from ~22.9 MB to ~2.2–3.9 MB and steady-state CPU to ~0.0% while keeping skip-button Now Playing updates instant).
+- **Further memory & allocation optimizations:** added a zero-allocation `[u8; 130]` stack fast path in `write_frame` for 250 Hz mouse/key/LED/gamepad frames, bounded `tvp-client` thread stacks to 256 KB, shrank `FrameReader` buffers after large bursts, and cleared + shrank `AppCatalog`'s `by_id` and `icon_cache` maps on disconnect.
+
 ## v2.4.0 (2026-12-23)
 - **PC Audio Output Switcher & live volume/mute sync:** added zero-dependency Windows Core Audio COM (`IMMDeviceEnumerator`, `IAudioEndpointVolume`, `IPolicyConfig`) and Linux `pactl` (PipeWire/PulseAudio) playback device enumeration, 1-tap default output switching, and master volume/mute control (with console-user impersonation in Windows Service Mode).
 - **PC Now Playing strip support:** added Windows WinRT GSMTC (including Session-1 tray forwarding to Session-0 Service Mode) and Linux `playerctl` media metadata reporting, exact `IsPreviousEnabled`/`IsNextEnabled` capability flags so unavailable skip buttons disable cleanly, and fast 150–200 ms burst refresh after skip/play-pause taps.

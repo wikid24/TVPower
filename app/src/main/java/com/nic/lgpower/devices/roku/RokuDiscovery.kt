@@ -59,7 +59,7 @@ internal object RokuDiscovery {
     /** Probes `GET http://<ip>:8060/query/device-info` to verify a Roku device. */
     fun probe(context: Context, ip: String): FoundRoku? {
         if (!LanHostValidator.isPrivateLanHost(ip)) return null
-        val net = if (LanNetwork.isTethered(context, ip)) null else LanNetwork.get(context)
+        val net = LanNetwork.networkForTarget(context, ip)
         val client = if (net != null) http.newBuilder().socketFactory(net.socketFactory).build() else http
         return runCatching {
             val req = Request.Builder().url(RokuProto.deviceInfoUrl(ip)).get().build()

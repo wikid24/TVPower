@@ -1119,7 +1119,7 @@ class ShieldClient(
         if (!com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)) {
             throw java.io.IOException("Refused non-LAN host: $ip")
         }
-        val network = if (LanNetwork.isTethered(appContext, ip)) null else LanNetwork.get(appContext)
+        val network = LanNetwork.networkForTarget(appContext, ip)
         val socket = network?.socketFactory?.createSocket() ?: java.net.Socket()
         try {
             socket.connect(InetSocketAddress(ip, port), timeoutMs)

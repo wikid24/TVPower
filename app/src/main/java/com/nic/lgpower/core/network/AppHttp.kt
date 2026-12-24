@@ -50,7 +50,7 @@ internal object AppHttp {
         readTimeoutMs: Long = 5_000L,
         pingIntervalSecs: Long = 0L,
     ): OkHttpClient {
-        val net: Network? = if (LanNetwork.isTethered(context, targetIp)) null else LanNetwork.get(context)
+        val net: Network? = LanNetwork.networkForTarget(context, targetIp)
         val handle = net?.networkHandle ?: 0L
         val key = LanClientKey(handle, trustAll, connectTimeoutMs, readTimeoutMs, pingIntervalSecs)
         synchronized(lanCacheLock) {

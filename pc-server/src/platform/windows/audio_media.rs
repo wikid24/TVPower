@@ -20,6 +20,7 @@ static MEDIA_HINT_GEN: AtomicU64 = AtomicU64::new(0);
 
 pub fn bump_media_hint() {
     MEDIA_HINT_GEN.fetch_add(1, Ordering::Relaxed);
+    super::service::wake_tray_poller();
 }
 
 pub fn media_hint_gen() -> u64 {
@@ -39,7 +40,7 @@ pub fn get_fresh_service_now_playing() -> Option<String> {
     let guard = SERVICE_NOW_PLAYING.lock().unwrap_or_else(|e| e.into_inner());
     guard
         .as_ref()
-        .filter(|(_, ts)| ts.elapsed() < Duration::from_secs(12))
+        .filter(|(_, ts)| ts.elapsed() < Duration::from_secs(16))
         .map(|(json, _)| json.clone())
 }
 
@@ -159,9 +160,45 @@ extern "system" {
 
 // ── COM Helpers ──────────────────────────────────────────────────────────────
 
+struct CachedGsmtcMgr(Cell<*mut c_void>);
+
+impl CachedGsmtcMgr {
+    const fn new() -> Self {
+        Self(Cell::new(null_mut()))
+    }
+
+    fn get(&self) -> *mut c_void {
+        self.0.get()
+    }
+
+    fn set(&self, ptr: *mut c_void) {
+        let old = self.0.replace(ptr);
+        if !old.is_null() {
+            unsafe { com_release(old) };
+        }
+    }
+
+    fn clear(&self) {
+        self.set(null_mut());
+    }
+}
+
+impl Drop for CachedGsmtcMgr {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
 thread_local! {
     static THREAD_COM_INITIALIZED: Cell<bool> = const { Cell::new(false) };
     static THREAD_RO_INITIALIZED: Cell<bool> = const { Cell::new(false) };
+    static THREAD_GSMTC_MGR: CachedGsmtcMgr = const { CachedGsmtcMgr::new() };
+}
+
+/// Releases any per-thread cached WinRT GSMTC SessionManager COM pointer (e.g. when the last
+/// phone disconnects so the tray process holds zero WinRT media references while idle).
+pub fn release_cached_gsmtc_manager() {
+    THREAD_GSMTC_MGR.with(|slot| slot.clear());
 }
 
 fn ensure_thread_com_mta() {
@@ -659,7 +696,8 @@ unsafe fn await_winrt_async_op(op: *mut c_void) -> *mut c_void {
         core::mem::transmute(*aivt.add(10));
 
     let mut status: i32 = 0;
-    for _ in 0..80 {
+    const BACKOFF_MS: [u64; 6] = [1, 2, 4, 5, 8, 10];
+    for step in 0..45 {
         if get_status(async_info, &mut status) < 0 {
             status = 3;
             break;
@@ -667,7 +705,8 @@ unsafe fn await_winrt_async_op(op: *mut c_void) -> *mut c_void {
         if status != 0 {
             break;
         }
-        thread::sleep(Duration::from_millis(5));
+        let sleep_ms = BACKOFF_MS[step.min(BACKOFF_MS.len() - 1)];
+        thread::sleep(Duration::from_millis(sleep_ms));
     }
 
     let mut result: *mut c_void = null_mut();
@@ -768,20 +807,12 @@ impl Default for GsmtcSnapshot {
     }
 }
 
-unsafe fn read_gsmtc_session(
-    api: &CombaseApi,
-    session: *mut c_void,
-) -> GsmtcSnapshot {
-    let mut snap = GsmtcSnapshot::default();
+/// Fast synchronous check of playback status and prev/next button availability (zero async RPCs).
+unsafe fn read_gsmtc_playback_info(session: *mut c_void) -> (bool, bool, bool) {
+    let mut playing = false;
+    let mut can_prev = true;
+    let mut can_next = true;
     let svt = com_vtable(session);
-
-    // Slot 6: get_SourceAppUserModelId
-    let get_aumid: unsafe extern "system" fn(*mut c_void, *mut HSTRING) -> i32 =
-        core::mem::transmute(*svt.add(6));
-    let mut h_aumid: HSTRING = null_mut();
-    if get_aumid(session, &mut h_aumid) >= 0 {
-        snap.source = format_source_app_name(&take_hstring(api, h_aumid));
-    }
 
     // Slot 9: GetPlaybackInfo
     let get_pb: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
@@ -803,10 +834,10 @@ unsafe fn read_gsmtc_session(
             let mut next_en: u8 = 1;
             let mut prev_en: u8 = 1;
             if get_next(controls, &mut next_en) >= 0 {
-                snap.can_next = next_en != 0;
+                can_next = next_en != 0;
             }
             if get_prev(controls, &mut prev_en) >= 0 {
-                snap.can_prev = prev_en != 0;
+                can_prev = prev_en != 0;
             }
             com_release(controls);
         }
@@ -815,9 +846,26 @@ unsafe fn read_gsmtc_session(
             core::mem::transmute(*pvt.add(7));
         let mut pb_status: i32 = 0;
         if get_status(pb_info, &mut pb_status) >= 0 {
-            snap.playing = pb_status == 4; // Playing == 4
+            playing = pb_status == 4; // Playing == 4
         }
         com_release(pb_info);
+    }
+    (playing, can_prev, can_next)
+}
+
+unsafe fn populate_gsmtc_metadata(
+    api: &CombaseApi,
+    session: *mut c_void,
+    snap: &mut GsmtcSnapshot,
+) {
+    let svt = com_vtable(session);
+
+    // Slot 6: get_SourceAppUserModelId
+    let get_aumid: unsafe extern "system" fn(*mut c_void, *mut HSTRING) -> i32 =
+        core::mem::transmute(*svt.add(6));
+    let mut h_aumid: HSTRING = null_mut();
+    if get_aumid(session, &mut h_aumid) >= 0 {
+        snap.source = format_source_app_name(&take_hstring(api, h_aumid));
     }
 
     // Slot 7: TryGetMediaPropertiesAsync
@@ -844,7 +892,34 @@ unsafe fn read_gsmtc_session(
             com_release(props);
         }
     }
-    snap
+}
+
+unsafe fn acquire_gsmtc_manager(api: &CombaseApi) -> *mut c_void {
+    let class_name =
+        to_wide("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager");
+    let mut hdr: HSTRING_HEADER = core::mem::zeroed();
+    let mut hclass: HSTRING = null_mut();
+    let class_len = (class_name.len() - 1) as u32;
+    if (api.create_str_ref)(class_name.as_ptr(), class_len, &mut hdr, &mut hclass) < 0 {
+        return null_mut();
+    }
+    let mut factory: *mut c_void = null_mut();
+    if (api.ro_get_factory)(hclass, &IID_GSMTC_MANAGER_STATICS, &mut factory) < 0
+        || factory.is_null()
+    {
+        return null_mut();
+    }
+    let fvt = com_vtable(factory);
+    let req_async: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+        core::mem::transmute(*fvt.add(6));
+    let mut req_op: *mut c_void = null_mut();
+    let mut mgr: *mut c_void = null_mut();
+    if req_async(factory, &mut req_op) >= 0 && !req_op.is_null() {
+        mgr = await_winrt_async_op(req_op);
+        com_release(req_op);
+    }
+    com_release(factory);
+    mgr
 }
 
 pub fn query_now_playing_json() -> Option<String> {
@@ -852,82 +927,110 @@ pub fn query_now_playing_json() -> Option<String> {
     let _imp = ImpersonationGuard::enter_if_service();
     ensure_thread_winrt_mta(&api);
 
-    unsafe {
-        let class_name =
-            to_wide("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager");
-        let mut hdr: HSTRING_HEADER = core::mem::zeroed();
-        let mut hclass: HSTRING = null_mut();
-        let mut best = GsmtcSnapshot::default();
+    let can_cache = !super::service::SERVICE_RUNNING_FLAG.load(Ordering::Relaxed);
 
-        let class_len = (class_name.len() - 1) as u32;
-        if (api.create_str_ref)(class_name.as_ptr(), class_len, &mut hdr, &mut hclass) >= 0 {
-            let mut factory: *mut c_void = null_mut();
-            if (api.ro_get_factory)(hclass, &IID_GSMTC_MANAGER_STATICS, &mut factory) >= 0
-                && !factory.is_null()
-            {
-                let fvt = com_vtable(factory);
-                let req_async: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
-                    core::mem::transmute(*fvt.add(6));
-                let mut req_op: *mut c_void = null_mut();
-                if req_async(factory, &mut req_op) >= 0 && !req_op.is_null() {
-                    let mgr = await_winrt_async_op(req_op);
-                    com_release(req_op);
-                    if !mgr.is_null() {
-                        let mvt = com_vtable(mgr);
-                        let get_cur: unsafe extern "system" fn(
+    unsafe {
+        let mut best = GsmtcSnapshot::default();
+        let mut mgr = if can_cache {
+            let cached = THREAD_GSMTC_MGR.with(|slot| slot.get());
+            if !cached.is_null() {
+                cached
+            } else {
+                let fresh = acquire_gsmtc_manager(&api);
+                if !fresh.is_null() {
+                    THREAD_GSMTC_MGR.with(|slot| slot.set(fresh));
+                }
+                fresh
+            }
+        } else {
+            acquire_gsmtc_manager(&api)
+        };
+
+        if !mgr.is_null() {
+            let mut mvt = com_vtable(mgr);
+            let mut get_cur: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+                core::mem::transmute(*mvt.add(6));
+            let mut session: *mut c_void = null_mut();
+            let mut hr = get_cur(mgr, &mut session);
+            // If a cached SessionManager became stale (e.g. Explorer/media broker restart),
+            // drop the cache and re-acquire once.
+            if hr < 0 && can_cache {
+                THREAD_GSMTC_MGR.with(|slot| slot.clear());
+                mgr = acquire_gsmtc_manager(&api);
+                if !mgr.is_null() {
+                    THREAD_GSMTC_MGR.with(|slot| slot.set(mgr));
+                    mvt = com_vtable(mgr);
+                    get_cur = core::mem::transmute(*mvt.add(6));
+                    session = null_mut();
+                    hr = get_cur(mgr, &mut session);
+                }
+            }
+
+            if !mgr.is_null() {
+                if hr >= 0 && !session.is_null() {
+                    let (playing, can_prev, can_next) = read_gsmtc_playback_info(session);
+                    best.playing = playing;
+                    best.can_prev = can_prev;
+                    best.can_next = can_next;
+                    populate_gsmtc_metadata(&api, session, &mut best);
+                    com_release(session);
+                }
+
+                // Fallback: inspect other sessions ONLY when current session is paused or lacks metadata.
+                // Check synchronous GetPlaybackInfo FIRST so paused background browser tabs never
+                // trigger unnecessary async TryGetMediaPropertiesAsync WinRT RPCs.
+                let mut best_has_meta =
+                    !best.title.trim().is_empty() || !best.artist.trim().is_empty();
+                if !best.playing || !best_has_meta {
+                    let get_all: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+                        core::mem::transmute(*mvt.add(7));
+                    let mut vec_view: *mut c_void = null_mut();
+                    if get_all(mgr, &mut vec_view) >= 0 && !vec_view.is_null() {
+                        let vvt = com_vtable(vec_view);
+                        // IVectorView<T>: slot 6 = GetAt(u32, *mut *mut c_void), slot 7 = get_Size(*mut u32)
+                        let get_at: unsafe extern "system" fn(
                             *mut c_void,
+                            u32,
                             *mut *mut c_void,
-                        ) -> i32 = core::mem::transmute(*mvt.add(6));
-                        let mut session: *mut c_void = null_mut();
-                        if get_cur(mgr, &mut session) >= 0 && !session.is_null() {
-                            best = read_gsmtc_session(&api, session);
-                            com_release(session);
-                        }
-                        // Fallback: inspect all active sessions if GetCurrentSession returned empty or paused
-                        let need_scan = (!best.playing) || (best.title.trim().is_empty() && best.artist.trim().is_empty());
-                        if need_scan {
-                            let get_all: unsafe extern "system" fn(
-                                *mut c_void,
-                                *mut *mut c_void,
-                            ) -> i32 = core::mem::transmute(*mvt.add(7));
-                            let mut vec_view: *mut c_void = null_mut();
-                            if get_all(mgr, &mut vec_view) >= 0 && !vec_view.is_null() {
-                                let vvt = com_vtable(vec_view);
-                                // IVectorView<T>: slot 6 = GetAt(u32, *mut *mut c_void), slot 7 = get_Size(*mut u32)
-                                let get_at: unsafe extern "system" fn(
-                                    *mut c_void,
-                                    u32,
-                                    *mut *mut c_void,
-                                ) -> i32 = core::mem::transmute(*vvt.add(6));
-                                let get_size: unsafe extern "system" fn(*mut c_void, *mut u32) -> i32 =
-                                    core::mem::transmute(*vvt.add(7));
-                                let mut count: u32 = 0;
-                                if get_size(vec_view, &mut count) >= 0 {
-                                    for i in 0..count.min(8) {
-                                        let mut s_item: *mut c_void = null_mut();
-                                        if get_at(vec_view, i, &mut s_item) >= 0 && !s_item.is_null() {
-                                            let cand = read_gsmtc_session(&api, s_item);
+                        ) -> i32 = core::mem::transmute(*vvt.add(6));
+                        let get_size: unsafe extern "system" fn(*mut c_void, *mut u32) -> i32 =
+                            core::mem::transmute(*vvt.add(7));
+                        let mut count: u32 = 0;
+                        if get_size(vec_view, &mut count) >= 0 {
+                            for i in 0..count.min(8) {
+                                let mut s_item: *mut c_void = null_mut();
+                                if get_at(vec_view, i, &mut s_item) >= 0 && !s_item.is_null() {
+                                    let (cand_playing, cand_prev, cand_next) =
+                                        read_gsmtc_playback_info(s_item);
+                                    if cand_playing || !best_has_meta {
+                                        let mut cand = GsmtcSnapshot {
+                                            playing: cand_playing,
+                                            can_prev: cand_prev,
+                                            can_next: cand_next,
+                                            ..Default::default()
+                                        };
+                                        populate_gsmtc_metadata(&api, s_item, &mut cand);
+                                        let cand_has_meta = !cand.title.trim().is_empty()
+                                            || !cand.artist.trim().is_empty();
+                                        if cand.playing && cand_has_meta {
+                                            best = cand;
                                             com_release(s_item);
-                                            let cand_has_meta = !cand.title.trim().is_empty() || !cand.artist.trim().is_empty();
-                                            let best_has_meta = !best.title.trim().is_empty() || !best.artist.trim().is_empty();
-                                            if (cand.playing && cand_has_meta)
-                                                || (!best_has_meta && cand_has_meta)
-                                            {
-                                                best = cand;
-                                                if best.playing {
-                                                    break;
-                                                }
-                                            }
+                                            break;
+                                        } else if !best_has_meta && cand_has_meta {
+                                            best = cand;
+                                            best_has_meta = true;
                                         }
                                     }
+                                    com_release(s_item);
                                 }
-                                com_release(vec_view);
                             }
                         }
-                        com_release(mgr);
+                        com_release(vec_view);
                     }
                 }
-                com_release(factory);
+                if !can_cache {
+                    com_release(mgr);
+                }
             }
         }
 
@@ -968,10 +1071,17 @@ mod tests {
 
     #[test]
     fn live_audio_and_now_playing_smoke_test() {
-        // Should never panic or crash on Windows host
+        // Should never panic or crash on Windows host, including repeated cached GSMTC calls
+        // and clean COM release + re-acquisition.
         let audio = query_audio_state_json();
         assert!(audio.is_some());
-        let np = query_now_playing_json();
-        assert!(np.is_some());
+        let np1 = query_now_playing_json();
+        assert!(np1.is_some());
+        let np2 = query_now_playing_json();
+        assert!(np2.is_some());
+        release_cached_gsmtc_manager();
+        let np3 = query_now_playing_json();
+        assert!(np3.is_some());
+        release_cached_gsmtc_manager();
     }
 }

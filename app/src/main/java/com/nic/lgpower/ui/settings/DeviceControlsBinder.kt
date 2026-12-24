@@ -1,5 +1,6 @@
 package com.nic.lgpower.ui.settings
 
+import com.nic.lgpower.ui.display
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context

@@ -154,14 +154,13 @@ object WidgetConnectionStatus {
     }
 
     private fun probeTargetLan(appCtx: Context, prefs: SharedPreferences, target: TvStore.Tv): Boolean {
-        val net = LanNetwork.get(appCtx)
         if (TvStore.isSmartHome(target)) {
             val bulbs = SmartHomeStore.loadDevices(prefs, target.id)
             if (bulbs.isEmpty()) return false
             for (bulb in bulbs.take(3)) {
                 val host = bulb.host.trim()
                 if (host.isNotEmpty() && LanHostValidator.isPrivateLanHost(host)) {
-                    if (tcpPing(appCtx, net, host, if (bulb.port > 0) bulb.port else 55443)) {
+                    if (tcpPing(appCtx, host, if (bulb.port > 0) bulb.port else 55443)) {
                         return true
                     }
                 }
@@ -172,21 +171,20 @@ object WidgetConnectionStatus {
         val ip = target.hostAddress
         if (ip.isEmpty() || !LanHostValidator.isPrivateLanHost(ip)) return false
         for (port in probePortsFor(target)) {
-            if (tcpPing(appCtx, net, ip, port)) return true
+            if (tcpPing(appCtx, ip, port)) return true
         }
         return false
     }
 
     private fun tcpPing(
         appCtx: Context,
-        net: android.net.Network?,
         ip: String,
         port: Int,
     ): Boolean {
         var sock: Socket? = null
         return try {
             sock = Socket()
-            if (net != null && !LanNetwork.isTethered(appCtx, ip)) {
+            LanNetwork.networkForTarget(appCtx, ip)?.let { net ->
                 runCatching { net.bindSocket(sock) }
             }
             sock.connect(InetSocketAddress(ip, port), TCP_PROBE_TIMEOUT_MS)

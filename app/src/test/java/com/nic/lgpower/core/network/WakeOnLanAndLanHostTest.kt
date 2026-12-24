@@ -200,4 +200,35 @@ class WakeOnLanAndLanHostTest {
         assertFalse(prefs.contains(AppPrefs.muteKeyForDevice(samsung.id)))
         assertFalse(prefs.contains("samsung_frame_${samsung.id}"))
     }
+
+    @Test
+    fun tailscaleAndWireGuardRoutingDecisionsBypassRawWifiBindingAppropriately() {
+        // Tailscale CGNAT IPv4 and ULA IPv6 detection
+        assertTrue(LanHostValidator.isTailscaleAddress("100.64.0.1"))
+        assertTrue(LanHostValidator.isTailscaleAddress("100.127.255.254"))
+        assertTrue(LanHostValidator.isTailscaleAddress("fd7a:115c:a1e0::1234"))
+        assertFalse(LanHostValidator.isTailscaleAddress("100.63.255.254"))
+        assertFalse(LanHostValidator.isTailscaleAddress("100.128.0.1"))
+        assertFalse(LanHostValidator.isTailscaleAddress("192.168.1.50"))
+
+        val localWifi = listOf("192.168.1.42" to 24)
+
+        // 1. Plain local Wi-Fi without VPN -> bind to Wi-Fi
+        assertFalse(LanNetwork.shouldBypassLanBinding("192.168.1.50", hasActiveVpn = false, lanSubnets = localWifi))
+
+        // 2. Tailscale IP -> ALWAYS bypass raw Wi-Fi binding so packets enter the Tailscale tunnel
+        assertTrue(LanNetwork.shouldBypassLanBinding("100.88.12.34", hasActiveVpn = false, lanSubnets = localWifi))
+        assertTrue(LanNetwork.shouldBypassLanBinding("100.88.12.34", hasActiveVpn = true, lanSubnets = localWifi))
+        assertTrue(LanNetwork.shouldBypassLanBinding("fd7a:115c:a1e0::ab12", hasActiveVpn = true, lanSubnets = localWifi))
+
+        // 3. WireGuard / commercial VPN active + local Wi-Fi TV -> stay bound to Wi-Fi so local TV works
+        assertFalse(LanNetwork.shouldBypassLanBinding("192.168.1.50", hasActiveVpn = true, lanSubnets = localWifi))
+
+        // 4. WireGuard / Tailscale subnet-router active + off-subnet remote device -> leave unbound so VPN routes it
+        assertTrue(LanNetwork.shouldBypassLanBinding("10.66.66.2", hasActiveVpn = true, lanSubnets = localWifi))
+        assertTrue(LanNetwork.shouldBypassLanBinding("192.168.50.10", hasActiveVpn = true, lanSubnets = localWifi))
+
+        // 5. Tethered hotspot -> always leave unbound
+        assertTrue(LanNetwork.shouldBypassLanBinding("192.168.43.10", hasActiveVpn = false, lanSubnets = localWifi, isTethered = true))
+    }
 }

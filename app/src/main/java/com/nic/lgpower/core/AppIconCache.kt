@@ -6,7 +6,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import com.nic.lgpower.core.network.AppHttp
 import com.nic.lgpower.core.network.LanHostValidator
-import com.nic.lgpower.ui.theme.IconRenderer
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -179,10 +178,10 @@ object AppIconCache {
                 tmp.copyTo(file, overwrite = true)
                 tmp.delete()
             }
-            IconRenderer.putCachedFile(file, bmp)
+            IconFileCache.put(file, bmp)
         }
         runCatching {
-            val raw = IconRenderer.extractDominantColor(bmp, fallback = 0xFF333355.toInt())
+            val raw = IconFileCache.extractDominantColor(bmp, fallback = 0xFF333355.toInt())
             val color = Color.rgb(
                 (Color.red(raw) * 0.6f).toInt(),
                 (Color.green(raw) * 0.6f).toInt(),
@@ -194,10 +193,10 @@ object AppIconCache {
     }
 
     fun loadCachedIconMemoryOnly(context: Context, appId: String): Bitmap? =
-        IconRenderer.loadCachedFileMemoryOnly(iconFile(context, appId))
+        IconFileCache.loadMemoryOnly(iconFile(context, appId))
 
     fun loadCachedIcon(context: Context, appId: String): Bitmap? =
-        IconRenderer.loadCachedFile(iconFile(context, appId))
+        IconFileCache.load(iconFile(context, appId))
 
     fun loadCachedColor(context: Context, appId: String): Int? {
         brandColor(appId)?.let { return it }

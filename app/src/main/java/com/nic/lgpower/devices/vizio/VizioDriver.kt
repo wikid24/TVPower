@@ -5,11 +5,11 @@ import android.content.SharedPreferences
 import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.ActionOutcome
 import com.nic.lgpower.devices.NumpadKey
+import com.nic.lgpower.devices.RemoteAction
 import com.nic.lgpower.devices.RemoteDriver
 import com.nic.lgpower.devices.RemoteKey
-import com.nic.lgpower.quickaccess.QuickAccessPrefs
-import com.nic.lgpower.quickaccess.QuickActionExecutor
 
 /**
  * [RemoteDriver] implementation for Vizio SmartCast TVs (HTTPS port 7345 / 9000).
@@ -25,48 +25,48 @@ object VizioDriver : RemoteDriver {
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
-        action: QuickAccessPrefs.MiniAction,
+        action: RemoteAction,
         deadlineMs: Long,
-    ): QuickActionExecutor.ActionOutcome {
+    ): ActionOutcome {
         val vizio = clientFor(context, prefs, target)
         val res = when (action) {
-            QuickAccessPrefs.MiniAction.POWER -> vizio.togglePower()
-            QuickAccessPrefs.MiniAction.MUTE -> vizio.sendKey(VizioProto.KEY_MUTE_TOGGLE)
-            QuickAccessPrefs.MiniAction.VOL_UP -> vizio.sendKey(VizioProto.KEY_VOL_UP)
-            QuickAccessPrefs.MiniAction.VOL_DOWN -> vizio.sendKey(VizioProto.KEY_VOL_DOWN)
-            QuickAccessPrefs.MiniAction.CH_UP -> vizio.sendKey(VizioProto.KEY_CH_UP)
-            QuickAccessPrefs.MiniAction.CH_DOWN -> vizio.sendKey(VizioProto.KEY_CH_DOWN)
-            QuickAccessPrefs.MiniAction.PREV_TRACK,
-            QuickAccessPrefs.MiniAction.REWIND -> vizio.sendKey(VizioProto.KEY_REWIND)
-            QuickAccessPrefs.MiniAction.PLAY_PAUSE -> vizio.sendKey(VizioProto.KEY_PLAY)
-            QuickAccessPrefs.MiniAction.NEXT_TRACK,
-            QuickAccessPrefs.MiniAction.FAST_FORWARD -> vizio.sendKey(VizioProto.KEY_FAST_FORWARD)
-            QuickAccessPrefs.MiniAction.OK -> vizio.sendKey(VizioProto.KEY_OK)
-            QuickAccessPrefs.MiniAction.BACK -> vizio.sendKey(VizioProto.KEY_BACK)
-            QuickAccessPrefs.MiniAction.HOME -> vizio.sendKey(VizioProto.KEY_HOME)
-            QuickAccessPrefs.MiniAction.MENU -> vizio.sendKey(VizioProto.KEY_MENU)
-            QuickAccessPrefs.MiniAction.INPUT -> vizio.sendKey(VizioProto.KEY_INPUT_CYCLE)
-            QuickAccessPrefs.MiniAction.UP -> vizio.sendKey(VizioProto.KEY_UP)
-            QuickAccessPrefs.MiniAction.DOWN -> vizio.sendKey(VizioProto.KEY_DOWN)
-            QuickAccessPrefs.MiniAction.LEFT -> vizio.sendKey(VizioProto.KEY_LEFT)
-            QuickAccessPrefs.MiniAction.RIGHT -> vizio.sendKey(VizioProto.KEY_RIGHT)
-            QuickAccessPrefs.MiniAction.CAPTIONS -> vizio.sendKey(VizioProto.KEY_CC)
-            QuickAccessPrefs.MiniAction.STOP,
-            QuickAccessPrefs.MiniAction.AMBIENT,
-            QuickAccessPrefs.MiniAction.TV_GUIDE,
-            QuickAccessPrefs.MiniAction.INSTANT_REPLAY,
-            QuickAccessPrefs.MiniAction.FIND_REMOTE,
-            QuickAccessPrefs.MiniAction.SEARCH,
-            QuickAccessPrefs.MiniAction.DEVICE_SETTINGS,
-            QuickAccessPrefs.MiniAction.OPEN_PAD,
-            QuickAccessPrefs.MiniAction.KEYBOARD,
-            QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
-            QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> CommandResult.Success
+            RemoteAction.POWER -> vizio.togglePower()
+            RemoteAction.MUTE -> vizio.sendKey(VizioProto.KEY_MUTE_TOGGLE)
+            RemoteAction.VOL_UP -> vizio.sendKey(VizioProto.KEY_VOL_UP)
+            RemoteAction.VOL_DOWN -> vizio.sendKey(VizioProto.KEY_VOL_DOWN)
+            RemoteAction.CH_UP -> vizio.sendKey(VizioProto.KEY_CH_UP)
+            RemoteAction.CH_DOWN -> vizio.sendKey(VizioProto.KEY_CH_DOWN)
+            RemoteAction.PREV_TRACK,
+            RemoteAction.REWIND -> vizio.sendKey(VizioProto.KEY_REWIND)
+            RemoteAction.PLAY_PAUSE -> vizio.sendKey(VizioProto.KEY_PLAY)
+            RemoteAction.NEXT_TRACK,
+            RemoteAction.FAST_FORWARD -> vizio.sendKey(VizioProto.KEY_FAST_FORWARD)
+            RemoteAction.OK -> vizio.sendKey(VizioProto.KEY_OK)
+            RemoteAction.BACK -> vizio.sendKey(VizioProto.KEY_BACK)
+            RemoteAction.HOME -> vizio.sendKey(VizioProto.KEY_HOME)
+            RemoteAction.MENU -> vizio.sendKey(VizioProto.KEY_MENU)
+            RemoteAction.INPUT -> vizio.sendKey(VizioProto.KEY_INPUT_CYCLE)
+            RemoteAction.UP -> vizio.sendKey(VizioProto.KEY_UP)
+            RemoteAction.DOWN -> vizio.sendKey(VizioProto.KEY_DOWN)
+            RemoteAction.LEFT -> vizio.sendKey(VizioProto.KEY_LEFT)
+            RemoteAction.RIGHT -> vizio.sendKey(VizioProto.KEY_RIGHT)
+            RemoteAction.CAPTIONS -> vizio.sendKey(VizioProto.KEY_CC)
+            RemoteAction.STOP,
+            RemoteAction.AMBIENT,
+            RemoteAction.TV_GUIDE,
+            RemoteAction.INSTANT_REPLAY,
+            RemoteAction.FIND_REMOTE,
+            RemoteAction.SEARCH,
+            RemoteAction.DEVICE_SETTINGS,
+            RemoteAction.OPEN_PAD,
+            RemoteAction.KEYBOARD,
+            RemoteAction.KEY_SHORTCUTS,
+            RemoteAction.APP_SHORTCUTS -> CommandResult.Success
         }
         return when (res) {
-            is CommandResult.Success -> QuickActionExecutor.ActionOutcome(true, target.name)
-            is CommandResult.NeedsPairing -> QuickActionExecutor.ActionOutcome(false, target.name, "Re-pair ${target.name} with PIN")
-            is CommandResult.Error -> QuickActionExecutor.ActionOutcome(false, target.name, res.message)
+            is CommandResult.Success -> ActionOutcome(true, target.name)
+            is CommandResult.NeedsPairing -> ActionOutcome(false, target.name, "Re-pair ${target.name} with PIN")
+            is CommandResult.Error -> ActionOutcome(false, target.name, res.message)
         }
     }
 
@@ -179,7 +179,7 @@ object VizioDriver : RemoteDriver {
         target: TvStore.Tv,
         appId: String,
         appTitle: String,
-    ): QuickActionExecutor.ActionOutcome {
+    ): ActionOutcome {
         val label = appTitle.ifBlank { appId }
         val res = clientFor(context, prefs, target).launchApp(appId)
         val err = when (res) {
@@ -187,7 +187,7 @@ object VizioDriver : RemoteDriver {
             CommandResult.NeedsPairing -> "Re-pair ${target.name} with PIN"
             is CommandResult.Error -> res.message.ifBlank { "Could not launch $label" }
         }
-        return QuickActionExecutor.ActionOutcome(err == null, target.name, err)
+        return ActionOutcome(err == null, target.name, err)
     }
 
     override fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> =

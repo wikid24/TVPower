@@ -261,12 +261,12 @@ pub fn start_server(
 
     // Bind UDP motion receiver
     let udp_motion = UdpSocket::bind(("0.0.0.0", UDP_PORT))?;
-    udp_motion.set_read_timeout(Some(Duration::from_millis(200)))?;
+    udp_motion.set_read_timeout(Some(Duration::from_millis(1000)))?;
 
     // Bind UDP discovery responder (best-effort if another discovery responder holds port)
     let udp_disc = UdpSocket::bind(("0.0.0.0", DISCOVERY_PORT)).ok();
     if let Some(ref s) = udp_disc {
-        let _ = s.set_read_timeout(Some(Duration::from_millis(200)));
+        let _ = s.set_read_timeout(Some(Duration::from_millis(1000)));
         let _ = s.set_broadcast(true);
     }
 
@@ -454,6 +454,7 @@ pub fn start_server(
                             let cat = catalog_t.clone();
                             let spawn_res = thread::Builder::new()
                                 .name(format!("tvp-client-{}", addr.port()))
+                                .stack_size(256 * 1024)
                                 .spawn(move || {
                                     let _client_guard = guard;
                                     handle_tcp_client(
@@ -468,10 +469,10 @@ pub fn start_server(
                             }
                         }
                         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                            thread::sleep(Duration::from_millis(15));
+                            thread::sleep(Duration::from_millis(100));
                         }
                         Err(_) => {
-                            thread::sleep(Duration::from_millis(50));
+                            thread::sleep(Duration::from_millis(100));
                         }
                     }
                 }
@@ -503,8 +504,11 @@ fn handle_tcp_client(
     on_notice: NoticeCallback,
     app_catalog: Arc<AppCatalog>,
 ) {
+    // On Windows Winsock, accepted TcpStreams inherit non-blocking mode from a non-blocking
+    // TcpListener, which makes SO_RCVTIMEO a no-op and causes WouldBlock busy-spinning at 100% CPU.
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_nodelay(true);
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
 
     let mut frame_reader = FrameReader::new();
@@ -520,6 +524,7 @@ fn handle_tcp_client(
     let mut last_np_poll = Instant::now();
     let mut last_audio_poll = Instant::now();
     let mut fast_np_until: Option<Instant> = None;
+    let mut fast_read_timeout = false;
     let mut client_gamepad_enabled = false;
 
     let push_leds_if_changed = |stream: &mut TcpStream,
@@ -590,6 +595,15 @@ fn handle_tcp_client(
                 break;
             }
         }
+        let want_fast_timeout = fast_np_until.is_some_and(|until| Instant::now() < until);
+        if want_fast_timeout != fast_read_timeout {
+            fast_read_timeout = want_fast_timeout;
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(if fast_read_timeout {
+                150
+            } else {
+                500
+            })));
+        }
         let (op, payload) = match frame_reader.next_frame(&mut stream) {
             Ok(Some(f)) => f,
             Ok(None) => {
@@ -601,7 +615,7 @@ fn handle_tcp_client(
                         Duration::from_millis(150)
                     } else {
                         fast_np_until = None;
-                        Duration::from_secs(3)
+                        Duration::from_secs(4)
                     };
                     if last_np_poll.elapsed() >= np_interval {
                         last_np_poll = Instant::now();
@@ -609,12 +623,11 @@ fn handle_tcp_client(
                             break;
                         }
                     }
-                    if last_audio_poll.elapsed() >= Duration::from_secs(6) {
+                    if last_audio_poll.elapsed() >= Duration::from_secs(8) {
                         last_audio_poll = Instant::now();
                         if !push_audio_state(&mut stream, &backend, &mut last_audio_json, false) {
                             break;
                         }
-                        crate::platform::trim_working_set();
                     }
                 }
                 continue;

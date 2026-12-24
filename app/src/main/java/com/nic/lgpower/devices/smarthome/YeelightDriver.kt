@@ -211,8 +211,8 @@ object YeelightDriver : SmartDeviceDriver {
             return try {
                 sock = Socket()
                 val ctx = appContext
-                if (ctx != null && !LanNetwork.isTethered(ctx, host)) {
-                    LanNetwork.get(ctx)?.let { net -> runCatching { net.bindSocket(sock) } }
+                if (ctx != null) {
+                    LanNetwork.networkForTarget(ctx, host)?.let { net -> runCatching { net.bindSocket(sock) } }
                 }
                 sock.tcpNoDelay = true
                 sock.soTimeout = READ_TIMEOUT_MS

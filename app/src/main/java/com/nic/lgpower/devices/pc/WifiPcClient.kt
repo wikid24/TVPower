@@ -6,8 +6,8 @@ import android.os.Process
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.DeviceApp
+import com.nic.lgpower.core.IconFileCache
 import com.nic.lgpower.core.network.LanNetwork
-import com.nic.lgpower.ui.theme.IconRenderer
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.net.DatagramPacket
@@ -292,11 +292,11 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
 
     /** Pure in-memory lookup with zero filesystem syscalls (safe on the UI thread hot path). */
     fun loadCachedAppIconMemoryOnly(appId: String): android.graphics.Bitmap? =
-        IconRenderer.loadCachedFileMemoryOnly(iconCacheFile(appId, ensureDir = false))
+        IconFileCache.loadMemoryOnly(iconCacheFile(appId, ensureDir = false))
 
     /** Synchronously loads a previously cached native PC icon bitmap, if present. */
     fun loadCachedAppIcon(appId: String): android.graphics.Bitmap? =
-        IconRenderer.loadCachedFile(iconCacheFile(appId))
+        IconFileCache.load(iconCacheFile(appId))
 
     /**
      * Fetches the native PC/Steam icon for [appId] from `pc-server` over Wi-Fi (blocking; call
@@ -332,7 +332,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         val file = iconCacheFile(appId)
         runCatching {
             file.writeBytes(bytes)
-            IconRenderer.putCachedFile(file, bmp)
+            IconFileCache.put(file, bmp)
         }
         return bmp
     }
@@ -583,9 +583,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 val caps = if (reply.payload.size >= 9) reply.payload[8].toInt() and 0xFF else 0
                 val targetAddr = InetAddress.getByName(ip)
                 uSock = DatagramSocket()
-                if (!LanNetwork.isTethered(appContext, ip)) {
-                    LanNetwork.get(appContext)?.let { net -> runCatching { net.bindSocket(uSock) } }
-                }
+                LanNetwork.networkForTarget(appContext, ip)?.let { net -> runCatching { net.bindSocket(uSock) } }
 
                 synchronized(connLock) {
                     if (!wantConnected || connectionGen != gen) {
@@ -789,7 +787,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         if (!com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)) {
             throw java.io.IOException("Refused non-LAN host: $ip")
         }
-        val net = if (LanNetwork.isTethered(appContext, ip)) null else LanNetwork.get(appContext)
+        val net = LanNetwork.networkForTarget(appContext, ip)
         if (net != null) {
             val boundSock = runCatching { net.socketFactory.createSocket() }.getOrNull()
             if (boundSock != null) {

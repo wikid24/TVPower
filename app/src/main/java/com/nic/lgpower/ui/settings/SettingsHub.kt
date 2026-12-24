@@ -1,5 +1,6 @@
 package com.nic.lgpower.ui.settings
 
+import com.nic.lgpower.ui.label
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.View

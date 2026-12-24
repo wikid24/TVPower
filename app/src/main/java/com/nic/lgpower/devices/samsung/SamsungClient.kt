@@ -490,7 +490,7 @@ class SamsungClient(
         if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) return emptyList()
         val installed = Collections.synchronizedList(mutableListOf<SamsungProto.InstalledApp>())
         val catalog = SamsungProto.POPULAR_TIZEN_APPS
-        val lan = if (LanNetwork.isTethered(appContext, ip)) null else LanNetwork.get(appContext)
+        val lan = LanNetwork.networkForTarget(appContext, ip)
         AppExecutors.runParallel(catalog, timeoutMs = 2_500L) { app ->
             runCatching {
                 val url = URL("http://$ip:${SamsungProto.PORT_WS}/api/v2/applications/${app.id}")

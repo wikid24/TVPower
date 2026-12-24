@@ -1,5 +1,6 @@
 package com.nic.lgpower.ui.main
 
+import com.nic.lgpower.ui.confirmMessage
 import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.content.Context

@@ -381,10 +381,24 @@ pub fn run_tray_app() {
             .name("tvp-tray-poll".into())
             .stack_size(128 * 1024)
             .spawn(move || {
+            let wake_sock = std::net::UdpSocket::bind(("127.0.0.1", 0)).ok();
+            let wake_port = wake_sock
+                .as_ref()
+                .and_then(|s| s.local_addr().ok())
+                .map(|a| a.port())
+                .unwrap_or(0);
+            let status_cmd = if wake_port != 0 {
+                format!("STATUS|{}", wake_port)
+            } else {
+                "STATUS".to_string()
+            };
+            let mut wake_buf = [0u8; 8];
             let mut last_notified_pin = String::new();
             let mut was_connected = false;
             let mut was_svc_running = false;
-            let mut missing_svc_polls: u8 = 0;
+            let mut svc_supports_wake = false;
+            let mut has_active_pin = false;
+            let mut missing_svc_since: Option<std::time::Instant> = None;
             let mut last_np_json = String::new();
             let mut last_np_poll = std::time::Instant::now()
                 .checked_sub(Duration::from_secs(10))
@@ -395,8 +409,31 @@ pub fn run_tray_app() {
             let mut trimmed_after_startup = false;
             let started_at = std::time::Instant::now();
             loop {
-                let sleep_ms = if was_connected { 180 } else { 500 };
-                thread::sleep(Duration::from_millis(sleep_ms));
+                let fast_active = fast_np_until
+                    .is_some_and(|until| std::time::Instant::now() < until);
+                let sleep_ms = if fast_active {
+                    200
+                } else if has_active_pin {
+                    800
+                } else if svc_supports_wake {
+                    2000
+                } else if was_connected {
+                    600
+                } else {
+                    1000
+                };
+                if let Some(ref sock) = wake_sock {
+                    let _ = sock.set_nonblocking(false);
+                    let _ = sock.set_read_timeout(Some(Duration::from_millis(sleep_ms)));
+                    if sock.recv(&mut wake_buf).is_ok() {
+                        // Drain any coalesced wake pings so we run one clean poll immediately.
+                        let _ = sock.set_nonblocking(true);
+                        while sock.recv(&mut wake_buf).is_ok() {}
+                        let _ = sock.set_nonblocking(false);
+                    }
+                } else {
+                    thread::sleep(Duration::from_millis(sleep_ms));
+                }
                 if !trimmed_after_startup && started_at.elapsed() >= Duration::from_secs(3) {
                     trimmed_after_startup = true;
                     trim_working_set();
@@ -426,15 +463,18 @@ pub fn run_tray_app() {
                 if !in_svc_mode {
                     was_svc_running = false;
                     was_connected = false;
-                    missing_svc_polls = 0;
+                    svc_supports_wake = false;
+                    has_active_pin = false;
+                    missing_svc_since = None;
                     last_notified_pin.clear();
+                    super::audio_media::release_cached_gsmtc_manager();
                     if close_expired_user_pin {
                         unsafe { PostMessageW(hwnd_raw as HWND, WM_CLOSE_PIN, 0, 0); }
                     }
                     continue;
                 }
-                if let Some(resp) = query_service_ipc("STATUS") {
-                    missing_svc_polls = 0;
+                if let Some(resp) = query_service_ipc(&status_cmd) {
+                    missing_svc_since = None;
                     if !was_svc_running {
                         was_svc_running = true;
                         unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
@@ -447,9 +487,13 @@ pub fn run_tray_app() {
                         let paired_n = parts.get(4).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
                         let locked = parts.get(5).is_some_and(|s| *s == "1");
                         let media_gen = parts.get(6).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+                        svc_supports_wake = parts.get(7).is_some_and(|s| *s == "1");
+                        has_active_pin = !pin.is_empty();
+                        let mut force_np_now = false;
                         if media_gen != last_media_gen {
                             last_media_gen = media_gen;
                             fast_np_until = Some(std::time::Instant::now() + Duration::from_secs(2));
+                            force_np_now = true;
                         }
                         let mut notify_pin = false;
                         let mut close_pin = false;
@@ -474,9 +518,12 @@ pub fn run_tray_app() {
                             if !conn.is_empty() && !was_connected {
                                 was_connected = true;
                                 notify_connected = true;
+                                force_np_now = true;
                             } else if conn.is_empty() && was_connected {
                                 was_connected = false;
                                 last_np_json.clear();
+                                fast_np_until = None;
+                                super::audio_media::release_cached_gsmtc_manager();
                                 unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
                                 schedule_tray_trim();
                             }
@@ -491,20 +538,22 @@ pub fn run_tray_app() {
                         }
                         // While a phone is connected to the Session-0 Windows Service, feed live
                         // WinRT GSMTC "Now Playing" metadata from this Session-1 desktop user
-                        // process: fast 200ms burst right after skip/play-pause, 3s steady-state.
+                        // process: fast 200ms burst right after skip/play-pause, 4s steady-state.
+                        // Never call trim_working_set() inside this active loop — evicting active
+                        // WinRT pages every few seconds causes continuous page-fault CPU thrashing.
                         let np_interval = if fast_np_until
                             .is_some_and(|until| std::time::Instant::now() < until)
                         {
                             Duration::from_millis(200)
                         } else {
                             fast_np_until = None;
-                            Duration::from_secs(3)
+                            Duration::from_secs(4)
                         };
-                        if !conn.is_empty() && last_np_poll.elapsed() >= np_interval {
+                        if !conn.is_empty() && (force_np_now || last_np_poll.elapsed() >= np_interval) {
                             last_np_poll = std::time::Instant::now();
                             if let Some(np_json) = super::audio_media::query_now_playing_json() {
                                 if np_json != last_np_json
-                                    || last_np_push.elapsed() >= Duration::from_secs(8)
+                                    || last_np_push.elapsed() >= Duration::from_secs(10)
                                 {
                                     let cmd = format!("NP|{}", np_json);
                                     let _ = query_service_ipc(&cmd);
@@ -512,14 +561,17 @@ pub fn run_tray_app() {
                                     last_np_push = std::time::Instant::now();
                                 }
                             }
-                            if fast_np_until.is_none() {
-                                trim_working_set();
-                            }
                         }
                     }
                 } else {
+                    svc_supports_wake = false;
+                    has_active_pin = false;
                     if was_svc_running {
                         was_svc_running = false;
+                        was_connected = false;
+                        last_np_json.clear();
+                        fast_np_until = None;
+                        super::audio_media::release_cached_gsmtc_manager();
                         if let Some(ref mut st) = *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
                             st.connected_name.clear();
                         }
@@ -529,11 +581,11 @@ pub fn run_tray_app() {
                     // debounced (~6 s) so an in-place `--install-service` upgrade never races with
                     // the tray stealing TCP port 47891 between delete and recreate.
                     if is_service_installed() {
-                        missing_svc_polls = 0;
+                        missing_svc_since = None;
                     } else {
-                        missing_svc_polls = missing_svc_polls.saturating_add(1);
-                        if missing_svc_polls >= 12 {
-                            missing_svc_polls = 0;
+                        let since = *missing_svc_since.get_or_insert_with(std::time::Instant::now);
+                        if since.elapsed() >= Duration::from_secs(6) {
+                            missing_svc_since = None;
                             resume_user_mode_after_service_removal(hwnd_raw);
                         }
                     }

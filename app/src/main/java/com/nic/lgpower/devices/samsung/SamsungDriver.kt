@@ -6,11 +6,11 @@ import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.ActionOutcome
 import com.nic.lgpower.devices.NumpadKey
+import com.nic.lgpower.devices.RemoteAction
 import com.nic.lgpower.devices.RemoteDriver
 import com.nic.lgpower.devices.RemoteKey
-import com.nic.lgpower.quickaccess.QuickAccessPrefs
-import com.nic.lgpower.quickaccess.QuickActionExecutor
 
 /**
  * [RemoteDriver] implementation for Samsung Tizen Smart TVs (2016–2026).
@@ -26,58 +26,58 @@ object SamsungDriver : RemoteDriver {
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
-        action: QuickAccessPrefs.MiniAction,
+        action: RemoteAction,
         deadlineMs: Long,
-    ): QuickActionExecutor.ActionOutcome {
+    ): ActionOutcome {
         val isActive = target.id == TvStore.activeId(prefs)
         val samsung = clientFor(context, prefs, target)
         val key = when (action) {
-            QuickAccessPrefs.MiniAction.POWER -> SamsungProto.KEY_POWER
-            QuickAccessPrefs.MiniAction.MUTE -> SamsungProto.KEY_MUTE
-            QuickAccessPrefs.MiniAction.VOL_UP -> SamsungProto.KEY_VOLUP
-            QuickAccessPrefs.MiniAction.VOL_DOWN -> SamsungProto.KEY_VOLDOWN
-            QuickAccessPrefs.MiniAction.CH_UP -> SamsungProto.KEY_CHUP
-            QuickAccessPrefs.MiniAction.CH_DOWN -> SamsungProto.KEY_CHDOWN
-            QuickAccessPrefs.MiniAction.PREV_TRACK,
-            QuickAccessPrefs.MiniAction.REWIND -> SamsungProto.KEY_REWIND
-            QuickAccessPrefs.MiniAction.PLAY_PAUSE -> SamsungProto.KEY_PLAY
-            QuickAccessPrefs.MiniAction.STOP -> SamsungProto.KEY_STOP
-            QuickAccessPrefs.MiniAction.NEXT_TRACK,
-            QuickAccessPrefs.MiniAction.FAST_FORWARD -> SamsungProto.KEY_FF
-            QuickAccessPrefs.MiniAction.OK -> SamsungProto.KEY_ENTER
-            QuickAccessPrefs.MiniAction.BACK -> SamsungProto.KEY_RETURN
-            QuickAccessPrefs.MiniAction.HOME -> SamsungProto.KEY_HOME
-            QuickAccessPrefs.MiniAction.MENU -> SamsungProto.KEY_MENU
-            QuickAccessPrefs.MiniAction.INPUT -> SamsungProto.KEY_SOURCE
-            QuickAccessPrefs.MiniAction.UP -> SamsungProto.KEY_UP
-            QuickAccessPrefs.MiniAction.DOWN -> SamsungProto.KEY_DOWN
-            QuickAccessPrefs.MiniAction.LEFT -> SamsungProto.KEY_LEFT
-            QuickAccessPrefs.MiniAction.RIGHT -> SamsungProto.KEY_RIGHT
-            QuickAccessPrefs.MiniAction.CAPTIONS -> SamsungProto.KEY_CAPTION
-            QuickAccessPrefs.MiniAction.AMBIENT -> SamsungProto.KEY_AMBIENT
-            QuickAccessPrefs.MiniAction.TV_GUIDE -> SamsungProto.KEY_GUIDE
-            QuickAccessPrefs.MiniAction.INSTANT_REPLAY,
-            QuickAccessPrefs.MiniAction.FIND_REMOTE,
-            QuickAccessPrefs.MiniAction.SEARCH,
-            QuickAccessPrefs.MiniAction.DEVICE_SETTINGS,
-            QuickAccessPrefs.MiniAction.OPEN_PAD,
-            QuickAccessPrefs.MiniAction.KEYBOARD,
-            QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
-            QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> return QuickActionExecutor.ActionOutcome(true, target.name)
+            RemoteAction.POWER -> SamsungProto.KEY_POWER
+            RemoteAction.MUTE -> SamsungProto.KEY_MUTE
+            RemoteAction.VOL_UP -> SamsungProto.KEY_VOLUP
+            RemoteAction.VOL_DOWN -> SamsungProto.KEY_VOLDOWN
+            RemoteAction.CH_UP -> SamsungProto.KEY_CHUP
+            RemoteAction.CH_DOWN -> SamsungProto.KEY_CHDOWN
+            RemoteAction.PREV_TRACK,
+            RemoteAction.REWIND -> SamsungProto.KEY_REWIND
+            RemoteAction.PLAY_PAUSE -> SamsungProto.KEY_PLAY
+            RemoteAction.STOP -> SamsungProto.KEY_STOP
+            RemoteAction.NEXT_TRACK,
+            RemoteAction.FAST_FORWARD -> SamsungProto.KEY_FF
+            RemoteAction.OK -> SamsungProto.KEY_ENTER
+            RemoteAction.BACK -> SamsungProto.KEY_RETURN
+            RemoteAction.HOME -> SamsungProto.KEY_HOME
+            RemoteAction.MENU -> SamsungProto.KEY_MENU
+            RemoteAction.INPUT -> SamsungProto.KEY_SOURCE
+            RemoteAction.UP -> SamsungProto.KEY_UP
+            RemoteAction.DOWN -> SamsungProto.KEY_DOWN
+            RemoteAction.LEFT -> SamsungProto.KEY_LEFT
+            RemoteAction.RIGHT -> SamsungProto.KEY_RIGHT
+            RemoteAction.CAPTIONS -> SamsungProto.KEY_CAPTION
+            RemoteAction.AMBIENT -> SamsungProto.KEY_AMBIENT
+            RemoteAction.TV_GUIDE -> SamsungProto.KEY_GUIDE
+            RemoteAction.INSTANT_REPLAY,
+            RemoteAction.FIND_REMOTE,
+            RemoteAction.SEARCH,
+            RemoteAction.DEVICE_SETTINGS,
+            RemoteAction.OPEN_PAD,
+            RemoteAction.KEYBOARD,
+            RemoteAction.KEY_SHORTCUTS,
+            RemoteAction.APP_SHORTCUTS -> return ActionOutcome(true, target.name)
         }
-        if (action == QuickAccessPrefs.MiniAction.POWER) {
+        if (action == RemoteAction.POWER) {
             val res = if (isActive) samsung.togglePower(fullPowerOff = false)
             else samsung.togglePowerOnTarget(target.ip, target.clientKey, target.mac)
             return when (res) {
-                is CommandResult.Success -> QuickActionExecutor.ActionOutcome(true, target.name)
-                is CommandResult.NeedsPairing -> QuickActionExecutor.ActionOutcome(false, target.name, "${target.name} needs pairing")
-                is CommandResult.Error -> QuickActionExecutor.ActionOutcome(false, target.name, res.message)
+                is CommandResult.Success -> ActionOutcome(true, target.name)
+                is CommandResult.NeedsPairing -> ActionOutcome(false, target.name, "${target.name} needs pairing")
+                is CommandResult.Error -> ActionOutcome(false, target.name, res.message)
             }
         }
         if (!isActive) {
             val ok = samsung.sendKeyToTarget(target.ip, target.clientKey, key)
-            return if (ok) QuickActionExecutor.ActionOutcome(true, target.name)
-            else QuickActionExecutor.ActionOutcome(false, target.name, "Could not reach ${target.name}")
+            return if (ok) ActionOutcome(true, target.name)
+            else ActionOutcome(false, target.name, "Could not reach ${target.name}")
         }
         val first = samsung.sendKey(key)
         val res = if (first is CommandResult.Error) {
@@ -85,9 +85,9 @@ object SamsungDriver : RemoteDriver {
             samsung.sendKey(key)
         } else first
         return when (res) {
-            is CommandResult.Success -> QuickActionExecutor.ActionOutcome(true, target.name)
-            is CommandResult.NeedsPairing -> QuickActionExecutor.ActionOutcome(false, target.name, "${target.name} needs pairing")
-            is CommandResult.Error -> QuickActionExecutor.ActionOutcome(false, target.name, res.message)
+            is CommandResult.Success -> ActionOutcome(true, target.name)
+            is CommandResult.NeedsPairing -> ActionOutcome(false, target.name, "${target.name} needs pairing")
+            is CommandResult.Error -> ActionOutcome(false, target.name, res.message)
         }
     }
 
@@ -196,7 +196,7 @@ object SamsungDriver : RemoteDriver {
         target: TvStore.Tv,
         appId: String,
         appTitle: String,
-    ): QuickActionExecutor.ActionOutcome {
+    ): ActionOutcome {
         val label = appTitle.ifBlank { appId }
         val isActive = target.id == TvStore.activeId(prefs)
         val samsung = clientFor(context, prefs, target)
@@ -206,7 +206,7 @@ object SamsungDriver : RemoteDriver {
             samsung.launchAppOnTarget(target.ip, target.clientKey, appId, useActiveSession = false)
         }
         val err = if (res is CommandResult.Error) "Error launching $label: ${res.message}" else null
-        return QuickActionExecutor.ActionOutcome(err == null, target.name, err)
+        return ActionOutcome(err == null, target.name, err)
     }
 
     override fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> {

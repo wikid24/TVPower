@@ -35,12 +35,12 @@ TVPower/
 `TvPowerApp.kt` is the single root `Application` class; every other production file lives cleanly inside one of 4 top-level feature domains:
 
 ### 1. `core/` — App-Wide Infrastructure
-- **`core/`** — app-wide primitives & maintenance: `TvStore.kt`, `RemotePrefs.kt` (`RemotePrefs`, `RightPill`), `AirMouseEngine.kt`, `DeviceCapabilities.kt`, `RemoteExtras.kt`, `DemoMode.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`, `DeviceShortcutCodec`), `AppIconCache.kt`, `AppLocaleManager.kt`, `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`, `AppUpdater.kt`, `ReleaseNotes.kt`
-- **`core/network/`** — all LAN, HTTP, Wi-Fi, WoL & home-network detection: `AppHttp.kt`, `NoDelaySocketFactory.kt`, `LanNetwork.kt`, `LanHostValidator.kt`, `NetworkIdentifiers.kt` (`macList`, `sameUdn`, `scrubAddresses`), `LowLatencyWifi.kt`, `WakeOnLan.kt`, `HomeNetworkDetector.kt`
+- **`core/`** — app-wide primitives & maintenance: `TvStore.kt`, `RemotePrefs.kt` (`RemotePrefs`, `RightPill`), `AirMouseEngine.kt`, `DeviceCapabilities.kt`, `RemoteExtras.kt`, `DemoMode.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`, `DeviceShortcutCodec`), `IconFileCache.kt`, `AppIconCache.kt`, `AppLocaleManager.kt`, `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`, `AppUpdater.kt`, `ReleaseNotes.kt`
+- **`core/network/`** — all LAN, VPN (Tailscale / WireGuard), HTTP, Wi-Fi, WoL & home-network detection: `AppHttp.kt`, `NoDelaySocketFactory.kt`, `LanNetwork.kt`, `LanHostValidator.kt`, `NetworkIdentifiers.kt` (`macList`, `sameUdn`, `scrubAddresses`), `LowLatencyWifi.kt`, `WakeOnLan.kt`, `HomeNetworkDetector.kt`
 
-### 2. `devices/` — Pure Device Protocols, Discovery, Clients & Drivers (Zero UI)
-Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Proto`, `<Brand>Discovery` layout across every ecosystem — with zero cross-brand coupling (Samsung, Roku, and Android TV clients return `CommandResult` and `DeviceApp`/`DeviceInputSource` directly without importing `WebOsClient`):
-- `RemoteDriver.kt` — polymorphic driver interface (`executeAction`, `sendRemoteKey`, `setVolume`, `togglePower`, `listInputs`, `switchInput`, `switchLinkedHdmi`, `listApps`, `sendText`, `sendDigit`, `sendNumpadKey`, `launchApp`, `loadShortcuts`, `probeStatus`, `hasLiveSession`, `disconnectIdle`, `probePorts`) & `RemoteDriverRegistry`
+### 2. `devices/` — Pure Device Protocols, Discovery, Clients & Drivers (Zero UI / QuickAccess / `R.*`)
+Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Proto`, `<Brand>Discovery` layout across every ecosystem — with zero UI, `quickaccess/`, `R.*`, or cross-brand coupling (clients return `CommandResult`, `ActionOutcome`, `ProbeStatus`/`ProbeReason`, and `DeviceApp`/`DeviceInputSource` directly without importing UI or widget packages):
+- `RemoteDriver.kt` — polymorphic driver interface (`RemoteAction`, `ActionOutcome`, `ProbeReason`, `executeAction`, `sendRemoteKey`, `setVolume`, `togglePower`, `listInputs`, `switchInput`, `switchLinkedHdmi`, `listApps`, `sendText`, `sendDigit`, `sendNumpadKey`, `launchApp`, `loadShortcuts`, `probeStatus`, `hasLiveSession`, `disconnectIdle`, `probePorts`) & `RemoteDriverRegistry`
 - `TvHdmiLink.kt` — cross-device TV HDMI Link & Auto-Switch coordinator delegating to `RemoteDriver.switchLinkedHdmi` across `MainActivity`, Home-Screen Widgets, Lock Screen Remote, and `QuickPad`
 - `devices/common/` — shared driver building blocks (`DeviceShortcutStore.kt`, `LanDiscovery.kt`, `PowerToggleHelper.kt`)
 - `devices/webos/` — `WebOsDriver.kt`, `WebOsClient.kt`, `WebOsCommands.kt`, `WebOsSession.kt`, `WebOsDiscovery.kt`, `WebOsIpHeal.kt`, `WebOsIconCache.kt`, `LgIrCodes.kt`, `TypingSupport.kt`, `WakeAction.kt`
@@ -73,7 +73,7 @@ All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen
 - `ui/smarthome/` — Smart Lights UI & sheets: `SmartHomeUi.kt`, `SmartHomePanel.kt`, `SmartHomeControlSheet.kt`, `SmartHomePresetDialogs.kt`, `SmartHomeScanDialog.kt`
 - `ui/settings/` — `SettingsActivity.kt`, `SettingsHub.kt`, `SettingsAppearance.kt`, `SettingsDeviceControls.kt`, `DeviceControlsBinder.kt`, `SettingsQuickAccess.kt`, `SettingsBackupUi.kt`, `AppUpdaterUi.kt`, `DeviceDetailActivity.kt`, `DeviceOrderAdapter.kt`, `AppGridAdapter.kt`, `ReleaseNotesDialog.kt`, `FeedbackLinks.kt`
 - `ui/setup/` — `SetupActivity.kt`, `SetupDiscovery.kt`, `SetupPairingFlows.kt`, `SetupMediaPairingFlows.kt`, `SetupBluetoothPc.kt`, `SetupQuickConfig.kt`
-- `ui/theme/` — `ThemeConfig.kt`, `ThemeManager.kt`, `ColorUtil.kt`, `ColorPickerDialog.kt`, `IconRenderer.kt`, `SystemBars.kt`
+- `ui/theme/` — `ThemeConfig.kt`, `ThemeManager.kt`, `ColorUtil.kt`, `ColorPickerDialog.kt`, `IconRenderer.kt`, `SystemBars.kt`, plus `ui/DeviceUiLabels.kt` for localized labels of UI-agnostic `devices/` enums
 - `ui/views/` — reusable custom Views & sheets: `UiKit.kt`, `DraggableBottomSheet.kt`, `ExtraButtonsSheet.kt`, `PickerSheet.kt`, `WarningSheet.kt`, `ShieldPairDialog.kt`, `AirMouseScrollWheelView.kt`, `DpadHighlightView.kt`, `LockRevealView.kt`, `PcKeyEditText.kt`, `WrapLayout.kt`
 
 ---

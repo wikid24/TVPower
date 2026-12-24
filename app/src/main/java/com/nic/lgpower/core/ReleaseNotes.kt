@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(112, "1.66.2", "2026-12-23", listOf(
+            "Added Tailscale & WireGuard VPN-aware socket routing and home-network reachability: Tailscale (100.64/10 & fd7a:115c:a1e0::/48) and off-subnet WireGuard / subnet-routed devices now route cleanly through the active VPN tunnel on both Wi-Fi and cellular without breaking local LAN TVs behind full-tunnel VPNs",
+            "Decoupled the entire devices/ remote-driver package from ui/, quickaccess/, and Android R.string resources (introducing IconFileCache, RemoteAction, ActionOutcome, ProbeReason, PcDriverHelpers, and DeviceUiLabels) for cleaner architecture and easier third-party integration",
+        )),
         Release(111, "1.66.1", "2026-12-23", listOf(
             "Fixed PC Trackpad scroll wheel and hint text jumping to the top when the Android keyboard opens — both now stay centered inside a dedicated middle zone between the top pills and bottom click area, with adaptive wheel sizing and clean overflow hiding when space is tight",
         )),

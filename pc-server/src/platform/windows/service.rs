@@ -9,13 +9,13 @@ use crate::auth::AuthStore;
 use crate::server::{start_server, LogBuffer, ServerNotice};
 use crate::updater;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU16, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
@@ -23,6 +23,22 @@ use std::time::Duration;
 
 static SERVICE_STATUS_HANDLE_GLOBAL: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(null_mut());
 pub(super) static SERVICE_RUNNING_FLAG: AtomicBool = AtomicBool::new(false);
+static TRAY_WAKE_PORT: AtomicU16 = AtomicU16::new(0);
+static TRAY_WAKE_SOCK: OnceLock<Option<UdpSocket>> = OnceLock::new();
+
+/// Sends a 1-byte localhost UDP wake ping to the Session-1 tray poller (if registered)
+/// so skip/play-pause, pairing PINs, and connect/disconnect events reflect in <1 ms
+/// without high-frequency TCP polling.
+pub(crate) fn wake_tray_poller() {
+    let port = TRAY_WAKE_PORT.load(Ordering::Relaxed);
+    if port == 0 {
+        return;
+    }
+    let sock = TRAY_WAKE_SOCK.get_or_init(|| UdpSocket::bind(("127.0.0.1", 0)).ok());
+    if let Some(ref s) = *sock {
+        let _ = s.send_to(&[1u8], ("127.0.0.1", port));
+    }
+}
 
 pub fn run_windows_service() {
     let mut name_w = to_wide(SERVICE_NAME);
@@ -72,11 +88,15 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
         Arc::new(move |notice| match notice {
             ServerNotice::PairingPin { pin, client_name } => {
                 *last_pin_cb.lock().unwrap_or_else(|e| e.into_inner()) = Some((pin, client_name));
+                wake_tray_poller();
             }
             ServerNotice::ClientConnected { .. } => {
                 *last_pin_cb.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                wake_tray_poller();
             }
-            ServerNotice::ClientDisconnected => {}
+            ServerNotice::ClientDisconnected => {
+                wake_tray_poller();
+            }
         }),
     ) {
         Ok(h) => h,
@@ -102,6 +122,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
             while running_ipc.load(Ordering::Relaxed) {
                 match l.accept() {
                     Ok((mut s, _)) => {
+                        let _ = s.set_nonblocking(false);
                         let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
                         let _ = s.set_write_timeout(Some(Duration::from_millis(500)));
                         let mut line = String::new();
@@ -155,6 +176,11 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                                 let _ = writeln!(s, "__END_LOGS__");
                             }
                             _ => {
+                                if let Some(port_str) = trimmed_cmd.strip_prefix("STATUS|") {
+                                    if let Ok(port) = port_str.parse::<u16>() {
+                                        TRAY_WAKE_PORT.store(port, Ordering::Relaxed);
+                                    }
+                                }
                                 let conn = srv_ipc
                                     .lock()
                                     .unwrap_or_else(|e| e.into_inner())
@@ -172,7 +198,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                                 let media_gen = super::audio_media::media_hint_gen();
                                 let _ = writeln!(
                                     s,
-                                    "STATUS|{}|{}|{}|{}|{}|{}",
+                                    "STATUS|{}|{}|{}|{}|{}|{}|1",
                                     conn,
                                     pin,
                                     pin_who,
@@ -196,7 +222,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
     trim_working_set();
 
     while SERVICE_RUNNING_FLAG.load(Ordering::Relaxed) {
-        thread::sleep(Duration::from_millis(250));
+        thread::sleep(Duration::from_millis(500));
     }
 
     report_service_status(SERVICE_STOP_PENDING);

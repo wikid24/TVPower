@@ -17,13 +17,7 @@ object WakeAction {
     const val INPUT = "input"
     const val APP = "app"
 
-    data class Action(val kind: String, val id: String = "", val label: String = "") {
-        fun display(context: android.content.Context): String = when (kind) {
-            HOME -> context.getString(com.nic.lgpower.R.string.settings_wake_action_home)
-            STAY -> context.getString(com.nic.lgpower.R.string.wake_action_stay)
-            else -> label
-        }
-    }
+    data class Action(val kind: String, val id: String = "", val label: String = "")
 
     private fun key(deviceId: String?) =
         if (deviceId.isNullOrBlank()) "wake_action" else "wake_action_$deviceId"

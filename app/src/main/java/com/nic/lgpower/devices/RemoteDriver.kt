@@ -17,8 +17,50 @@ import com.nic.lgpower.devices.samsung.SamsungDriver
 import com.nic.lgpower.devices.sony.SonyDriver
 import com.nic.lgpower.devices.vizio.VizioDriver
 import com.nic.lgpower.devices.webos.WebOsDriver
-import com.nic.lgpower.quickaccess.QuickAccessPrefs
-import com.nic.lgpower.quickaccess.QuickActionExecutor
+
+/** Discrete headless/quick-access remote actions dispatched to any [RemoteDriver]. */
+enum class RemoteAction {
+    POWER,
+    MUTE,
+    VOL_DOWN,
+    VOL_UP,
+    CH_DOWN,
+    CH_UP,
+    PREV_TRACK,
+    REWIND,
+    PLAY_PAUSE,
+    STOP,
+    FAST_FORWARD,
+    NEXT_TRACK,
+    OK,
+    BACK,
+    HOME,
+    MENU,
+    INPUT,
+    UP,
+    DOWN,
+    LEFT,
+    RIGHT,
+    CAPTIONS,
+    AMBIENT,
+    TV_GUIDE,
+    INSTANT_REPLAY,
+    FIND_REMOTE,
+    SEARCH,
+    DEVICE_SETTINGS,
+    OPEN_PAD,
+    KEYBOARD,
+    KEY_SHORTCUTS,
+    APP_SHORTCUTS,
+}
+
+/** Result of executing a [RemoteAction] or launching an app on a [RemoteDriver]. */
+data class ActionOutcome(
+    val ok: Boolean,
+    val deviceName: String? = null,
+    val message: String? = null,
+    val wolSent: Boolean = false,
+)
 
 /** Discrete live-remote keys dispatched from the main remote UI across all TV ecosystems. */
 enum class RemoteKey {
@@ -92,9 +134,9 @@ interface RemoteDriver {
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
-        action: QuickAccessPrefs.MiniAction,
+        action: RemoteAction,
         deadlineMs: Long = 0L,
-    ): QuickActionExecutor.ActionOutcome
+    ): ActionOutcome
 
     /** Sends a live remote key press from the in-app remote screen. */
     fun sendRemoteKey(
@@ -164,14 +206,23 @@ interface RemoteDriver {
         target: TvStore.Tv,
         appId: String,
         appTitle: String = "",
-    ): QuickActionExecutor.ActionOutcome =
-        QuickActionExecutor.ActionOutcome(false, target.name, "App launching isn't supported on ${target.name}")
+    ): ActionOutcome =
+        ActionOutcome(false, target.name, "App launching isn't supported on ${target.name}")
+
+    /** Typed reason attached to [ProbeStatus] so UI layers can render localized guidance. */
+    enum class ProbeReason {
+        ACCEPT_ADB_PROMPT,
+        CHECK_JELLYFIN_LOGIN,
+        NO_JELLYFIN_PLAYER,
+        CHECK_KODI_LOGIN,
+        OPEN_PLEX_PLAYER,
+    }
 
     /** Outcome of a live reachability / pairing probe for floating remote panels. */
     sealed class ProbeStatus {
         data object Connected : ProbeStatus()
-        data class NeedsPairing(val messageRes: Int? = null) : ProbeStatus()
-        data class Disconnected(val messageRes: Int? = null) : ProbeStatus()
+        data class NeedsPairing(val reason: ProbeReason? = null) : ProbeStatus()
+        data class Disconnected(val reason: ProbeReason? = null) : ProbeStatus()
     }
 
     /** Sets exact volume (0..100) on devices with [com.nic.lgpower.core.DeviceCapabilities.supportsExactVolumeSlider]. */

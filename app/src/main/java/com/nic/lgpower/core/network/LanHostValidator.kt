@@ -40,6 +40,22 @@ object LanHostValidator {
         Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\\.local$")
     private val IPV6_HEX_COLON_RE = Regex("^[0-9a-f:]{2,39}$")
 
+    /**
+     * Returns true if [rawHost] is a Tailscale CGNAT IPv4 (`100.64.0.0/10`) or Tailscale ULA
+     * IPv6 (`fd7a:115c:a1e0::/48`) address. These addresses are only reachable via the Tailscale
+     * VPN tunnel and must never be bound directly to a raw Wi-Fi interface.
+     */
+    fun isTailscaleAddress(rawHost: String?): Boolean {
+        val h = sanitizeHost(rawHost).lowercase(Locale.ROOT)
+        if (h.isEmpty()) return false
+        if (h.contains(':')) {
+            return h.startsWith("fd7a:115c:a1e0:")
+        }
+        if (!isValidIpv4(h)) return false
+        val octets = h.split('.').map { it.toInt() }
+        return octets[0] == 100 && octets[1] in 64..127
+    }
+
     /** Returns true only for private RFC1918, loopback, link-local, CGNAT, IPv6 ULA/link-local, or valid mDNS `.local` hosts. */
     fun isPrivateLanHost(rawHost: String): Boolean {
         val h = rawHost.trim().lowercase(Locale.ROOT).removePrefix("[").removeSuffix("]")

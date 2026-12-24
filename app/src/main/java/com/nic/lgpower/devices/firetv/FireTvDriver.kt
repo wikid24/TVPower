@@ -5,10 +5,10 @@ import android.content.SharedPreferences
 import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.ActionOutcome
+import com.nic.lgpower.devices.RemoteAction
 import com.nic.lgpower.devices.RemoteDriver
 import com.nic.lgpower.devices.RemoteKey
-import com.nic.lgpower.quickaccess.QuickAccessPrefs
-import com.nic.lgpower.quickaccess.QuickActionExecutor
 
 /**
  * [RemoteDriver] implementation for Amazon Fire TV / Fire TV Stick (ADB over TCP port 5555).
@@ -24,48 +24,48 @@ object FireTvDriver : RemoteDriver {
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
-        action: QuickAccessPrefs.MiniAction,
+        action: RemoteAction,
         deadlineMs: Long,
-    ): QuickActionExecutor.ActionOutcome {
+    ): ActionOutcome {
         val fire = clientFor(context, prefs, target)
         val res = when (action) {
-            QuickAccessPrefs.MiniAction.POWER -> fire.pressPower()
-            QuickAccessPrefs.MiniAction.MUTE -> fire.sendKey(FireTvProto.KEYCODE_VOLUME_MUTE)
-            QuickAccessPrefs.MiniAction.VOL_UP -> fire.sendKey(FireTvProto.KEYCODE_VOLUME_UP)
-            QuickAccessPrefs.MiniAction.VOL_DOWN -> fire.sendKey(FireTvProto.KEYCODE_VOLUME_DOWN)
-            QuickAccessPrefs.MiniAction.PREV_TRACK,
-            QuickAccessPrefs.MiniAction.REWIND -> fire.sendKey(FireTvProto.KEYCODE_MEDIA_REWIND)
-            QuickAccessPrefs.MiniAction.PLAY_PAUSE -> fire.sendKey(FireTvProto.KEYCODE_MEDIA_PLAY_PAUSE)
-            QuickAccessPrefs.MiniAction.STOP -> fire.sendKey(FireTvProto.KEYCODE_MEDIA_STOP)
-            QuickAccessPrefs.MiniAction.NEXT_TRACK,
-            QuickAccessPrefs.MiniAction.FAST_FORWARD -> fire.sendKey(FireTvProto.KEYCODE_MEDIA_FAST_FORWARD)
-            QuickAccessPrefs.MiniAction.OK -> fire.sendKey(FireTvProto.KEYCODE_DPAD_CENTER)
-            QuickAccessPrefs.MiniAction.BACK -> fire.sendKey(FireTvProto.KEYCODE_BACK)
-            QuickAccessPrefs.MiniAction.HOME -> fire.sendKey(FireTvProto.KEYCODE_HOME)
-            QuickAccessPrefs.MiniAction.MENU -> fire.sendKey(FireTvProto.KEYCODE_MENU)
-            QuickAccessPrefs.MiniAction.UP -> fire.sendKey(FireTvProto.KEYCODE_DPAD_UP)
-            QuickAccessPrefs.MiniAction.DOWN -> fire.sendKey(FireTvProto.KEYCODE_DPAD_DOWN)
-            QuickAccessPrefs.MiniAction.LEFT -> fire.sendKey(FireTvProto.KEYCODE_DPAD_LEFT)
-            QuickAccessPrefs.MiniAction.RIGHT -> fire.sendKey(FireTvProto.KEYCODE_DPAD_RIGHT)
-            QuickAccessPrefs.MiniAction.SEARCH -> fire.sendKey(FireTvProto.KEYCODE_SEARCH)
-            QuickAccessPrefs.MiniAction.DEVICE_SETTINGS -> fire.openSettings()
-            QuickAccessPrefs.MiniAction.CH_DOWN,
-            QuickAccessPrefs.MiniAction.CH_UP,
-            QuickAccessPrefs.MiniAction.INPUT,
-            QuickAccessPrefs.MiniAction.CAPTIONS,
-            QuickAccessPrefs.MiniAction.AMBIENT,
-            QuickAccessPrefs.MiniAction.TV_GUIDE,
-            QuickAccessPrefs.MiniAction.INSTANT_REPLAY,
-            QuickAccessPrefs.MiniAction.FIND_REMOTE,
-            QuickAccessPrefs.MiniAction.OPEN_PAD,
-            QuickAccessPrefs.MiniAction.KEYBOARD,
-            QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
-            QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> CommandResult.Success
+            RemoteAction.POWER -> fire.pressPower()
+            RemoteAction.MUTE -> fire.sendKey(FireTvProto.KEYCODE_VOLUME_MUTE)
+            RemoteAction.VOL_UP -> fire.sendKey(FireTvProto.KEYCODE_VOLUME_UP)
+            RemoteAction.VOL_DOWN -> fire.sendKey(FireTvProto.KEYCODE_VOLUME_DOWN)
+            RemoteAction.PREV_TRACK,
+            RemoteAction.REWIND -> fire.sendKey(FireTvProto.KEYCODE_MEDIA_REWIND)
+            RemoteAction.PLAY_PAUSE -> fire.sendKey(FireTvProto.KEYCODE_MEDIA_PLAY_PAUSE)
+            RemoteAction.STOP -> fire.sendKey(FireTvProto.KEYCODE_MEDIA_STOP)
+            RemoteAction.NEXT_TRACK,
+            RemoteAction.FAST_FORWARD -> fire.sendKey(FireTvProto.KEYCODE_MEDIA_FAST_FORWARD)
+            RemoteAction.OK -> fire.sendKey(FireTvProto.KEYCODE_DPAD_CENTER)
+            RemoteAction.BACK -> fire.sendKey(FireTvProto.KEYCODE_BACK)
+            RemoteAction.HOME -> fire.sendKey(FireTvProto.KEYCODE_HOME)
+            RemoteAction.MENU -> fire.sendKey(FireTvProto.KEYCODE_MENU)
+            RemoteAction.UP -> fire.sendKey(FireTvProto.KEYCODE_DPAD_UP)
+            RemoteAction.DOWN -> fire.sendKey(FireTvProto.KEYCODE_DPAD_DOWN)
+            RemoteAction.LEFT -> fire.sendKey(FireTvProto.KEYCODE_DPAD_LEFT)
+            RemoteAction.RIGHT -> fire.sendKey(FireTvProto.KEYCODE_DPAD_RIGHT)
+            RemoteAction.SEARCH -> fire.sendKey(FireTvProto.KEYCODE_SEARCH)
+            RemoteAction.DEVICE_SETTINGS -> fire.openSettings()
+            RemoteAction.CH_DOWN,
+            RemoteAction.CH_UP,
+            RemoteAction.INPUT,
+            RemoteAction.CAPTIONS,
+            RemoteAction.AMBIENT,
+            RemoteAction.TV_GUIDE,
+            RemoteAction.INSTANT_REPLAY,
+            RemoteAction.FIND_REMOTE,
+            RemoteAction.OPEN_PAD,
+            RemoteAction.KEYBOARD,
+            RemoteAction.KEY_SHORTCUTS,
+            RemoteAction.APP_SHORTCUTS -> CommandResult.Success
         }
         return when (res) {
-            is CommandResult.Success -> QuickActionExecutor.ActionOutcome(true, target.name)
-            is CommandResult.NeedsPairing -> QuickActionExecutor.ActionOutcome(false, target.name, "Accept ADB debugging on ${target.name}")
-            is CommandResult.Error -> QuickActionExecutor.ActionOutcome(false, target.name, res.message)
+            is CommandResult.Success -> ActionOutcome(true, target.name)
+            is CommandResult.NeedsPairing -> ActionOutcome(false, target.name, "Accept ADB debugging on ${target.name}")
+            is CommandResult.Error -> ActionOutcome(false, target.name, res.message)
         }
     }
 
@@ -128,7 +128,7 @@ object FireTvDriver : RemoteDriver {
         target: TvStore.Tv,
         appId: String,
         appTitle: String,
-    ): QuickActionExecutor.ActionOutcome {
+    ): ActionOutcome {
         val label = appTitle.ifBlank { appId }
         val res = clientFor(context, prefs, target).launchApp(appId)
         val err = when (res) {
@@ -136,7 +136,7 @@ object FireTvDriver : RemoteDriver {
             CommandResult.NeedsPairing -> "Accept ADB debugging on ${target.name}"
             is CommandResult.Error -> res.message.ifBlank { "Could not launch $label" }
         }
-        return QuickActionExecutor.ActionOutcome(err == null, target.name, err)
+        return ActionOutcome(err == null, target.name, err)
     }
 
     override fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> =
@@ -153,7 +153,7 @@ object FireTvDriver : RemoteDriver {
             is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.Connected ->
                 RemoteDriver.ProbeStatus.Connected
             is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.AuthRejected ->
-                RemoteDriver.ProbeStatus.NeedsPairing(com.nic.lgpower.R.string.quickpad_accept_adb_fire_tv)
+                RemoteDriver.ProbeStatus.NeedsPairing(RemoteDriver.ProbeReason.ACCEPT_ADB_PROMPT)
             else -> RemoteDriver.ProbeStatus.Disconnected()
         }
     }

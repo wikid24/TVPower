@@ -605,13 +605,17 @@ impl SessionAgentBackend {
             while r_accept.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((mut s, _)) => {
+                        // Winsock inherits non-blocking mode from the non-blocking TcpListener;
+                        // reset to blocking so read_timeout actually sleeps instead of spinning 100% CPU.
+                        let _ = s.set_nonblocking(false);
                         let _ = s.set_nodelay(true);
                         let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
                         if let Ok((0xFE, payload)) = read_frame(&mut s) {
                             if constant_time_eq(&payload, secret_accept.as_bytes()) {
                                 let _ = s.set_write_timeout(Some(Duration::from_millis(1500)));
                                 if let Ok(mut reader) = s.try_clone() {
-                                    let _ = reader.set_read_timeout(Some(Duration::from_millis(500)));
+                                    let _ = reader.set_nonblocking(false);
+                                    let _ = reader.set_read_timeout(Some(Duration::from_millis(1000)));
                                     let led_ref = b_accept.led_mask.clone();
                                     let r_led = r_accept.clone();
                                     let _ = thread::Builder::new()
@@ -644,7 +648,7 @@ impl SessionAgentBackend {
                         }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(20));
+                        thread::sleep(Duration::from_millis(100));
                     }
                     Err(_) => thread::sleep(Duration::from_millis(100)),
                 }
@@ -689,7 +693,7 @@ impl SessionAgentBackend {
                         spawned_at = std::time::Instant::now();
                     }
                 }
-                thread::sleep(Duration::from_millis(500));
+                thread::sleep(Duration::from_millis(1000));
             }
             if let Some(old) = b_mon.conn.lock().unwrap_or_else(|e| e.into_inner()).take() {
                 let _ = old.shutdown(std::net::Shutdown::Both);
@@ -1108,7 +1112,7 @@ pub fn run_input_agent(port: u16, secret: &str) {
         Err(_) => return,
     };
     let _ = stream.set_nodelay(true);
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
     if write_frame(&mut stream, 0xFE, secret.as_bytes()).is_err() {
         return;
     }

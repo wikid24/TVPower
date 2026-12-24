@@ -9,6 +9,8 @@ import com.nic.lgpower.core.HeadlessIdleReaper
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.devices.pc.BluetoothHidClient
+import com.nic.lgpower.devices.pc.BluetoothPcDriver
+import com.nic.lgpower.quickaccess.BluetoothWidgetService
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.ui.widgets.WidgetConnectionStatus
 
@@ -51,6 +53,7 @@ class TvPowerApp : Application() {
             }
         }
         val startupPrefs = AppPrefs.get(appCtx)
+        BluetoothPcDriver.isExternalSessionHeld = { BluetoothWidgetService.isHoldingConnection() }
         // Re-register lightweight lock-screen & home-network monitors after OS process restarts
         NotificationMiniRemote.syncLockScreenMonitor(appCtx, startupPrefs)
         HomeNetworkDetector.syncNetworkMonitor(appCtx, startupPrefs)

@@ -61,7 +61,7 @@ object SamsungDiscovery {
         if (!LanHostValidator.isPrivateLanHost(ip)) return null
         return try {
             val url = URL("http://$ip:${SamsungProto.PORT_WS}/api/v2/")
-            val lan = if (LanNetwork.isTethered(context, ip)) null else LanNetwork.get(context)
+            val lan = LanNetwork.networkForTarget(context, ip)
             val conn = (lan?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
             conn.connectTimeout = timeoutMs
             conn.readTimeout = timeoutMs

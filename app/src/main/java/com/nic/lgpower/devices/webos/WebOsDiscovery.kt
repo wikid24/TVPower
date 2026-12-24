@@ -56,7 +56,7 @@ object WebOsDiscovery {
      */
     fun fingerprint(context: Context, ip: String): String? = try {
         DatagramSocket().apply { soTimeout = 1000 }.use { socket ->
-            if (!LanNetwork.isTethered(context, ip)) LanNetwork.get(context)?.bindSocket(socket)
+            LanNetwork.networkForTarget(context, ip)?.bindSocket(socket)
             val data = ssdpSearch("urn:lge-com:service:webos-second-screen:1").toByteArray()
             socket.send(DatagramPacket(data, data.size, InetAddress.getByName(ip), SSDP_PORT))
             val buf = ByteArray(2048)
@@ -78,7 +78,7 @@ object WebOsDiscovery {
             if (!com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(url.host.orEmpty())) return null
             // Unbound, this goes over mobile data whenever Android prefers it to a Wi-Fi without internet;
             // a hotspot subnet is not a Network and is routed fine unbound
-            val lan = if (LanNetwork.isTethered(context, url.host)) null else LanNetwork.get(context)
+            val lan = LanNetwork.networkForTarget(context, url.host)
             val conn = (lan?.openConnection(url) ?: url.openConnection()).apply {
                 connectTimeout = 800
                 readTimeout = 800

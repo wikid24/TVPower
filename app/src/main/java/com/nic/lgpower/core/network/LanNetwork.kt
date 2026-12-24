@@ -45,6 +45,86 @@ object LanNetwork {
         null
     }
 
+    /** Returns true when Android currently has an active VPN transport (Tailscale, WireGuard, etc.). */
+    @Suppress("DEPRECATION")
+    fun hasActiveVpn(context: Context): Boolean = try {
+        val cm = context.applicationContext
+            .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val active = cm.activeNetwork
+        if (active != null &&
+            cm.getNetworkCapabilities(active)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        ) {
+            true
+        } else {
+            cm.allNetworks.any { n ->
+                cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            }
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * Pure routing decision for [networkForTarget]. Returns `true` when sockets to [targetHost]
+     * must stay unbound so Android's system routing table sends them over a tethered hotspot,
+     * Tailscale (`100.64.0.0/10` / `fd7a:115c:a1e0::/48`), or an active WireGuard / VPN tunnel
+     * instead of bypassing the tunnel via raw Wi-Fi binding.
+     */
+    internal fun shouldBypassLanBinding(
+        targetHost: String?,
+        hasActiveVpn: Boolean,
+        lanSubnets: List<Pair<String, Int>>,
+        isTethered: Boolean = false,
+    ): Boolean {
+        if (isTethered) return true
+        val host = LanHostValidator.sanitizeHost(targetHost)
+        if (host.isEmpty()) return false
+        if (LanHostValidator.isTailscaleAddress(host)) return true
+        if (!hasActiveVpn) return false
+        if (lanSubnets.isEmpty()) return true
+        val onLocalLanSubnet = lanSubnets.any { (localIp, prefix) ->
+            HomeNetworkDetector.isSameSubnet(localIp, prefix, host)
+        }
+        return !onLocalLanSubnet
+    }
+
+    /**
+     * Returns the [Network] to bind a socket to when connecting to [targetHost], or `null` to
+     * leave the socket unbound so Android routes through a tethered hotspot, Tailscale, or
+     * WireGuard / VPN tunnel.
+     *
+     * When a full-tunnel VPN is active on Wi-Fi and [targetHost] sits on the local Wi-Fi subnet,
+     * the Wi-Fi [Network] is still returned so local LAN TVs keep working alongside the VPN.
+     */
+    fun networkForTarget(context: Context, targetHost: String?): Network? {
+        val host = LanHostValidator.sanitizeHost(targetHost)
+        if (host.isNotEmpty() && LanHostValidator.isTailscaleAddress(host)) return null
+        if (host.isNotEmpty() && isTethered(context, host)) return null
+        val lan = get(context) ?: return null
+        if (host.isEmpty()) return lan
+        val vpnActive = hasActiveVpn(context)
+        if (!vpnActive) return lan
+        val lanSubnets = ipv4SubnetsOf(context, lan)
+        return if (shouldBypassLanBinding(host, hasActiveVpn = true, lanSubnets = lanSubnets, isTethered = false)) {
+            null
+        } else {
+            lan
+        }
+    }
+
+    private fun ipv4SubnetsOf(context: Context, network: Network): List<Pair<String, Int>> = try {
+        val cm = context.applicationContext
+            .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        cm.getLinkProperties(network)?.linkAddresses.orEmpty().mapNotNull { la ->
+            val addr = la.address as? Inet4Address ?: return@mapNotNull null
+            val host = addr.hostAddress ?: return@mapNotNull null
+            if (addr.isLoopbackAddress) return@mapNotNull null
+            host to la.prefixLength.coerceIn(1, 32)
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
     /**
      * IPv4 addresses of the phone's own hotspot interfaces. A hotspot is not a
      * ConnectivityManager network, so it never shows up in [get]; it is an up interface

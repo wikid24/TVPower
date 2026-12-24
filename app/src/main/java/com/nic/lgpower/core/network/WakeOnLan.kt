@@ -59,7 +59,7 @@ object WakeOnLan {
         if (targets.isEmpty()) return false
 
         val appCtx = context.applicationContext
-        val lan = if (ip.isBlank() || LanNetwork.isTethered(appCtx, ip)) null else LanNetwork.get(appCtx)
+        val lan = if (ip.isBlank()) LanNetwork.get(appCtx) else LanNetwork.networkForTarget(appCtx, ip)
         var sentAny = false
 
         runCatching {

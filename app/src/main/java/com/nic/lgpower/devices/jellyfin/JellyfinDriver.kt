@@ -6,10 +6,10 @@ import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceInputSource
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.ActionOutcome
+import com.nic.lgpower.devices.RemoteAction
 import com.nic.lgpower.devices.RemoteDriver
 import com.nic.lgpower.devices.RemoteKey
-import com.nic.lgpower.quickaccess.QuickAccessPrefs
-import com.nic.lgpower.quickaccess.QuickActionExecutor
 
 /**
  * [RemoteDriver] implementation for Jellyfin clients via the Jellyfin Server Sessions REST API.
@@ -28,48 +28,48 @@ object JellyfinDriver : RemoteDriver {
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
-        action: QuickAccessPrefs.MiniAction,
+        action: RemoteAction,
         deadlineMs: Long,
-    ): QuickActionExecutor.ActionOutcome {
+    ): ActionOutcome {
         val jf = clientFor(context, prefs, target)
         val res = when (action) {
-            QuickAccessPrefs.MiniAction.MUTE -> jf.sendGeneralCommand("ToggleMute")
-            QuickAccessPrefs.MiniAction.VOL_UP -> jf.sendGeneralCommand("VolumeUp")
-            QuickAccessPrefs.MiniAction.VOL_DOWN -> jf.sendGeneralCommand("VolumeDown")
-            QuickAccessPrefs.MiniAction.PREV_TRACK -> jf.sendPlaystate("PreviousTrack")
-            QuickAccessPrefs.MiniAction.REWIND -> jf.sendPlaystate("Rewind")
-            QuickAccessPrefs.MiniAction.PLAY_PAUSE -> jf.sendPlaystate("PlayPause")
-            QuickAccessPrefs.MiniAction.STOP -> jf.sendPlaystate("Stop")
-            QuickAccessPrefs.MiniAction.FAST_FORWARD -> jf.sendPlaystate("FastForward")
-            QuickAccessPrefs.MiniAction.NEXT_TRACK -> jf.sendPlaystate("NextTrack")
-            QuickAccessPrefs.MiniAction.OK -> jf.sendGeneralCommand("Select")
-            QuickAccessPrefs.MiniAction.BACK -> jf.sendGeneralCommand("Back")
-            QuickAccessPrefs.MiniAction.HOME -> jf.sendGeneralCommand("GoHome")
-            QuickAccessPrefs.MiniAction.MENU -> jf.sendGeneralCommand("ToggleContextMenu")
-            QuickAccessPrefs.MiniAction.UP -> jf.sendGeneralCommand("MoveUp")
-            QuickAccessPrefs.MiniAction.DOWN -> jf.sendGeneralCommand("MoveDown")
-            QuickAccessPrefs.MiniAction.LEFT -> jf.sendGeneralCommand("MoveLeft")
-            QuickAccessPrefs.MiniAction.RIGHT -> jf.sendGeneralCommand("MoveRight")
-            QuickAccessPrefs.MiniAction.DEVICE_SETTINGS -> jf.sendGeneralCommand("GoToSettings")
-            QuickAccessPrefs.MiniAction.POWER,
-            QuickAccessPrefs.MiniAction.CH_DOWN,
-            QuickAccessPrefs.MiniAction.CH_UP,
-            QuickAccessPrefs.MiniAction.INPUT,
-            QuickAccessPrefs.MiniAction.CAPTIONS,
-            QuickAccessPrefs.MiniAction.AMBIENT,
-            QuickAccessPrefs.MiniAction.TV_GUIDE,
-            QuickAccessPrefs.MiniAction.INSTANT_REPLAY,
-            QuickAccessPrefs.MiniAction.FIND_REMOTE,
-            QuickAccessPrefs.MiniAction.SEARCH,
-            QuickAccessPrefs.MiniAction.OPEN_PAD,
-            QuickAccessPrefs.MiniAction.KEYBOARD,
-            QuickAccessPrefs.MiniAction.KEY_SHORTCUTS,
-            QuickAccessPrefs.MiniAction.APP_SHORTCUTS -> CommandResult.Success
+            RemoteAction.MUTE -> jf.sendGeneralCommand("ToggleMute")
+            RemoteAction.VOL_UP -> jf.sendGeneralCommand("VolumeUp")
+            RemoteAction.VOL_DOWN -> jf.sendGeneralCommand("VolumeDown")
+            RemoteAction.PREV_TRACK -> jf.sendPlaystate("PreviousTrack")
+            RemoteAction.REWIND -> jf.sendPlaystate("Rewind")
+            RemoteAction.PLAY_PAUSE -> jf.sendPlaystate("PlayPause")
+            RemoteAction.STOP -> jf.sendPlaystate("Stop")
+            RemoteAction.FAST_FORWARD -> jf.sendPlaystate("FastForward")
+            RemoteAction.NEXT_TRACK -> jf.sendPlaystate("NextTrack")
+            RemoteAction.OK -> jf.sendGeneralCommand("Select")
+            RemoteAction.BACK -> jf.sendGeneralCommand("Back")
+            RemoteAction.HOME -> jf.sendGeneralCommand("GoHome")
+            RemoteAction.MENU -> jf.sendGeneralCommand("ToggleContextMenu")
+            RemoteAction.UP -> jf.sendGeneralCommand("MoveUp")
+            RemoteAction.DOWN -> jf.sendGeneralCommand("MoveDown")
+            RemoteAction.LEFT -> jf.sendGeneralCommand("MoveLeft")
+            RemoteAction.RIGHT -> jf.sendGeneralCommand("MoveRight")
+            RemoteAction.DEVICE_SETTINGS -> jf.sendGeneralCommand("GoToSettings")
+            RemoteAction.POWER,
+            RemoteAction.CH_DOWN,
+            RemoteAction.CH_UP,
+            RemoteAction.INPUT,
+            RemoteAction.CAPTIONS,
+            RemoteAction.AMBIENT,
+            RemoteAction.TV_GUIDE,
+            RemoteAction.INSTANT_REPLAY,
+            RemoteAction.FIND_REMOTE,
+            RemoteAction.SEARCH,
+            RemoteAction.OPEN_PAD,
+            RemoteAction.KEYBOARD,
+            RemoteAction.KEY_SHORTCUTS,
+            RemoteAction.APP_SHORTCUTS -> CommandResult.Success
         }
         return when (res) {
-            is CommandResult.Success -> QuickActionExecutor.ActionOutcome(true, target.name)
-            is CommandResult.NeedsPairing -> QuickActionExecutor.ActionOutcome(false, target.name, "Check Jellyfin login or API key")
-            is CommandResult.Error -> QuickActionExecutor.ActionOutcome(false, target.name, res.message)
+            is CommandResult.Success -> ActionOutcome(true, target.name)
+            is CommandResult.NeedsPairing -> ActionOutcome(false, target.name, "Check Jellyfin login or API key")
+            is CommandResult.Error -> ActionOutcome(false, target.name, res.message)
         }
     }
 
@@ -176,9 +176,9 @@ object JellyfinDriver : RemoteDriver {
         return when {
             res is CommandResult.Success && sessions.isNotEmpty() -> RemoteDriver.ProbeStatus.Connected
             res is CommandResult.NeedsPairing ->
-                RemoteDriver.ProbeStatus.NeedsPairing(com.nic.lgpower.R.string.quickpad_check_jellyfin_login)
+                RemoteDriver.ProbeStatus.NeedsPairing(RemoteDriver.ProbeReason.CHECK_JELLYFIN_LOGIN)
             else ->
-                RemoteDriver.ProbeStatus.Disconnected(com.nic.lgpower.R.string.quickpad_no_jellyfin_player)
+                RemoteDriver.ProbeStatus.Disconnected(RemoteDriver.ProbeReason.NO_JELLYFIN_PLAYER)
         }
     }
 

@@ -57,6 +57,9 @@ object QuickAccessPrefs {
         KEY_SHORTCUTS("key_shortcuts", R.string.action_key_shortcuts, R.string.action_keys_short, R.drawable.ic_tune),
         APP_SHORTCUTS("app_shortcuts", R.string.settings_hub_app_shortcuts, R.string.action_apps_short, R.drawable.ic_apps);
 
+        fun toRemoteAction(): com.nic.lgpower.devices.RemoteAction =
+            com.nic.lgpower.devices.RemoteAction.valueOf(name)
+
         fun isSupportedBy(caps: DeviceCapabilities): Boolean = when (this) {
             POWER -> caps.supportsPower
             CH_DOWN, CH_UP -> caps.supportsChannelPill

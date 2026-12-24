@@ -182,4 +182,48 @@ class HomeNetworkDetectorTest {
         )
         assertEquals(HomeNetworkDetector.Reachability.AVAILABLE, multiVlan)
     }
+
+    @Test
+    fun tailscaleAndWireGuardVpnTargetsRemainReachableAwayFromHome() {
+        val homeFp = "sub=192.168.1.0/24|gw=192.168.1.1|dns=192.168.1.1"
+        val hotelFp = "sub=172.20.0.0/16|gw=172.20.0.1|dns=8.8.8.8"
+
+        // Tailscale 100.64/10 target on cellular + VPN -> AVAILABLE immediately
+        val tsCellular = HomeNetworkDetector.evaluateLanReachability(
+            autoHideEnabled = true,
+            hasWifi = false,
+            wifiSubnets = emptyList(),
+            currentFingerprint = null,
+            savedHomeFingerprints = setOf(homeFp),
+            targetIps = listOf("100.90.10.20"),
+            hasVpn = true,
+        )
+        assertEquals(HomeNetworkDetector.Reachability.AVAILABLE, tsCellular)
+
+        // WireGuard remote LAN target on hotel Wi-Fi + VPN with passing VPN TCP probe -> AVAILABLE
+        val wgHotelOk = HomeNetworkDetector.evaluateLanReachability(
+            autoHideEnabled = true,
+            hasWifi = true,
+            wifiSubnets = listOf("172.20.1.5" to 16),
+            currentFingerprint = hotelFp,
+            savedHomeFingerprints = setOf(homeFp),
+            targetIps = listOf("192.168.1.50"),
+            hasVpn = true,
+            probeReachable = { true },
+        )
+        assertEquals(HomeNetworkDetector.Reachability.AVAILABLE, wgHotelOk)
+
+        // Commercial VPN on cellular where home target is NOT reachable -> still AWAY_NO_WIFI
+        val commercialVpnAway = HomeNetworkDetector.evaluateLanReachability(
+            autoHideEnabled = true,
+            hasWifi = false,
+            wifiSubnets = emptyList(),
+            currentFingerprint = null,
+            savedHomeFingerprints = setOf(homeFp),
+            targetIps = listOf("192.168.1.50"),
+            hasVpn = true,
+            probeReachable = { false },
+        )
+        assertEquals(HomeNetworkDetector.Reachability.AWAY_NO_WIFI, commercialVpnAway)
+    }
 }

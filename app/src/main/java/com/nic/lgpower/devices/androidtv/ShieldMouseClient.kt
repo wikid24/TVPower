@@ -691,7 +691,7 @@ class ShieldMouseClient(context: Context) {
         if (!com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)) {
             throw java.io.IOException("Refused non-LAN host: $ip")
         }
-        val network = if (LanNetwork.isTethered(appContext, ip)) null else LanNetwork.get(appContext)
+        val network = LanNetwork.networkForTarget(appContext, ip)
         val s = network?.socketFactory?.createSocket() ?: Socket()
         try {
             s.connect(InetSocketAddress(ip, port), timeoutMs)

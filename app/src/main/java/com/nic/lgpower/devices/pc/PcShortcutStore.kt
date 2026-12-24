@@ -1,9 +1,6 @@
 package com.nic.lgpower.devices.pc
 
-import android.content.Context
 import android.content.SharedPreferences
-import androidx.annotation.StringRes
-import com.nic.lgpower.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -40,21 +37,19 @@ object PcShortcutStore {
         val label: String,
         val category: Category,
         val wireId: Int?,
-        @param:StringRes val confirmMessageRes: Int?,
+        val requiresConfirmation: Boolean,
         val btFallbackSpec: String?,
     ) {
-        DISPLAY_INTERNAL("action:display_internal", "PC Only", Category.DISPLAY, WifiPcProto.SYS_DISPLAY_INTERNAL, null, "Win+P"),
-        DISPLAY_CLONE("action:display_clone", "Duplicate", Category.DISPLAY, WifiPcProto.SYS_DISPLAY_CLONE, null, "Win+P"),
-        DISPLAY_EXTEND("action:display_extend", "Extend", Category.DISPLAY, WifiPcProto.SYS_DISPLAY_EXTEND, null, "Win+P"),
-        DISPLAY_EXTERNAL("action:display_external", "2nd Screen", Category.DISPLAY, WifiPcProto.SYS_DISPLAY_EXTERNAL, null, "Win+P"),
-        WAKE_ON_LAN("action:wol", "Wake on LAN", Category.POWER, null, null, null),
-        LOCK("action:lock", "Lock", Category.POWER, WifiPcProto.SYS_LOCK, null, "Win+L"),
-        SLEEP("action:sleep", "Sleep", Category.POWER, WifiPcProto.SYS_SLEEP, R.string.pc_confirm_sleep, null),
-        MONITOR_OFF("action:monitor_off", "Screen Off", Category.POWER, WifiPcProto.SYS_MONITOR_OFF, null, null),
-        REBOOT("action:reboot", "Reboot", Category.POWER, WifiPcProto.SYS_REBOOT, R.string.pc_confirm_reboot, null),
-        SHUTDOWN("action:shutdown", "Power Off", Category.POWER, WifiPcProto.SYS_SHUTDOWN, R.string.pc_confirm_shutdown, null);
-
-        fun confirmMessage(context: Context): String? = confirmMessageRes?.let { context.getString(it) }
+        DISPLAY_INTERNAL("action:display_internal", "PC Only", Category.DISPLAY, WifiPcProto.SYS_DISPLAY_INTERNAL, false, "Win+P"),
+        DISPLAY_CLONE("action:display_clone", "Duplicate", Category.DISPLAY, WifiPcProto.SYS_DISPLAY_CLONE, false, "Win+P"),
+        DISPLAY_EXTEND("action:display_extend", "Extend", Category.DISPLAY, WifiPcProto.SYS_DISPLAY_EXTEND, false, "Win+P"),
+        DISPLAY_EXTERNAL("action:display_external", "2nd Screen", Category.DISPLAY, WifiPcProto.SYS_DISPLAY_EXTERNAL, false, "Win+P"),
+        WAKE_ON_LAN("action:wol", "Wake on LAN", Category.POWER, null, false, null),
+        LOCK("action:lock", "Lock", Category.POWER, WifiPcProto.SYS_LOCK, false, "Win+L"),
+        SLEEP("action:sleep", "Sleep", Category.POWER, WifiPcProto.SYS_SLEEP, true, null),
+        MONITOR_OFF("action:monitor_off", "Screen Off", Category.POWER, WifiPcProto.SYS_MONITOR_OFF, false, null),
+        REBOOT("action:reboot", "Reboot", Category.POWER, WifiPcProto.SYS_REBOOT, true, null),
+        SHUTDOWN("action:shutdown", "Power Off", Category.POWER, WifiPcProto.SYS_SHUTDOWN, true, null);
 
         companion object {
             fun fromSpec(spec: String): SystemAction? =
@@ -64,17 +59,14 @@ object PcShortcutStore {
 
     enum class ButtonSize(
         val key: String,
-        @param:StringRes val labelRes: Int,
         val textSp: Float,
         val padHDp: Int,
         val padVDp: Int,
         val gapDp: Int,
     ) {
-        SMALL("small", R.string.pc_size_label_small, 11f, 10, 5, 6),
-        MEDIUM("medium", R.string.settings_pc_shortcut_size_medium, 13.5f, 13, 8, 7),
-        LARGE("large", R.string.pc_size_label_large, 15.5f, 16, 11, 8);
-
-        fun label(context: Context): String = context.getString(labelRes)
+        SMALL("small", 11f, 10, 5, 6),
+        MEDIUM("medium", 13.5f, 13, 8, 7),
+        LARGE("large", 15.5f, 16, 11, 8);
 
         companion object {
             fun fromKey(key: String?): ButtonSize =
