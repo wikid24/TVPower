@@ -134,6 +134,12 @@ Turn your phone into an **LG Magic Remote–style pointer** using its built-in g
 4. **Touch-clutch pause:** Press and hold your finger on the touchpad to pause Air Mouse while repositioning your wrist (or drag for pixel-precise fine adjustment). Release to resume aiming.
 5. **Turn off anytime:** Tap the **Air** pill again or press Android's **Back** button. Air Mouse also **auto-pauses** whenever a dialog or sheet opens and **stops completely** when you lock your screen, switch apps, or switch devices — ensuring **0% idle battery drain**.
 
+### One-Handed Mouse Scroll Wheel (Touchpad & Air Mouse)
+Every pointer surface (**PC Trackpad**, **Inline Touchpad**, and **Fullscreen Touchpad Overlay** on LG webOS, NVIDIA Shield, Wi-Fi PC, and Bluetooth PC) includes a Volume-pill-style vertical **mouse scroll wheel**:
+- **Slide up / down** anywhere on the wheel for smooth continuous scrolling with rolling notch feedback and detent haptics, or **tap / press-and-hold** the top (`▲`) or bottom (`▼`) half for stepped wheel clicks.
+- **Right / Left / Both / Off toggle:** Tap the small scroll-side icon button next to the **Air** pill to cycle between **Right side**, **Left side**, **Both sides**, or **Off** (saved across sessions).
+- **Steady Air Mouse scrolling:** Touching the scroll wheel pauses Air Mouse gyro aiming until you lift your thumb so the cursor stays pinned over the scrollable pane.
+
 ### Adjusting Sensitivity & Hiding Air Mouse
 - **Quick sensitivity picker:** **Long-press the `Air` button** directly on the touchpad to switch between **Low (Precise)**, **Balanced (Default)**, **Fast**, **Very Fast**, and **Ultra**. Sensitivity is saved **independently per device** (PCs use a faster default cursor gain tuned for desktop/4K/multi-monitor screens).
 - **Hide or show per device:** Open **Settings › Controls & Gestures** (for TVs/Shield) or **Settings › PC Controls & Features** (for PCs) to toggle **Show Air Mouse** on or off for that device.
@@ -167,6 +173,7 @@ TV Power supports two ways to control Windows and Linux PCs:
 | **1-finger tap** | Left click |
 | **2-finger tap** | Right click |
 | **2-finger drag** | Smooth vertical / horizontal scroll |
+| **Scroll wheel pill** | One-handed continuous slide or tap/hold scroll (toggle Right / Left / Both / Off) |
 | **Pinch in / out** | Zoom in / out (`Ctrl + Scroll`) |
 | **Long-press & drag** | Click & drag (shows Drag Lock badge; tap to release) |
 | **Phone volume buttons** | Adjust PC system volume |

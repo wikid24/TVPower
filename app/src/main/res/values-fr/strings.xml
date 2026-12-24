@@ -336,6 +336,15 @@
     <string name="err_tv_accept_pairing">Acceptez l\'association sur votre TV, puis réessayez</string>
 
     <string name="air_mouse_unavailable">Gyroscope indisponible sur ce téléphone</string>
+    <string name="air_mouse_scroll_wheel_desc">Molette de défilement</string>
+    <string name="air_mouse_scroll_right">Molette : Droite</string>
+    <string name="air_mouse_scroll_left">Molette : Gauche</string>
+    <string name="air_mouse_scroll_both">Molette : Les deux côtés</string>
+    <string name="air_mouse_scroll_off">Molette : Désactivée</string>
+    <string name="air_mouse_scroll_short_right">Droite</string>
+    <string name="air_mouse_scroll_short_left">Gauche</string>
+    <string name="air_mouse_scroll_short_both">Deux</string>
+    <string name="air_mouse_scroll_short_off">Non</string>
     <string name="air_mouse_pc_hint">Air Mouse actif — bougez le téléphone pour viser\nAppui 1 doigt — Clic gauche · 2 doigts — Clic droit\nMaintenir le pavé — Mettre en pause ou ajuster finement\nAppui long sur Air — Régler la sensibilité\nBoutons de volume du téléphone — Volume du PC</string>
     <string name="air_mouse_overlay_hint">Bougez le téléphone pour viser · Maintenez l\'écran pour mettre en pause\nAppui long sur Air Mouse pour la sensibilité</string>
 

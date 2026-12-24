@@ -372,6 +372,15 @@
     <string name="err_tv_accept_pairing">Accept pairing on your TV, then try again</string>
 
     <string name="air_mouse_unavailable">Gyroscope unavailable on this phone</string>
+    <string name="air_mouse_scroll_wheel_desc">Mouse scroll wheel</string>
+    <string name="air_mouse_scroll_right">Scroll wheel: Right</string>
+    <string name="air_mouse_scroll_left">Scroll wheel: Left</string>
+    <string name="air_mouse_scroll_both">Scroll wheel: Both sides</string>
+    <string name="air_mouse_scroll_off">Scroll wheel: Off</string>
+    <string name="air_mouse_scroll_short_right">Right</string>
+    <string name="air_mouse_scroll_short_left">Left</string>
+    <string name="air_mouse_scroll_short_both">Both</string>
+    <string name="air_mouse_scroll_short_off">Off</string>
     <string name="air_mouse_pc_hint">Air Mouse active — move phone to aim\n1-finger tap — Left click · 2-finger tap — Right click\nHold pad — Pause aiming or fine-adjust\nLong-press Air — Adjust sensitivity\nPhone volume buttons — PC volume</string>
     <string name="air_mouse_overlay_hint">Move phone to aim · Hold screen to pause\nLong-press Air Mouse for sensitivity</string>
 

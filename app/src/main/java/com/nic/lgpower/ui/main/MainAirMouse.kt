@@ -11,6 +11,7 @@ import com.nic.lgpower.R
 import com.nic.lgpower.core.AirMouseEngine
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeManager
+import com.nic.lgpower.ui.views.AirMouseScrollWheelView
 import com.nic.lgpower.ui.views.showPickerSheet
 
 /**
@@ -42,6 +43,63 @@ internal fun MainActivity.dispatchAirMouseMove(dx: Int, dy: Int) {
             if (tvConnected) client.pointerMove(dx, dy)
         }
     }
+}
+
+internal fun MainActivity.dispatchAirMouseScroll(delta: Int) {
+    if (delta == 0) return
+    if (isDemoActive()) {
+        showDemoAction(if (delta > 0) "Scroll Up" else "Scroll Down")
+        return
+    }
+    when {
+        pcMode -> {
+            if (pcSink().isConnected()) {
+                maybeAutoSwitchLinkedTvOnInput()
+                pcSink().scroll(wheel = delta, pan = 0)
+            }
+        }
+        shieldMode -> {
+            if (shieldMouseClient.isReady()) {
+                maybeAutoSwitchLinkedTvOnInput()
+                shieldMouseClient.scroll(delta)
+            }
+        }
+        lgMode -> {
+            if (tvConnected) client.pointerScroll(0, delta)
+        }
+    }
+}
+
+internal fun MainActivity.bindAirMouseScrollWheel(wheel: AirMouseScrollWheelView?) {
+    wheel ?: return
+    wheel.onScroll = { delta -> dispatchAirMouseScroll(delta) }
+    wheel.onInteractionChanged = { active ->
+        if (active && !isDemoActive()) {
+            when {
+                pcMode -> pcSink().wakeLink()
+                shieldMode -> {
+                    val ip = shieldClient.deviceIp
+                    if (ip.isNotBlank() && !shieldMouseClient.isPaired(ip)) {
+                        promptShieldMousePairing()
+                    } else if (ip.isNotBlank()) {
+                        shieldMouseClient.connectIfPaired(ip)
+                    }
+                }
+                lgMode -> client.warmPointerSession()
+            }
+        }
+        if (isAirMouseActive) {
+            airMouseController.setPaused(active)
+            if (!active) airMouseController.stabilizeForClick()
+        }
+    }
+}
+
+internal fun MainActivity.cycleAirMouseScrollSide(anchor: View? = null) {
+    anchor?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    val next = AirMouseEngine.cycleScrollWheelSide(appPrefs)
+    refreshAirMouseUi()
+    if (isDemoActive()) showDemoAction(getString(next.descRes))
 }
 
 internal fun MainActivity.toggleAirMouse(anchor: View? = null) {
@@ -152,29 +210,125 @@ internal fun MainActivity.refreshAirMouseUi() {
         label?.setTextColor(fg)
     }
 
-    // 1. Inline touchpad pill + center hint
+    val scrollSide = AirMouseEngine.getScrollWheelSide(appPrefs)
+    val supportsScrollWheel = activeMode.caps.supportsAirMouse
+
+    fun styleScrollToggle(
+        pill: View?,
+        icon: ImageView?,
+        label: TextView?,
+        visible: Boolean,
+        radiusDp: Float,
+        gapDp: Float,
+        gapIsStart: Boolean,
+        hasNeighborPill: Boolean,
+    ) {
+        if (pill == null) return
+        pill.visibility = if (visible) View.VISIBLE else View.GONE
+        if (!visible) return
+        (pill.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
+            val gapPx = if (hasNeighborPill) (gapDp * d).toInt() else 0
+            if (gapIsStart) {
+                if (lp.marginStart != gapPx) {
+                    lp.marginStart = gapPx
+                    pill.layoutParams = lp
+                }
+            } else {
+                if (lp.marginEnd != gapPx) {
+                    lp.marginEnd = gapPx
+                    pill.layoutParams = lp
+                }
+            }
+        }
+        val enabled = scrollSide != AirMouseEngine.ScrollWheelSide.OFF
+        pill.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusDp * d
+            setColor(ColorUtil.withAlpha(theme.surfaceBg, if (enabled) 0xDD else 0xAA))
+            setStroke(
+                (1f * d).toInt().coerceAtLeast(1),
+                if (enabled) ColorUtil.withAlpha(accentColor, 0x88) else theme.btnGhostBorder,
+            )
+        }
+        val fg = if (enabled) theme.primaryText else theme.secondaryText
+        icon?.setImageResource(scrollSide.iconRes)
+        icon?.imageTintList = ColorStateList.valueOf(fg)
+        label?.text = getString(scrollSide.shortLabelRes)
+        label?.setTextColor(fg)
+        val desc = getString(scrollSide.descRes)
+        pill.contentDescription = desc
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            pill.tooltipText = desc
+        }
+    }
+
+    fun styleScrollWheel(wheel: AirMouseScrollWheelView?, visible: Boolean) {
+        if (wheel == null) return
+        if (!visible) {
+            wheel.cancelInteraction()
+            wheel.visibility = View.GONE
+            return
+        }
+        wheel.applyTheme(theme, accentColor)
+        wheel.visibility = View.VISIBLE
+    }
+
+    // 1. Inline touchpad pill + scroll-side toggle + center hint + left/right scroll wheels
+    val showInlineAirPill = eligible && inlineTouchpadVisible
+    val showInlineScrollBase = supportsScrollWheel && inlineTouchpadVisible
+    val showInlineLeft = showInlineScrollBase && scrollSide.showLeft
+    val showInlineRight = showInlineScrollBase && scrollSide.showRight
     stylePill(
         vOrNull(R.id.btn_pad_air_mouse),
         vOrNull(R.id.iv_pad_air_mouse),
         vOrNull(R.id.tv_pad_air_mouse),
-        visible = eligible && inlineTouchpadVisible,
+        visible = showInlineAirPill,
         radiusDp = 14f,
     )
+    styleScrollToggle(
+        vOrNull(R.id.btn_pad_scroll_toggle),
+        vOrNull(R.id.iv_pad_scroll_toggle),
+        label = null,
+        visible = showInlineScrollBase,
+        radiusDp = 14f,
+        gapDp = 5f,
+        gapIsStart = false,
+        hasNeighborPill = showInlineAirPill,
+    )
+    styleScrollWheel(vOrNull(R.id.pad_air_mouse_scroll_left), visible = showInlineLeft)
+    styleScrollWheel(vOrNull(R.id.pad_air_mouse_scroll_right), visible = showInlineRight)
     vOrNull<View>(R.id.iv_pad_icon)?.visibility =
         if (inlineTouchpadVisible && !active) View.VISIBLE else View.GONE
     vOrNull<TextView>(R.id.tv_pad_air_hint)?.apply {
         visibility = if (inlineTouchpadVisible && active) View.VISIBLE else View.GONE
         setTextColor(ColorUtil.withAlpha(theme.primaryText, 0x88))
+        val leftPad = if (showInlineLeft) (52f * d).toInt() else (14f * d).toInt()
+        val rightPad = if (showInlineRight) (52f * d).toInt() else (14f * d).toInt()
+        setPadding(leftPad, paddingTop, rightPad, paddingBottom)
     }
 
-    // 2. Fullscreen touchpad overlay pill + hint
+    // 2. Fullscreen touchpad overlay pill + scroll-side toggle + hint + left/right scroll wheels
+    val showOverlayAirPill = eligible && overlayVisible
+    val showOverlayScrollBase = supportsScrollWheel && overlayVisible
     stylePill(
         vOrNull(R.id.btn_touchpad_air_mouse),
         vOrNull(R.id.iv_touchpad_air_mouse),
         vOrNull(R.id.tv_touchpad_air_mouse),
-        visible = eligible && overlayVisible,
+        visible = showOverlayAirPill,
         radiusDp = 18f,
     )
+    styleScrollToggle(
+        vOrNull(R.id.btn_touchpad_scroll_toggle),
+        vOrNull(R.id.iv_touchpad_scroll_toggle),
+        vOrNull(R.id.tv_touchpad_scroll_toggle),
+        visible = showOverlayScrollBase,
+        radiusDp = 18f,
+        gapDp = 8f,
+        gapIsStart = true,
+        hasNeighborPill = showOverlayAirPill,
+    )
+    styleScrollWheel(vOrNull(R.id.touchpad_air_mouse_scroll_left), visible = showOverlayScrollBase && scrollSide.showLeft)
+    styleScrollWheel(vOrNull(R.id.touchpad_air_mouse_scroll_right), visible = showOverlayScrollBase && scrollSide.showRight)
     vOrNull<TextView>(R.id.touchpad_hint)?.apply {
         if (overlayVisible) {
             text = if (active) {
@@ -186,17 +340,36 @@ internal fun MainActivity.refreshAirMouseUi() {
         }
     }
 
-    // 3. PC Trackpad pill + hint
+    // 3. PC Trackpad pill + scroll-side toggle + hint + left/right scroll wheels
+    val showPcAirPill = eligible && pcTrackpadVisible
+    val showPcScrollBase = supportsScrollWheel && pcTrackpadVisible
+    val showPcLeft = showPcScrollBase && scrollSide.showLeft
+    val showPcRight = showPcScrollBase && scrollSide.showRight
     stylePill(
         vOrNull(R.id.btn_pc_air_mouse),
         vOrNull(R.id.iv_pc_air_mouse),
         vOrNull(R.id.tv_pc_air_mouse),
-        visible = eligible && pcTrackpadVisible,
+        visible = showPcAirPill,
         radiusDp = 15f,
     )
+    styleScrollToggle(
+        vOrNull(R.id.btn_pc_scroll_toggle),
+        vOrNull(R.id.iv_pc_scroll_toggle),
+        label = null,
+        visible = showPcScrollBase,
+        radiusDp = 15f,
+        gapDp = 6f,
+        gapIsStart = false,
+        hasNeighborPill = showPcAirPill,
+    )
+    styleScrollWheel(vOrNull(R.id.pc_air_mouse_scroll_left), visible = showPcLeft)
+    styleScrollWheel(vOrNull(R.id.pc_air_mouse_scroll_right), visible = showPcRight)
     vOrNull<TextView>(R.id.pc_touchpad_hint)?.apply {
         if (pcTrackpadVisible) {
             text = if (active) getString(R.string.air_mouse_pc_hint) else getString(R.string.pc_trackpad_hint)
+            val leftPad = if (showPcLeft) (68f * d).toInt() else (20f * d).toInt()
+            val rightPad = if (showPcRight) (68f * d).toInt() else (20f * d).toInt()
+            setPadding(leftPad, paddingTop, rightPad, paddingBottom)
         }
     }
 }

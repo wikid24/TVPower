@@ -11,6 +11,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(109, "1.65.0", "2026-12-23", listOf(
+            "Added a Volume-pill-style vertical Mouse Scroll Wheel control on both regular Touchpad and Air Mouse surfaces (PC Trackpad, Inline Touchpad, and Fullscreen Touchpad Overlay across LG webOS, NVIDIA Shield, Wi-Fi PC, and Bluetooth PC) with smooth slide scrolling, tap/hold stepped scroll, and gyro stabilization while scrolling in Air Mouse mode",
+            "Added a compact 4-state scroll-wheel toggle button next to the Air button to cycle Right → Left → Both → Off with one tap (remembered across sessions)",
+            "Improved Gamepad Mode battery efficiency: switched the KB + Mouse right-stick aiming loop to event-driven (0 CPU wakeups/sec when idle or in Xbox 360 mode) and added immediate Wi-Fi PC socket cleanup when leaving the app directly from Gamepad",
+        )),
         Release(108, "1.64.0", "2026-12-23", listOf(
             "Added Wi-Fi PC Audio Output Switcher & live volume/mute sync: tap the live volume pill on the PC trackpad to adjust master volume, toggle mute, or switch Windows/Linux audio playback outputs in one tap",
             "Added Wi-Fi PC Now Playing strip with fast track refresh on skip, Windows OSD-matched greyed-out Prev/Next buttons when unavailable, and a 3-way placement setting (Above Trackpad, In More Menu, or Off) plus toggles to show/hide the Audio and Gamepad pills under Settings › Controls & Gestures › PC Controls",

@@ -74,7 +74,7 @@ All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen
 - `ui/settings/` — `SettingsActivity.kt`, `SettingsHub.kt`, `SettingsAppearance.kt`, `SettingsDeviceControls.kt`, `DeviceControlsBinder.kt`, `SettingsQuickAccess.kt`, `SettingsBackupUi.kt`, `AppUpdaterUi.kt`, `DeviceDetailActivity.kt`, `DeviceOrderAdapter.kt`, `AppGridAdapter.kt`, `ReleaseNotesDialog.kt`, `FeedbackLinks.kt`
 - `ui/setup/` — `SetupActivity.kt`, `SetupDiscovery.kt`, `SetupPairingFlows.kt`, `SetupMediaPairingFlows.kt`, `SetupBluetoothPc.kt`, `SetupQuickConfig.kt`
 - `ui/theme/` — `ThemeConfig.kt`, `ThemeManager.kt`, `ColorUtil.kt`, `ColorPickerDialog.kt`, `IconRenderer.kt`, `SystemBars.kt`
-- `ui/views/` — reusable custom Views & sheets: `UiKit.kt`, `DraggableBottomSheet.kt`, `ExtraButtonsSheet.kt`, `PickerSheet.kt`, `WarningSheet.kt`, `ShieldPairDialog.kt`, `DpadHighlightView.kt`, `LockRevealView.kt`, `PcKeyEditText.kt`, `WrapLayout.kt`
+- `ui/views/` — reusable custom Views & sheets: `UiKit.kt`, `DraggableBottomSheet.kt`, `ExtraButtonsSheet.kt`, `PickerSheet.kt`, `WarningSheet.kt`, `ShieldPairDialog.kt`, `AirMouseScrollWheelView.kt`, `DpadHighlightView.kt`, `LockRevealView.kt`, `PcKeyEditText.kt`, `WrapLayout.kt`
 
 ---
 

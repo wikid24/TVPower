@@ -1,6 +1,7 @@
 package com.nic.lgpower.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -152,5 +153,28 @@ class AirMouseEngineTest {
         t1.start(); t2.start()
         t1.join(); t2.join()
         assertTrue("Unexpected thread errors: $errors", errors.isEmpty())
+    }
+
+    @Test
+    fun scrollWheelSide_cyclesAndMapsVisibilityCorrectly() {
+        val right = AirMouseEngine.ScrollWheelSide.RIGHT
+        val left = right.next()
+        val both = left.next()
+        val off = both.next()
+        assertEquals(AirMouseEngine.ScrollWheelSide.LEFT, left)
+        assertEquals(AirMouseEngine.ScrollWheelSide.BOTH, both)
+        assertEquals(AirMouseEngine.ScrollWheelSide.OFF, off)
+        assertEquals(AirMouseEngine.ScrollWheelSide.RIGHT, off.next())
+
+        assertFalse(right.showLeft); assertTrue(right.showRight)
+        assertTrue(left.showLeft); assertFalse(left.showRight)
+        assertTrue(both.showLeft); assertTrue(both.showRight)
+        assertFalse(off.showLeft); assertFalse(off.showRight)
+
+        assertEquals(right, AirMouseEngine.ScrollWheelSide.fromKey(null))
+        assertEquals(right, AirMouseEngine.ScrollWheelSide.fromKey("unknown"))
+        assertEquals(left, AirMouseEngine.ScrollWheelSide.fromKey("left"))
+        assertEquals(both, AirMouseEngine.ScrollWheelSide.fromKey("both"))
+        assertEquals(off, AirMouseEngine.ScrollWheelSide.fromKey("off"))
     }
 }

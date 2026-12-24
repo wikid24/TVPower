@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/d669edcf-9562-4189-a24e-74f538547014
 ## Features
 
 - **All your TVs, streamers & media centers** — One app that adapts its buttons, inputs, apps, and volume controls to each device.
-- **D-Pad, Touchpad, Swipe Pad & Air Mouse** — Switch anytime between classic navigation, native cursors, eyes-free gestures, and gyroscope Air Mouse aiming (LG, Shield & PC).
+- **D-Pad, Touchpad, Swipe Pad & Air Mouse** — Switch anytime between classic navigation, native cursors with a dedicated one-handed mouse scroll wheel (Right/Left/Both/Off), eyes-free gestures, and gyroscope Air Mouse aiming (LG, Shield & PC).
 - **PC over Bluetooth or Wi-Fi** — Multi-touch trackpad, full keyboard, Couch Remote layout, app/Steam launcher, Wi-Fi Audio Output Switcher, live Now Playing strip, Hybrid Gamepad mode (Xbox 360 & KB+Mouse), and automatic TV HDMI switching (via Bluetooth or [TV Power PC Server](pc-server/README.md)).
 - **Home-screen widgets & floating QuickPad** — Three customizable widget styles with live connection dots, plus a Lock Screen Remote.
 - **Portrait, landscape & tablet layouts** — Zero-scroll 2-column landscape remote and side-by-side PC trackpad/keyboard view.

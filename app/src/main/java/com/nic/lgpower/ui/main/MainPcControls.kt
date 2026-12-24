@@ -85,6 +85,9 @@ internal fun MainActivity.setupPcModeControls() {
         setOnClickListener { toggleAirMouse(it) }
         setOnLongClickListener { showAirMouseSensitivityPicker(it); true }
     }
+    findViewById<View>(R.id.btn_pc_scroll_toggle)?.setOnClickListener { cycleAirMouseScrollSide(it) }
+    bindAirMouseScrollWheel(findViewById(R.id.pc_air_mouse_scroll_left))
+    bindAirMouseScrollWheel(findViewById(R.id.pc_air_mouse_scroll_right))
     surface.setOnTouchListener { v, ev ->
         if (airMouseController.isActive) {
             when (ev.actionMasked) {

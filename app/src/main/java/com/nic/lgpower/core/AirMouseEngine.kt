@@ -182,9 +182,57 @@ class AirMouseEngine(
         return if (processGyroSample(wx, wy, wz, timestampNs, nowMs, out)) out[0] to out[1] else null
     }
 
+    enum class ScrollWheelSide(
+        val key: String,
+        @param:androidx.annotation.DrawableRes val iconRes: Int,
+        @param:androidx.annotation.StringRes val descRes: Int,
+        @param:androidx.annotation.StringRes val shortLabelRes: Int,
+    ) {
+        RIGHT(
+            "right",
+            com.nic.lgpower.R.drawable.ic_scroll_right,
+            com.nic.lgpower.R.string.air_mouse_scroll_right,
+            com.nic.lgpower.R.string.air_mouse_scroll_short_right,
+        ),
+        LEFT(
+            "left",
+            com.nic.lgpower.R.drawable.ic_scroll_left,
+            com.nic.lgpower.R.string.air_mouse_scroll_left,
+            com.nic.lgpower.R.string.air_mouse_scroll_short_left,
+        ),
+        BOTH(
+            "both",
+            com.nic.lgpower.R.drawable.ic_scroll_both,
+            com.nic.lgpower.R.string.air_mouse_scroll_both,
+            com.nic.lgpower.R.string.air_mouse_scroll_short_both,
+        ),
+        OFF(
+            "off",
+            com.nic.lgpower.R.drawable.ic_scroll_off,
+            com.nic.lgpower.R.string.air_mouse_scroll_off,
+            com.nic.lgpower.R.string.air_mouse_scroll_short_off,
+        );
+
+        val showLeft: Boolean get() = this == LEFT || this == BOTH
+        val showRight: Boolean get() = this == RIGHT || this == BOTH
+
+        fun next(): ScrollWheelSide = when (this) {
+            RIGHT -> LEFT
+            LEFT -> BOTH
+            BOTH -> OFF
+            OFF -> RIGHT
+        }
+
+        companion object {
+            fun fromKey(key: String?): ScrollWheelSide =
+                entries.firstOrNull { it.key == key } ?: RIGHT
+        }
+    }
+
     companion object {
         const val PREF_ENABLED = "air_mouse_enabled"
         const val PREF_SENSITIVITY = "air_mouse_sensitivity"
+        const val PREF_SCROLL_WHEEL_SIDE = "air_mouse_scroll_side"
         const val DEFAULT_SENSITIVITY = 1.0f
         const val MIN_SENSITIVITY = 0.4f
         const val MAX_SENSITIVITY = 2.5f
@@ -237,6 +285,19 @@ class AirMouseEngine(
             val clamped = value.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
             val key = if (!deviceId.isNullOrBlank()) "${PREF_SENSITIVITY}_$deviceId" else PREF_SENSITIVITY
             prefs.edit().putFloat(key, clamped).apply()
+        }
+
+        fun getScrollWheelSide(prefs: android.content.SharedPreferences): ScrollWheelSide =
+            ScrollWheelSide.fromKey(prefs.getString(PREF_SCROLL_WHEEL_SIDE, ScrollWheelSide.RIGHT.key))
+
+        fun setScrollWheelSide(prefs: android.content.SharedPreferences, side: ScrollWheelSide) {
+            prefs.edit().putString(PREF_SCROLL_WHEEL_SIDE, side.key).apply()
+        }
+
+        fun cycleScrollWheelSide(prefs: android.content.SharedPreferences): ScrollWheelSide {
+            val next = getScrollWheelSide(prefs).next()
+            setScrollWheelSide(prefs, next)
+            return next
         }
 
         fun removeForDevice(prefs: android.content.SharedPreferences, deviceId: String) {

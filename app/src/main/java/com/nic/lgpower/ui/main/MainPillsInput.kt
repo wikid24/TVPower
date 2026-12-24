@@ -476,6 +476,9 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         setOnClickListener { toggleAirMouse(it) }
         setOnLongClickListener { showAirMouseSensitivityPicker(it); true }
     }
+    findViewById<View>(R.id.btn_pad_scroll_toggle)?.setOnClickListener { cycleAirMouseScrollSide(it) }
+    bindAirMouseScrollWheel(findViewById(R.id.pad_air_mouse_scroll_left))
+    bindAirMouseScrollWheel(findViewById(R.id.pad_air_mouse_scroll_right))
     findViewById<View>(R.id.pad_surface).setOnTouchListener { v, event ->
         if (navPadMode == NavPadMode.SWIPE_PAD) {
             return@setOnTouchListener swipePadGesture.onTouch(v, event)
@@ -595,6 +598,9 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             setOnClickListener { toggleAirMouse(it) }
             setOnLongClickListener { showAirMouseSensitivityPicker(it); true }
         }
+        ov.findViewById<View>(R.id.btn_touchpad_scroll_toggle)?.setOnClickListener { cycleAirMouseScrollSide(it) }
+        bindAirMouseScrollWheel(ov.findViewById(R.id.touchpad_air_mouse_scroll_left))
+        bindAirMouseScrollWheel(ov.findViewById(R.id.touchpad_air_mouse_scroll_right))
         btnTpBack?.setOnClickListener {
             airMouseController.stabilizeForClick()
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
