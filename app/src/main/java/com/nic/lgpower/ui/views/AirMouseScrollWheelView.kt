@@ -123,6 +123,22 @@ class AirMouseScrollWheelView @JvmOverloads constructor(
         super.onDetachedFromWindow()
     }
 
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val defaultW = (48f * density).toInt()
+        val preferredH = (156f * density).toInt()
+        val w = when (MeasureSpec.getMode(widthMeasureSpec)) {
+            MeasureSpec.EXACTLY -> MeasureSpec.getSize(widthMeasureSpec)
+            MeasureSpec.AT_MOST -> minOf(defaultW, MeasureSpec.getSize(widthMeasureSpec))
+            else -> defaultW
+        }
+        val h = when (MeasureSpec.getMode(heightMeasureSpec)) {
+            MeasureSpec.EXACTLY -> MeasureSpec.getSize(heightMeasureSpec)
+            MeasureSpec.AT_MOST -> minOf(preferredH, MeasureSpec.getSize(heightMeasureSpec))
+            else -> preferredH
+        }
+        setMeasuredDimension(w.coerceAtLeast(0), h.coerceAtLeast(0))
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val inset = 0.75f * density
@@ -245,6 +261,7 @@ class AirMouseScrollWheelView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isEnabled) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)

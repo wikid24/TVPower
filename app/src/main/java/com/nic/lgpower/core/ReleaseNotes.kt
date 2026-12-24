@@ -11,6 +11,9 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(111, "1.66.1", "2026-12-23", listOf(
+            "Fixed PC Trackpad scroll wheel and hint text jumping to the top when the Android keyboard opens — both now stay centered inside a dedicated middle zone between the top pills and bottom click area, with adaptive wheel sizing and clean overflow hiding when space is tight",
+        )),
         Release(110, "1.66.0", "2026-12-23", listOf(
             "Added an integrated laptop-style Left / Right click zone inside the bottom of the PC Trackpad with true simultaneous multi-touch (hold Left or Right while dragging the cursor or using the scroll wheel; toggleable per PC under Settings › Controls & Gestures › PC Controls)",
             "Added Swap Volume & Right Pill under Settings › Appearance & Display so right-handed users can place the Volume pill on the right side of the D-Pad",

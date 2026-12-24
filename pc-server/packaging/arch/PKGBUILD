@@ -13,7 +13,7 @@ optdepends=(
   'playerctl: PC Now Playing media metadata support'
 )
 makedepends=('cargo')
-_reltag=v2026.12.23.3
+_reltag=v2026.12.23.4
 source=("$pkgname-$pkgver.tar.gz::https://github.com/wikid24/TVPower/archive/refs/tags/${_reltag}.tar.gz")
 sha256sums=('SKIP')
 

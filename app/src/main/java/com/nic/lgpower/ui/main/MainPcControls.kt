@@ -110,6 +110,25 @@ internal fun MainActivity.setupPcModeControls() {
         onLeftHeldChanged = { pcLeftBtnHeld = it },
         onRightHeldChanged = { pcRightBtnHeld = it },
     )
+    findViewById<View>(R.id.pc_touchpad_middle_zone)?.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+        val availH = bottom - top
+        val hint = findViewById<TextView>(R.id.pc_touchpad_hint)
+        if (hint != null) {
+            val fits = availH >= hint.measuredHeight + (4f * resources.displayMetrics.density).toInt()
+            val targetAlpha = if (fits) 1f else 0f
+            if (hint.alpha != targetAlpha) hint.alpha = targetAlpha
+        }
+        val minWheelH = (44f * resources.displayMetrics.density).toInt()
+        val wheelsFit = availH >= minWheelH
+        listOf(R.id.pc_air_mouse_scroll_left, R.id.pc_air_mouse_scroll_right).forEach { id ->
+            findViewById<com.nic.lgpower.ui.views.AirMouseScrollWheelView>(id)?.let { w ->
+                val targetAlpha = if (wheelsFit) 1f else 0f
+                if (w.alpha != targetAlpha) w.alpha = targetAlpha
+                if (!wheelsFit) w.cancelInteraction()
+                w.isEnabled = wheelsFit
+            }
+        }
+    }
     setupPcMediaAndAudioControls()
     setupPcInlineKeyboard()
 }
@@ -129,10 +148,13 @@ internal fun MainActivity.refreshPcMouseButtonsVisibility() {
             }
         }
     }
-    findViewById<View>(R.id.pc_touchpad_hint)?.let { hint ->
-        val bottomPad = if (show) (36f * d).toInt() else 0
-        if (hint.paddingBottom != bottomPad) {
-            hint.setPadding(hint.paddingLeft, hint.paddingTop, hint.paddingRight, bottomPad)
+    findViewById<View>(R.id.pc_touchpad_middle_zone)?.let { zone ->
+        (zone.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
+            val targetBottom = ((if (show) 44f else 10f) * d).toInt()
+            if (lp.bottomMargin != targetBottom) {
+                lp.bottomMargin = targetBottom
+                zone.layoutParams = lp
+            }
         }
     }
 }

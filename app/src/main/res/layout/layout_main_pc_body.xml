@@ -125,17 +125,51 @@
                     android:clickable="true"
                     android:focusable="false" />
 
-                <TextView
-                    android:id="@+id/pc_touchpad_hint"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:gravity="center"
-                    android:paddingHorizontal="20dp"
-                    android:text="@string/pc_trackpad_hint"
-                    android:textColor="#88FFFFFF"
-                    android:textSize="12.5sp"
-                    android:lineSpacingExtra="5dp" />
+                <!-- Centered middle zone strictly between the top corner pills and bottom click zone -->
+                <FrameLayout
+                    android:id="@+id/pc_touchpad_middle_zone"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:layout_marginTop="44dp"
+                    android:layout_marginBottom="44dp"
+                    android:layoutDirection="ltr"
+                    android:splitMotionEvents="true"
+                    android:clickable="false"
+                    android:focusable="false">
+
+                    <TextView
+                        android:id="@+id/pc_touchpad_hint"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:gravity="center"
+                        android:paddingHorizontal="20dp"
+                        android:text="@string/pc_trackpad_hint"
+                        android:textColor="#88FFFFFF"
+                        android:textSize="12.5sp"
+                        android:lineSpacingExtra="5dp" />
+
+                    <com.nic.lgpower.ui.views.AirMouseScrollWheelView
+                        android:id="@+id/pc_air_mouse_scroll_left"
+                        android:layout_width="48dp"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="start|center_vertical"
+                        android:layout_marginStart="10dp"
+                        android:layout_marginVertical="4dp"
+                        android:contentDescription="@string/air_mouse_scroll_wheel_desc"
+                        android:visibility="gone" />
+
+                    <com.nic.lgpower.ui.views.AirMouseScrollWheelView
+                        android:id="@+id/pc_air_mouse_scroll_right"
+                        android:layout_width="48dp"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="end|center_vertical"
+                        android:layout_marginEnd="10dp"
+                        android:layout_marginVertical="4dp"
+                        android:contentDescription="@string/air_mouse_scroll_wheel_desc"
+                        android:visibility="gone" />
+
+                </FrameLayout>
 
                 <LinearLayout
                     android:layout_width="wrap_content"
@@ -266,28 +300,6 @@
                     </LinearLayout>
 
                 </LinearLayout>
-
-                <com.nic.lgpower.ui.views.AirMouseScrollWheelView
-                    android:id="@+id/pc_air_mouse_scroll_left"
-                    android:layout_width="48dp"
-                    android:layout_height="156dp"
-                    android:layout_gravity="start|center_vertical"
-                    android:layout_marginStart="10dp"
-                    android:layout_marginTop="12dp"
-                    android:layout_marginBottom="36dp"
-                    android:contentDescription="@string/air_mouse_scroll_wheel_desc"
-                    android:visibility="gone" />
-
-                <com.nic.lgpower.ui.views.AirMouseScrollWheelView
-                    android:id="@+id/pc_air_mouse_scroll_right"
-                    android:layout_width="48dp"
-                    android:layout_height="156dp"
-                    android:layout_gravity="end|center_vertical"
-                    android:layout_marginEnd="10dp"
-                    android:layout_marginTop="12dp"
-                    android:layout_marginBottom="36dp"
-                    android:contentDescription="@string/air_mouse_scroll_wheel_desc"
-                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/pc_drag_badge"
