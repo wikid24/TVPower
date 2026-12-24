@@ -36,16 +36,28 @@ internal fun MainActivity.nudgePcNowPlayingRefresh() {
 internal fun MainActivity.setupPcMediaAndAudioControls() {
     findViewById<View>(R.id.btn_pc_np_prev)?.setOnClickListener {
         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        if (isDemoActive()) {
+            renderPcNowPlaying(com.nic.lgpower.core.DemoMode.demoPcMediaPrev())
+            return@setOnClickListener
+        }
         pcSink().sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_PREV_TRACK))
         nudgePcNowPlayingRefresh()
     }
     findViewById<View>(R.id.btn_pc_np_play_pause)?.setOnClickListener {
         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        if (isDemoActive()) {
+            renderPcNowPlaying(com.nic.lgpower.core.DemoMode.demoPcMediaTogglePlayPause())
+            return@setOnClickListener
+        }
         pcSink().sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_PLAY_PAUSE))
         nudgePcNowPlayingRefresh()
     }
     findViewById<View>(R.id.btn_pc_np_next)?.setOnClickListener {
         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        if (isDemoActive()) {
+            renderPcNowPlaying(com.nic.lgpower.core.DemoMode.demoPcMediaNext())
+            return@setOnClickListener
+        }
         pcSink().sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_NEXT_TRACK))
         nudgePcNowPlayingRefresh()
     }
@@ -134,23 +146,25 @@ internal fun MainActivity.renderPcAudioPill(audio: WifiPcProto.PcAudioState?) {
     findViewById<View>(R.id.btn_pc_gamepad_pill)?.visibility =
         if (pcMode && wifiPcMode && showGamepad) View.VISIBLE else View.GONE
     val pill = findViewById<View>(R.id.btn_pc_audio_pill) ?: return
-    if (!pcMode || !wifiPcMode || !showAudio || !wifiPc.isConnected() || (!wifiPc.supportsAudioControl() && audio == null)) {
+    val demo = isDemoActive()
+    val effectiveAudio = if (demo && wifiPcMode) (audio ?: com.nic.lgpower.core.DemoMode.demoPcAudioState()) else audio
+    if (!pcMode || !wifiPcMode || !showAudio || (!demo && (!wifiPc.isConnected() || (!wifiPc.supportsAudioControl() && effectiveAudio == null)))) {
         pill.visibility = View.GONE
         return
     }
     pill.visibility = View.VISIBLE
     val icon = findViewById<ImageView>(R.id.iv_pc_audio_pill)
     val label = findViewById<TextView>(R.id.tv_pc_audio_pill)
-    if (audio == null) {
+    if (effectiveAudio == null) {
         icon?.setImageResource(R.drawable.ic_volume_up)
         label?.text = ""
         return
     }
-    icon?.setImageResource(if (audio.muted) R.drawable.ic_android_mute else R.drawable.ic_volume_up)
-    label?.text = if (audio.muted) {
+    icon?.setImageResource(if (effectiveAudio.muted) R.drawable.ic_android_mute else R.drawable.ic_volume_up)
+    label?.text = if (effectiveAudio.muted) {
         getString(R.string.pc_audio_muted_short)
     } else {
-        getString(R.string.pc_audio_pct_fmt, audio.volume)
+        getString(R.string.pc_audio_pct_fmt, effectiveAudio.volume)
     }
 }
 
@@ -162,6 +176,7 @@ internal fun MainActivity.openPcGamepadMode() {
         putExtra(GamepadActivity.EXTRA_DEVICE_NAME, active?.name ?: getString(R.string.pc_default_name))
         putExtra(GamepadActivity.EXTRA_DEVICE_IP, active?.ip.orEmpty())
         putExtra(GamepadActivity.EXTRA_DEVICE_TOKEN, active?.clientKey.orEmpty())
+        putExtra(GamepadActivity.EXTRA_DEMO_MODE, isDemoActive())
     }
     startActivity(intent)
 }
@@ -171,15 +186,16 @@ internal fun MainActivity.openPcGamepadMode() {
  * master volume & mute in real time over Wi-Fi PC Server.
  */
 internal fun MainActivity.showPcAudioOutputSheet() {
+    val demo = isDemoActive()
     if (!wifiPcMode) {
         Toast.makeText(this, getString(R.string.pc_audio_wifi_only), Toast.LENGTH_SHORT).show()
         return
     }
-    if (!wifiPc.isConnected()) {
+    if (!demo && !wifiPc.isConnected()) {
         Toast.makeText(this, getString(R.string.pc_not_connected_wifi), Toast.LENGTH_SHORT).show()
         return
     }
-    if (!wifiPc.supportsAudioControl() && wifiPc.currentAudioState() == null) {
+    if (!demo && !wifiPc.supportsAudioControl() && wifiPc.currentAudioState() == null) {
         Toast.makeText(this, getString(R.string.pc_audio_update_server), Toast.LENGTH_LONG).show()
         return
     }
@@ -214,6 +230,7 @@ internal fun MainActivity.showPcAudioOutputSheet() {
         setTextColor(theme.primaryText)
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     })
+    lateinit var renderAudioRef: (WifiPcProto.PcAudioState?) -> Unit
     val refreshBtn = ImageButton(this).apply {
         setImageResource(R.drawable.ic_refresh)
         imageTintList = ColorStateList.valueOf(theme.secondaryText)
@@ -227,7 +244,11 @@ internal fun MainActivity.showPcAudioOutputSheet() {
         layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
         setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            wifiPc.requestAudioState()
+            if (demo) {
+                renderAudioRef(com.nic.lgpower.core.DemoMode.demoPcAudioState())
+            } else {
+                wifiPc.requestAudioState()
+            }
         }
     }
     header.addView(refreshBtn)
@@ -260,7 +281,16 @@ internal fun MainActivity.showPcAudioOutputSheet() {
         layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
         setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            wifiPc.setAudioVolume(WifiPcProto.AUDIO_VOLUME_KEEP, WifiPcProto.AUDIO_MUTE_TOGGLE)
+            if (demo) {
+                val st = com.nic.lgpower.core.DemoMode.setDemoPcAudioVolume(
+                    WifiPcProto.AUDIO_VOLUME_KEEP,
+                    WifiPcProto.AUDIO_MUTE_TOGGLE,
+                )
+                renderAudioRef(st)
+                renderPcAudioPill(st)
+            } else {
+                wifiPc.setAudioVolume(WifiPcProto.AUDIO_VOLUME_KEEP, WifiPcProto.AUDIO_MUTE_TOGGLE)
+            }
         }
     }
     val volPctText = TextView(this).apply {
@@ -283,6 +313,11 @@ internal fun MainActivity.showPcAudioOutputSheet() {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 volPctText.text = getString(R.string.pc_audio_pct_fmt, progress)
                 if (!fromUser) return
+                if (demo) {
+                    val st = com.nic.lgpower.core.DemoMode.setDemoPcAudioVolume(progress, WifiPcProto.AUDIO_MUTE_KEEP)
+                    renderPcAudioPill(st)
+                    return
+                }
                 val now = android.os.SystemClock.uptimeMillis()
                 if (now - lastSentSliderMs >= 45L) {
                     lastSentSliderMs = now
@@ -297,6 +332,12 @@ internal fun MainActivity.showPcAudioOutputSheet() {
             override fun onStopTrackingTouch(sb: SeekBar?) {
                 userDraggingSlider = false
                 val v = sb?.progress ?: return
+                if (demo) {
+                    val st = com.nic.lgpower.core.DemoMode.setDemoPcAudioVolume(v, WifiPcProto.AUDIO_MUTE_KEEP)
+                    renderAudioRef(st)
+                    renderPcAudioPill(st)
+                    return
+                }
                 lastSentSliderMs = android.os.SystemClock.uptimeMillis()
                 wifiPc.setAudioVolume(v, WifiPcProto.AUDIO_MUTE_KEEP)
             }
@@ -308,7 +349,7 @@ internal fun MainActivity.showPcAudioOutputSheet() {
     root.addView(volCard)
 
     // Outputs section label
-    root.addView(TextView(this).apply {
+    val outputsLabel = TextView(this).apply {
         text = getString(R.string.pc_audio_outputs_section).uppercase()
         textSize = 11.5f
         letterSpacing = 0.06f
@@ -318,7 +359,8 @@ internal fun MainActivity.showPcAudioOutputSheet() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT,
         ).also { it.bottomMargin = dp(8) }
-    })
+    }
+    root.addView(outputsLabel)
 
     val devicesContainer = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -327,7 +369,19 @@ internal fun MainActivity.showPcAudioOutputSheet() {
             LinearLayout.LayoutParams.WRAP_CONTENT,
         )
     }
-    val scroll = android.widget.ScrollView(this).apply {
+    val scroll = object : android.widget.ScrollView(this) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val mode = View.MeasureSpec.getMode(heightMeasureSpec)
+            val size = View.MeasureSpec.getSize(heightMeasureSpec)
+            val constrained = if (mode == View.MeasureSpec.EXACTLY) {
+                heightMeasureSpec
+            } else {
+                val limit = if (mode == View.MeasureSpec.AT_MOST) minOf(size, sheet.defaultHeightPx) else sheet.defaultHeightPx
+                View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST)
+            }
+            super.onMeasure(widthMeasureSpec, constrained)
+        }
+    }.apply {
         isVerticalScrollBarEnabled = false
         addView(devicesContainer)
         layoutParams = LinearLayout.LayoutParams(
@@ -391,7 +445,13 @@ internal fun MainActivity.showPcAudioOutputSheet() {
                 ).also { if (idx > 0) it.topMargin = dp(8) }
                 setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    wifiPc.setAudioOutput(dev.id)
+                    if (demo) {
+                        val st = com.nic.lgpower.core.DemoMode.setDemoPcAudioOutput(dev.id)
+                        renderAudioRef(st)
+                        renderPcAudioPill(st)
+                    } else {
+                        wifiPc.setAudioOutput(dev.id)
+                    }
                 }
             }
             row.addView(ImageView(this).apply {
@@ -423,20 +483,25 @@ internal fun MainActivity.showPcAudioOutputSheet() {
             devicesContainer.addView(row)
         }
     }
+    renderAudioRef = ::renderAudio
 
-    val listener: (WifiPcProto.PcAudioState?) -> Unit = { st ->
-        runOnUiThread {
-            if (dialog.isShowing && !isFinishing && !isDestroyed) {
-                renderAudio(st)
+    if (demo) {
+        renderAudio(com.nic.lgpower.core.DemoMode.demoPcAudioState())
+    } else {
+        val listener: (WifiPcProto.PcAudioState?) -> Unit = { st ->
+            runOnUiThread {
+                if (dialog.isShowing && !isFinishing && !isDestroyed) {
+                    renderAudio(st)
+                }
             }
         }
+        wifiPc.addAudioListener(listener)
+        dialog.setOnDismissListener {
+            wifiPc.removeAudioListener(listener)
+        }
+        renderAudio(wifiPc.currentAudioState())
+        wifiPc.requestAudioState()
     }
-    wifiPc.addAudioListener(listener)
-    dialog.setOnDismissListener {
-        wifiPc.removeAudioListener(listener)
-    }
-
-    renderAudio(wifiPc.currentAudioState())
-    wifiPc.requestAudioState()
+    sheet.bindScrollableContent(scroll, header, outputsLabel)
     sheet.show()
 }

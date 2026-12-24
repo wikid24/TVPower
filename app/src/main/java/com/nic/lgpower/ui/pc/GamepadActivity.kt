@@ -57,6 +57,7 @@ class GamepadActivity : ComponentActivity() {
         const val EXTRA_DEVICE_NAME = "extra_device_name"
         const val EXTRA_DEVICE_IP = "extra_device_ip"
         const val EXTRA_DEVICE_TOKEN = "extra_device_token"
+        const val EXTRA_DEMO_MODE = "extra_demo_mode"
         private const val TICK_INTERVAL_MS = 16L
         private const val STICK_KEY_THRESHOLD = 0.35f
     }
@@ -72,6 +73,7 @@ class GamepadActivity : ComponentActivity() {
     private var deviceName = "PC"
     private var deviceIp = ""
     private var deviceToken = ""
+    private var demoMode = false
     private var controlMode = GamepadControlMode.KEYBOARD_MOUSE
     private var preset = GamepadPreset.FPS
     private var bindings: Map<GamepadButton, GamepadBinding> = emptyMap()
@@ -182,6 +184,8 @@ class GamepadActivity : ComponentActivity() {
         deviceName = intent.getStringExtra(EXTRA_DEVICE_NAME)
             ?.takeIf { it.isNotBlank() } ?: getString(R.string.pc_default_name)
         val activeDev = com.nic.lgpower.core.TvStore.active(prefs)
+        demoMode = intent.getBooleanExtra(EXTRA_DEMO_MODE, false) ||
+            com.nic.lgpower.core.DemoMode.isDemoDevice(activeDev)
         deviceIp = intent.getStringExtra(EXTRA_DEVICE_IP)?.takeIf { it.isNotBlank() }
             ?: activeDev?.ip.orEmpty()
         deviceToken = intent.getStringExtra(EXTRA_DEVICE_TOKEN)?.takeIf { it.isNotBlank() }
@@ -193,7 +197,7 @@ class GamepadActivity : ComponentActivity() {
 
         val savedMode = GamepadPrefs.getMode(prefs)
         controlMode = if (savedMode == GamepadControlMode.XBOX_360 &&
-            (!wifiPc.isConnected() || wifiPc.supportsNativeGamepad())
+            (demoMode || !wifiPc.isConnected() || wifiPc.supportsNativeGamepad())
         ) {
             GamepadControlMode.XBOX_360
         } else {
@@ -207,13 +211,15 @@ class GamepadActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         enterImmersiveMode()
-        wifiPc.addStateListener(wifiStateListener)
-        wifiPc.addGamepadStatusListener(gamepadStatusListener)
-        if (deviceIp.isNotBlank() && deviceToken.isNotBlank()) {
-            wifiPc.connect(deviceIp, deviceToken, deviceName)
-        }
-        if (controlMode == GamepadControlMode.XBOX_360 && wifiPc.isConnected()) {
-            enableNativeGamepadIfAllowed(showMissingDialog = false)
+        if (!demoMode) {
+            wifiPc.addStateListener(wifiStateListener)
+            wifiPc.addGamepadStatusListener(gamepadStatusListener)
+            if (deviceIp.isNotBlank() && deviceToken.isNotBlank()) {
+                wifiPc.connect(deviceIp, deviceToken, deviceName)
+            }
+            if (controlMode == GamepadControlMode.XBOX_360 && wifiPc.isConnected()) {
+                enableNativeGamepadIfAllowed(showMissingDialog = false)
+            }
         }
         refreshConnectionDot()
         refreshHudPills()
@@ -224,16 +230,19 @@ class GamepadActivity : ComponentActivity() {
         super.onPause()
         stopLookTick()
         releaseAllActiveOutputs()
-        wifiPc.removeStateListener(wifiStateListener)
-        wifiPc.removeGamepadStatusListener(gamepadStatusListener)
-        if (nativeGamepadRequested) {
-            wifiPc.setGamepadEnabled(false)
-            nativeGamepadRequested = false
+        if (!demoMode) {
+            wifiPc.removeStateListener(wifiStateListener)
+            wifiPc.removeGamepadStatusListener(gamepadStatusListener)
+            if (nativeGamepadRequested) {
+                wifiPc.setGamepadEnabled(false)
+                nativeGamepadRequested = false
+            }
         }
     }
 
     override fun onStop() {
         super.onStop()
+        if (demoMode) return
         // If leaving the app directly from Gamepad (Home / Recents / screen off) rather than
         // returning to MainActivity, flush the gamepad-unplug frame and close the Wi-Fi PC socket
         // right away instead of waiting for HeadlessIdleReaper's 25s timer.
@@ -394,7 +403,7 @@ class GamepadActivity : ComponentActivity() {
     }
 
     private fun refreshConnectionDot() {
-        val connected = wifiPc.isConnected()
+        val connected = demoMode || wifiPc.isConnected()
         statusDot.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(if (connected) 0xFF4CAF50.toInt() else 0xFFF44336.toInt())
@@ -438,6 +447,10 @@ class GamepadActivity : ComponentActivity() {
             switchControlMode(GamepadControlMode.KEYBOARD_MOUSE, persist = true)
             return
         }
+        if (demoMode) {
+            switchControlMode(GamepadControlMode.XBOX_360, persist = true)
+            return
+        }
         if (!wifiPc.isConnected()) {
             if (deviceIp.isNotBlank() && deviceToken.isNotBlank()) {
                 wifiPc.connect(deviceIp, deviceToken, deviceName)
@@ -456,13 +469,13 @@ class GamepadActivity : ComponentActivity() {
         if (controlMode == next) return
         stopLookTick()
         releaseAllActiveOutputs()
-        if (controlMode == GamepadControlMode.XBOX_360 && nativeGamepadRequested) {
+        if (!demoMode && controlMode == GamepadControlMode.XBOX_360 && nativeGamepadRequested) {
             wifiPc.setGamepadEnabled(false)
             nativeGamepadRequested = false
         }
         controlMode = next
         if (persist) GamepadPrefs.setMode(prefs, next)
-        if (next == GamepadControlMode.XBOX_360) {
+        if (!demoMode && next == GamepadControlMode.XBOX_360) {
             enableNativeGamepadIfAllowed(showMissingDialog = true)
         }
         gamepadView.updateConfig(controlMode, bindings)
@@ -525,7 +538,7 @@ class GamepadActivity : ComponentActivity() {
             lookAccY = 0f
             return false
         }
-        if (wifiPc.isConnected()) {
+        if (!demoMode && wifiPc.isConnected()) {
             // Smooth quadratic response curve for comfortable camera aiming
             val curveX = rx * (0.35f + 0.65f * abs(rx))
             val curveY = ry * (0.35f + 0.65f * abs(ry))
@@ -543,7 +556,7 @@ class GamepadActivity : ComponentActivity() {
     }
 
     private fun sendXboxReportIfChanged() {
-        if (!nativeGamepadRequested || !wifiPc.isConnected()) return
+        if (demoMode || !nativeGamepadRequested || !wifiPc.isConnected()) return
         val s = gamepadView.state
         val lx = GamepadXInput.axisToShort(s.lx)
         val ly = GamepadXInput.axisToShort(s.ly)
@@ -614,6 +627,7 @@ class GamepadActivity : ComponentActivity() {
     }
 
     private fun dispatchBinding(binding: GamepadBinding, down: Boolean) {
+        if (demoMode) return
         when (binding) {
             GamepadBinding.None -> {}
             is GamepadBinding.Key -> wifiPc.sendKeyState(binding.hidCode, down)
@@ -638,6 +652,7 @@ class GamepadActivity : ComponentActivity() {
             gamepadView.resetAllInputs()
         }
         releaseAllKbmBindings()
+        if (demoMode) return
         if (nativeGamepadRequested && wifiPc.isConnected()) {
             wifiPc.sendGamepadReport(0, 0, 0, 0, 0, 0, 0)
         }
@@ -671,7 +686,7 @@ class GamepadActivity : ComponentActivity() {
         )
         val root = sheet.sheetRoot
 
-        root.addView(TextView(this).apply {
+        val titleView = TextView(this).apply {
             text = getString(R.string.pc_gamepad_mapping_title)
             textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
@@ -680,7 +695,8 @@ class GamepadActivity : ComponentActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).also { it.bottomMargin = dp(10) }
-        })
+        }
+        root.addView(titleView)
 
         // Preset selector row
         val presetRow = LinearLayout(this).apply {
@@ -779,13 +795,24 @@ class GamepadActivity : ComponentActivity() {
         sensRow.addView(sensVal)
         root.addView(sensRow)
 
-        val scroll = ScrollView(this).apply {
+        val scroll = object : ScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val mode = View.MeasureSpec.getMode(heightMeasureSpec)
+                val size = View.MeasureSpec.getSize(heightMeasureSpec)
+                val constrained = if (mode == View.MeasureSpec.EXACTLY) {
+                    heightMeasureSpec
+                } else {
+                    val limit = if (mode == View.MeasureSpec.AT_MOST) minOf(size, sheet.defaultHeightPx) else sheet.defaultHeightPx
+                    View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST)
+                }
+                super.onMeasure(widthMeasureSpec, constrained)
+            }
+        }.apply {
             isVerticalScrollBarEnabled = false
             addView(listContainer)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
             )
         }
         root.addView(scroll)
@@ -847,6 +874,7 @@ class GamepadActivity : ComponentActivity() {
         }
 
         renderContent()
+        sheet.bindScrollableContent(scroll, titleView)
         sheet.show()
     }
 

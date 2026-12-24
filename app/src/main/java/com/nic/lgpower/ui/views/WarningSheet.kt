@@ -32,19 +32,15 @@ fun android.app.Activity.showWarningSheet(
     val dialog = Dialog(this)
     val content = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(20), dp(10), dp(20), dp(20))
+        setPadding(dp(20), dp(4), dp(20), dp(20))
         background = GradientDrawable().apply {
             setColor(theme.surfaceBg)
             val r = 20 * d
             cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
         }
     }
-    content.addView(View(this).apply {
-        background = GradientDrawable().apply { cornerRadius = 2 * d; setColor(theme.divider) }
-        layoutParams = LinearLayout.LayoutParams(dp(36), dp(4)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(14)
-        }
-    })
+    val handleZone = createSheetHandleZone(color = theme.divider, pillWidthDp = 36, bottomMarginDp = 6)
+    content.addView(handleZone)
     content.addView(TextView(this).apply {
         text = chipText
         isAllCaps = true
@@ -97,6 +93,7 @@ fun android.app.Activity.showWarningSheet(
         setDimAmount(0.55f)
         attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
     }
+    attachSheetDragToDismiss(dialog, content, handleZone) { dialog.cancel() }
     UiKit.applyBottomSheetInsets(dialog, content)
     dialog.setOnCancelListener { onCancel?.invoke(); if (cancelClosesScreen) finish() }
     if (isAlive()) {

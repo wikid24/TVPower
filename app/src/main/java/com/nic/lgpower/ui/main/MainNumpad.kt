@@ -20,6 +20,8 @@ import com.nic.lgpower.devices.NumpadKey
 import com.nic.lgpower.devices.RemoteDriverRegistry
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeManager
+import com.nic.lgpower.ui.views.attachSheetDragToDismiss
+import com.nic.lgpower.ui.views.createSheetHandleZone
 
 /**
  * Compact bottom-sheet Numpad overlay for TVs supporting numeric channel entry.
@@ -65,20 +67,16 @@ internal fun MainActivity.showNumpadSheet() {
             setColor(theme.surfaceBg)
             cornerRadii = floatArrayOf(22f * d, 22f * d, 22f * d, 22f * d, 0f, 0f, 0f, 0f)
         }
-        setPadding(dp(18), dp(12), dp(18), dp(22))
+        setPadding(dp(18), dp(4), dp(18), dp(22))
     }
 
-    // Drag handle pill
-    root.addView(View(this).apply {
-        background = GradientDrawable().apply {
-            setColor(ColorUtil.withAlpha(theme.secondaryText, 0x55))
-            cornerRadius = 3f * d
-        }
-        layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = dp(10)
-        }
-    })
+    // Thumb-friendly drag handle zone
+    val handleZone = createSheetHandleZone(
+        color = ColorUtil.withAlpha(theme.secondaryText, 0x55),
+        pillWidthDp = 38,
+        bottomMarginDp = 4,
+    )
+    root.addView(handleZone)
 
     // Compact header: Title + inline digit echo + clear Close (X) button
     val headerRow = LinearLayout(this).apply {
@@ -290,7 +288,9 @@ internal fun MainActivity.showNumpadSheet() {
         addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         setDimAmount(0.55f)
     }
+    attachSheetDragToDismiss(dialog, root, handleZone, headerRow)
     com.nic.lgpower.ui.views.UiKit.applyBottomSheetInsets(dialog, root)
+    com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     numpadDialog = dialog
     dialog.show()
 }

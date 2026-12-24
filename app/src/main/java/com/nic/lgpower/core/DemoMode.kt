@@ -243,6 +243,105 @@ object DemoMode {
         RemoteKey.DEVICE_SETTINGS -> "Device Settings"
     }
 
+    // ── Interactive Demo PC State (Audio Switcher, Now Playing, PC Apps) ─────
+
+    private val DEMO_PC_APPS: List<DeviceApp> = listOf(
+        DeviceApp("steam://open/bigpicture", "Steam Big Picture"),
+        DeviceApp("steam:1091500", "Cyberpunk 2077"),
+        DeviceApp("steam:1245620", "Elden Ring"),
+        DeviceApp("steam:1172470", "Apex Legends"),
+        DeviceApp("chrome", "Google Chrome"),
+        DeviceApp("spotify", "Spotify"),
+        DeviceApp("discord", "Discord"),
+        DeviceApp("vlc", "VLC Media Player"),
+        DeviceApp("vscode", "VS Code"),
+        DeviceApp("obs", "OBS Studio"),
+    )
+
+    fun demoPcApps(): List<DeviceApp> = DEMO_PC_APPS
+
+    private val DEMO_AUDIO_DEVICES = listOf(
+        com.nic.lgpower.devices.pc.WifiPcProto.PcAudioOutput("demo_spk", "Speakers (Realtek High Definition Audio)", "speakers"),
+        com.nic.lgpower.devices.pc.WifiPcProto.PcAudioOutput("demo_bt", "Sony WH-1000XM5", "bt"),
+        com.nic.lgpower.devices.pc.WifiPcProto.PcAudioOutput("demo_hdmi", "LG OLED TV (HDMI Audio)", "hdmi"),
+        com.nic.lgpower.devices.pc.WifiPcProto.PcAudioOutput("demo_hp", "HyperX Cloud III", "headphones"),
+    )
+
+    @Volatile private var demoAudioVol: Int = 68
+    @Volatile private var demoAudioMuted: Boolean = false
+    @Volatile private var demoAudioActiveId: String = "demo_spk"
+
+    fun demoPcAudioState(): com.nic.lgpower.devices.pc.WifiPcProto.PcAudioState =
+        com.nic.lgpower.devices.pc.WifiPcProto.PcAudioState(
+            volume = demoAudioVol,
+            muted = demoAudioMuted,
+            activeId = demoAudioActiveId,
+            devices = DEMO_AUDIO_DEVICES,
+        )
+
+    fun setDemoPcAudioVolume(volumePct: Int, muteMode: Int): com.nic.lgpower.devices.pc.WifiPcProto.PcAudioState {
+        if (volumePct in 0..100) {
+            demoAudioVol = volumePct
+            if (volumePct > 0 && muteMode == com.nic.lgpower.devices.pc.WifiPcProto.AUDIO_MUTE_KEEP) {
+                demoAudioMuted = false
+            }
+        }
+        when (muteMode) {
+            com.nic.lgpower.devices.pc.WifiPcProto.AUDIO_MUTE_SET -> demoAudioMuted = true
+            com.nic.lgpower.devices.pc.WifiPcProto.AUDIO_MUTE_UNSET -> demoAudioMuted = false
+            com.nic.lgpower.devices.pc.WifiPcProto.AUDIO_MUTE_TOGGLE -> demoAudioMuted = !demoAudioMuted
+        }
+        return demoPcAudioState()
+    }
+
+    fun setDemoPcAudioOutput(deviceId: String): com.nic.lgpower.devices.pc.WifiPcProto.PcAudioState {
+        if (DEMO_AUDIO_DEVICES.any { it.id == deviceId }) {
+            demoAudioActiveId = deviceId
+        }
+        return demoPcAudioState()
+    }
+
+    private data class DemoTrack(val title: String, val artist: String, val source: String)
+
+    private val DEMO_TRACKS = listOf(
+        DemoTrack("Midnight City", "M83", "Spotify"),
+        DemoTrack("Blinding Lights", "The Weeknd", "Spotify"),
+        DemoTrack("Lifelike", "Alexi Action", "Chrome"),
+    )
+
+    @Volatile private var demoTrackIndex: Int = 0
+    @Volatile private var demoTrackPlaying: Boolean = true
+
+    fun demoPcNowPlaying(): com.nic.lgpower.devices.pc.WifiPcProto.PcNowPlaying {
+        val idx = demoTrackIndex.coerceIn(0, DEMO_TRACKS.lastIndex)
+        val t = DEMO_TRACKS[idx]
+        return com.nic.lgpower.devices.pc.WifiPcProto.PcNowPlaying(
+            playing = demoTrackPlaying,
+            title = t.title,
+            artist = t.artist,
+            source = t.source,
+            canPrev = idx > 0,
+            canNext = idx < DEMO_TRACKS.lastIndex,
+        )
+    }
+
+    fun demoPcMediaPrev(): com.nic.lgpower.devices.pc.WifiPcProto.PcNowPlaying {
+        if (demoTrackIndex > 0) demoTrackIndex--
+        demoTrackPlaying = true
+        return demoPcNowPlaying()
+    }
+
+    fun demoPcMediaNext(): com.nic.lgpower.devices.pc.WifiPcProto.PcNowPlaying {
+        if (demoTrackIndex < DEMO_TRACKS.lastIndex) demoTrackIndex++
+        demoTrackPlaying = true
+        return demoPcNowPlaying()
+    }
+
+    fun demoPcMediaTogglePlayPause(): com.nic.lgpower.devices.pc.WifiPcProto.PcNowPlaying {
+        demoTrackPlaying = !demoTrackPlaying
+        return demoPcNowPlaying()
+    }
+
     fun numpadLabel(key: NumpadKey): String = when (key) {
         NumpadKey.LIST -> "Channel List"
         NumpadKey.DASH -> "Dash (-)"

@@ -311,6 +311,16 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                     layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
                     setOnClickListener {
                         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        if (isDemoActive()) {
+                            val nextNp = when (usage) {
+                                HidProtocol.CONSUMER_PREV_TRACK -> com.nic.lgpower.core.DemoMode.demoPcMediaPrev()
+                                HidProtocol.CONSUMER_NEXT_TRACK -> com.nic.lgpower.core.DemoMode.demoPcMediaNext()
+                                else -> com.nic.lgpower.core.DemoMode.demoPcMediaTogglePlayPause()
+                            }
+                            bindMoreNowPlaying(nextNp)
+                            renderPcNowPlaying(nextNp)
+                            return@setOnClickListener
+                        }
                         pcSink().sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(usage))
                         nudgePcNowPlayingRefresh()
                     }
@@ -330,7 +340,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
             moreNpPlayPause = playB
             moreNpNext = nextB
             body.addView(card)
-            bindMoreNowPlaying(wifiPc.currentNowPlaying())
+            bindMoreNowPlaying(if (isDemoActive()) com.nic.lgpower.core.DemoMode.demoPcNowPlaying() else wifiPc.currentNowPlaying())
         }
         val chipSize = PcShortcutStore.getButtonSize(appPrefs)
         sizeBtn.text = shortSizeLabel(chipSize)
@@ -490,6 +500,11 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                             isFocusable = true
                             setOnClickListener {
                                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                if (isDemoActive()) {
+                                    showDemoAction("Launch ${app.title}")
+                                    dialog.dismiss()
+                                    return@setOnClickListener
+                                }
                                 if (!wifiPc.isConnected()) {
                                     Toast.makeText(it.context, getString(R.string.pc_not_connected_wifi_reconnecting), Toast.LENGTH_SHORT).show()
                                     reconnectActivePc()
@@ -652,7 +667,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                 card.addView(catWrap)
                 body.addView(card)
             }
-            if (missingMoreIcons.isNotEmpty()) {
+            if (missingMoreIcons.isNotEmpty() && !isDemoActive()) {
                 AppExecutors.io {
                     missingMoreIcons.forEach { (app, iv) ->
                         val bmp = wifiPc.fetchAppIcon(app.id) ?: return@forEach

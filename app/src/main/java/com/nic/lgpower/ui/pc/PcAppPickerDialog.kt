@@ -259,10 +259,24 @@ fun showPcAppPickerDialog(
     com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
     subtitleTv.text = activity.getString(R.string.pc_apps_pinned_hint_fmt, chosen.size)
+    val isDemoPc = com.nic.lgpower.core.DemoMode.isDemoDevice(
+        com.nic.lgpower.core.TvStore.active(com.nic.lgpower.core.AppPrefs.get(activity))
+    )
     if (!preloadedApps.isNullOrEmpty()) {
         spinner.visibility = android.view.View.GONE
         val steamCount = preloadedApps.count { it.id.startsWith("steam:") }
         val appCount = preloadedApps.size - steamCount
+        statusText.text = activity.getString(R.string.pc_apps_found_fmt, steamCount, appCount)
+        refreshList("")
+    } else if (isDemoPc) {
+        val demoApps = com.nic.lgpower.core.DemoMode.demoPcApps()
+        val merged = LinkedHashMap<String, DeviceApp>()
+        chosen.forEach { merged[it.id] = it }
+        demoApps.forEach { merged[it.id] = it }
+        allApps = merged.values.toList()
+        spinner.visibility = android.view.View.GONE
+        val steamCount = demoApps.count { it.id.startsWith("steam:") }
+        val appCount = demoApps.size - steamCount
         statusText.text = activity.getString(R.string.pc_apps_found_fmt, steamCount, appCount)
         refreshList("")
     } else {

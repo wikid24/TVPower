@@ -306,7 +306,9 @@ internal fun MainActivity.setupPcInlineKeyboard() {
                                 didRepeat = true
                                 v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                             }
-                            if (!pcSink().isConnected()) {
+                            if (isDemoActive()) {
+                                clearPcKeyboardBuffer()
+                            } else if (!pcSink().isConnected()) {
                                 reconnectActivePc()
                             } else {
                                 // Clear local diff buffer on nav/delete holds so subsequent typing never desyncs
@@ -612,6 +614,11 @@ internal fun MainActivity.flushPendingPcTextEdit(
         currentSelectionEnd = savedSel ?: input.selectionEnd,
     )
     if (edit.isNoOp) return
+    if (isDemoActive()) {
+        pcLastSentText = current
+        pcCursorPos = edit.newCursor
+        return
+    }
     if (!pcSink().isConnected()) {
         reconnectActivePc()
         return
@@ -701,12 +708,15 @@ internal fun MainActivity.sendPcKeyWithActiveMods(hidKeyCode: Int, fromTextDiff:
     if (!fromTextDiff) {
         flushPendingPcTextEdit()
     }
-    if (!pcSink().isConnected()) {
+    val demo = isDemoActive()
+    if (!demo && !pcSink().isConnected()) {
         reconnectActivePc()
         return
     }
     val mods = pcOneShotMods or pcLockedMods
-    pcSink().sendKeyTap(hidKeyCode, mods)
+    if (!demo) {
+        pcSink().sendKeyTap(hidKeyCode, mods)
+    }
     consumePcOneShotModifiers()
     if (!fromTextDiff && pcLastSentText.isNotEmpty()) {
         when (hidKeyCode) {
@@ -755,6 +765,10 @@ internal fun MainActivity.sendPcKeyWithActiveMods(hidKeyCode: Int, fromTextDiff:
 }
 
 internal fun MainActivity.sendPcTypedWithActiveMods(typed: String) {
+    if (isDemoActive()) {
+        consumePcOneShotModifiers()
+        return
+    }
     if (!pcSink().isConnected()) {
         reconnectActivePc()
         return
@@ -1012,6 +1026,7 @@ internal fun MainActivity.applyWifiPcState(state: WifiPcClient.State) {
 }
 
 internal fun MainActivity.reconnectActivePc(userTappedBanner: Boolean = false) {
+    if (isDemoActive()) return
     if (wifiPcMode) {
         val active = TvStore.active(appPrefs) ?: return
         if (wifiPc.state() is WifiPcClient.State.NeedsPairing || active.clientKey.isBlank()) {
@@ -1135,7 +1150,9 @@ internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
         }
 
         val runAction = {
-            if (!pcSink().isConnected()) {
+            if (isDemoActive()) {
+                showDemoAction(item.label)
+            } else if (!pcSink().isConnected()) {
                 reconnectActivePc()
                 Toast.makeText(this, getString(R.string.pc_connecting), Toast.LENGTH_SHORT).show()
             } else {
@@ -1170,6 +1187,30 @@ internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
         } else {
             runAction()
         }
+        return
+    }
+
+    if (isDemoActive()) {
+        val parsed = HidProtocol.parseShortcut(item.spec)
+        if (wifiPcMode && parsed is HidProtocol.ParsedShortcut.ConsumerKey) {
+            when (parsed.usage) {
+                HidProtocol.CONSUMER_PLAY_PAUSE -> renderPcNowPlaying(com.nic.lgpower.core.DemoMode.demoPcMediaTogglePlayPause())
+                HidProtocol.CONSUMER_NEXT_TRACK -> renderPcNowPlaying(com.nic.lgpower.core.DemoMode.demoPcMediaNext())
+                HidProtocol.CONSUMER_PREV_TRACK -> renderPcNowPlaying(com.nic.lgpower.core.DemoMode.demoPcMediaPrev())
+                HidProtocol.CONSUMER_VOL_UP -> {
+                    val cur = com.nic.lgpower.core.DemoMode.demoPcAudioState().volume
+                    renderPcAudioPill(com.nic.lgpower.core.DemoMode.setDemoPcAudioVolume((cur + 5).coerceAtMost(100), com.nic.lgpower.devices.pc.WifiPcProto.AUDIO_MUTE_KEEP))
+                }
+                HidProtocol.CONSUMER_VOL_DOWN -> {
+                    val cur = com.nic.lgpower.core.DemoMode.demoPcAudioState().volume
+                    renderPcAudioPill(com.nic.lgpower.core.DemoMode.setDemoPcAudioVolume((cur - 5).coerceAtLeast(0), com.nic.lgpower.devices.pc.WifiPcProto.AUDIO_MUTE_KEEP))
+                }
+                HidProtocol.CONSUMER_MUTE -> {
+                    renderPcAudioPill(com.nic.lgpower.core.DemoMode.setDemoPcAudioVolume(com.nic.lgpower.devices.pc.WifiPcProto.AUDIO_VOLUME_KEEP, com.nic.lgpower.devices.pc.WifiPcProto.AUDIO_MUTE_TOGGLE))
+                }
+            }
+        }
+        showDemoAction(item.label)
         return
     }
 

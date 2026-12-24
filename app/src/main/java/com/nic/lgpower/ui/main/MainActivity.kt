@@ -612,6 +612,10 @@ class MainActivity : ComponentActivity() {
         // Power — tap = WiFi (turn off, or WoL + retry until TV answers); long-press = Frame TV full off / LG IR blaster
         findViewById<View>(R.id.btn_power).setOnLongClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            if (isDemoActive()) {
+                showDemoAction(if (pcCouchMode && wifiPcMode) "Wake PC (WoL)" else "Power (Long Press)")
+                return@setOnLongClickListener true
+            }
             if (pcCouchMode) {
                 if (wifiPcMode) {
                     Toast.makeText(this, getString(R.string.main_sending_wol_pc), Toast.LENGTH_SHORT).show()

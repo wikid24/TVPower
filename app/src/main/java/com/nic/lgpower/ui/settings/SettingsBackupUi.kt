@@ -30,6 +30,8 @@ import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.UiKit
+import com.nic.lgpower.ui.views.attachSheetDragToDismiss
+import com.nic.lgpower.ui.views.createSheetHandleZone
 
 /**
  * Themed bottom sheets and SAF / Share Sheet orchestration for portable
@@ -517,19 +519,18 @@ object SettingsBackupUi {
         val d = activity.resources.displayMetrics.density
         return LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(10), dp(20), dp(20))
+            setPadding(dp(20), dp(4), dp(20), dp(20))
             background = GradientDrawable().apply {
                 setColor(theme.surfaceBg)
                 val r = 20 * d
                 cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             }
-            addView(View(activity).apply {
-                background = GradientDrawable().apply { cornerRadius = 2 * d; setColor(theme.divider) }
-                layoutParams = LinearLayout.LayoutParams(dp(36), dp(4)).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    bottomMargin = dp(14)
-                }
-            })
+            val handleZone = activity.createSheetHandleZone(
+                color = theme.divider,
+                pillWidthDp = 36,
+                bottomMarginDp = 6,
+            ).also { it.tag = "sheet_drag_handle" }
+            addView(handleZone)
         }
     }
 
@@ -618,6 +619,10 @@ object SettingsBackupUi {
     }
 
     private fun showBottomDialog(dialog: Dialog, content: View, softInputAdjust: Boolean) {
+        val handle = content.findViewWithTag<View>("sheet_drag_handle")
+        if (handle != null) {
+            attachSheetDragToDismiss(dialog, content, handle)
+        }
         UiKit.showBottomSheetDialog(dialog, content, softInputAdjust = softInputAdjust)
     }
 

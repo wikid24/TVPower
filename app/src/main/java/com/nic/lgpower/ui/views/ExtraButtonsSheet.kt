@@ -1,7 +1,6 @@
 package com.nic.lgpower.ui.views
 
 import android.app.Activity
-import android.app.Dialog
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -43,36 +42,24 @@ fun Activity.showExtraButtonsSheet(
 
     val visibleSet = RemoteExtraButton.visibleFor(prefs, device.id, device.type).toMutableSet()
 
-    val dialog = Dialog(this)
-    val root = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply {
-            setColor(theme.surfaceBg)
-            cornerRadii = floatArrayOf(22f * d, 22f * d, 22f * d, 22f * d, 0f, 0f, 0f, 0f)
-        }
-        setPadding(dp(18), dp(14), dp(18), dp(22))
-    }
-
-    // Drag handle pill
-    root.addView(View(this).apply {
-        background = GradientDrawable().apply {
-            setColor(ColorUtil.withAlpha(theme.secondaryText, 0x55))
-            cornerRadius = 3f * d
-        }
-        layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = dp(14)
-        }
-    })
+    val sheet = createDraggableBottomSheet(
+        theme = theme,
+        horizontalPaddingDp = 18,
+        bottomPaddingDp = 22,
+        defaultHeightFraction = 0.52f,
+    )
+    val dialog = sheet.dialog
+    val root = sheet.sheetRoot
 
     // Title + subtitle
-    root.addView(TextView(this).apply {
+    val titleView = TextView(this).apply {
         text = getString(R.string.extras_sheet_title, device.name)
         textSize = 18f
         setTypeface(null, Typeface.BOLD)
         setTextColor(theme.primaryText)
-    })
-    root.addView(TextView(this).apply {
+    }
+    root.addView(titleView)
+    val subtitleView = TextView(this).apply {
         text = getString(R.string.extras_sheet_subtitle, device.name)
         textSize = 12.5f
         setTextColor(theme.secondaryText)
@@ -81,7 +68,8 @@ fun Activity.showExtraButtonsSheet(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT,
         ).apply { topMargin = dp(4); bottomMargin = dp(12) }
-    })
+    }
+    root.addView(subtitleView)
 
     // Quick-action bar: Show All / Hide All / Reset
     val switches = LinkedHashMap<RemoteExtraButton, Switch>()
@@ -248,13 +236,25 @@ fun Activity.showExtraButtonsSheet(
         listCard.addView(row)
     }
 
-    val scroll = ScrollView(this).apply {
+    val scroll = object : ScrollView(this) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val mode = View.MeasureSpec.getMode(heightMeasureSpec)
+            val size = View.MeasureSpec.getSize(heightMeasureSpec)
+            val constrained = if (mode == View.MeasureSpec.EXACTLY) {
+                heightMeasureSpec
+            } else {
+                val limit = if (mode == View.MeasureSpec.AT_MOST) minOf(size, sheet.defaultHeightPx) else sheet.defaultHeightPx
+                View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST)
+            }
+            super.onMeasure(widthMeasureSpec, constrained)
+        }
+    }.apply {
         isVerticalScrollBarEnabled = false
         addView(listCard)
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { weight = 1f }
+        )
     }
     root.addView(scroll)
 
@@ -276,14 +276,6 @@ fun Activity.showExtraButtonsSheet(
         setOnClickListener { dialog.dismiss() }
     })
 
-    dialog.setContentView(root)
-    dialog.window?.apply {
-        setBackgroundDrawableResource(android.R.color.transparent)
-        setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
-        setGravity(Gravity.BOTTOM)
-        addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        setDimAmount(0.65f)
-    }
-    UiKit.applyBottomSheetInsets(dialog, root)
-    dialog.show()
+    sheet.bindScrollableContent(scroll, titleView, subtitleView)
+    sheet.show()
 }

@@ -29,20 +29,27 @@ class DraggableBottomSheet(
     private val expandedHeightPx: Int,
 ) {
     private var boundContent: View? = null
-    private var naturalDefaultHeightPx: Int? = null
+    private var naturalHeightPx: Int? = null
+
+    init {
+        attachDragTouch(handleZone)
+    }
 
     fun bindScrollableContent(content: View, vararg extraDragViews: View) {
         boundContent = content
         content.post {
-            if (naturalDefaultHeightPx == null && content.height > 0) {
-                naturalDefaultHeightPx = content.height.coerceIn(compactHeightPx, defaultHeightPx)
+            if (naturalHeightPx == null && content.height > 0) {
+                naturalHeightPx = content.height.coerceAtMost(defaultHeightPx)
             }
         }
-        attachDragTouch(handleZone)
         extraDragViews.forEach { attachDragTouch(it) }
     }
 
-    private fun restingDefaultHeight(): Int = naturalDefaultHeightPx ?: defaultHeightPx
+    private fun minDragHeightPx(d: Float): Int {
+        val floor = (64f * d).toInt()
+        val nat = naturalHeightPx ?: defaultHeightPx
+        return minOf(compactHeightPx, nat).coerceAtLeast(floor)
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachDragTouch(target: View) {
@@ -55,16 +62,20 @@ class DraggableBottomSheet(
         var startH = defaultHeightPx
 
         target.setOnTouchListener { _, event ->
-            val content = boundContent ?: return@setOnTouchListener false
-            val baseDefaultH = restingDefaultHeight()
-            val minDragH = minOf(compactHeightPx, baseDefaultH)
+            val content = boundContent
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     sheetRoot.animate().cancel()
                     downRawY = event.rawY
                     prevRawY = downRawY
                     lastDy = 0f
-                    startH = content.height.takeIf { it > 0 } ?: baseDefaultH
+                    if (content != null) {
+                        val curH = content.height
+                        if (naturalHeightPx == null && curH > 0) {
+                            naturalHeightPx = curH.coerceAtMost(defaultHeightPx)
+                        }
+                        startH = curH.takeIf { it > 0 } ?: (naturalHeightPx ?: defaultHeightPx)
+                    }
                     true
                 }
 
@@ -73,10 +84,25 @@ class DraggableBottomSheet(
                     lastDy = event.rawY - prevRawY
                     prevRawY = event.rawY
 
+                    if (content == null) {
+                        // Fixed-height drawer fallback: swipe down to dismiss, subtle rubber-band up
+                        sheetRoot.translationY = if (totalDy >= 0f) {
+                            totalDy
+                        } else {
+                            (totalDy * 0.22f).coerceAtLeast(-dp(22).toFloat())
+                        }
+                        return@setOnTouchListener true
+                    }
+
+                    val minDragH = minDragHeightPx(d)
+                    val chromeH = (sheetRoot.height - content.height).coerceAtLeast(0)
+                    val maxSheetH = (sheetRoot.resources.displayMetrics.heightPixels * 0.88f).toInt()
+                    val maxH = minOf(expandedHeightPx, (maxSheetH - chromeH).coerceAtLeast(minDragH))
+
                     val desiredH = startH - totalDy.toInt()
                     if (desiredH >= minDragH) {
                         if (sheetRoot.translationY != 0f) sheetRoot.translationY = 0f
-                        setContentHeight(content, desiredH.coerceAtMost(expandedHeightPx))
+                        setContentHeight(content, desiredH.coerceAtMost(maxH))
                     } else {
                         setContentHeight(content, minDragH)
                         sheetRoot.translationY = (minDragH - desiredH).toFloat()
@@ -104,8 +130,16 @@ class DraggableBottomSheet(
 
     private fun setContentHeight(content: View, heightPx: Int) {
         val lp = content.layoutParams ?: return
+        var changed = false
+        if (lp is LinearLayout.LayoutParams && lp.weight != 0f) {
+            lp.weight = 0f
+            changed = true
+        }
         if (lp.height != heightPx) {
             lp.height = heightPx
+            changed = true
+        }
+        if (changed) {
             content.layoutParams = lp
         }
     }
@@ -114,6 +148,87 @@ class DraggableBottomSheet(
         val act = dialog.context as? Activity
         if (act != null && !act.isAlive()) return
         dialog.show()
+    }
+}
+
+/**
+ * Builds a thumb-friendly full-width top grab handle zone (centered pill bar) for fixed-height
+ * bottom sheets that don't use [createDraggableBottomSheet].
+ */
+fun Activity.createSheetHandleZone(
+    color: Int,
+    pillWidthDp: Int = 40,
+    bottomMarginDp: Int = 6,
+): FrameLayout {
+    val d = resources.displayMetrics.density
+    fun dp(v: Int) = (v * d).toInt()
+    return FrameLayout(this).apply {
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(28),
+        ).apply { bottomMargin = dp(bottomMarginDp) }
+        addView(View(this@createSheetHandleZone).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = 3f * d
+                setColor(color)
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(pillWidthDp), dp(4), Gravity.CENTER)
+        })
+    }
+}
+
+/**
+ * Attaches smooth vertical drag-to-dismiss (and subtle upward rubber-band feedback) to one or more
+ * handle/header views on a fixed-height bottom sheet dialog.
+ */
+@SuppressLint("ClickableViewAccessibility")
+fun attachSheetDragToDismiss(
+    dialog: Dialog,
+    sheetRoot: View,
+    vararg dragTargets: View,
+    onDismiss: (() -> Unit)? = null,
+) {
+    val d = sheetRoot.resources.displayMetrics.density
+    fun dp(v: Int) = (v * d).toInt()
+    dragTargets.forEach { target ->
+        var downRawY = 0f
+        var prevRawY = 0f
+        var lastDy = 0f
+        target.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sheetRoot.animate().cancel()
+                    downRawY = event.rawY
+                    prevRawY = downRawY
+                    lastDy = 0f
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val totalDy = event.rawY - downRawY
+                    lastDy = event.rawY - prevRawY
+                    prevRawY = event.rawY
+                    sheetRoot.translationY = totalDy.coerceAtLeast(0f)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (sheetRoot.translationY > dp(72) || (sheetRoot.translationY > dp(18) && lastDy > dp(5))) {
+                        sheetRoot.animate()
+                            .translationY(sheetRoot.height.toFloat().coerceAtLeast(dp(300).toFloat()))
+                            .setDuration(150)
+                            .withEndAction {
+                                if (dialog.isShowing) {
+                                    if (onDismiss != null) onDismiss() else dialog.dismiss()
+                                }
+                            }
+                            .start()
+                    } else if (sheetRoot.translationY != 0f) {
+                        sheetRoot.animate().translationY(0f).setDuration(160).start()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
     }
 }
 

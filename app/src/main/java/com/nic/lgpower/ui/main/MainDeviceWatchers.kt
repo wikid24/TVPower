@@ -103,10 +103,15 @@ internal fun MainActivity.startWatching() {
     val activeDemo = TvStore.active(appPrefs)
     if (com.nic.lgpower.core.DemoMode.isDemoDevice(activeDemo)) {
         setStatus(MainActivity.TvStatus.CONNECTED)
+        findViewById<View>(R.id.pc_status_banner)?.visibility = View.GONE
         if (activeDemo?.capabilities?.supportsExactVolumeSlider == true) {
             setVolumeState(42, false)
         }
         if (lgMode) setBrightnessBar(65)
+        if (pcMode) {
+            renderPcAudioPill(if (wifiPcMode) com.nic.lgpower.core.DemoMode.demoPcAudioState() else null)
+            renderPcNowPlaying(if (wifiPcMode) com.nic.lgpower.core.DemoMode.demoPcNowPlaying() else null)
+        }
         stopWatching = {}
         return
     }
