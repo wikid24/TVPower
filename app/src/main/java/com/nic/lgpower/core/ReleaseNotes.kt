@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(118, "1.69.1", "2026-12-24", listOf(
+            "Fixed crash when rotating between landscape and portrait mode (resolved ScrollView/FrameLayout view-state ID collision and added automated cross-layout parity tests)",
+            "Kept active PC, Shield, and TV connections warm across portrait↔landscape rotations (zero reconnect delay) and hardened key executor & voice sheet teardown during rapid orientation changes",
+        )),
         Release(117, "1.69.0", "2026-12-24", listOf(
             "Added working NVIDIA Shield Voice Search via the phone microphone: fixed raw PCM field-31 framing, server-side VoiceEnd handling, and cold-connect warmup on port 6466, with a themed draggable listening sheet, live amplitude visualizer, silence auto-stop, and automatic join on TV-triggered voice prompts",
             "Redesigned the Landscape PC Remote with a ~43% / 57% split, 1-tap Left/Right side swap (saved per PC & backed up), zero outer scrolling so the trackpad and bottom keyboard dock stay fully visible, clean Shortcuts / Numpad / Fn tabs + More ▾, all More categories (including PC Apps & Games) scrollable inline, built-in 4×5 Desktop Numpad, 4-row F1–F12 & Nav deck with live Lock LEDs, and fixed 2-row non-scrolling modifiers & arrows",

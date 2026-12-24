@@ -383,6 +383,7 @@ private fun MainActivity.buildPcLandscapeFkeys() {
         }
         container.addView(row)
     }
+    refreshPcLandscapeFkeysLedState()
 }
 
 private fun MainActivity.bindLandscapeRepeatableKey(view: View, hidCode: Int) {

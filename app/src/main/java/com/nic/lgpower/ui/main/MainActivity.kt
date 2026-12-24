@@ -944,16 +944,19 @@ class MainActivity : ComponentActivity() {
         activeHoldReleases.clear()
         snapshot.forEach { it() }
         cancelAllScrollWheels()
-        if (shieldMode) {
-            keyExecutor.execute { shieldClient.releaseAllHeldKeys() }
+        if (shieldMode && !keyExecutor.isShutdown) {
+            runCatching { keyExecutor.execute { shieldClient.releaseAllHeldKeys() } }
         }
     }
 
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
         // Ensure stale PC textbox text is never replayed onto the PC during state restoration.
         pcResettingInput = true
-        super.onRestoreInstanceState(savedInstanceState)
-        pcResettingInput = false
+        try {
+            super.onRestoreInstanceState(savedInstanceState)
+        } finally {
+            pcResettingInput = false
+        }
         clearPcKeyboardBuffer()
     }
 
@@ -976,7 +979,8 @@ class MainActivity : ComponentActivity() {
         stopShieldVoiceSearch(cancelOnTv = false)
         LowLatencyWifi.release()
         demoReceiver?.let { runCatching { unregisterReceiver(it) }; demoReceiver = null }
-        if (!isChangingConfigurations && pcMode && !wifiPcMode) {
+        val rotating = isChangingConfigurations
+        if (!rotating && pcMode && !wifiPcMode) {
             com.nic.lgpower.quickaccess.BluetoothWidgetService.handoffFromForegroundIfConnected(
                 this,
                 appPrefs,
@@ -991,18 +995,21 @@ class MainActivity : ComponentActivity() {
         stopWatching = null
         com.nic.lgpower.core.DevDiagnostics.log(
             "Lifecycle",
-            "MainActivity.onPause active=${TvStore.active(appPrefs)?.type ?: "none"} shieldMode=$shieldMode",
+            "MainActivity.onPause active=${TvStore.active(appPrefs)?.type ?: "none"} shieldMode=$shieldMode rotating=$rotating",
         )
-        // Close warm foreground sockets asynchronously when leaving the app so battery isn't wasted
-        // and Shield never holds onto a mobile keyboard session in the background.
-        ShieldClient.disconnectShared()
-        ShieldMouseClient.peekInstance()?.disconnect()
-        SamsungClient.resetConnection()
-        com.nic.lgpower.devices.firetv.FireTvClient.resetConnection()
-        if (!handingOffToGamepad) {
-            WifiPcClient.peekInstance()?.disconnect()
+        // Keep warm sockets alive across quick portrait↔landscape rotations; tear them down
+        // immediately whenever actually leaving the app so battery isn't wasted and Shield never
+        // holds onto a mobile keyboard session in the background.
+        if (!rotating) {
+            ShieldClient.disconnectShared()
+            ShieldMouseClient.peekInstance()?.disconnect()
+            SamsungClient.resetConnection()
+            com.nic.lgpower.devices.firetv.FireTvClient.resetConnection()
+            if (!handingOffToGamepad) {
+                WifiPcClient.peekInstance()?.disconnect()
+            }
+            SmartDriverRegistry.closeAll()
         }
-        SmartDriverRegistry.closeAll()
         lockAnimator?.cancel()
         lockAnimator = null
         statusHandler.removeCallbacksAndMessages(null)
@@ -1015,7 +1022,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        NotificationMiniRemote.onAppBackgrounded(this, appPrefs)
+        if (!isChangingConfigurations) {
+            NotificationMiniRemote.onAppBackgrounded(this, appPrefs)
+        }
     }
 
 
@@ -1173,8 +1182,11 @@ class MainActivity : ComponentActivity() {
     internal val readoutHandler = Handler(Looper.getMainLooper())
 
     internal fun sendShieldKeyRelease(keyCode: Int) {
-        keyExecutor.execute {
-            shieldClient.sendKey(keyCode, ShieldProto.DIR_END_LONG)
+        if (keyExecutor.isShutdown) return
+        runCatching {
+            keyExecutor.execute {
+                shieldClient.sendKey(keyCode, ShieldProto.DIR_END_LONG)
+            }
         }
     }
 
@@ -1183,9 +1195,14 @@ class MainActivity : ComponentActivity() {
     internal fun sendKeyCommand(block: () -> CommandResult) = sendKeyCommand(haptic = true, block = block)
 
     internal fun sendKeyCommand(haptic: Boolean, block: () -> CommandResult) {
+        if (keyExecutor.isShutdown) return
         keyBacklog.incrementAndGet()
         val queuedAt = keyGate.now()
-        runCommand({ try { runKey(queuedAt, block) } finally { keyBacklog.decrementAndGet() } }, haptic = haptic) { keyExecutor.execute(it) }
+        runCommand({ try { runKey(queuedAt, block) } finally { keyBacklog.decrementAndGet() } }, haptic = haptic) { task ->
+            if (keyExecutor.isShutdown || runCatching { keyExecutor.execute(task) }.isFailure) {
+                keyBacklog.decrementAndGet()
+            }
+        }
     }
 
     // A null result is a press skipped behind a failed one, which already toasted

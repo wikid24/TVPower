@@ -2,7 +2,7 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/main_root" android:tag="window_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#000000">
     <!-- Subtle top ambient wash tinted with the active device's accent color -->
     <View android:id="@+id/device_accent_glow" android:layout_width="match_parent" android:layout_height="120dp" android:layout_gravity="top" android:clickable="false" android:focusable="false" android:importantForAccessibility="no" />
-    <FrameLayout android:id="@+id/main_scroll" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@android:color/transparent">
+    <FrameLayout android:id="@+id/main_land_container" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@android:color/transparent">
         <LinearLayout android:id="@+id/main_scroll_inner" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_horizontal" android:paddingHorizontal="@dimen/main_pad_h" android:paddingTop="6dp" android:paddingBottom="6dp">
             <!-- Title: the current TV, opens the saved-TV picker -->
             <!-- Quick 1-tap switcher shown when 2+ devices (e.g. TV + NVIDIA Shield + PCs) are saved -->
@@ -215,7 +215,7 @@
             <!-- Lazy-inflated PC Trackpad & Keyboard mode (only inflated when active) -->
             <ViewStub android:id="@+id/stub_pc_remote_body" android:inflatedId="@+id/pc_remote_body" android:layout="@layout/layout_main_pc_body" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
             <!-- Smart Home / Lights control mode (fast 1-tap lights, groups, scenes & brightness) -->
-            <ScrollView android:id="@+id/lights_remote_scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scrollbars="none" android:visibility="gone">
+            <ScrollView android:id="@+id/lights_remote_scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scrollbars="none" android:saveEnabled="false" android:visibility="gone">
                 <LinearLayout android:id="@+id/lights_remote_body" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingTop="10dp" android:paddingBottom="12dp" android:visibility="gone" />
             </ScrollView>
             <!-- Empty state when user skips first-run pairing to explore the app -->

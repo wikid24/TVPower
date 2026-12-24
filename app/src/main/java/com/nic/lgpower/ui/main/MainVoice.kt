@@ -54,7 +54,7 @@ internal fun MainActivity.requestShieldVoiceSearch() {
 internal fun MainActivity.stopShieldVoiceSearch(cancelOnTv: Boolean = false) {
     voiceCancelOnTv = cancelOnTv
     voiceStopRequested = true
-    voiceSheetDialog?.dismiss()
+    runCatching { voiceSheetDialog?.dismiss() }
     voiceSheetDialog = null
 }
 
@@ -372,7 +372,7 @@ internal fun MainActivity.startShieldVoiceSearch(existingSessionId: Int? = null)
             voiceSearchActive.set(false)
             runOnUiThread {
                 if (!isFinishing && !isDestroyed && sheet.dialog.isShowing) {
-                    sheet.dialog.dismiss()
+                    runCatching { sheet.dialog.dismiss() }
                 }
                 if (voiceSheetDialog === sheet.dialog) voiceSheetDialog = null
             }

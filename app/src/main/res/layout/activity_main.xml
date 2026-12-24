@@ -21,7 +21,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@android:color/transparent"
-    android:fillViewport="true">
+    android:fillViewport="true"
+    android:saveEnabled="false">
 
     <LinearLayout
         android:id="@+id/main_scroll_inner"
