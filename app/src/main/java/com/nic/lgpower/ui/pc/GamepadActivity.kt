@@ -76,10 +76,12 @@ class GamepadActivity : ComponentActivity() {
     private var lookSensitivity = 14
     private var nativeGamepadRequested = false
 
-    // Keyboard + Mouse held state diffing
+    // Keyboard + Mouse held state diffing (reused sets -> zero per-touch allocations)
     private val activeHeldBindings = LinkedHashSet<GamepadBinding>()
+    private val desiredBindingsScratch = LinkedHashSet<GamepadBinding>()
     private var lookAccX = 0f
     private var lookAccY = 0f
+    private var lookTickRunning = false
 
     // Xbox 360 change detection
     private var lastSentButtons = -1
@@ -119,11 +121,13 @@ class GamepadActivity : ComponentActivity() {
                     WifiPcProto.GAMEPAD_STATUS_NATIVE_ACTIVE -> {
                         nativeGamepadRequested = true
                         if (controlMode != GamepadControlMode.XBOX_360) {
+                            stopLookTick()
                             releaseAllKbmBindings()
                             controlMode = GamepadControlMode.XBOX_360
                             GamepadPrefs.setMode(prefs, GamepadControlMode.XBOX_360)
                             gamepadView.updateConfig(controlMode, bindings)
                         }
+                        sendXboxReportIfChanged()
                     }
                     WifiPcProto.GAMEPAD_STATUS_DRIVER_MISSING -> {
                         if (nativeGamepadRequested || controlMode == GamepadControlMode.XBOX_360) {
@@ -140,10 +144,33 @@ class GamepadActivity : ComponentActivity() {
 
     private val tickRunnable = object : Runnable {
         override fun run() {
-            if (isFinishing || isDestroyed) return
-            onFrameTick()
+            if (isFinishing || isDestroyed || controlMode != GamepadControlMode.KEYBOARD_MOUSE) {
+                lookTickRunning = false
+                return
+            }
+            if (!stepKbmRightStickLook()) {
+                lookTickRunning = false
+                return
+            }
             handler.postDelayed(this, TICK_INTERVAL_MS)
         }
+    }
+
+    private fun startLookTickIfNeeded() {
+        if (lookTickRunning || controlMode != GamepadControlMode.KEYBOARD_MOUSE) return
+        val s = gamepadView.state
+        if (abs(s.rx) > 0.01f || abs(s.ry) > 0.01f) {
+            lookTickRunning = true
+            handler.removeCallbacks(tickRunnable)
+            handler.post(tickRunnable)
+        }
+    }
+
+    private fun stopLookTick() {
+        lookTickRunning = false
+        handler.removeCallbacks(tickRunnable)
+        lookAccX = 0f
+        lookAccY = 0f
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -188,19 +215,33 @@ class GamepadActivity : ComponentActivity() {
         }
         refreshConnectionDot()
         refreshHudPills()
-        handler.removeCallbacks(tickRunnable)
-        handler.post(tickRunnable)
+        startLookTickIfNeeded()
     }
 
     override fun onPause() {
         super.onPause()
-        handler.removeCallbacks(tickRunnable)
+        stopLookTick()
         releaseAllActiveOutputs()
         wifiPc.removeStateListener(wifiStateListener)
         wifiPc.removeGamepadStatusListener(gamepadStatusListener)
         if (nativeGamepadRequested) {
             wifiPc.setGamepadEnabled(false)
             nativeGamepadRequested = false
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // If leaving the app directly from Gamepad (Home / Recents / screen off) rather than
+        // returning to MainActivity, flush the gamepad-unplug frame and close the Wi-Fi PC socket
+        // right away instead of waiting for HeadlessIdleReaper's 25s timer.
+        if (!isChangingConfigurations && !com.nic.lgpower.core.HeadlessIdleReaper.isUiForeground) {
+            com.nic.lgpower.core.AppExecutors.io {
+                wifiPc.flushPendingActions(200L)
+                if (!com.nic.lgpower.core.HeadlessIdleReaper.isUiForeground) {
+                    wifiPc.disconnect()
+                }
+            }
         }
     }
 
@@ -406,6 +447,7 @@ class GamepadActivity : ComponentActivity() {
 
     private fun switchControlMode(next: GamepadControlMode, persist: Boolean) {
         if (controlMode == next) return
+        stopLookTick()
         releaseAllActiveOutputs()
         if (controlMode == GamepadControlMode.XBOX_360 && nativeGamepadRequested) {
             wifiPc.setGamepadEnabled(false)
@@ -454,35 +496,43 @@ class GamepadActivity : ComponentActivity() {
             sendXboxReportIfChanged()
         } else {
             syncKbmBindings()
+            val s = gamepadView.state
+            if (abs(s.rx) > 0.01f || abs(s.ry) > 0.01f) {
+                startLookTickIfNeeded()
+            } else if (lookTickRunning) {
+                stopLookTick()
+            }
         }
     }
 
-    private fun onFrameTick() {
-        if (!wifiPc.isConnected()) return
-        if (controlMode == GamepadControlMode.XBOX_360) {
-            sendXboxReportIfChanged()
-        } else {
-            syncKbmBindings()
-            val rx = gamepadView.state.rx
-            val ry = gamepadView.state.ry
-            if (abs(rx) > 0.01f || abs(ry) > 0.01f) {
-                // Smooth quadratic response curve for comfortable camera aiming
-                val curveX = rx * (0.35f + 0.65f * abs(rx))
-                val curveY = ry * (0.35f + 0.65f * abs(ry))
-                lookAccX += curveX * lookSensitivity
-                lookAccY += (-curveY) * lookSensitivity
-                val dx = lookAccX.toInt()
-                val dy = lookAccY.toInt()
-                if (dx != 0 || dy != 0) {
-                    lookAccX -= dx
-                    lookAccY -= dy
-                    wifiPc.move(dx, dy)
-                }
-            } else {
-                lookAccX = 0f
-                lookAccY = 0f
+    /**
+     * Advances smooth right-stick camera look in KB+Mouse mode.
+     * Returns `true` while the right stick remains deflected so [tickRunnable] stays scheduled
+     * only during active aiming (0 CPU wakeups/sec when idle or in Xbox 360 mode).
+     */
+    private fun stepKbmRightStickLook(): Boolean {
+        val rx = gamepadView.state.rx
+        val ry = gamepadView.state.ry
+        if (abs(rx) <= 0.01f && abs(ry) <= 0.01f) {
+            lookAccX = 0f
+            lookAccY = 0f
+            return false
+        }
+        if (wifiPc.isConnected()) {
+            // Smooth quadratic response curve for comfortable camera aiming
+            val curveX = rx * (0.35f + 0.65f * abs(rx))
+            val curveY = ry * (0.35f + 0.65f * abs(ry))
+            lookAccX += curveX * lookSensitivity
+            lookAccY += (-curveY) * lookSensitivity
+            val dx = lookAccX.toInt()
+            val dy = lookAccY.toInt()
+            if (dx != 0 || dy != 0) {
+                lookAccX -= dx
+                lookAccY -= dy
+                wifiPc.move(dx, dy)
             }
         }
+        return true
     }
 
     private fun sendXboxReportIfChanged() {
@@ -514,7 +564,8 @@ class GamepadActivity : ComponentActivity() {
 
     private fun syncKbmBindings() {
         val s = gamepadView.state
-        val desired = LinkedHashSet<GamepadBinding>()
+        val desired = desiredBindingsScratch
+        desired.clear()
         fun check(btn: GamepadButton, active: Boolean) {
             if (!active) return
             val b = bindings[btn]
