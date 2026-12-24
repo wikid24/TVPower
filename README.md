@@ -3,6 +3,7 @@
 <p align="center">
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/wikid24/TVPower?label=release&color=e63946" alt="Latest release"></a>
   <a href="docs/USER_GUIDE.md"><img src="https://img.shields.io/badge/docs-User%20Guide-2563eb" alt="User Guide"></a>
+  <a href="docs/PRIVACY.md"><img src="https://img.shields.io/badge/privacy-Policy-16a34a" alt="Privacy Policy"></a>
 </p>
 
 **TV Power** is a free, open-source Android remote for **LG webOS**, **Samsung Tizen**, **Sony Bravia**, **Vizio SmartCast**, **Roku**, **Amazon Fire TV**, **Android TV / Google TV**, **NVIDIA Shield**, **Kodi**, **Plex**, **Jellyfin**, and **PCs (Wi-Fi & Bluetooth)**. Control every screen in your living room from one fast, clean app — no ads, no accounts, nothing tracked.
