@@ -30,7 +30,7 @@
         <LinearLayout android:id="@+id/pc_mouse_buttons_row" android:layout_width="match_parent" android:layout_height="36dp" android:layout_gravity="bottom" android:layout_marginHorizontal="1.5dp" android:layout_marginBottom="1.5dp" android:layoutDirection="ltr" android:splitMotionEvents="true" android:orientation="vertical">
             <View android:id="@+id/pc_mouse_buttons_hdiv" android:layout_width="match_parent" android:layout_height="1dp" />
             <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:splitMotionEvents="true" android:orientation="horizontal">
-                <TextView android:id="@+id/btn_pc_left_click" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="@string/remote_left" android:clickable="true" android:focusable="true" />
+                <TextView android:id="@+id/btn_pc_left_click" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="@string/pc_left_click_desc" android:clickable="true" android:focusable="true" />
                 <View android:id="@+id/pc_mouse_buttons_vdiv" android:layout_width="1dp" android:layout_height="match_parent" />
                 <TextView android:id="@+id/btn_pc_right_click" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="@string/pc_right_click_desc" android:clickable="true" android:focusable="true" />
             </LinearLayout>

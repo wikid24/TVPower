@@ -1313,6 +1313,7 @@
     <string name="settings_pc_now_playing_off">Off</string>
     <string name="settings_pc_show_mouse_buttons">Show Mouse Click Buttons</string>
     <string name="settings_pc_show_mouse_buttons_sub">Show integrated Left / Right click zone inside trackpad (supports hold &amp; drag)</string>
+    <string name="pc_left_click_desc">Left click</string>
     <string name="pc_right_click_desc">Right click</string>
     <string name="settings_swap_pills">Swap Volume &amp; Right Pill</string>
     <string name="settings_swap_pills_sub">Move Volume to the right side of the D-Pad for easier right-handed reach</string>

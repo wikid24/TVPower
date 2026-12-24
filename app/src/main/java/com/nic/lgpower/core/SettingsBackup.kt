@@ -79,7 +79,10 @@ object SettingsBackup {
     private const val MAX_PREF_STRING_LEN = 512 * 1024
 
     internal fun isExcludedKey(key: String): Boolean =
-        key in EXCLUDED_PREF_KEYS || EXCLUDED_PREF_PREFIXES.any { key.startsWith(it) }
+        key in EXCLUDED_PREF_KEYS ||
+            EXCLUDED_PREF_PREFIXES.any { key.startsWith(it) } ||
+            key.contains("_demo_") ||
+            key.endsWith("_demo")
 
     internal fun isSafePrefKey(key: String): Boolean {
         if (key.isEmpty() || key.length > MAX_PREF_KEY_LEN) return false
@@ -178,8 +181,36 @@ object SettingsBackup {
     ): ByteArray {
         val payload = JSONObject()
 
+        // Strip Developer Preview demo devices (`demo_*`) from `tvs` and repair `active_tv` if
+        // the user exported a backup while Developer Preview Mode was active.
+        val sanitized = LinkedHashMap<String, Any?>(prefsAll)
+        val rawTvs = sanitized["tvs"] as? String
+        if (rawTvs != null) {
+            runCatching {
+                val arr = JSONArray(rawTvs)
+                val realArr = JSONArray()
+                var firstRealId: String? = null
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", "")
+                    if (DemoMode.isDemoId(id)) continue
+                    if (firstRealId == null && id.isNotBlank()) firstRealId = id
+                    realArr.put(obj)
+                }
+                sanitized["tvs"] = realArr.toString()
+                val activeId = sanitized["active_tv"] as? String
+                if (DemoMode.isDemoId(activeId)) {
+                    val prevReal = (prefsAll["dev_demo_prev_active_id"] as? String)
+                        ?.takeIf { it.isNotBlank() && !DemoMode.isDemoId(it) }
+                    val fallback = prevReal ?: firstRealId
+                    if (fallback != null) sanitized["active_tv"] = fallback
+                    else sanitized.remove("active_tv")
+                }
+            }
+        }
+
         val prefsArray = JSONArray()
-        for ((key, rawValue) in prefsAll.entries.sortedBy { it.key }) {
+        for ((key, rawValue) in sanitized.entries.sortedBy { it.key }) {
             if (isExcludedKey(key) || rawValue == null) continue
             val entry = encodePrefEntry(key, rawValue) ?: continue
             prefsArray.put(entry)

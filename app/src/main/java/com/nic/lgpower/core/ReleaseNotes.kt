@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(116, "1.68.1", "2026-12-24", listOf(
+            "Fixed .tvpower Backup exporting Developer Preview demo devices and demo shortcuts when Developer Preview Mode is turned on, and restored active_tv to the real active device automatically",
+            "Prevented Fullscreen Touchpad Overlay hint text from overlapping visible Left/Right scroll wheels and aligned the PC Trackpad Left Click TalkBack accessibility label",
+        )),
         Release(115, "1.68.0", "2026-12-24", listOf(
             "Fixed NVIDIA Shield getting stuck on \"Use the keyboard on your mobile device\" when switching to another device or closing TV Power: stopped sending port-8987 IME queries on connect and routed Shield D-pad and text input cleanly over Android TV Remote Protocol v2 (port 6466) so Gboard stays intact",
             "Rebuilt NVIDIA Shield & Android TV typing for instant response and consistent mid-sentence editing: fixed RemoteImeShowRequest counter parsing that caused dropped characters and delays, switched to atomic in-place range edits (~20–50 ms per edit) with zero UI debounce, kept automatic keyboard popup on Shield text fields, and moved IME sync to a dedicated worker lane",

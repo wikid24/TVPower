@@ -254,6 +254,44 @@ class SettingsBackupTest {
         assertTrue(dest.getBoolean("tv_hdmi_link_auto_pc1", false))
     }
 
+    @Test
+    fun backupExcludesDeveloperPreviewDemoDevicesAndDemoPrefs() {
+        val rawPrefs = mapOf(
+            "tvs" to """[{"id":"real1","name":"Living Room LG","ip":"192.168.1.10","mac":"","clientKey":"k","type":"webos"},{"id":"demo_webos","name":"Demo · LG OLED","ip":"192.0.2.10","mac":"","clientKey":"demo","type":"webos"},{"id":"demo_shield","name":"Demo · Shield","ip":"192.0.2.13","mac":"","clientKey":"demo","type":"shield"}]""",
+            "active_tv" to "demo_shield",
+            "dev_demo_mode_enabled" to true,
+            "dev_demo_prev_active_id" to "real1",
+            "app_shortcuts_real1" to """[{"id":"netflix","title":"Netflix"}]""",
+            "app_shortcuts_demo_webos" to """[{"id":"demo.youtube","title":"YouTube"}]""",
+            "app_shortcuts_demo_shield" to """[{"id":"demo.netflix","title":"Netflix"}]""",
+            "air_mouse_scroll_side_demo_shield" to "right",
+        )
+
+        val bytes = SettingsBackup.encodeBackup(
+            prefsAll = rawPrefs,
+            customThemes = emptyMap(),
+            passphrase = null,
+            appVersion = "1.68.0",
+            appVersionCode = 115,
+        )
+        val parsed = (SettingsBackup.inspect(bytes) as SettingsBackup.InspectResult.Ready).backup
+
+        assertEquals(1, parsed.summary.deviceCount)
+        assertFalse("dev_demo_mode_enabled" in parsed.prefs)
+        assertFalse("app_shortcuts_demo_webos" in parsed.prefs)
+        assertFalse("app_shortcuts_demo_shield" in parsed.prefs)
+        assertFalse("air_mouse_scroll_side_demo_shield" in parsed.prefs)
+        assertTrue("app_shortcuts_real1" in parsed.prefs)
+
+        val dest = memoryPrefs()
+        assertTrue(SettingsBackup.applyPrefs(dest, parsed.prefs, currentVersionCode = 115))
+        assertEquals("real1", dest.getString("active_tv", ""))
+        val restoredTvs = dest.getString("tvs", "") ?: ""
+        assertTrue(restoredTvs.contains("real1"))
+        assertFalse(restoredTvs.contains("demo_webos"))
+        assertFalse(restoredTvs.contains("demo_shield"))
+    }
+
     private fun memoryPrefs(initial: MutableMap<String, Any?> = LinkedHashMap()): SharedPreferences =
         com.nic.lgpower.testutil.InMemorySharedPreferences(initial)
 }

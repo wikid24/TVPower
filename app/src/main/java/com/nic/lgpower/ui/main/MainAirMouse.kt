@@ -348,8 +348,10 @@ internal fun MainActivity.refreshAirMouseUi() {
         gapIsStart = true,
         hasNeighborPill = showOverlayAirPill,
     )
-    styleScrollWheel(vOrNull(R.id.touchpad_air_mouse_scroll_left), visible = showOverlayScrollBase && scrollSide.showLeft)
-    styleScrollWheel(vOrNull(R.id.touchpad_air_mouse_scroll_right), visible = showOverlayScrollBase && scrollSide.showRight)
+    val showOverlayLeft = showOverlayScrollBase && scrollSide.showLeft
+    val showOverlayRight = showOverlayScrollBase && scrollSide.showRight
+    styleScrollWheel(vOrNull(R.id.touchpad_air_mouse_scroll_left), visible = showOverlayLeft)
+    styleScrollWheel(vOrNull(R.id.touchpad_air_mouse_scroll_right), visible = showOverlayRight)
     vOrNull<TextView>(R.id.touchpad_hint)?.apply {
         if (overlayVisible) {
             text = if (active) {
@@ -358,6 +360,9 @@ internal fun MainActivity.refreshAirMouseUi() {
                 getString(R.string.remote_touchpad_drag_hint)
             }
             if (active) visibility = View.VISIBLE
+            val leftPad = if (showOverlayLeft) (68f * d).toInt() else (20f * d).toInt()
+            val rightPad = if (showOverlayRight) (68f * d).toInt() else (20f * d).toInt()
+            setPadding(leftPad, paddingTop, rightPad, paddingBottom)
         }
     }
 
