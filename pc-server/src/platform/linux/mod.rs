@@ -3,6 +3,8 @@
 //! - tray: GTK3/AppIndicator3 system tray, desktop notifications, and server runner
 //! - service: systemd service + udev installer and CLI self-updater
 
+mod audio_media;
+mod gamepad;
 mod input;
 mod service;
 mod tray;

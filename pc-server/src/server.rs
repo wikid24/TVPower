@@ -6,11 +6,15 @@
 use crate::apps::{encode_apps_json, AppCatalog};
 use crate::auth::{generate_udp_key, AuthStore, PairDenied};
 use crate::protocol::{
-    decode_input_event, format_discovery_reply, parse_udp_motion, write_frame, FrameReader,
-    InputEvent, CAP_APP_LAUNCHER, CAP_KEY_REPEAT, DISCOVERY_MAGIC, DISCOVERY_PORT,
-    OP_APP_ICON_CHUNK, OP_APP_LIST_CHUNK, OP_AUTH, OP_AUTH_ERR, OP_AUTH_OK, OP_GET_APP_ICON,
-    OP_LAUNCH_APP, OP_LAUNCH_RESULT, OP_LED_STATE, OP_LIST_APPS, OP_PAIR_CHALLENGE, OP_PAIR_OK,
-    OP_PAIR_REQ, OP_PAIR_VERIFY, OP_PING, OP_PONG, TCP_PORT, UDP_PACKET_LEN, UDP_PORT,
+    decode_gamepad_report, decode_input_event, format_discovery_reply, parse_udp_gamepad,
+    parse_udp_motion, write_frame, FrameReader, GamepadReport, InputEvent, CAP_APP_LAUNCHER,
+    CAP_KEY_HOLD, CAP_KEY_REPEAT, DISCOVERY_MAGIC, DISCOVERY_PORT, GAMEPAD_STATUS_DRIVER_MISSING,
+    GAMEPAD_STATUS_NATIVE_ACTIVE, OP_APP_ICON_CHUNK, OP_APP_LIST_CHUNK,
+    OP_AUDIO_STATE, OP_AUTH, OP_AUTH_ERR, OP_AUTH_OK, OP_GAMEPAD_ENABLE, OP_GAMEPAD_STATE,
+    OP_GAMEPAD_STATUS, OP_GET_APP_ICON, OP_GET_AUDIO, OP_GET_NOW_PLAYING, OP_LAUNCH_APP,
+    OP_LAUNCH_RESULT, OP_LED_STATE, OP_LIST_APPS, OP_NOW_PLAYING_STATE, OP_PAIR_CHALLENGE,
+    OP_PAIR_OK, OP_PAIR_REQ, OP_PAIR_VERIFY, OP_PING, OP_PONG, OP_SET_AUDIO_DEVICE,
+    OP_SET_AUDIO_VOLUME, TCP_PORT, UDP_GAMEPAD_PACKET_LEN, UDP_PACKET_LEN, UDP_PORT,
 };
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -31,6 +35,35 @@ pub trait InputBackend: Send + Sync + 'static {
     fn lock_led_mask(&self) -> Option<u8> {
         None
     }
+    /// Optional platform capabilities (e.g. CAP_AUDIO_CONTROL | CAP_NOW_PLAYING | CAP_GAMEPAD_XINPUT).
+    fn capabilities(&self) -> u8 {
+        0
+    }
+    /// Queries master volume, mute state, and active/available audio outputs as compact JSON.
+    fn query_audio_state_json(&self) -> Option<String> {
+        None
+    }
+    /// Switches the default system audio playback output by platform device ID.
+    fn set_audio_device(&self, _device_id: &str) -> bool {
+        false
+    }
+    /// Sets master audio volume (0..=100, or 255 to keep current) and mute mode (0=keep,1=mute,2=unmute,3=toggle).
+    fn set_audio_volume(&self, _volume_pct: u8, _mute_mode: u8) -> bool {
+        false
+    }
+    /// Queries current OS Now Playing media metadata as compact JSON.
+    fn query_now_playing_json(&self) -> Option<String> {
+        None
+    }
+    /// Hints that a media transport key was just triggered so Session-1 helpers refresh immediately.
+    fn notify_media_changed(&self) {}
+    /// Lazily plugs in or unplugs the native virtual Xbox 360 gamepad.
+    /// Returns `GAMEPAD_STATUS_*`.
+    fn set_gamepad_enabled(&self, _enabled: bool) -> u8 {
+        GAMEPAD_STATUS_DRIVER_MISSING
+    }
+    /// Submits a 12-byte Xbox 360 controller state report.
+    fn submit_gamepad_report(&self, _report: &GamepadReport) {}
 }
 
 #[derive(Debug, Clone)]
@@ -109,6 +142,7 @@ impl LogBuffer {
 struct UdpSession {
     peer_ip: IpAddr,
     last_seq: u32,
+    last_gamepad_seq: u32,
     logged_first_packet: bool,
 }
 
@@ -315,41 +349,61 @@ pub fn start_server(
                         Ok(r) => r,
                         Err(_) => continue,
                     };
-                    if n != UDP_PACKET_LEN {
-                        continue;
-                    }
-                    let Some(pkt) = parse_udp_motion(&buf[..n]) else {
-                        continue;
-                    };
-                    let mut first_pkt = false;
-                    let accept = {
-                        let mut guard = sessions_u.lock().unwrap_or_else(|e| e.into_inner());
-                        if let Some(sess) = guard.get_mut(&pkt.udp_key) {
-                            let diff = pkt.seq.wrapping_sub(sess.last_seq);
-                            if sess.peer_ip == src.ip() && diff > 0 && diff < 0x8000_0000 {
-                                sess.last_seq = pkt.seq;
-                                if !sess.logged_first_packet {
-                                    sess.logged_first_packet = true;
-                                    first_pkt = true;
+                    if n == UDP_PACKET_LEN {
+                        let Some(pkt) = parse_udp_motion(&buf[..n]) else {
+                            continue;
+                        };
+                        let mut first_pkt = false;
+                        let accept = {
+                            let mut guard = sessions_u.lock().unwrap_or_else(|e| e.into_inner());
+                            if let Some(sess) = guard.get_mut(&pkt.udp_key) {
+                                let diff = pkt.seq.wrapping_sub(sess.last_seq);
+                                if sess.peer_ip == src.ip() && diff > 0 && diff < 0x8000_0000 {
+                                    sess.last_seq = pkt.seq;
+                                    if !sess.logged_first_packet {
+                                        sess.logged_first_packet = true;
+                                        first_pkt = true;
+                                    }
+                                    true
+                                } else {
+                                    false
                                 }
-                                true
                             } else {
                                 false
                             }
-                        } else {
-                            false
+                        };
+                        if first_pkt {
+                            log_u.push(format!("UDP low-latency motion active from {}", src.ip()));
                         }
-                    };
-                    if first_pkt {
-                        log_u.push(format!("UDP low-latency motion active from {}", src.ip()));
-                    }
-                    if accept {
-                        backend_u.inject(&InputEvent::MouseMove {
-                            dx: pkt.dx,
-                            dy: pkt.dy,
-                            wheel: pkt.wheel,
-                            pan: pkt.pan,
-                        });
+                        if accept {
+                            backend_u.inject(&InputEvent::MouseMove {
+                                dx: pkt.dx,
+                                dy: pkt.dy,
+                                wheel: pkt.wheel,
+                                pan: pkt.pan,
+                            });
+                        }
+                    } else if n == UDP_GAMEPAD_PACKET_LEN {
+                        let Some(pkt) = parse_udp_gamepad(&buf[..n]) else {
+                            continue;
+                        };
+                        let accept = {
+                            let mut guard = sessions_u.lock().unwrap_or_else(|e| e.into_inner());
+                            if let Some(sess) = guard.get_mut(&pkt.udp_key) {
+                                let diff = pkt.seq.wrapping_sub(sess.last_gamepad_seq);
+                                if sess.peer_ip == src.ip() && diff > 0 && diff < 0x8000_0000 {
+                                    sess.last_gamepad_seq = pkt.seq;
+                                    true
+                                } else {
+                                    false
+                                }
+                            } else {
+                                false
+                            }
+                        };
+                        if accept {
+                            backend_u.submit_gamepad_report(&pkt.report);
+                        }
                     }
                 }
             })?;
@@ -461,6 +515,12 @@ fn handle_tcp_client(
     let mut active_udp_key: Option<[u8; 8]> = None;
     let mut client_name = addr.ip().to_string();
     let mut last_led_mask: Option<u8> = None;
+    let mut last_audio_json: Option<String> = None;
+    let mut last_now_playing_json: Option<String> = None;
+    let mut last_np_poll = Instant::now();
+    let mut last_audio_poll = Instant::now();
+    let mut fast_np_until: Option<Instant> = None;
+    let mut client_gamepad_enabled = false;
 
     let push_leds_if_changed = |stream: &mut TcpStream,
                                 backend: &Arc<dyn InputBackend>,
@@ -472,6 +532,40 @@ fn handle_tcp_client(
                 if write_frame(stream, OP_LED_STATE, &[mask]).is_err() {
                     return false;
                 }
+            }
+        }
+        true
+    };
+
+    let push_audio_state = |stream: &mut TcpStream,
+                            backend: &Arc<dyn InputBackend>,
+                            last: &mut Option<String>,
+                            force: bool|
+     -> bool {
+        if let Some(json) = backend.query_audio_state_json() {
+            if force || last.as_deref() != Some(json.as_str()) {
+                let slice = truncate_utf8_bytes(&json, crate::protocol::MAX_FRAME_LEN - 1);
+                if write_frame(stream, OP_AUDIO_STATE, slice.as_bytes()).is_err() {
+                    return false;
+                }
+                *last = Some(json);
+            }
+        }
+        true
+    };
+
+    let push_now_playing = |stream: &mut TcpStream,
+                            backend: &Arc<dyn InputBackend>,
+                            last: &mut Option<String>,
+                            force: bool|
+     -> bool {
+        if let Some(json) = backend.query_now_playing_json() {
+            if force || last.as_deref() != Some(json.as_str()) {
+                let slice = truncate_utf8_bytes(&json, crate::protocol::MAX_FRAME_LEN - 1);
+                if write_frame(stream, OP_NOW_PLAYING_STATE, slice.as_bytes()).is_err() {
+                    return false;
+                }
+                *last = Some(json);
             }
         }
         true
@@ -499,9 +593,29 @@ fn handle_tcp_client(
         let (op, payload) = match frame_reader.next_frame(&mut stream) {
             Ok(Some(f)) => f,
             Ok(None) => {
-                if authenticated && !push_leds_if_changed(&mut stream, &backend, &mut last_led_mask)
-                {
-                    break;
+                if authenticated {
+                    if !push_leds_if_changed(&mut stream, &backend, &mut last_led_mask) {
+                        break;
+                    }
+                    let np_interval = if fast_np_until.is_some_and(|until| Instant::now() < until) {
+                        Duration::from_millis(150)
+                    } else {
+                        fast_np_until = None;
+                        Duration::from_secs(3)
+                    };
+                    if last_np_poll.elapsed() >= np_interval {
+                        last_np_poll = Instant::now();
+                        if !push_now_playing(&mut stream, &backend, &mut last_now_playing_json, false) {
+                            break;
+                        }
+                    }
+                    if last_audio_poll.elapsed() >= Duration::from_secs(6) {
+                        last_audio_poll = Instant::now();
+                        if !push_audio_state(&mut stream, &backend, &mut last_audio_json, false) {
+                            break;
+                        }
+                        crate::platform::trim_working_set();
+                    }
                 }
                 continue;
             }
@@ -600,6 +714,7 @@ fn handle_tcp_client(
                             UdpSession {
                                 peer_ip: addr.ip(),
                                 last_seq: 0,
+                                last_gamepad_seq: 0,
                                 logged_first_packet: false,
                             },
                         );
@@ -638,6 +753,7 @@ fn handle_tcp_client(
                             UdpSession {
                                 peer_ip: addr.ip(),
                                 last_seq: 0,
+                                last_gamepad_seq: 0,
                                 logged_first_packet: false,
                             },
                         );
@@ -654,13 +770,31 @@ fn handle_tcp_client(
                         });
                         let mut auth_ok = Vec::with_capacity(9);
                         auth_ok.extend_from_slice(&udp_key);
-                        auth_ok.push(CAP_KEY_REPEAT | CAP_APP_LAUNCHER);
+                        auth_ok.push(
+                            CAP_KEY_REPEAT
+                                | CAP_APP_LAUNCHER
+                                | CAP_KEY_HOLD
+                                | backend.capabilities(),
+                        );
                         if write_frame(&mut stream, OP_AUTH_OK, &auth_ok).is_err() {
                             break;
                         }
                         if !push_leds_if_changed(&mut stream, &backend, &mut last_led_mask) {
                             break;
                         }
+                        if !push_audio_state(&mut stream, &backend, &mut last_audio_json, true)
+                            || !push_now_playing(
+                                &mut stream,
+                                &backend,
+                                &mut last_now_playing_json,
+                                true,
+                            )
+                        {
+                            break;
+                        }
+                        last_np_poll = Instant::now();
+                        last_audio_poll = Instant::now();
+                        crate::platform::trim_working_set();
                     } else {
                         log.push(format!("Token rejected from {} (needs re-pairing)", addr.ip()));
                         thread::sleep(FAILED_AUTH_DELAY);
@@ -768,6 +902,70 @@ fn handle_tcp_client(
             continue;
         }
 
+        if op == OP_GET_AUDIO {
+            if !push_audio_state(&mut stream, &backend, &mut last_audio_json, true) {
+                break;
+            }
+            continue;
+        }
+
+        if op == OP_SET_AUDIO_DEVICE {
+            if let Ok(dev_id) = std::str::from_utf8(&payload) {
+                let trimmed = dev_id.trim();
+                if !trimmed.is_empty() && backend.set_audio_device(trimmed) {
+                    log.push(format!("Audio output switched by '{}'", client_name));
+                }
+            }
+            if !push_audio_state(&mut stream, &backend, &mut last_audio_json, true) {
+                break;
+            }
+            continue;
+        }
+
+        if op == OP_SET_AUDIO_VOLUME {
+            if payload.len() >= 2 {
+                let vol = payload[0];
+                let mute_mode = payload[1];
+                let _ = backend.set_audio_volume(vol, mute_mode);
+            }
+            if !push_audio_state(&mut stream, &backend, &mut last_audio_json, true) {
+                break;
+            }
+            continue;
+        }
+
+        if op == OP_GET_NOW_PLAYING {
+            backend.notify_media_changed();
+            fast_np_until = Some(Instant::now() + Duration::from_secs(2));
+            if !push_now_playing(&mut stream, &backend, &mut last_now_playing_json, true) {
+                break;
+            }
+            continue;
+        }
+
+        if op == OP_GAMEPAD_ENABLE {
+            let enable = payload.first().copied().unwrap_or(0) != 0;
+            let status = backend.set_gamepad_enabled(enable);
+            client_gamepad_enabled = enable && status == GAMEPAD_STATUS_NATIVE_ACTIVE;
+            log.push(format!(
+                "Virtual Xbox 360 gamepad {} for '{}' (status={})",
+                if enable { "requested" } else { "disabled" },
+                client_name,
+                status
+            ));
+            if write_frame(&mut stream, OP_GAMEPAD_STATUS, &[status]).is_err() {
+                break;
+            }
+            continue;
+        }
+
+        if op == OP_GAMEPAD_STATE {
+            if let Some(report) = decode_gamepad_report(&payload) {
+                backend.submit_gamepad_report(&report);
+            }
+            continue;
+        }
+
         if let Some(mut ev) = decode_input_event(op, &payload) {
             if let InputEvent::TextUtf8(ref mut s) = ev {
                 if s.chars().count() > MAX_TEXT_CHARS_PER_FRAME {
@@ -777,6 +975,14 @@ fn handle_tcp_client(
             let is_lock_key = matches!(
                 ev,
                 InputEvent::KeyTap { hid_code: 0x39 | 0x47 | 0x53, .. }
+            );
+            let is_volume_consumer = matches!(
+                ev,
+                InputEvent::ConsumerTap { usage: 0x00E2 | 0x00E9 | 0x00EA }
+            );
+            let is_media_consumer = matches!(
+                ev,
+                InputEvent::ConsumerTap { usage: 0x00CD | 0x00B5 | 0x00B6 | 0x00B7 }
             );
             if let InputEvent::SystemAction { action } = ev {
                 log.push(format!("System action 0x{:02X} requested by '{}'", action, client_name));
@@ -788,7 +994,25 @@ fn handle_tcp_client(
                     break;
                 }
             }
+            if is_volume_consumer {
+                thread::sleep(Duration::from_millis(30));
+                if !push_audio_state(&mut stream, &backend, &mut last_audio_json, false) {
+                    break;
+                }
+            }
+            if is_media_consumer {
+                backend.notify_media_changed();
+                fast_np_until = Some(Instant::now() + Duration::from_millis(2200));
+                thread::sleep(Duration::from_millis(120));
+                if !push_now_playing(&mut stream, &backend, &mut last_now_playing_json, false) {
+                    break;
+                }
+            }
         }
+    }
+
+    if client_gamepad_enabled {
+        let _ = backend.set_gamepad_enabled(false);
     }
 
     if let Some(key) = active_udp_key {

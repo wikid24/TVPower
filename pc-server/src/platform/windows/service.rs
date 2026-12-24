@@ -106,10 +106,16 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                         let _ = s.set_write_timeout(Some(Duration::from_millis(500)));
                         let mut line = String::new();
                         if let Ok(cloned) = s.try_clone() {
-                            let mut br = BufReader::new(cloned.take(128));
+                            let mut br = BufReader::new(cloned.take(1024));
                             let _ = br.read_line(&mut line);
                         }
-                        match line.trim() {
+                        let trimmed_cmd = line.trim();
+                        if let Some(np_json) = trimmed_cmd.strip_prefix("NP|") {
+                            super::audio_media::update_service_now_playing(np_json);
+                            let _ = writeln!(s, "OK");
+                            continue;
+                        }
+                        match trimmed_cmd {
                             "CLEAR" => {
                                 auth_ipc.clear_tokens();
                                 log_ipc.push("Cleared all paired devices.");
@@ -163,14 +169,16 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                                     .map(|(_, c)| c.clone())
                                     .unwrap_or_default();
                                 let locked = if auth_ipc.is_pairing_locked() { 1 } else { 0 };
+                                let media_gen = super::audio_media::media_hint_gen();
                                 let _ = writeln!(
                                     s,
-                                    "STATUS|{}|{}|{}|{}|{}",
+                                    "STATUS|{}|{}|{}|{}|{}|{}",
                                     conn,
                                     pin,
                                     pin_who,
                                     auth_ipc.paired_count(),
-                                    locked
+                                    locked,
+                                    media_gen
                                 );
                             }
                         }

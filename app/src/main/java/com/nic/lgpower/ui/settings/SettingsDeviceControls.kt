@@ -370,6 +370,45 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
             refreshDeviceSpecificUi()
             hubController.refreshSummaries()
         }
+
+        // Wi-Fi PC Audio, Gamepad & Now Playing visibility toggles
+        val wifiToolsVis = if (isWifiPc) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_pc_show_audio).visibility = wifiToolsVis
+        findViewById<View>(R.id.row_pc_show_gamepad).visibility = wifiToolsVis
+        findViewById<View>(R.id.row_pc_show_now_playing).visibility = wifiToolsVis
+        val showAudioSwitch = findViewById<Switch>(R.id.switch_pc_show_audio)
+        showAudioSwitch.setOnCheckedChangeListener(null)
+        showAudioSwitch.isChecked = PcModePrefs.isShowAudioButton(prefs, pcId)
+        showAudioSwitch.setOnCheckedChangeListener { _, checked ->
+            PcModePrefs.setShowAudioButton(prefs, pcId, checked)
+        }
+        val showGamepadSwitch = findViewById<Switch>(R.id.switch_pc_show_gamepad)
+        showGamepadSwitch.setOnCheckedChangeListener(null)
+        showGamepadSwitch.isChecked = PcModePrefs.isShowGamepadButton(prefs, pcId)
+        showGamepadSwitch.setOnCheckedChangeListener { _, checked ->
+            PcModePrefs.setShowGamepadButton(prefs, pcId, checked)
+        }
+        val nowPlayingRow = findViewById<View>(R.id.row_pc_show_now_playing)
+        val nowPlayingVal = findViewById<TextView>(R.id.tv_pc_now_playing_value)
+        fun nowPlayingLocLabel(loc: PcModePrefs.NowPlayingLocation): String = getString(
+            when (loc) {
+                PcModePrefs.NowPlayingLocation.TRACKPAD -> R.string.settings_pc_now_playing_trackpad
+                PcModePrefs.NowPlayingLocation.MORE_MENU -> R.string.settings_pc_now_playing_more
+                PcModePrefs.NowPlayingLocation.HIDDEN -> R.string.settings_pc_now_playing_off
+            },
+        )
+        nowPlayingVal.text = nowPlayingLocLabel(PcModePrefs.getNowPlayingLocation(prefs, pcId))
+        nowPlayingRow.setOnClickListener {
+            val cur = PcModePrefs.getNowPlayingLocation(prefs, pcId)
+            val items = PcModePrefs.NowPlayingLocation.entries.map { loc ->
+                Triple(loc.key, nowPlayingLocLabel(loc), loc == cur)
+            }
+            showPickerSheet(getString(R.string.settings_pc_now_playing_bar), items) { key ->
+                val chosen = PcModePrefs.NowPlayingLocation.fromKey(key) ?: return@showPickerSheet
+                PcModePrefs.setNowPlayingLocation(prefs, pcId, chosen)
+                nowPlayingVal.text = nowPlayingLocLabel(chosen)
+            }
+        }
         syncCardDividers(findViewById(R.id.group_pc_controls))
 
         findViewById<View>(R.id.row_add_shield_app).visibility = View.GONE

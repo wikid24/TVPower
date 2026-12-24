@@ -13,6 +13,10 @@ interface PcInputSink {
     fun setMouseButton(buttonBit: Int, down: Boolean)
     fun click(buttonBit: Int)
     fun setModifier(modBit: Int, down: Boolean)
+    /** Holds or releases a standard USB HID key (used by Gamepad Keyboard+Mouse Mode). */
+    fun sendKeyState(keyCode: Int, down: Boolean) {
+        if (down) sendKeyTap(keyCode)
+    }
     fun sendKeyTap(keyCode: Int, modifiers: Int = 0)
     /** Fast repeated key tap for text-editing cursor movement and multi-backspace. */
     fun sendKeyRepeat(keyCode: Int, count: Int, modifiers: Int = 0) {

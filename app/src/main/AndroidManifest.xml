@@ -78,6 +78,13 @@
             android:label="@string/manifest_label_setup"
             android:windowSoftInputMode="adjustResize|stateHidden" />
 
+        <!-- Landscape Hybrid PC Gamepad Controller -->
+        <activity
+            android:name=".ui.pc.GamepadActivity"
+            android:exported="false"
+            android:label="@string/pc_gamepad_title"
+            android:screenOrientation="sensorLandscape" />
+
         <!-- Unified Widget Config / Reconfigure screen -->
         <activity
             android:name=".ui.widgets.WidgetConfigActivity"

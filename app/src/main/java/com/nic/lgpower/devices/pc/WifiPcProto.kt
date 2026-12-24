@@ -26,6 +26,10 @@ object WifiPcProto {
     const val UDP_MAGIC_0: Byte = 0x54 // 'T'
     const val UDP_MAGIC_1: Byte = 0x50 // 'P'
     const val UDP_PACKET_LEN = 20
+    const val UDP_GAMEPAD_MAGIC_0: Byte = 0x54 // 'T'
+    const val UDP_GAMEPAD_MAGIC_1: Byte = 0x47 // 'G'
+    const val UDP_GAMEPAD_PACKET_LEN = 26
+    const val GAMEPAD_REPORT_LEN = 12
 
     // Client -> Server opcodes
     const val OP_PAIR_REQ = 0x01
@@ -45,11 +49,34 @@ object WifiPcProto {
     const val OP_LIST_APPS = 0x28
     const val OP_LAUNCH_APP = 0x29
     const val OP_GET_APP_ICON = 0x2A
+    const val OP_KEY_STATE = 0x2B
+    const val OP_GET_AUDIO = 0x2C
+    const val OP_SET_AUDIO_DEVICE = 0x2D
+    const val OP_SET_AUDIO_VOLUME = 0x2E
+    const val OP_GET_NOW_PLAYING = 0x2F
     const val OP_PING = 0x30
+    const val OP_GAMEPAD_ENABLE = 0x31
+    const val OP_GAMEPAD_STATE = 0x32
 
     // Optional server capability bitmask in OP_AUTH_OK byte 8 (backwards-compatible)
     const val CAP_KEY_REPEAT = 0x01
     const val CAP_APP_LAUNCHER = 0x02
+    const val CAP_AUDIO_CONTROL = 0x04
+    const val CAP_NOW_PLAYING = 0x08
+    const val CAP_GAMEPAD_XINPUT = 0x10
+    const val CAP_KEY_HOLD = 0x20
+
+    // Audio volume mute modes for OP_SET_AUDIO_VOLUME
+    const val AUDIO_MUTE_KEEP = 0
+    const val AUDIO_MUTE_SET = 1
+    const val AUDIO_MUTE_UNSET = 2
+    const val AUDIO_MUTE_TOGGLE = 3
+    const val AUDIO_VOLUME_KEEP = 255
+
+    // Gamepad status codes for OP_GAMEPAD_STATUS
+    const val GAMEPAD_STATUS_INACTIVE = 0
+    const val GAMEPAD_STATUS_NATIVE_ACTIVE = 1
+    const val GAMEPAD_STATUS_DRIVER_MISSING = 2
 
     // System action IDs for OP_SYS_ACTION (matching pc-server/src/protocol.rs)
     const val SYS_DISPLAY_INTERNAL = 0x01 // PC Screen Only
@@ -71,6 +98,9 @@ object WifiPcProto {
     const val OP_APP_LIST_CHUNK = 0x91
     const val OP_LAUNCH_RESULT = 0x92
     const val OP_APP_ICON_CHUNK = 0x93
+    const val OP_AUDIO_STATE = 0x94
+    const val OP_NOW_PLAYING_STATE = 0x95
+    const val OP_GAMEPAD_STATUS = 0x96
     const val OP_PONG = 0xB0
 
     const val MAX_FRAME_LEN = 4096
@@ -95,6 +125,30 @@ object WifiPcProto {
     )
 
     data class Frame(val op: Int, val payload: ByteArray)
+
+    data class PcAudioOutput(
+        val id: String,
+        val name: String,
+        val type: String, // "speakers", "headphones", "hdmi", "bt", "other"
+    )
+
+    data class PcAudioState(
+        val volume: Int, // 0..100
+        val muted: Boolean,
+        val activeId: String,
+        val devices: List<PcAudioOutput>,
+    )
+
+    data class PcNowPlaying(
+        val playing: Boolean,
+        val title: String,
+        val artist: String,
+        val source: String,
+        val canPrev: Boolean = true,
+        val canNext: Boolean = true,
+    ) {
+        val hasTrack: Boolean get() = title.isNotBlank() || artist.isNotBlank()
+    }
 
     fun parseDiscoveryReply(raw: String, senderIp: String): DiscoveredPc? {
         val trimmed = raw.trim()
@@ -233,6 +287,114 @@ object WifiPcProto {
 
     fun keyModPayload(modBit: Int, down: Boolean): ByteArray =
         byteArrayOf((modBit and 0xFF).toByte(), if (down) 1 else 0)
+
+    fun keyStatePayload(hidCode: Int, down: Boolean): ByteArray =
+        byteArrayOf((hidCode and 0xFF).toByte(), if (down) 1 else 0)
+
+    fun audioDevicePayload(deviceId: String): ByteArray =
+        deviceId.trim().take(256).toByteArray(StandardCharsets.UTF_8)
+
+    fun audioVolumePayload(volumePct: Int, muteMode: Int = AUDIO_MUTE_KEEP): ByteArray {
+        val v = if (volumePct == AUDIO_VOLUME_KEEP) AUDIO_VOLUME_KEEP else volumePct.coerceIn(0, 100)
+        return byteArrayOf((v and 0xFF).toByte(), (muteMode and 0xFF).toByte())
+    }
+
+    fun gamepadEnablePayload(enabled: Boolean): ByteArray =
+        byteArrayOf(if (enabled) 1 else 0)
+
+    fun encodeGamepadReport(
+        buttons: Int,
+        lt: Int,
+        rt: Int,
+        lx: Int,
+        ly: Int,
+        rx: Int,
+        ry: Int,
+        dst: ByteArray = ByteArray(GAMEPAD_REPORT_LEN),
+        offset: Int = 0,
+    ): ByteArray {
+        val clx = lx.coerceIn(-32768, 32767)
+        val cly = ly.coerceIn(-32768, 32767)
+        val crx = rx.coerceIn(-32768, 32767)
+        val cry = ry.coerceIn(-32768, 32767)
+        dst[offset] = ((buttons ushr 8) and 0xFF).toByte()
+        dst[offset + 1] = (buttons and 0xFF).toByte()
+        dst[offset + 2] = lt.coerceIn(0, 255).toByte()
+        dst[offset + 3] = rt.coerceIn(0, 255).toByte()
+        dst[offset + 4] = ((clx shr 8) and 0xFF).toByte()
+        dst[offset + 5] = (clx and 0xFF).toByte()
+        dst[offset + 6] = ((cly shr 8) and 0xFF).toByte()
+        dst[offset + 7] = (cly and 0xFF).toByte()
+        dst[offset + 8] = ((crx shr 8) and 0xFF).toByte()
+        dst[offset + 9] = (crx and 0xFF).toByte()
+        dst[offset + 10] = ((cry shr 8) and 0xFF).toByte()
+        dst[offset + 11] = (cry and 0xFF).toByte()
+        return dst
+    }
+
+    /** Encodes a 26-byte UDP gamepad datagram directly into [dst] (zero allocation on hot path). */
+    fun encodeUdpGamepad(
+        udpKey: ByteArray,
+        seq: Int,
+        buttons: Int,
+        lt: Int,
+        rt: Int,
+        lx: Int,
+        ly: Int,
+        rx: Int,
+        ry: Int,
+        dst: ByteArray = ByteArray(UDP_GAMEPAD_PACKET_LEN),
+    ): ByteArray {
+        require(udpKey.size == 8) { "udpKey must be 8 bytes" }
+        require(dst.size >= UDP_GAMEPAD_PACKET_LEN) { "dst must be at least $UDP_GAMEPAD_PACKET_LEN bytes" }
+        dst[0] = UDP_GAMEPAD_MAGIC_0
+        dst[1] = UDP_GAMEPAD_MAGIC_1
+        System.arraycopy(udpKey, 0, dst, 2, 8)
+        dst[10] = ((seq ushr 24) and 0xFF).toByte()
+        dst[11] = ((seq ushr 16) and 0xFF).toByte()
+        dst[12] = ((seq ushr 8) and 0xFF).toByte()
+        dst[13] = (seq and 0xFF).toByte()
+        encodeGamepadReport(buttons, lt, rt, lx, ly, rx, ry, dst, offset = 14)
+        return dst
+    }
+
+    fun parseAudioStateJson(raw: String): PcAudioState? {
+        if (raw.isBlank()) return null
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            val vol = obj.optInt("v", 0).coerceIn(0, 100)
+            val muted = obj.optBoolean("m", false)
+            val activeId = obj.optString("a", "")
+            val arr = obj.optJSONArray("d")
+            val devices = ArrayList<PcAudioOutput>(arr?.length() ?: 0)
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val d = arr.optJSONObject(i) ?: continue
+                    val id = d.optString("i").trim()
+                    val name = d.optString("n").trim()
+                    if (id.isEmpty() || name.isEmpty()) continue
+                    val type = d.optString("t", "other").trim().ifEmpty { "other" }
+                    devices.add(PcAudioOutput(id = id, name = name, type = type))
+                }
+            }
+            PcAudioState(volume = vol, muted = muted, activeId = activeId, devices = devices)
+        }.getOrNull()
+    }
+
+    fun parseNowPlayingJson(raw: String): PcNowPlaying? {
+        if (raw.isBlank()) return null
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            PcNowPlaying(
+                playing = obj.optBoolean("p", false),
+                title = obj.optString("t", "").trim(),
+                artist = obj.optString("a", "").trim(),
+                source = obj.optString("s", "").trim(),
+                canPrev = obj.optBoolean("pv", true),
+                canNext = obj.optBoolean("nx", true),
+            )
+        }.getOrNull()
+    }
 
     /** Wire format matches pc-server/src/protocol.rs OP_KEY_TAP: [mods: u8][hid_code: u8]. */
     fun keyTapPayload(hidCode: Int, modifiers: Int): ByteArray =

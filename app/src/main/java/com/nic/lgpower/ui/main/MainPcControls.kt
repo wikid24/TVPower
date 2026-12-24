@@ -100,6 +100,7 @@ internal fun MainActivity.setupPcModeControls() {
     findViewById<View>(R.id.pc_status_banner).setOnClickListener {
         reconnectActivePc(userTappedBanner = true)
     }
+    setupPcMediaAndAudioControls()
     setupPcInlineKeyboard()
 }
 

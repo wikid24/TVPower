@@ -136,6 +136,8 @@ pub enum Str {
     MenuUninstallService,
     MenuInstallService,
     MenuStartOnBoot,
+    MenuGamepadDriverReady,
+    MenuGamepadDriverInstall,
     MenuLockPairings,
     MenuClearPaired,
 
@@ -170,6 +172,10 @@ pub enum Str {
     DialogFirewallRemoveOk,
     DialogFirewallRemoveFailTitle,
     DialogFirewallRemoveFailBody,
+    DialogGamepadReadyTitle,
+    DialogGamepadReadyBody,
+    DialogGamepadInstallTitle,
+    DialogGamepadInstallBody,
 
     // Self-updater dialogs (Windows)
     DialogUpdateCheckTitle,
@@ -270,6 +276,8 @@ fn translate_en(key: Str) -> &'static str {
         Str::MenuUninstallService => "Uninstall Windows Service",
         Str::MenuInstallService => "Install Windows Service (One-Time Setup)",
         Str::MenuStartOnBoot => "Start on Windows Boot",
+        Str::MenuGamepadDriverReady => "Xbox 360 Gamepad Driver (ViGEmBus Ready)",
+        Str::MenuGamepadDriverInstall => "Xbox 360 Gamepad Driver (Install ViGEmBus)…",
         Str::MenuLockPairings => "Lock New Pairings",
         Str::MenuClearPaired => "Clear All Paired Devices",
 
@@ -302,6 +310,10 @@ fn translate_en(key: Str) -> &'static str {
         Str::DialogFirewallRemoveOk => "All TV Power Windows Firewall rules have been removed.",
         Str::DialogFirewallRemoveFailTitle => "TV Power PC Server — Firewall Removal Failed",
         Str::DialogFirewallRemoveFailBody => "Could not remove Windows Firewall rules:\n{0}",
+        Str::DialogGamepadReadyTitle => "TV Power PC Server — Xbox 360 Gamepad Ready",
+        Str::DialogGamepadReadyBody => "ViGEmBus is installed and ready on this PC.\n\nOpen Gamepad mode from TV Power on your phone to emulate a native Xbox 360 controller over Wi-Fi.",
+        Str::DialogGamepadInstallTitle => "TV Power PC Server — Install Xbox 360 Gamepad Driver",
+        Str::DialogGamepadInstallBody => "To emulate a native Xbox 360 controller on Windows, TV Power uses the free open-source ViGEmBus driver.\n\n• Keyboard + Mouse Gamepad Mode already works with no extra driver.\n• Installing ViGEmBus adds full analog Xbox 360 controller support in PC games.\n\nOpen the official ViGEmBus Releases download page now?",
 
         Str::DialogUpdateCheckTitle => "TV Power PC Server — Update Check",
         Str::DialogUpdateCheckFailed => "Could not check for updates:\n{0}",
@@ -371,6 +383,8 @@ fn translate_fr(key: Str) -> &'static str {
         Str::MenuUninstallService => "Désinstaller le service Windows",
         Str::MenuInstallService => "Installer le service Windows (configuration unique)",
         Str::MenuStartOnBoot => "Démarrer avec Windows",
+        Str::MenuGamepadDriverReady => "Pilote manette Xbox 360 (ViGEmBus prêt)",
+        Str::MenuGamepadDriverInstall => "Pilote manette Xbox 360 (Installer ViGEmBus)…",
         Str::MenuLockPairings => "Verrouiller les nouveaux appairages",
         Str::MenuClearPaired => "Effacer tous les appareils appairés",
 
@@ -403,6 +417,10 @@ fn translate_fr(key: Str) -> &'static str {
         Str::DialogFirewallRemoveOk => "Toutes les règles du pare-feu Windows pour TV Power ont été supprimées.",
         Str::DialogFirewallRemoveFailTitle => "TV Power PC Server — Échec de la suppression du pare-feu",
         Str::DialogFirewallRemoveFailBody => "Impossible de supprimer les règles du pare-feu Windows :\n{0}",
+        Str::DialogGamepadReadyTitle => "TV Power PC Server — Manette Xbox 360 prête",
+        Str::DialogGamepadReadyBody => "ViGEmBus est installé et prêt sur ce PC.\n\nOuvrez le mode Manette dans TV Power sur votre téléphone pour émuler une manette Xbox 360 native en Wi-Fi.",
+        Str::DialogGamepadInstallTitle => "TV Power PC Server — Installer le pilote manette Xbox 360",
+        Str::DialogGamepadInstallBody => "Pour émuler une manette Xbox 360 native sous Windows, TV Power utilise le pilote libre et gratuit ViGEmBus.\n\n• Le mode Manette Clavier + Souris fonctionne déjà sans pilote supplémentaire.\n• L'installation de ViGEmBus ajoute la prise en charge complète d'une manette Xbox 360 analogique dans les jeux PC.\n\nOuvrir la page officielle de téléchargement de ViGEmBus maintenant ?",
 
         Str::DialogUpdateCheckTitle => "TV Power PC Server — Recherche de mise à jour",
         Str::DialogUpdateCheckFailed => "Impossible de rechercher les mises à jour :\n{0}",

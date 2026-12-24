@@ -12,6 +12,9 @@ pub const DISCOVERY_REPLY_PREFIX: &str = "TVPOWER_PC_HERE";
 
 pub const UDP_MAGIC: [u8; 2] = [0x54, 0x50]; // "TP"
 pub const UDP_PACKET_LEN: usize = 20;
+pub const UDP_GAMEPAD_MAGIC: [u8; 2] = [0x54, 0x47]; // "TG"
+pub const UDP_GAMEPAD_PACKET_LEN: usize = 26;
+pub const GAMEPAD_REPORT_LEN: usize = 12;
 
 // Client -> Server TCP opcodes
 pub const OP_PAIR_REQ: u8 = 0x01;
@@ -31,11 +34,33 @@ pub const OP_KEY_REPEAT: u8 = 0x27;
 pub const OP_LIST_APPS: u8 = 0x28;
 pub const OP_LAUNCH_APP: u8 = 0x29;
 pub const OP_GET_APP_ICON: u8 = 0x2A;
+pub const OP_KEY_STATE: u8 = 0x2B;       // [hid_code: u8][down: u8 (0/1)]
+pub const OP_GET_AUDIO: u8 = 0x2C;       // [] -> OP_AUDIO_STATE
+pub const OP_SET_AUDIO_DEVICE: u8 = 0x2D;// [utf8 device_id] -> OP_AUDIO_STATE
+pub const OP_SET_AUDIO_VOLUME: u8 = 0x2E;// [volume_pct: u8 (0..=100 or 255=keep)][mute_mode: u8]
+pub const OP_GET_NOW_PLAYING: u8 = 0x2F; // [] -> OP_NOW_PLAYING_STATE
 pub const OP_PING: u8 = 0x30;
+pub const OP_GAMEPAD_ENABLE: u8 = 0x31;  // [enabled: u8 (0/1)] -> OP_GAMEPAD_STATUS
+pub const OP_GAMEPAD_STATE: u8 = 0x32;   // [12-byte GamepadReport]
 
 // Optional capability bitmask appended as byte 8 of OP_AUTH_OK
 pub const CAP_KEY_REPEAT: u8 = 0x01;
 pub const CAP_APP_LAUNCHER: u8 = 0x02;
+pub const CAP_AUDIO_CONTROL: u8 = 0x04;
+pub const CAP_NOW_PLAYING: u8 = 0x08;
+pub const CAP_GAMEPAD_XINPUT: u8 = 0x10;
+pub const CAP_KEY_HOLD: u8 = 0x20;
+
+// Audio volume mute modes for OP_SET_AUDIO_VOLUME
+pub const AUDIO_MUTE_KEEP: u8 = 0;
+pub const AUDIO_MUTE_SET: u8 = 1;
+pub const AUDIO_MUTE_UNSET: u8 = 2;
+pub const AUDIO_MUTE_TOGGLE: u8 = 3;
+
+// Gamepad status codes for OP_GAMEPAD_STATUS
+pub const GAMEPAD_STATUS_INACTIVE: u8 = 0;
+pub const GAMEPAD_STATUS_NATIVE_ACTIVE: u8 = 1;
+pub const GAMEPAD_STATUS_DRIVER_MISSING: u8 = 2;
 
 // System action IDs for OP_SYS_ACTION
 pub const SYS_DISPLAY_INTERNAL: u8 = 0x01; // PC Screen Only
@@ -57,6 +82,9 @@ pub const OP_LED_STATE: u8 = 0x90; // 1-byte USB HID LED bitmask (0x01 Num, 0x02
 pub const OP_APP_LIST_CHUNK: u8 = 0x91; // [flags: u8 (0x01 = final)][utf8 json chunk]
 pub const OP_LAUNCH_RESULT: u8 = 0x92;  // [status: u8 (0 = ok, 1 = err)][utf8 msg]
 pub const OP_APP_ICON_CHUNK: u8 = 0x93; // [flags: u8 (0x01 = final)][png/jpg icon bytes]
+pub const OP_AUDIO_STATE: u8 = 0x94;    // [utf8 json: {"v":72,"m":false,"a":"id","d":[...]}]
+pub const OP_NOW_PLAYING_STATE: u8 = 0x95; // [utf8 json: {"p":true,"t":"...","a":"...","s":"..."}]
+pub const OP_GAMEPAD_STATUS: u8 = 0x96; // [status: u8 (0=inactive,1=native,2=driver_missing)]
 pub const OP_PONG: u8 = 0xB0;
 
 pub const LED_NUM_LOCK: u8 = 0x01;
@@ -71,6 +99,7 @@ pub enum InputEvent {
     MouseButton { button_bit: u8, down: bool },
     MouseClick { button_bit: u8 },
     KeyModifier { mod_bit: u8, down: bool },
+    KeyState { hid_code: u8, down: bool },
     KeyTap { mods: u8, hid_code: u8 },
     KeyRepeat { mods: u8, hid_code: u8, count: u16 },
     KeyCombo { mods: u8, hid_codes: Vec<u8> },
@@ -116,6 +145,77 @@ pub fn parse_udp_motion(buf: &[u8]) -> Option<UdpMotionPacket> {
     let wheel = buf[18] as i8;
     let pan = buf[19] as i8;
     Some(UdpMotionPacket { udp_key, seq, dx, dy, wheel, pan })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GamepadReport {
+    pub buttons: u16,
+    pub lt: u8,
+    pub rt: u8,
+    pub lx: i16,
+    pub ly: i16,
+    pub rx: i16,
+    pub ry: i16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UdpGamepadPacket {
+    pub udp_key: [u8; 8],
+    pub seq: u32,
+    pub report: GamepadReport,
+}
+
+#[allow(dead_code)]
+pub fn encode_gamepad_report(r: &GamepadReport) -> [u8; GAMEPAD_REPORT_LEN] {
+    let mut out = [0u8; GAMEPAD_REPORT_LEN];
+    out[0..2].copy_from_slice(&r.buttons.to_be_bytes());
+    out[2] = r.lt;
+    out[3] = r.rt;
+    out[4..6].copy_from_slice(&r.lx.to_be_bytes());
+    out[6..8].copy_from_slice(&r.ly.to_be_bytes());
+    out[8..10].copy_from_slice(&r.rx.to_be_bytes());
+    out[10..12].copy_from_slice(&r.ry.to_be_bytes());
+    out
+}
+
+pub fn decode_gamepad_report(buf: &[u8]) -> Option<GamepadReport> {
+    if buf.len() < GAMEPAD_REPORT_LEN {
+        return None;
+    }
+    Some(GamepadReport {
+        buttons: u16::from_be_bytes([buf[0], buf[1]]),
+        lt: buf[2],
+        rt: buf[3],
+        lx: i16::from_be_bytes([buf[4], buf[5]]),
+        ly: i16::from_be_bytes([buf[6], buf[7]]),
+        rx: i16::from_be_bytes([buf[8], buf[9]]),
+        ry: i16::from_be_bytes([buf[10], buf[11]]),
+    })
+}
+
+#[allow(dead_code)]
+pub fn encode_udp_gamepad(pkt: &UdpGamepadPacket) -> [u8; UDP_GAMEPAD_PACKET_LEN] {
+    let mut out = [0u8; UDP_GAMEPAD_PACKET_LEN];
+    out[0] = UDP_GAMEPAD_MAGIC[0];
+    out[1] = UDP_GAMEPAD_MAGIC[1];
+    out[2..10].copy_from_slice(&pkt.udp_key);
+    out[10..14].copy_from_slice(&pkt.seq.to_be_bytes());
+    out[14..26].copy_from_slice(&encode_gamepad_report(&pkt.report));
+    out
+}
+
+pub fn parse_udp_gamepad(buf: &[u8]) -> Option<UdpGamepadPacket> {
+    if buf.len() != UDP_GAMEPAD_PACKET_LEN
+        || buf[0] != UDP_GAMEPAD_MAGIC[0]
+        || buf[1] != UDP_GAMEPAD_MAGIC[1]
+    {
+        return None;
+    }
+    let mut udp_key = [0u8; 8];
+    udp_key.copy_from_slice(&buf[2..10]);
+    let seq = u32::from_be_bytes([buf[10], buf[11], buf[12], buf[13]]);
+    let report = decode_gamepad_report(&buf[14..26])?;
+    Some(UdpGamepadPacket { udp_key, seq, report })
 }
 
 #[allow(dead_code)]
@@ -237,6 +337,10 @@ pub fn decode_input_event(op: u8, payload: &[u8]) -> Option<InputEvent> {
             mod_bit: payload[0],
             down: payload[1] != 0,
         }),
+        OP_KEY_STATE if payload.len() >= 2 => Some(InputEvent::KeyState {
+            hid_code: payload[0],
+            down: payload[1] != 0,
+        }),
         OP_KEY_TAP if payload.len() >= 2 => Some(InputEvent::KeyTap {
             mods: payload[0],
             hid_code: payload[1],
@@ -291,6 +395,9 @@ pub fn encode_input_event(ev: &InputEvent) -> (u8, Vec<u8>) {
         InputEvent::MouseClick { button_bit } => (OP_MOUSE_CLICK, vec![*button_bit]),
         InputEvent::KeyModifier { mod_bit, down } => {
             (OP_KEY_MOD, vec![*mod_bit, if *down { 1 } else { 0 }])
+        }
+        InputEvent::KeyState { hid_code, down } => {
+            (OP_KEY_STATE, vec![*hid_code, if *down { 1 } else { 0 }])
         }
         InputEvent::KeyTap { mods, hid_code } => (OP_KEY_TAP, vec![*mods, *hid_code]),
         InputEvent::KeyRepeat { mods, hid_code, count } => {
@@ -355,6 +462,8 @@ mod tests {
             InputEvent::MouseButton { button_bit: 1, down: true },
             InputEvent::MouseClick { button_bit: 2 },
             InputEvent::KeyModifier { mod_bit: 0x01, down: true },
+            InputEvent::KeyState { hid_code: 0x1A, down: true },
+            InputEvent::KeyState { hid_code: 0x1A, down: false },
             InputEvent::KeyTap { mods: 0x04, hid_code: 0x3D },
             InputEvent::KeyRepeat { mods: 0x00, hid_code: 0x50, count: 84 },
             InputEvent::KeyCombo { mods: 0x0A, hid_codes: vec![0x50] },
@@ -468,5 +577,26 @@ mod tests {
         assert_eq!(op, OP_MOUSE_MOVE);
         assert_eq!(payload.as_slice(), vec_payload.as_slice());
         assert_eq!(decode_input_event(OP_MOUSE_MOVE, &payload), Some(ev));
+    }
+
+    #[test]
+    fn udp_gamepad_roundtrip() {
+        let pkt = UdpGamepadPacket {
+            udp_key: [1, 2, 3, 4, 5, 6, 7, 8],
+            seq: 999,
+            report: GamepadReport {
+                buttons: 0xF30F,
+                lt: 200,
+                rt: 255,
+                lx: -32768,
+                ly: 32767,
+                rx: 1234,
+                ry: -5678,
+            },
+        };
+        let bytes = encode_udp_gamepad(&pkt);
+        assert_eq!(bytes.len(), UDP_GAMEPAD_PACKET_LEN);
+        assert_eq!(parse_udp_gamepad(&bytes), Some(pkt));
+        assert_eq!(parse_udp_motion(&bytes), None);
     }
 }

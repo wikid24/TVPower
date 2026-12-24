@@ -189,10 +189,149 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
     scroll.addView(body)
     root.addView(scroll)
 
+    // Optional live Now Playing bar inside the More sheet when configured to "In More Menu"
+    val showNpInMore = wifiPcMode &&
+        com.nic.lgpower.devices.pc.PcModePrefs.getNowPlayingLocation(appPrefs, TvStore.activeId(appPrefs)) ==
+        com.nic.lgpower.devices.pc.PcModePrefs.NowPlayingLocation.MORE_MENU
+    var moreNpCard: LinearLayout? = null
+    var moreNpTitle: TextView? = null
+    var moreNpSub: TextView? = null
+    var moreNpPrev: ImageButton? = null
+    var moreNpPlayPause: ImageButton? = null
+    var moreNpNext: ImageButton? = null
+
+    fun bindMoreNowPlaying(np: com.nic.lgpower.devices.pc.WifiPcProto.PcNowPlaying?) {
+        val card = moreNpCard ?: return
+        if (editMode || np == null || !np.hasTrack) {
+            card.visibility = View.GONE
+            return
+        }
+        card.visibility = View.VISIBLE
+        moreNpTitle?.text = np.title.ifBlank { np.artist }
+        val subtitle = buildString {
+            if (np.artist.isNotBlank() && np.title.isNotBlank()) append(np.artist)
+            if (np.source.isNotBlank()) {
+                if (isNotEmpty()) append(" · ")
+                append(np.source)
+            }
+        }
+        moreNpSub?.apply {
+            text = subtitle
+            visibility = if (subtitle.isNotBlank()) View.VISIBLE else View.GONE
+        }
+        moreNpPlayPause?.setImageResource(if (np.playing) R.drawable.ic_pause else R.drawable.ic_play)
+        moreNpPrev?.apply {
+            isEnabled = np.canPrev
+            isClickable = np.canPrev
+            alpha = if (np.canPrev) 1.0f else 0.28f
+        }
+        moreNpNext?.apply {
+            isEnabled = np.canNext
+            isClickable = np.canNext
+            alpha = if (np.canNext) 1.0f else 0.28f
+        }
+    }
+
+    if (showNpInMore) {
+        val npListener: (com.nic.lgpower.devices.pc.WifiPcProto.PcNowPlaying?) -> Unit = { np ->
+            runOnUiThread {
+                if (dialog.isShowing && !isFinishing && !isDestroyed) {
+                    bindMoreNowPlaying(np)
+                }
+            }
+        }
+        wifiPc.addNowPlayingListener(npListener)
+        dialog.setOnDismissListener {
+            wifiPc.removeNowPlayingListener(npListener)
+        }
+    }
+
     lateinit var renderSheet: () -> Unit
     renderSheet = render@{
         val savedScrollY = scroll.scrollY
         body.removeAllViews()
+        moreNpCard = null
+
+        if (showNpInMore && !editMode) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(8), dp(8), dp(8))
+                background = GradientDrawable().apply {
+                    cornerRadius = 13f * d
+                    setColor(theme.surfaceBg)
+                    setStroke(dp(1), theme.btnGhostBorder)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).also { it.bottomMargin = dp(12) }
+            }
+            card.addView(android.widget.ImageView(this).apply {
+                setImageResource(R.drawable.ic_sound)
+                imageTintList = ColorStateList.valueOf(accentColor)
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).also { it.marginEnd = dp(9) }
+            })
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    .also { it.marginEnd = dp(6) }
+            }
+            val titleTv = TextView(this).apply {
+                textSize = 13f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(theme.primaryText)
+            }
+            val subTv = TextView(this).apply {
+                textSize = 11.5f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(theme.secondaryText)
+            }
+            textCol.addView(titleTv)
+            textCol.addView(subTv)
+            card.addView(textCol)
+
+            val controls = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            fun makeNpBtn(iconRes: Int, descRes: Int, sizeDp: Int, usage: Int): ImageButton =
+                ImageButton(this).apply {
+                    setImageResource(iconRes)
+                    imageTintList = ColorStateList.valueOf(theme.primaryText)
+                    setBackgroundColor(Color.TRANSPARENT)
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                    setPadding(dp(6), dp(6), dp(6), dp(6))
+                    contentDescription = getString(descRes)
+                    layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        pcSink().sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(usage))
+                        nudgePcNowPlayingRefresh()
+                    }
+                }
+            val prevB = makeNpBtn(R.drawable.ic_skip_previous, R.string.pc_now_playing_prev, 32, HidProtocol.CONSUMER_PREV_TRACK)
+            val playB = makeNpBtn(R.drawable.ic_play, R.string.pc_now_playing_play_pause, 34, HidProtocol.CONSUMER_PLAY_PAUSE)
+            val nextB = makeNpBtn(R.drawable.ic_skip_next, R.string.pc_now_playing_next, 32, HidProtocol.CONSUMER_NEXT_TRACK)
+            controls.addView(prevB)
+            controls.addView(playB)
+            controls.addView(nextB)
+            card.addView(controls)
+
+            moreNpCard = card
+            moreNpTitle = titleTv
+            moreNpSub = subTv
+            moreNpPrev = prevB
+            moreNpPlayPause = playB
+            moreNpNext = nextB
+            body.addView(card)
+            bindMoreNowPlaying(wifiPc.currentNowPlaying())
+        }
         val chipSize = PcShortcutStore.getButtonSize(appPrefs)
         sizeBtn.text = shortSizeLabel(chipSize)
         titleView.text = if (editMode) getString(R.string.pc_organize_shortcuts_title) else getString(R.string.common_more)

@@ -1263,4 +1263,43 @@
     <string name="setup_fail_shield">Can\'t reach the NVIDIA Shield.\nMake sure it\'s awake and on the same network,\nthen try again.</string>
     <string name="setup_fail_wifi_pc_fmt">Can\'t reach TV Power PC Server at %1$s.\nMake sure tvpower-server is running, allowed through Windows Firewall (click its tray icon → Allow Through Windows Firewall), and on the same network.</string>
     <string name="setup_fail_lg">Can\'t reach the TV.\nMake sure it\'s on, restart it,\nthen try again.</string>
+
+    <!-- PC Audio Output Switcher, Now Playing & Hybrid Gamepad -->
+    <string name="common_back">Back</string>
+    <string name="pc_default_name">PC</string>
+    <string name="pc_now_playing_prev">Previous track</string>
+    <string name="pc_now_playing_play_pause">Play or pause</string>
+    <string name="pc_now_playing_next">Next track</string>
+    <string name="pc_audio_switcher_title">PC Audio Output</string>
+    <string name="pc_audio_muted_short">Muted</string>
+    <string name="pc_audio_pct_fmt">%1$d%%</string>
+    <string name="pc_audio_wifi_only">Audio output switching requires Wi-Fi PC Server</string>
+    <string name="pc_audio_update_server">Update TV Power PC Server on your PC to use Audio Output Switcher</string>
+    <string name="pc_audio_refresh_desc">Refresh audio outputs</string>
+    <string name="pc_audio_mute_toggle">Toggle PC mute</string>
+    <string name="pc_audio_outputs_section">Playback Devices</string>
+    <string name="pc_audio_loading">Loading PC audio devices…</string>
+    <string name="pc_audio_none_found">No active playback devices found on this PC.</string>
+    <string name="pc_audio_active_badge">Active</string>
+    <string name="pc_gamepad_title">Gamepad</string>
+    <string name="pc_gamepad_mode_xbox">Xbox 360</string>
+    <string name="pc_gamepad_mode_kbm">KB + Mouse</string>
+    <string name="pc_gamepad_preset_fps">FPS (WASD)</string>
+    <string name="pc_gamepad_preset_platformer">Platformer</string>
+    <string name="pc_gamepad_preset_retro">Retro</string>
+    <string name="pc_gamepad_preset_custom">Custom</string>
+    <string name="pc_gamepad_remap_button">Map</string>
+    <string name="pc_gamepad_driver_title">Virtual Xbox 360 Driver Needed</string>
+    <string name="pc_gamepad_driver_body">For native Xbox 360 controller support on Windows, install the free open-source ViGEmBus driver on your PC and reconnect.\n\nOn Linux, grant access to /dev/uinput (included when installed via the Linux service installer).\n\nKeyboard + Mouse Gamepad Mode works right now with no extra driver.</string>
+    <string name="pc_gamepad_mapping_title">Gamepad Mapping &amp; Presets</string>
+    <string name="pc_gamepad_look_sensitivity">Look Speed</string>
+    <string name="pc_gamepad_pick_key_fmt">Map %1$s to…</string>
+    <string name="settings_pc_show_audio">Show Audio &amp; Volume Button</string>
+    <string name="settings_pc_show_audio_sub">Show the PC audio output &amp; volume pill on the trackpad</string>
+    <string name="settings_pc_show_gamepad">Show Gamepad Button</string>
+    <string name="settings_pc_show_gamepad_sub">Show the virtual game controller pill on the trackpad</string>
+    <string name="settings_pc_now_playing_bar">Now Playing Bar</string>
+    <string name="settings_pc_now_playing_trackpad">Above Trackpad</string>
+    <string name="settings_pc_now_playing_more">In More Menu</string>
+    <string name="settings_pc_now_playing_off">Off</string>
 </resources>

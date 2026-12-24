@@ -130,10 +130,28 @@ internal fun MainActivity.startWatching() {
                 runOnUiThread {
                     if (stopWatching != null && switchGeneration == gen && !isFinishing && !isDestroyed) {
                         applyWifiPcState(st)
+                        renderPcAudioPill(wifiPc.currentAudioState())
+                        renderPcNowPlaying(wifiPc.currentNowPlaying())
+                    }
+                }
+            }
+            val audioListener: (WifiPcProto.PcAudioState?) -> Unit = { audio ->
+                runOnUiThread {
+                    if (stopWatching != null && switchGeneration == gen && !isFinishing && !isDestroyed) {
+                        renderPcAudioPill(audio)
+                    }
+                }
+            }
+            val nowPlayingListener: (WifiPcProto.PcNowPlaying?) -> Unit = { np ->
+                runOnUiThread {
+                    if (stopWatching != null && switchGeneration == gen && !isFinishing && !isDestroyed) {
+                        renderPcNowPlaying(np)
                     }
                 }
             }
             wifiPc.addStateListener(wifiListener)
+            wifiPc.addAudioListener(audioListener)
+            wifiPc.addNowPlayingListener(nowPlayingListener)
             wifiPc.onLedStateChanged = { mask ->
                 runOnUiThread {
                     if (stopWatching != null && switchGeneration == gen && !isFinishing && !isDestroyed) {
@@ -151,6 +169,8 @@ internal fun MainActivity.startWatching() {
             }
             stopWatching = {
                 wifiPc.removeStateListener(wifiListener)
+                wifiPc.removeAudioListener(audioListener)
+                wifiPc.removeNowPlayingListener(nowPlayingListener)
                 wifiPc.onLedStateChanged = null
                 wifiPc.onLaunchResult = null
                 wifiPc.releaseAll()
@@ -158,8 +178,12 @@ internal fun MainActivity.startWatching() {
             wifiPc.connect(ip, token, name)
             applyWifiPcState(wifiPc.state())
             applyPcLedMask(wifiPc.currentLedMask())
+            renderPcAudioPill(wifiPc.currentAudioState())
+            renderPcNowPlaying(wifiPc.currentNowPlaying())
             return
         }
+        renderPcAudioPill(null)
+        renderPcNowPlaying(null)
         val addr = TvStore.active(appPrefs)?.bluetoothAddress.orEmpty()
         btManualReconnectAttempt = false
         btReconnectFailedOnce = false

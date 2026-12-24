@@ -184,6 +184,7 @@ class MainActivity : ComponentActivity() {
             override fun setMouseButton(buttonBit: Int, down: Boolean) { if (down) maybeAutoSwitchLinkedTvOnInput(); raw().setMouseButton(buttonBit, down) }
             override fun click(buttonBit: Int) { maybeAutoSwitchLinkedTvOnInput(); raw().click(buttonBit) }
             override fun setModifier(modBit: Int, down: Boolean) { if (down) maybeAutoSwitchLinkedTvOnInput(); raw().setModifier(modBit, down) }
+            override fun sendKeyState(keyCode: Int, down: Boolean) { if (down) maybeAutoSwitchLinkedTvOnInput(); raw().sendKeyState(keyCode, down) }
             override fun sendKeyTap(keyCode: Int, modifiers: Int) { maybeAutoSwitchLinkedTvOnInput(); raw().sendKeyTap(keyCode, modifiers) }
             override fun sendKeyRepeat(keyCode: Int, count: Int, modifiers: Int) { maybeAutoSwitchLinkedTvOnInput(); raw().sendKeyRepeat(keyCode, count, modifiers) }
             override fun sendShortcut(parsed: HidProtocol.ParsedShortcut) { maybeAutoSwitchLinkedTvOnInput(); raw().sendShortcut(parsed) }
@@ -211,6 +212,7 @@ class MainActivity : ComponentActivity() {
     internal var textInputDialog: android.app.Dialog? = null
     internal var wifiRepairDialog: AlertDialog? = null
     internal var wifiPairToastGen: Int = -1
+    internal var handingOffToGamepad: Boolean = false
 
     internal fun maybeAutoSwitchLinkedTvOnInput() {
         if (!autoSwitchHdmiEligible) return
@@ -732,6 +734,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        handingOffToGamepad = false
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU &&
             com.nic.lgpower.core.AppLocaleManager.getSelectedTag(this) != appliedLocaleTag
         ) {
@@ -981,7 +984,9 @@ class MainActivity : ComponentActivity() {
         ShieldMouseClient.peekInstance()?.disconnect()
         SamsungClient.resetConnection()
         com.nic.lgpower.devices.firetv.FireTvClient.resetConnection()
-        WifiPcClient.peekInstance()?.disconnect()
+        if (!handingOffToGamepad) {
+            WifiPcClient.peekInstance()?.disconnect()
+        }
         SmartDriverRegistry.closeAll()
         lockAnimator?.cancel()
         lockAnimator = null

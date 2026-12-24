@@ -1240,4 +1240,43 @@
     <string name="setup_fail_shield">Impossible de joindre la NVIDIA Shield.\nVérifiez qu\'elle est allumée et sur le même réseau,\npuis réessayez.</string>
     <string name="setup_fail_wifi_pc_fmt">Impossible de joindre TV Power PC Server à %1$s.\nVérifiez que tvpower-server est lancé, autorisé dans le pare-feu Windows (cliquez sur son icône → Allow Through Windows Firewall) et sur le même réseau.</string>
     <string name="setup_fail_lg">Impossible de joindre la TV.\nVérifiez qu\'elle est allumée, redémarrez-la,\npuis réessayez.</string>
+
+    <!-- PC Audio Output Switcher, Now Playing & Hybrid Gamepad -->
+    <string name="common_back">Retour</string>
+    <string name="pc_default_name">PC</string>
+    <string name="pc_now_playing_prev">Piste précédente</string>
+    <string name="pc_now_playing_play_pause">Lecture ou pause</string>
+    <string name="pc_now_playing_next">Piste suivante</string>
+    <string name="pc_audio_switcher_title">Sortie audio du PC</string>
+    <string name="pc_audio_muted_short">Muet</string>
+    <string name="pc_audio_pct_fmt">%1$d%%</string>
+    <string name="pc_audio_wifi_only">Le changement de sortie audio nécessite TV Power PC Server en Wi-Fi</string>
+    <string name="pc_audio_update_server">Mettez à jour TV Power PC Server sur votre PC pour utiliser la sortie audio</string>
+    <string name="pc_audio_refresh_desc">Actualiser les sorties audio</string>
+    <string name="pc_audio_mute_toggle">Activer/désactiver le son du PC</string>
+    <string name="pc_audio_outputs_section">Périphériques de lecture</string>
+    <string name="pc_audio_loading">Chargement des sorties audio du PC…</string>
+    <string name="pc_audio_none_found">Aucun périphérique de lecture actif trouvé sur ce PC.</string>
+    <string name="pc_audio_active_badge">Actif</string>
+    <string name="pc_gamepad_title">Manette</string>
+    <string name="pc_gamepad_mode_xbox">Xbox 360</string>
+    <string name="pc_gamepad_mode_kbm">Clavier + Souris</string>
+    <string name="pc_gamepad_preset_fps">FPS (WASD)</string>
+    <string name="pc_gamepad_preset_platformer">Plateforme</string>
+    <string name="pc_gamepad_preset_retro">Rétro</string>
+    <string name="pc_gamepad_preset_custom">Personnalisé</string>
+    <string name="pc_gamepad_remap_button">Touches</string>
+    <string name="pc_gamepad_driver_title">Pilote Xbox 360 virtuel requis</string>
+    <string name="pc_gamepad_driver_body">Pour émuler une manette Xbox 360 native sur Windows, installez le pilote libre et gratuit ViGEmBus sur votre PC puis reconnectez-vous.\n\nSous Linux, autorisez l\'accès à /dev/uinput (configuré automatiquement par l\'installateur de service Linux).\n\nLe mode Manette Clavier + Souris fonctionne dès maintenant sans pilote supplémentaire.</string>
+    <string name="pc_gamepad_mapping_title">Touches de manette et profils</string>
+    <string name="pc_gamepad_look_sensitivity">Sensibilité caméra</string>
+    <string name="pc_gamepad_pick_key_fmt">Assigner %1$s à…</string>
+    <string name="settings_pc_show_audio">Afficher le bouton Audio et volume</string>
+    <string name="settings_pc_show_audio_sub">Afficher la pastille de sortie audio et de volume sur le pavé tactile</string>
+    <string name="settings_pc_show_gamepad">Afficher le bouton Manette</string>
+    <string name="settings_pc_show_gamepad_sub">Afficher la pastille de manette virtuelle sur le pavé tactile</string>
+    <string name="settings_pc_now_playing_bar">Barre Lecture en cours</string>
+    <string name="settings_pc_now_playing_trackpad">Au-dessus du pavé tactile</string>
+    <string name="settings_pc_now_playing_more">Dans le menu Plus</string>
+    <string name="settings_pc_now_playing_off">Désactivé</string>
 </resources>

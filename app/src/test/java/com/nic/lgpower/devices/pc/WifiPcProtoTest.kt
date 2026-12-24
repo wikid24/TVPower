@@ -352,4 +352,69 @@ class WifiPcProtoTest {
         val payload = WifiPcProto.launchAppPayload("  steam:1091500  ")
         assertEquals("steam:1091500", String(payload))
     }
+
+    @Test
+    fun parseAudioStateAndNowPlayingJson_roundtripsCleanly() {
+        val audioRaw = """
+            {"v":68,"m":true,"a":"dev-2","d":[
+              {"i":"dev-1","n":"Speakers (Realtek)","t":"speakers"},
+              {"i":"dev-2","n":"Sony WH-1000XM5","t":"bt"}
+            ]}
+        """.trimIndent()
+        val audio = WifiPcProto.parseAudioStateJson(audioRaw)!!
+        assertEquals(68, audio.volume)
+        assertTrue(audio.muted)
+        assertEquals("dev-2", audio.activeId)
+        assertEquals(2, audio.devices.size)
+        assertEquals("bt", audio.devices[1].type)
+
+        val npRaw = """{"p":true,"t":"Midnight City","a":"M83","s":"Spotify","pv":false,"nx":true}"""
+        val np = WifiPcProto.parseNowPlayingJson(npRaw)!!
+        assertTrue(np.playing)
+        assertTrue(np.hasTrack)
+        assertEquals("Midnight City", np.title)
+        assertEquals("M83", np.artist)
+        assertEquals("Spotify", np.source)
+        assertTrue(!np.canPrev)
+        assertTrue(np.canNext)
+
+        val emptyNp = WifiPcProto.parseNowPlayingJson("""{"p":false,"t":"","a":"","s":""}""")!!
+        assertTrue(!emptyNp.hasTrack)
+    }
+
+    @Test
+    fun encodeUdpGamepadAndDeadzone_matchWireSpec() {
+        val key = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
+        val pkt = WifiPcProto.encodeUdpGamepad(
+            udpKey = key,
+            seq = 42,
+            buttons = GamepadXInput.A or GamepadXInput.START,
+            lt = 128,
+            rt = 255,
+            lx = -32768,
+            ly = 32767,
+            rx = 1000,
+            ry = -1000,
+        )
+        assertEquals(WifiPcProto.UDP_GAMEPAD_PACKET_LEN, pkt.size)
+        assertEquals(WifiPcProto.UDP_GAMEPAD_MAGIC_0, pkt[0])
+        assertEquals(WifiPcProto.UDP_GAMEPAD_MAGIC_1, pkt[1])
+        assertEquals(42, pkt[13].toInt() and 0xFF)
+        assertEquals(128, pkt[16].toInt() and 0xFF)
+        assertEquals(255, pkt[17].toInt() and 0xFF)
+
+        val (dzX, dzY) = GamepadXInput.applyDeadzone(0.05f, -0.05f)
+        assertEquals(0f, dzX, 0.0001f)
+        assertEquals(0f, dzY, 0.0001f)
+        assertEquals(32767, GamepadXInput.axisToShort(1f))
+        assertEquals(-32767, GamepadXInput.axisToShort(-1f))
+
+        val prefs = com.nic.lgpower.testutil.InMemorySharedPreferences()
+        val custom = GamepadPreset.FPS.defaultBindings().toMutableMap()
+        custom[GamepadButton.A] = GamepadBinding.letter('J')
+        GamepadPrefs.saveCustomBindings(prefs, custom)
+        assertEquals(GamepadPreset.CUSTOM, GamepadPrefs.getPreset(prefs))
+        val loaded = GamepadPrefs.loadBindings(prefs, GamepadPreset.CUSTOM)
+        assertEquals(GamepadBinding.letter('J'), loaded[GamepadButton.A])
+    }
 }

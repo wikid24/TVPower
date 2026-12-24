@@ -2,7 +2,9 @@
 
 #![allow(non_snake_case, non_camel_case_types)]
 
+use super::audio_media;
 use super::ffi::*;
+use super::gamepad::WinGamepad;
 use super::service::SERVICE_RUNNING_FLAG;
 use crate::auth::{constant_time_eq, generate_secret_hex};
 use crate::hid_map::{
@@ -11,10 +13,10 @@ use crate::hid_map::{
     MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT,
 };
 use crate::protocol::{
-    decode_input_event, encode_input_event, read_frame, write_frame, InputEvent, LED_CAPS_LOCK,
-    LED_NUM_LOCK, LED_SCROLL_LOCK, OP_LED_STATE, SYS_DISPLAY_CLONE, SYS_DISPLAY_EXTEND,
-    SYS_DISPLAY_EXTERNAL, SYS_DISPLAY_INTERNAL, SYS_LOCK, SYS_MONITOR_OFF, SYS_REBOOT,
-    SYS_SHUTDOWN, SYS_SLEEP,
+    decode_input_event, encode_input_event, read_frame, write_frame, GamepadReport, InputEvent,
+    CAP_AUDIO_CONTROL, CAP_GAMEPAD_XINPUT, CAP_NOW_PLAYING, LED_CAPS_LOCK, LED_NUM_LOCK,
+    LED_SCROLL_LOCK, OP_LED_STATE, SYS_DISPLAY_CLONE, SYS_DISPLAY_EXTEND, SYS_DISPLAY_EXTERNAL,
+    SYS_DISPLAY_INTERNAL, SYS_LOCK, SYS_MONITOR_OFF, SYS_REBOOT, SYS_SHUTDOWN, SYS_SLEEP,
 };
 use crate::server::InputBackend;
 use core::ffi::c_void;
@@ -35,12 +37,14 @@ pub struct WinDirectInjector {
     last_desktop_check_ms: AtomicU64,
     active_desk: AtomicPtr<c_void>,
     state: Mutex<HeldState>,
+    gamepad: WinGamepad,
 }
 
 #[derive(Default)]
 struct HeldState {
     mouse_buttons: u8,
     key_mods: u8,
+    held_keys: Vec<u8>,
 }
 
 impl WinDirectInjector {
@@ -51,6 +55,7 @@ impl WinDirectInjector {
             last_desktop_check_ms: AtomicU64::new(0),
             active_desk: AtomicPtr::new(null_mut()),
             state: Mutex::new(HeldState::default()),
+            gamepad: WinGamepad::new(),
         }
     }
 
@@ -148,6 +153,21 @@ impl InputBackend for WinDirectInjector {
                 let mut inputs = Vec::new();
                 push_mod_inputs(&mut inputs, *mod_bit, *down);
                 self.dispatch_inputs(&inputs);
+            }
+            InputEvent::KeyState { hid_code, down } => {
+                {
+                    let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    if *down {
+                        if !st.held_keys.contains(hid_code) && st.held_keys.len() < 16 {
+                            st.held_keys.push(*hid_code);
+                        }
+                    } else {
+                        st.held_keys.retain(|k| k != hid_code);
+                    }
+                }
+                if let Some(ev) = hid_key_input(*hid_code, !*down) {
+                    self.dispatch_inputs(&[ev]);
+                }
             }
             InputEvent::KeyTap { mods, hid_code } => {
                 let (Some(down), Some(up)) = (
@@ -298,9 +318,13 @@ impl InputBackend for WinDirectInjector {
                 }
             }
             InputEvent::ReleaseAll => {
-                let (btns, mods) = {
+                let (btns, mods, keys) = {
                     let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                    let out = (st.mouse_buttons, st.key_mods);
+                    let out = (
+                        st.mouse_buttons,
+                        st.key_mods,
+                        std::mem::take(&mut st.held_keys),
+                    );
                     st.mouse_buttons = 0;
                     st.key_mods = 0;
                     out
@@ -311,6 +335,11 @@ impl InputBackend for WinDirectInjector {
                         if let Some(flag) = mouse_btn_flag(bit, false) {
                             inputs.push(mouse_input(0, 0, 0, flag));
                         }
+                    }
+                }
+                for code in keys {
+                    if let Some(ev) = hid_key_input(code, true) {
+                        inputs.push(ev);
                     }
                 }
                 push_mod_inputs(&mut inputs, mods, false);
@@ -325,6 +354,38 @@ impl InputBackend for WinDirectInjector {
     fn lock_led_mask(&self) -> Option<u8> {
         self.ensure_input_desktop(false);
         Some(read_windows_lock_leds())
+    }
+
+    fn capabilities(&self) -> u8 {
+        let mut caps = CAP_AUDIO_CONTROL | CAP_NOW_PLAYING;
+        if WinGamepad::is_driver_available() {
+            caps |= CAP_GAMEPAD_XINPUT;
+        }
+        caps
+    }
+
+    fn query_audio_state_json(&self) -> Option<String> {
+        audio_media::query_audio_state_json()
+    }
+
+    fn set_audio_device(&self, device_id: &str) -> bool {
+        audio_media::set_audio_device(device_id)
+    }
+
+    fn set_audio_volume(&self, volume_pct: u8, mute_mode: u8) -> bool {
+        audio_media::set_audio_volume(volume_pct, mute_mode)
+    }
+
+    fn query_now_playing_json(&self) -> Option<String> {
+        audio_media::query_now_playing_json()
+    }
+
+    fn set_gamepad_enabled(&self, enabled: bool) -> u8 {
+        self.gamepad.set_enabled(enabled)
+    }
+
+    fn submit_gamepad_report(&self, report: &GamepadReport) {
+        self.gamepad.submit_report(report);
     }
 }
 
@@ -515,6 +576,7 @@ fn push_mod_inputs(out: &mut Vec<INPUT>, mods: u8, down: bool) {
 pub(super) struct SessionAgentBackend {
     conn: Mutex<Option<TcpStream>>,
     led_mask: Arc<AtomicU8>,
+    gamepad: WinGamepad,
 }
 
 impl SessionAgentBackend {
@@ -522,6 +584,7 @@ impl SessionAgentBackend {
         let backend = Arc::new(Self {
             conn: Mutex::new(None),
             led_mask: Arc::new(AtomicU8::new(0)),
+            gamepad: WinGamepad::new(),
         });
         let listener = match TcpListener::bind("127.0.0.1:0") {
             Ok(l) => l,
@@ -677,6 +740,45 @@ impl InputBackend for SessionAgentBackend {
 
     fn lock_led_mask(&self) -> Option<u8> {
         Some(self.led_mask.load(Ordering::Relaxed))
+    }
+
+    fn capabilities(&self) -> u8 {
+        let mut caps = CAP_AUDIO_CONTROL | CAP_NOW_PLAYING;
+        if WinGamepad::is_driver_available() {
+            caps |= CAP_GAMEPAD_XINPUT;
+        }
+        caps
+    }
+
+    fn query_audio_state_json(&self) -> Option<String> {
+        audio_media::query_audio_state_json()
+    }
+
+    fn set_audio_device(&self, device_id: &str) -> bool {
+        audio_media::set_audio_device(device_id)
+    }
+
+    fn set_audio_volume(&self, volume_pct: u8, mute_mode: u8) -> bool {
+        audio_media::set_audio_volume(volume_pct, mute_mode)
+    }
+
+    fn query_now_playing_json(&self) -> Option<String> {
+        // In Windows Service Mode (Session 0), WinRT GSMTC lives in Session 1 and is pushed
+        // over localhost IPC by the desktop tray monitor ONLY while a phone is connected.
+        // Never invoke WinRT in Session 0 (it cannot see Session-1 media and bloats Service RAM).
+        audio_media::get_fresh_service_now_playing()
+    }
+
+    fn notify_media_changed(&self) {
+        audio_media::bump_media_hint();
+    }
+
+    fn set_gamepad_enabled(&self, enabled: bool) -> u8 {
+        self.gamepad.set_enabled(enabled)
+    }
+
+    fn submit_gamepad_report(&self, report: &GamepadReport) {
+        self.gamepad.submit_report(report);
     }
 }
 
@@ -1033,12 +1135,16 @@ pub fn run_input_agent(port: u16, secret: &str) {
                         ev,
                         InputEvent::KeyTap { hid_code: 0x39 | 0x47 | 0x53, .. }
                     );
+                    let is_release = matches!(ev, InputEvent::ReleaseAll);
                     injector.inject(&ev);
                     if is_lock_key {
                         thread::sleep(Duration::from_millis(20));
                         if !push_agent_leds(&mut stream, &injector, &mut last_led) {
                             break;
                         }
+                    }
+                    if is_release {
+                        trim_working_set();
                     }
                 }
             }
@@ -1077,6 +1183,7 @@ mod tests {
         let backend = SessionAgentBackend {
             conn: Mutex::new(Some(client)),
             led_mask: Arc::new(AtomicU8::new(0)),
+            gamepad: WinGamepad::new(),
         };
         let ev = InputEvent::MouseMove {
             dx: 42,

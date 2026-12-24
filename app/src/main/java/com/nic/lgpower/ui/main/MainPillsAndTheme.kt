@@ -303,6 +303,7 @@ internal fun MainActivity.applyPcBodyTheme(theme: ThemeConfig) {
         }
     refreshPcModifierUi()
     refreshPcFnDrawerUi()
+    applyPcMediaAndAudioTheme(theme)
 }
 
 /**

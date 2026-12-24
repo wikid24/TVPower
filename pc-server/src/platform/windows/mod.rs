@@ -5,8 +5,10 @@
 //! - tray: Native Win32 taskbar tray icon, menu, and user-mode server coordinator
 //! - dialogs: Always-on-top PIN dialog, live logs viewer, and WinHTTP self-updater
 
+mod audio_media;
 mod dialogs;
 mod ffi;
+mod gamepad;
 mod input;
 mod service;
 mod tray;

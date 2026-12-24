@@ -1,14 +1,17 @@
 //! Linux input backends (/dev/uinput + X11 XTest fallback), sysfs lock LEDs, and system actions.
 
+use super::audio_media;
+use super::gamepad::LinuxGamepad;
 use crate::hid_map::{
     ascii_to_hid, consumer_to_evdev, hid_to_evdev, MOD_LEFT_ALT, MOD_LEFT_CTRL, MOD_LEFT_GUI,
     MOD_LEFT_SHIFT, MOD_RIGHT_ALT, MOD_RIGHT_CTRL, MOD_RIGHT_GUI, MOD_RIGHT_SHIFT, MOUSE_LEFT,
     MOUSE_MIDDLE, MOUSE_RIGHT,
 };
 use crate::protocol::{
-    InputEvent, LED_CAPS_LOCK, LED_NUM_LOCK, LED_SCROLL_LOCK, SYS_DISPLAY_CLONE,
-    SYS_DISPLAY_EXTEND, SYS_DISPLAY_EXTERNAL, SYS_DISPLAY_INTERNAL, SYS_LOCK, SYS_MONITOR_OFF,
-    SYS_REBOOT, SYS_SHUTDOWN, SYS_SLEEP,
+    GamepadReport, InputEvent, CAP_AUDIO_CONTROL, CAP_GAMEPAD_XINPUT, CAP_NOW_PLAYING,
+    LED_CAPS_LOCK, LED_NUM_LOCK, LED_SCROLL_LOCK, SYS_DISPLAY_CLONE, SYS_DISPLAY_EXTEND,
+    SYS_DISPLAY_EXTERNAL, SYS_DISPLAY_INTERNAL, SYS_LOCK, SYS_MONITOR_OFF, SYS_REBOOT,
+    SYS_SHUTDOWN, SYS_SLEEP,
 };
 use crate::server::InputBackend;
 use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void};
@@ -146,6 +149,7 @@ struct UinputState {
     file: File,
     held_buttons: u8,
     held_mods: u8,
+    held_keys: Vec<u16>,
 }
 
 impl UinputState {
@@ -196,6 +200,7 @@ impl UinputState {
             file,
             held_buttons: 0,
             held_mods: 0,
+            held_keys: Vec::new(),
         })
     }
 
@@ -335,6 +340,19 @@ impl UinputState {
                 self.set_mod_bit(*mod_bit, *down);
                 self.sync();
             }
+            InputEvent::KeyState { hid_code, down } => {
+                if let Some(code) = hid_to_evdev(*hid_code) {
+                    if *down {
+                        if !self.held_keys.contains(&code) && self.held_keys.len() < 16 {
+                            self.held_keys.push(code);
+                        }
+                    } else {
+                        self.held_keys.retain(|&k| k != code);
+                    }
+                    self.emit(EV_KEY, code, if *down { 1 } else { 0 });
+                    self.sync();
+                }
+            }
             InputEvent::KeyTap { hid_code, mods } => {
                 let Some(code) = hid_to_evdev(*hid_code) else {
                     return;
@@ -459,6 +477,9 @@ impl UinputState {
                 if mods != 0 {
                     self.apply_mod_mask(mods, false);
                 }
+                for code in std::mem::take(&mut self.held_keys) {
+                    self.emit(EV_KEY, code, 0);
+                }
                 self.sync();
             }
             InputEvent::SystemAction { action } => {
@@ -496,6 +517,7 @@ struct XTestState {
     fake_key: XTestFakeKeyFn,
     held_buttons: u8,
     held_mods: u8,
+    held_keys: Vec<u16>,
 }
 
 unsafe impl Send for XTestState {}
@@ -540,6 +562,7 @@ impl XTestState {
                 fake_key: std::mem::transmute(key_sym),
                 held_buttons: 0,
                 held_mods: 0,
+                held_keys: Vec::new(),
             })
         }
     }
@@ -653,6 +676,24 @@ impl XTestState {
                 InputEvent::KeyModifier { mod_bit, down } => {
                     self.set_mod(*mod_bit, *down);
                     (self.flush)(self.display);
+                }
+                InputEvent::KeyState { hid_code, down } => {
+                    if let Some(evdev) = hid_to_evdev(*hid_code) {
+                        if *down {
+                            if !self.held_keys.contains(&evdev) && self.held_keys.len() < 16 {
+                                self.held_keys.push(evdev);
+                            }
+                        } else {
+                            self.held_keys.retain(|&k| k != evdev);
+                        }
+                        (self.fake_key)(
+                            self.display,
+                            Self::evdev_to_x11(evdev),
+                            if *down { 1 } else { 0 },
+                            0,
+                        );
+                        (self.flush)(self.display);
+                    }
                 }
                 InputEvent::KeyTap { hid_code, mods } => {
                     let Some(evdev) = hid_to_evdev(*hid_code) else {
@@ -781,6 +822,9 @@ impl XTestState {
                     if mods != 0 {
                         self.apply_mods(mods, false);
                     }
+                    for evdev in std::mem::take(&mut self.held_keys) {
+                        (self.fake_key)(self.display, Self::evdev_to_x11(evdev), 0, 0);
+                    }
                     (self.flush)(self.display);
                 }
                 InputEvent::SystemAction { action } => {
@@ -875,6 +919,7 @@ enum LinuxInjector {
 
 pub struct LinuxInputBackend {
     inner: Mutex<LinuxInjector>,
+    gamepad: LinuxGamepad,
     pub backend_label: &'static str,
 }
 
@@ -883,12 +928,14 @@ impl LinuxInputBackend {
         if let Ok(ui) = UinputState::open() {
             return Ok(Self {
                 inner: Mutex::new(LinuxInjector::Uinput(ui)),
+                gamepad: LinuxGamepad::new(),
                 backend_label: "/dev/uinput (Wayland + X11 + Login Screen)",
             });
         }
         if let Some(xt) = XTestState::open() {
             return Ok(Self {
                 inner: Mutex::new(LinuxInjector::XTest(xt)),
+                gamepad: LinuxGamepad::new(),
                 backend_label: "X11 XTest (no admin needed)",
             });
         }
@@ -912,6 +959,44 @@ impl InputBackend for LinuxInputBackend {
 
     fn lock_led_mask(&self) -> Option<u8> {
         read_linux_lock_leds()
+    }
+
+    fn capabilities(&self) -> u8 {
+        let mut caps = 0u8;
+        if audio_media::has_pactl() {
+            caps |= CAP_AUDIO_CONTROL;
+        }
+        if audio_media::has_playerctl() {
+            caps |= CAP_NOW_PLAYING;
+        }
+        if LinuxGamepad::is_uinput_available() {
+            caps |= CAP_GAMEPAD_XINPUT;
+        }
+        caps
+    }
+
+    fn query_audio_state_json(&self) -> Option<String> {
+        audio_media::query_audio_state_json()
+    }
+
+    fn set_audio_device(&self, device_id: &str) -> bool {
+        audio_media::set_audio_device(device_id)
+    }
+
+    fn set_audio_volume(&self, volume_pct: u8, mute_mode: u8) -> bool {
+        audio_media::set_audio_volume(volume_pct, mute_mode)
+    }
+
+    fn query_now_playing_json(&self) -> Option<String> {
+        audio_media::query_now_playing_json()
+    }
+
+    fn set_gamepad_enabled(&self, enabled: bool) -> u8 {
+        self.gamepad.set_enabled(enabled)
+    }
+
+    fn submit_gamepad_report(&self, report: &GamepadReport) {
+        self.gamepad.submit_report(report);
     }
 }
 

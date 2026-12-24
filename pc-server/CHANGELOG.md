@@ -1,5 +1,12 @@
 # TV Power PC Server Changelog
 
+## v2.4.0 (2026-12-23)
+- **PC Audio Output Switcher & live volume/mute sync:** added zero-dependency Windows Core Audio COM (`IMMDeviceEnumerator`, `IAudioEndpointVolume`, `IPolicyConfig`) and Linux `pactl` (PipeWire/PulseAudio) playback device enumeration, 1-tap default output switching, and master volume/mute control (with console-user impersonation in Windows Service Mode).
+- **PC Now Playing strip support:** added Windows WinRT GSMTC (including Session-1 tray forwarding to Session-0 Service Mode) and Linux `playerctl` media metadata reporting, exact `IsPreviousEnabled`/`IsNextEnabled` capability flags so unavailable skip buttons disable cleanly, and fast 150–200 ms burst refresh after skip/play-pause taps.
+- **Hybrid Gamepad support (Xbox 360 & KB+Mouse):** added 26-byte UDP `"TG"` gamepad state packets, lazy virtual Xbox 360 controller emulation via raw Win32 SetupAPI/`DeviceIoControl` ViGEmBus (Windows) and native `/dev/uinput` (Linux) with automatic unplug on disconnect, plus simultaneous key hold (`OP_KEY_STATE`) for zero-driver KB+Mouse presets.
+- **French localization & reorganized Windows tray menu:** added zero-dependency English/French localization (`i18n.rs`) driven by Windows UI language / POSIX `LC_ALL`/`LANG`, reorganized the Windows tray menu into clear Status / Server / Security & Pairing / Tools groups, and added read-only ViGEmBus driver status with a 1-click download link when not installed.
+- **Low-RAM & steady-state optimizations:** eliminated WinRT overhead from the Windows input agent, switched ViGEmBus detection to a zero-RAM registry check, initialized COM/WinRT once per worker thread without teardown churn, throttled idle polling, and added working-set trimming (~503 KB single-file release exe).
+
 ## v2.3.0 (2026-12-22)
 - Pairing spam protection & usability: added **Lock New Pairings** tray toggle, **Decline (15m)** button on the PIN dialog with IP-scoped PIN verification (preventing third-party PIN DoS), per-IP rate limiting & deduped PIN prompts, fullscreen focus protection, and automatic PIN window closing on pair/expiry in both User Mode and Windows Service Mode.
 - Ultra-low memory footprint & clean shutdown: trimmed working set across service, session agent, and tray processes (~1–2 MB in User Mode / ~3 MB total in Service Mode), fixed tray exit hanging on stuck client threads and leaving a ghost `TVPowerTrayWindow` ("already running" false positive), and added `TaskbarCreated` recovery when Explorer restarts.

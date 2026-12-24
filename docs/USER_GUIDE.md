@@ -152,6 +152,9 @@ TV Power supports two ways to control Windows and Linux PCs:
 | PC Couch Remote layout | Yes | Yes |
 | Custom PC keyboard shortcuts & categories | Yes | Yes |
 | Live Caps Lock / Scroll Lock indicators | Yes | Yes |
+| Audio Output Switcher & live volume/mute sync | **Yes** | — |
+| Live Now Playing strip (track info & controls) | **Yes** | — |
+| Hybrid Gamepad Mode (Xbox 360 & KB+Mouse) | **Yes** | — |
 | Pin & launch PC Apps & Steam Games | **Yes** | — |
 | Sleep / Wake-on-LAN | **Yes** | — |
 | Works at OS Login / UAC / Elevated Apps | With Windows/Linux Service | Yes (native OS BT HID) |
@@ -180,6 +183,16 @@ TV Power supports two ways to control Windows and Linux PCs:
 - **Top Bar & `More` sheet:** Frequently used shortcuts sit on the Top Bar above the trackpad, while **Media**, **Display**, **Power**, and your custom categories live in the **More** bottom sheet.
 - **In-place visual organization:** Open **More → ≡ Organize** (or **Settings › PC Keyboard Shortcuts › Organize Shortcuts**) to drag & drop shortcuts between categories, create custom keyboard combos (e.g. `Ctrl+Shift+T`, `Win+D`, `Alt+F4`), adjust chip sizes (**Small / Medium / Large**), or hide categories.
 - **Apps & Steam Games *(Wi-Fi PC)*:** Open **Settings › PC Apps & Games** (or tap **Apps** inside QuickPad) to browse installed Windows/Linux apps and Steam games with icons and pin one-tap launchers to your remote or widgets.
+
+### Audio Output Switcher & Now Playing Strip *(Wi-Fi PC)*
+- **Audio Output Switcher:** Tap the live **`🔊 72%`** (or **`Muted`**) pill in the top-left corner of the PC trackpad to open the Audio Output sheet. Drag the master volume slider, tap the mute toggle, or switch default playback devices (Speakers, Headphones, HDMI TV, Bluetooth headset) in one tap on Windows (Core Audio) and Linux (PipeWire/PulseAudio).
+- **Now Playing Strip:** Automatically appears whenever your PC is playing media (Windows GSMTC / Linux `playerctl`) with track title, artist, and Prev / Play-Pause / Next controls. Skip buttons automatically grey out and disable when the active player doesn't support skipping — matching the Windows media overlay — and track text refreshes immediately after skipping.
+- **Customize Trackpad & Placement:** Open **Settings › Controls & Gestures › PC Controls** to choose where the **Now Playing Bar** appears (**Above Trackpad**, **In More Menu**, or **Off**) and toggle **Show Audio & Volume Button** or **Show Gamepad Button** on/off per PC.
+
+### Hybrid Gamepad Mode *(Wi-Fi PC)*
+Tap the **Gamepad** icon pill on the PC trackpad to open a full-screen landscape multi-touch controller:
+- **Xbox 360 Mode:** Emulates a native Xbox 360 controller over low-latency UDP (`L/R` analog sticks, `LT/RT`, `LB/RB`, D-Pad, `A/B/X/Y`, Back, Start, Guide). Works natively out of the box on Linux via `/dev/uinput`; on Windows, install the optional free **ViGEmBus** driver (easily checked or downloaded from the PC Server tray menu).
+- **KB + Mouse Mode *(zero extra drivers)*:** Works immediately on any Windows or Linux PC with built-in **FPS / WASD**, **Platformer**, and **Retro** presets, adjustable **Look Sensitivity**, and full **Custom** per-button key remapping.
 
 ### PC Couch Remote
 Prefer a TV-style living-room remote for your HTPC or gaming PC?
@@ -219,13 +232,11 @@ The tray icon shows live server health at a glance:
 - **Dimmed/Stopped badge:** Server paused.
 - **Alert badge:** Windows Firewall is blocking incoming connections.
 
-Right-click (or click) the tray icon to access:
-- **Show Pairing PIN:** Displays the 6-digit pairing PIN when a phone requests pairing. The PIN window includes **Dismiss** and **Decline (15m)** (cancels the PIN and blocks that IP for 15 minutes). Repeated requests from the same IP won't re-pop the window, per-IP cooldowns throttle new PINs, and fullscreen games/videos/presentations won't lose focus (TV Power shows a quiet tray notice instead of stealing focus).
-- **Lock New Pairings:** Appears once at least one device is paired. Check it on shared Wi-Fi to silently reject all new pairing requests (automatically unlocks if you click **Clear All Paired Devices**).
-- **Install / Uninstall Windows Service (One-Time Setup):** Optional 1-click upgrade that installs a background Windows Service so your phone can control **Administrator apps, UAC prompts, and the Windows login screen** automatically on every boot without repeated UAC prompts.
-- **Fix Windows Firewall:** Automatically adds/repairs Windows Firewall rules if your phone can't reach the PC.
-- **Start on Windows Boot:** Launches the tray app automatically when you sign in.
-- **View Connection Logs…**, **Check for Updates…**, and **Clear All Paired Devices** *(immediately disconnects active phones and prompts them to re-pair)*.
+Right-click (or click) the tray icon to access the grouped menu *(automatically localized in English and French)*:
+- **Status:** Live server status, connected device count, and **Xbox 360 Gamepad Driver (ViGEmBus)** status — displays read-only *(Installed)* when ready, or opens the official ViGEmBus Releases page in one click if not yet installed.
+- **Server:** **Start / Stop Server**, **Install / Uninstall Windows Service (One-Time Setup)** (lets your phone control Administrator apps, UAC prompts, and the Windows login screen automatically on every boot), **Start on Windows Boot**, and **Fix Windows Firewall**.
+- **Security & Pairing:** **Show Pairing PIN** (with **Dismiss**, **Decline (15m)**, per-IP rate limiting, and fullscreen focus protection), **Lock New Pairings** (appears once a device is paired to reject new pairing attempts on shared Wi-Fi), and **Clear All Paired Devices**.
+- **Tools:** **View Connection Logs…**, **Check for Updates…**, and **Quit**.
 
 ### Linux Wayland / X11 System Service
 Native `.deb`, `.pkg.tar.zst`, and `.rpm` packages install `/usr/lib/udev/rules.d/99-tvpower-uinput.rules` and `tvpower-server.service`. Enable system-wide Wayland, X11, and login-screen input support anytime with:
@@ -291,6 +302,7 @@ Open **Settings › Appearance & Display** (app-wide) or **Settings › Theme & 
 - **Custom Theme Editor:** Create unlimited custom themes from 5 seed colors (*Background*, *Surface*, *Primary Text*, *Secondary Text*, *Accent*) — TV Power automatically derives balanced buttons, dividers, switches, and contrast-safe icon tints.
 - **Per-Device Identity:** Assign a unique theme, custom accent color, and optional **Accent OK Button** to each device so you know at a glance which room/device you're controlling.
 - **Keep Screen On:** Enable in **Settings › Appearance & Display** if you use a phone as a dedicated coffee-table remote.
+- **App Language:** Switch between **System Default**, **English**, and **Français** anytime under **Settings › Appearance & Display › Language** (supported on Android 8–16; spatial layouts such as the D-Pad, touchpads, gamepad, and keyboard rows remain ergonomically LTR in RTL locales).
 
 ### Unified Settings & Grouped Controls
 - **Persistent device switcher:** Switch between any paired device from the pill bar at the top of the Settings Hub or any device-scoped sub-page (**Controls & Gestures**, **App Shortcuts**, **TV HDMI Link**, **Theme & Accent**).

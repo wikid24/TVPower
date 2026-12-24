@@ -90,6 +90,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         data class MouseButton(val buttonBit: Int, val down: Boolean) : Action()
         data class Click(val buttonBit: Int) : Action()
         data class ModifierState(val modBit: Int, val down: Boolean) : Action()
+        data class KeyState(val keyCode: Int, val down: Boolean) : Action()
         data class KeyTap(val keyCode: Int, val modifiers: Int) : Action()
         data class KeyRepeat(val keyCode: Int, val count: Int, val modifiers: Int) : Action()
         data class KeyCombo(val modifiers: Int, val keyCodes: IntArray) : Action()
@@ -97,6 +98,20 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         data class ConsumerTap(val usage: Int) : Action()
         data class SystemAction(val actionId: Int) : Action()
         data class LaunchApp(val appId: String) : Action()
+        data object GetAudio : Action()
+        data class SetAudioDevice(val deviceId: String) : Action()
+        data class SetAudioVolume(val volumePct: Int, val muteMode: Int) : Action()
+        data object GetNowPlaying : Action()
+        data class GamepadEnable(val enabled: Boolean) : Action()
+        data class GamepadReportAction(
+            val buttons: Int,
+            val lt: Int,
+            val rt: Int,
+            val lx: Int,
+            val ly: Int,
+            val rx: Int,
+            val ry: Int,
+        ) : Action()
         data object ReleaseAll : Action()
         data class Fence(val latch: java.util.concurrent.CountDownLatch) : Action()
     }
@@ -120,6 +135,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     @Volatile private var lastServerRxNs: Long = 0L
     @Volatile private var lastPingTxNs: Long = 0L
     private val udpSeq = AtomicInteger(1)
+    private val udpGamepadSeq = AtomicInteger(1)
 
     // Lock-free hot path for 120Hz+ touchpad deltas
     private val pendingDx = AtomicInteger(0)
@@ -128,14 +144,22 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     private val pendingPan = AtomicInteger(0)
     private val actions = ConcurrentLinkedQueue<Action>()
 
-    // Pre-allocated 20-byte UDP buffer + packet used exclusively on senderThread
+    // Pre-allocated UDP buffers + packets used exclusively on senderThread
     private val udpBuf = ByteArray(WifiPcProto.UDP_PACKET_LEN)
     private val udpPacket = DatagramPacket(udpBuf, WifiPcProto.UDP_PACKET_LEN)
+    private val udpGamepadBuf = ByteArray(WifiPcProto.UDP_GAMEPAD_PACKET_LEN)
+    private val udpGamepadPacket = DatagramPacket(udpGamepadBuf, WifiPcProto.UDP_GAMEPAD_PACKET_LEN)
 
     private val stateListeners = java.util.concurrent.CopyOnWriteArraySet<(State) -> Unit>()
+    private val audioListeners = java.util.concurrent.CopyOnWriteArraySet<(WifiPcProto.PcAudioState?) -> Unit>()
+    private val nowPlayingListeners = java.util.concurrent.CopyOnWriteArraySet<(WifiPcProto.PcNowPlaying?) -> Unit>()
+    private val gamepadStatusListeners = java.util.concurrent.CopyOnWriteArraySet<(Int) -> Unit>()
     @Volatile var onLedStateChanged: ((Int) -> Unit)? = null
     @Volatile var onLaunchResult: ((Boolean, String) -> Unit)? = null
     @Volatile private var ledMask: Int = 0
+    @Volatile private var audioState: WifiPcProto.PcAudioState? = null
+    @Volatile private var nowPlayingState: WifiPcProto.PcNowPlaying? = null
+    @Volatile private var gamepadStatus: Int = WifiPcProto.GAMEPAD_STATUS_INACTIVE
 
     fun addStateListener(listener: (State) -> Unit) {
         stateListeners.add(listener)
@@ -144,6 +168,39 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     fun removeStateListener(listener: (State) -> Unit) {
         stateListeners.remove(listener)
     }
+
+    fun addAudioListener(listener: (WifiPcProto.PcAudioState?) -> Unit) {
+        audioListeners.add(listener)
+    }
+
+    fun removeAudioListener(listener: (WifiPcProto.PcAudioState?) -> Unit) {
+        audioListeners.remove(listener)
+    }
+
+    fun addNowPlayingListener(listener: (WifiPcProto.PcNowPlaying?) -> Unit) {
+        nowPlayingListeners.add(listener)
+    }
+
+    fun removeNowPlayingListener(listener: (WifiPcProto.PcNowPlaying?) -> Unit) {
+        nowPlayingListeners.remove(listener)
+    }
+
+    fun addGamepadStatusListener(listener: (Int) -> Unit) {
+        gamepadStatusListeners.add(listener)
+    }
+
+    fun removeGamepadStatusListener(listener: (Int) -> Unit) {
+        gamepadStatusListeners.remove(listener)
+    }
+
+    fun currentAudioState(): WifiPcProto.PcAudioState? = audioState
+    fun currentNowPlaying(): WifiPcProto.PcNowPlaying? = nowPlayingState
+    fun currentGamepadStatus(): Int = gamepadStatus
+
+    fun supportsAudioControl(): Boolean = (serverCaps and WifiPcProto.CAP_AUDIO_CONTROL) != 0
+    fun supportsNowPlaying(): Boolean = (serverCaps and WifiPcProto.CAP_NOW_PLAYING) != 0
+    fun supportsNativeGamepad(): Boolean = (serverCaps and WifiPcProto.CAP_GAMEPAD_XINPUT) != 0
+    fun supportsKeyHold(): Boolean = (serverCaps and WifiPcProto.CAP_KEY_HOLD) != 0
 
     private val appListLock = Any()
     private var appListBuffer = java.io.ByteArrayOutputStream()
@@ -424,6 +481,8 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
 
     override fun setModifier(modBit: Int, down: Boolean) = enqueue(Action.ModifierState(modBit, down))
 
+    override fun sendKeyState(keyCode: Int, down: Boolean) = enqueue(Action.KeyState(keyCode, down))
+
     override fun sendKeyTap(keyCode: Int, modifiers: Int) = enqueue(Action.KeyTap(keyCode, modifiers))
 
     override fun sendKeyRepeat(keyCode: Int, count: Int, modifiers: Int) {
@@ -447,6 +506,30 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         enqueue(Action.SystemAction(actionId))
         return true
     }
+
+    fun requestAudioState() = enqueue(Action.GetAudio)
+
+    fun setAudioOutput(deviceId: String) {
+        if (deviceId.isNotBlank()) enqueue(Action.SetAudioDevice(deviceId))
+    }
+
+    fun setAudioVolume(volumePct: Int, muteMode: Int = WifiPcProto.AUDIO_MUTE_KEEP) {
+        enqueue(Action.SetAudioVolume(volumePct, muteMode))
+    }
+
+    fun requestNowPlaying() = enqueue(Action.GetNowPlaying)
+
+    fun setGamepadEnabled(enabled: Boolean) = enqueue(Action.GamepadEnable(enabled))
+
+    fun sendGamepadReport(
+        buttons: Int,
+        lt: Int,
+        rt: Int,
+        lx: Int,
+        ly: Int,
+        rx: Int,
+        ry: Int,
+    ) = enqueue(Action.GamepadReportAction(buttons, lt, rt, lx, ly, rx, ry))
 
     override fun releaseAll() {
         pendingDx.set(0)
@@ -517,6 +600,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                     udpKey = sessionUdpKey
                     serverCaps = caps
                     udpSeq.set(1)
+                    udpGamepadSeq.set(1)
                 }
 
                 backoffMs = 800L
@@ -598,6 +682,27 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                                 }
                             }
                             finishedLatch?.countDown()
+                        }
+                        WifiPcProto.OP_AUDIO_STATE -> {
+                            val raw = String(frame.payload, StandardCharsets.UTF_8)
+                            val parsed = WifiPcProto.parseAudioStateJson(raw)
+                            if (parsed != null) {
+                                audioState = parsed
+                                audioListeners.forEach { it(parsed) }
+                            }
+                        }
+                        WifiPcProto.OP_NOW_PLAYING_STATE -> {
+                            val raw = String(frame.payload, StandardCharsets.UTF_8)
+                            val parsed = WifiPcProto.parseNowPlayingJson(raw)
+                            if (parsed != null) {
+                                nowPlayingState = parsed
+                                nowPlayingListeners.forEach { it(parsed) }
+                            }
+                        }
+                        WifiPcProto.OP_GAMEPAD_STATUS -> if (frame.payload.isNotEmpty()) {
+                            val st = frame.payload[0].toInt() and 0xFF
+                            gamepadStatus = st
+                            gamepadStatusListeners.forEach { it(st) }
                         }
                     }
                 }
@@ -804,6 +909,13 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 sendTcpSafe(WifiPcProto.OP_MOUSE_CLICK, WifiPcProto.mouseClickPayload(action.buttonBit))
             is Action.ModifierState ->
                 sendTcpSafe(WifiPcProto.OP_KEY_MOD, WifiPcProto.keyModPayload(action.modBit, action.down))
+            is Action.KeyState -> {
+                if ((serverCaps and WifiPcProto.CAP_KEY_HOLD) != 0) {
+                    sendTcpSafe(WifiPcProto.OP_KEY_STATE, WifiPcProto.keyStatePayload(action.keyCode, action.down))
+                } else if (action.down) {
+                    sendTcpSafe(WifiPcProto.OP_KEY_TAP, WifiPcProto.keyTapPayload(action.keyCode, 0))
+                }
+            }
             is Action.KeyTap ->
                 sendTcpSafe(WifiPcProto.OP_KEY_TAP, WifiPcProto.keyTapPayload(action.keyCode, action.modifiers))
             is Action.KeyRepeat -> {
@@ -838,6 +950,42 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 sendTcpSafe(WifiPcProto.OP_SYS_ACTION, WifiPcProto.sysActionPayload(action.actionId))
             is Action.LaunchApp ->
                 sendTcpSafe(WifiPcProto.OP_LAUNCH_APP, WifiPcProto.launchAppPayload(action.appId))
+            Action.GetAudio ->
+                sendTcpSafe(WifiPcProto.OP_GET_AUDIO, WifiPcProto.EMPTY)
+            is Action.SetAudioDevice ->
+                sendTcpSafe(WifiPcProto.OP_SET_AUDIO_DEVICE, WifiPcProto.audioDevicePayload(action.deviceId))
+            is Action.SetAudioVolume ->
+                sendTcpSafe(WifiPcProto.OP_SET_AUDIO_VOLUME, WifiPcProto.audioVolumePayload(action.volumePct, action.muteMode))
+            Action.GetNowPlaying ->
+                sendTcpSafe(WifiPcProto.OP_GET_NOW_PLAYING, WifiPcProto.EMPTY)
+            is Action.GamepadEnable ->
+                sendTcpSafe(WifiPcProto.OP_GAMEPAD_ENABLE, WifiPcProto.gamepadEnablePayload(action.enabled))
+            is Action.GamepadReportAction -> {
+                val uSock = udpSocket
+                val addr = udpTargetAddr
+                val key = udpKey
+                var sentUdp = false
+                if (uSock != null && addr != null && key != null) {
+                    val seq = udpGamepadSeq.getAndIncrement()
+                    WifiPcProto.encodeUdpGamepad(
+                        key, seq, action.buttons, action.lt, action.rt,
+                        action.lx, action.ly, action.rx, action.ry, udpGamepadBuf,
+                    )
+                    udpGamepadPacket.address = addr
+                    udpGamepadPacket.port = WifiPcProto.UDP_PORT
+                    udpGamepadPacket.length = WifiPcProto.UDP_GAMEPAD_PACKET_LEN
+                    sentUdp = runCatching { uSock.send(udpGamepadPacket); true }.getOrDefault(false)
+                }
+                if (!sentUdp) {
+                    sendTcpSafe(
+                        WifiPcProto.OP_GAMEPAD_STATE,
+                        WifiPcProto.encodeGamepadReport(
+                            action.buttons, action.lt, action.rt,
+                            action.lx, action.ly, action.rx, action.ry,
+                        ),
+                    )
+                }
+            }
             Action.ReleaseAll ->
                 sendTcpSafe(WifiPcProto.OP_RELEASE_ALL, WifiPcProto.EMPTY)
             is Action.Fence ->
@@ -883,6 +1031,12 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         currentState = state
         if (state !is State.Connected) {
             publishLedMask(0)
+            audioState = null
+            nowPlayingState = null
+            gamepadStatus = WifiPcProto.GAMEPAD_STATUS_INACTIVE
+            audioListeners.forEach { it(null) }
+            nowPlayingListeners.forEach { it(null) }
+            gamepadStatusListeners.forEach { it(WifiPcProto.GAMEPAD_STATUS_INACTIVE) }
         }
         stateListeners.forEach { it(state) }
     }

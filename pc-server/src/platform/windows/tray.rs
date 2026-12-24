@@ -385,10 +385,18 @@ pub fn run_tray_app() {
             let mut was_connected = false;
             let mut was_svc_running = false;
             let mut missing_svc_polls: u8 = 0;
+            let mut last_np_json = String::new();
+            let mut last_np_poll = std::time::Instant::now()
+                .checked_sub(Duration::from_secs(10))
+                .unwrap_or_else(std::time::Instant::now);
+            let mut last_np_push = last_np_poll;
+            let mut last_media_gen: u64 = 0;
+            let mut fast_np_until: Option<std::time::Instant> = None;
             let mut trimmed_after_startup = false;
             let started_at = std::time::Instant::now();
             loop {
-                thread::sleep(Duration::from_millis(500));
+                let sleep_ms = if was_connected { 180 } else { 500 };
+                thread::sleep(Duration::from_millis(sleep_ms));
                 if !trimmed_after_startup && started_at.elapsed() >= Duration::from_secs(3) {
                     trimmed_after_startup = true;
                     trim_working_set();
@@ -438,6 +446,11 @@ pub fn run_tray_app() {
                         let who = parts[3].to_string();
                         let paired_n = parts.get(4).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
                         let locked = parts.get(5).is_some_and(|s| *s == "1");
+                        let media_gen = parts.get(6).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+                        if media_gen != last_media_gen {
+                            last_media_gen = media_gen;
+                            fast_np_until = Some(std::time::Instant::now() + Duration::from_secs(2));
+                        }
                         let mut notify_pin = false;
                         let mut close_pin = false;
                         let mut notify_connected = false;
@@ -463,7 +476,9 @@ pub fn run_tray_app() {
                                 notify_connected = true;
                             } else if conn.is_empty() && was_connected {
                                 was_connected = false;
+                                last_np_json.clear();
                                 unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+                                schedule_tray_trim();
                             }
                         }
                         if notify_pin {
@@ -473,6 +488,33 @@ pub fn run_tray_app() {
                             unsafe { PostMessageW(hwnd_raw as HWND, WM_CLIENT_CONNECTED, 0, 0); }
                         } else if close_pin {
                             unsafe { PostMessageW(hwnd_raw as HWND, WM_CLOSE_PIN, 0, 0); }
+                        }
+                        // While a phone is connected to the Session-0 Windows Service, feed live
+                        // WinRT GSMTC "Now Playing" metadata from this Session-1 desktop user
+                        // process: fast 200ms burst right after skip/play-pause, 3s steady-state.
+                        let np_interval = if fast_np_until
+                            .is_some_and(|until| std::time::Instant::now() < until)
+                        {
+                            Duration::from_millis(200)
+                        } else {
+                            fast_np_until = None;
+                            Duration::from_secs(3)
+                        };
+                        if !conn.is_empty() && last_np_poll.elapsed() >= np_interval {
+                            last_np_poll = std::time::Instant::now();
+                            if let Some(np_json) = super::audio_media::query_now_playing_json() {
+                                if np_json != last_np_json
+                                    || last_np_push.elapsed() >= Duration::from_secs(8)
+                                {
+                                    let cmd = format!("NP|{}", np_json);
+                                    let _ = query_service_ipc(&cmd);
+                                    last_np_json = np_json;
+                                    last_np_push = std::time::Instant::now();
+                                }
+                            }
+                            if fast_np_until.is_none() {
+                                trim_working_set();
+                            }
                         }
                     }
                 } else {
@@ -602,6 +644,9 @@ unsafe extern "system" fn tray_wnd_proc(
                 }
                 IDM_AUTOSTART => {
                     set_autostart(!is_autostart_enabled());
+                }
+                IDM_GAMEPAD_DRIVER => {
+                    show_gamepad_driver_dialog();
                 }
                 IDM_TOGGLE_PAIR_LOCK => {
                     let (svc_mode, next_locked) = {
@@ -989,8 +1034,18 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     } else {
         fmt1(Str::MenuStatusUserMode, updater::CURRENT_VERSION)
     };
+    // 1. Status & read-only info (plus active pairing PIN if waiting)
+    let vigem_ready = super::gamepad::WinGamepad::is_driver_available();
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&status_line).as_ptr());
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&fmt1(Str::MenuWifiIp, &ip)).as_ptr());
+    if vigem_ready {
+        AppendMenuW(
+            menu,
+            MF_STRING | MF_GRAYED,
+            0,
+            to_wide(t(Str::MenuGamepadDriverReady)).as_ptr(),
+        );
+    }
     if !pin.is_empty() {
         AppendMenuW(
             menu,
@@ -1001,6 +1056,7 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
 
+    // 2. Server & pairing controls
     let toggle_label = if svc_mode {
         if svc_running { t(Str::MenuStopServerService) } else { t(Str::MenuStartServerService) }
     } else if local_running {
@@ -1009,28 +1065,14 @@ unsafe fn show_tray_menu(hwnd: HWND) {
         t(Str::MenuStartServer)
     };
     AppendMenuW(menu, MF_STRING, IDM_TOGGLE_SERVER, to_wide(toggle_label).as_ptr());
-    AppendMenuW(menu, MF_STRING, IDM_VIEW_LOGS, to_wide(t(Str::MenuViewLogs)).as_ptr());
-    AppendMenuW(menu, MF_STRING, IDM_CHECK_UPDATES, to_wide(t(Str::MenuCheckUpdates)).as_ptr());
+    if paired_n > 0 || pair_locked {
+        let lock_flags = if pair_locked { MF_STRING | MF_CHECKED } else { MF_STRING };
+        AppendMenuW(menu, lock_flags, IDM_TOGGLE_PAIR_LOCK, to_wide(t(Str::MenuLockPairings)).as_ptr());
+    }
+    AppendMenuW(menu, MF_STRING, IDM_CLEAR_TOKENS, to_wide(t(Str::MenuClearPaired)).as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
 
-    if fw_has_rules && !fw_blocked {
-        AppendMenuW(
-            menu,
-            MF_STRING,
-            IDM_REMOVE_FIREWALL,
-            to_wide(t(Str::MenuRemoveFirewall)).as_ptr(),
-        );
-    } else {
-        let fw_label = if fw_blocked {
-            t(Str::MenuFixFirewallBlocked)
-        } else {
-            t(Str::MenuAllowFirewall)
-        };
-        AppendMenuW(menu, MF_STRING, IDM_FIX_FIREWALL, to_wide(fw_label).as_ptr());
-    }
-    // Re-check firewall status in the background so any external change shows on next open
-    refresh_firewall_status_async(hwnd as usize, false);
-
+    // 3. System setup (Windows Service, boot startup, firewall, optional gamepad driver)
     let svc_installed = is_service_installed();
     if svc_installed {
         if svc_outdated {
@@ -1055,7 +1097,6 @@ unsafe fn show_tray_menu(hwnd: HWND) {
             to_wide(t(Str::MenuInstallService)).as_ptr(),
         );
     }
-
     if !svc_installed && !svc_mode {
         let auto_flags = if is_autostart_enabled() {
             MF_STRING | MF_CHECKED
@@ -1064,11 +1105,37 @@ unsafe fn show_tray_menu(hwnd: HWND) {
         };
         AppendMenuW(menu, auto_flags, IDM_AUTOSTART, to_wide(t(Str::MenuStartOnBoot)).as_ptr());
     }
-    if paired_n > 0 || pair_locked {
-        let lock_flags = if pair_locked { MF_STRING | MF_CHECKED } else { MF_STRING };
-        AppendMenuW(menu, lock_flags, IDM_TOGGLE_PAIR_LOCK, to_wide(t(Str::MenuLockPairings)).as_ptr());
+    if fw_has_rules && !fw_blocked {
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_REMOVE_FIREWALL,
+            to_wide(t(Str::MenuRemoveFirewall)).as_ptr(),
+        );
+    } else {
+        let fw_label = if fw_blocked {
+            t(Str::MenuFixFirewallBlocked)
+        } else {
+            t(Str::MenuAllowFirewall)
+        };
+        AppendMenuW(menu, MF_STRING, IDM_FIX_FIREWALL, to_wide(fw_label).as_ptr());
     }
-    AppendMenuW(menu, MF_STRING, IDM_CLEAR_TOKENS, to_wide(t(Str::MenuClearPaired)).as_ptr());
+    // Re-check firewall status in the background so any external change shows on next open
+    refresh_firewall_status_async(hwnd as usize, false);
+
+    if !vigem_ready {
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_GAMEPAD_DRIVER,
+            to_wide(t(Str::MenuGamepadDriverInstall)).as_ptr(),
+        );
+    }
+    AppendMenuW(menu, MF_SEPARATOR, 0, null());
+
+    // 4. Diagnostics, updates & exit
+    AppendMenuW(menu, MF_STRING, IDM_VIEW_LOGS, to_wide(t(Str::MenuViewLogs)).as_ptr());
+    AppendMenuW(menu, MF_STRING, IDM_CHECK_UPDATES, to_wide(t(Str::MenuCheckUpdates)).as_ptr());
     if !svc_mode && !svc_installed {
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(menu, MF_STRING, IDM_EXIT, to_wide(t(Str::CommonExit)).as_ptr());
@@ -1295,6 +1362,30 @@ pub(super) fn create_tray_icon(badge: IconBadge) -> HICON {
         DeleteObject(hbm_color);
         DeleteObject(hbm_mask);
         hicon
+    }
+}
+
+fn show_gamepad_driver_dialog() {
+    if super::gamepad::WinGamepad::is_driver_available() {
+        show_info_box(t(Str::DialogGamepadReadyTitle), t(Str::DialogGamepadReadyBody));
+        return;
+    }
+    let title_w = to_wide(t(Str::DialogGamepadInstallTitle));
+    let body_w = to_wide(t(Str::DialogGamepadInstallBody));
+    let choice = unsafe {
+        MessageBoxW(
+            null_mut(),
+            body_w.as_ptr(),
+            title_w.as_ptr(),
+            0x0000_0004 | 0x0000_0040, // MB_YESNO | MB_ICONINFORMATION
+        )
+    };
+    if choice == 6 /* IDYES */ {
+        let verb = to_wide("open");
+        let url = to_wide("https://github.com/nefarius/ViGEmBus/releases/latest");
+        unsafe {
+            ShellExecuteW(null_mut(), verb.as_ptr(), url.as_ptr(), null(), null(), SW_SHOW);
+        }
     }
 }
 

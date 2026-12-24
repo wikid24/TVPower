@@ -11,6 +11,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(108, "1.64.0", "2026-12-23", listOf(
+            "Added Wi-Fi PC Audio Output Switcher & live volume/mute sync: tap the live volume pill on the PC trackpad to adjust master volume, toggle mute, or switch Windows/Linux audio playback outputs in one tap",
+            "Added Wi-Fi PC Now Playing strip with fast track refresh on skip, Windows OSD-matched greyed-out Prev/Next buttons when unavailable, and a 3-way placement setting (Above Trackpad, In More Menu, or Off) plus toggles to show/hide the Audio and Gamepad pills under Settings › Controls & Gestures › PC Controls",
+            "Added Wi-Fi PC Hybrid Gamepad Mode (full-screen landscape multi-touch controller): switch between native virtual Xbox 360 emulation (via ViGEmBus on Windows or built-in /dev/uinput on Linux) and zero-driver KB + Mouse mode with FPS/WASD, Platformer, Retro, and custom key remapping + Look Sensitivity",
+            "Added full French localization for both the Android app and PC Server, an in-app Language picker under Settings › Appearance & Display, consolidated duplicate strings, and locked spatial controls (D-Pad, touchpads, gamepad, keyboard bars) to LTR for RTL languages",
+        )),
         Release(107, "1.63.0", "2026-12-22", listOf(
             "Added post-pairing Quick Setup onboarding (live theme & accent gradient preview, Controls & Gestures, labeled TV HDMI Link, App Shortcuts, and + Pair Another Device), plus Skip-for-now zero-device preview mode and non-jumping device discovery lists",
             "Redesigned Settings into a unified 5-slot device hub with a persistent device switcher pill bar, grouped Controls & Gestures cards, inline Large text buttons toggle inside App Shortcuts, and Wi-Fi PC Re-pair option",
