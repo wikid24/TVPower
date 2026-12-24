@@ -11,6 +11,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(110, "1.66.0", "2026-12-23", listOf(
+            "Added an integrated laptop-style Left / Right click zone inside the bottom of the PC Trackpad with true simultaneous multi-touch (hold Left or Right while dragging the cursor or using the scroll wheel; toggleable per PC under Settings › Controls & Gestures › PC Controls)",
+            "Added Swap Volume & Right Pill under Settings › Appearance & Display so right-handed users can place the Volume pill on the right side of the D-Pad",
+            "Upgraded offline .tvpower Backup & Restore to preserve App Language on Android 13+ via LocaleManager and refresh Lock Screen Remote monitors, driver connections, Bluetooth widget services, and widget status caches immediately on restore",
+            "Stability pass across PC Trackpad, Inline Touchpad, and Fullscreen Touchpad Overlay multi-touch: prevented spurious clicks during button-held clutching, isolated concurrent drag/scroll Air Mouse pause sources, and ensured held mouse buttons and scroll wheels always release cleanly on pause or focus loss",
+        )),
         Release(109, "1.65.0", "2026-12-23", listOf(
             "Added a Volume-pill-style vertical Mouse Scroll Wheel control on both regular Touchpad and Air Mouse surfaces (PC Trackpad, Inline Touchpad, and Fullscreen Touchpad Overlay across LG webOS, NVIDIA Shield, Wi-Fi PC, and Bluetooth PC) with smooth slide scrolling, tap/hold stepped scroll, and gyro stabilization while scrolling in Air Mouse mode",
             "Added a compact 4-state scroll-wheel toggle button next to the Air button to cycle Right → Left → Both → Off with one tap (remembered across sessions)",

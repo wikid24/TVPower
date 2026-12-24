@@ -174,6 +174,7 @@ TV Power supports two ways to control Windows and Linux PCs:
 | **2-finger tap** | Right click |
 | **2-finger drag** | Smooth vertical / horizontal scroll |
 | **Scroll wheel pill** | One-handed continuous slide or tap/hold scroll (toggle Right / Left / Both / Off) |
+| **Bottom click zone** | Integrated laptop-style Left / Right click (hold + drag cursor or scroll simultaneously; toggle in *PC Controls*) |
 | **Pinch in / out** | Zoom in / out (`Ctrl + Scroll`) |
 | **Long-press & drag** | Click & drag (shows Drag Lock badge; tap to release) |
 | **Phone volume buttons** | Adjust PC system volume |
@@ -303,12 +304,12 @@ Control local Wi-Fi **Yeelight** bulbs right inside TV Power with zero cloud del
 - **Landscape (Phones):** Automatically rearranges into a **zero-scroll 2-column remote** (or side-by-side **PC Trackpad + Keyboard** dock) so every control fits on screen at once without scrolling.
 - **Tablets (`600dp+`):** Expands spacing, margins, and touch targets cleanly for larger screens.
 
-### Built-in Themes & Custom Theme Editor
+### Built-in Themes & Per-Device Identity
 Open **Settings › Appearance & Display** (app-wide) or **Settings › Theme & Accent** (per device):
 - **8 Built-in Themes:** **Dark**, **Light**, **Nord**, **Dracula**, **Monokai**, **One Light**, **Catppuccin**, and **Solarized Light**.
-- **Custom Theme Editor:** Create unlimited custom themes from 5 seed colors (*Background*, *Surface*, *Primary Text*, *Secondary Text*, *Accent*) — TV Power automatically derives balanced buttons, dividers, switches, and contrast-safe icon tints.
-- **Per-Device Identity:** Assign a unique theme, custom accent color, and optional **Accent OK Button** to each device so you know at a glance which room/device you're controlling.
+- **Per-Device Identity:** Assign a unique theme, custom accent color (with full RGB/hex color picker), and optional **Accent OK Button** to each device so you know at a glance which room/device you're controlling.
 - **Keep Screen On:** Enable in **Settings › Appearance & Display** if you use a phone as a dedicated coffee-table remote.
+- **Swap Volume & Right Pill:** Enable in **Settings › Appearance & Display** to move the Volume slider to the right side of the D-Pad for easier right-handed reach.
 - **App Language:** Switch between **System Default**, **English**, and **Français** anytime under **Settings › Appearance & Display › Language** (supported on Android 8–16; spatial layouts such as the D-Pad, touchpads, gamepad, and keyboard rows remain ergonomically LTR in RTL locales).
 
 ### Unified Settings & Grouped Controls
@@ -330,7 +331,7 @@ Move your entire setup to a new phone or keep an offline backup with zero cloud 
    - Optionally enter a passphrase to encrypt the file with **AES-256-GCM** (PBKDF2-HMAC-SHA256) — recommended because backups include TV pairing tokens and PC keys.
 3. To restore on any phone, tap **Restore Settings** inside Settings — or simply **tap the `.tvpower` file** in your phone's Files app or messaging app and open it with TV Power.
 
-**What's included:** All saved devices, pairing keys/tokens, app shortcuts, PC keyboard shortcuts & categories, per-device Air Mouse / navigation / extra-button preferences, Smart Lights & scenes, and custom themes.
+**What's included:** All saved devices, pairing keys/tokens/certs, app shortcuts, PC keyboard shortcuts & categories, PC media/trackpad & Hybrid Gamepad mappings, TV HDMI Link rules, Air Mouse & scroll wheel preferences, per-device themes & accents, Smart Lights & scenes, Lock Screen Remote preferences, and App Language.
 
 *(Note: Android home-screen widgets are assigned phone-specific IDs by your launcher and must be re-placed after restoring, and Bluetooth PCs require a quick re-pair with the new phone's Bluetooth radio.)*
 

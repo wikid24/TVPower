@@ -935,6 +935,7 @@ class MainActivity : ComponentActivity() {
         val snapshot = activeHoldReleases.values.toList()
         activeHoldReleases.clear()
         snapshot.forEach { it() }
+        cancelAllScrollWheels()
         if (shieldMode) {
             keyExecutor.execute { shieldClient.releaseAllHeldKeys() }
         }

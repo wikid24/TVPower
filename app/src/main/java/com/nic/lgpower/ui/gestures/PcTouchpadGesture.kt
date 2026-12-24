@@ -49,6 +49,8 @@ internal class PcTouchpadGesture(
     var dragLocked: Boolean = false
         private set
     private var longPressedThisTouch = false
+    private var startedWithExternalButton = false
+    var isExternalButtonHeld: () -> Boolean = { false }
 
     // Two-finger state (right-click, scroll, pinch zoom)
     private var hadMultiTouch = false
@@ -78,7 +80,7 @@ internal class PcTouchpadGesture(
     private val longPressTimeoutMs = 350L
 
     private val longPressRunnable = Runnable {
-        if (!driftedPastLongPress && !hadMultiTouch && !dragLocked) {
+        if (!driftedPastLongPress && !hadMultiTouch && !dragLocked && !isExternalButtonHeld()) {
             dragLocked = true
             longPressedThisTouch = true
             moved = true
@@ -132,12 +134,13 @@ internal class PcTouchpadGesture(
                 dyCarry = 0f
                 smoothedSpeed = 0f
                 longPressedThisTouch = false
+                startedWithExternalButton = isExternalButtonHeld()
                 hadMultiTouch = false
                 twoFingerActive = false
                 twoFingerMode = TwoFingerMode.NONE
                 handler.removeCallbacks(longPressRunnable)
                 hid.wakeLink()
-                if (!dragLocked) {
+                if (!dragLocked && !startedWithExternalButton) {
                     handler.postDelayed(longPressRunnable, longPressTimeoutMs)
                 }
             }
@@ -209,7 +212,7 @@ internal class PcTouchpadGesture(
                         hid.setMouseButton(HidProtocol.MOUSE_LEFT, false)
                         v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         onDragLockChanged(false)
-                    } else if (!dragLocked && !moved) {
+                    } else if (!dragLocked && !moved && !startedWithExternalButton && !isExternalButtonHeld()) {
                         v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         hid.click(HidProtocol.MOUSE_LEFT)
                         onMouseClick()
@@ -220,6 +223,7 @@ internal class PcTouchpadGesture(
                 twoFingerMode = TwoFingerMode.NONE
                 hadMultiTouch = false
                 longPressedThisTouch = false
+                startedWithExternalButton = false
             }
 
             MotionEvent.ACTION_CANCEL -> {

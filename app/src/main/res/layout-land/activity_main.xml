@@ -119,7 +119,7 @@
                             <View android:layout_width="@dimen/pill_mirror" android:layout_height="1dp" />
                         </LinearLayout>
                         <!-- Pills + D-pad row -->
-                        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                        <LinearLayout android:id="@+id/pills_dpad_row" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layoutDirection="ltr" android:orientation="horizontal" android:gravity="center_vertical">
                             <!-- Volume pill + label -->
                             <LinearLayout android:id="@+id/volume_col" android:layout_width="@dimen/pill_width" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal">
                                 <TextView android:id="@+id/volume_label" android:tag="pill_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textColor="#CCFFFFFF" android:textSize="12sp" android:textStyle="bold" android:layout_marginBottom="2dp" />
@@ -135,7 +135,8 @@
                             <Space android:layout_width="@dimen/pill_gap" android:layout_height="1dp" />
                             <FrameLayout android:layout_width="@dimen/dpad_size" android:layout_height="@dimen/dpad_size">
                                 <!-- Touchpad that takes the d-pad's place when the setting is on -->
-                                <FrameLayout android:id="@+id/pad_surface" android:layout_width="match_parent" android:layout_height="match_parent" android:layoutDirection="ltr" android:clickable="true" android:visibility="gone">
+                                <FrameLayout android:id="@+id/pad_surface" android:layout_width="match_parent" android:layout_height="match_parent" android:layoutDirection="ltr" android:splitMotionEvents="true" android:visibility="gone">
+                                    <View android:id="@+id/pad_drag_layer" android:layout_width="match_parent" android:layout_height="match_parent" android:clickable="true" android:focusable="false" />
                                     <ImageView android:id="@+id/iv_pad_icon" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:alpha="0.45" android:src="@drawable/ic_touchpad" android:importantForAccessibility="no" />
                                     <!-- Directional swipe cues shown when the pad is in Swipe Pad mode -->
                                     <FrameLayout android:id="@+id/swipe_pad_cues" android:layout_width="match_parent" android:layout_height="match_parent" android:clickable="false" android:focusable="false" android:visibility="gone">
@@ -160,7 +161,7 @@
                                     </LinearLayout>
                                     <com.nic.lgpower.ui.views.AirMouseScrollWheelView android:id="@+id/pad_air_mouse_scroll_left" android:layout_width="34dp" android:layout_height="56dp" android:layout_gravity="start|center_vertical" android:layout_marginStart="6dp" android:layout_marginBottom="14dp" android:contentDescription="@string/air_mouse_scroll_wheel_desc" android:visibility="gone" />
                                     <com.nic.lgpower.ui.views.AirMouseScrollWheelView android:id="@+id/pad_air_mouse_scroll_right" android:layout_width="34dp" android:layout_height="56dp" android:layout_gravity="end|center_vertical" android:layout_marginEnd="6dp" android:layout_marginBottom="14dp" android:contentDescription="@string/air_mouse_scroll_wheel_desc" android:visibility="gone" />
-                                    <LinearLayout android:id="@+id/pad_mouse_buttons" android:layout_width="match_parent" android:layout_height="38dp" android:layout_gravity="bottom" android:layout_marginHorizontal="10dp" android:layout_marginBottom="10dp" android:layoutDirection="ltr" android:orientation="horizontal" android:visibility="gone">
+                                    <LinearLayout android:id="@+id/pad_mouse_buttons" android:layout_width="match_parent" android:layout_height="38dp" android:layout_gravity="bottom" android:layout_marginHorizontal="10dp" android:layout_marginBottom="10dp" android:layoutDirection="ltr" android:splitMotionEvents="true" android:orientation="horizontal" android:visibility="gone">
                                         <Button android:id="@+id/btn_pad_left_click" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginEnd="6dp" android:background="@drawable/bg_squircle_dark" android:text="@string/remote_left" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold" />
                                         <Button android:id="@+id/btn_pad_right_click" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/bg_squircle_dark" android:text="@string/remote_right" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold" />
                                     </LinearLayout>

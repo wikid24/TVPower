@@ -371,6 +371,14 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
             hubController.refreshSummaries()
         }
 
+        // PC mouse click bar toggle (Wi-Fi & Bluetooth PCs)
+        val showMouseBtnsSwitch = findViewById<Switch>(R.id.switch_pc_show_mouse_buttons)
+        showMouseBtnsSwitch.setOnCheckedChangeListener(null)
+        showMouseBtnsSwitch.isChecked = PcModePrefs.isShowMouseButtons(prefs, pcId)
+        showMouseBtnsSwitch.setOnCheckedChangeListener { _, checked ->
+            PcModePrefs.setShowMouseButtons(prefs, pcId, checked)
+        }
+
         // Wi-Fi PC Audio, Gamepad & Now Playing visibility toggles
         val wifiToolsVis = if (isWifiPc) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_pc_show_audio).visibility = wifiToolsVis

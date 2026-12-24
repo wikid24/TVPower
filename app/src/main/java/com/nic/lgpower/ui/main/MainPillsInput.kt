@@ -479,15 +479,16 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
     findViewById<View>(R.id.btn_pad_scroll_toggle)?.setOnClickListener { cycleAirMouseScrollSide(it) }
     bindAirMouseScrollWheel(findViewById(R.id.pad_air_mouse_scroll_left))
     bindAirMouseScrollWheel(findViewById(R.id.pad_air_mouse_scroll_right))
-    findViewById<View>(R.id.pad_surface).setOnTouchListener { v, event ->
+    val padTouchTarget = findViewById<View>(R.id.pad_drag_layer) ?: findViewById(R.id.pad_surface)
+    padTouchTarget.setOnTouchListener { v, event ->
         if (navPadMode == NavPadMode.SWIPE_PAD) {
             return@setOnTouchListener swipePadGesture.onTouch(v, event)
         }
         if (isAirMouseActive) {
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> airMouseController.setPaused(true)
+                MotionEvent.ACTION_DOWN -> airMouseController.setPaused(true, "pad_drag")
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    airMouseController.setPaused(false)
+                    airMouseController.setPaused(false, "pad_drag")
                     airMouseController.stabilizeForClick()
                 }
             }
@@ -520,18 +521,40 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         }
     }
 
+    val heldPadMouseButtons = LinkedHashSet<Int>()
+    val isPadMouseButtonHeld: () -> Boolean = { heldPadMouseButtons.isNotEmpty() }
+
     fun bindMouseButton(view: View, buttonCode: Int, webOsFallback: (() -> Unit)? = null) {
+        val release: () -> Unit = {
+            animRelease(view)
+            if (heldPadMouseButtons.remove(view.id)) {
+                if (pcCouchMode) {
+                    val pcBtn = if (buttonCode == ShieldMouseProto.BTN_RIGHT) HidProtocol.MOUSE_RIGHT else HidProtocol.MOUSE_LEFT
+                    pcSink().setMouseButton(pcBtn, false)
+                } else if (shieldMode && shieldMouseClient.isReady()) {
+                    shieldMouseClient.button(buttonCode, false)
+                }
+            }
+        }
         view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
                     if (isAirMouseActive) airMouseController.stabilizeForClick()
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     animPress(v)
                     if (pcCouchMode) {
+                        heldPadMouseButtons.add(view.id)
+                        activeHoldReleases[view] = release
+                        pcCouchPadGesture?.isExternalButtonHeld = isPadMouseButtonHeld
+                        pcCouchOverlayGesture?.isExternalButtonHeld = isPadMouseButtonHeld
                         val pcBtn = if (buttonCode == ShieldMouseProto.BTN_RIGHT) HidProtocol.MOUSE_RIGHT else HidProtocol.MOUSE_LEFT
+                        pcSink().wakeLink()
                         pcSink().setMouseButton(pcBtn, true)
                     } else if (shieldMode) {
                         if (shieldMouseClient.isReady()) {
+                            heldPadMouseButtons.add(view.id)
+                            activeHoldReleases[view] = release
                             maybeAutoSwitchLinkedTvOnInput()
                             shieldMouseClient.button(buttonCode, true)
                         } else if (!shieldMouseClient.isPaired(shieldClient.deviceIp)) {
@@ -546,14 +569,15 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                     }
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    animRelease(v)
-                    if (pcCouchMode) {
-                        val pcBtn = if (buttonCode == ShieldMouseProto.BTN_RIGHT) HidProtocol.MOUSE_RIGHT else HidProtocol.MOUSE_LEFT
-                        pcSink().setMouseButton(pcBtn, false)
-                    } else if (shieldMode && shieldMouseClient.isReady()) {
-                        shieldMouseClient.button(buttonCode, false)
-                    }
+                MotionEvent.ACTION_UP -> {
+                    activeHoldReleases.remove(view)
+                    release()
+                    v.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    activeHoldReleases.remove(view)
+                    release()
                     true
                 }
                 else -> false
@@ -575,12 +599,13 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         btnTpBack = ov.findViewById(R.id.btn_touchpad_back)
         // Apply press animations BEFORE bindMouseButton / ov touch listener so mouse buttons aren't overwritten
         applyPressAnimations(ov)
-        ov.setOnTouchListener { v, event ->
+        val overlayDragTarget = ov.findViewById<View>(R.id.touchpad_overlay_drag_layer) ?: ov
+        overlayDragTarget.setOnTouchListener { v, event ->
             if (isLocked && isAirMouseActive) {
                 when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> airMouseController.setPaused(true)
+                    MotionEvent.ACTION_DOWN -> airMouseController.setPaused(true, "overlay_drag")
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        airMouseController.setPaused(false)
+                        airMouseController.setPaused(false, "overlay_drag")
                         airMouseController.stabilizeForClick()
                     }
                 }

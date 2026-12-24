@@ -93,6 +93,26 @@ object AppLocaleManager {
         }
     }
 
+    /**
+     * Applies a restored language tag from a `.tvpower` backup without requiring an Activity,
+     * syncing Android 13+'s system [LocaleManager] alongside [AppPrefs].
+     */
+    fun applyRestoredTag(context: Context, rawTag: String?) {
+        val appCtx = context.applicationContext
+        val normalized = normalizeTag(rawTag)
+        AppPrefs.get(appCtx).edit { putString(PREF_APP_LANGUAGE, normalized) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val lm = appCtx.getSystemService(LocaleManager::class.java)
+            if (lm != null && normalized != getSelectedTag(appCtx)) {
+                lm.applicationLocales = if (normalized.isEmpty()) {
+                    LocaleList.getEmptyLocaleList()
+                } else {
+                    LocaleList.forLanguageTags(normalized)
+                }
+            }
+        }
+    }
+
     /** Wraps an Activity's base context on Android 8–12 when an explicit language override is set. */
     fun wrapContext(base: Context): Context {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return base

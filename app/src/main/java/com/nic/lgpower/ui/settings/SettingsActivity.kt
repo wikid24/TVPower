@@ -164,6 +164,8 @@ class SettingsActivity : ComponentActivity() {
         // Controls toggles (all device controls are scoped per active device profile via DeviceControlsBinder)
         val switchKeepScreenOn = findViewById<Switch>(R.id.switch_keep_screen_on)
         switchKeepScreenOn.isChecked = prefs.getBoolean("keep_screen_on", false)
+        val switchSwapPills = findViewById<Switch>(R.id.switch_swap_pills)
+        switchSwapPills.isChecked = RemotePrefs.isSwapPills(prefs)
         val switchPcShowAirMouse = findViewById<Switch>(R.id.switch_pc_show_air_mouse)
         val tvPcAirMouseSens = findViewById<TextView>(R.id.tv_pc_air_mouse_sensitivity_value)
 
@@ -206,11 +208,18 @@ class SettingsActivity : ComponentActivity() {
         }
         listOf(
             switchKeepScreenOn,
+            switchSwapPills,
             switchPcShowAirMouse,
+            findViewById(R.id.switch_pc_show_mouse_buttons),
+            findViewById(R.id.switch_pc_show_audio),
+            findViewById(R.id.switch_pc_show_gamepad),
             findViewById(R.id.switch_accent_ok_button),
             findViewById(R.id.switch_hdmi_auto_switch),
             findViewById(R.id.switch_pc_couch_mode),
         ).forEach { makeRowToggle(it) }
+        switchSwapPills.setOnCheckedChangeListener { _, checked ->
+            RemotePrefs.setSwapPills(prefs, checked)
+        }
         switchKeepScreenOn.setOnCheckedChangeListener { sw, v ->
             if (!v) { prefs.edit().putBoolean("keep_screen_on", false).apply(); return@setOnCheckedChangeListener }
             if (prefs.getBoolean("keep_screen_on", false)) return@setOnCheckedChangeListener
@@ -679,8 +688,12 @@ class SettingsActivity : ComponentActivity() {
             R.id.switch_show_brightness_slider,
             R.id.switch_brightness_swipe,
             R.id.switch_keep_screen_on,
+            R.id.switch_swap_pills,
             R.id.switch_accent_ok_button,
             R.id.switch_pc_couch_mode,
+            R.id.switch_pc_show_mouse_buttons,
+            R.id.switch_pc_show_audio,
+            R.id.switch_pc_show_gamepad,
             R.id.switch_shortcut_style,
             R.id.switch_hdmi_auto_switch,
             R.id.switch_mini_remote_enabled,

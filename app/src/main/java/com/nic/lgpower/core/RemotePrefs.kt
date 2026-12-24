@@ -16,9 +16,16 @@ object RemotePrefs {
     const val PREF_SHOW_BRIGHTNESS_SLIDER = "show_brightness_slider"
     const val PREF_BRIGHTNESS_SWIPE = "brightness_swipe"
     const val PREF_SHORTCUT_STYLE = "shortcut_style"
+    const val PREF_SWAP_PILLS = "swap_left_right_pills"
 
     const val STYLE_ICONS = "icons"
     const val STYLE_BUTTONS = "buttons"
+
+    fun isSwapPills(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(PREF_SWAP_PILLS, false)
+
+    fun setSwapPills(prefs: SharedPreferences, swapped: Boolean) =
+        prefs.edit().putBoolean(PREF_SWAP_PILLS, swapped).apply()
 
     fun getShortcutStyle(prefs: SharedPreferences): String =
         TvStore.active(prefs)?.shortcutStyle

@@ -40,6 +40,7 @@ class AirMouseController(
     @Volatile var isActive: Boolean = false
         private set
 
+    private val clutchSources = LinkedHashSet<String>()
     @Volatile private var clutchPaused: Boolean = false
     @Volatile private var focusPaused: Boolean = false
     @Volatile private var cachedDisplayRotation: Int = Surface.ROTATION_0
@@ -83,6 +84,7 @@ class AirMouseController(
             refreshDisplayRotation()
             return true
         }
+        synchronized(clutchSources) { clutchSources.clear() }
         clutchPaused = false
         focusPaused = false
         engine.reset()
@@ -99,6 +101,7 @@ class AirMouseController(
     fun stop() {
         if (!isActive) return
         isActive = false
+        synchronized(clutchSources) { clutchSources.clear() }
         clutchPaused = false
         focusPaused = false
         runCatching { sensorManager?.unregisterListener(this) }
@@ -107,10 +110,13 @@ class AirMouseController(
         onStateChanged?.invoke(false)
     }
 
-    /** Touch-clutch pause (e.g. holding finger on touchpad to reposition wrist). */
-    fun setPaused(paused: Boolean) {
+    /** Touch-clutch pause (e.g. holding finger on touchpad or scroll wheel). Supports concurrent multi-touch sources. */
+    fun setPaused(paused: Boolean, source: String = "default") {
         if (!isActive) return
-        clutchPaused = paused
+        clutchPaused = synchronized(clutchSources) {
+            if (paused) clutchSources.add(source) else clutchSources.remove(source)
+            clutchSources.isNotEmpty()
+        }
         engine.setPaused(clutchPaused || focusPaused)
     }
 

@@ -10,6 +10,7 @@ import com.nic.lgpower.core.TvStore
 object PcModePrefs {
 
     private const val PREF_COUCH_MODE = "pc_couch_mode_"
+    private const val PREF_SHOW_MOUSE_BUTTONS = "pc_show_mouse_buttons_"
     private const val PREF_SHOW_AUDIO = "pc_show_audio_"
     private const val PREF_SHOW_GAMEPAD = "pc_show_gamepad_"
     private const val PREF_SHOW_NOW_PLAYING = "pc_show_now_playing_"
@@ -33,6 +34,15 @@ object PcModePrefs {
 
     fun setCouchMode(prefs: SharedPreferences, pcId: String, enabled: Boolean) {
         prefs.edit { putBoolean("$PREF_COUCH_MODE$pcId", enabled) }
+    }
+
+    fun isShowMouseButtons(prefs: SharedPreferences, pcId: String? = TvStore.activeId(prefs)): Boolean {
+        val id = pcId ?: return true
+        return prefs.getBoolean("$PREF_SHOW_MOUSE_BUTTONS$id", true)
+    }
+
+    fun setShowMouseButtons(prefs: SharedPreferences, pcId: String, enabled: Boolean) {
+        prefs.edit { putBoolean("$PREF_SHOW_MOUSE_BUTTONS$pcId", enabled) }
     }
 
     fun isShowAudioButton(prefs: SharedPreferences, pcId: String? = TvStore.activeId(prefs)): Boolean {
@@ -76,6 +86,7 @@ object PcModePrefs {
     fun removeForDevice(prefs: SharedPreferences, deviceId: String) {
         prefs.edit {
             remove("$PREF_COUCH_MODE$deviceId")
+            remove("$PREF_SHOW_MOUSE_BUTTONS$deviceId")
             remove("$PREF_SHOW_AUDIO$deviceId")
             remove("$PREF_SHOW_GAMEPAD$deviceId")
             remove("$PREF_SHOW_NOW_PLAYING$deviceId")

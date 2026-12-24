@@ -89,7 +89,7 @@ internal fun MainActivity.bindAirMouseScrollWheel(wheel: AirMouseScrollWheelView
             }
         }
         if (isAirMouseActive) {
-            airMouseController.setPaused(active)
+            airMouseController.setPaused(active, "scroll_${wheel.id}")
             if (!active) airMouseController.stabilizeForClick()
         }
     }
@@ -169,6 +169,19 @@ internal fun MainActivity.showAirMouseSensitivityPicker(anchor: View? = null) {
 internal fun MainActivity.stopAirMouse() {
     if (isAirMouseActive) {
         airMouseController.stop()
+    }
+}
+
+internal fun MainActivity.cancelAllScrollWheels() {
+    listOf(
+        R.id.pc_air_mouse_scroll_left,
+        R.id.pc_air_mouse_scroll_right,
+        R.id.pad_air_mouse_scroll_left,
+        R.id.pad_air_mouse_scroll_right,
+        R.id.touchpad_air_mouse_scroll_left,
+        R.id.touchpad_air_mouse_scroll_right,
+    ).forEach { id ->
+        vOrNull<AirMouseScrollWheelView>(id)?.cancelInteraction()
     }
 }
 

@@ -4,15 +4,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.nic.lgpower.BuildConfig
 import com.nic.lgpower.core.network.HomeNetworkDetector
-import com.nic.lgpower.devices.androidtv.ShieldClient
-import com.nic.lgpower.devices.androidtv.ShieldMouseClient
+import com.nic.lgpower.devices.RemoteDriverRegistry
 import com.nic.lgpower.devices.pc.BluetoothHidClient
-import com.nic.lgpower.devices.pc.WifiPcClient
-import com.nic.lgpower.devices.samsung.SamsungClient
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
-import com.nic.lgpower.devices.webos.WebOsClient
+import com.nic.lgpower.quickaccess.BluetoothWidgetService
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
+import com.nic.lgpower.ui.widgets.WidgetConnectionStatus
 import com.nic.lgpower.ui.widgets.WidgetRenderer
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -63,6 +61,7 @@ object SettingsBackup {
         "update_skipped_version",
         "tour_pending",
         "tour_settings_pending",
+        "skipped_first_run_setup",
         "last_seen_version",
         "mini_remote_lockscreen",
         "mini_remote_persistent",
@@ -147,14 +146,18 @@ object SettingsBackup {
 
     /** Captures live app state and encodes it into a `.tvpower` file payload. */
     fun createBackupBytes(
-        @Suppress("UNUSED_PARAMETER") context: Context,
+        context: Context,
         prefs: SharedPreferences,
         passphrase: String?,
         nowMs: Long = System.currentTimeMillis(),
     ): ByteArray {
         TvStore.syncFromLive(prefs)
+        val snapshot = LinkedHashMap<String, Any?>(prefs.all)
+        // On Android 13+, LocaleManager is the source of truth for per-app language — mirror it
+        // into the backup snapshot so language changes made in Android Settings are also preserved.
+        snapshot[AppLocaleManager.PREF_APP_LANGUAGE] = AppLocaleManager.getSelectedTag(context)
         return encodeBackup(
-            prefsAll = prefs.all,
+            prefsAll = snapshot,
             customThemes = emptyMap(),
             passphrase = passphrase,
             appVersion = BuildConfig.VERSION_NAME,
@@ -347,16 +350,12 @@ object SettingsBackup {
         currentVersionCode: Int = BuildConfig.VERSION_CODE,
     ): Boolean {
         val appCtx = context.applicationContext
-        // Disconnect & tear down any live singleton sessions so restored credentials take effect cleanly
-        runCatching { WebOsClient(appCtx).forceResetConnection() }
-        runCatching { WifiPcClient.peekInstance()?.disconnect() }
+        // Disconnect & tear down all live sessions/services so restored credentials take effect cleanly
+        runCatching { RemoteDriverRegistry.disconnectAll(appCtx) }
         if (BluetoothHidClient.isSupported()) {
             runCatching { BluetoothHidClient.peekInstance()?.stopAndUnregister() }
         }
-        runCatching { SamsungClient.resetConnection() }
-        runCatching { ShieldClient(appCtx).disconnect() }
-        runCatching { ShieldMouseClient.peekInstance()?.disconnect() }
-        runCatching { com.nic.lgpower.devices.firetv.FireTvClient.resetConnection() }
+        runCatching { BluetoothWidgetService.stopIfRunning(appCtx) }
         runCatching { com.nic.lgpower.devices.jellyfin.JellyfinClient.clearSessionCache() }
         runCatching { SmartDriverRegistry.closeAll() }
 
@@ -368,8 +367,12 @@ object SettingsBackup {
             if (active != null) {
                 TvStore.switchTo(prefs, active.id)
             }
+            val restoredLang = prefs.getString(AppLocaleManager.PREF_APP_LANGUAGE, AppLocaleManager.TAG_SYSTEM)
+            runCatching { AppLocaleManager.applyRestoredTag(appCtx, restoredLang) }
+            runCatching { WidgetConnectionStatus.clearCache() }
             runCatching { HomeNetworkDetector.clearProbeCache() }
             runCatching { HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs) }
+            runCatching { NotificationMiniRemote.syncLockScreenMonitor(appCtx, prefs) }
             runCatching { NotificationMiniRemote.sync(appCtx, prefs) }
             runCatching { WidgetRenderer.refreshAll(appCtx) }
         }

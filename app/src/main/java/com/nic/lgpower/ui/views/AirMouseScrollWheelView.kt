@@ -302,7 +302,6 @@ class AirMouseScrollWheelView @JvmOverloads constructor(
                 dragged = false
                 holdFired = false
                 activeDirection = 0
-                parent?.requestDisallowInterceptTouchEvent(false)
                 onInteractionChanged?.invoke(false)
                 invalidate()
                 return true

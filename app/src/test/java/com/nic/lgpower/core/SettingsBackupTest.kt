@@ -202,6 +202,54 @@ class SettingsBackupTest {
         assertEquals("power,mute,vol_down,vol_up", targetPrefs.getString("mini_remote_buttons", null))
     }
 
+    @Test
+    fun backupPreservesModernFeaturesAndLanguage_andExcludesSkippedSetupFlag() {
+        val rawPrefs = mapOf(
+            "tvs" to """[{"id":"pc1","name":"Desktop","ip":"192.168.1.20","mac":"AA:BB:CC:DD:EE:FF","clientKey":"tok","type":"wifi_pc","themeId":"nord","accentColor":"#3B82F6","accentOkButton":true}]""",
+            AppLocaleManager.PREF_APP_LANGUAGE to "fr",
+            AirMouseEngine.PREF_SCROLL_WHEEL_SIDE to "both",
+            AppUpdater.PREF_AUTO_CHECK_UPDATES to false,
+            "pc_now_playing_loc_pc1" to "more_menu",
+            "pc_show_audio_pc1" to false,
+            "pc_show_gamepad_pc1" to true,
+            "pc_gamepad_mode" to "xbox360",
+            "pc_gamepad_preset" to "custom",
+            "pc_gamepad_custom_map" to """{"A":"key:4"}""",
+            "pc_gamepad_look_sens" to 22,
+            "tv_hdmi_link_tv_pc1" to "lg1",
+            "tv_hdmi_link_input_pc1" to "HDMI_2",
+            "tv_hdmi_link_auto_pc1" to true,
+            "skipped_first_run_setup" to true,
+        )
+
+        val bytes = SettingsBackup.encodeBackup(
+            prefsAll = rawPrefs,
+            customThemes = emptyMap(),
+            passphrase = null,
+            appVersion = "1.65.0",
+            appVersionCode = 109,
+        )
+        val parsed = (SettingsBackup.inspect(bytes) as SettingsBackup.InspectResult.Ready).backup
+
+        assertFalse("Device-local onboarding skip flag must not be exported", "skipped_first_run_setup" in parsed.prefs)
+        val dest = memoryPrefs()
+        assertTrue(SettingsBackup.applyPrefs(dest, parsed.prefs, currentVersionCode = 109))
+
+        assertEquals("fr", dest.getString(AppLocaleManager.PREF_APP_LANGUAGE, ""))
+        assertEquals("both", dest.getString(AirMouseEngine.PREF_SCROLL_WHEEL_SIDE, ""))
+        assertFalse(dest.getBoolean(AppUpdater.PREF_AUTO_CHECK_UPDATES, true))
+        assertEquals("more_menu", dest.getString("pc_now_playing_loc_pc1", ""))
+        assertFalse(dest.getBoolean("pc_show_audio_pc1", true))
+        assertTrue(dest.getBoolean("pc_show_gamepad_pc1", false))
+        assertEquals("xbox360", dest.getString("pc_gamepad_mode", ""))
+        assertEquals("custom", dest.getString("pc_gamepad_preset", ""))
+        assertEquals("""{"A":"key:4"}""", dest.getString("pc_gamepad_custom_map", ""))
+        assertEquals(22, dest.getInt("pc_gamepad_look_sens", 0))
+        assertEquals("lg1", dest.getString("tv_hdmi_link_tv_pc1", ""))
+        assertEquals("HDMI_2", dest.getString("tv_hdmi_link_input_pc1", ""))
+        assertTrue(dest.getBoolean("tv_hdmi_link_auto_pc1", false))
+    }
+
     private fun memoryPrefs(initial: MutableMap<String, Any?> = LinkedHashMap()): SharedPreferences =
         com.nic.lgpower.testutil.InMemorySharedPreferences(initial)
 }

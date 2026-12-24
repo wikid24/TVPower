@@ -301,6 +301,12 @@ internal fun MainActivity.applyPcBodyTheme(theme: ThemeConfig) {
                 }
             }
         }
+    val seamColor = theme.btnGhostBorder
+    findViewById<View>(R.id.pc_mouse_buttons_hdiv)?.setBackgroundColor(seamColor)
+    findViewById<View>(R.id.pc_mouse_buttons_vdiv)?.setBackgroundColor(seamColor)
+    stylePcClickZoneButton(findViewById(R.id.btn_pc_left_click), isLeft = true, pressed = false)
+    stylePcClickZoneButton(findViewById(R.id.btn_pc_right_click), isLeft = false, pressed = false)
+    refreshPcMouseButtonsVisibility()
     refreshPcModifierUi()
     refreshPcFnDrawerUi()
     applyPcMediaAndAudioTheme(theme)
@@ -456,6 +462,28 @@ internal fun MainActivity.applyVolumeVisibility() {
     v<View>(R.id.volume_col).visibility = vis
     v<View>(R.id.volume_pill).visibility = vis
     applyBrightnessVisibility()
+    applyPillOrder()
+}
+
+internal fun MainActivity.applyPillOrder() {
+    val row = vOrNull<android.widget.LinearLayout>(R.id.pills_dpad_row) ?: return
+    val vol = vOrNull<View>(R.id.volume_col) ?: return
+    val right = vOrNull<View>(R.id.brightness_col) ?: return
+    if (row.childCount < 3) return
+    val swapped = RemotePrefs.isSwapPills(appPrefs)
+    val isCurrentlySwapped = row.getChildAt(0) === right && row.getChildAt(row.childCount - 1) === vol
+    if (swapped == isCurrentlySwapped) return
+    val volLp = vol.layoutParams
+    val rightLp = right.layoutParams
+    row.removeView(vol)
+    row.removeView(right)
+    if (swapped) {
+        row.addView(right, 0, rightLp)
+        row.addView(vol, row.childCount, volLp)
+    } else {
+        row.addView(vol, 0, volLp)
+        row.addView(right, row.childCount, rightLp)
+    }
 }
 
 internal fun MainActivity.applyBrightnessVisibility() {

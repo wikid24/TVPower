@@ -4,6 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:layoutDirection="ltr"
+    android:splitMotionEvents="true"
     android:background="@android:color/transparent"
     android:visibility="gone">
 
@@ -12,6 +13,14 @@
         android:id="@+id/lock_reveal"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
+
+    <!-- Dedicated sibling drag layer so click buttons, scroll wheels, and cursor drag split cleanly -->
+    <View
+        android:id="@+id/touchpad_overlay_drag_layer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="true"
+        android:focusable="false" />
 
     <TextView
         android:id="@+id/touchpad_hint"
@@ -147,6 +156,7 @@
         android:layout_marginEnd="36dp"
         android:layout_marginBottom="72dp"
         android:layoutDirection="ltr"
+        android:splitMotionEvents="true"
         android:orientation="horizontal">
 
         <ImageButton

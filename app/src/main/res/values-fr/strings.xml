@@ -1288,4 +1288,9 @@
     <string name="settings_pc_now_playing_trackpad">Au-dessus du pavé tactile</string>
     <string name="settings_pc_now_playing_more">Dans le menu Plus</string>
     <string name="settings_pc_now_playing_off">Désactivé</string>
+    <string name="settings_pc_show_mouse_buttons">Afficher les boutons de clic</string>
+    <string name="settings_pc_show_mouse_buttons_sub">Afficher la zone de clic Gauche / Droite dans le pavé tactile (maintenir pour glisser)</string>
+    <string name="pc_right_click_desc">Clic droit</string>
+    <string name="settings_swap_pills">Inverser Volume et bouton droit</string>
+    <string name="settings_swap_pills_sub">Placer le volume à droite du pavé directionnel pour un accès facile d\'une main</string>
 </resources>

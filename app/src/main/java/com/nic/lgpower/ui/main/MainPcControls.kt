@@ -62,11 +62,13 @@ import kotlin.math.abs
 /** PC Trackpad, inline keyboard/modifier dock, Fn drawer, PC shortcuts bar, and More Categories sheet. */
 
 internal fun MainActivity.setupPcModeControls() {
-    val surface = findViewById<View>(R.id.pc_touchpad_surface)
+    val dragLayer = findViewById<View>(R.id.pc_touchpad_drag_layer) ?: findViewById(R.id.pc_touchpad_surface)
     // Keep touchpad non-focusable so touching/dragging never steals focus or dismisses the soft keyboard
-    surface.isFocusable = false
-    surface.isFocusableInTouchMode = false
+    dragLayer.isFocusable = false
+    dragLayer.isFocusableInTouchMode = false
     val dragBadge = findViewById<View>(R.id.pc_drag_badge)
+    var pcLeftBtnHeld = false
+    var pcRightBtnHeld = false
     pcTouchpadGesture = PcTouchpadGesture(
         hid = pcSink(),
         density = resources.displayMetrics.density,
@@ -80,6 +82,7 @@ internal fun MainActivity.setupPcModeControls() {
         },
     ).also {
         it.isCtrlLocked = { (pcLockedMods and HidProtocol.MOD_LEFT_CTRL) != 0 }
+        it.isExternalButtonHeld = { pcLeftBtnHeld || pcRightBtnHeld }
     }
     findViewById<View>(R.id.btn_pc_air_mouse)?.apply {
         setOnClickListener { toggleAirMouse(it) }
@@ -88,12 +91,12 @@ internal fun MainActivity.setupPcModeControls() {
     findViewById<View>(R.id.btn_pc_scroll_toggle)?.setOnClickListener { cycleAirMouseScrollSide(it) }
     bindAirMouseScrollWheel(findViewById(R.id.pc_air_mouse_scroll_left))
     bindAirMouseScrollWheel(findViewById(R.id.pc_air_mouse_scroll_right))
-    surface.setOnTouchListener { v, ev ->
+    dragLayer.setOnTouchListener { v, ev ->
         if (airMouseController.isActive) {
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> airMouseController.setPaused(true)
+                MotionEvent.ACTION_DOWN -> airMouseController.setPaused(true, "pc_drag")
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    airMouseController.setPaused(false)
+                    airMouseController.setPaused(false, "pc_drag")
                     airMouseController.stabilizeForClick()
                 }
             }
@@ -103,8 +106,127 @@ internal fun MainActivity.setupPcModeControls() {
     findViewById<View>(R.id.pc_status_banner).setOnClickListener {
         reconnectActivePc(userTappedBanner = true)
     }
+    setupPcMouseClickButtons(
+        onLeftHeldChanged = { pcLeftBtnHeld = it },
+        onRightHeldChanged = { pcRightBtnHeld = it },
+    )
     setupPcMediaAndAudioControls()
     setupPcInlineKeyboard()
+}
+
+internal fun MainActivity.refreshPcMouseButtonsVisibility() {
+    val row = findViewById<View>(R.id.pc_mouse_buttons_row) ?: return
+    val show = pcMode && !pcCouchMode &&
+        com.nic.lgpower.devices.pc.PcModePrefs.isShowMouseButtons(appPrefs, TvStore.activeId(appPrefs))
+    row.visibility = if (show) View.VISIBLE else View.GONE
+    val d = resources.displayMetrics.density
+    findViewById<View>(R.id.pc_status_banner)?.let { banner ->
+        (banner.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
+            val targetBottom = ((if (show) 48f else 14f) * d).toInt()
+            if (lp.bottomMargin != targetBottom) {
+                lp.bottomMargin = targetBottom
+                banner.layoutParams = lp
+            }
+        }
+    }
+    findViewById<View>(R.id.pc_touchpad_hint)?.let { hint ->
+        val bottomPad = if (show) (36f * d).toInt() else 0
+        if (hint.paddingBottom != bottomPad) {
+            hint.setPadding(hint.paddingLeft, hint.paddingTop, hint.paddingRight, bottomPad)
+        }
+    }
+}
+
+internal fun MainActivity.stylePcClickZoneButton(btn: TextView?, isLeft: Boolean, pressed: Boolean) {
+    btn ?: return
+    val theme = ThemeManager.getActiveTheme(this)
+    val d = resources.displayMetrics.density
+    val r = 20.5f * d
+    val radii = if (isLeft) {
+        floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, r, r)
+    } else {
+        floatArrayOf(0f, 0f, 0f, 0f, r, r, 0f, 0f)
+    }
+    btn.setTextColor(
+        if (pressed) theme.primaryText else ColorUtil.withAlpha(theme.secondaryText, 0xCC)
+    )
+    btn.background = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadii = radii
+        setColor(
+            if (pressed) ColorUtil.withAlpha(theme.primaryText, 0x1A)
+            else ColorUtil.withAlpha(theme.windowBg, 0x22)
+        )
+    }
+}
+
+private fun MainActivity.setupPcMouseClickButtons(
+    onLeftHeldChanged: (Boolean) -> Unit,
+    onRightHeldChanged: (Boolean) -> Unit,
+) {
+    fun bindButton(
+        btn: TextView?,
+        isLeft: Boolean,
+        hidButton: Int,
+        onHeldChanged: (Boolean) -> Unit,
+    ) {
+        btn ?: return
+        var held = false
+        val release: () -> Unit = {
+            stylePcClickZoneButton(btn, isLeft = isLeft, pressed = false)
+            if (held) {
+                held = false
+                onHeldChanged(false)
+                pcSink().setMouseButton(hidButton, false)
+            }
+        }
+        btn.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    held = true
+                    onHeldChanged(true)
+                    activeHoldReleases[btn] = release
+                    if (isAirMouseActive) airMouseController.stabilizeForClick()
+                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    stylePcClickZoneButton(btn, isLeft = isLeft, pressed = true)
+                    flushPendingPcTextEdit()
+                    clearPcKeyboardBuffer()
+                    maybeAutoSwitchLinkedTvOnInput()
+                    pcSink().wakeLink()
+                    pcSink().setMouseButton(hidButton, true)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    activeHoldReleases.remove(btn)
+                    val wasHeld = held
+                    release()
+                    if (wasHeld) v.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    activeHoldReleases.remove(btn)
+                    release()
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
+    bindButton(
+        btn = findViewById(R.id.btn_pc_left_click),
+        isLeft = true,
+        hidButton = HidProtocol.MOUSE_LEFT,
+        onHeldChanged = onLeftHeldChanged,
+    )
+    bindButton(
+        btn = findViewById(R.id.btn_pc_right_click),
+        isLeft = false,
+        hidButton = HidProtocol.MOUSE_RIGHT,
+        onHeldChanged = onRightHeldChanged,
+    )
+    refreshPcMouseButtonsVisibility()
 }
 
 internal fun MainActivity.setupPcInlineKeyboard() {
@@ -1106,6 +1228,7 @@ internal fun MainActivity.showPcShortcutQuickActions(
 }
 
 internal fun MainActivity.refreshPcShortcuts() {
+    refreshPcMouseButtonsVisibility()
     val wrap = findViewById<WrapLayout>(R.id.pc_shortcuts_wrap) ?: return
     val topBarKey = PcShortcutStore.Category.CUSTOM.key
     val showTopBar = PcShortcutStore.isCategoryVisible(appPrefs, topBarKey)
