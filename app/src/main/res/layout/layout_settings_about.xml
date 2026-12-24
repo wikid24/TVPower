@@ -40,8 +40,7 @@
             android:id="@+id/img_app_mark"
             android:layout_width="52dp"
             android:layout_height="52dp"
-            android:src="@drawable/ic_app_mark"
-            android:background="@drawable/bg_app_mark"
+            android:src="@mipmap/ic_launcher"
             android:importantForAccessibility="no" />
 
         <LinearLayout
