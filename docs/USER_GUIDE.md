@@ -137,7 +137,7 @@ Turn your phone into an **LG Magic Remote–style pointer** using its built-in g
 ### One-Handed Mouse Scroll Wheel (Touchpad & Air Mouse)
 Every pointer surface (**PC Trackpad**, **Inline Touchpad**, and **Fullscreen Touchpad Overlay** on LG webOS, NVIDIA Shield, Wi-Fi PC, and Bluetooth PC) includes a Volume-pill-style vertical **mouse scroll wheel**:
 - **Slide up / down** anywhere on the wheel for smooth continuous scrolling with rolling notch feedback and detent haptics, or **tap / press-and-hold** the top (`▲`) or bottom (`▼`) half for stepped wheel clicks.
-- **Right / Left / Both / Off toggle:** Tap the small scroll-side icon button next to the **Air** pill to cycle between **Right side**, **Left side**, **Both sides**, or **Off** (saved across sessions).
+- **Right / Left / Both / Off toggle (per device):** Tap the small scroll-side icon button next to the **Air** pill to cycle between **Right side**, **Left side**, **Both sides**, or **Off** — saved independently per device (defaults to **Right** on Wi-Fi & Bluetooth PCs, and **Off** on LG webOS & NVIDIA Shield touchpads).
 - **Steady Air Mouse scrolling:** Touching the scroll wheel pauses Air Mouse gyro aiming until you lift your thumb so the cursor stays pinned over the scrollable pane.
 
 ### Adjusting Sensitivity & Hiding Air Mouse

@@ -177,4 +177,67 @@ class AirMouseEngineTest {
         assertEquals(both, AirMouseEngine.ScrollWheelSide.fromKey("both"))
         assertEquals(off, AirMouseEngine.ScrollWheelSide.fromKey("off"))
     }
+
+    @Test
+    fun scrollWheelSide_isScopedPerDeviceWithPcOnAndTvOffDefaults() {
+        val prefs = com.nic.lgpower.testutil.InMemorySharedPreferences()
+
+        // Defaults: RIGHT on PCs, OFF on LG TV & Shield
+        assertEquals(
+            AirMouseEngine.ScrollWheelSide.RIGHT,
+            AirMouseEngine.getScrollWheelSide(prefs, "pc1", TvStore.TYPE_WIFI_PC),
+        )
+        assertEquals(
+            AirMouseEngine.ScrollWheelSide.RIGHT,
+            AirMouseEngine.getScrollWheelSide(prefs, "bt1", TvStore.TYPE_BT_PC),
+        )
+        assertEquals(
+            AirMouseEngine.ScrollWheelSide.OFF,
+            AirMouseEngine.getScrollWheelSide(prefs, "lg1", TvStore.TYPE_WEBOS),
+        )
+        assertEquals(
+            AirMouseEngine.ScrollWheelSide.OFF,
+            AirMouseEngine.getScrollWheelSide(prefs, "sh1", TvStore.TYPE_SHIELD),
+        )
+
+        // Legacy global key carries over to PCs only, never forcing scroll wheel onto TVs/Shield
+        prefs.edit().putString(AirMouseEngine.PREF_SCROLL_WHEEL_SIDE, "both").apply()
+        assertEquals(
+            AirMouseEngine.ScrollWheelSide.BOTH,
+            AirMouseEngine.getScrollWheelSide(prefs, "pc1", TvStore.TYPE_WIFI_PC),
+        )
+        assertEquals(
+            AirMouseEngine.ScrollWheelSide.OFF,
+            AirMouseEngine.getScrollWheelSide(prefs, "lg1", TvStore.TYPE_WEBOS),
+        )
+
+        // Cycling on one device does not affect other devices
+        val nextLg = AirMouseEngine.cycleScrollWheelSide(prefs, "lg1", TvStore.TYPE_WEBOS)
+        assertEquals(AirMouseEngine.ScrollWheelSide.RIGHT, nextLg)
+        assertEquals(
+            AirMouseEngine.ScrollWheelSide.RIGHT,
+            AirMouseEngine.getScrollWheelSide(prefs, "lg1", TvStore.TYPE_WEBOS),
+        )
+        assertEquals(
+            AirMouseEngine.ScrollWheelSide.OFF,
+            AirMouseEngine.getScrollWheelSide(prefs, "sh1", TvStore.TYPE_SHIELD),
+        )
+
+        AirMouseEngine.setScrollWheelSide(prefs, "pc1", AirMouseEngine.ScrollWheelSide.LEFT)
+        assertEquals(
+            AirMouseEngine.ScrollWheelSide.LEFT,
+            AirMouseEngine.getScrollWheelSide(prefs, "pc1", TvStore.TYPE_WIFI_PC),
+        )
+        assertEquals(
+            AirMouseEngine.ScrollWheelSide.RIGHT,
+            AirMouseEngine.getScrollWheelSide(prefs, "lg1", TvStore.TYPE_WEBOS),
+        )
+
+        // Removing device cleans up its per-device scroll wheel pref
+        AirMouseEngine.removeForDevice(prefs, "lg1")
+        assertEquals(
+            AirMouseEngine.ScrollWheelSide.OFF,
+            AirMouseEngine.getScrollWheelSide(prefs, "lg1", TvStore.TYPE_WEBOS),
+        )
+    }
 }

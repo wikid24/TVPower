@@ -11,6 +11,9 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(113, "1.66.3", "2026-12-23", listOf(
+            "Made Touchpad & Air Mouse scroll wheel visibility/side (Right / Left / Both / Off) per-device — defaulting to Right on Wi-Fi & Bluetooth PCs and Off on LG TV & NVIDIA Shield touchpads, with automatic .tvpower backup & device-deletion cleanup",
+        )),
         Release(112, "1.66.2", "2026-12-23", listOf(
             "Added Tailscale & WireGuard VPN-aware socket routing and home-network reachability: Tailscale (100.64/10 & fd7a:115c:a1e0::/48) and off-subnet WireGuard / subnet-routed devices now route cleanly through the active VPN tunnel on both Wi-Fi and cellular without breaking local LAN TVs behind full-tunnel VPNs",
             "Decoupled the entire devices/ remote-driver package from ui/, quickaccess/, and Android R.string resources (introducing IconFileCache, RemoteAction, ActionOutcome, ProbeReason, PcDriverHelpers, and DeviceUiLabels) for cleaner architecture and easier third-party integration",

@@ -208,6 +208,8 @@ class SettingsBackupTest {
             "tvs" to """[{"id":"pc1","name":"Desktop","ip":"192.168.1.20","mac":"AA:BB:CC:DD:EE:FF","clientKey":"tok","type":"wifi_pc","themeId":"nord","accentColor":"#3B82F6","accentOkButton":true}]""",
             AppLocaleManager.PREF_APP_LANGUAGE to "fr",
             AirMouseEngine.PREF_SCROLL_WHEEL_SIDE to "both",
+            "${AirMouseEngine.PREF_SCROLL_WHEEL_SIDE}_pc1" to "left",
+            "${AirMouseEngine.PREF_SCROLL_WHEEL_SIDE}_lg1" to "off",
             AppUpdater.PREF_AUTO_CHECK_UPDATES to false,
             "pc_now_playing_loc_pc1" to "more_menu",
             "pc_show_audio_pc1" to false,
@@ -237,6 +239,8 @@ class SettingsBackupTest {
 
         assertEquals("fr", dest.getString(AppLocaleManager.PREF_APP_LANGUAGE, ""))
         assertEquals("both", dest.getString(AirMouseEngine.PREF_SCROLL_WHEEL_SIDE, ""))
+        assertEquals("left", dest.getString("${AirMouseEngine.PREF_SCROLL_WHEEL_SIDE}_pc1", ""))
+        assertEquals("off", dest.getString("${AirMouseEngine.PREF_SCROLL_WHEEL_SIDE}_lg1", ""))
         assertFalse(dest.getBoolean(AppUpdater.PREF_AUTO_CHECK_UPDATES, true))
         assertEquals("more_menu", dest.getString("pc_now_playing_loc_pc1", ""))
         assertFalse(dest.getBoolean("pc_show_audio_pc1", true))

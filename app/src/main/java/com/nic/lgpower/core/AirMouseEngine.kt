@@ -287,16 +287,48 @@ class AirMouseEngine(
             prefs.edit().putFloat(key, clamped).apply()
         }
 
-        fun getScrollWheelSide(prefs: android.content.SharedPreferences): ScrollWheelSide =
-            ScrollWheelSide.fromKey(prefs.getString(PREF_SCROLL_WHEEL_SIDE, ScrollWheelSide.RIGHT.key))
-
-        fun setScrollWheelSide(prefs: android.content.SharedPreferences, side: ScrollWheelSide) {
-            prefs.edit().putString(PREF_SCROLL_WHEEL_SIDE, side.key).apply()
+        fun defaultScrollWheelSideForType(deviceType: String?): ScrollWheelSide = when (deviceType) {
+            TvStore.TYPE_WIFI_PC, TvStore.TYPE_BT_PC -> ScrollWheelSide.RIGHT
+            else -> ScrollWheelSide.OFF
         }
 
-        fun cycleScrollWheelSide(prefs: android.content.SharedPreferences): ScrollWheelSide {
-            val next = getScrollWheelSide(prefs).next()
-            setScrollWheelSide(prefs, next)
+        fun getScrollWheelSide(
+            prefs: android.content.SharedPreferences,
+            deviceId: String? = null,
+            deviceType: String? = null,
+        ): ScrollWheelSide {
+            if (!deviceId.isNullOrBlank()) {
+                val devKey = "${PREF_SCROLL_WHEEL_SIDE}_$deviceId"
+                if (prefs.contains(devKey)) {
+                    return ScrollWheelSide.fromKey(prefs.getString(devKey, null))
+                }
+            }
+            val fallback = defaultScrollWheelSideForType(deviceType)
+            val useLegacyGlobal = deviceType == null ||
+                deviceType == TvStore.TYPE_WIFI_PC ||
+                deviceType == TvStore.TYPE_BT_PC
+            if (useLegacyGlobal && prefs.contains(PREF_SCROLL_WHEEL_SIDE)) {
+                return ScrollWheelSide.fromKey(prefs.getString(PREF_SCROLL_WHEEL_SIDE, fallback.key))
+            }
+            return fallback
+        }
+
+        fun setScrollWheelSide(
+            prefs: android.content.SharedPreferences,
+            deviceId: String?,
+            side: ScrollWheelSide,
+        ) {
+            val key = if (!deviceId.isNullOrBlank()) "${PREF_SCROLL_WHEEL_SIDE}_$deviceId" else PREF_SCROLL_WHEEL_SIDE
+            prefs.edit().putString(key, side.key).apply()
+        }
+
+        fun cycleScrollWheelSide(
+            prefs: android.content.SharedPreferences,
+            deviceId: String? = null,
+            deviceType: String? = null,
+        ): ScrollWheelSide {
+            val next = getScrollWheelSide(prefs, deviceId, deviceType).next()
+            setScrollWheelSide(prefs, deviceId, next)
             return next
         }
 
@@ -305,6 +337,7 @@ class AirMouseEngine(
             prefs.edit()
                 .remove("${PREF_ENABLED}_$deviceId")
                 .remove("${PREF_SENSITIVITY}_$deviceId")
+                .remove("${PREF_SCROLL_WHEEL_SIDE}_$deviceId")
                 .apply()
         }
 

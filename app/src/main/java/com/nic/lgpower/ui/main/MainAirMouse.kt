@@ -97,7 +97,11 @@ internal fun MainActivity.bindAirMouseScrollWheel(wheel: AirMouseScrollWheelView
 
 internal fun MainActivity.cycleAirMouseScrollSide(anchor: View? = null) {
     anchor?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-    val next = AirMouseEngine.cycleScrollWheelSide(appPrefs)
+    val next = AirMouseEngine.cycleScrollWheelSide(
+        appPrefs,
+        com.nic.lgpower.core.TvStore.activeId(appPrefs),
+        activeMode.caps.type,
+    )
     refreshAirMouseUi()
     if (isDemoActive()) showDemoAction(getString(next.descRes))
 }
@@ -223,7 +227,11 @@ internal fun MainActivity.refreshAirMouseUi() {
         label?.setTextColor(fg)
     }
 
-    val scrollSide = AirMouseEngine.getScrollWheelSide(appPrefs)
+    val scrollSide = AirMouseEngine.getScrollWheelSide(
+        appPrefs,
+        com.nic.lgpower.core.TvStore.activeId(appPrefs),
+        activeMode.caps.type,
+    )
     val supportsScrollWheel = activeMode.caps.supportsAirMouse
 
     fun styleScrollToggle(
