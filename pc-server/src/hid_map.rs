@@ -61,6 +61,7 @@ pub fn hid_to_vk(hid: u8) -> Option<(u16, bool)> {
         0x50 => (0x25, true),                                // Left
         0x51 => (0x28, true),                                // Down
         0x52 => (0x26, true),                                // Up
+        0x53 => (0x90, true),                                // Num Lock (VK_NUMLOCK)
         0x65 => (0x5D, true),                                // Apps / Menu
         0x68..=0x73 => (0x7C + (hid - 0x68) as u16, false),  // F13..F24
         _ => return None,
@@ -133,6 +134,7 @@ pub fn hid_to_scancode(hid: u8) -> Option<(u16, bool)> {
         0x50 => (0x4B, true),  // Left
         0x51 => (0x50, true),  // Down
         0x52 => (0x48, true),  // Up
+        0x53 => (0x45, true),  // NumLock
         0x65 => (0x5D, true),  // Apps / Menu
         0x68..=0x72 => (0x64 + (hid - 0x68) as u16, false), // F13..F23
         0x73 => (0x76, false), // F24
@@ -269,6 +271,7 @@ pub fn hid_to_evdev(hid: u8) -> Option<u16> {
         0x50 => 105, // Left
         0x51 => 108, // Down
         0x52 => 103, // Up
+        0x53 => 69,  // NumLock (KEY_NUMLOCK)
         0x65 => 127, // Compose / Menu
         _ => return None,
     };
@@ -298,9 +301,12 @@ mod tests {
         assert_eq!(hid_to_vk(0x04), Some((0x41, false))); // A
         assert_eq!(hid_to_vk(0x3D), Some((0x73, false))); // F4
         assert_eq!(hid_to_vk(0x50), Some((0x25, true)));  // Left
+        assert_eq!(hid_to_vk(0x53), Some((0x90, true)));  // Num Lock
+        assert_eq!(hid_to_scancode(0x53), Some((0x45, true))); // Num Lock scancode
         assert_eq!(hid_to_evdev(0x04), Some(30));         // KEY_A
         assert_eq!(hid_to_evdev(0x3D), Some(62));         // KEY_F4
         assert_eq!(hid_to_evdev(0x50), Some(105));        // KEY_LEFT
+        assert_eq!(hid_to_evdev(0x53), Some(69));         // KEY_NUMLOCK
         assert_eq!(consumer_to_vk(CONSUMER_VOL_UP), Some(0xAF));
         assert_eq!(consumer_to_evdev(CONSUMER_PLAY_PAUSE), Some(164));
     }

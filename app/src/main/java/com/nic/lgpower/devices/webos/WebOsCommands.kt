@@ -422,7 +422,8 @@ internal fun WebOsClient.switchInputForLinkedTvImpl(
     if (ip.isBlank() || inputId.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) {
         return WebOsClient.Result.Error("Invalid linked TV address") to false
     }
-    val req = runCatching { Request.Builder().url("wss://$ip:${WebOsClient.TV_PORT}").build() }.getOrNull()
+    val urlHost = LanHostValidator.formatUrlHost(ip)
+    val req = runCatching { Request.Builder().url("wss://$urlHost:${WebOsClient.TV_PORT}").build() }.getOrNull()
         ?: return WebOsClient.Result.Error("Invalid TV URL") to false
     val http = buildClient(pingIntervalSecs = 0, targetHost = ip)
     val latch = CountDownLatch(1)

@@ -19,7 +19,8 @@ TVPower/
         ├── main.rs              Thin CLI entrypoint delegating to `platform::run_cli`
         ├── server.rs            TCP/UDP listener, multi-client session loop, mDNS advertisement
         ├── protocol.rs          Timeout-safe incremental FrameReader & binary framing (mirrors WifiPcProto.kt)
-        ├── auth.rs              PIN pairing & HMAC challenge-response auth
+        ├── crypto.rs            Zero-dependency RFC 8439 ChaCha20-Poly1305 AEAD, SHA-256, HMAC-SHA256 & V2 UDP MAC (mirrors WifiPcCrypto.kt)
+        ├── auth.rs              PIN pairing, HMAC challenge-response auth & V2 downgrade pinning
         ├── hid_map.rs           Target-gated USB HID keycode/consumer mapping
         ├── apps.rs              Cached Steam/app discovery, icon cache & streaming PNG encoder
         ├── i18n.rs              Zero-dependency English & French localization (Windows UI lang / POSIX locale)
@@ -53,7 +54,7 @@ Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Prot
 - `devices/kodi/` — `KodiDriver.kt`, `KodiClient.kt`, `KodiProto.kt`, `KodiDiscovery.kt`
 - `devices/plex/` — `PlexDriver.kt`, `PlexClient.kt`, `PlexProto.kt`, `PlexDiscovery.kt`
 - `devices/jellyfin/` — `JellyfinDriver.kt`, `JellyfinClient.kt`, `JellyfinProto.kt`, `JellyfinDiscovery.kt`
-- `devices/pc/` — `WifiPcDriver.kt`, `BluetoothPcDriver.kt`, `WifiPcClient.kt`, `WifiPcProto.kt`, `WifiPcDiscovery.kt`, `BluetoothHidClient.kt`, `HidProtocol.kt`, `PcInputSink.kt`, `PcKeyboardLogic.kt`, `PcModePrefs.kt`, `PcShortcutStore.kt`, `GamepadModels.kt`
+- `devices/pc/` — `WifiPcDriver.kt`, `BluetoothPcDriver.kt`, `WifiPcClient.kt`, `WifiPcProto.kt`, `WifiPcCrypto.kt`, `WifiPcDiscovery.kt`, `BluetoothHidClient.kt`, `HidProtocol.kt`, `PcInputSink.kt`, `PcKeyboardLogic.kt`, `PcModePrefs.kt`, `PcShortcutStore.kt`, `GamepadModels.kt`
 - `devices/smarthome/` — `SmartHomeModels.kt`, `SmartHomeStore.kt`, `SmartHomeController.kt`, `YeelightDriver.kt`, `YeelightProto.kt`
 
 ### 3. `quickaccess/` — Headless Background Controls & Services
@@ -81,7 +82,7 @@ All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen
 ## Core Engineering Invariants
 1. **Shared pools & per-device FIFO queues:** Use `AppExecutors.io` for short background tasks, `AppExecutors.forDevice(deviceId)` for ordered widget/overlay commands, and `AppHttp.base` (`.newBuilder()`) for HTTP/WebSocket connections so connection pools and threads are reused.
 2. **Low background battery usage:** `TvPowerApp` tracks Activity foreground state across the app so `HeadlessIdleReaper` keeps sockets warm while any screen is visible and tears down idle LAN sockets 25 seconds after backgrounding or the last headless tap. Bluetooth PC widgets use `BluetoothWidgetService` (`connectedDevice` FGS) with optional Keep Connected mode in low-power Classic Sniff mode that auto-stops when disconnected or away from home.
-3. **LAN-only security & privacy:** Validate user-supplied or discovered device hosts with `LanHostValidator.isPrivateLanHost(ip)` before making cleartext LAN requests. `AppIconCache` fetches icons strictly from verified private LAN hosts (zero Google Play or third-party CDN calls). Internal `BroadcastReceiver`s and `Service`s must be `android:exported="false"`, and all `PendingIntent`s must include `FLAG_IMMUTABLE`.
+3. **LAN-only security & privacy:** Validate user-supplied or discovered device hosts with `LanHostValidator.isPrivateLanHost(ip)` before making LAN requests. Wi-Fi PC sessions use zero-dependency ChaCha20-Poly1305 AEAD TCP encryption, HMAC-SHA256 challenge-response auth with V2 downgrade pinning, and HMAC-authenticated UDP motion/gamepad datagrams. `AppIconCache` fetches icons strictly from verified private LAN hosts (zero Google Play or third-party CDN calls). Internal `BroadcastReceiver`s and `Service`s must be `android:exported="false"`, and all `PendingIntent`s must include `FLAG_IMMUTABLE`.
 4. **Zero UI-thread stalls on device switch:** Switching devices in `MainActivity` updates views first and defers network/socket teardown/connect to a `post {}` frame callback; JSON stores (`PcShortcutStore`, `SmartHomeStore`) cache parsed models in RAM keyed by raw JSON string.
 5. **Pure-Kotlin protocol & store tests:** Keep protocol parsers, frame builders, and preference codecs free of Android `Context` dependencies so every subsystem stays covered by fast JVM tests in `app/src/test/` mirroring the `main/` package layout.
 

@@ -72,6 +72,8 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         private const val MOTION_INTERVAL_NS = 4_000_000L
         private const val TCP_CONNECT_TIMEOUT_MS = 3500
         private const val PING_INTERVAL_MS = 2_500L
+        private const val IDLE_PING_INTERVAL_MS = 8_000L
+        private const val ACTIVE_WINDOW_NS = 10_000_000_000L
         private const val ACTIVE_PING_PROBE_NS = 2_000_000_000L
         private const val MAX_MISSED_PINGS = 1
         private val SAFE_ICON_ID_RE = Regex("[^A-Za-z0-9._-]")
@@ -129,11 +131,13 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     @Volatile private var currentState: State = State.Disconnected
     @Volatile private var tcpSocket: Socket? = null
     @Volatile private var tcpOut: BufferedOutputStream? = null
+    @Volatile private var sessionCipher: WifiPcCrypto.SessionCipher? = null
     @Volatile private var udpSocket: DatagramSocket? = null
     @Volatile private var udpTargetAddr: InetAddress? = null
     @Volatile private var udpKey: ByteArray? = null
     @Volatile private var lastServerRxNs: Long = 0L
     @Volatile private var lastPingTxNs: Long = 0L
+    @Volatile private var lastActivityTxNs: Long = 0L
     private val udpSeq = AtomicInteger(1)
     private val udpGamepadSeq = AtomicInteger(1)
 
@@ -145,10 +149,11 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     private val actions = ConcurrentLinkedQueue<Action>()
 
     // Pre-allocated UDP buffers + packets used exclusively on senderThread
-    private val udpBuf = ByteArray(WifiPcProto.UDP_PACKET_LEN)
-    private val udpPacket = DatagramPacket(udpBuf, WifiPcProto.UDP_PACKET_LEN)
-    private val udpGamepadBuf = ByteArray(WifiPcProto.UDP_GAMEPAD_PACKET_LEN)
-    private val udpGamepadPacket = DatagramPacket(udpGamepadBuf, WifiPcProto.UDP_GAMEPAD_PACKET_LEN)
+    private val udpLock = Any()
+    private val udpBuf = ByteArray(WifiPcProto.UDP_AUTH_PACKET_LEN)
+    private val udpPacket = DatagramPacket(udpBuf, WifiPcProto.UDP_AUTH_PACKET_LEN)
+    private val udpGamepadBuf = ByteArray(WifiPcProto.UDP_AUTH_GAMEPAD_PACKET_LEN)
+    private val udpGamepadPacket = DatagramPacket(udpGamepadBuf, WifiPcProto.UDP_AUTH_GAMEPAD_PACKET_LEN)
 
     private val stateListeners = java.util.concurrent.CopyOnWriteArraySet<(State) -> Unit>()
     private val audioListeners = java.util.concurrent.CopyOnWriteArraySet<(WifiPcProto.PcAudioState?) -> Unit>()
@@ -553,11 +558,19 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
 
     // ── Connection & reader loop ──────────────────────────────────────────────
 
+    private fun v2PinPrefKey(token: String): String =
+        "wifi_pc_v2_pin_${WifiPcCrypto.tokenPinId(token)}"
+
     private fun runConnectionLoop(gen: Int, initialIp: String, token: String, name: String) {
         var ip = initialIp
         var backoffMs = 800L
         var consecutiveFailures = 0
         var ipHealAttempted = false
+        var pendingHealedDevice: Pair<com.nic.lgpower.core.TvStore.Tv, String>? = null
+        val prefs = AppPrefs.get(appContext)
+        val v2PinKey = v2PinPrefKey(token)
+        var v2Pinned = prefs.getBoolean(v2PinKey, false)
+        var preferLegacyPlainAuth = false
         while (wantConnected && connectionGen == gen) {
             publishState(State.Connecting)
             var sock: Socket? = null
@@ -567,17 +580,84 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 sock.soTimeout = 6000
                 val input = BufferedInputStream(sock.getInputStream())
                 val output = BufferedOutputStream(sock.getOutputStream())
-                WifiPcProto.writeFrame(output, WifiPcProto.OP_AUTH, WifiPcProto.authPayload(token))
-                val reply = WifiPcProto.readFrame(input) ?: error("EOF during auth")
+
+                var activeCipher: WifiPcCrypto.SessionCipher? = null
+                val reply: WifiPcProto.Frame = if (!preferLegacyPlainAuth) {
+                    val clientNonce = WifiPcCrypto.randomNonce16()
+                    WifiPcProto.writeFrame(output, WifiPcProto.OP_AUTH_INIT, clientNonce)
+                    val ch = WifiPcProto.readFrame(input)
+                    if (ch == null || ch.op == WifiPcProto.OP_AUTH_ERR) {
+                        if (v2Pinned) {
+                            // Refuse plaintext downgrade for a PC already verified on V2 encryption!
+                            error("V2-pinned PC server rejected OP_AUTH_INIT; refusing plaintext downgrade")
+                        }
+                        // Older PC Server (<= v2.4.1) rejects OP_AUTH_INIT with "Not authenticated" or EOF;
+                        // transparently retry once with legacy OP_AUTH for zero-friction compatibility.
+                        preferLegacyPlainAuth = true
+                        runCatching { sock.close() }
+                        continue
+                    }
+                    if (ch.op != WifiPcProto.OP_AUTH_CHALLENGE || ch.payload.size != 16) {
+                        error("Unexpected auth challenge: op=${ch.op} len=${ch.payload.size}")
+                    }
+                    val serverNonce = ch.payload
+                    val proof = WifiPcCrypto.computeAuthProof(token, clientNonce, serverNonce)
+                    val candidateCipher = WifiPcCrypto.SessionCipher.forClient(token, clientNonce, serverNonce)
+                    WifiPcProto.writeFrame(output, WifiPcProto.OP_AUTH_PROOF, proof)
+                    val rawReply = WifiPcProto.readFrame(input) ?: error("EOF during encrypted auth")
+                    if (rawReply.op == WifiPcProto.OP_AUTH_ERR) {
+                        candidateCipher.zeroize()
+                        rawReply
+                    } else if (rawReply.op == WifiPcProto.OP_ENC_FRAME) {
+                        val decrypted = candidateCipher.decryptFrame(rawReply.payload)
+                            ?: run {
+                                candidateCipher.zeroize()
+                                error("AEAD verification failed on OP_AUTH_OK")
+                            }
+                        activeCipher = candidateCipher
+                        decrypted
+                    } else {
+                        candidateCipher.zeroize()
+                        error("Unexpected encrypted auth reply: ${rawReply.op}")
+                    }
+                } else {
+                    if (v2Pinned) {
+                        error("Refusing legacy plaintext OP_AUTH for V2-pinned PC")
+                    }
+                    WifiPcProto.writeFrame(output, WifiPcProto.OP_AUTH, WifiPcProto.authPayload(token))
+                    WifiPcProto.readFrame(input) ?: error("EOF during auth")
+                }
+
                 if (reply.op == WifiPcProto.OP_AUTH_ERR) {
+                    activeCipher?.zeroize()
                     runCatching { sock.close() }
+                    if (pendingHealedDevice != null) {
+                        // Candidate healed IP failed authentication — revert to original IP and never persist it!
+                        pendingHealedDevice = null
+                        ip = initialIp
+                        synchronized(connLock) {
+                            if (connectionGen == gen) targetIp = initialIp
+                        }
+                        error("Healed IP candidate failed auth; reverted to original IP")
+                    }
                     if (connectionGen == gen) {
                         publishState(State.NeedsPairing)
                     }
                     return
                 }
                 if (reply.op != WifiPcProto.OP_AUTH_OK || reply.payload.size < 8) {
+                    activeCipher?.zeroize()
                     error("Unexpected auth reply: ${reply.op}")
+                }
+                // Pin V2 encryption once verified so future sessions refuse plaintext downgrade.
+                if (activeCipher != null && !v2Pinned) {
+                    v2Pinned = true
+                    prefs.edit().putBoolean(v2PinKey, true).apply()
+                }
+                // Commit a healed IP only AFTER cryptographic/token authentication succeeded.
+                pendingHealedDevice?.let { (savedDev, healedIp) ->
+                    com.nic.lgpower.core.TvStore.update(prefs, savedDev.id, savedDev.name, healedIp, savedDev.mac)
+                    pendingHealedDevice = null
                 }
                 val sessionUdpKey = reply.payload.copyOfRange(0, 8)
                 val caps = if (reply.payload.size >= 9) reply.payload[8].toInt() and 0xFF else 0
@@ -587,12 +667,17 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
 
                 synchronized(connLock) {
                     if (!wantConnected || connectionGen != gen) {
+                        activeCipher?.zeroize()
+                        sessionUdpKey.fill(0)
                         runCatching { sock.close() }
                         runCatching { uSock.close() }
                         return
                     }
-                    tcpSocket = sock
-                    tcpOut = output
+                    synchronized(tcpWriteLock) {
+                        tcpSocket = sock
+                        tcpOut = output
+                        sessionCipher = activeCipher
+                    }
                     udpSocket = uSock
                     udpTargetAddr = targetAddr
                     udpKey = sessionUdpKey
@@ -606,14 +691,26 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 val connectedNs = System.nanoTime()
                 lastServerRxNs = connectedNs
                 lastPingTxNs = connectedNs
+                lastActivityTxNs = connectedNs
                 publishState(State.Connected(ip, name))
                 LockSupport.unpark(senderThread)
 
-                // Fast keepalive & half-open disconnect detection loop (<=5s worst-case recovery)
-                sock.soTimeout = PING_INTERVAL_MS.toInt()
+                // Adaptive keepalive: fast 2.5 s timeout during active typing/input (<=5 s recovery),
+                // relaxing to 8 s when idle on screen to cut Wi-Fi radio wakeups ~3x.
+                var currentSoTimeout = PING_INTERVAL_MS.toInt()
+                sock.soTimeout = currentSoTimeout
                 var missedPings = 0
                 while (wantConnected && connectionGen == gen) {
-                    val frame = try {
+                    val desiredTimeout = if ((System.nanoTime() - lastActivityTxNs) < ACTIVE_WINDOW_NS) {
+                        PING_INTERVAL_MS.toInt()
+                    } else {
+                        IDLE_PING_INTERVAL_MS.toInt()
+                    }
+                    if (desiredTimeout != currentSoTimeout) {
+                        currentSoTimeout = desiredTimeout
+                        runCatching { sock.soTimeout = currentSoTimeout }
+                    }
+                    val rawFrame = try {
                         WifiPcProto.readFrame(input)
                     } catch (_: java.net.SocketTimeoutException) {
                         val now = System.nanoTime()
@@ -628,7 +725,19 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                         if (!ok) break
                         continue
                     }
-                    if (frame == null) break
+                    if (rawFrame == null) break
+                    val frame = if (activeCipher != null) {
+                        if (rawFrame.op != WifiPcProto.OP_ENC_FRAME) {
+                            android.util.Log.w("WifiPcClient", "Rejected unencrypted frame 0x${rawFrame.op.toString(16)} on encrypted session")
+                            break
+                        }
+                        activeCipher.decryptFrame(rawFrame.payload) ?: run {
+                            android.util.Log.w("WifiPcClient", "AEAD verification failed on server frame — reconnecting")
+                            break
+                        }
+                    } else {
+                        rawFrame
+                    }
                     lastServerRxNs = System.nanoTime()
                     missedPings = 0
                     when (frame.op) {
@@ -652,7 +761,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                                 if ((flags and 0x01) != 0) {
                                     val rawJson = String(appListBuffer.toByteArray(), StandardCharsets.UTF_8)
                                     appListResult = WifiPcProto.parseAppListJson(rawJson)
-                                    appListBuffer.reset()
+                                    appListBuffer = java.io.ByteArrayOutputStream()
                                     finishedLatch = appListLatch
                                 }
                             }
@@ -675,7 +784,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                                 }
                                 if ((flags and 0x01) != 0) {
                                     iconResult = iconBuffer.toByteArray()
-                                    iconBuffer.reset()
+                                    iconBuffer = java.io.ByteArrayOutputStream()
                                     finishedLatch = iconLatch
                                 }
                             }
@@ -726,15 +835,24 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 break
             }
             consecutiveFailures++
+            // If a candidate healed IP failed to connect/auth, revert to the original IP.
+            if (pendingHealedDevice != null) {
+                pendingHealedDevice = null
+                ip = initialIp
+                synchronized(connLock) {
+                    if (connectionGen == gen) targetIp = initialIp
+                }
+            }
             // If the PC's router DHCP lease changed, probe LAN discovery once by saved MAC and
-            // seamlessly heal the saved IP without requiring re-pairing.
+            // seamlessly heal the saved IP only after the candidate IP passes authentication.
             if (consecutiveFailures == 2 && !ipHealAttempted && wantConnected && connectionGen == gen) {
                 ipHealAttempted = true
-                val healedIp = tryHealIpByMac(ip, token)
-                if (healedIp != null && healedIp != ip && wantConnected && connectionGen == gen) {
-                    ip = healedIp
+                val candidate = findHealedIpCandidateByMac(ip, token)
+                if (candidate != null && candidate.second != ip && wantConnected && connectionGen == gen) {
+                    pendingHealedDevice = candidate
+                    ip = candidate.second
                     synchronized(connLock) {
-                        if (connectionGen == gen) targetIp = healedIp
+                        if (connectionGen == gen) targetIp = candidate.second
                     }
                     consecutiveFailures = 0
                     backoffMs = 800L
@@ -762,9 +880,13 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
 
     /**
      * Runs a single 1.2 s LAN UDP discovery probe to locate a saved Wi-Fi PC whose router DHCP IP
-     * changed, matching strictly on its saved hardware MAC address.
+     * changed, matching strictly on its saved hardware MAC address. Does NOT persist the new IP
+     * until authentication against the candidate IP succeeds.
      */
-    private fun tryHealIpByMac(failedIp: String, token: String): String? {
+    private fun findHealedIpCandidateByMac(
+        failedIp: String,
+        token: String,
+    ): Pair<com.nic.lgpower.core.TvStore.Tv, String>? {
         val prefs = AppPrefs.get(appContext)
         val saved = com.nic.lgpower.core.TvStore.list(prefs).firstOrNull {
             com.nic.lgpower.core.TvStore.isWifiPc(it) &&
@@ -779,8 +901,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 !pc.ip.equals(failedIp, ignoreCase = true) &&
                 com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(pc.ip)
         } ?: return null
-        com.nic.lgpower.core.TvStore.update(prefs, saved.id, saved.name, found.ip, saved.mac)
-        return found.ip
+        return saved to found.ip
     }
 
     private fun openBoundTcpSocket(ip: String, port: Int, timeoutMs: Int): Socket {
@@ -820,11 +941,22 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     private fun closeSocketsLocked() {
         val oldTcp = tcpSocket
         val oldUdp = udpSocket
-        tcpSocket = null
-        tcpOut = null
-        udpSocket = null
-        udpTargetAddr = null
-        udpKey = null
+        val oldCipher: WifiPcCrypto.SessionCipher?
+        val oldUdpKey: ByteArray?
+        synchronized(tcpWriteLock) {
+            tcpSocket = null
+            tcpOut = null
+            oldCipher = sessionCipher
+            sessionCipher = null
+        }
+        synchronized(udpLock) {
+            udpSocket = null
+            udpTargetAddr = null
+            oldUdpKey = udpKey
+            udpKey = null
+            oldCipher?.zeroize()
+            oldUdpKey?.fill(0)
+        }
         synchronized(appListLock) {
             appListLatch?.countDown()
             appListLatch = null
@@ -883,17 +1015,31 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         val pan = pendingPan.getAndSet(0)
         if (dx == 0 && dy == 0 && wheel == 0 && pan == 0) return
 
-        val uSock = udpSocket
-        val addr = udpTargetAddr
-        val key = udpKey
-        if (uSock != null && addr != null && key != null) {
-            val seq = udpSeq.getAndIncrement()
-            WifiPcProto.encodeUdpMotion(key, seq, dx, dy, wheel, pan, udpBuf)
-            udpPacket.address = addr
-            udpPacket.port = WifiPcProto.UDP_PORT
-            udpPacket.length = WifiPcProto.UDP_PACKET_LEN
-            val sent = runCatching { uSock.send(udpPacket); true }.getOrDefault(false)
-            if (sent) return
+        val sent = synchronized(udpLock) {
+            val uSock = udpSocket
+            val addr = udpTargetAddr
+            val key = udpKey
+            if (uSock != null && addr != null && key != null) {
+                val seq = udpSeq.getAndIncrement()
+                WifiPcProto.encodeUdpMotion(key, seq, dx, dy, wheel, pan, udpBuf)
+                val cipher = sessionCipher
+                val pktLen = if (cipher != null) {
+                    cipher.appendUdpTag(udpBuf, WifiPcProto.UDP_PACKET_LEN)
+                    WifiPcProto.UDP_AUTH_PACKET_LEN
+                } else {
+                    WifiPcProto.UDP_PACKET_LEN
+                }
+                udpPacket.address = addr
+                udpPacket.port = WifiPcProto.UDP_PORT
+                udpPacket.length = pktLen
+                runCatching { uSock.send(udpPacket); true }.getOrDefault(false)
+            } else {
+                false
+            }
+        }
+        if (sent) {
+            lastActivityTxNs = System.nanoTime()
+            return
         }
         // Fallback to TCP if UDP socket isn't ready
         sendTcpSafe(WifiPcProto.OP_MOUSE_MOVE, WifiPcProto.mouseMovePayload(dx, dy, wheel, pan))
@@ -959,20 +1105,30 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
             is Action.GamepadEnable ->
                 sendTcpSafe(WifiPcProto.OP_GAMEPAD_ENABLE, WifiPcProto.gamepadEnablePayload(action.enabled))
             is Action.GamepadReportAction -> {
-                val uSock = udpSocket
-                val addr = udpTargetAddr
-                val key = udpKey
-                var sentUdp = false
-                if (uSock != null && addr != null && key != null) {
-                    val seq = udpGamepadSeq.getAndIncrement()
-                    WifiPcProto.encodeUdpGamepad(
-                        key, seq, action.buttons, action.lt, action.rt,
-                        action.lx, action.ly, action.rx, action.ry, udpGamepadBuf,
-                    )
-                    udpGamepadPacket.address = addr
-                    udpGamepadPacket.port = WifiPcProto.UDP_PORT
-                    udpGamepadPacket.length = WifiPcProto.UDP_GAMEPAD_PACKET_LEN
-                    sentUdp = runCatching { uSock.send(udpGamepadPacket); true }.getOrDefault(false)
+                val sentUdp = synchronized(udpLock) {
+                    val uSock = udpSocket
+                    val addr = udpTargetAddr
+                    val key = udpKey
+                    if (uSock != null && addr != null && key != null) {
+                        val seq = udpGamepadSeq.getAndIncrement()
+                        WifiPcProto.encodeUdpGamepad(
+                            key, seq, action.buttons, action.lt, action.rt,
+                            action.lx, action.ly, action.rx, action.ry, udpGamepadBuf,
+                        )
+                        val cipher = sessionCipher
+                        val pktLen = if (cipher != null) {
+                            cipher.appendUdpTag(udpGamepadBuf, WifiPcProto.UDP_GAMEPAD_PACKET_LEN)
+                            WifiPcProto.UDP_AUTH_GAMEPAD_PACKET_LEN
+                        } else {
+                            WifiPcProto.UDP_GAMEPAD_PACKET_LEN
+                        }
+                        udpGamepadPacket.address = addr
+                        udpGamepadPacket.port = WifiPcProto.UDP_PORT
+                        udpGamepadPacket.length = pktLen
+                        runCatching { uSock.send(udpGamepadPacket); true }.getOrDefault(false)
+                    } else {
+                        false
+                    }
                 }
                 if (!sentUdp) {
                     sendTcpSafe(
@@ -994,35 +1150,54 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     private val tcpWriteLock = Any()
 
     private fun sendTcpSafe(op: Int, payload: ByteArray): Boolean {
-        val sock = tcpSocket
-        val out = tcpOut ?: return false
-        return synchronized(tcpWriteLock) {
+        var failedSock: Socket? = null
+        val ok = synchronized(tcpWriteLock) {
+            val sock = tcpSocket
+            val out = tcpOut ?: return false
+            val cipher = sessionCipher
             try {
-                WifiPcProto.writeFrame(out, op, payload)
+                if (cipher != null) {
+                    val sealed = cipher.encryptFrame(op, payload)
+                    WifiPcProto.writeFrame(out, WifiPcProto.OP_ENC_FRAME, sealed)
+                } else {
+                    WifiPcProto.writeFrame(out, op, payload)
+                }
                 val now = System.nanoTime()
                 if (op == WifiPcProto.OP_PING) {
                     lastPingTxNs = now
-                } else if (now - lastServerRxNs >= ACTIVE_PING_PROBE_NS &&
-                    now - lastPingTxNs >= ACTIVE_PING_PROBE_NS
-                ) {
-                    // Piggyback a 3-byte liveness probe during active typing/input so a silently
-                    // half-open TCP socket is caught right away instead of waiting for idle timeout.
-                    lastPingTxNs = now
-                    WifiPcProto.writeFrame(out, WifiPcProto.OP_PING, WifiPcProto.EMPTY)
+                } else {
+                    lastActivityTxNs = now
+                    if (now - lastServerRxNs >= ACTIVE_PING_PROBE_NS &&
+                        now - lastPingTxNs >= ACTIVE_PING_PROBE_NS
+                    ) {
+                        // Piggyback a small liveness probe during active typing/input so a silently
+                        // half-open TCP socket is caught right away instead of waiting for idle timeout.
+                        lastPingTxNs = now
+                        if (cipher != null) {
+                            val sealedPing = cipher.encryptFrame(WifiPcProto.OP_PING, WifiPcProto.EMPTY)
+                            WifiPcProto.writeFrame(out, WifiPcProto.OP_ENC_FRAME, sealedPing)
+                        } else {
+                            WifiPcProto.writeFrame(out, WifiPcProto.OP_PING, WifiPcProto.EMPTY)
+                        }
+                    }
                 }
                 true
             } catch (e: Exception) {
                 android.util.Log.w("WifiPcClient", "TCP write failed (op=0x${op.toString(16)}): ${e.message}")
-                synchronized(connLock) {
-                    if (tcpSocket === sock) {
-                        closeSocketsLocked()
-                    } else {
-                        runCatching { sock?.close() }
-                    }
-                }
+                failedSock = sock
                 false
             }
         }
+        if (!ok && failedSock != null) {
+            synchronized(connLock) {
+                if (tcpSocket === failedSock) {
+                    closeSocketsLocked()
+                } else {
+                    runCatching { failedSock.close() }
+                }
+            }
+        }
+        return ok
     }
 
     private fun publishState(state: State) {

@@ -166,6 +166,13 @@ internal object UiKit {
             }
         }
         lifecycle.addObserver(observer)
+        dialog.window?.decorView?.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                v.removeOnAttachStateChangeListener(this)
+                lifecycle.removeObserver(observer)
+            }
+        })
     }
 
     fun showBottomSheetDialog(

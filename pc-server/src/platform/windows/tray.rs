@@ -350,6 +350,11 @@ pub fn run_tray_app() {
     trim_working_set();
     refresh_firewall_status_async(hwnd as usize, true);
     if service_active {
+        // Remove any leftover per-user HKCU Run autostart entry so Windows login only launches
+        // the single HKLM TVPowerServerTray entry and never races two tray binaries.
+        if is_autostart_enabled() {
+            set_autostart(false);
+        }
         let hwnd_raw = hwnd as usize;
         let _ = thread::spawn(move || {
             thread::sleep(Duration::from_millis(900));
@@ -842,6 +847,9 @@ pub(super) fn install_service_keeping_tray(hwnd_raw: usize) {
                 st.service_mode = true;
                 st.user_stopped = false;
                 st.log.push("Windows Service active — tray switched to Service Companion Mode.");
+                if is_autostart_enabled() {
+                    set_autostart(false);
+                }
             } else if st.local_server.is_none() && !st.user_stopped {
                 // User cancelled UAC or install failed: restore User Mode automatically
                 st.log.push("Service install not completed — resuming User Mode.");

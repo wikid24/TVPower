@@ -14,10 +14,10 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 // ── Windows Service Entry (--service / --install-service / --uninstall-service) ──
 
@@ -25,6 +25,11 @@ static SERVICE_STATUS_HANDLE_GLOBAL: AtomicPtr<core::ffi::c_void> = AtomicPtr::n
 pub(super) static SERVICE_RUNNING_FLAG: AtomicBool = AtomicBool::new(false);
 static TRAY_WAKE_PORT: AtomicU16 = AtomicU16::new(0);
 static TRAY_WAKE_SOCK: OnceLock<Option<UdpSocket>> = OnceLock::new();
+static LAST_TRAY_HEARTBEAT_SECS: AtomicU64 = AtomicU64::new(0);
+
+fn uptime_secs(origin: Instant) -> u64 {
+    origin.elapsed().as_secs().max(1)
+}
 
 /// Sends a 1-byte localhost UDP wake ping to the Session-1 tray poller (if registered)
 /// so skip/play-pause, pairing PINs, and connect/disconnect events reflect in <1 ms
@@ -107,6 +112,10 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
     };
 
     // Local loopback status/PIN/logs bridge so the taskbar tray app reflects service state
+    let service_started_at = Instant::now();
+    LAST_TRAY_HEARTBEAT_SECS.store(0, Ordering::Relaxed);
+    let ipc_secret = crate::auth::generate_secret_hex();
+    let _ = write_secret_file_with_acls(&service_ipc_key_path(), &ipc_secret, true);
     let running_ipc = running.clone();
     let auth_ipc = auth.clone();
     let log_ipc = log.clone();
@@ -127,10 +136,31 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                         let _ = s.set_write_timeout(Some(Duration::from_millis(500)));
                         let mut line = String::new();
                         if let Ok(cloned) = s.try_clone() {
-                            let mut br = BufReader::new(cloned.take(1024));
+                            let mut br = BufReader::new(cloned.take(1280));
                             let _ = br.read_line(&mut line);
                         }
-                        let trimmed_cmd = line.trim();
+                        let raw_cmd = line.trim();
+                        // VERSION is intentionally unauthenticated so newer tray binaries can
+                        // detect older service versions and offer the 1-click upgrade prompt.
+                        if raw_cmd == "VERSION" {
+                            let _ = writeln!(s, "VERSION|{}", updater::CURRENT_VERSION);
+                            continue;
+                        }
+                        let Some(rest) = raw_cmd.strip_prefix("AUTH|") else {
+                            let _ = writeln!(s, "ERR|UNAUTHORIZED");
+                            continue;
+                        };
+                        let Some((provided_secret, trimmed_cmd)) = rest.split_once('|') else {
+                            let _ = writeln!(s, "ERR|UNAUTHORIZED");
+                            continue;
+                        };
+                        if !crate::auth::constant_time_eq(
+                            provided_secret.as_bytes(),
+                            ipc_secret.as_bytes(),
+                        ) {
+                            let _ = writeln!(s, "ERR|UNAUTHORIZED");
+                            continue;
+                        }
                         if let Some(np_json) = trimmed_cmd.strip_prefix("NP|") {
                             super::audio_media::update_service_now_playing(np_json);
                             let _ = writeln!(s, "OK");
@@ -179,6 +209,10 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                                 if let Some(port_str) = trimmed_cmd.strip_prefix("STATUS|") {
                                     if let Ok(port) = port_str.parse::<u16>() {
                                         TRAY_WAKE_PORT.store(port, Ordering::Relaxed);
+                                        LAST_TRAY_HEARTBEAT_SECS.store(
+                                            uptime_secs(service_started_at),
+                                            Ordering::Relaxed,
+                                        );
                                     }
                                 }
                                 let conn = srv_ipc
@@ -221,8 +255,20 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
     report_service_status(SERVICE_RUNNING);
     trim_working_set();
 
+    // Watchdog inside the existing 500ms service loop (zero extra threads): whenever an
+    // interactive desktop user is logged in and no tray companion has checked in for 10 s,
+    // spawn the tray icon as that standard (non-elevated) user so Service Mode never runs
+    // headlessly without a visible tray icon / PIN popup / Now Playing bridge.
+    let mut last_tray_spawn: Option<Instant> = None;
     while SERVICE_RUNNING_FLAG.load(Ordering::Relaxed) {
         thread::sleep(Duration::from_millis(500));
+        let now_s = uptime_secs(service_started_at);
+        let last_seen_s = LAST_TRAY_HEARTBEAT_SECS.load(Ordering::Relaxed);
+        let tray_missing = now_s >= 6 && (last_seen_s == 0 || now_s.saturating_sub(last_seen_s) >= 10);
+        if tray_missing && last_tray_spawn.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) {
+            last_tray_spawn = Some(Instant::now());
+            let _ = super::input::spawn_tray_for_console_user();
+        }
     }
 
     report_service_status(SERVICE_STOP_PENDING);
@@ -358,6 +404,9 @@ pub fn install_windows_service(user_tokens: Option<PathBuf>) -> Result<(), Strin
 /// exiting input-agent) still holds a read/execute lock on `dst`: Windows allows renaming
 /// a running `.exe` out of the way before copying the new binary into place.
 pub(super) fn replace_exe_safe(src: &PathBuf, dst: &PathBuf) -> Result<(), String> {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+
     if let Some(dir) = dst.parent() {
         // Best-effort cleanup of stale .old binaries from prior updates
         if let Ok(entries) = std::fs::read_dir(dir) {
@@ -370,23 +419,26 @@ pub(super) fn replace_exe_safe(src: &PathBuf, dst: &PathBuf) -> Result<(), Strin
         }
     }
 
-    if dst.exists() {
-        // Fast path: try direct overwrite first
-        if std::fs::copy(src, dst).is_ok() {
+    if let Ok(meta) = std::fs::symlink_metadata(dst) {
+        if meta.file_type().is_symlink()
+            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        {
+            return Err("Refusing to overwrite symlink/reparse target executable".into());
+        }
+        // Delete or rename existing file BEFORE copying so we never inherit a pre-seeded
+        // attacker DACL when installing into C:\ProgramData\TVPowerServer.
+        if std::fs::remove_file(dst).is_err() {
+            let backup = dst.with_file_name(format!("tvpower-server.{}.old", std::process::id()));
+            let _ = std::fs::remove_file(&backup);
+            std::fs::rename(dst, &backup)
+                .map_err(|e| format!("Could not move previous binary aside: {}", e))?;
+            if let Err(e) = std::fs::copy(src, dst) {
+                let _ = std::fs::rename(&backup, dst);
+                return Err(format!("Copy failed: {}", e));
+            }
+            let _ = std::fs::remove_file(&backup);
             return Ok(());
         }
-        // Locked by another process (os error 32): rename live binary out of the way, then copy
-        let backup = dst.with_file_name(format!("tvpower-server.{}.old", std::process::id()));
-        let _ = std::fs::remove_file(&backup);
-        std::fs::rename(dst, &backup)
-            .map_err(|e| format!("Could not move previous binary aside: {}", e))?;
-        if let Err(e) = std::fs::copy(src, dst) {
-            let _ = std::fs::rename(&backup, dst);
-            return Err(format!("Copy failed: {}", e));
-        }
-        // Best-effort delete if lock already released; otherwise cleaned up on next update
-        let _ = std::fs::remove_file(&backup);
-        return Ok(());
     }
 
     std::fs::copy(src, dst).map_err(|e| format!("Copy failed: {}", e))?;
@@ -592,14 +644,89 @@ pub(super) fn is_service_running() -> bool {
     .unwrap_or(false)
 }
 
+pub(super) fn service_ipc_key_path() -> PathBuf {
+    service_tokens_path().with_file_name("ipc.key")
+}
+
+pub(super) fn service_agent_key_path() -> PathBuf {
+    service_tokens_path().with_file_name("agent.key")
+}
+
+pub(super) fn write_secret_file_with_acls(
+    path: &std::path::Path,
+    secret: &str,
+    grant_interactive_read: bool,
+) -> Result<(), String> {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink()
+            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        {
+            return Err("Refusing to write secret to symlink/reparse path".into());
+        }
+    }
+    std::fs::write(path, secret).map_err(|e| e.to_string())?;
+    let icacls = system32_exe("icacls.exe");
+    let path_str = path.to_string_lossy().to_string();
+    let mut args: Vec<&str> = vec![
+        &path_str,
+        "/inheritance:r",
+        "/grant:r",
+        "*S-1-5-18:F",
+        "/grant:r",
+        "*S-1-5-32-544:F",
+    ];
+    if grant_interactive_read {
+        // S-1-5-4 (INTERACTIVE) allows only processes in the local interactive console logon
+        // session (the user's desktop tray companion), blocking remote users and AppContainers.
+        args.push("/grant:r");
+        args.push("*S-1-5-4:R");
+    }
+    let st = Command::new(&icacls)
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(&args)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !st.success() {
+        return Err("Failed to lock down secret file ACLs".into());
+    }
+    Ok(())
+}
+
+fn read_service_ipc_key() -> Option<String> {
+    let raw = std::fs::read_to_string(service_ipc_key_path()).ok()?;
+    let trimmed = raw.trim();
+    if trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(trimmed.to_string())
+    } else {
+        None
+    }
+}
+
 pub(super) fn query_service_ipc(cmd: &str) -> Option<String> {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], STATUS_IPC_PORT));
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(120)).ok()?;
     let _ = s.set_read_timeout(Some(Duration::from_millis(250)));
-    writeln!(s, "{}", cmd).ok()?;
+    if cmd == "VERSION" {
+        writeln!(s, "VERSION").ok()?;
+    } else if let Some(key) = read_service_ipc_key() {
+        writeln!(s, "AUTH|{}|{}", key, cmd).ok()?;
+    } else {
+        // Fallback for pre-v2.5.0 service before user accepts upgrade
+        writeln!(s, "{}", cmd).ok()?;
+    }
     let mut line = String::new();
     BufReader::new(s).read_line(&mut line).ok()?;
-    Some(line.trim().to_string())
+    let resp = line.trim().to_string();
+    if resp == "ERR|UNAUTHORIZED" {
+        return None;
+    }
+    Some(resp)
 }
 
 pub(super) fn query_service_version() -> Option<String> {
@@ -611,7 +738,11 @@ pub(super) fn query_service_logs() -> Option<String> {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], STATUS_IPC_PORT));
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(150)).ok()?;
     let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
-    writeln!(s, "LOGS").ok()?;
+    if let Some(key) = read_service_ipc_key() {
+        writeln!(s, "AUTH|{}|LOGS", key).ok()?;
+    } else {
+        writeln!(s, "LOGS").ok()?;
+    }
     let mut br = BufReader::new(s);
     let mut lines = Vec::new();
     let mut buf = String::new();
@@ -621,7 +752,7 @@ pub(super) fn query_service_logs() -> Option<String> {
             break;
         }
         let trimmed = buf.trim_end_matches(&['\r', '\n'][..]);
-        if trimmed == "__END_LOGS__" {
+        if trimmed == "__END_LOGS__" || trimmed == "ERR|UNAUTHORIZED" {
             break;
         }
         lines.push(trimmed.to_string());
@@ -974,6 +1105,54 @@ pub(super) fn harden_service_directory_acls(
         .map_err(|e| format!("Failed to run icacls on tokens.txt: {}", e))?;
     if !st_tok.success() {
         return Err("Failed to harden service tokens ACLs".into());
+    }
+
+    // Explicitly harden tvpower-server.exe itself so no pre-existing file DACL can allow
+    // standard users to tamper with the LocalSystem service executable.
+    let exe_path = dir.join("tvpower-server.exe");
+    if let Ok(meta) = std::fs::symlink_metadata(&exe_path) {
+        if meta.file_type().is_symlink()
+            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        {
+            return Err("Refusing to harden symlink/junction service binary".into());
+        }
+        let st_exe = Command::new(&icacls)
+            .creation_flags(CREATE_NO_WINDOW)
+            .args([
+                &exe_path.to_string_lossy(),
+                "/inheritance:r",
+                "/grant:r",
+                "*S-1-5-18:F",
+                "/grant:r",
+                "*S-1-5-32-544:F",
+                "/grant:r",
+                "*S-1-5-32-545:RX",
+            ])
+            .status()
+            .map_err(|e| format!("Failed to run icacls on tvpower-server.exe: {}", e))?;
+        if !st_exe.success() {
+            return Err("Failed to harden service binary ACLs".into());
+        }
+    }
+
+    // Lock down V2 token pin sidecar if present
+    let v2_path = dir.join("tokens_v2.txt");
+    if let Ok(meta) = std::fs::symlink_metadata(&v2_path) {
+        if !meta.file_type().is_symlink()
+            && (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) == 0
+        {
+            let _ = Command::new(&icacls)
+                .creation_flags(CREATE_NO_WINDOW)
+                .args([
+                    &v2_path.to_string_lossy(),
+                    "/inheritance:r",
+                    "/grant:r",
+                    "*S-1-5-18:F",
+                    "/grant:r",
+                    "*S-1-5-32-544:F",
+                ])
+                .status();
+        }
     }
     Ok(())
 }

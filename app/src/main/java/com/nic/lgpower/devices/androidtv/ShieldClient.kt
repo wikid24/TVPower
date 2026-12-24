@@ -446,7 +446,7 @@ class ShieldClient(
                     }
                     onStatusChanged?.invoke(Status.Disconnected)
                     try { Thread.sleep(backoffMs) } catch (_: InterruptedException) { return }
-                    backoffMs = (backoffMs * 2).coerceAtMost(5_000L)
+                    backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
                 }
             }
         } finally {
@@ -1086,8 +1086,15 @@ class ShieldClient(
         com.nic.lgpower.devices.common.DeviceShortcutStore.loadActive(prefs)
 
     private fun expectedFingerprintFor(targetIp: String): String? {
+        pinnedTarget?.let { target ->
+            if (target.ip.equals(targetIp, ignoreCase = true) && target.clientKey.isNotBlank()) {
+                return target.clientKey
+            }
+        }
         val fromStore = TvStore.list(prefs).firstOrNull {
-            it.ip.equals(targetIp, ignoreCase = true) && it.clientKey.isNotBlank()
+            (TvStore.isShield(it) || TvStore.isAndroidTv(it)) &&
+                it.ip.equals(targetIp, ignoreCase = true) &&
+                it.clientKey.isNotBlank()
         }?.clientKey
         if (!fromStore.isNullOrBlank()) return fromStore
         if (targetIp.equals(prefs.getString("tv_ip", "").orEmpty(), ignoreCase = true)) {

@@ -38,6 +38,7 @@ import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.pc.PcShortcutStore
+import com.nic.lgpower.ui.views.UiKit
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.ui.pc.showWifiPcPairDialog
 import com.nic.lgpower.devices.pc.WifiPcDiscovery
@@ -77,7 +78,7 @@ internal fun MainActivity.setupPcModeControls() {
             dragBadge.visibility = if (dragging) View.VISIBLE else View.GONE
         },
         onMouseClick = {
-            airMouseController.stabilizeForClick()
+            if (isAirMouseActive) airMouseController.stabilizeForClick()
             flushPendingPcTextEdit()
             clearPcKeyboardBuffer()
         },
@@ -93,7 +94,7 @@ internal fun MainActivity.setupPcModeControls() {
     bindAirMouseScrollWheel(findViewById(R.id.pc_air_mouse_scroll_left))
     bindAirMouseScrollWheel(findViewById(R.id.pc_air_mouse_scroll_right))
     dragLayer.setOnTouchListener { v, ev ->
-        if (airMouseController.isActive) {
+        if (isAirMouseActive) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> airMouseController.setPaused(true, "pc_drag")
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -1157,12 +1158,15 @@ internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
 
         val confirm = sys.confirmMessage(this)
         if (confirm != null) {
-            AlertDialog.Builder(this)
+            val d = AlertDialog.Builder(this)
                 .setTitle(item.label)
                 .setMessage(confirm)
                 .setPositiveButton(item.label) { _, _ -> runAction() }
                 .setNegativeButton(R.string.common_cancel, null)
-                .show()
+                .create()
+            UiKit.bindDestroyAutoDismiss(d)
+            d.show()
+            UiKit.styleAlertDialog(d, ThemeManager.getActiveTheme(this))
         } else {
             runAction()
         }

@@ -45,9 +45,7 @@ class TvPowerApp : Application() {
         val appCtx = applicationContext
         // Purge stale backup export/share temp files and postponed/cancelled update APKs
         AppExecutors.io {
-            runCatching {
-                java.io.File(appCtx.cacheDir, "backups").listFiles()?.forEach { it.delete() }
-            }
+            com.nic.lgpower.core.SettingsBackup.purgeShareTempFiles(appCtx)
             runCatching {
                 java.io.File(appCtx.cacheDir, "updates").listFiles()?.forEach { it.delete() }
             }

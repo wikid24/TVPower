@@ -67,12 +67,31 @@ object LanHostValidator {
         if (h == "localhost" || h == "::1") return true
         if (h.endsWith(".local")) return h.length <= 253 && MDNS_LOCAL_HOST_RE.matches(h)
         if (h.contains(':')) {
-            if (!IPV6_HEX_COLON_RE.matches(h) || h.indexOf("::") != h.lastIndexOf("::")) return false
-            val firstGroup = h.substringBefore(':')
+            val addr = h.substringBefore('%')
+            val zone = if (h.contains('%')) h.substringAfter('%') else null
+            if (zone != null && (zone.isEmpty() || zone.length > 32 || !zone.all { it.isLetterOrDigit() || it == '-' || it == '_' || it == '.' })) {
+                return false
+            }
+            if (!IPV6_HEX_COLON_RE.matches(addr)) return false
+            val doubleColon = addr.indexOf("::")
+            if (doubleColon != addr.lastIndexOf("::")) return false
+            if (addr.startsWith(":") && !addr.startsWith("::")) return false
+            if (addr.endsWith(":") && !addr.endsWith("::")) return false
+            val groups = addr.split(':').filter { it.isNotEmpty() }
+            if (groups.isEmpty() || groups.size > 8) return false
+            if (doubleColon < 0 && groups.size != 8) return false
+            if (groups.any { it.length > 4 }) return false
+            val firstGroup = addr.substringBefore(':')
             return firstGroup.equals("fe80", ignoreCase = true) ||
                 (firstGroup.length == 4 && (firstGroup.startsWith("fc") || firstGroup.startsWith("fd")))
         }
         return isPrivateIpv4(h)
+    }
+
+    /** Formats [rawHost] for use inside a URL authority, bracketing literal IPv6 addresses. */
+    fun formatUrlHost(rawHost: String): String {
+        val h = rawHost.trim().removePrefix("[").removeSuffix("]")
+        return if (h.contains(':')) "[$h]" else h
     }
 
     /** Strips whitespace, scheme prefixes, and path/port suffixes from user-entered host input. */

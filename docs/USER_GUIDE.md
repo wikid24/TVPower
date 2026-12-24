@@ -232,7 +232,9 @@ Download from the [GitHub Releases](../../releases/latest) page:
 - **Fedora / openSUSE / RHEL:** `sudo dnf install ./tvpower-server-*.rpm`
 - **Any Linux Distro (Portable):** `chmod +x TVPower-Server-*-x86_64.AppImage && ./TVPower-Server-*-x86_64.AppImage`
 
-**Windows Service location:** If you enable the optional Windows Service, the executable is installed to `C:\ProgramData\TVPowerServer\tvpower-server.exe` (registered as `TVPowerPcService` with automatic restart recovery), and you can delete the downloaded `.exe` afterwards. *(In Windows Service mode, Windows Session 0 isolation uses three small processes — the Session 0 network service, a Session 1 input agent for desktop/UAC control, and the taskbar tray companion — totaling ~3 MB of memory; standard User Mode runs as a single ~1–2 MB process.)*
+**Windows Service location:** If you enable the optional Windows Service, the executable is installed to `C:\ProgramData\TVPowerServer\tvpower-server.exe` (registered as `TVPowerPcService` with automatic restart recovery and a built-in watchdog that automatically restores the non-elevated taskbar tray icon if it ever closes), and you can delete the downloaded `.exe` afterwards. *(In Windows Service mode, Windows Session 0 isolation uses three small processes — the Session 0 network service, a Session 1 input agent for desktop/UAC control, and the taskbar tray companion — totaling ~4–5 MB of memory; standard User Mode runs as a single ~1–2 MB process.)*
+
+**Encrypted LAN transport:** Wi-Fi PC connections automatically negotiate **ChaCha20-Poly1305 AEAD** TCP encryption, HMAC-SHA256 challenge-response authentication (with V2 downgrade pinning), and HMAC-authenticated UDP motion/gamepad packets — with zero re-pairing needed.
 
 ### Windows Tray Icon, Pairing Protection & Full System Control
 The tray icon shows live server health at a glance:

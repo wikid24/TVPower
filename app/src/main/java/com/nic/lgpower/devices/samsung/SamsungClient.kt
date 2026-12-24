@@ -352,7 +352,9 @@ class SamsungClient(
             synchronized(lock) {
                 if (activeWs != null && activeReady && activeIp == ip) return CommandResult.Success
             }
-            val secure = tokenAuthSupportByIp[ip] ?: true
+            // Never send a saved auth token over cleartext ws://8001 even if an unauthenticated
+            // HTTP probeInfo() reply was spoofed to report TokenAuthSupport=false.
+            val secure = if (token.isNotBlank()) true else (tokenAuthSupportByIp[ip] ?: true)
             val res = openAndWaitForConnect(ip, existingToken = token, secure = secure, timeoutMs = 5_000L)
             when (res) {
                 is PairResult.Paired -> CommandResult.Success

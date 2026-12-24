@@ -38,6 +38,7 @@ import com.nic.lgpower.devices.pc.WifiPcProto
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.SystemBars
 import com.nic.lgpower.ui.theme.ThemeManager
+import com.nic.lgpower.ui.views.UiKit
 import com.nic.lgpower.ui.views.createDraggableBottomSheet
 import kotlin.math.abs
 
@@ -258,6 +259,11 @@ class GamepadActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(theme.windowBg)
             layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val cut = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(cut.left, cut.top, cut.right, cut.bottom)
+            insets
         }
 
         // Compact top HUD bar
@@ -641,11 +647,13 @@ class GamepadActivity : ComponentActivity() {
     // ── Customization & Help Dialogs ─────────────────────────────────────────
 
     private fun showVigemDriverHelpDialog() {
-        AlertDialog.Builder(this)
+        val d = AlertDialog.Builder(this)
             .setTitle(R.string.pc_gamepad_driver_title)
             .setMessage(R.string.pc_gamepad_driver_body)
             .setPositiveButton(R.string.common_ok, null)
-            .show()
+            .create()
+        UiKit.bindDestroyAutoDismiss(d)
+        d.show()
     }
 
     private fun showMappingSheet() {
@@ -661,7 +669,6 @@ class GamepadActivity : ComponentActivity() {
             bottomPaddingDp = 20,
             defaultHeightFraction = 0.80f,
         )
-        val dialog = sheet.dialog
         val root = sheet.sheetRoot
 
         root.addView(TextView(this).apply {
@@ -840,17 +847,19 @@ class GamepadActivity : ComponentActivity() {
         }
 
         renderContent()
-        dialog.show()
+        sheet.show()
     }
 
     private fun showKeyPickDialog(btn: GamepadButton, onSelected: (GamepadBinding) -> Unit) {
         val options = GamepadBinding.ALL_BINDABLE_OPTIONS
         val labels = options.map { it.shortLabel }.toTypedArray()
-        AlertDialog.Builder(this)
+        val d = AlertDialog.Builder(this)
             .setTitle(getString(R.string.pc_gamepad_pick_key_fmt, btn.shortLabel))
             .setItems(labels) { _, which ->
                 onSelected(options[which])
             }
-            .show()
+            .create()
+        UiKit.bindDestroyAutoDismiss(d)
+        d.show()
     }
 }

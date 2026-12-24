@@ -150,7 +150,8 @@ class WebOsClient(
     internal fun buildWsRequest(): Request? {
         val host = tvIp.trim()
         if (host.isEmpty() || !com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(host)) return null
-        return runCatching { Request.Builder().url("wss://$host:$TV_PORT").build() }.getOrNull()
+        val urlHost = com.nic.lgpower.core.network.LanHostValidator.formatUrlHost(host)
+        return runCatching { Request.Builder().url("wss://$urlHost:$TV_PORT").build() }.getOrNull()
     }
 
     // ── Persistent command session ────────────────────────────────────────────

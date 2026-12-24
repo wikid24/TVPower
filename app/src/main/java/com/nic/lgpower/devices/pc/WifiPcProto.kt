@@ -26,15 +26,21 @@ object WifiPcProto {
     const val UDP_MAGIC_0: Byte = 0x54 // 'T'
     const val UDP_MAGIC_1: Byte = 0x50 // 'P'
     const val UDP_PACKET_LEN = 20
+    const val UDP_TAG_LEN = 8
+    const val UDP_AUTH_PACKET_LEN = UDP_PACKET_LEN + UDP_TAG_LEN
     const val UDP_GAMEPAD_MAGIC_0: Byte = 0x54 // 'T'
     const val UDP_GAMEPAD_MAGIC_1: Byte = 0x47 // 'G'
     const val UDP_GAMEPAD_PACKET_LEN = 26
+    const val UDP_AUTH_GAMEPAD_PACKET_LEN = UDP_GAMEPAD_PACKET_LEN + UDP_TAG_LEN
     const val GAMEPAD_REPORT_LEN = 12
 
     // Client -> Server opcodes
     const val OP_PAIR_REQ = 0x01
     const val OP_PAIR_VERIFY = 0x02
     const val OP_AUTH = 0x03
+    const val OP_AUTH_INIT = 0x04
+    const val OP_AUTH_PROOF = 0x05
+    const val OP_ENC_FRAME = 0x7E
     const val OP_MOUSE_MOVE = 0x10
     const val OP_MOUSE_BTN = 0x11
     const val OP_MOUSE_CLICK = 0x12
@@ -65,6 +71,7 @@ object WifiPcProto {
     const val CAP_NOW_PLAYING = 0x08
     const val CAP_GAMEPAD_XINPUT = 0x10
     const val CAP_KEY_HOLD = 0x20
+    const val CAP_ENCRYPTED = 0x40
 
     // Audio volume mute modes for OP_SET_AUDIO_VOLUME
     const val AUDIO_MUTE_KEEP = 0
@@ -94,6 +101,7 @@ object WifiPcProto {
     const val OP_PAIR_OK = 0x82
     const val OP_AUTH_ERR = 0x83
     const val OP_AUTH_OK = 0x84
+    const val OP_AUTH_CHALLENGE = 0x85
     const val OP_LED_STATE = 0x90
     const val OP_APP_LIST_CHUNK = 0x91
     const val OP_LAUNCH_RESULT = 0x92

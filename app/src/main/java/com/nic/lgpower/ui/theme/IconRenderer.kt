@@ -20,7 +20,7 @@ import java.io.File
  */
 object IconRenderer {
 
-    private const val CACHE_KB = 4 * 1024 // 4 MB cap for rendered circles & badges
+    private const val CACHE_KB = 2 * 1024 // 2 MB cap for rendered circles & badges (4 MB total with IconFileCache)
 
     private val cache = object : LruCache<String, Bitmap>(CACHE_KB) {
         override fun sizeOf(key: String, value: Bitmap): Int =

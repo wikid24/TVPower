@@ -189,36 +189,74 @@ impl Drop for CachedGsmtcMgr {
     }
 }
 
+struct ThreadComState {
+    com_initialized: Cell<bool>,
+    com_needs_uninit: Cell<bool>,
+    ro_initialized: Cell<bool>,
+    ro_uninit: Cell<Option<RoUninitializeFn>>,
+    gsmtc_mgr: CachedGsmtcMgr,
+}
+
+impl ThreadComState {
+    const fn new() -> Self {
+        Self {
+            com_initialized: Cell::new(false),
+            com_needs_uninit: Cell::new(false),
+            ro_initialized: Cell::new(false),
+            ro_uninit: Cell::new(None),
+            gsmtc_mgr: CachedGsmtcMgr::new(),
+        }
+    }
+}
+
+impl Drop for ThreadComState {
+    fn drop(&mut self) {
+        // Release cached WinRT COM pointer BEFORE tearing down WinRT / COM apartments.
+        self.gsmtc_mgr.clear();
+        if let Some(ro_uninit) = self.ro_uninit.take() {
+            unsafe { ro_uninit() };
+        }
+        if self.com_needs_uninit.replace(false) {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
 thread_local! {
-    static THREAD_COM_INITIALIZED: Cell<bool> = const { Cell::new(false) };
-    static THREAD_RO_INITIALIZED: Cell<bool> = const { Cell::new(false) };
-    static THREAD_GSMTC_MGR: CachedGsmtcMgr = const { CachedGsmtcMgr::new() };
+    static THREAD_COM_STATE: ThreadComState = const { ThreadComState::new() };
 }
 
 /// Releases any per-thread cached WinRT GSMTC SessionManager COM pointer (e.g. when the last
 /// phone disconnects so the tray process holds zero WinRT media references while idle).
 pub fn release_cached_gsmtc_manager() {
-    THREAD_GSMTC_MGR.with(|slot| slot.clear());
+    THREAD_COM_STATE.with(|st| st.gsmtc_mgr.clear());
 }
 
 fn ensure_thread_com_mta() {
-    THREAD_COM_INITIALIZED.with(|flag| {
-        if !flag.get() {
+    THREAD_COM_STATE.with(|st| {
+        if !st.com_initialized.get() {
             let hr = unsafe { CoInitializeEx(null_mut(), COINIT_MULTITHREADED) };
-            // Mark initialized on S_OK, S_FALSE, or RPC_E_CHANGED_MODE (already initialized)
-            if hr == 0 || hr == 1 || hr == -2147417850i32 {
-                flag.set(true);
+            // Mark initialized on S_OK (0), S_FALSE (1), or RPC_E_CHANGED_MODE (-2147417850).
+            // Only pair CoUninitialize on S_OK / S_FALSE per Win32 contract.
+            if hr == 0 || hr == 1 {
+                st.com_initialized.set(true);
+                st.com_needs_uninit.set(true);
+            } else if hr == -2147417850i32 {
+                st.com_initialized.set(true);
             }
         }
     });
 }
 
 fn ensure_thread_winrt_mta(api: &CombaseApi) {
-    THREAD_RO_INITIALIZED.with(|flag| {
-        if !flag.get() {
+    THREAD_COM_STATE.with(|st| {
+        if !st.ro_initialized.get() {
             let hr = unsafe { (api.ro_init)(1) };
-            if hr == 0 || hr == 1 || hr == -2147417850i32 {
-                flag.set(true);
+            if hr == 0 || hr == 1 {
+                st.ro_initialized.set(true);
+                st.ro_uninit.set(Some(api.ro_uninit));
+            } else if hr == -2147417850i32 {
+                st.ro_initialized.set(true);
             }
         }
     });
@@ -633,6 +671,7 @@ struct HSTRING_HEADER {
 }
 
 type RoInitializeFn = unsafe extern "system" fn(u32) -> i32;
+type RoUninitializeFn = unsafe extern "system" fn();
 type RoGetActivationFactoryFn =
     unsafe extern "system" fn(HSTRING, *const GUID, *mut *mut c_void) -> i32;
 type WindowsCreateStringReferenceFn =
@@ -643,6 +682,7 @@ type WindowsDeleteStringFn = unsafe extern "system" fn(HSTRING) -> i32;
 #[derive(Clone, Copy)]
 struct CombaseApi {
     ro_init: RoInitializeFn,
+    ro_uninit: RoUninitializeFn,
     ro_get_factory: RoGetActivationFactoryFn,
     create_str_ref: WindowsCreateStringReferenceFn,
     get_str_buf: WindowsGetStringRawBufferFn,
@@ -659,11 +699,13 @@ fn load_combase() -> Option<CombaseApi> {
             return None;
         }
         let p_init = GetProcAddress(h, b"RoInitialize\0".as_ptr());
+        let p_uninit = GetProcAddress(h, b"RoUninitialize\0".as_ptr());
         let p_factory = GetProcAddress(h, b"RoGetActivationFactory\0".as_ptr());
         let p_create = GetProcAddress(h, b"WindowsCreateStringReference\0".as_ptr());
         let p_buf = GetProcAddress(h, b"WindowsGetStringRawBuffer\0".as_ptr());
         let p_del = GetProcAddress(h, b"WindowsDeleteString\0".as_ptr());
         if p_init.is_null()
+            || p_uninit.is_null()
             || p_factory.is_null()
             || p_create.is_null()
             || p_buf.is_null()
@@ -673,6 +715,7 @@ fn load_combase() -> Option<CombaseApi> {
         }
         Some(CombaseApi {
             ro_init: core::mem::transmute(p_init),
+            ro_uninit: core::mem::transmute(p_uninit),
             ro_get_factory: core::mem::transmute(p_factory),
             create_str_ref: core::mem::transmute(p_create),
             get_str_buf: core::mem::transmute(p_buf),
@@ -932,13 +975,13 @@ pub fn query_now_playing_json() -> Option<String> {
     unsafe {
         let mut best = GsmtcSnapshot::default();
         let mut mgr = if can_cache {
-            let cached = THREAD_GSMTC_MGR.with(|slot| slot.get());
+            let cached = THREAD_COM_STATE.with(|st| st.gsmtc_mgr.get());
             if !cached.is_null() {
                 cached
             } else {
                 let fresh = acquire_gsmtc_manager(&api);
                 if !fresh.is_null() {
-                    THREAD_GSMTC_MGR.with(|slot| slot.set(fresh));
+                    THREAD_COM_STATE.with(|st| st.gsmtc_mgr.set(fresh));
                 }
                 fresh
             }
@@ -955,10 +998,10 @@ pub fn query_now_playing_json() -> Option<String> {
             // If a cached SessionManager became stale (e.g. Explorer/media broker restart),
             // drop the cache and re-acquire once.
             if hr < 0 && can_cache {
-                THREAD_GSMTC_MGR.with(|slot| slot.clear());
+                THREAD_COM_STATE.with(|st| st.gsmtc_mgr.clear());
                 mgr = acquire_gsmtc_manager(&api);
                 if !mgr.is_null() {
-                    THREAD_GSMTC_MGR.with(|slot| slot.set(mgr));
+                    THREAD_COM_STATE.with(|st| st.gsmtc_mgr.set(mgr));
                     mvt = com_vtable(mgr);
                     get_cur = core::mem::transmute(*mvt.add(6));
                     session = null_mut();

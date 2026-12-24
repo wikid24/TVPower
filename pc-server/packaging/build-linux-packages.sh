@@ -49,7 +49,7 @@ Architecture: amd64
 Installed-Size: ${INSTALLED_KB}
 Maintainer: TV Power Contributors <https://github.com/wikid24/TVPower>
 Homepage: https://github.com/wikid24/TVPower
-Recommends: libayatana-appindicator3-1 | libappindicator3-1, libnotify-bin, libxtst6
+Recommends: libayatana-appindicator3-1 | libappindicator3-1, libnotify-bin, libxtst6, playerctl, pulseaudio-utils | pipewire-pulse
 Description: TV Power Wi-Fi PC Mouse & Keyboard Server
  Lightweight native companion server that lets the TV Power Android app
  control your Linux PC's mouse and keyboard over Wi-Fi with sub-millisecond
@@ -75,7 +75,7 @@ chmod 755 "${DEB_ROOT}/DEBIAN/postinst"
 cat > "${DEB_ROOT}/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
-if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+if [ "$1" = "remove" ] && command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   systemctl stop tvpower-server.service >/dev/null 2>&1 || true
   systemctl disable tvpower-server.service >/dev/null 2>&1 || true
 fi
@@ -116,10 +116,12 @@ builddate = ${BUILD_DATE}
 packager = TV Power CI <https://github.com/wikid24/TVPower>
 size = ${ARCH_SIZE}
 arch = x86_64
-license = MIT
+license = AGPL-3.0-or-later
 optdepend = libayatana-appindicator: system tray icon support
 optdepend = libxtst: zero-admin X11 input fallback when /dev/uinput is unavailable
 optdepend = libnotify: desktop notifications for 6-digit pairing PINs
+optdepend = playerctl: PC Now Playing media metadata support
+optdepend = pipewire-pulse: PC audio output switching and volume control
 EOF
 
 cat > "${ARCH_ROOT}/.INSTALL" <<'EOF'
@@ -164,7 +166,7 @@ Name:           tvpower-server
 Version:        ${VERSION}
 Release:        1
 Summary:        TV Power Wi-Fi PC Mouse & Keyboard Server
-License:        MIT
+License:        AGPL-3.0-or-later
 URL:            https://github.com/wikid24/TVPower
 BuildArch:      x86_64
 

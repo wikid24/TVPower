@@ -113,7 +113,6 @@ class DraggableBottomSheet(
     fun show() {
         val act = dialog.context as? Activity
         if (act != null && !act.isAlive()) return
-        UiKit.bindDestroyAutoDismiss(dialog)
         dialog.show()
     }
 }
@@ -185,6 +184,7 @@ fun Activity.createDraggableBottomSheet(
         attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
     }
     UiKit.applyBottomSheetInsets(dialog, sheetRoot)
+    UiKit.bindDestroyAutoDismiss(dialog)
 
     return DraggableBottomSheet(
         dialog = dialog,

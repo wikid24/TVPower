@@ -216,7 +216,11 @@ object SettingsBackup {
             cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
             cipher.updateAAD(aad)
             val plaintext = payload.toString().toByteArray(StandardCharsets.UTF_8)
-            val ciphertext = cipher.doFinal(plaintext)
+            val ciphertext = try {
+                cipher.doFinal(plaintext)
+            } finally {
+                plaintext.fill(0)
+            }
 
             envelope.put("encrypted", true)
             envelope.put("kdf", KDF_ALGORITHM)
@@ -331,10 +335,14 @@ object SettingsBackup {
             return DecryptResult.Invalid("Could not decrypt backup file.")
         }
 
-        val payload = runCatching {
-            JSONObject(String(plaintext, StandardCharsets.UTF_8))
-        }.getOrElse {
-            return DecryptResult.Invalid("Decrypted backup data is corrupted.")
+        val payload = try {
+            runCatching {
+                JSONObject(String(plaintext, StandardCharsets.UTF_8))
+            }.getOrElse {
+                return DecryptResult.Invalid("Decrypted backup data is corrupted.")
+            }
+        } finally {
+            plaintext.fill(0)
         }
 
         return parsePayload(payload, envelope.createdAtMs, envelope.appVersion, encrypted = true)
@@ -426,6 +434,13 @@ object SettingsBackup {
         val committed = ed.commit()
         if (committed) TvStore.invalidateCache()
         return committed
+    }
+
+    /** Deletes any leftover temporary `.tvpower` share files in `cacheDir/backups`. */
+    fun purgeShareTempFiles(context: Context) {
+        val dir = File(context.cacheDir, "backups")
+        if (!dir.isDirectory) return
+        dir.listFiles()?.forEach { runCatching { it.delete() } }
     }
 
     /** Writes a temporary `.tvpower` file inside `cacheDir/backups` for Android's Share Sheet. */
@@ -564,7 +579,11 @@ object SettingsBackup {
         } finally {
             spec.clearPassword()
         }
-        return SecretKeySpec(raw, "AES")
+        return try {
+            SecretKeySpec(raw, "AES")
+        } finally {
+            raw.fill(0)
+        }
     }
 
     private fun buildAad(format: Int, kdf: String, iterations: Int, saltB64: String): ByteArray =

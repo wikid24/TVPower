@@ -34,6 +34,8 @@
     <string name="device_picker_customize_extras">Customize extra buttons…</string>
     <string name="device_picker_add_device">Add Device…</string>
     <string name="device_picker_title">Devices</string>
+    <string name="device_picker_lights_fmt">%1$s (Lights)</string>
+    <string name="device_picker_hidden_fmt">%1$s · hidden</string>
 
     <!-- Compact Numpad Bottom Sheet -->
     <string name="numpad_title">Number Pad</string>
@@ -975,8 +977,6 @@
     <string name="qa_err_unsupported_device">Unsupported device type</string>
     <string name="qa_err_bt_android9">Bluetooth PC mode requires Android 9 or newer</string>
     <string name="qa_err_bt_permission">Bluetooth permission required — open TV Power</string>
-    <string name="qa_err_bt_not_paired_fmt">%1$s is not paired over Bluetooth</string>
-    <string name="qa_err_bt_not_connected_fmt">%1$s Bluetooth not connected</string>
     <string name="qa_err_send_failed_fmt">Could not send command to %1$s</string>
     <string name="qa_err_apps_unsupported_fmt">App launching isn\'t supported on %1$s</string>
     <string name="qa_err_no_pc_saved">No PC device saved</string>

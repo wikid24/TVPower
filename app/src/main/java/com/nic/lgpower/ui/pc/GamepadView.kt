@@ -157,28 +157,36 @@ class GamepadView @JvmOverloads constructor(
         val padX = (18f * d).coerceAtMost(wf * 0.03f)
         val topY = 8f * d
 
-        // Shoulders & Triggers along the top corners
-        val trigW = (wf * 0.145f).coerceIn(84f * d, 140f * d)
-        val trigH = (hf * 0.145f).coerceIn(38f * d, 52f * d)
-        val bumpGap = 8f * d
+        // Shoulders & Triggers along the top corners — scale gracefully on narrow/split-screen windows
+        val narrow = wf < 520f * d
+        val trigW = if (narrow) {
+            ((wf - 2f * padX - 28f * d) * 0.25f).coerceIn(52f * d, 96f * d)
+        } else {
+            (wf * 0.145f).coerceIn(84f * d, 140f * d)
+        }
+        val trigH = (hf * 0.145f).coerceIn(36f * d, 52f * d)
+        val bumpGap = if (narrow) 6f * d else 8f * d
         rectLT.set(padX, topY, padX + trigW, topY + trigH)
         rectLB.set(rectLT.right + bumpGap, topY, rectLT.right + bumpGap + trigW * 0.85f, topY + trigH)
 
         rectRT.set(wf - padX - trigW, topY, wf - padX, topY + trigH)
         rectRB.set(rectRT.left - bumpGap - trigW * 0.85f, topY, rectRT.left - bumpGap, topY + trigH)
 
-        // Center utility row: Back · Guide · Start
-        val utilW = (wf * 0.082f).coerceIn(54f * d, 84f * d)
-        val utilH = (hf * 0.105f).coerceIn(30f * d, 40f * d)
-        val utilY = topY + trigH * 0.35f
+        // Center utility row: Back · Guide · Start (drops cleanly onto a second row on narrow screens)
+        val utilW = (wf * 0.082f).coerceIn(48f * d, 84f * d)
+        val utilH = (hf * 0.105f).coerceIn(28f * d, 40f * d)
         val centerX = wf * 0.5f
-        val utilGap = 10f * d
+        val utilGap = if (narrow) 8f * d else 10f * d
+        val utilSpan = utilW * 2.9f + utilGap * 2f
+        val gapBetweenBumpers = rectRB.left - rectLB.right
+        val stackUtilRow = gapBetweenBumpers < utilSpan + 12f * d
+        val utilY = if (stackUtilRow) topY + trigH + 8f * d else topY + trigH * 0.35f
         rectGuide.set(centerX - utilW * 0.45f, utilY, centerX + utilW * 0.45f, utilY + utilH)
         rectBack.set(rectGuide.left - utilGap - utilW, utilY, rectGuide.left - utilGap, utilY + utilH)
         rectStart.set(rectGuide.right + utilGap, utilY, rectGuide.right + utilGap + utilW, utilY + utilH)
 
         // Analog stick radius scales with available vertical space
-        val playTop = topY + trigH + 12f * d
+        val playTop = (if (stackUtilRow) utilY + utilH else topY + trigH) + 12f * d
         val playH = (hf - playTop - 12f * d).coerceAtLeast(120f * d)
         stickRadius = min(wf * 0.125f, playH * 0.35f).coerceIn(52f * d, 92f * d)
         knobRadius = stickRadius * 0.44f

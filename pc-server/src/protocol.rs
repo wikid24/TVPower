@@ -12,14 +12,20 @@ pub const DISCOVERY_REPLY_PREFIX: &str = "TVPOWER_PC_HERE";
 
 pub const UDP_MAGIC: [u8; 2] = [0x54, 0x50]; // "TP"
 pub const UDP_PACKET_LEN: usize = 20;
+pub const UDP_TAG_LEN: usize = 8;
+pub const UDP_AUTH_PACKET_LEN: usize = UDP_PACKET_LEN + UDP_TAG_LEN;
 pub const UDP_GAMEPAD_MAGIC: [u8; 2] = [0x54, 0x47]; // "TG"
 pub const UDP_GAMEPAD_PACKET_LEN: usize = 26;
+pub const UDP_AUTH_GAMEPAD_PACKET_LEN: usize = UDP_GAMEPAD_PACKET_LEN + UDP_TAG_LEN;
 pub const GAMEPAD_REPORT_LEN: usize = 12;
 
 // Client -> Server TCP opcodes
 pub const OP_PAIR_REQ: u8 = 0x01;
 pub const OP_PAIR_VERIFY: u8 = 0x02;
 pub const OP_AUTH: u8 = 0x03;
+pub const OP_AUTH_INIT: u8 = 0x04;       // [client_nonce: 16] -> OP_AUTH_CHALLENGE
+pub const OP_AUTH_PROOF: u8 = 0x05;      // [hmac_sha256: 32] -> encrypted OP_AUTH_OK
+pub const OP_ENC_FRAME: u8 = 0x7E;       // [chacha20_poly1305([inner_op][inner_payload])]
 pub const OP_MOUSE_MOVE: u8 = 0x10;
 pub const OP_MOUSE_BTN: u8 = 0x11;
 pub const OP_MOUSE_CLICK: u8 = 0x12;
@@ -50,6 +56,7 @@ pub const CAP_AUDIO_CONTROL: u8 = 0x04;
 pub const CAP_NOW_PLAYING: u8 = 0x08;
 pub const CAP_GAMEPAD_XINPUT: u8 = 0x10;
 pub const CAP_KEY_HOLD: u8 = 0x20;
+pub const CAP_ENCRYPTED: u8 = 0x40;
 
 // Audio volume mute modes for OP_SET_AUDIO_VOLUME
 pub const AUDIO_MUTE_KEEP: u8 = 0;
@@ -78,6 +85,7 @@ pub const OP_PAIR_CHALLENGE: u8 = 0x81;
 pub const OP_PAIR_OK: u8 = 0x82;
 pub const OP_AUTH_ERR: u8 = 0x83;
 pub const OP_AUTH_OK: u8 = 0x84;
+pub const OP_AUTH_CHALLENGE: u8 = 0x85; // [server_nonce: 16]
 pub const OP_LED_STATE: u8 = 0x90; // 1-byte USB HID LED bitmask (0x01 Num, 0x02 Caps, 0x04 Scroll)
 pub const OP_APP_LIST_CHUNK: u8 = 0x91; // [flags: u8 (0x01 = final)][utf8 json chunk]
 pub const OP_LAUNCH_RESULT: u8 = 0x92;  // [status: u8 (0 = ok, 1 = err)][utf8 msg]

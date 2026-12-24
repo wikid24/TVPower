@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object IconFileCache {
 
-    private const val CACHE_KB = 3 * 1024 // 3 MB cap for raw decoded icon files
+    private const val CACHE_KB = 2 * 1024 // 2 MB cap for raw decoded icon files (paired with 2 MB in IconRenderer)
 
     private val cache = object : LruCache<String, Bitmap>(CACHE_KB) {
         override fun sizeOf(key: String, value: Bitmap): Int =

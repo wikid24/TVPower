@@ -197,20 +197,26 @@ fn find_vigem_device_path() -> Option<Vec<u16>> {
             let mut req_size: u32 = 0;
             get_detail(dev_info, &mut iface, null_mut(), 0, &mut req_size, null_mut());
             if req_size > 4 && req_size < 4096 {
-                let mut buf = vec![0u8; req_size as usize];
+                // Allocate as Vec<u32> so SP_DEVICE_INTERFACE_DETAIL_DATA_W is properly 4-byte aligned.
+                let words = (req_size as usize + 3) / 4;
+                let mut buf_words = vec![0u32; words];
                 // SP_DEVICE_INTERFACE_DETAIL_DATA_W.cbSize is 8 on 64-bit, 6 on 32-bit
                 let cb_size: u32 = if core::mem::size_of::<usize>() == 8 { 8 } else { 6 };
-                buf[0..4].copy_from_slice(&cb_size.to_ne_bytes());
+                buf_words[0] = cb_size;
                 if get_detail(
                     dev_info,
                     &mut iface,
-                    buf.as_mut_ptr(),
+                    buf_words.as_mut_ptr() as *mut u8,
                     req_size,
                     null_mut(),
                     null_mut(),
                 ) != 0
                 {
-                    let byte_slice = &buf[4..];
+                    let byte_len = (req_size as usize).saturating_sub(4);
+                    let byte_slice = core::slice::from_raw_parts(
+                        (buf_words.as_ptr() as *const u8).add(4),
+                        byte_len,
+                    );
                     let mut wide = Vec::with_capacity(byte_slice.len() / 2 + 1);
                     for chunk in byte_slice.chunks_exact(2) {
                         let u = u16::from_ne_bytes([chunk[0], chunk[1]]);

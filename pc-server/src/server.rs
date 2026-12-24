@@ -4,17 +4,20 @@
 //! - UDP 47892: Sub-millisecond authenticated mouse motion & scroll datagrams
 
 use crate::apps::{encode_apps_json, AppCatalog};
-use crate::auth::{generate_udp_key, AuthStore, PairDenied};
+use crate::auth::{constant_time_eq, generate_nonce16, generate_udp_key, AuthStore, PairDenied};
+use crate::crypto::{compute_udp_tag, zeroize_bytes, SessionCipher};
 use crate::protocol::{
     decode_gamepad_report, decode_input_event, format_discovery_reply, parse_udp_gamepad,
     parse_udp_motion, write_frame, FrameReader, GamepadReport, InputEvent, CAP_APP_LAUNCHER,
-    CAP_KEY_HOLD, CAP_KEY_REPEAT, DISCOVERY_MAGIC, DISCOVERY_PORT, GAMEPAD_STATUS_DRIVER_MISSING,
-    GAMEPAD_STATUS_NATIVE_ACTIVE, OP_APP_ICON_CHUNK, OP_APP_LIST_CHUNK,
-    OP_AUDIO_STATE, OP_AUTH, OP_AUTH_ERR, OP_AUTH_OK, OP_GAMEPAD_ENABLE, OP_GAMEPAD_STATE,
+    CAP_ENCRYPTED, CAP_KEY_HOLD, CAP_KEY_REPEAT, DISCOVERY_MAGIC, DISCOVERY_PORT,
+    GAMEPAD_STATUS_DRIVER_MISSING, GAMEPAD_STATUS_NATIVE_ACTIVE, OP_APP_ICON_CHUNK,
+    OP_APP_LIST_CHUNK, OP_AUDIO_STATE, OP_AUTH, OP_AUTH_CHALLENGE, OP_AUTH_ERR, OP_AUTH_INIT,
+    OP_AUTH_OK, OP_AUTH_PROOF, OP_ENC_FRAME, OP_GAMEPAD_ENABLE, OP_GAMEPAD_STATE,
     OP_GAMEPAD_STATUS, OP_GET_APP_ICON, OP_GET_AUDIO, OP_GET_NOW_PLAYING, OP_LAUNCH_APP,
     OP_LAUNCH_RESULT, OP_LED_STATE, OP_LIST_APPS, OP_NOW_PLAYING_STATE, OP_PAIR_CHALLENGE,
     OP_PAIR_OK, OP_PAIR_REQ, OP_PAIR_VERIFY, OP_PING, OP_PONG, OP_SET_AUDIO_DEVICE,
-    OP_SET_AUDIO_VOLUME, TCP_PORT, UDP_GAMEPAD_PACKET_LEN, UDP_PACKET_LEN, UDP_PORT,
+    OP_SET_AUDIO_VOLUME, TCP_PORT, UDP_AUTH_GAMEPAD_PACKET_LEN, UDP_AUTH_PACKET_LEN,
+    UDP_GAMEPAD_PACKET_LEN, UDP_PACKET_LEN, UDP_PORT,
 };
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -144,6 +147,15 @@ struct UdpSession {
     last_seq: u32,
     last_gamepad_seq: u32,
     logged_first_packet: bool,
+    udp_mac_key: Option<[u8; 32]>,
+}
+
+impl Drop for UdpSession {
+    fn drop(&mut self) {
+        if let Some(ref mut mk) = self.udp_mac_key {
+            zeroize_bytes(mk);
+        }
+    }
 }
 
 /// Tracks all concurrently authenticated TCP clients so one client disconnecting never
@@ -249,6 +261,7 @@ pub fn start_server(
     let running = Arc::new(AtomicBool::new(true));
     let active_clients = Arc::new(AtomicUsize::new(0));
     let next_client_id = Arc::new(AtomicU64::new(1));
+    let gamepad_refcount = Arc::new(AtomicUsize::new(0));
     let sessions: Arc<Mutex<HashMap<[u8; 8], UdpSession>>> = Arc::new(Mutex::new(HashMap::new()));
     let connected_clients: Arc<Mutex<ConnectedClients>> =
         Arc::new(Mutex::new(ConnectedClients::default()));
@@ -349,16 +362,27 @@ pub fn start_server(
                         Ok(r) => r,
                         Err(_) => continue,
                     };
-                    if n == UDP_PACKET_LEN {
-                        let Some(pkt) = parse_udp_motion(&buf[..n]) else {
+                    if n == UDP_PACKET_LEN || n == UDP_AUTH_PACKET_LEN {
+                        let Some(pkt) = parse_udp_motion(&buf[..UDP_PACKET_LEN]) else {
                             continue;
                         };
+                        let has_tag = n == UDP_AUTH_PACKET_LEN;
                         let mut first_pkt = false;
                         let accept = {
                             let mut guard = sessions_u.lock().unwrap_or_else(|e| e.into_inner());
                             if let Some(sess) = guard.get_mut(&pkt.udp_key) {
+                                let mac_ok = match sess.udp_mac_key {
+                                    Some(ref mk) => {
+                                        has_tag
+                                            && constant_time_eq(
+                                                &compute_udp_tag(mk, &buf[..UDP_PACKET_LEN]),
+                                                &buf[UDP_PACKET_LEN..UDP_AUTH_PACKET_LEN],
+                                            )
+                                    }
+                                    None => !has_tag,
+                                };
                                 let diff = pkt.seq.wrapping_sub(sess.last_seq);
-                                if sess.peer_ip == src.ip() && diff > 0 && diff < 0x8000_0000 {
+                                if mac_ok && sess.peer_ip == src.ip() && diff > 0 && diff < 0x8000_0000 {
                                     sess.last_seq = pkt.seq;
                                     if !sess.logged_first_packet {
                                         sess.logged_first_packet = true;
@@ -383,15 +407,26 @@ pub fn start_server(
                                 pan: pkt.pan,
                             });
                         }
-                    } else if n == UDP_GAMEPAD_PACKET_LEN {
-                        let Some(pkt) = parse_udp_gamepad(&buf[..n]) else {
+                    } else if n == UDP_GAMEPAD_PACKET_LEN || n == UDP_AUTH_GAMEPAD_PACKET_LEN {
+                        let Some(pkt) = parse_udp_gamepad(&buf[..UDP_GAMEPAD_PACKET_LEN]) else {
                             continue;
                         };
+                        let has_tag = n == UDP_AUTH_GAMEPAD_PACKET_LEN;
                         let accept = {
                             let mut guard = sessions_u.lock().unwrap_or_else(|e| e.into_inner());
                             if let Some(sess) = guard.get_mut(&pkt.udp_key) {
+                                let mac_ok = match sess.udp_mac_key {
+                                    Some(ref mk) => {
+                                        has_tag
+                                            && constant_time_eq(
+                                                &compute_udp_tag(mk, &buf[..UDP_GAMEPAD_PACKET_LEN]),
+                                                &buf[UDP_GAMEPAD_PACKET_LEN..UDP_AUTH_GAMEPAD_PACKET_LEN],
+                                            )
+                                    }
+                                    None => !has_tag,
+                                };
                                 let diff = pkt.seq.wrapping_sub(sess.last_gamepad_seq);
-                                if sess.peer_ip == src.ip() && diff > 0 && diff < 0x8000_0000 {
+                                if mac_ok && sess.peer_ip == src.ip() && diff > 0 && diff < 0x8000_0000 {
                                     sess.last_gamepad_seq = pkt.seq;
                                     true
                                 } else {
@@ -452,13 +487,14 @@ pub fn start_server(
                             let l = log_t.clone();
                             let n = notice_t.clone();
                             let cat = catalog_t.clone();
+                            let gp_rc = gamepad_refcount.clone();
                             let spawn_res = thread::Builder::new()
                                 .name(format!("tvp-client-{}", addr.port()))
                                 .stack_size(256 * 1024)
                                 .spawn(move || {
                                     let _client_guard = guard;
                                     handle_tcp_client(
-                                        client_id, stream, addr, r, a, b, s, c, l, n, cat,
+                                        client_id, stream, addr, r, a, b, s, c, l, n, cat, gp_rc,
                                     );
                                 });
                             if let Ok(handle) = spawn_res {
@@ -503,6 +539,7 @@ fn handle_tcp_client(
     log: Arc<LogBuffer>,
     on_notice: NoticeCallback,
     app_catalog: Arc<AppCatalog>,
+    gamepad_refcount: Arc<AtomicUsize>,
 ) {
     // On Windows Winsock, accepted TcpStreams inherit non-blocking mode from a non-blocking
     // TcpListener, which makes SO_RCVTIMEO a no-op and causes WouldBlock busy-spinning at 100% CPU.
@@ -526,15 +563,35 @@ fn handle_tcp_client(
     let mut fast_np_until: Option<Instant> = None;
     let mut fast_read_timeout = false;
     let mut client_gamepad_enabled = false;
+    let mut pending_auth_nonces: Option<([u8; 16], [u8; 16])> = None;
+    let mut auth_init_seen = false;
+    let mut auth_failures: u8 = 0;
+    let mut session_cipher: Option<SessionCipher> = None;
+
+    let write_session_frame = |stream: &mut TcpStream,
+                               cipher: &mut Option<SessionCipher>,
+                               op: u8,
+                               payload: &[u8]|
+     -> std::io::Result<()> {
+        if let Some(c) = cipher.as_mut() {
+            let sealed = c.encrypt_frame(op, payload).ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, "nonce overflow")
+            })?;
+            write_frame(stream, OP_ENC_FRAME, &sealed)
+        } else {
+            write_frame(stream, op, payload)
+        }
+    };
 
     let push_leds_if_changed = |stream: &mut TcpStream,
+                                cipher: &mut Option<SessionCipher>,
                                 backend: &Arc<dyn InputBackend>,
                                 last: &mut Option<u8>|
      -> bool {
         if let Some(mask) = backend.lock_led_mask() {
             if *last != Some(mask) {
                 *last = Some(mask);
-                if write_frame(stream, OP_LED_STATE, &[mask]).is_err() {
+                if write_session_frame(stream, cipher, OP_LED_STATE, &[mask]).is_err() {
                     return false;
                 }
             }
@@ -543,14 +600,15 @@ fn handle_tcp_client(
     };
 
     let push_audio_state = |stream: &mut TcpStream,
+                            cipher: &mut Option<SessionCipher>,
                             backend: &Arc<dyn InputBackend>,
                             last: &mut Option<String>,
                             force: bool|
      -> bool {
         if let Some(json) = backend.query_audio_state_json() {
             if force || last.as_deref() != Some(json.as_str()) {
-                let slice = truncate_utf8_bytes(&json, crate::protocol::MAX_FRAME_LEN - 1);
-                if write_frame(stream, OP_AUDIO_STATE, slice.as_bytes()).is_err() {
+                let slice = truncate_utf8_bytes(&json, crate::protocol::MAX_FRAME_LEN - 32);
+                if write_session_frame(stream, cipher, OP_AUDIO_STATE, slice.as_bytes()).is_err() {
                     return false;
                 }
                 *last = Some(json);
@@ -560,14 +618,17 @@ fn handle_tcp_client(
     };
 
     let push_now_playing = |stream: &mut TcpStream,
+                            cipher: &mut Option<SessionCipher>,
                             backend: &Arc<dyn InputBackend>,
                             last: &mut Option<String>,
                             force: bool|
      -> bool {
         if let Some(json) = backend.query_now_playing_json() {
             if force || last.as_deref() != Some(json.as_str()) {
-                let slice = truncate_utf8_bytes(&json, crate::protocol::MAX_FRAME_LEN - 1);
-                if write_frame(stream, OP_NOW_PLAYING_STATE, slice.as_bytes()).is_err() {
+                let slice = truncate_utf8_bytes(&json, crate::protocol::MAX_FRAME_LEN - 32);
+                if write_session_frame(stream, cipher, OP_NOW_PLAYING_STATE, slice.as_bytes())
+                    .is_err()
+                {
                     return false;
                 }
                 *last = Some(json);
@@ -582,7 +643,7 @@ fn handle_tcp_client(
     while running.load(Ordering::Relaxed) {
         if authenticated && auth.revocation_gen() != auth_gen {
             log.push(format!("Revoking active session '{}' after pairings were cleared", client_name));
-            let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Pairing cleared");
+            let _ = write_session_frame(&mut stream, &mut session_cipher, OP_AUTH_ERR, b"Pairing cleared");
             break;
         }
         if !authenticated {
@@ -604,11 +665,11 @@ fn handle_tcp_client(
                 500
             })));
         }
-        let (op, payload) = match frame_reader.next_frame(&mut stream) {
+        let (raw_op, raw_payload) = match frame_reader.next_frame(&mut stream) {
             Ok(Some(f)) => f,
             Ok(None) => {
                 if authenticated {
-                    if !push_leds_if_changed(&mut stream, &backend, &mut last_led_mask) {
+                    if !push_leds_if_changed(&mut stream, &mut session_cipher, &backend, &mut last_led_mask) {
                         break;
                     }
                     let np_interval = if fast_np_until.is_some_and(|until| Instant::now() < until) {
@@ -619,13 +680,25 @@ fn handle_tcp_client(
                     };
                     if last_np_poll.elapsed() >= np_interval {
                         last_np_poll = Instant::now();
-                        if !push_now_playing(&mut stream, &backend, &mut last_now_playing_json, false) {
+                        if !push_now_playing(
+                            &mut stream,
+                            &mut session_cipher,
+                            &backend,
+                            &mut last_now_playing_json,
+                            false,
+                        ) {
                             break;
                         }
                     }
                     if last_audio_poll.elapsed() >= Duration::from_secs(8) {
                         last_audio_poll = Instant::now();
-                        if !push_audio_state(&mut stream, &backend, &mut last_audio_json, false) {
+                        if !push_audio_state(
+                            &mut stream,
+                            &mut session_cipher,
+                            &backend,
+                            &mut last_audio_json,
+                            false,
+                        ) {
                             break;
                         }
                     }
@@ -633,6 +706,26 @@ fn handle_tcp_client(
                 continue;
             }
             Err(_) => break,
+        };
+
+        let (op, payload) = if let Some(ref mut cipher) = session_cipher {
+            if raw_op != OP_ENC_FRAME {
+                log.push(format!(
+                    "Rejected unencrypted frame 0x{:02X} on encrypted session from {}",
+                    raw_op,
+                    addr.ip()
+                ));
+                break;
+            }
+            match cipher.decrypt_frame(&raw_payload) {
+                Some(decrypted) => decrypted,
+                None => {
+                    log.push(format!("AEAD authentication failed on frame from {}", addr.ip()));
+                    break;
+                }
+            }
+        } else {
+            (raw_op, raw_payload)
         };
 
         if !authenticated {
@@ -729,6 +822,7 @@ fn handle_tcp_client(
                                 last_seq: 0,
                                 last_gamepad_seq: 0,
                                 logged_first_packet: false,
+                                udp_mac_key: None,
                             },
                         );
                         active_udp_key = Some(udp_key);
@@ -748,7 +842,7 @@ fn handle_tcp_client(
                         if write_frame(&mut stream, OP_PAIR_OK, &resp).is_err() {
                             break;
                         }
-                        if !push_leds_if_changed(&mut stream, &backend, &mut last_led_mask) {
+                        if !push_leds_if_changed(&mut stream, &mut session_cipher, &backend, &mut last_led_mask) {
                             break;
                         }
                     } else {
@@ -757,9 +851,36 @@ fn handle_tcp_client(
                         let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Incorrect or expired PIN");
                     }
                 }
-                OP_AUTH => {
-                    let token = std::str::from_utf8(&payload).unwrap_or("").trim();
-                    if auth.is_valid_token(token) {
+                OP_AUTH_INIT => {
+                    if auth_init_seen || payload.len() != 16 {
+                        thread::sleep(FAILED_AUTH_DELAY);
+                        let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Invalid auth challenge request");
+                        break;
+                    }
+                    auth_init_seen = true;
+                    let mut client_nonce = [0u8; 16];
+                    client_nonce.copy_from_slice(&payload);
+                    let server_nonce = generate_nonce16();
+                    pending_auth_nonces = Some((client_nonce, server_nonce));
+                    if write_frame(&mut stream, OP_AUTH_CHALLENGE, &server_nonce).is_err() {
+                        break;
+                    }
+                }
+                OP_AUTH_PROOF => {
+                    let Some((client_nonce, server_nonce)) = pending_auth_nonces.take() else {
+                        thread::sleep(FAILED_AUTH_DELAY);
+                        let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Missing auth challenge");
+                        break;
+                    };
+                    if let Some(matched_token) =
+                        auth.verify_auth_proof(&client_nonce, &server_nonce, &payload)
+                    {
+                        auth.mark_token_v2(&matched_token);
+                        let cipher = SessionCipher::for_server(
+                            &matched_token,
+                            &client_nonce,
+                            &server_nonce,
+                        );
                         let udp_key = generate_udp_key();
                         sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(
                             udp_key,
@@ -768,6 +889,91 @@ fn handle_tcp_client(
                                 last_seq: 0,
                                 last_gamepad_seq: 0,
                                 logged_first_packet: false,
+                                udp_mac_key: Some(cipher.udp_mac_key()),
+                            },
+                        );
+                        active_udp_key = Some(udp_key);
+                        authenticated = true;
+                        auth_gen = auth.revocation_gen();
+                        session_cipher = Some(cipher);
+                        connected_clients
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .register(client_id, client_name.clone());
+                        log.push(format!("Authenticated (ChaCha20-Poly1305 encrypted): {}", addr.ip()));
+                        on_notice(ServerNotice::ClientConnected {
+                            client_name: client_name.clone(),
+                        });
+                        let mut auth_ok = Vec::with_capacity(9);
+                        auth_ok.extend_from_slice(&udp_key);
+                        auth_ok.push(
+                            CAP_KEY_REPEAT
+                                | CAP_APP_LAUNCHER
+                                | CAP_KEY_HOLD
+                                | CAP_ENCRYPTED
+                                | backend.capabilities(),
+                        );
+                        if write_session_frame(&mut stream, &mut session_cipher, OP_AUTH_OK, &auth_ok)
+                            .is_err()
+                        {
+                            break;
+                        }
+                        if !push_leds_if_changed(&mut stream, &mut session_cipher, &backend, &mut last_led_mask) {
+                            break;
+                        }
+                        if !push_audio_state(
+                            &mut stream,
+                            &mut session_cipher,
+                            &backend,
+                            &mut last_audio_json,
+                            true,
+                        ) || !push_now_playing(
+                            &mut stream,
+                            &mut session_cipher,
+                            &backend,
+                            &mut last_now_playing_json,
+                            true,
+                        ) {
+                            break;
+                        }
+                        last_np_poll = Instant::now();
+                        last_audio_poll = Instant::now();
+                        crate::platform::trim_working_set();
+                    } else {
+                        log.push(format!("Encrypted auth proof rejected from {} (needs re-pairing)", addr.ip()));
+                        thread::sleep(FAILED_AUTH_DELAY);
+                        let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Re-pairing required");
+                        auth_failures = auth_failures.saturating_add(1);
+                        if auth_failures >= 2 {
+                            break;
+                        }
+                    }
+                }
+                OP_AUTH => {
+                    let token = std::str::from_utf8(&payload).unwrap_or("").trim();
+                    if auth.is_valid_token(token) {
+                        if auth.is_token_v2_pinned(token) {
+                            log.push(format!(
+                                "Rejected plaintext OP_AUTH downgrade for V2-pinned token from {}",
+                                addr.ip()
+                            ));
+                            thread::sleep(FAILED_AUTH_DELAY);
+                            let _ = write_frame(
+                                &mut stream,
+                                OP_AUTH_ERR,
+                                b"Encrypted V2 authentication required",
+                            );
+                            break;
+                        }
+                        let udp_key = generate_udp_key();
+                        sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(
+                            udp_key,
+                            UdpSession {
+                                peer_ip: addr.ip(),
+                                last_seq: 0,
+                                last_gamepad_seq: 0,
+                                logged_first_packet: false,
+                                udp_mac_key: None,
                             },
                         );
                         active_udp_key = Some(udp_key);
@@ -777,7 +983,7 @@ fn handle_tcp_client(
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
                             .register(client_id, client_name.clone());
-                        log.push(format!("Authenticated via token: {}", addr.ip()));
+                        log.push(format!("Authenticated via token (legacy): {}", addr.ip()));
                         on_notice(ServerNotice::ClientConnected {
                             client_name: client_name.clone(),
                         });
@@ -789,20 +995,27 @@ fn handle_tcp_client(
                                 | CAP_KEY_HOLD
                                 | backend.capabilities(),
                         );
-                        if write_frame(&mut stream, OP_AUTH_OK, &auth_ok).is_err() {
-                            break;
-                        }
-                        if !push_leds_if_changed(&mut stream, &backend, &mut last_led_mask) {
-                            break;
-                        }
-                        if !push_audio_state(&mut stream, &backend, &mut last_audio_json, true)
-                            || !push_now_playing(
-                                &mut stream,
-                                &backend,
-                                &mut last_now_playing_json,
-                                true,
-                            )
+                        if write_session_frame(&mut stream, &mut session_cipher, OP_AUTH_OK, &auth_ok)
+                            .is_err()
                         {
+                            break;
+                        }
+                        if !push_leds_if_changed(&mut stream, &mut session_cipher, &backend, &mut last_led_mask) {
+                            break;
+                        }
+                        if !push_audio_state(
+                            &mut stream,
+                            &mut session_cipher,
+                            &backend,
+                            &mut last_audio_json,
+                            true,
+                        ) || !push_now_playing(
+                            &mut stream,
+                            &mut session_cipher,
+                            &backend,
+                            &mut last_now_playing_json,
+                            true,
+                        ) {
                             break;
                         }
                         last_np_poll = Instant::now();
@@ -812,6 +1025,10 @@ fn handle_tcp_client(
                         log.push(format!("Token rejected from {} (needs re-pairing)", addr.ip()));
                         thread::sleep(FAILED_AUTH_DELAY);
                         let _ = write_frame(&mut stream, OP_AUTH_ERR, b"Re-pairing required");
+                        auth_failures = auth_failures.saturating_add(1);
+                        if auth_failures >= 2 {
+                            break;
+                        }
                     }
                 }
                 OP_PING => {
@@ -826,7 +1043,7 @@ fn handle_tcp_client(
         }
 
         if op == OP_PING {
-            let _ = write_frame(&mut stream, OP_PONG, &payload);
+            let _ = write_session_frame(&mut stream, &mut session_cipher, OP_PONG, &payload);
             continue;
         }
 
@@ -841,7 +1058,14 @@ fn handle_tcp_client(
             let json = encode_apps_json(&apps);
             const CHUNK_SIZE: usize = 3500;
             if json.is_empty() {
-                if write_frame(&mut stream, OP_APP_LIST_CHUNK, &[0x01, b'[', b']']).is_err() {
+                if write_session_frame(
+                    &mut stream,
+                    &mut session_cipher,
+                    OP_APP_LIST_CHUNK,
+                    &[0x01, b'[', b']'],
+                )
+                .is_err()
+                {
                     break;
                 }
             } else {
@@ -852,7 +1076,14 @@ fn handle_tcp_client(
                     let mut frame_payload = Vec::with_capacity(1 + chunk.len());
                     frame_payload.push(flags);
                     frame_payload.extend_from_slice(chunk);
-                    if write_frame(&mut stream, OP_APP_LIST_CHUNK, &frame_payload).is_err() {
+                    if write_session_frame(
+                        &mut stream,
+                        &mut session_cipher,
+                        OP_APP_LIST_CHUNK,
+                        &frame_payload,
+                    )
+                    .is_err()
+                    {
                         ok = false;
                         break;
                     }
@@ -869,19 +1100,19 @@ fn handle_tcp_client(
             match app_catalog.launch(id) {
                 Ok(label) => {
                     log.push(format!("Launched '{}' ({}) for '{}'", label, id, client_name));
-                    let truncated = truncate_utf8_bytes(&label, crate::protocol::MAX_FRAME_LEN - 2);
+                    let truncated = truncate_utf8_bytes(&label, crate::protocol::MAX_FRAME_LEN - 32);
                     let mut resp = Vec::with_capacity(1 + truncated.len());
                     resp.push(0x00);
                     resp.extend_from_slice(truncated.as_bytes());
-                    let _ = write_frame(&mut stream, OP_LAUNCH_RESULT, &resp);
+                    let _ = write_session_frame(&mut stream, &mut session_cipher, OP_LAUNCH_RESULT, &resp);
                 }
                 Err(err) => {
                     log.push(format!("Launch rejected for '{}': {}", id, err));
-                    let truncated = truncate_utf8_bytes(&err, crate::protocol::MAX_FRAME_LEN - 2);
+                    let truncated = truncate_utf8_bytes(&err, crate::protocol::MAX_FRAME_LEN - 32);
                     let mut resp = Vec::with_capacity(1 + truncated.len());
                     resp.push(0x01);
                     resp.extend_from_slice(truncated.as_bytes());
-                    let _ = write_frame(&mut stream, OP_LAUNCH_RESULT, &resp);
+                    let _ = write_session_frame(&mut stream, &mut session_cipher, OP_LAUNCH_RESULT, &resp);
                 }
             }
             continue;
@@ -892,7 +1123,9 @@ fn handle_tcp_client(
             let bytes = app_catalog.icon_bytes(id).unwrap_or_default();
             const CHUNK_SIZE: usize = 3500;
             if bytes.is_empty() {
-                if write_frame(&mut stream, OP_APP_ICON_CHUNK, &[0x01]).is_err() {
+                if write_session_frame(&mut stream, &mut session_cipher, OP_APP_ICON_CHUNK, &[0x01])
+                    .is_err()
+                {
                     break;
                 }
             } else {
@@ -903,7 +1136,14 @@ fn handle_tcp_client(
                     let mut frame_payload = Vec::with_capacity(1 + chunk.len());
                     frame_payload.push(flags);
                     frame_payload.extend_from_slice(chunk);
-                    if write_frame(&mut stream, OP_APP_ICON_CHUNK, &frame_payload).is_err() {
+                    if write_session_frame(
+                        &mut stream,
+                        &mut session_cipher,
+                        OP_APP_ICON_CHUNK,
+                        &frame_payload,
+                    )
+                    .is_err()
+                    {
                         ok = false;
                         break;
                     }
@@ -916,7 +1156,7 @@ fn handle_tcp_client(
         }
 
         if op == OP_GET_AUDIO {
-            if !push_audio_state(&mut stream, &backend, &mut last_audio_json, true) {
+            if !push_audio_state(&mut stream, &mut session_cipher, &backend, &mut last_audio_json, true) {
                 break;
             }
             continue;
@@ -929,7 +1169,7 @@ fn handle_tcp_client(
                     log.push(format!("Audio output switched by '{}'", client_name));
                 }
             }
-            if !push_audio_state(&mut stream, &backend, &mut last_audio_json, true) {
+            if !push_audio_state(&mut stream, &mut session_cipher, &backend, &mut last_audio_json, true) {
                 break;
             }
             continue;
@@ -941,7 +1181,7 @@ fn handle_tcp_client(
                 let mute_mode = payload[1];
                 let _ = backend.set_audio_volume(vol, mute_mode);
             }
-            if !push_audio_state(&mut stream, &backend, &mut last_audio_json, true) {
+            if !push_audio_state(&mut stream, &mut session_cipher, &backend, &mut last_audio_json, true) {
                 break;
             }
             continue;
@@ -950,7 +1190,13 @@ fn handle_tcp_client(
         if op == OP_GET_NOW_PLAYING {
             backend.notify_media_changed();
             fast_np_until = Some(Instant::now() + Duration::from_secs(2));
-            if !push_now_playing(&mut stream, &backend, &mut last_now_playing_json, true) {
+            if !push_now_playing(
+                &mut stream,
+                &mut session_cipher,
+                &backend,
+                &mut last_now_playing_json,
+                true,
+            ) {
                 break;
             }
             continue;
@@ -958,15 +1204,34 @@ fn handle_tcp_client(
 
         if op == OP_GAMEPAD_ENABLE {
             let enable = payload.first().copied().unwrap_or(0) != 0;
-            let status = backend.set_gamepad_enabled(enable);
-            client_gamepad_enabled = enable && status == GAMEPAD_STATUS_NATIVE_ACTIVE;
+            let status = if enable {
+                let st = backend.set_gamepad_enabled(true);
+                if st == GAMEPAD_STATUS_NATIVE_ACTIVE && !client_gamepad_enabled {
+                    client_gamepad_enabled = true;
+                    gamepad_refcount.fetch_add(1, Ordering::AcqRel);
+                }
+                st
+            } else {
+                if client_gamepad_enabled {
+                    client_gamepad_enabled = false;
+                    if gamepad_refcount.fetch_sub(1, Ordering::AcqRel) == 1 {
+                        backend.set_gamepad_enabled(false)
+                    } else {
+                        crate::protocol::GAMEPAD_STATUS_INACTIVE
+                    }
+                } else {
+                    crate::protocol::GAMEPAD_STATUS_INACTIVE
+                }
+            };
             log.push(format!(
                 "Virtual Xbox 360 gamepad {} for '{}' (status={})",
                 if enable { "requested" } else { "disabled" },
                 client_name,
                 status
             ));
-            if write_frame(&mut stream, OP_GAMEPAD_STATUS, &[status]).is_err() {
+            if write_session_frame(&mut stream, &mut session_cipher, OP_GAMEPAD_STATUS, &[status])
+                .is_err()
+            {
                 break;
             }
             continue;
@@ -1003,13 +1268,13 @@ fn handle_tcp_client(
             backend.inject(&ev);
             if is_lock_key {
                 thread::sleep(Duration::from_millis(20));
-                if !push_leds_if_changed(&mut stream, &backend, &mut last_led_mask) {
+                if !push_leds_if_changed(&mut stream, &mut session_cipher, &backend, &mut last_led_mask) {
                     break;
                 }
             }
             if is_volume_consumer {
                 thread::sleep(Duration::from_millis(30));
-                if !push_audio_state(&mut stream, &backend, &mut last_audio_json, false) {
+                if !push_audio_state(&mut stream, &mut session_cipher, &backend, &mut last_audio_json, false) {
                     break;
                 }
             }
@@ -1017,14 +1282,20 @@ fn handle_tcp_client(
                 backend.notify_media_changed();
                 fast_np_until = Some(Instant::now() + Duration::from_millis(2200));
                 thread::sleep(Duration::from_millis(120));
-                if !push_now_playing(&mut stream, &backend, &mut last_now_playing_json, false) {
+                if !push_now_playing(
+                    &mut stream,
+                    &mut session_cipher,
+                    &backend,
+                    &mut last_now_playing_json,
+                    false,
+                ) {
                     break;
                 }
             }
         }
     }
 
-    if client_gamepad_enabled {
+    if client_gamepad_enabled && gamepad_refcount.fetch_sub(1, Ordering::AcqRel) == 1 {
         let _ = backend.set_gamepad_enabled(false);
     }
 

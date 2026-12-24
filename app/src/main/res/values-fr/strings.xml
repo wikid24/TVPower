@@ -33,6 +33,8 @@
     <string name="device_picker_customize_extras">Personnaliser les boutons supplémentaires…</string>
     <string name="device_picker_add_device">Ajouter un appareil…</string>
     <string name="device_picker_title">Appareils</string>
+    <string name="device_picker_lights_fmt">%1$s (Lumières)</string>
+    <string name="device_picker_hidden_fmt">%1$s · masqué</string>
 
     <!-- Compact Numpad Bottom Sheet -->
     <string name="numpad_title">Pavé numérique</string>
@@ -944,8 +946,6 @@
     <string name="qa_err_unsupported_device">Type d\'appareil non pris en charge</string>
     <string name="qa_err_bt_android9">Le mode PC Bluetooth nécessite Android 9 ou ultérieur</string>
     <string name="qa_err_bt_permission">Autorisation Bluetooth requise — ouvrez TV Power</string>
-    <string name="qa_err_bt_not_paired_fmt">%1$s n\'est pas appairé en Bluetooth</string>
-    <string name="qa_err_bt_not_connected_fmt">Bluetooth de %1$s non connecté</string>
     <string name="qa_err_send_failed_fmt">Impossible d\'envoyer la commande à %1$s</string>
     <string name="qa_err_apps_unsupported_fmt">Le lancement d\'applis n\'est pas pris en charge sur %1$s</string>
     <string name="qa_err_no_pc_saved">Aucun PC enregistré</string>

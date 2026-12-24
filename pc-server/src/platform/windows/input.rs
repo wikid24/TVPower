@@ -788,7 +788,11 @@ impl InputBackend for SessionAgentBackend {
 
 fn spawn_input_agent_in_session(session_id: u32, port: u16, secret: &str) -> Option<HANDLE> {
     let exe = std::env::current_exe().ok()?;
-    let cmd = format!("\"{}\" --input-agent {} {}", exe.display(), port, secret);
+    // Store the ephemeral IPC secret in a SYSTEM+Administrators-only file rather than passing it
+    // on the process command line (where it would appear in Event ID 4688 / process listings).
+    let key_path = super::service::service_agent_key_path();
+    super::service::write_secret_file_with_acls(&key_path, secret, false).ok()?;
+    let cmd = format!("\"{}\" --input-agent {}", exe.display(), port);
     let mut cmd_w = to_wide(&cmd);
     let mut desktop_w = to_wide("winsta0\\default");
 
@@ -921,6 +925,70 @@ pub fn launch_target_as_user(target: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("ShellExecuteW failed ({})", rc))
+    }
+}
+
+/// Spawns the taskbar tray companion as the currently logged-in (non-elevated) desktop user in
+/// the active console session. Returns `false` when no interactive user is logged in (e.g. Lock/Login Screen).
+pub(super) fn spawn_tray_for_console_user() -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let session_id = unsafe { WTSGetActiveConsoleSessionId() };
+    if session_id == 0xFFFF_FFFF {
+        return false;
+    }
+    unsafe {
+        let mut user_token: HANDLE = null_mut();
+        if WTSQueryUserToken(session_id, &mut user_token) == 0 || user_token.is_null() {
+            return false;
+        }
+        let mut primary_token: HANDLE = null_mut();
+        let ok_dup = DuplicateTokenEx(
+            user_token,
+            TOKEN_ALL_ACCESS,
+            null(),
+            SECURITY_IMPERSONATION,
+            TOKEN_PRIMARY,
+            &mut primary_token,
+        );
+        CloseHandle(user_token);
+        if ok_dup == 0 || primary_token.is_null() {
+            return false;
+        }
+        let exe_str = exe.to_string_lossy();
+        let app_w = to_wide(&exe_str);
+        let mut cmd_w = to_wide(&format!("\"{}\"", exe_str));
+        let mut desktop_w = to_wide("winsta0\\default");
+        let mut si: STARTUPINFOW = core::mem::zeroed();
+        si.cb = core::mem::size_of::<STARTUPINFOW>() as u32;
+        si.lpDesktop = desktop_w.as_mut_ptr();
+        let mut env_block: *mut c_void = null_mut();
+        let has_env = CreateEnvironmentBlock(&mut env_block, primary_token, 0) != 0 && !env_block.is_null();
+        let mut pi: PROCESS_INFORMATION = core::mem::zeroed();
+        let ok = CreateProcessAsUserW(
+            primary_token,
+            app_w.as_ptr(),
+            cmd_w.as_mut_ptr(),
+            null(),
+            null(),
+            0,
+            if has_env { CREATE_UNICODE_ENVIRONMENT } else { 0 },
+            if has_env { env_block } else { null() },
+            null(),
+            &si,
+            &mut pi,
+        );
+        if has_env {
+            DestroyEnvironmentBlock(env_block);
+        }
+        CloseHandle(primary_token);
+        if ok == 0 {
+            return false;
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        true
     }
 }
 
@@ -1102,18 +1170,33 @@ pub fn extract_file_icon_png(path: &str) -> Option<Vec<u8>> {
 
 /// Worker spawned by `TVPowerPcService` inside the active console session as LocalSystem.
 /// Attaches to `OpenInputDesktop` (Default OR Winlogon for Login Screen & UAC prompts).
-pub fn run_input_agent(port: u16, secret: &str) {
+pub fn run_input_agent(port: u16, cli_secret: Option<&str>) {
+    let mut secret_owned = match cli_secret {
+        Some(s) if !s.is_empty() => s.to_string(),
+        _ => match std::fs::read_to_string(super::service::service_agent_key_path()) {
+            Ok(s) => s.trim().to_string(),
+            Err(_) => return,
+        },
+    };
+    if secret_owned.is_empty() {
+        return;
+    }
     unsafe {
         SetPriorityClass(GetCurrentProcess(), 0x0000_0080); // HIGH_PRIORITY_CLASS
     }
     let injector = WinDirectInjector::new(true);
     let mut stream = match TcpStream::connect(("127.0.0.1", port)) {
         Ok(s) => s,
-        Err(_) => return,
+        Err(_) => {
+            unsafe { crate::crypto::zeroize_bytes(secret_owned.as_bytes_mut()) };
+            return;
+        }
     };
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
-    if write_frame(&mut stream, 0xFE, secret.as_bytes()).is_err() {
+    let auth_res = write_frame(&mut stream, 0xFE, secret_owned.as_bytes());
+    unsafe { crate::crypto::zeroize_bytes(secret_owned.as_bytes_mut()) };
+    if auth_res.is_err() {
         return;
     }
     let mut last_led: Option<u8> = None;

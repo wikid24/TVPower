@@ -81,6 +81,9 @@ object LanNetwork {
         if (host.isEmpty()) return false
         if (LanHostValidator.isTailscaleAddress(host)) return true
         if (!hasActiveVpn) return false
+        // mDNS `.local` names and link-local IPv6 (`fe80::`) are strictly local-link LAN targets
+        val lower = host.lowercase(java.util.Locale.ROOT)
+        if (lower.endsWith(".local") || lower.startsWith("fe80:")) return false
         if (lanSubnets.isEmpty()) return true
         val onLocalLanSubnet = lanSubnets.any { (localIp, prefix) ->
             HomeNetworkDetector.isSameSubnet(localIp, prefix, host)

@@ -73,7 +73,7 @@ internal fun MainActivity.setupTitlePicker() {
         val activeDev = tvs.firstOrNull { it.id == activeId }
         val baseItems = tvs.map {
             val baseLabel = when {
-                TvStore.isSmartHome(it) -> "${it.name} (Lights)"
+                TvStore.isSmartHome(it) -> getString(R.string.device_picker_lights_fmt, it.name)
                 TvStore.isWifiPc(it) -> "${it.name} (Wi-Fi PC)"
                 TvStore.isBtPc(it) -> "${it.name} (Bluetooth PC)"
                 TvStore.isShield(it) -> "${it.name} (Shield)"
@@ -88,7 +88,11 @@ internal fun MainActivity.setupTitlePicker() {
                 TvStore.isJellyfin(it) -> "${it.name} (Jellyfin)"
                 else -> it.name
             }
-            val label = if (it.hiddenFromPills) "$baseLabel · hidden" else baseLabel
+            val label = if (it.hiddenFromPills) {
+                getString(R.string.device_picker_hidden_fmt, baseLabel)
+            } else {
+                baseLabel
+            }
             Triple(it.id, label, it.id == activeId)
         }
         val extraActions = buildList {
@@ -230,10 +234,12 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     val activeDev = TvStore.active(appPrefs)
     lastActiveDeviceId = activeDev?.id
     refreshActiveMode(activeDev)
-    airMouseController.setSensitivity(
-        com.nic.lgpower.core.AirMouseEngine.getSensitivity(appPrefs, activeDev?.id)
-    )
-    airMouseController.setBaseGain(airMouseBaseGainForActiveDevice())
+    if (airMouseControllerInitialized) {
+        airMouseController.setSensitivity(
+            com.nic.lgpower.core.AirMouseEngine.getSensitivity(appPrefs, activeDev?.id)
+        )
+        airMouseController.setBaseGain(airMouseBaseGainForActiveDevice())
+    }
     // Stop background keepalive pings/reconnects when switching away from Wi-Fi PC or Shield
     if (wasWifiPc && !wifiPcMode) wifiPc.disconnect()
     if (wasShield && !shieldMode) {

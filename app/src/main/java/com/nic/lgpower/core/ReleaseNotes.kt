@@ -11,6 +11,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(114, "1.67.0", "2026-12-23", listOf(
+            "Added end-to-end ChaCha20-Poly1305 AEAD encrypted Wi-Fi PC transport with HMAC-SHA256 challenge-response authentication, V2 downgrade pinning, verified MAC IP-heal, and 8-byte HMAC-SHA256 authenticated UDP motion & gamepad datagrams (zero re-pairing, backward-compatible with older PC Server <= v2.4.1)",
+            "Added adaptive Wi-Fi PC keepalive (2.5 s while actively typing/moving, relaxing to 8 s when idle) and aligned 2 MB + 2 MB disk/RAM icon cache caps for lower radio wakeups and predictable memory footprint",
+            "Hardened Android 15/16 compatibility & lifecycle hygiene: added display-cutout insets and narrow-screen button stacking in Gamepad Mode, fixed bottom-sheet/observer/audio-listener leaks, preserved lazy Air Mouse sensor init, tightened IPv6 URL bracketing & VPN routing, scoped Shield certificate pinning, blocked Samsung cleartext token downgrade, zeroized backup crypto buffers, and localized remaining device-picker labels",
+        )),
         Release(113, "1.66.3", "2026-12-23", listOf(
             "Made Touchpad & Air Mouse scroll wheel visibility/side (Right / Left / Both / Off) per-device — defaulting to Right on Wi-Fi & Bluetooth PCs and Off on LG TV & NVIDIA Shield touchpads, with automatic .tvpower backup & device-deletion cleanup",
         )),

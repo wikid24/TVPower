@@ -8,6 +8,7 @@
 
 mod apps;
 mod auth;
+mod crypto;
 mod hid_map;
 mod i18n;
 mod platform;

@@ -116,11 +116,14 @@ pub fn query_audio_state_json() -> Option<String> {
 }
 
 pub fn set_audio_device(device_id: &str) -> bool {
-    if device_id.is_empty() {
+    if device_id.is_empty()
+        || device_id.starts_with('-')
+        || device_id.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
         return false;
     }
     let ok = Command::new("pactl")
-        .args(["set-default-sink", device_id])
+        .args(["set-default-sink", "--", device_id])
         .status()
         .map(|s| s.success())
         .unwrap_or(false);
@@ -129,9 +132,11 @@ pub fn set_audio_device(device_id: &str) -> bool {
         if let Some(inputs) = run_cmd("pactl", &["list", "short", "sink-inputs"]) {
             for line in inputs.lines() {
                 if let Some(stream_id) = line.split_whitespace().next() {
-                    let _ = Command::new("pactl")
-                        .args(["move-sink-input", stream_id, device_id])
-                        .status();
+                    if stream_id.chars().all(|c| c.is_ascii_digit()) {
+                        let _ = Command::new("pactl")
+                            .args(["move-sink-input", "--", stream_id, device_id])
+                            .status();
+                    }
                 }
             }
         }
@@ -180,7 +185,7 @@ pub fn query_now_playing_json() -> Option<String> {
         ],
     );
     let Some(line) = raw else {
-        return Some("{\"p\":false,\"t\":\"\",\"a\":\"\",\"s\":\"\"}".to_string());
+        return Some("{\"p\":false,\"t\":\"\",\"a\":\"\",\"s\":\"\",\"pv\":false,\"nx\":false}".to_string());
     };
     let mut parts = line.trim_end_matches(['\r', '\n']).split('\t');
     let status = parts.next().unwrap_or("");
@@ -188,11 +193,14 @@ pub fn query_now_playing_json() -> Option<String> {
     let artist: String = parts.next().unwrap_or("").trim().chars().take(100).collect();
     let source: String = parts.next().unwrap_or("").trim().chars().take(40).collect();
     let playing = status.eq_ignore_ascii_case("playing");
+    let has_track = playing || !title.is_empty() || !artist.is_empty();
     Some(format!(
-        "{{\"p\":{},\"t\":\"{}\",\"a\":\"{}\",\"s\":\"{}\"}}",
+        "{{\"p\":{},\"t\":\"{}\",\"a\":\"{}\",\"s\":\"{}\",\"pv\":{},\"nx\":{}}}",
         if playing { "true" } else { "false" },
         escape_json(&title),
         escape_json(&artist),
         escape_json(&source),
+        if has_track { "true" } else { "false" },
+        if has_track { "true" } else { "false" },
     ))
 }

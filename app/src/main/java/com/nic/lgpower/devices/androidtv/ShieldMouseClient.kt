@@ -538,6 +538,7 @@ class ShieldMouseClient(context: Context) {
             }
             sock = ssl
             ssl.tcpNoDelay = true
+            ssl.keepAlive = true
             ssl.soTimeout = 4_000
             ssl.useClientMode = true
             ssl.startHandshake()

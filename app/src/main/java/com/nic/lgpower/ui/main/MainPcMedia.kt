@@ -438,5 +438,5 @@ internal fun MainActivity.showPcAudioOutputSheet() {
 
     renderAudio(wifiPc.currentAudioState())
     wifiPc.requestAudioState()
-    dialog.show()
+    sheet.show()
 }

@@ -51,9 +51,10 @@ pub fn run_cli(args: &[String]) {
         return;
     }
     if let Some(pos) = args.iter().position(|a| a == "--input-agent") {
-        if args.len() > pos + 2 {
+        if args.len() > pos + 1 {
             if let Ok(port) = args[pos + 1].parse::<u16>() {
-                run_input_agent(port, &args[pos + 2]);
+                let cli_secret = args.get(pos + 2).map(|s| s.as_str());
+                run_input_agent(port, cli_secret);
             }
         }
         return;

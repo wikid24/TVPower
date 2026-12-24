@@ -42,9 +42,24 @@ struct IpPairLimit {
     blocked_until: Option<Instant>,
 }
 
+const MAX_PAIRED_TOKENS: usize = 32;
+
+fn token_v2_id(token: &str) -> String {
+    let digest = crate::crypto::sha256(token.as_bytes());
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(32);
+    for b in &digest[..16] {
+        s.push(HEX[(b >> 4) as usize] as char);
+        s.push(HEX[(b & 0x0F) as usize] as char);
+    }
+    s
+}
+
 pub struct AuthStore {
     tokens_path: PathBuf,
+    v2_pins_path: PathBuf,
     tokens: Mutex<HashSet<String>>,
+    v2_tokens: Mutex<HashSet<String>>,
     pin_state: Mutex<PinState>,
     ip_limits: Mutex<HashMap<IpAddr, IpPairLimit>>,
     pairing_locked: AtomicBool,
@@ -57,14 +72,26 @@ impl AuthStore {
         if let Ok(contents) = fs::read_to_string(&tokens_path) {
             for line in contents.lines() {
                 let t = line.trim();
-                if t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()) {
+                if t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()) && set.len() < MAX_PAIRED_TOKENS {
                     set.insert(t.to_string());
+                }
+            }
+        }
+        let v2_pins_path = tokens_path.with_file_name("tokens_v2.txt");
+        let mut v2_set = HashSet::new();
+        if let Ok(contents) = fs::read_to_string(&v2_pins_path) {
+            for line in contents.lines() {
+                let h = line.trim();
+                if h.len() == 32 && h.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    v2_set.insert(h.to_string());
                 }
             }
         }
         Self {
             tokens_path,
+            v2_pins_path,
             tokens: Mutex::new(set),
+            v2_tokens: Mutex::new(v2_set),
             pin_state: Mutex::new(PinState::default()),
             ip_limits: Mutex::new(HashMap::new()),
             pairing_locked: AtomicBool::new(false),
@@ -294,9 +321,25 @@ impl AuthStore {
 
         let token = generate_secret_hex();
         let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
+        if tokens.len() >= MAX_PAIRED_TOKENS {
+            return None;
+        }
         tokens.insert(token.clone());
         self.save_locked(&tokens);
         Some(token)
+    }
+
+    pub fn mark_token_v2(&self, token: &str) {
+        let id = token_v2_id(token);
+        let mut v2 = self.v2_tokens.lock().unwrap_or_else(|e| e.into_inner());
+        if v2.insert(id) {
+            self.save_v2_pins_locked(&v2);
+        }
+    }
+
+    pub fn is_token_v2_pinned(&self, token: &str) -> bool {
+        let id = token_v2_id(token);
+        self.v2_tokens.lock().unwrap_or_else(|e| e.into_inner()).contains(&id)
     }
 
     pub fn is_valid_token(&self, token: &str) -> bool {
@@ -313,9 +356,38 @@ impl AuthStore {
         matched
     }
 
+    /// Verifies a V2 challenge-response `HMAC-SHA256(token, "TVPOWER_AUTH_V2" || client_nonce || server_nonce)`
+    /// proof against all stored tokens in constant time without ever transmitting the token on the wire.
+    pub fn verify_auth_proof(
+        &self,
+        client_nonce: &[u8; 16],
+        server_nonce: &[u8; 16],
+        proof: &[u8],
+    ) -> Option<String> {
+        if proof.len() != 32 {
+            return None;
+        }
+        let tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
+        let mut matched: Option<String> = None;
+        for stored in tokens.iter() {
+            let expected = crate::crypto::compute_auth_proof(stored, client_nonce, server_nonce);
+            if constant_time_eq(&expected, proof) {
+                matched = Some(stored.clone());
+            }
+        }
+        matched
+    }
+
     pub fn clear_tokens(&self) {
         let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         tokens.clear();
+        {
+            let mut v2 = self.v2_tokens.lock().unwrap_or_else(|e| e.into_inner());
+            v2.clear();
+            if self.v2_pins_path.exists() {
+                self.save_v2_pins_locked(&v2);
+            }
+        }
         self.pairing_locked.store(false, Ordering::Release);
         self.revocation_gen.fetch_add(1, Ordering::Release);
         {
@@ -375,7 +447,15 @@ impl AuthStore {
     }
 
     fn save_locked(&self, tokens: &HashSet<String>) {
-        if let Some(parent) = self.tokens_path.parent() {
+        self.write_lines_safely(&self.tokens_path, tokens);
+    }
+
+    fn save_v2_pins_locked(&self, ids: &HashSet<String>) {
+        self.write_lines_safely(&self.v2_pins_path, ids);
+    }
+
+    fn write_lines_safely(&self, path: &PathBuf, lines: &HashSet<String>) {
+        if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
             #[cfg(unix)]
             {
@@ -384,16 +464,15 @@ impl AuthStore {
             }
         }
         let mut body = String::new();
-        for t in tokens {
+        for t in lines {
             body.push_str(t);
             body.push('\n');
         }
         #[cfg(unix)]
         {
             use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            // Refuse to follow symlinks at tokens_path to prevent local symlink clobber attacks
-            if let Ok(meta) = fs::symlink_metadata(&self.tokens_path) {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            if let Ok(meta) = fs::symlink_metadata(path) {
                 if meta.file_type().is_symlink() {
                     return;
                 }
@@ -403,8 +482,9 @@ impl AuthStore {
                 .write(true)
                 .truncate(true)
                 .mode(0o600)
-                .open(&self.tokens_path)
+                .open(path)
             {
+                let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
                 let _ = f.write_all(body.as_bytes());
             }
             return;
@@ -413,25 +493,30 @@ impl AuthStore {
         {
             use std::os::windows::fs::MetadataExt;
             const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-            // Refuse to follow symlinks/junctions on Windows during elevated service installs
-            if let Ok(meta) = fs::symlink_metadata(&self.tokens_path) {
+            if let Ok(meta) = fs::symlink_metadata(path) {
                 if meta.file_type().is_symlink()
                     || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
                 {
                     return;
                 }
             }
-            let _ = fs::write(&self.tokens_path, body);
+            let _ = fs::write(path, body);
         }
         #[cfg(not(any(unix, windows)))]
         {
-            let _ = fs::write(&self.tokens_path, body);
+            let _ = fs::write(path, body);
         }
     }
 }
 
 pub fn generate_udp_key() -> [u8; 8] {
     let mut out = [0u8; 8];
+    fill_random(&mut out);
+    out
+}
+
+pub fn generate_nonce16() -> [u8; 16] {
+    let mut out = [0u8; 16];
     fill_random(&mut out);
     out
 }
@@ -446,6 +531,7 @@ pub fn generate_secret_hex() -> String {
         s.push(HEX[(b >> 4) as usize] as char);
         s.push(HEX[(b & 0x0F) as usize] as char);
     }
+    crate::crypto::zeroize_bytes(&mut raw);
     s
 }
 
@@ -467,9 +553,9 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     }
     let mut diff = 0u8;
     for (&x, &y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
+        diff |= core::hint::black_box(x ^ y);
     }
-    diff == 0
+    core::hint::black_box(diff) == 0
 }
 
 #[cfg(windows)]

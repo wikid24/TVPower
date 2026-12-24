@@ -22,6 +22,7 @@ object AppIconCache {
 
     const val MAX_ICON_BYTES = 2 * 1024 * 1024
     private val SAFE_ICON_ID_RE = Regex("[^a-zA-Z0-9._-]")
+    private val tempFileSeq = java.util.concurrent.atomic.AtomicLong(0L)
 
     private val BRAND_COLORS = mapOf(
         "youtube.leanback.v4"           to 0xFFCC0000.toInt(),
@@ -172,7 +173,7 @@ object AppIconCache {
         val bmp = fetchIcon(appCtx, url, authHeader, relativeLanOrigin) ?: return null
         val file = iconFile(appCtx, appId)
         runCatching {
-            val tmp = File(file.parentFile, "${file.name}.${Thread.currentThread().id}.tmp")
+            val tmp = File(file.parentFile, "${file.name}.${tempFileSeq.incrementAndGet()}.tmp")
             tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
             if (!tmp.renameTo(file)) {
                 tmp.copyTo(file, overwrite = true)

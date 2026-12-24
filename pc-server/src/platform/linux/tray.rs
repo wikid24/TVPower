@@ -12,9 +12,23 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
+fn escape_pango_markup(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 pub(super) fn send_desktop_notification(title: &str, body: &str) {
+    let safe_body = escape_pango_markup(body);
     let mut cmd = Command::new("notify-send");
-    cmd.args(["-a", t(Str::AppName), title, body]);
+    cmd.args(["-a", t(Str::AppName), "--", title, &safe_body]);
     spawn_and_reap(cmd);
 }
 
