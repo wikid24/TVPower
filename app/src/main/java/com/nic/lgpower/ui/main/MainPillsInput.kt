@@ -490,6 +490,11 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
     findViewById<View>(R.id.btn_pad_scroll_toggle)?.setOnClickListener { cycleAirMouseScrollSide(it) }
     bindAirMouseScrollWheel(findViewById(R.id.pad_air_mouse_scroll_left))
     bindAirMouseScrollWheel(findViewById(R.id.pad_air_mouse_scroll_right))
+    findViewById<View>(R.id.pad_surface)?.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+        if ((bottom - top) != (oldBottom - oldTop) && isAirMouseActive) {
+            refreshAirMouseUi()
+        }
+    }
     val padTouchTarget = findViewById<View>(R.id.pad_drag_layer) ?: findViewById(R.id.pad_surface)
     padTouchTarget.setOnTouchListener { v, event ->
         if (navPadMode == NavPadMode.SWIPE_PAD) {

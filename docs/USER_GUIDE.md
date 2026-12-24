@@ -134,9 +134,9 @@ Turn your phone into an **LG Magic Remote–style pointer** using its built-in g
 1. Open any pointer surface:
    - **LG / Shield / PC Couch Remote:** Switch to **Touchpad** mode (or open the **Fullscreen Touchpad** overlay) and tap the **Air** / **Air Mouse** pill.
    - **PC Trackpad:** Tap the **Air** pill in the top-right corner of the trackpad.
-2. **Aim naturally from the couch:** Gravity compensation aligns movement to true horizontal yaw and vertical pitch whether you hold your phone flat, tilted at a relaxed angle, upright, or in landscape.
-3. **Click without cursor drift:** Tap the pad (or Left/Right click buttons) — built-in **120 ms click stabilization** freezes micro-jerk the moment your thumb taps so the cursor stays locked on target.
-4. **Touch-clutch pause:** Press and hold your finger on the touchpad to pause Air Mouse while repositioning your wrist (or drag for pixel-precise fine adjustment). Release to resume aiming.
+2. **Aim naturally from the couch:** Gravity compensation aligns movement to true horizontal yaw and vertical pitch whether you hold your phone flat, tilted at a relaxed angle, upright, or in landscape. Screen orientation automatically locks while Air Mouse is active so tilting your phone to aim never triggers an accidental portrait↔landscape switch.
+3. **Ergonomic thumb-reach click buttons:** Whenever Air Mouse is active on a device with Left/Right click buttons (PC Trackpad, Shield/PC Couch inline touchpad, fullscreen overlay, or QuickPad), the Left & Right click zones expand upward into comfortable thumb-reach distance and automatically shrink back when Air Mouse turns off. Built-in **120 ms click stabilization** freezes micro-jerk the moment your thumb taps so the cursor stays locked on target.
+4. **Touch-clutch & typing auto-pause:** Press and hold your finger on the touchpad to pause Air Mouse while repositioning your wrist (or drag for pixel-precise fine adjustment). Air Mouse also **automatically pauses while the Android keyboard is open or typing** (showing a paused indicator and compact click strip) and resumes smoothly the instant you close the keyboard.
 5. **Turn off anytime:** Tap the **Air** pill again or press Android's **Back** button. Air Mouse also **auto-pauses** whenever a dialog or sheet opens and **stops completely** when you lock your screen, switch apps, or switch devices — ensuring **0% idle battery drain**.
 
 ### One-Handed Mouse Scroll Wheel (Touchpad & Air Mouse)
@@ -145,9 +145,9 @@ Every pointer surface (**PC Trackpad**, **Inline Touchpad**, and **Fullscreen To
 - **Right / Left / Both / Off toggle (per device):** Tap the small scroll-side icon button next to the **Air** pill to cycle between **Right side**, **Left side**, **Both sides**, or **Off** — saved independently per device (defaults to **Right** on Wi-Fi & Bluetooth PCs, and **Off** on LG webOS & NVIDIA Shield touchpads).
 - **Steady Air Mouse scrolling:** Touching the scroll wheel pauses Air Mouse gyro aiming until you lift your thumb so the cursor stays pinned over the scrollable pane.
 
-### Adjusting Sensitivity & Hiding Air Mouse
-- **Quick sensitivity picker:** **Long-press the `Air` button** directly on the touchpad to switch between **Low (Precise)**, **Balanced (Default)**, **Fast**, **Very Fast**, and **Ultra**. Sensitivity is saved **independently per device** (PCs use a faster default cursor gain tuned for desktop/4K/multi-monitor screens).
-- **Hide or show per device:** Open **Settings › Controls & Gestures** (for TVs/Shield) or **Settings › PC Controls & Features** (for PCs) to toggle **Show Air Mouse** on or off for that device.
+### Adjusting Sensitivity, Button Size & Hiding Air Mouse
+- **Live Air Mouse Options sheet:** **Long-press the `Air` button** directly on the touchpad to open the **Air Mouse Options** sheet — adjust **Sensitivity** (`Low (Precise)`, `Balanced (Default)`, `Fast`, `Very Fast`, `Ultra`) and **Air Mouse Click Buttons** (`Compact (Standard)`, `Medium`, `Large (Thumb Reach)`, `Extra Large`) with live real-time preview behind the sheet. Both settings are saved **independently per device** and included in `.tvpower` backups (PCs use a faster default cursor gain tuned for desktop/4K/multi-monitor screens).
+- **Configure or hide per device:** Open **Settings › Controls & Gestures** (for TVs/Shield) or **Settings › PC Controls & Features** (for PCs) to toggle **Show Air Mouse**, adjust **Air Mouse Sensitivity**, or pick your **Air Mouse Click Buttons** size.
 
 ---
 

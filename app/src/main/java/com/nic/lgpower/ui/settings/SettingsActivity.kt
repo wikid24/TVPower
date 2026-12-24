@@ -169,6 +169,7 @@ class SettingsActivity : ComponentActivity() {
         switchSwapPills.isChecked = RemotePrefs.isSwapPills(prefs)
         val switchPcShowAirMouse = findViewById<Switch>(R.id.switch_pc_show_air_mouse)
         val tvPcAirMouseSens = findViewById<TextView>(R.id.tv_pc_air_mouse_sensitivity_value)
+        val tvPcAirMouseClickSize = findViewById<TextView>(R.id.tv_pc_air_mouse_click_size_value)
 
         controlsBinder = DeviceControlsBinder(
             activity = this,
@@ -181,6 +182,10 @@ class SettingsActivity : ComponentActivity() {
                 tvPcAirMouseSens.text = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(
                     this,
                     com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, devId),
+                )
+                tvPcAirMouseClickSize.text = com.nic.lgpower.core.AirMouseEngine.clickButtonSizeLabel(
+                    this,
+                    com.nic.lgpower.core.AirMouseEngine.getClickButtonSize(prefs, devId),
                 )
                 hubController.refreshSummaries()
             },
@@ -205,6 +210,19 @@ class SettingsActivity : ComponentActivity() {
                     tvPcAirMouseSens.text = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(this, v)
                     controlsBinder.refreshAirMouseFromExternal(com.nic.lgpower.core.AirMouseEngine.isEnabled(prefs, devId))
                 }
+            }
+        }
+        findViewById<View>(R.id.row_pc_air_mouse_click_size).setOnClickListener {
+            val devId = TvStore.activeId(prefs)
+            val cur = com.nic.lgpower.core.AirMouseEngine.getClickButtonSize(prefs, devId)
+            val items = com.nic.lgpower.core.AirMouseEngine.ClickButtonSize.entries.map { preset ->
+                Triple(preset.key, getString(preset.labelRes), preset == cur)
+            }
+            showPickerSheet(getString(R.string.settings_air_mouse_click_size), items) { picked ->
+                val chosen = com.nic.lgpower.core.AirMouseEngine.ClickButtonSize.fromKey(picked)
+                com.nic.lgpower.core.AirMouseEngine.setClickButtonSize(prefs, devId, chosen)
+                tvPcAirMouseClickSize.text = com.nic.lgpower.core.AirMouseEngine.clickButtonSizeLabel(this, chosen)
+                controlsBinder.refreshAirMouseFromExternal(com.nic.lgpower.core.AirMouseEngine.isEnabled(prefs, devId))
             }
         }
         listOf(

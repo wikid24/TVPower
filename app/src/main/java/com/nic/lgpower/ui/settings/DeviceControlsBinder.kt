@@ -77,6 +77,8 @@ internal class DeviceControlsBinder(
     private val switchShowAirMouse: Switch = root.findViewById(R.id.switch_show_air_mouse)
     private val rowAirMouseSens: View = root.findViewById(R.id.row_air_mouse_sensitivity)
     private val tvAirMouseSens: TextView = root.findViewById(R.id.tv_air_mouse_sensitivity_value)
+    private val rowAirMouseClickSize: View? = root.findViewById(R.id.row_air_mouse_click_size)
+    private val tvAirMouseClickSize: TextView? = root.findViewById(R.id.tv_air_mouse_click_size_value)
     private val rowSwipePadHaptic: View = root.findViewById(R.id.row_swipe_pad_haptic)
     private val switchSwipePadHaptic: Switch = root.findViewById(R.id.switch_swipe_pad_haptic)
     private val rowShowVolume: View = root.findViewById(R.id.row_show_volume_buttons)
@@ -175,6 +177,20 @@ internal class DeviceControlsBinder(
             }
         }
 
+        rowAirMouseClickSize?.setOnClickListener {
+            val dev = getDevice() ?: return@setOnClickListener
+            val cur = AirMouseEngine.getClickButtonSize(prefs, dev.id)
+            val items = AirMouseEngine.ClickButtonSize.entries.map { preset ->
+                Triple(preset.key, activity.getString(preset.labelRes), preset == cur)
+            }
+            activity.showPickerSheet(activity.getString(R.string.settings_air_mouse_click_size), items) { picked ->
+                val chosen = AirMouseEngine.ClickButtonSize.fromKey(picked)
+                AirMouseEngine.setClickButtonSize(prefs, dev.id, chosen)
+                tvAirMouseClickSize?.text = AirMouseEngine.clickButtonSizeLabel(activity, chosen)
+                onChanged()
+            }
+        }
+
         switchSwipePadHaptic.setOnCheckedChangeListener { _, checked ->
             if (binding) return@setOnCheckedChangeListener
             val dev = getDevice() ?: return@setOnCheckedChangeListener
@@ -230,6 +246,7 @@ internal class DeviceControlsBinder(
         try {
             if (switchShowAirMouse.isChecked != enabled) switchShowAirMouse.isChecked = enabled
             tvAirMouseSens.text = AirMouseEngine.sensitivityLabel(activity, AirMouseEngine.getSensitivity(prefs, dev.id))
+            tvAirMouseClickSize?.text = AirMouseEngine.clickButtonSizeLabel(activity, AirMouseEngine.getClickButtonSize(prefs, dev.id))
             refreshAirMouseRows(dev, enabled)
         } finally {
             binding = false
@@ -282,6 +299,7 @@ internal class DeviceControlsBinder(
             val airMouseShown = AirMouseEngine.isEnabled(prefs, dev.id)
             switchShowAirMouse.isChecked = airMouseShown
             tvAirMouseSens.text = AirMouseEngine.sensitivityLabel(activity, AirMouseEngine.getSensitivity(prefs, dev.id))
+            tvAirMouseClickSize?.text = AirMouseEngine.clickButtonSizeLabel(activity, AirMouseEngine.getClickButtonSize(prefs, dev.id))
 
             rowShowVolume.visibility = View.VISIBLE
             rowVolumeSwipe.visibility = if (showVolume) View.VISIBLE else View.GONE
@@ -347,6 +365,7 @@ internal class DeviceControlsBinder(
         val hasTvAirMouse = AirMouseController.isSupported(activity) && !isPc && caps.supportsPointerTouchpad
         rowShowAirMouse.visibility = if (hasTvAirMouse) View.VISIBLE else View.GONE
         rowAirMouseSens.visibility = if (hasTvAirMouse && enabled) View.VISIBLE else View.GONE
+        rowAirMouseClickSize?.visibility = if (hasTvAirMouse && enabled && !TvStore.isLgTv(dev)) View.VISIBLE else View.GONE
         syncSectionGroup(tvSectionNav, groupControls)
     }
 

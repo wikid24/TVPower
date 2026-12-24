@@ -91,7 +91,7 @@
     <string name="remote_air_short">Air</string>
     <string name="remote_air_mouse">Air Mouse</string>
     <string name="remote_toggle_air_mouse">Activer/désactiver Air Mouse</string>
-    <string name="remote_air_mouse_pad_hint">Bougez le téléphone pour viser\nMaintenez le pavé pour mettre en pause\nAppui long sur Air pour la sensibilité</string>
+    <string name="remote_air_mouse_pad_hint">Bougez le téléphone pour viser\nMaintenez le pavé pour mettre en pause\nAppui long sur Air pour les options</string>
     <string name="remote_touchpad_click">Clic</string>
     <string name="remote_touchpad_drag_hint">Glissez pour déplacer le curseur</string>
     <string name="remote_keyboard_hint">Tapez ici…</string>
@@ -347,8 +347,9 @@
     <string name="air_mouse_scroll_short_left">Gauche</string>
     <string name="air_mouse_scroll_short_both">Deux</string>
     <string name="air_mouse_scroll_short_off">Non</string>
-    <string name="air_mouse_pc_hint">Air Mouse actif — bougez le téléphone pour viser\nAppui 1 doigt — Clic gauche · 2 doigts — Clic droit\nMaintenir le pavé — Mettre en pause ou ajuster finement\nAppui long sur Air — Régler la sensibilité\nBoutons de volume du téléphone — Volume du PC</string>
-    <string name="air_mouse_overlay_hint">Bougez le téléphone pour viser · Maintenez l\'écran pour mettre en pause\nAppui long sur Air Mouse pour la sensibilité</string>
+    <string name="air_mouse_pc_hint">Air Mouse actif — bougez le téléphone pour viser\nAppui 1 doigt — Clic gauche · 2 doigts — Clic droit\nMaintenir le pavé — Mettre en pause ou ajuster finement\nAppui long sur Air — Sensibilité et taille des boutons\nBoutons de volume du téléphone — Volume du PC</string>
+    <string name="air_mouse_overlay_hint">Bougez le téléphone pour viser · Maintenez l\'écran pour mettre en pause\nAppui long sur Air Mouse pour les options</string>
+    <string name="air_mouse_typing_paused_hint">Air Mouse en pause pendant la saisie\nFermez le clavier pour reprendre</string>
 
     <string name="status_checking">Vérification de la connexion</string>
     <string name="status_connected">Connecté</string>
@@ -1315,4 +1316,10 @@
     <string name="pc_land_tab_fkeys">Touches F</string>
     <string name="pc_land_tab_apps">Applis</string>
     <string name="pc_land_tab_more_desc">Organiser les raccourcis et la taille des boutons</string>
+    <string name="settings_air_mouse_click_size">Boutons de clic Air Mouse</string>
+    <string name="air_mouse_btn_size_compact">Compact (Standard)</string>
+    <string name="air_mouse_btn_size_medium">Moyen</string>
+    <string name="air_mouse_btn_size_large">Grand (Portée du pouce)</string>
+    <string name="air_mouse_btn_size_xl">Très grand</string>
+    <string name="air_mouse_options_title">Options Air Mouse</string>
 </resources>

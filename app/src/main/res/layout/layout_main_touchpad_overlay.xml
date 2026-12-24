@@ -149,6 +149,7 @@
         android:visibility="gone" />
 
     <LinearLayout
+        android:id="@+id/touchpad_overlay_buttons_row"
         android:layout_width="match_parent"
         android:layout_height="72dp"
         android:layout_gravity="bottom|center_horizontal"
@@ -163,6 +164,7 @@
             android:id="@+id/btn_touchpad_back"
             android:layout_width="72dp"
             android:layout_height="72dp"
+            android:layout_gravity="center_vertical"
             android:layout_marginEnd="12dp"
             android:background="@drawable/bg_circle_dark" android:tag="circle_btn"
             android:src="@drawable/ic_android_back"

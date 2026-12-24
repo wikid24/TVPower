@@ -211,11 +211,17 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         this,
         com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, activeDev.id),
     )
+    val airClickSizeLabel = com.nic.lgpower.core.AirMouseEngine.clickButtonSizeLabel(
+        this,
+        com.nic.lgpower.core.AirMouseEngine.getClickButtonSize(prefs, activeDev.id),
+    )
     val switchPcShowAir = findViewById<Switch>(R.id.switch_pc_show_air_mouse)
     fun applyPcAirMouseRowVisibility(enabled: Boolean) {
         findViewById<View>(R.id.row_pc_show_air_mouse).visibility =
             if (gyroSupported && isPc) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_pc_air_mouse_sensitivity).visibility =
+            if (gyroSupported && isPc && enabled) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_pc_air_mouse_click_size).visibility =
             if (gyroSupported && isPc && enabled) View.VISIBLE else View.GONE
         syncCardDividers(findViewById(R.id.group_pc_controls))
     }
@@ -227,6 +233,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         applyPcAirMouseRowVisibility(checked)
     }
     findViewById<TextView>(R.id.tv_pc_air_mouse_sensitivity_value).text = airSensLabel
+    findViewById<TextView>(R.id.tv_pc_air_mouse_click_size_value).text = airClickSizeLabel
     applyPcAirMouseRowVisibility(airMouseShown)
 
     findViewById<View>(R.id.row_accent_ok_button).visibility = tvOrShieldVis

@@ -43,6 +43,7 @@ class AirMouseController(
     private val clutchSources = LinkedHashSet<String>()
     @Volatile private var clutchPaused: Boolean = false
     @Volatile private var focusPaused: Boolean = false
+    @Volatile private var keyboardPaused: Boolean = false
     @Volatile private var cachedDisplayRotation: Int = Surface.ROTATION_0
 
     private var onStateChanged: ((Boolean) -> Unit)? = null
@@ -87,6 +88,7 @@ class AirMouseController(
         synchronized(clutchSources) { clutchSources.clear() }
         clutchPaused = false
         focusPaused = false
+        keyboardPaused = false
         engine.reset()
         refreshDisplayRotation()
         val ok = sm.registerListener(this, gyro, SensorManager.SENSOR_DELAY_GAME)
@@ -104,6 +106,7 @@ class AirMouseController(
         synchronized(clutchSources) { clutchSources.clear() }
         clutchPaused = false
         focusPaused = false
+        keyboardPaused = false
         runCatching { sensorManager?.unregisterListener(this) }
         runCatching { displayManager?.unregisterDisplayListener(displayListener) }
         engine.reset()
@@ -117,7 +120,7 @@ class AirMouseController(
             if (paused) clutchSources.add(source) else clutchSources.remove(source)
             clutchSources.isNotEmpty()
         }
-        engine.setPaused(clutchPaused || focusPaused)
+        engine.setPaused(clutchPaused || focusPaused || keyboardPaused)
     }
 
     /** Window-focus pause (e.g. while a modal picker sheet or dialog is open above the remote). */
@@ -125,11 +128,26 @@ class AirMouseController(
         if (!isActive) return
         focusPaused = paused
         if (!paused) refreshDisplayRotation()
-        engine.setPaused(clutchPaused || focusPaused)
+        engine.setPaused(clutchPaused || focusPaused || keyboardPaused)
     }
 
-    fun stabilizeForClick() {
-        if (isActive) engine.suppressForClick(SystemClock.uptimeMillis())
+    /** Temporarily freezes cursor motion while the Android keyboard is open or actively typing. */
+    fun setKeyboardPaused(paused: Boolean) {
+        if (!isActive) {
+            keyboardPaused = false
+            return
+        }
+        val wasPaused = keyboardPaused
+        keyboardPaused = paused
+        if (wasPaused && !paused) {
+            refreshDisplayRotation()
+            engine.suppressForClick(SystemClock.uptimeMillis(), KEYBOARD_RESUME_STABILIZE_MS)
+        }
+        engine.setPaused(clutchPaused || focusPaused || keyboardPaused)
+    }
+
+    fun stabilizeForClick(durationMs: Long = AirMouseEngine.CLICK_STABILIZE_MS) {
+        if (isActive) engine.suppressForClick(SystemClock.uptimeMillis(), durationMs)
     }
 
     private val deltaOut = IntArray(2)
@@ -166,6 +184,8 @@ class AirMouseController(
     }.getOrDefault(Surface.ROTATION_0)
 
     companion object {
+        const val KEYBOARD_RESUME_STABILIZE_MS = 180L
+
         fun isSupported(context: Context): Boolean {
             val sm = context.applicationContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
             return sm?.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null

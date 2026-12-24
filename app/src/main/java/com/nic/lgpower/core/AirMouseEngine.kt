@@ -229,10 +229,56 @@ class AirMouseEngine(
         }
     }
 
+    /**
+     * Height preset for Left / Right mouse click buttons while Air Mouse mode is active so they
+     * expand upward into natural thumb-reach territory instead of sitting only at the bottom bezel.
+     */
+    enum class ClickButtonSize(
+        val key: String,
+        val heightFraction: Float,
+        val minDp: Float,
+        val maxDp: Float,
+        @param:androidx.annotation.StringRes val labelRes: Int,
+    ) {
+        COMPACT("compact", 0f, 36f, 44f, com.nic.lgpower.R.string.air_mouse_btn_size_compact),
+        MEDIUM("medium", 0.34f, 72f, 165f, com.nic.lgpower.R.string.air_mouse_btn_size_medium),
+        LARGE("large", 0.48f, 96f, 225f, com.nic.lgpower.R.string.air_mouse_btn_size_large),
+        EXTRA_LARGE("xl", 0.62f, 120f, 285f, com.nic.lgpower.R.string.air_mouse_btn_size_xl);
+
+        /**
+         * Computes the pixel height of the click button row for a touchpad of height [surfaceHeightPx],
+         * preserving at least [topReservePx] above the buttons for top pills, clutch pause, and scroll wheel.
+         */
+        fun computeHeightPx(
+            baseHeightPx: Int,
+            surfaceHeightPx: Int,
+            density: Float,
+            topReservePx: Int,
+        ): Int {
+            if (this == COMPACT || heightFraction <= 0f) return baseHeightPx
+            val maxAllowed = (surfaceHeightPx - topReservePx).coerceAtLeast(baseHeightPx)
+            if (surfaceHeightPx <= 0) {
+                return (minDp * density).toInt().coerceAtLeast(baseHeightPx)
+            }
+            val raw = (surfaceHeightPx * heightFraction).toInt()
+            val minPx = (minDp * density).toInt().coerceAtLeast(baseHeightPx)
+            val maxPx = (maxDp * density).toInt().coerceAtLeast(minPx)
+            return raw.coerceIn(minPx, maxPx).coerceAtMost(maxAllowed)
+        }
+
+        companion object {
+            val DEFAULT: ClickButtonSize = LARGE
+
+            fun fromKey(key: String?): ClickButtonSize =
+                entries.firstOrNull { it.key == key } ?: DEFAULT
+        }
+    }
+
     companion object {
         const val PREF_ENABLED = "air_mouse_enabled"
         const val PREF_SENSITIVITY = "air_mouse_sensitivity"
         const val PREF_SCROLL_WHEEL_SIDE = "air_mouse_scroll_side"
+        const val PREF_CLICK_BUTTON_SIZE = "air_mouse_click_size"
         const val DEFAULT_SENSITIVITY = 1.0f
         const val MIN_SENSITIVITY = 0.4f
         const val MAX_SENSITIVITY = 2.5f
@@ -332,12 +378,41 @@ class AirMouseEngine(
             return next
         }
 
+        fun getClickButtonSize(
+            prefs: android.content.SharedPreferences,
+            deviceId: String? = null,
+        ): ClickButtonSize {
+            if (!deviceId.isNullOrBlank()) {
+                val devKey = "${PREF_CLICK_BUTTON_SIZE}_$deviceId"
+                if (prefs.contains(devKey)) {
+                    return ClickButtonSize.fromKey(prefs.getString(devKey, null))
+                }
+            }
+            if (prefs.contains(PREF_CLICK_BUTTON_SIZE)) {
+                return ClickButtonSize.fromKey(prefs.getString(PREF_CLICK_BUTTON_SIZE, null))
+            }
+            return ClickButtonSize.DEFAULT
+        }
+
+        fun setClickButtonSize(
+            prefs: android.content.SharedPreferences,
+            deviceId: String?,
+            size: ClickButtonSize,
+        ) {
+            val key = if (!deviceId.isNullOrBlank()) "${PREF_CLICK_BUTTON_SIZE}_$deviceId" else PREF_CLICK_BUTTON_SIZE
+            prefs.edit().putString(key, size.key).apply()
+        }
+
+        fun clickButtonSizeLabel(context: android.content.Context, size: ClickButtonSize): String =
+            context.getString(size.labelRes)
+
         fun removeForDevice(prefs: android.content.SharedPreferences, deviceId: String) {
             if (deviceId.isBlank()) return
             prefs.edit()
                 .remove("${PREF_ENABLED}_$deviceId")
                 .remove("${PREF_SENSITIVITY}_$deviceId")
                 .remove("${PREF_SCROLL_WHEEL_SIDE}_$deviceId")
+                .remove("${PREF_CLICK_BUTTON_SIZE}_$deviceId")
                 .apply()
         }
 

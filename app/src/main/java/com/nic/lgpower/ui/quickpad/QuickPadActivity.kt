@@ -53,6 +53,7 @@ import com.nic.lgpower.ui.gestures.LgTouchpadGesture
 import com.nic.lgpower.ui.gestures.ShieldTouchpadGesture
 import com.nic.lgpower.ui.gestures.SwipePadGesture
 import com.nic.lgpower.ui.main.MainActivity
+import com.nic.lgpower.ui.main.showAirMouseOptionsSheet
 import com.nic.lgpower.ui.pc.showWifiPcPairDialog
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.IconRenderer
@@ -120,6 +121,7 @@ class QuickPadActivity : ComponentActivity() {
     private var activeScrollLeft: AirMouseScrollWheelView? = null
     private var activeScrollRight: AirMouseScrollWheelView? = null
     private var onAirMouseUiRefresh: (() -> Unit)? = null
+    private var quickPadImeVisible: Boolean = false
 
     private fun lgWebOsClientFor(dev: TvStore.Tv): WebOsClient {
         val cached = lgClientCache
@@ -252,17 +254,19 @@ class QuickPadActivity : ComponentActivity() {
     private fun showQuickPadAirMouseSensitivityPicker(anchor: View) {
         anchor.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         val devId = targetDevice.id
-        val cur = AirMouseEngine.getSensitivity(prefs, devId)
-        val items = AirMouseEngine.SENSITIVITY_PRESETS.map { preset ->
-            Triple(preset.multiplier.toString(), getString(preset.labelRes), kotlin.math.abs(preset.multiplier - cur) < 0.05f)
-        }
-        showPickerSheet(getString(R.string.settings_air_mouse_sensitivity), items) { picked ->
-            picked.toFloatOrNull()?.let { v ->
-                AirMouseEngine.setSensitivity(prefs, devId, v)
+        val showClickSize = caps.isPc || TvStore.isShield(targetDevice)
+        showAirMouseOptionsSheet(
+            prefs = prefs,
+            deviceId = devId,
+            showClickButtonSize = showClickSize,
+            onSensitivitySelected = { v ->
                 airMouseController?.setSensitivity(v)
                 airMouseController?.setBaseGain(quickPadAirMouseBaseGain())
-            }
-        }
+            },
+            onClickSizeSelected = {
+                onAirMouseUiRefresh?.invoke()
+            },
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -875,9 +879,14 @@ class QuickPadActivity : ComponentActivity() {
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
             )
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime()) || ime.bottom > 0
             v.setPadding(sys.left, sys.top, sys.right, maxOf(sys.bottom, ime.bottom))
             sheet.setPadding(dp(16), dp(10), dp(16), if (imeVisible) dp(10) else dp(18))
+            if (quickPadImeVisible != imeVisible) {
+                quickPadImeVisible = imeVisible
+                airMouseController?.setKeyboardPaused(imeVisible)
+                onAirMouseUiRefresh?.invoke()
+            }
             insets
         }
 
@@ -1427,13 +1436,51 @@ class QuickPadActivity : ComponentActivity() {
                 pillsCluster.addView(airMousePill)
                 surface.addView(pillsCluster)
 
+                var clickZoneView: View? = null
+                var clickLeftBtn: TextView? = null
+                var clickRightBtn: TextView? = null
+
                 fun refreshTouchpadOverlayUi() {
                     val eligibleAir = airMouseSupported &&
                         caps.supportsAirMouse &&
                         AirMouseEngine.isEnabled(prefs, targetDevice.id)
                     val supportsScroll = caps.supportsAirMouse
                     val airActive = eligibleAir && isQuickPadAirMouseActive()
+                    if (airActive) {
+                        airMouseController?.setKeyboardPaused(quickPadImeVisible)
+                    }
                     val scrollSide = AirMouseEngine.getScrollWheelSide(prefs, targetDevice.id, caps.type)
+
+                    // Dynamic Air Mouse click button height (expands into thumb reach while Air Mouse is active)
+                    clickZoneView?.let { zone ->
+                        val basePx = dp(clickZoneHeightDp)
+                        val targetH = if (airActive) {
+                            AirMouseEngine.getClickButtonSize(prefs, targetDevice.id).computeHeightPx(
+                                baseHeightPx = basePx,
+                                surfaceHeightPx = surface.height,
+                                density = d,
+                                topReservePx = dp(92),
+                            )
+                        } else {
+                            basePx
+                        }
+                        zone.layoutParams?.let { lp ->
+                            if (lp.height != targetH) {
+                                lp.height = targetH
+                                zone.layoutParams = lp
+                            }
+                        }
+                        (middleZone.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                            val targetBottom = targetH + dp(4)
+                            if (lp.bottomMargin != targetBottom) {
+                                lp.bottomMargin = targetBottom
+                                middleZone.layoutParams = lp
+                            }
+                        }
+                        val expanded = airActive && targetH >= dp(60)
+                        clickLeftBtn?.text = if (expanded) getString(R.string.remote_left) else ""
+                        clickRightBtn?.text = if (expanded) getString(R.string.remote_right) else ""
+                    }
 
                     // Air Mouse pill
                     airMousePill.visibility = if (eligibleAir) View.VISIBLE else View.GONE
@@ -1528,6 +1575,12 @@ class QuickPadActivity : ComponentActivity() {
                     }
                 }
 
+                surface.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                    if ((bottom - top) != (oldBottom - oldTop) && isQuickPadAirMouseActive()) {
+                        refreshTouchpadOverlayUi()
+                    }
+                }
+
                 scrollTogglePill.setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     AirMouseEngine.cycleScrollWheelSide(prefs, targetDevice.id, caps.type)
@@ -1574,6 +1627,9 @@ class QuickPadActivity : ComponentActivity() {
                             floatArrayOf(0f, 0f, 0f, 0f, r, r, 0f, 0f)
                         }
                         fun styleHalf(v: TextView, pressed: Boolean) {
+                            v.setTextColor(
+                                if (pressed) theme.primaryText else ColorUtil.withAlpha(theme.secondaryText, 0x99),
+                            )
                             v.background = GradientDrawable().apply {
                                 cornerRadii = radii
                                 setColor(
@@ -1583,6 +1639,9 @@ class QuickPadActivity : ComponentActivity() {
                             }
                         }
                         return TextView(this).apply {
+                            gravity = Gravity.CENTER
+                            textSize = 13f
+                            setTypeface(typeface, Typeface.BOLD)
                             contentDescription = getString(descRes)
                             isClickable = true
                             isFocusable = true
@@ -1613,14 +1672,19 @@ class QuickPadActivity : ComponentActivity() {
                             }
                         }
                     }
-                    btnRow.addView(makeZoneHalf(isLeft = true, descRes = R.string.remote_left, onState = onLeftState))
+                    val leftHalf = makeZoneHalf(isLeft = true, descRes = R.string.remote_left, onState = onLeftState)
+                    val rightHalf = makeZoneHalf(isLeft = false, descRes = R.string.pc_right_click_desc, onState = onRightState)
+                    btnRow.addView(leftHalf)
                     btnRow.addView(View(this).apply {
                         setBackgroundColor(ColorUtil.withAlpha(theme.divider, 0xCC))
                         layoutParams = LinearLayout.LayoutParams(dp(1).coerceAtLeast(1), LinearLayout.LayoutParams.MATCH_PARENT)
                     })
-                    btnRow.addView(makeZoneHalf(isLeft = false, descRes = R.string.pc_right_click_desc, onState = onRightState))
+                    btnRow.addView(rightHalf)
                     zone.addView(btnRow)
                     surface.addView(zone)
+                    clickZoneView = zone
+                    clickLeftBtn = leftHalf
+                    clickRightBtn = rightHalf
                 }
 
                 // Touch-clutch helper so touching the pad pauses gyro aiming cleanly (matching MainActivity)

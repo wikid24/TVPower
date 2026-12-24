@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(119, "1.69.2", "2026-12-24", listOf(
+            "Expanded Air Mouse Left & Right click buttons upward into natural thumb-reach distance whenever Air Mouse is active across PC Trackpad (portrait & landscape), Shield/PC Couch touchpad, fullscreen overlay, and floating QuickPad — with per-device Compact / Medium / Large / Extra Large sizing in Settings and live resizing by long-pressing the Air pill",
+            "Automatically paused Air Mouse aiming while typing on the Android keyboard (with paused status indicator and smooth resume stabilization on keyboard close) and locked screen orientation while Air Mouse is active so aiming never triggers accidental portrait↔landscape rotations",
+        )),
         Release(118, "1.69.1", "2026-12-24", listOf(
             "Fixed crash when rotating between landscape and portrait mode (resolved ScrollView/FrameLayout view-state ID collision and added automated cross-layout parity tests)",
             "Kept active PC, Shield, and TV connections warm across portrait↔landscape rotations (zero reconnect delay) and hardened key executor & voice sheet teardown during rapid orientation changes",

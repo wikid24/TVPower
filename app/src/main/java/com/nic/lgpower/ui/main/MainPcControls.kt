@@ -112,6 +112,11 @@ internal fun MainActivity.setupPcModeControls() {
         onLeftHeldChanged = { pcLeftBtnHeld = it },
         onRightHeldChanged = { pcRightBtnHeld = it },
     )
+    findViewById<View>(R.id.pc_touchpad_surface)?.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+        if ((bottom - top) != (oldBottom - oldTop) && isAirMouseActive) {
+            refreshPcMouseButtonsVisibility()
+        }
+    }
     findViewById<View>(R.id.pc_touchpad_middle_zone)?.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
         val availH = bottom - top
         val hint = findViewById<TextView>(R.id.pc_touchpad_hint)
@@ -138,14 +143,53 @@ internal fun MainActivity.setupPcModeControls() {
 
 internal fun MainActivity.refreshPcMouseButtonsVisibility() {
     val row = findViewById<View>(R.id.pc_mouse_buttons_row) ?: return
+    val activeId = TvStore.activeId(appPrefs)
     val show = pcMode && !pcCouchMode &&
-        com.nic.lgpower.devices.pc.PcModePrefs.isShowMouseButtons(appPrefs, TvStore.activeId(appPrefs))
+        com.nic.lgpower.devices.pc.PcModePrefs.isShowMouseButtons(appPrefs, activeId)
     row.visibility = if (show) View.VISIBLE else View.GONE
     val d = resources.displayMetrics.density
     val isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val basePx = ((if (isLandscape) 36f else 40f) * d).toInt()
+    val surfaceH = findViewById<View>(R.id.pc_touchpad_surface)?.height ?: 0
+    val btnHeightPx = if (show && isAirMouseActive && !softKeyboardVisible) {
+        com.nic.lgpower.core.AirMouseEngine.getClickButtonSize(appPrefs, activeId).computeHeightPx(
+            baseHeightPx = basePx,
+            surfaceHeightPx = surfaceH,
+            density = d,
+            topReservePx = ((if (isLandscape) 92f else 98f) * d).toInt(),
+        )
+    } else {
+        basePx
+    }
+    row.layoutParams?.let { lp ->
+        if (lp.height != btnHeightPx) {
+            lp.height = btnHeightPx
+            row.layoutParams = lp
+        }
+    }
+    val expanded = show && isAirMouseActive && btnHeightPx >= (60f * d).toInt()
+    val theme = ThemeManager.getActiveTheme(this)
+    fun syncButtonLabel(btn: TextView?, labelRes: Int) {
+        btn ?: return
+        btn.gravity = android.view.Gravity.CENTER
+        btn.textSize = 13f
+        btn.setTypeface(btn.typeface, android.graphics.Typeface.BOLD)
+        val want = if (expanded) getString(labelRes) else ""
+        if (btn.text?.toString() != want) btn.text = want
+        if (expanded) {
+            btn.setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xCC))
+        }
+    }
+    syncButtonLabel(findViewById(R.id.btn_pc_left_click), R.string.remote_left)
+    syncButtonLabel(findViewById(R.id.btn_pc_right_click), R.string.remote_right)
+
     findViewById<View>(R.id.pc_status_banner)?.let { banner ->
         (banner.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
-            val targetBottom = ((if (show) (if (isLandscape) 46f else 48f) else (if (isLandscape) 12f else 14f)) * d).toInt()
+            val targetBottom = if (show) {
+                btnHeightPx + (8f * d).toInt()
+            } else {
+                ((if (isLandscape) 12f else 14f) * d).toInt()
+            }
             if (lp.bottomMargin != targetBottom) {
                 lp.bottomMargin = targetBottom
                 banner.layoutParams = lp
@@ -154,7 +198,11 @@ internal fun MainActivity.refreshPcMouseButtonsVisibility() {
     }
     findViewById<View>(R.id.pc_touchpad_middle_zone)?.let { zone ->
         (zone.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
-            val targetBottom = ((if (show) (if (isLandscape) 40f else 44f) else (if (isLandscape) 8f else 10f)) * d).toInt()
+            val targetBottom = if (show) {
+                btnHeightPx + (4f * d).toInt()
+            } else {
+                ((if (isLandscape) 8f else 10f) * d).toInt()
+            }
             if (lp.bottomMargin != targetBottom) {
                 lp.bottomMargin = targetBottom
                 zone.layoutParams = lp
@@ -445,10 +493,15 @@ internal fun MainActivity.setupPcInlineKeyboard() {
 
     input.setOnFocusChangeListener { _, hasFocus ->
         pcInputFocused = hasFocus
+        if (hasFocus && isAirMouseActive) {
+            // Freeze cursor immediately during the ~100ms soft keyboard slide-in animation
+            airMouseController.stabilizeForClick(400L)
+        }
     }
 
     input.onEmptyBackspace = {
         if (pcMode) {
+            pauseAirMouseForTypingPulse()
             sendPcKeyWithActiveMods(HidProtocol.KEY_BACKSPACE)
         }
     }
@@ -525,6 +578,7 @@ internal fun MainActivity.setupPcInlineKeyboard() {
 
     input.doAfterTextChanged { editable ->
         if (pcResettingInput || !pcMode) return@doAfterTextChanged
+        pauseAirMouseForTypingPulse()
         val current = editable?.toString() ?: ""
         updatePcKeyboardPlaceholderVisibility(current.isEmpty())
 

@@ -135,6 +135,9 @@ class MainActivity : ComponentActivity() {
     }
     internal val isAirMouseActive: Boolean
         get() = airMouseControllerInitialized && airMouseController.isActive
+    internal var softKeyboardVisible: Boolean = false
+    internal var airMouseTypingPulseActive: Boolean = false
+    internal var airMouseTypingPulseRunnable: Runnable? = null
     internal var activeMode: ActiveDeviceMode = ActiveDeviceMode.EMPTY
     internal val samsungMode: Boolean get() = activeMode.isSamsung
     internal val rokuMode: Boolean get() = activeMode.isRoku
@@ -567,6 +570,12 @@ class MainActivity : ComponentActivity() {
             return
         }
         setContentView(R.layout.activity_main)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content)) { v, insets ->
+            val imeVisible = insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) ||
+                insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom > 0
+            onSoftKeyboardVisibilityChanged(imeVisible)
+            androidx.core.view.ViewCompat.onApplyWindowInsets(v, insets)
+        }
         onBackPressedDispatcher.addCallback(this, backCallback)
         lastActiveDeviceId = TvStore.activeId(appPrefs)
         refreshActiveMode()

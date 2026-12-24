@@ -127,7 +127,7 @@
     <string name="remote_air_short">Air</string>
     <string name="remote_air_mouse">Air Mouse</string>
     <string name="remote_toggle_air_mouse">Toggle Air Mouse</string>
-    <string name="remote_air_mouse_pad_hint">Move phone to aim\nHold pad to pause\nLong-press Air for sensitivity</string>
+    <string name="remote_air_mouse_pad_hint">Move phone to aim\nHold pad to pause\nLong-press Air for options</string>
     <string name="remote_touchpad_click">Click</string>
     <string name="remote_touchpad_drag_hint">Drag to move cursor</string>
     <string name="remote_keyboard_hint">Type here…</string>
@@ -383,8 +383,9 @@
     <string name="air_mouse_scroll_short_left">Left</string>
     <string name="air_mouse_scroll_short_both">Both</string>
     <string name="air_mouse_scroll_short_off">Off</string>
-    <string name="air_mouse_pc_hint">Air Mouse active — move phone to aim\n1-finger tap — Left click · 2-finger tap — Right click\nHold pad — Pause aiming or fine-adjust\nLong-press Air — Adjust sensitivity\nPhone volume buttons — PC volume</string>
-    <string name="air_mouse_overlay_hint">Move phone to aim · Hold screen to pause\nLong-press Air Mouse for sensitivity</string>
+    <string name="air_mouse_pc_hint">Air Mouse active — move phone to aim\n1-finger tap — Left click · 2-finger tap — Right click\nHold pad — Pause aiming or fine-adjust\nLong-press Air — Sensitivity &amp; button size\nPhone volume buttons — PC volume</string>
+    <string name="air_mouse_overlay_hint">Move phone to aim · Hold screen to pause\nLong-press Air Mouse for options</string>
+    <string name="air_mouse_typing_paused_hint">Air Mouse paused while typing\nClose keyboard to resume</string>
 
     <string name="status_checking">Checking connection</string>
     <string name="status_connected">Connected</string>
@@ -1339,4 +1340,10 @@
     <string name="pc_land_tab_apps">Apps</string>
     <string name="pc_land_tab_more_desc">Organize shortcuts and button size</string>
     <string name="symbol_ellipsis" translatable="false">⋯</string>
+    <string name="settings_air_mouse_click_size">Air Mouse Click Buttons</string>
+    <string name="air_mouse_btn_size_compact">Compact (Standard)</string>
+    <string name="air_mouse_btn_size_medium">Medium</string>
+    <string name="air_mouse_btn_size_large">Large (Thumb Reach)</string>
+    <string name="air_mouse_btn_size_xl">Extra Large</string>
+    <string name="air_mouse_options_title">Air Mouse Options</string>
 </resources>

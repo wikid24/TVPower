@@ -240,4 +240,56 @@ class AirMouseEngineTest {
             AirMouseEngine.getScrollWheelSide(prefs, "lg1", TvStore.TYPE_WEBOS),
         )
     }
+
+    @Test
+    fun clickButtonSize_computesMonotonicHeightsAndRespectsTopReserve() {
+        val density = 3f
+        val basePx = (40f * density).toInt()
+        val surfaceH = (420f * density).toInt()
+        val topReserve = (98f * density).toInt()
+
+        val compact = AirMouseEngine.ClickButtonSize.COMPACT.computeHeightPx(basePx, surfaceH, density, topReserve)
+        val medium = AirMouseEngine.ClickButtonSize.MEDIUM.computeHeightPx(basePx, surfaceH, density, topReserve)
+        val large = AirMouseEngine.ClickButtonSize.LARGE.computeHeightPx(basePx, surfaceH, density, topReserve)
+        val xl = AirMouseEngine.ClickButtonSize.EXTRA_LARGE.computeHeightPx(basePx, surfaceH, density, topReserve)
+
+        assertEquals(basePx, compact)
+        assertTrue("Expected compact < medium < large < xl ($compact, $medium, $large, $xl)", compact < medium && medium < large && large < xl)
+        assertTrue("Expected xl <= surfaceH - topReserve", xl <= surfaceH - topReserve)
+
+        // Tight/short surface (e.g. IME open) clamps cleanly without intruding on topReserve
+        val shortSurface = (160f * density).toInt()
+        val clampedXl = AirMouseEngine.ClickButtonSize.EXTRA_LARGE.computeHeightPx(basePx, shortSurface, density, topReserve)
+        assertTrue("Clamped height ($clampedXl) must respect topReserve", clampedXl <= shortSurface - topReserve)
+        assertTrue("Clamped height ($clampedXl) must be at least basePx", clampedXl >= basePx)
+
+        // Unlaid-out surface (height == 0) falls back to minDp rather than shrinking below basePx
+        val preLayoutLarge = AirMouseEngine.ClickButtonSize.LARGE.computeHeightPx(basePx, 0, density, topReserve)
+        assertEquals((AirMouseEngine.ClickButtonSize.LARGE.minDp * density).toInt(), preLayoutLarge)
+    }
+
+    @Test
+    fun clickButtonSize_persistsPerDeviceAndCleansUpOnRemove() {
+        val prefs = com.nic.lgpower.testutil.InMemorySharedPreferences()
+
+        assertEquals(AirMouseEngine.ClickButtonSize.LARGE, AirMouseEngine.getClickButtonSize(prefs, "pc1"))
+        assertEquals(AirMouseEngine.ClickButtonSize.LARGE, AirMouseEngine.ClickButtonSize.fromKey(null))
+        assertEquals(AirMouseEngine.ClickButtonSize.LARGE, AirMouseEngine.ClickButtonSize.fromKey("bogus"))
+
+        AirMouseEngine.setClickButtonSize(prefs, "pc1", AirMouseEngine.ClickButtonSize.EXTRA_LARGE)
+        AirMouseEngine.setClickButtonSize(prefs, "sh1", AirMouseEngine.ClickButtonSize.COMPACT)
+
+        assertEquals(AirMouseEngine.ClickButtonSize.EXTRA_LARGE, AirMouseEngine.getClickButtonSize(prefs, "pc1"))
+        assertEquals(AirMouseEngine.ClickButtonSize.COMPACT, AirMouseEngine.getClickButtonSize(prefs, "sh1"))
+        assertEquals(AirMouseEngine.ClickButtonSize.LARGE, AirMouseEngine.getClickButtonSize(prefs, "pc2"))
+
+        assertFalse(
+            "air_mouse_click_size pref should be included in .tvpower backups",
+            SettingsBackup.isExcludedKey("${AirMouseEngine.PREF_CLICK_BUTTON_SIZE}_pc1"),
+        )
+
+        AirMouseEngine.removeForDevice(prefs, "pc1")
+        assertEquals(AirMouseEngine.ClickButtonSize.LARGE, AirMouseEngine.getClickButtonSize(prefs, "pc1"))
+        assertEquals(AirMouseEngine.ClickButtonSize.COMPACT, AirMouseEngine.getClickButtonSize(prefs, "sh1"))
+    }
 }
