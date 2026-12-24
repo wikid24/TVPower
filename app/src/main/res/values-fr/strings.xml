@@ -1292,6 +1292,15 @@
     <string name="settings_pc_show_mouse_buttons_sub">Afficher la zone de clic Gauche / Droite dans le pavé tactile (maintenir pour glisser)</string>
     <string name="pc_left_click_desc">Clic gauche</string>
     <string name="pc_right_click_desc">Clic droit</string>
+    <string name="remote_voice">Voix</string>
+    <string name="remote_voice_search">Recherche vocale</string>
+    <string name="voice_listening_title">Écoute en cours…</string>
+    <string name="voice_connecting_prompt">Démarrage de la recherche vocale sur %1$s…</string>
+    <string name="voice_speak_prompt">Parlez dans le microphone du téléphone</string>
+    <string name="voice_hearing_prompt">Voix détectée…</string>
+    <string name="voice_done">Terminer</string>
+    <string name="voice_mic_permission_needed">L’autorisation du microphone est requise pour la recherche vocale</string>
+    <string name="voice_mic_unavailable">Impossible d’accéder au microphone du téléphone</string>
     <string name="settings_swap_pills">Inverser Volume et bouton droit</string>
     <string name="settings_swap_pills_sub">Placer le volume à droite du pavé directionnel pour un accès facile d\'une main</string>
     <string name="lights_confirm_delete_group_fmt">Supprimer le groupe « %1$s » ? Les lampes individuelles restent enregistrées.</string>
@@ -1300,4 +1309,10 @@
     <string name="lights_confirm_reset_presets">Restaurer les préréglages lumineux par défaut et remplacer votre liste actuelle ?</string>
     <string name="dev_lab_badge">DEV</string>
     <string name="dev_lab_title">Labo de test développeur</string>
+    <string name="pc_swap_sides_desc">Inverser le pavé tactile et les commandes à gauche ou à droite</string>
+    <string name="pc_land_tab_shortcuts">Raccourcis</string>
+    <string name="pc_land_tab_numpad">Pavé num.</string>
+    <string name="pc_land_tab_fkeys">Touches F</string>
+    <string name="pc_land_tab_apps">Applis</string>
+    <string name="pc_land_tab_more_desc">Organiser les raccourcis et la taille des boutons</string>
 </resources>

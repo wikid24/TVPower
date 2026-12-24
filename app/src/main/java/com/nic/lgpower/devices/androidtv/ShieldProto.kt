@@ -384,11 +384,13 @@ internal object ShieldProto {
         }
     }.toByteArray()
 
-    fun remoteVoicePayload(sessionId: Int, samples: ByteArray): ByteArray = Writer().apply {
-        msg(31) {
-            int32(1, sessionId)
-            bytes(2, samples)
-        }
+    /**
+     * Field 31 of `RemoteMessage` is raw `bytes` (not a nested submessage): wrapping it in a
+     * submessage with `session_id` prepends 5 odd bytes to the PCM stream, misaligning every
+     * 16-bit sample into static! Default `AtvRemote` voice format is 8 kHz, 16-bit PCM, mono.
+     */
+    fun remoteVoicePayload(@Suppress("UNUSED_PARAMETER") sessionId: Int, samples: ByteArray): ByteArray = Writer().apply {
+        bytes(31, samples)
     }.toByteArray()
 
     fun remoteVoiceEnd(sessionId: Int): ByteArray = Writer().apply {
@@ -523,6 +525,13 @@ internal object ShieldProto {
                     sessionId = inner.int(1) ?: 0,
                     packageName = inner.bytes(2)?.toString(Charsets.UTF_8) ?: "",
                 )
+            }
+            f.has(31) -> {
+                // Server -> Client uses field 31 for RemoteVoiceEnd (e.g. when Google Assistant
+                // closes the audio pipe after FINAL_RESULT); Client -> Server uses field 31 for
+                // raw PCM bytes and field 32 for RemoteVoiceEnd.
+                val inner = parseFields(f.bytes(31) ?: ByteArray(0))
+                IncomingRemote.VoiceEnd(sessionId = inner.int(1) ?: 0)
             }
             f.has(32) -> {
                 val inner = parseFields(f.bytes(32) ?: ByteArray(0))

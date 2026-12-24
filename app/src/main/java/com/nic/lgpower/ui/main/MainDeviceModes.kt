@@ -503,6 +503,7 @@ internal fun MainActivity.applyDeviceMode() {
         v<View>(R.id.tv_remote_body).visibility = View.GONE
         vOrNull<View>(R.id.pc_remote_body)?.visibility = View.GONE
         v<View>(R.id.lights_remote_body).visibility = View.GONE
+        vOrNull<View>(R.id.lights_remote_scroll)?.visibility = View.GONE
         emptyBody.visibility = View.VISIBLE
         renderEmptyDeviceBody(ThemeManager.getActiveTheme(this))
         return
@@ -512,6 +513,7 @@ internal fun MainActivity.applyDeviceMode() {
     v<View>(R.id.tv_remote_body).visibility = if (showTvBody) View.VISIBLE else View.GONE
     vOrNull<View>(R.id.pc_remote_body)?.visibility = if (pcMode && !pcCouchMode) View.VISIBLE else View.GONE
     v<View>(R.id.lights_remote_body).visibility = if (smartHomeMode) View.VISIBLE else View.GONE
+    vOrNull<View>(R.id.lights_remote_scroll)?.visibility = if (smartHomeMode) View.VISIBLE else View.GONE
     if ((pcMode && !pcCouchMode) || smartHomeMode) return
 
     val modeKey = when {
@@ -611,7 +613,10 @@ internal fun MainActivity.applyDeviceMode() {
             v<View>(R.id.pad_mouse_buttons).visibility = View.GONE
         } else {
             v<View>(R.id.brightness_col).visibility = View.INVISIBLE
-            (btnInput.parent as? View)?.visibility = View.INVISIBLE
+            (btnInput.parent as? View)?.visibility = View.VISIBLE
+            setImgRes(btnInput, R.drawable.ic_mic)
+            btnInput.contentDescription = getString(R.string.remote_voice_search)
+            v<TextView>(R.id.tv_input_label).text = getString(R.string.remote_voice)
             v<View>(R.id.pad_mouse_buttons).visibility =
                 if (navPadMode == MainActivity.NavPadMode.TOUCHPAD) View.VISIBLE else View.GONE
             vOrNull<Button>(R.id.btn_touchpad_click)?.text = getString(R.string.remote_left)

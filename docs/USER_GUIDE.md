@@ -54,7 +54,7 @@ The small colored dot next to the Settings gear shows the active device's live s
 | **Vizio SmartCast TV** | Auto (LAN port `7345`) | Enter 4-digit PIN shown on TV | Live inputs, apps, numpad, captions, info, exit |
 | **Roku TV / Stick / Box** | Auto (SSDP) | None *(ensure Mobile App Control is enabled)* | Live inputs (Roku TV), channels/apps, Instant Replay, Find Remote chime, Search |
 | **Amazon Fire TV** | Auto (ADB port `5555`) | Enable **ADB Debugging** & accept prompt | D-Pad, media controls, installed apps, Settings shortcut |
-| **NVIDIA Shield** | Auto (mDNS) | 6-char Android TV PIN + optional **Shield Companion** pairing | Native mouse cursor, Air Mouse, hold-OK/Home, installed apps with icons, live typing |
+| **NVIDIA Shield** | Auto (mDNS) | 6-char Android TV PIN + optional **Shield Companion** pairing | Voice Search via phone mic, native mouse cursor, Air Mouse, hold-OK/Home, installed apps with icons, live typing |
 | **Android TV / Google TV** | Auto (mDNS) | 6-char pairing code on TV | D-Pad, Swipe Pad, live typing, apps & custom deep-link shortcuts |
 | **Kodi Media Center** | Auto (mDNS + SSDP + scan) | Enable **HTTP Remote Control** (`8080`, optional login) | Exact 0–100 volume slider, add-ons with thumbnails, Playback OSD, Subtitles, Audio Track |
 | **Plex Player** | Auto (GDM `32412` / `32500`) | Enable **Advertise as player** in Plex app | D-Pad, exact volume slider, Play/Pause/Stop/Rewind/FF, OSD, Context Menu (no cloud login) |
@@ -93,6 +93,11 @@ Tap the **navigation mode button** (top-center next to Power and Keyboard) to cy
   - **PC Couch Remote (Wi-Fi):** Sends **Wake-on-LAN** to wake a sleeping PC *(tapping Power when the PC is offline also sends Wake-on-LAN)*.
 - **Long-press Back:** Sends device-specific long-back / Exit / Escape actions.
 - **Menu / Settings button:** Automatically matches each brand's stock remote icon (**Gear** on LG/Samsung/Vizio, **\*** on Roku, **Hamburger** on Shield/Android TV/Fire TV/Sony/Kodi/Plex/Jellyfin).
+
+### Voice Search *(NVIDIA Shield)*
+- Tap the **Voice** microphone button (upper-right next to Home & Mute) to stream your phone's microphone directly to Google Assistant and in-app voice search (Play Store, SmartTube, YouTube, Home) over Android TV Remote Protocol v2 (`port 6466`).
+- A themed draggable listening sheet displays a live audio level visualizer, stops automatically on trailing silence or as soon as Shield finishes recognizing speech, and releases the microphone immediately on dismiss or pause.
+- Once microphone permission is granted, TV Power also automatically joins TV-initiated voice prompts (such as clicking an in-app microphone icon on Shield).
 
 ### 123 Numpad Bottom Sheet
 On TVs that support numeric channel entry (LG, Samsung, Vizio, Sony, Android TV), tap **123** to open a compact bottom sheet with:
@@ -303,7 +308,7 @@ Control local Wi-Fi **Yeelight** bulbs right inside TV Power with zero cloud del
 
 ### Adaptive Portrait, Landscape & Tablet Layouts
 - **Portrait:** Ergonomic one-handed remote with thumb-reachable D-Pad, volume/brightness pills, and customizable bottom extras.
-- **Landscape (Phones):** Automatically rearranges into a **zero-scroll 2-column remote** (or side-by-side **PC Trackpad + Keyboard** dock) so every control fits on screen at once without scrolling.
+- **Landscape (Phones):** Automatically rearranges into a **zero-scroll 2-column remote** so every control fits on screen without scrolling the outer layout. On **PC remotes**, landscape uses a ~43% Trackpad / ~57% Control split with a 1-tap **Swap Sides (`⇄`)** button (saved per PC and included in `.tvpower` backups), a clean **`Shortcuts` · `Numpad` · `Fn`** + **`More ▾`** bar (with all More categories including PC Apps & Games scrolling smoothly inline), a built-in **4×5 Desktop Numpad**, a **4-row F1–F12 & Nav deck** with live CapsLock/ScrollLock LEDs, and a fixed **2-row non-scrolling modifier & arrow key deck**.
 - **Tablets (`600dp+`):** Expands spacing, margins, and touch targets cleanly for larger screens.
 
 ### Built-in Themes & Per-Device Identity

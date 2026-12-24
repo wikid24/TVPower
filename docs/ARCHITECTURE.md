@@ -66,7 +66,7 @@ Shared background execution & services backing home-screen widgets and the Lock 
 
 ### 4. `ui/` — Presentation Layer
 All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen Widgets:
-- `ui/main/` — `MainActivity.kt`, `MainState.kt`, `MainDeviceModes.kt`, `MainDeviceWatchers.kt`, `MainAirMouse.kt`, `MainExtrasBar.kt`, `MainPillsAndTheme.kt`, `MainPillsInput.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainDevTools.kt`, `MainPcControls.kt`, `MainPcMedia.kt`, `MainPcSheets.kt`
+- `ui/main/` — `MainActivity.kt`, `MainState.kt`, `MainDeviceModes.kt`, `MainDeviceWatchers.kt`, `MainAirMouse.kt`, `MainExtrasBar.kt`, `MainPillsAndTheme.kt`, `MainPillsInput.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainDevTools.kt`, `MainVoice.kt`, `MainPcControls.kt`, `MainPcLandscape.kt`, `MainPcMedia.kt`, `MainPcSheets.kt`
 - `ui/gestures/` — touch-surface & gyroscope handlers: `LgTouchpadGesture.kt`, `ShieldTouchpadGesture.kt`, `SwipePadGesture.kt`, `PcTouchpadGesture.kt`, `AirMouseController.kt`
 - `ui/quickpad/` — floating bottom-sheet overlay launched from widgets & Lock Screen Remote: `QuickPadActivity.kt`, `QuickPadPanels.kt`
 - `ui/widgets/` — unified home-screen widgets: `WidgetModels.kt`, `WidgetProviders.kt`, `WidgetRenderer.kt`, `WidgetActionReceiver.kt`, `WidgetConnectionStatus.kt`, `WidgetConfigActivity.kt`, `WidgetConfigPreviews.kt`, `WidgetConfigPickers.kt`

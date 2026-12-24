@@ -37,7 +37,7 @@ class ShieldClient(
         const val PAIRING_PORT = 6467
         const val REMOTE_PORT = 6466
         const val VOICE_SAMPLE_RATE = 8000
-        const val VOICE_CHUNK_MIN_SIZE = 8 * 1024
+        const val VOICE_CHUNK_BYTES = 1600 // 100 ms of 8 kHz 16-bit mono PCM
         const val VOICE_CHUNK_MAX_SIZE = 20 * 1024
 
         // Process-wide shared Remote Protocol v2 session state (matches WebOsClient / SamsungTvClient)
@@ -49,6 +49,7 @@ class ShieldClient(
         @Volatile private var remoteOut: OutputStream? = null
         @Volatile private var connectedIp: String = ""
         @Volatile private var handshakeReady = false
+        @Volatile private var handshakeReadyAtMs = 0L
         @Volatile private var watching = false
         @Volatile private var sessionActive = false
         @Volatile private var currentStarted = false
@@ -86,6 +87,7 @@ class ShieldClient(
         @Volatile private var sharedVolumeChanged: ((VolumeInfo) -> Unit)? = null
         @Volatile private var sharedImeFocusChanged: ((hasField: Boolean) -> Unit)? = null
         @Volatile private var sharedImeShowRequested: ((imeKey: String, value: String) -> Unit)? = null
+        @Volatile private var sharedVoiceBeginRemotely: ((sessionId: Int, packageName: String) -> Unit)? = null
         @Volatile private var sharedVoiceEndedRemotely: ((sessionId: Int) -> Unit)? = null
 
         fun isConnectedTo(ip: String): Boolean =
@@ -104,6 +106,7 @@ class ShieldClient(
             sharedVolumeChanged = null
             sharedImeFocusChanged = null
             sharedImeShowRequested = null
+            sharedVoiceBeginRemotely = null
             sharedVoiceEndedRemotely = null
             val toClose: SSLSocket?
             val toCloseConnecting: SSLSocket?
@@ -402,6 +405,9 @@ class ShieldClient(
     var onImeShowRequested: ((imeKey: String, value: String) -> Unit)?
         get() = sharedImeShowRequested
         set(value) { sharedImeShowRequested = value }
+    var onVoiceBeginRemotely: ((sessionId: Int, packageName: String) -> Unit)?
+        get() = sharedVoiceBeginRemotely
+        set(value) { sharedVoiceBeginRemotely = value }
     var onVoiceEndedRemotely: ((sessionId: Int) -> Unit)?
         get() = sharedVoiceEndedRemotely
         set(value) { sharedVoiceEndedRemotely = value }
@@ -687,6 +693,7 @@ class ShieldClient(
             is ShieldProto.IncomingRemote.SetActive -> {
                 writeFrameRaw(ShieldProto.remoteSetActive(negotiatedFeatures))
                 handshakeReady = true
+                handshakeReadyAtMs = System.currentTimeMillis()
                 readyLatch.countDown()
                 DevDiagnostics.log("Shield6466", "SetActive ready ip=$targetIp neg=0x${negotiatedFeatures.toString(16)}")
                 onStatusChanged?.invoke(
@@ -799,10 +806,20 @@ class ShieldClient(
                 }
             }
             is ShieldProto.IncomingRemote.VoiceBegin -> {
+                android.util.Log.d(
+                    "TVPowerVoice",
+                    "6466 IN VoiceBegin sid=${msg.sessionId} pkg='${msg.packageName}'",
+                )
                 voiceSessionId = msg.sessionId
-                voiceLatch?.countDown()
+                val waitingLatch = voiceLatch
+                if (waitingLatch != null) {
+                    waitingLatch.countDown()
+                } else {
+                    onVoiceBeginRemotely?.invoke(msg.sessionId, msg.packageName)
+                }
             }
             is ShieldProto.IncomingRemote.VoiceEnd -> {
+                android.util.Log.d("TVPowerVoice", "6466 IN VoiceEnd sid=${msg.sessionId}")
                 if (voiceSessionId == msg.sessionId) voiceSessionId = null
                 onVoiceEndedRemotely?.invoke(msg.sessionId)
             }
@@ -1245,19 +1262,25 @@ class ShieldClient(
     }
 
     /**
-     * Triggers Search / Assist on the Shield and waits for [ShieldProto.IncomingRemote.VoiceBegin]
-     * with a voice session ID. If the Shield opens voice input, acknowledges the session so PCM
-     * audio can be streamed via [sendVoiceChunk]; returns null if the current screen handled the
-     * key without opening voice streaming.
+     * Triggers Search on the Shield and waits for [ShieldProto.IncomingRemote.VoiceBegin] with a
+     * voice session ID. If the Shield opens voice input, acknowledges the session so 8 kHz 16-bit
+     * mono PCM audio can be streamed via [sendVoiceChunk]; returns null if the current screen
+     * handled the key without opening voice streaming.
      */
     fun startVoiceSession(
-        timeoutMs: Long = 2_000L,
+        timeoutMs: Long = 2_500L,
         keyCode: Int = ShieldProto.KEYCODE_SEARCH,
     ): Int? {
         if (deviceIp.isBlank() || !ensureReady()) return null
         if ((negotiatedFeatures and ShieldProto.FEATURE_VOICE) == 0) {
             sendKey(keyCode)
             return null
+        }
+        // On a brand-new connection, Shield's InputReader takes ~50–120 ms after SetActive to
+        // register the `virtual-remote` input device before KEYCODE_SEARCH routes to Katniss.
+        val sinceReady = System.currentTimeMillis() - handshakeReadyAtMs
+        if (sinceReady in 0L until 180L) {
+            runCatching { Thread.sleep(180L - sinceReady) }
         }
         val latch = CountDownLatch(1)
         voiceSessionId = null
@@ -1275,14 +1298,22 @@ class ShieldClient(
         }
     }
 
+    /** Acknowledges an unsolicited [ShieldProto.IncomingRemote.VoiceBegin] initiated on the TV. */
+    fun acknowledgeVoiceSession(sessionId: Int): Boolean {
+        if (!handshakeReady || remoteOut == null) return false
+        return runCatching {
+            writeFrameRaw(ShieldProto.remoteVoiceBegin(sessionId))
+            true
+        }.getOrDefault(false)
+    }
+
     fun sendVoiceChunk(sessionId: Int, pcm: ByteArray, length: Int = pcm.size): Boolean {
         if (length <= 0) return true
         return try {
             var off = 0
             while (off < length) {
                 val chunkLen = minOf(VOICE_CHUNK_MAX_SIZE, length - off)
-                val outLen = maxOf(chunkLen, VOICE_CHUNK_MIN_SIZE)
-                val samples = ByteArray(outLen)
+                val samples = ByteArray(chunkLen)
                 System.arraycopy(pcm, off, samples, 0, chunkLen)
                 writeFrameRaw(ShieldProto.remoteVoicePayload(sessionId, samples))
                 off += chunkLen

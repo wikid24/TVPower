@@ -101,6 +101,7 @@ internal fun MainActivity.applyPcMediaAndAudioTheme(theme: ThemeConfig) {
     findViewById<TextView>(R.id.tv_pc_audio_pill)?.setTextColor(theme.primaryText)
     findViewById<ImageView>(R.id.iv_pc_gamepad_pill)?.imageTintList =
         ColorStateList.valueOf(theme.primaryText)
+    applyPcLandscapeTheme(theme)
 }
 
 internal fun MainActivity.renderPcNowPlaying(np: WifiPcProto.PcNowPlaying?) {

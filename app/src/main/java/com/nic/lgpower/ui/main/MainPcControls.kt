@@ -133,6 +133,7 @@ internal fun MainActivity.setupPcModeControls() {
     }
     setupPcMediaAndAudioControls()
     setupPcInlineKeyboard()
+    setupPcLandscapeControls()
 }
 
 internal fun MainActivity.refreshPcMouseButtonsVisibility() {
@@ -388,15 +389,19 @@ internal fun MainActivity.setupPcInlineKeyboard() {
 
     findViewById<View>(R.id.btn_pc_fn_toggle).setOnClickListener {
         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-        pcFnDrawerOpen = !pcFnDrawerOpen
-        refreshPcFnDrawerUi()
+        if (isPcLandscapeLayout()) {
+            togglePcLandscapeFnTab()
+        } else {
+            pcFnDrawerOpen = !pcFnDrawerOpen
+            refreshPcFnDrawerUi()
+        }
     }
 
-    // Populate collapsible Fn special-key drawer (Navigation/System + F1..F12)
+    // Populate collapsible Fn special-key drawer (Navigation/System + F1..F12; portrait only)
     val d = resources.displayMetrics.density
     fun dp(v: Int) = (v * d).toInt()
     fun populateFnRow(containerId: Int, keys: List<HidProtocol.SpecialKey>) {
-        val row = findViewById<LinearLayout>(containerId)
+        val row = findViewById<LinearLayout>(containerId) ?: return
         row.removeAllViews()
         keys.forEachIndexed { idx, key ->
             val chip = TextView(this).apply {
@@ -836,35 +841,49 @@ internal fun MainActivity.refreshPcFnDrawerUi() {
     val capsOn = (pcLedMask and HidProtocol.LED_CAPS_LOCK) != 0
     val scrollOn = (pcLedMask and HidProtocol.LED_SCROLL_LOCK) != 0
     val anyLockOn = capsOn || scrollOn
+    val landscape = isPcLandscapeLayout()
+    val fnActive = if (landscape) {
+        com.nic.lgpower.devices.pc.PcModePrefs.getLandscapeTab(appPrefs, TvStore.activeId(appPrefs)) == PC_LAND_TAB_FKEYS
+    } else {
+        pcFnDrawerOpen
+    }
 
+    val fnAccent = if (landscape) (ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg) else theme.btnAccentBg
+    val fnAccentText = if (landscape) ColorUtil.contrastText(fnAccent) else theme.btnAccentText
     findViewById<View>(R.id.pc_fn_drawer)?.visibility = if (pcFnDrawerOpen) View.VISIBLE else View.GONE
     findViewById<TextView>(R.id.btn_pc_fn_toggle)?.apply {
         text = when {
-            pcFnDrawerOpen -> "Fn ▾"
+            landscape && anyLockOn -> "Fn ●"
+            landscape -> "Fn"
+            fnActive -> "Fn ▾"
             anyLockOn -> "Fn ▴ ●"
             else -> "Fn ▴"
         }
-        contentDescription = getString(if (pcFnDrawerOpen) R.string.pc_fn_hide_desc else R.string.pc_fn_toggle_desc)
+        contentDescription = getString(if (fnActive) R.string.pc_fn_hide_desc else R.string.pc_fn_toggle_desc)
         tooltipText = getString(R.string.pc_fn_tooltip)
         setTextColor(
             when {
-                pcFnDrawerOpen -> theme.btnAccentText
-                anyLockOn -> theme.btnAccentBg
+                fnActive -> fnAccentText
+                anyLockOn -> fnAccent
                 else -> theme.primaryText
             }
         )
         background = GradientDrawable().apply {
-            cornerRadius = 99f * d
-            if (pcFnDrawerOpen) {
-                setColor(theme.btnAccentBg)
+            cornerRadius = (if (landscape) 8f else 99f) * d
+            if (fnActive) {
+                setColor(fnAccent)
             } else {
-                setColor(ColorUtil.withAlpha(theme.btnAccentBg, if (anyLockOn) 0x38 else 0x26))
+                setColor(ColorUtil.withAlpha(fnAccent, if (anyLockOn) 0x38 else 0x26))
                 setStroke(
                     (1f * d).toInt(),
-                    ColorUtil.withAlpha(theme.btnAccentBg, if (anyLockOn) 0xFF else 0x88),
+                    ColorUtil.withAlpha(fnAccent, if (anyLockOn) 0xFF else 0x88),
                 )
             }
         }
+    }
+    if (landscape) {
+        refreshPcLandscapeFkeysLedState()
+        return
     }
     listOf(R.id.pc_fn_nav_row, R.id.pc_fn_fkeys_row).forEach { id ->
         val row = findViewById<LinearLayout>(id) ?: return@forEach
@@ -1298,6 +1317,10 @@ internal fun MainActivity.showPcShortcutQuickActions(
 }
 
 internal fun MainActivity.refreshPcShortcuts() {
+    if (isPcLandscapeLayout()) {
+        refreshPcLandscapePane()
+        return
+    }
     refreshPcMouseButtonsVisibility()
     val wrap = findViewById<WrapLayout>(R.id.pc_shortcuts_wrap) ?: return
     val topBarKey = PcShortcutStore.Category.CUSTOM.key

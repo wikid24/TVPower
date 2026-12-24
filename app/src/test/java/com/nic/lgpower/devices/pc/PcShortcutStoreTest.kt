@@ -98,4 +98,30 @@ class PcShortcutStoreTest {
         assertFalse(prefs.contains("pc_shortcuts_$pcId"))
         assertFalse(prefs.contains("pc_custom_cats_$pcId"))
     }
+
+    @Test
+    fun `PcModePrefs landscape swap and active tab persist per device and clean up on remove`() {
+        val prefs = InMemorySharedPreferences()
+        val pc1 = setupActiveWifiPc(prefs)
+        val pc2 = "pc-2"
+
+        assertFalse(PcModePrefs.isLandscapeSwapped(prefs, pc1))
+        assertEquals(PcShortcutStore.Category.CUSTOM.key, PcModePrefs.getLandscapeTab(prefs, pc1))
+
+        PcModePrefs.setLandscapeSwapped(prefs, pc1, true)
+        PcModePrefs.setLandscapeTab(prefs, pc1, "__numpad")
+
+        assertTrue(PcModePrefs.isLandscapeSwapped(prefs, pc1))
+        assertFalse(PcModePrefs.isLandscapeSwapped(prefs, pc2))
+        assertEquals("__numpad", PcModePrefs.getLandscapeTab(prefs, pc1))
+        assertEquals(PcShortcutStore.Category.CUSTOM.key, PcModePrefs.getLandscapeTab(prefs, pc2))
+
+        // Included in Backup & Restore (not excluded)
+        assertFalse(com.nic.lgpower.core.SettingsBackup.isExcludedKey("pc_landscape_swapped_$pc1"))
+        assertFalse(com.nic.lgpower.core.SettingsBackup.isExcludedKey("pc_landscape_tab_$pc1"))
+
+        PcModePrefs.removeForDevice(prefs, pc1)
+        assertFalse(PcModePrefs.isLandscapeSwapped(prefs, pc1))
+        assertEquals(PcShortcutStore.Category.CUSTOM.key, PcModePrefs.getLandscapeTab(prefs, pc1))
+    }
 }

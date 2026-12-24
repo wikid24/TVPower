@@ -189,9 +189,8 @@ class ShieldProtoTest {
         val top = ShieldProto.parseFields(payload)
         assertEquals(1, top.size)
         assertEquals(31, top[0].number)
-        val inner = ShieldProto.parseFields(top[0].bytes)
-        assertEquals(7L, inner.first { it.number == 1 }.varint)
-        assertArrayEquals(pcm, inner.first { it.number == 2 }.bytes)
+        assertEquals(2, top[0].wireType)
+        assertArrayEquals(pcm, top[0].bytes)
 
         assertEquals(ShieldProto.KEYCODE_A, ShieldProto.keyCodeForChar('a'))
         assertEquals(ShieldProto.KEYCODE_A + 25, ShieldProto.keyCodeForChar('Z'))
@@ -693,5 +692,28 @@ class ShieldProtoTest {
                 ShieldProto.FEATURE_APP_LINK,
             parsed.features,
         )
+    }
+
+    @Test
+    fun remoteVoicePayloadEncodesRawPcmBytesDirectlyInField31() {
+        val pcm = byteArrayOf(0x11, 0x22, 0x33, 0x44, 0x55, 0x66)
+        val frame = ShieldProto.remoteVoicePayload(sessionId = 1, samples = pcm)
+        val fields = ShieldProto.parseFields(frame)
+        assertEquals(1, fields.size)
+        assertEquals(31, fields[0].number)
+        assertEquals(2, fields[0].wireType)
+        assertArrayEquals(pcm, fields[0].bytes)
+
+        val begin = ShieldProto.parseRemote(ShieldProto.remoteVoiceBegin(7)) as ShieldProto.IncomingRemote.VoiceBegin
+        assertEquals(7, begin.sessionId)
+        val end = ShieldProto.parseRemote(ShieldProto.remoteVoiceEnd(7)) as ShieldProto.IncomingRemote.VoiceEnd
+        assertEquals(7, end.sessionId)
+
+        // Server -> Client sends RemoteVoiceEnd in field 31 when the TV finishes listening.
+        val serverVoiceEnd = ShieldProto.Writer().apply {
+            msg(31) { int32(1, 7) }
+        }.toByteArray()
+        val parsedServerEnd = ShieldProto.parseRemote(serverVoiceEnd) as ShieldProto.IncomingRemote.VoiceEnd
+        assertEquals(7, parsedServerEnd.sessionId)
     }
 }

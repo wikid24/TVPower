@@ -1315,6 +1315,15 @@
     <string name="settings_pc_show_mouse_buttons_sub">Show integrated Left / Right click zone inside trackpad (supports hold &amp; drag)</string>
     <string name="pc_left_click_desc">Left click</string>
     <string name="pc_right_click_desc">Right click</string>
+    <string name="remote_voice">Voice</string>
+    <string name="remote_voice_search">Voice search</string>
+    <string name="voice_listening_title">Listening…</string>
+    <string name="voice_connecting_prompt">Starting voice search on %1$s…</string>
+    <string name="voice_speak_prompt">Speak into your phone microphone</string>
+    <string name="voice_hearing_prompt">Hearing you…</string>
+    <string name="voice_done">Done</string>
+    <string name="voice_mic_permission_needed">Microphone permission is needed for Shield voice search</string>
+    <string name="voice_mic_unavailable">Could not access phone microphone</string>
     <string name="settings_swap_pills">Swap Volume &amp; Right Pill</string>
     <string name="settings_swap_pills_sub">Move Volume to the right side of the D-Pad for easier right-handed reach</string>
     <string name="lights_confirm_delete_group_fmt">Delete light group \"%1$s\"? Individual lights stay saved.</string>
@@ -1323,4 +1332,11 @@
     <string name="lights_confirm_reset_presets">Restore the default light presets and replace your current list?</string>
     <string name="dev_lab_badge">DEV</string>
     <string name="dev_lab_title">Developer Test Lab</string>
+    <string name="pc_swap_sides_desc">Swap trackpad and controls left or right</string>
+    <string name="pc_land_tab_shortcuts">Shortcuts</string>
+    <string name="pc_land_tab_numpad">Numpad</string>
+    <string name="pc_land_tab_fkeys">F-Keys</string>
+    <string name="pc_land_tab_apps">Apps</string>
+    <string name="pc_land_tab_more_desc">Organize shortcuts and button size</string>
+    <string name="symbol_ellipsis" translatable="false">⋯</string>
 </resources>

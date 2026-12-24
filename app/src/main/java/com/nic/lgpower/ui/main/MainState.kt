@@ -75,6 +75,8 @@ internal class PcModeState(private val onBackStateChanged: () -> Unit) {
     var btManualReconnectAttempt: Boolean = false
     var btReconnectFailedOnce: Boolean = false
     var lastShortcutsSig: String = ""
+    var lastLandscapeTabsSig: String = ""
+    var lastNonFkeysLandscapeTab: String = PC_LAND_TAB_SHORTCUTS
 
     fun resetSession() {
         btManualReconnectAttempt = false
@@ -82,6 +84,8 @@ internal class PcModeState(private val onBackStateChanged: () -> Unit) {
         oneShotMods = 0
         lockedMods = 0
         ledMask = 0
+        lastShortcutsSig = ""
+        lastLandscapeTabsSig = ""
     }
 }
 

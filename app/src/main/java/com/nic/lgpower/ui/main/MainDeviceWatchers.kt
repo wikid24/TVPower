@@ -282,6 +282,22 @@ internal fun MainActivity.startWatching() {
             }
         }
         shieldClient.onImeShowRequested = onShieldImeShow
+        shieldClient.onVoiceBeginRemotely = { sid, _ ->
+            runOnUiThread {
+                if (!watchAlive.get() || !shieldMode || isDemoActive() || isFinishing || isDestroyed) {
+                    return@runOnUiThread
+                }
+                if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                    !voiceSearchActive.get() &&
+                    androidx.core.content.ContextCompat.checkSelfPermission(
+                        this,
+                        android.Manifest.permission.RECORD_AUDIO,
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    startShieldVoiceSearch(existingSessionId = sid)
+                }
+            }
+        }
         val stopShield = shieldClient.watchConnection(keepSocketOnStop = true) { st ->
             runOnUiThread {
                 lastRemoteStatus = st
@@ -292,6 +308,7 @@ internal fun MainActivity.startWatching() {
             watchAlive.set(false)
             shieldClient.onVolumeChanged = null
             shieldClient.onImeShowRequested = null
+            shieldClient.onVoiceBeginRemotely = null
             shieldMouseListener?.let { shieldMouseClient.removeConnectionListener(it) }
             shieldMouseImeShowListener?.let { shieldMouseClient.removeImeShowListener(it) }
             stopShield()

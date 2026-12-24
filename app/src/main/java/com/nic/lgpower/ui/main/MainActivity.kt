@@ -353,7 +353,12 @@ class MainActivity : ComponentActivity() {
         const val PREF_SKIPPED_SETUP = "skipped_first_run_setup"
         internal const val MAX_KEY_BACKLOG = 2
         internal const val REQ_BT_PERMS = 501
+        internal const val REQ_MIC_PERM = 502
     }
+    internal val voiceSearchActive = AtomicBoolean(false)
+    @Volatile internal var voiceStopRequested = false
+    @Volatile internal var voiceCancelOnTv = false
+    internal var voiceSheetDialog: android.app.Dialog? = null
     internal var shieldCompanionPromptDialog: AlertDialog? = null
     internal var shieldMousePairDialog: AlertDialog? = null
     // Key presses go through one thread so they reach the TV in the order they were tapped.
@@ -922,6 +927,7 @@ class MainActivity : ComponentActivity() {
         lockHandler.removeCallbacksAndMessages(null)
         readoutHandler.removeCallbacksAndMessages(null)
         stopAirMouse()
+        stopShieldVoiceSearch(cancelOnTv = false)
         LowLatencyWifi.release()
         keyExecutor.shutdownNow()
         super.onDestroy()
@@ -967,6 +973,7 @@ class MainActivity : ComponentActivity() {
         clearPcKeyboardModifiers()
         releaseAllActiveHolds()
         stopAirMouse()
+        stopShieldVoiceSearch(cancelOnTv = false)
         LowLatencyWifi.release()
         demoReceiver?.let { runCatching { unregisterReceiver(it) }; demoReceiver = null }
         if (!isChangingConfigurations && pcMode && !wifiPcMode) {
@@ -1132,6 +1139,15 @@ class MainActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_BT_PERMS && pcMode && !wifiPcMode) {
             startWatching()
+        } else if (requestCode == REQ_MIC_PERM && shieldMode) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                startShieldVoiceSearch(existingSessionId = null)
+            } else {
+                Toast.makeText(this, R.string.voice_mic_permission_needed, Toast.LENGTH_SHORT).show()
+                sendKeyCommand { shieldClient.sendKey(ShieldProto.KEYCODE_SEARCH) }
+            }
         }
     }
 

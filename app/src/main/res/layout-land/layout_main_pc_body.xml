@@ -1,93 +1,754 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/pc_remote_body" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:paddingTop="6dp" android:focusable="true" android:focusableInTouchMode="true" android:visibility="gone">
-    <FrameLayout android:id="@+id/pc_touchpad_surface" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.35" android:layoutDirection="ltr" android:splitMotionEvents="true" android:layout_marginEnd="12dp">
-        <View android:id="@+id/pc_touchpad_drag_layer" android:layout_width="match_parent" android:layout_height="match_parent" android:clickable="true" android:focusable="false" />
-        <FrameLayout android:id="@+id/pc_touchpad_middle_zone" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginTop="44dp" android:layout_marginBottom="40dp" android:layoutDirection="ltr" android:splitMotionEvents="true" android:clickable="false" android:focusable="false">
-            <TextView android:id="@+id/pc_touchpad_hint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:gravity="center" android:paddingHorizontal="20dp" android:text="@string/pc_trackpad_hint" android:textColor="#88FFFFFF" android:textSize="12.5sp" android:lineSpacingExtra="5dp" />
-            <com.nic.lgpower.ui.views.AirMouseScrollWheelView android:id="@+id/pc_air_mouse_scroll_left" android:layout_width="44dp" android:layout_height="wrap_content" android:layout_gravity="start|center_vertical" android:layout_marginStart="10dp" android:layout_marginVertical="4dp" android:contentDescription="@string/air_mouse_scroll_wheel_desc" android:visibility="gone" />
-            <com.nic.lgpower.ui.views.AirMouseScrollWheelView android:id="@+id/pc_air_mouse_scroll_right" android:layout_width="44dp" android:layout_height="wrap_content" android:layout_gravity="end|center_vertical" android:layout_marginEnd="10dp" android:layout_marginVertical="4dp" android:contentDescription="@string/air_mouse_scroll_wheel_desc" android:visibility="gone" />
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pc_remote_body"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:layoutDirection="ltr"
+    android:orientation="horizontal"
+    android:paddingTop="6dp"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
+    android:visibility="gone">
+
+    <!-- Trackpad pane (~43% width; swappable left/right via btn_pc_swap_sides) -->
+    <FrameLayout
+        android:id="@+id/pc_touchpad_surface"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="0.75"
+        android:layoutDirection="ltr"
+        android:splitMotionEvents="true"
+        android:layout_marginEnd="14dp">
+
+        <View
+            android:id="@+id/pc_touchpad_drag_layer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="true"
+            android:focusable="false" />
+
+        <FrameLayout
+            android:id="@+id/pc_touchpad_middle_zone"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_marginTop="44dp"
+            android:layout_marginBottom="40dp"
+            android:layoutDirection="ltr"
+            android:splitMotionEvents="true"
+            android:clickable="false"
+            android:focusable="false">
+
+            <TextView
+                android:id="@+id/pc_touchpad_hint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:paddingHorizontal="16dp"
+                android:text="@string/pc_trackpad_hint"
+                android:textColor="#88FFFFFF"
+                android:textSize="12sp"
+                android:lineSpacingExtra="4dp" />
+
+            <com.nic.lgpower.ui.views.AirMouseScrollWheelView
+                android:id="@+id/pc_air_mouse_scroll_left"
+                android:layout_width="42dp"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start|center_vertical"
+                android:layout_marginStart="8dp"
+                android:layout_marginVertical="4dp"
+                android:contentDescription="@string/air_mouse_scroll_wheel_desc"
+                android:visibility="gone" />
+
+            <com.nic.lgpower.ui.views.AirMouseScrollWheelView
+                android:id="@+id/pc_air_mouse_scroll_right"
+                android:layout_width="42dp"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end|center_vertical"
+                android:layout_marginEnd="8dp"
+                android:layout_marginVertical="4dp"
+                android:contentDescription="@string/air_mouse_scroll_wheel_desc"
+                android:visibility="gone" />
         </FrameLayout>
-        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|start" android:layout_marginTop="10dp" android:layout_marginStart="10dp" android:gravity="center_vertical" android:orientation="horizontal">
-            <LinearLayout android:id="@+id/btn_pc_audio_pill" android:layout_width="wrap_content" android:layout_height="30dp" android:layout_marginEnd="6dp" android:paddingHorizontal="9dp" android:gravity="center_vertical" android:orientation="horizontal" android:clickable="true" android:focusable="true" android:contentDescription="@string/pc_audio_switcher_title" android:visibility="gone">
-                <ImageView android:id="@+id/iv_pc_audio_pill" android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/ic_volume_up" android:scaleType="fitCenter" android:importantForAccessibility="no" />
-                <TextView android:id="@+id/tv_pc_audio_pill" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:textSize="11.5sp" android:textStyle="bold" />
+
+        <!-- Top-start overlay pills: Audio Output Switcher + Gamepad Mode -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:layout_marginTop="10dp"
+            android:layout_marginStart="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/btn_pc_audio_pill"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="6dp"
+                android:paddingHorizontal="9dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/pc_audio_switcher_title"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/iv_pc_audio_pill"
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
+                    android:src="@drawable/ic_volume_up"
+                    android:scaleType="fitCenter"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/tv_pc_audio_pill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
             </LinearLayout>
-            <LinearLayout android:id="@+id/btn_pc_gamepad_pill" android:layout_width="wrap_content" android:layout_height="30dp" android:paddingHorizontal="9dp" android:gravity="center_vertical" android:orientation="horizontal" android:clickable="true" android:focusable="true" android:contentDescription="@string/pc_gamepad_title" android:visibility="gone">
-                <ImageView android:id="@+id/iv_pc_gamepad_pill" android:layout_width="15dp" android:layout_height="15dp" android:src="@drawable/ic_gamepad" android:scaleType="fitCenter" android:importantForAccessibility="no" />
+
+            <LinearLayout
+                android:id="@+id/btn_pc_gamepad_pill"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:paddingHorizontal="9dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/pc_gamepad_title"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/iv_pc_gamepad_pill"
+                    android:layout_width="15dp"
+                    android:layout_height="15dp"
+                    android:src="@drawable/ic_gamepad"
+                    android:scaleType="fitCenter"
+                    android:importantForAccessibility="no" />
             </LinearLayout>
         </LinearLayout>
-        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|end" android:layout_marginTop="10dp" android:layout_marginEnd="10dp" android:gravity="center_vertical" android:orientation="horizontal">
-            <LinearLayout android:id="@+id/btn_pc_scroll_toggle" android:layout_width="wrap_content" android:layout_height="30dp" android:layout_marginEnd="6dp" android:paddingHorizontal="8dp" android:gravity="center" android:orientation="horizontal" android:clickable="true" android:focusable="true" android:contentDescription="@string/air_mouse_scroll_right" android:visibility="gone">
-                <ImageView android:id="@+id/iv_pc_scroll_toggle" android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/ic_scroll_right" android:scaleType="fitCenter" android:importantForAccessibility="no" />
+
+        <!-- Top-end overlay pills: Swap Left/Right + Scroll Wheel Toggle + Air Mouse -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="10dp"
+            android:layout_marginEnd="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/btn_pc_swap_sides"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="6dp"
+                android:paddingHorizontal="8dp"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/pc_swap_sides_desc">
+
+                <ImageView
+                    android:id="@+id/iv_pc_swap_sides"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_swap_horiz"
+                    android:scaleType="fitCenter"
+                    android:importantForAccessibility="no" />
             </LinearLayout>
-            <LinearLayout android:id="@+id/btn_pc_air_mouse" android:layout_width="wrap_content" android:layout_height="30dp" android:paddingHorizontal="10dp" android:gravity="center_vertical" android:orientation="horizontal" android:clickable="true" android:focusable="true" android:contentDescription="@string/remote_toggle_air_mouse" android:visibility="gone">
-                <ImageView android:id="@+id/iv_pc_air_mouse" android:layout_width="15dp" android:layout_height="15dp" android:src="@drawable/ic_air_mouse" android:scaleType="fitCenter" android:importantForAccessibility="no" />
-                <TextView android:id="@+id/tv_pc_air_mouse" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:text="@string/remote_air_short" android:textColor="#FFFFFF" android:textSize="12sp" android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/btn_pc_scroll_toggle"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="6dp"
+                android:paddingHorizontal="8dp"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/air_mouse_scroll_right"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/iv_pc_scroll_toggle"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_scroll_right"
+                    android:scaleType="fitCenter"
+                    android:importantForAccessibility="no" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/btn_pc_air_mouse"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:paddingHorizontal="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/remote_toggle_air_mouse"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/iv_pc_air_mouse"
+                    android:layout_width="15dp"
+                    android:layout_height="15dp"
+                    android:src="@drawable/ic_air_mouse"
+                    android:scaleType="fitCenter"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/tv_pc_air_mouse"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="5dp"
+                    android:text="@string/remote_air_short"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
-        <TextView android:id="@+id/pc_drag_badge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|center_horizontal" android:layout_marginTop="12dp" android:paddingHorizontal="12dp" android:paddingVertical="5dp" android:text="@string/pc_drag_badge" android:textSize="12sp" android:textStyle="bold" android:visibility="gone" />
-        <TextView android:id="@+id/pc_status_banner" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|center_horizontal" android:layout_marginBottom="46dp" android:paddingHorizontal="14dp" android:paddingVertical="7dp" android:text="@string/pc_status_disconnected" android:textSize="12sp" android:textStyle="bold" android:clickable="true" android:focusable="true" android:visibility="gone" />
-        <LinearLayout android:id="@+id/pc_mouse_buttons_row" android:layout_width="match_parent" android:layout_height="36dp" android:layout_gravity="bottom" android:layout_marginHorizontal="1.5dp" android:layout_marginBottom="1.5dp" android:layoutDirection="ltr" android:splitMotionEvents="true" android:orientation="vertical">
-            <View android:id="@+id/pc_mouse_buttons_hdiv" android:layout_width="match_parent" android:layout_height="1dp" />
-            <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:splitMotionEvents="true" android:orientation="horizontal">
-                <TextView android:id="@+id/btn_pc_left_click" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="@string/pc_left_click_desc" android:clickable="true" android:focusable="true" />
-                <View android:id="@+id/pc_mouse_buttons_vdiv" android:layout_width="1dp" android:layout_height="match_parent" />
-                <TextView android:id="@+id/btn_pc_right_click" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="@string/pc_right_click_desc" android:clickable="true" android:focusable="true" />
+
+        <TextView
+            android:id="@+id/pc_drag_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="12dp"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="5dp"
+            android:text="@string/pc_drag_badge"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/pc_status_banner"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="46dp"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="7dp"
+            android:text="@string/pc_status_disconnected"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/pc_mouse_buttons_row"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:layout_gravity="bottom"
+            android:layout_marginHorizontal="1.5dp"
+            android:layout_marginBottom="1.5dp"
+            android:layoutDirection="ltr"
+            android:splitMotionEvents="true"
+            android:orientation="vertical">
+
+            <View
+                android:id="@+id/pc_mouse_buttons_hdiv"
+                android:layout_width="match_parent"
+                android:layout_height="1dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:splitMotionEvents="true"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btn_pc_left_click"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:contentDescription="@string/pc_left_click_desc"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <View
+                    android:id="@+id/pc_mouse_buttons_vdiv"
+                    android:layout_width="1dp"
+                    android:layout_height="match_parent" />
+
+                <TextView
+                    android:id="@+id/btn_pc_right_click"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:contentDescription="@string/pc_right_click_desc"
+                    android:clickable="true"
+                    android:focusable="true" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>
-    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical">
-        <LinearLayout android:id="@+id/pc_now_playing_strip" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="6dp" android:paddingStart="10dp" android:paddingEnd="6dp" android:paddingVertical="5dp" android:gravity="center_vertical" android:orientation="horizontal" android:visibility="gone">
-            <ImageView android:id="@+id/iv_pc_np_icon" android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/ic_sound" android:scaleType="fitCenter" android:importantForAccessibility="no" />
-            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="7dp" android:layout_marginEnd="4dp" android:orientation="vertical">
-                <TextView android:id="@+id/tv_pc_np_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textSize="12sp" android:textStyle="bold" />
-                <TextView android:id="@+id/tv_pc_np_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textSize="11sp" />
+
+    <!-- Control pane (~57% width): Minimalist Tabs + Spacious Content + Clean 2-Row Keyboard Deck -->
+    <LinearLayout
+        android:id="@+id/pc_control_pane"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <!-- Optional Now Playing strip (shown only when SMTC media is actively playing) -->
+        <LinearLayout
+            android:id="@+id/pc_now_playing_strip"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="6dp"
+            android:paddingVertical="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/iv_pc_np_icon"
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:src="@drawable/ic_sound"
+                android:scaleType="fitCenter"
+                android:importantForAccessibility="no" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="7dp"
+                android:layout_marginEnd="4dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tv_pc_np_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_pc_np_subtitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textSize="11sp" />
             </LinearLayout>
-            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layoutDirection="ltr" android:gravity="center_vertical" android:orientation="horizontal">
-                <ImageButton android:id="@+id/btn_pc_np_prev" android:layout_width="30dp" android:layout_height="30dp" android:padding="5dp" android:background="@android:color/transparent" android:scaleType="fitCenter" android:src="@drawable/ic_skip_previous" android:contentDescription="@string/pc_now_playing_prev" />
-                <ImageButton android:id="@+id/btn_pc_np_play_pause" android:layout_width="32dp" android:layout_height="32dp" android:padding="5dp" android:background="@android:color/transparent" android:scaleType="fitCenter" android:src="@drawable/ic_play" android:contentDescription="@string/pc_now_playing_play_pause" />
-                <ImageButton android:id="@+id/btn_pc_np_next" android:layout_width="30dp" android:layout_height="30dp" android:padding="5dp" android:background="@android:color/transparent" android:scaleType="fitCenter" android:src="@drawable/ic_skip_next" android:contentDescription="@string/pc_now_playing_next" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layoutDirection="ltr"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btn_pc_np_prev"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:padding="4dp"
+                    android:background="@android:color/transparent"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_skip_previous"
+                    android:contentDescription="@string/pc_now_playing_prev" />
+
+                <ImageButton
+                    android:id="@+id/btn_pc_np_play_pause"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:padding="4dp"
+                    android:background="@android:color/transparent"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_play"
+                    android:contentDescription="@string/pc_now_playing_play_pause" />
+
+                <ImageButton
+                    android:id="@+id/btn_pc_np_next"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:padding="4dp"
+                    android:background="@android:color/transparent"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_skip_next"
+                    android:contentDescription="@string/pc_now_playing_next" />
             </LinearLayout>
         </LinearLayout>
-        <androidx.core.widget.NestedScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scrollbars="none">
-            <com.nic.lgpower.ui.views.WrapLayout android:id="@+id/pc_shortcuts_wrap" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingVertical="2dp" />
-        </androidx.core.widget.NestedScrollView>
-        <LinearLayout android:id="@+id/pc_keyboard_panel" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="vertical">
-            <!-- Modifier toggles (tap = next key/click, tap again or long-press = lock) + special keys -->
-            <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none">
-                <LinearLayout android:id="@+id/pc_mod_row" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layoutDirection="ltr" android:orientation="horizontal" android:gravity="center_vertical">
-                    <TextView android:id="@+id/btn_pc_mod_ctrl" android:layout_width="wrap_content" android:layout_height="32dp" android:layout_marginEnd="5dp" android:gravity="center" android:paddingHorizontal="9dp" android:text="@string/pc_key_ctrl" android:textSize="12sp" android:textStyle="bold" android:clickable="true" android:focusable="true" />
-                    <TextView android:id="@+id/btn_pc_mod_shift" android:layout_width="wrap_content" android:layout_height="32dp" android:layout_marginEnd="5dp" android:gravity="center" android:paddingHorizontal="9dp" android:text="@string/pc_key_shift" android:textSize="12sp" android:textStyle="bold" android:clickable="true" android:focusable="true" />
-                    <TextView android:id="@+id/btn_pc_mod_alt" android:layout_width="wrap_content" android:layout_height="32dp" android:layout_marginEnd="5dp" android:gravity="center" android:paddingHorizontal="9dp" android:text="@string/pc_key_alt" android:textSize="12sp" android:textStyle="bold" android:clickable="true" android:focusable="true" />
-                    <TextView android:id="@+id/btn_pc_mod_win" android:layout_width="wrap_content" android:layout_height="32dp" android:layout_marginEnd="7dp" android:gravity="center" android:paddingHorizontal="9dp" android:text="@string/pc_key_win" android:textSize="12sp" android:textStyle="bold" android:clickable="true" android:focusable="true" />
-                    <TextView android:id="@+id/btn_pc_key_left" android:layout_width="32dp" android:layout_height="32dp" android:layout_marginEnd="4dp" android:gravity="center" android:text="@string/symbol_arrow_left" android:textSize="14sp" android:textStyle="bold" android:contentDescription="@string/pc_key_left_desc" android:clickable="true" android:focusable="true" />
-                    <TextView android:id="@+id/btn_pc_key_up" android:layout_width="32dp" android:layout_height="32dp" android:layout_marginEnd="4dp" android:gravity="center" android:text="@string/symbol_arrow_up" android:textSize="14sp" android:textStyle="bold" android:contentDescription="@string/pc_key_up_desc" android:clickable="true" android:focusable="true" />
-                    <TextView android:id="@+id/btn_pc_key_down" android:layout_width="32dp" android:layout_height="32dp" android:layout_marginEnd="4dp" android:gravity="center" android:text="@string/symbol_arrow_down" android:textSize="14sp" android:textStyle="bold" android:contentDescription="@string/pc_key_down_desc" android:clickable="true" android:focusable="true" />
-                    <TextView android:id="@+id/btn_pc_key_right" android:layout_width="32dp" android:layout_height="32dp" android:layout_marginEnd="6dp" android:gravity="center" android:text="@string/symbol_arrow_right" android:textSize="14sp" android:textStyle="bold" android:contentDescription="@string/pc_key_right_desc" android:clickable="true" android:focusable="true" />
-                    <TextView android:id="@+id/btn_pc_fn_toggle" android:layout_width="wrap_content" android:layout_height="32dp" android:layout_marginEnd="6dp" android:gravity="center" android:paddingHorizontal="10dp" android:text="@string/pc_key_fn" android:textSize="12sp" android:textStyle="bold" android:contentDescription="@string/pc_fn_toggle_desc" android:clickable="true" android:focusable="true" />
-                    <TextView android:id="@+id/btn_pc_key_tab" android:layout_width="wrap_content" android:layout_height="32dp" android:layout_marginEnd="5dp" android:gravity="center" android:paddingHorizontal="9dp" android:text="@string/pc_key_tab" android:textSize="12sp" android:textStyle="bold" android:clickable="true" android:focusable="true" />
-                    <TextView android:id="@+id/btn_pc_key_esc" android:layout_width="wrap_content" android:layout_height="32dp" android:layout_marginEnd="5dp" android:gravity="center" android:paddingHorizontal="9dp" android:text="@string/pc_key_esc" android:textSize="12sp" android:textStyle="bold" android:clickable="true" android:focusable="true" />
-                    <TextView android:id="@+id/btn_pc_key_bksp" android:layout_width="wrap_content" android:layout_height="32dp" android:layout_marginEnd="5dp" android:gravity="center" android:paddingHorizontal="9dp" android:text="@string/pc_key_bksp" android:textSize="12sp" android:textStyle="bold" android:contentDescription="@string/pc_key_backspace_desc" android:clickable="true" android:focusable="true" />
-                    <TextView android:id="@+id/btn_pc_key_del" android:layout_width="wrap_content" android:layout_height="32dp" android:gravity="center" android:paddingHorizontal="9dp" android:text="@string/pc_key_del" android:textSize="12sp" android:textStyle="bold" android:clickable="true" android:focusable="true" />
+
+        <!-- Minimalist borderless tabs: Shortcuts · Numpad · Fn + More ▾ -->
+        <LinearLayout
+            android:id="@+id/pc_land_tabs_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:layoutDirection="ltr"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/pc_land_tabs_row"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+
+            <TextView
+                android:id="@+id/btn_pc_land_more"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="@string/pc_more_btn"
+                android:textSize="12.5sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/pc_more_categories_desc" />
+        </LinearLayout>
+
+        <!-- Middle Content Zone: Grouped Shortcuts OR Pinned Apps OR Desktop Numpad OR F-Keys -->
+        <FrameLayout
+            android:id="@+id/pc_land_content_frame"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <androidx.core.widget.NestedScrollView
+                android:id="@+id/pc_land_shortcuts_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/pc_land_shortcuts_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingBottom="4dp">
+
+                    <com.nic.lgpower.ui.views.WrapLayout
+                        android:id="@+id/pc_shortcuts_wrap"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingVertical="2dp" />
+
+                    <LinearLayout
+                        android:id="@+id/pc_land_extra_sections"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
                 </LinearLayout>
-            </HorizontalScrollView>
-            <!-- Collapsible Fn drawer: F1-F12 + Home/End/PgUp/PgDn/Ins/Del/PrtSc/ScrLk/Pause/Caps/Menu -->
-            <LinearLayout android:id="@+id/pc_fn_drawer" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:layoutDirection="ltr" android:orientation="vertical" android:visibility="gone">
-                <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none">
-                    <LinearLayout android:id="@+id/pc_fn_nav_row" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
-                </HorizontalScrollView>
-                <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:scrollbars="none">
-                    <LinearLayout android:id="@+id/pc_fn_fkeys_row" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
-                </HorizontalScrollView>
+            </androidx.core.widget.NestedScrollView>
+
+            <LinearLayout
+                android:id="@+id/pc_land_numpad"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layoutDirection="ltr"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/pc_land_fkeys"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layoutDirection="ltr"
+                android:orientation="vertical"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <!-- Bottom Keyboard Deck: 2-Row Non-Scrolling Modifiers & Nav + Live Text Input -->
+        <LinearLayout
+            android:id="@+id/pc_keyboard_panel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical">
+
+            <!-- Row 1: Modifiers + Tab + Esc -->
+            <LinearLayout
+                android:id="@+id/pc_mod_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layoutDirection="ltr"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/btn_pc_mod_ctrl"
+                    android:layout_width="0dp"
+                    android:layout_height="31dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="5dp"
+                    android:gravity="center"
+                    android:text="@string/pc_key_ctrl"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btn_pc_mod_shift"
+                    android:layout_width="0dp"
+                    android:layout_height="31dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="5dp"
+                    android:gravity="center"
+                    android:text="@string/pc_key_shift"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btn_pc_mod_alt"
+                    android:layout_width="0dp"
+                    android:layout_height="31dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="5dp"
+                    android:gravity="center"
+                    android:text="@string/pc_key_alt"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btn_pc_mod_win"
+                    android:layout_width="0dp"
+                    android:layout_height="31dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="5dp"
+                    android:gravity="center"
+                    android:text="@string/pc_key_win"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btn_pc_key_tab"
+                    android:layout_width="0dp"
+                    android:layout_height="31dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="5dp"
+                    android:gravity="center"
+                    android:text="@string/pc_key_tab"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btn_pc_key_esc"
+                    android:layout_width="0dp"
+                    android:layout_height="31dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="@string/pc_key_esc"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:clickable="true"
+                    android:focusable="true" />
             </LinearLayout>
+
+            <!-- Row 2: Fn (toggles F-Keys grid) + Arrows + Bksp + Del -->
+            <LinearLayout
+                android:id="@+id/pc_nav_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:layoutDirection="ltr"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/btn_pc_fn_toggle"
+                    android:layout_width="0dp"
+                    android:layout_height="31dp"
+                    android:layout_weight="1.2"
+                    android:layout_marginEnd="5dp"
+                    android:gravity="center"
+                    android:text="@string/pc_key_fn"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:contentDescription="@string/pc_fn_toggle_desc"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btn_pc_key_left"
+                    android:layout_width="0dp"
+                    android:layout_height="31dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="5dp"
+                    android:gravity="center"
+                    android:text="@string/symbol_arrow_left"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:contentDescription="@string/pc_key_left_desc"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btn_pc_key_up"
+                    android:layout_width="0dp"
+                    android:layout_height="31dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="5dp"
+                    android:gravity="center"
+                    android:text="@string/symbol_arrow_up"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:contentDescription="@string/pc_key_up_desc"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btn_pc_key_down"
+                    android:layout_width="0dp"
+                    android:layout_height="31dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="5dp"
+                    android:gravity="center"
+                    android:text="@string/symbol_arrow_down"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:contentDescription="@string/pc_key_down_desc"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btn_pc_key_right"
+                    android:layout_width="0dp"
+                    android:layout_height="31dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="5dp"
+                    android:gravity="center"
+                    android:text="@string/symbol_arrow_right"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:contentDescription="@string/pc_key_right_desc"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btn_pc_key_bksp"
+                    android:layout_width="0dp"
+                    android:layout_height="31dp"
+                    android:layout_weight="1.15"
+                    android:layout_marginEnd="5dp"
+                    android:gravity="center"
+                    android:text="@string/pc_key_bksp"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:contentDescription="@string/pc_key_backspace_desc"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btn_pc_key_del"
+                    android:layout_width="0dp"
+                    android:layout_height="31dp"
+                    android:layout_weight="1.15"
+                    android:gravity="center"
+                    android:text="@string/pc_key_del"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:clickable="true"
+                    android:focusable="true" />
+            </LinearLayout>
+
             <!-- Live text input + Enter + Close -->
-            <LinearLayout android:id="@+id/pc_keyboard_input_row" android:layout_width="match_parent" android:layout_height="42dp" android:layout_marginTop="6dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="12dp" android:paddingEnd="6dp">
-                <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
-                    <TextView android:id="@+id/pc_keyboard_placeholder" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:text="@string/pc_keyboard_placeholder" android:textSize="14sp" android:singleLine="true" />
-                    <com.nic.lgpower.ui.views.PcKeyEditText android:id="@+id/pc_keyboard_input" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@null" android:gravity="center_vertical" android:inputType="text|textCapSentences|textAutoCorrect" android:imeOptions="actionSend|flagNoExtractUi" android:saveEnabled="false" android:singleLine="true" android:textSize="14sp" android:cursorVisible="true" android:importantForAutofill="no" />
+            <LinearLayout
+                android:id="@+id/pc_keyboard_input_row"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="6dp">
+
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1">
+
+                    <TextView
+                        android:id="@+id/pc_keyboard_placeholder"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:text="@string/pc_keyboard_placeholder"
+                        android:textSize="14sp"
+                        android:singleLine="true" />
+
+                    <com.nic.lgpower.ui.views.PcKeyEditText
+                        android:id="@+id/pc_keyboard_input"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@null"
+                        android:gravity="center_vertical"
+                        android:inputType="text|textCapSentences|textAutoCorrect"
+                        android:imeOptions="actionSend|flagNoExtractUi"
+                        android:saveEnabled="false"
+                        android:singleLine="true"
+                        android:textSize="14sp"
+                        android:cursorVisible="true"
+                        android:importantForAutofill="no" />
                 </FrameLayout>
-                <TextView android:id="@+id/btn_pc_key_enter" android:layout_width="36dp" android:layout_height="32dp" android:layout_marginStart="4dp" android:gravity="center" android:text="@string/symbol_enter" android:textSize="16sp" android:textStyle="bold" android:clickable="true" android:focusable="true" />
-                <TextView android:id="@+id/btn_pc_keyboard_close" android:layout_width="34dp" android:layout_height="32dp" android:layout_marginStart="4dp" android:gravity="center" android:text="@string/symbol_close" android:textSize="14sp" android:textStyle="bold" android:contentDescription="@string/pc_clear_text_desc" android:clickable="true" android:focusable="true" android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/btn_pc_key_enter"
+                    android:layout_width="36dp"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="4dp"
+                    android:gravity="center"
+                    android:text="@string/symbol_enter"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/btn_pc_keyboard_close"
+                    android:layout_width="32dp"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="4dp"
+                    android:gravity="center"
+                    android:text="@string/symbol_close"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold"
+                    android:contentDescription="@string/pc_clear_text_desc"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

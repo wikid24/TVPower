@@ -217,8 +217,13 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
 
     // Right pill (brightness or channel) — configured in onResume via configureRightPill()
 
-    // Input / Source (PC Couch mode = PC keyboard Menu key; Android TV = TV Input; Roku = Input picker)
+    // Input / Source (NVIDIA Shield = Voice Search mic; PC Couch = PC Menu; Android TV / TVs = Input)
     findViewById<View>(R.id.btn_input).setOnClickListener {
+        if (shieldMode && !androidTvMode) {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            requestShieldVoiceSearch()
+            return@setOnClickListener
+        }
         if (isDemoActive()) {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             val dev = TvStore.active(appPrefs)

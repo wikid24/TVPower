@@ -15,6 +15,8 @@ object PcModePrefs {
     private const val PREF_SHOW_GAMEPAD = "pc_show_gamepad_"
     private const val PREF_SHOW_NOW_PLAYING = "pc_show_now_playing_"
     private const val PREF_NOW_PLAYING_LOC = "pc_now_playing_loc_"
+    private const val PREF_LANDSCAPE_SWAPPED = "pc_landscape_swapped_"
+    private const val PREF_LANDSCAPE_TAB = "pc_landscape_tab_"
 
     enum class NowPlayingLocation(val key: String) {
         TRACKPAD("trackpad"),
@@ -63,6 +65,26 @@ object PcModePrefs {
         prefs.edit { putBoolean("$PREF_SHOW_GAMEPAD$pcId", enabled) }
     }
 
+    fun isLandscapeSwapped(prefs: SharedPreferences, pcId: String? = TvStore.activeId(prefs)): Boolean {
+        val id = pcId ?: return false
+        return prefs.getBoolean("$PREF_LANDSCAPE_SWAPPED$id", false)
+    }
+
+    fun setLandscapeSwapped(prefs: SharedPreferences, pcId: String, swapped: Boolean) {
+        prefs.edit { putBoolean("$PREF_LANDSCAPE_SWAPPED$pcId", swapped) }
+    }
+
+    fun getLandscapeTab(prefs: SharedPreferences, pcId: String? = TvStore.activeId(prefs)): String {
+        val id = pcId ?: return PcShortcutStore.Category.CUSTOM.key
+        return prefs.getString("$PREF_LANDSCAPE_TAB$id", null)
+            ?.takeIf { it.isNotBlank() }
+            ?: PcShortcutStore.Category.CUSTOM.key
+    }
+
+    fun setLandscapeTab(prefs: SharedPreferences, pcId: String, tabKey: String) {
+        prefs.edit { putString("$PREF_LANDSCAPE_TAB$pcId", tabKey) }
+    }
+
     fun getNowPlayingLocation(
         prefs: SharedPreferences,
         pcId: String? = TvStore.activeId(prefs),
@@ -91,6 +113,8 @@ object PcModePrefs {
             remove("$PREF_SHOW_GAMEPAD$deviceId")
             remove("$PREF_SHOW_NOW_PLAYING$deviceId")
             remove("$PREF_NOW_PLAYING_LOC$deviceId")
+            remove("$PREF_LANDSCAPE_SWAPPED$deviceId")
+            remove("$PREF_LANDSCAPE_TAB$deviceId")
         }
     }
 }
