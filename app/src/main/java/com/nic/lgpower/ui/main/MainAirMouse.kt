@@ -170,10 +170,22 @@ internal fun MainActivity.showAirMouseSensitivityPicker(anchor: View? = null) {
     }
 }
 
+internal fun MainActivity.syncAirMouseOrientationLock(active: Boolean) {
+    val desired = if (active) {
+        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
+    } else {
+        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    if (requestedOrientation != desired) {
+        runCatching { requestedOrientation = desired }
+    }
+}
+
 internal fun MainActivity.stopAirMouse() {
     if (isAirMouseActive) {
         airMouseController.stop()
     }
+    syncAirMouseOrientationLock(false)
 }
 
 internal fun MainActivity.cancelAllScrollWheels() {
@@ -198,11 +210,13 @@ internal fun MainActivity.refreshAirMouseUi() {
     val canStayActive = eligible && (pcTrackpadVisible || inlineTouchpadVisible || overlayVisible)
     if (!canStayActive && isAirMouseActive) {
         airMouseController.stop()
+        syncAirMouseOrientationLock(false)
         return
     }
     updateBackCallback()
 
     val active = isAirMouseActive
+    syncAirMouseOrientationLock(active)
     val theme = ThemeManager.getActiveTheme(this)
     val d = resources.displayMetrics.density
     val accentColor = ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg

@@ -139,14 +139,30 @@ class QuickPadActivity : ComponentActivity() {
         return created
     }
 
+    private fun syncQuickPadAirMouseOrientationLock(active: Boolean) {
+        // Android 8.0 (API 26) throws IllegalStateException if a translucent Activity sets orientation.
+        if (android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.O) return
+        val desired = if (active) {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
+        } else {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        if (requestedOrientation != desired) {
+            runCatching { requestedOrientation = desired }
+        }
+    }
+
     private fun ensureAirMouseController(): AirMouseController {
         airMouseController?.let { return it }
         return AirMouseController(this) { dx, dy ->
             dispatchQuickPadAirMouseMove(dx, dy)
         }.also { ctrl ->
-            ctrl.setOnStateChanged {
+            ctrl.setOnStateChanged { active ->
                 runOnUiThread {
-                    if (!isFinishing && !isDestroyed) onAirMouseUiRefresh?.invoke()
+                    if (!isFinishing && !isDestroyed) {
+                        syncQuickPadAirMouseOrientationLock(active)
+                        onAirMouseUiRefresh?.invoke()
+                    }
                 }
             }
             airMouseController = ctrl
@@ -159,6 +175,7 @@ class QuickPadActivity : ComponentActivity() {
         activeScrollLeft?.cancelInteraction()
         activeScrollRight?.cancelInteraction()
         airMouseController?.stop()
+        syncQuickPadAirMouseOrientationLock(false)
     }
 
     private fun quickPadAirMouseBaseGain(): Float = when {
