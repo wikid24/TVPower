@@ -1,6 +1,6 @@
 # Maintainer: TV Power Contributors
 pkgname=tvpower-server
-pkgver=2.5.0
+pkgver=2.5.1
 pkgrel=1
 pkgdesc="Lightweight native Wi-Fi PC Mouse & Keyboard companion server for the TV Power Android app"
 arch=('x86_64' 'aarch64')
@@ -13,7 +13,7 @@ optdepends=(
   'playerctl: PC Now Playing media metadata support'
 )
 makedepends=('cargo')
-_reltag=v2026.12.23.7
+_reltag=v2026.12.26.7
 source=("$pkgname-$pkgver.tar.gz::https://github.com/wikid24/TVPower/archive/refs/tags/${_reltag}.tar.gz")
 sha256sums=('SKIP')
 
@@ -33,5 +33,6 @@ package() {
   install -Dm644 "packaging/tvpower-server.desktop" "$pkgdir/usr/share/applications/tvpower-server.desktop"
   install -Dm644 "packaging/tvpower-server.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/tvpower-server.svg"
   install -Dm644 "packaging/99-tvpower-uinput.rules" "$pkgdir/usr/lib/udev/rules.d/99-tvpower-uinput.rules"
+  install -Dm644 "packaging/tvpower-uinput.conf" "$pkgdir/usr/lib/modules-load.d/tvpower-uinput.conf"
   install -Dm644 "packaging/tvpower-server.service" "$pkgdir/usr/lib/systemd/system/tvpower-server.service"
 }

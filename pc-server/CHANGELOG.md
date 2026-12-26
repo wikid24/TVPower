@@ -1,5 +1,10 @@
 # TV Power PC Server Changelog
 
+## v2.5.1 (2026-12-26)
+- **Fixed Linux Audio Output Switching (`pactl`):** moved `--` before the `set-default-sink` and `move-sink-input` subcommands (`pactl -- set-default-sink <sink>`) so PipeWire/PulseAudio sink switching and stream migration succeed cleanly.
+- **Fixed Linux `/dev/uinput` activation on distros with modular `uinput`:** shipped `tvpower-uinput.conf` into `modules-load.d` (`.deb`, Arch `.pkg.tar.zst`, `.rpm`, `PKGBUILD`, and `--install-service`), added `modprobe uinput`, and switched to `udevadm trigger --subsystem-match=misc --sysname-match=uinput` so Wayland/X11 mouse, keyboard, and virtual Xbox 360 gamepad access works immediately without rebooting.
+- **Linux App Launcher PNG icons & CLI `--help`:** parsed `Icon=` entries from Linux `.desktop` files to serve real PNG icons (`OP_GET_APP_ICON`) across `hicolor`, `PiXflat`, `Adwaita`, `Papirus`, `breeze`, `Yaru`, and `/usr/share/pixmaps`, and added `--help` / `-h` usage output.
+
 ## v2.5.0 (2026-12-23)
 - **End-to-end encrypted Wi-Fi PC transport (zero external crates):** added RFC 8439 ChaCha20-Poly1305 AEAD framing (`OP_ENC_FRAME`), RFC 2104 HMAC-SHA256 challenge-response authentication (`OP_AUTH_INIT` / `OP_AUTH_CHALLENGE` / `OP_AUTH_PROOF`) with V2 downgrade pinning (`tokens_v2.txt`), 8-byte HMAC-SHA256 authenticated UDP motion (`28 B`) & gamepad (`34 B`) datagrams, per-connection auth throttling, and volatile key/buffer zeroization (100% zero re-pairing and backward-compatible with older Android clients).
 - **Windows Service Mode tray companion watchdog & autostart deduplication:** `TVPowerPcService` now monitors tray heartbeats and automatically restores the non-elevated desktop tray companion (`WTSQueryUserToken` + `CreateProcessAsUserW` on `WinSta0\Default`) if it goes missing while a user is logged in, and automatically cleans up any duplicate per-user `HKCU\...\Run\TVPowerServer` entry.

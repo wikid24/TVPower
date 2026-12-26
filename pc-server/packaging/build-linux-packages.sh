@@ -31,12 +31,14 @@ mkdir -p \
   "${DEB_ROOT}/usr/share/applications" \
   "${DEB_ROOT}/usr/share/icons/hicolor/scalable/apps" \
   "${DEB_ROOT}/lib/udev/rules.d" \
+  "${DEB_ROOT}/usr/lib/modules-load.d" \
   "${DEB_ROOT}/lib/systemd/system"
 
 install -m755 "${BIN_PATH}" "${DEB_ROOT}/usr/bin/tvpower-server"
 install -m644 "${PKG_DIR}/tvpower-server.desktop" "${DEB_ROOT}/usr/share/applications/tvpower-server.desktop"
 install -m644 "${PKG_DIR}/tvpower-server.svg" "${DEB_ROOT}/usr/share/icons/hicolor/scalable/apps/tvpower-server.svg"
 install -m644 "${PKG_DIR}/99-tvpower-uinput.rules" "${DEB_ROOT}/lib/udev/rules.d/99-tvpower-uinput.rules"
+install -m644 "${PKG_DIR}/tvpower-uinput.conf" "${DEB_ROOT}/usr/lib/modules-load.d/tvpower-uinput.conf"
 install -m644 "${PKG_DIR}/tvpower-server.service" "${DEB_ROOT}/lib/systemd/system/tvpower-server.service"
 
 INSTALLED_KB="$(du -sk "${DEB_ROOT}/usr" "${DEB_ROOT}/lib" | awk '{s+=$1} END {print s}')"
@@ -59,9 +61,12 @@ EOF
 cat > "${DEB_ROOT}/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
+if command -v modprobe >/dev/null 2>&1; then
+  modprobe uinput >/dev/null 2>&1 || true
+fi
 if command -v udevadm >/dev/null 2>&1; then
   udevadm control --reload-rules >/dev/null 2>&1 || true
-  udevadm trigger /dev/uinput >/dev/null 2>&1 || true
+  udevadm trigger --subsystem-match=misc --sysname-match=uinput >/dev/null 2>&1 || true
 fi
 if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   systemctl daemon-reload >/dev/null 2>&1 || true
@@ -95,12 +100,14 @@ mkdir -p \
   "${ARCH_ROOT}/usr/share/applications" \
   "${ARCH_ROOT}/usr/share/icons/hicolor/scalable/apps" \
   "${ARCH_ROOT}/usr/lib/udev/rules.d" \
+  "${ARCH_ROOT}/usr/lib/modules-load.d" \
   "${ARCH_ROOT}/usr/lib/systemd/system"
 
 install -m755 "${BIN_PATH}" "${ARCH_ROOT}/usr/bin/tvpower-server"
 install -m644 "${PKG_DIR}/tvpower-server.desktop" "${ARCH_ROOT}/usr/share/applications/tvpower-server.desktop"
 install -m644 "${PKG_DIR}/tvpower-server.svg" "${ARCH_ROOT}/usr/share/icons/hicolor/scalable/apps/tvpower-server.svg"
 install -m644 "${PKG_DIR}/99-tvpower-uinput.rules" "${ARCH_ROOT}/usr/lib/udev/rules.d/99-tvpower-uinput.rules"
+install -m644 "${PKG_DIR}/tvpower-uinput.conf" "${ARCH_ROOT}/usr/lib/modules-load.d/tvpower-uinput.conf"
 install -m644 "${PKG_DIR}/tvpower-server.service" "${ARCH_ROOT}/usr/lib/systemd/system/tvpower-server.service"
 
 ARCH_SIZE="$(du -sb "${ARCH_ROOT}/usr" | awk '{print $1}')"
@@ -126,8 +133,9 @@ EOF
 
 cat > "${ARCH_ROOT}/.INSTALL" <<'EOF'
 post_install() {
+  modprobe uinput >/dev/null 2>&1 || true
   udevadm control --reload-rules >/dev/null 2>&1 || true
-  udevadm trigger /dev/uinput >/dev/null 2>&1 || true
+  udevadm trigger --subsystem-match=misc --sysname-match=uinput >/dev/null 2>&1 || true
   systemctl daemon-reload >/dev/null 2>&1 || true
   echo "==> TV Power PC Server installed."
   echo "==> Launch 'TV Power PC Server' from your app menu, or enable login-screen support with:"
@@ -158,6 +166,7 @@ if command -v rpmbuild >/dev/null 2>&1; then
   cp "${PKG_DIR}/tvpower-server.desktop" "${RPM_TOP}/SOURCES/"
   cp "${PKG_DIR}/tvpower-server.svg" "${RPM_TOP}/SOURCES/"
   cp "${PKG_DIR}/99-tvpower-uinput.rules" "${RPM_TOP}/SOURCES/"
+  cp "${PKG_DIR}/tvpower-uinput.conf" "${RPM_TOP}/SOURCES/"
   cp "${PKG_DIR}/tvpower-server.service" "${RPM_TOP}/SOURCES/"
 
   cat > "${RPM_TOP}/SPECS/tvpower-server.spec" <<EOF
@@ -180,11 +189,13 @@ install -Dm755 %{_sourcedir}/tvpower-server %{buildroot}/usr/bin/tvpower-server
 install -Dm644 %{_sourcedir}/tvpower-server.desktop %{buildroot}/usr/share/applications/tvpower-server.desktop
 install -Dm644 %{_sourcedir}/tvpower-server.svg %{buildroot}/usr/share/icons/hicolor/scalable/apps/tvpower-server.svg
 install -Dm644 %{_sourcedir}/99-tvpower-uinput.rules %{buildroot}/usr/lib/udev/rules.d/99-tvpower-uinput.rules
+install -Dm644 %{_sourcedir}/tvpower-uinput.conf %{buildroot}/usr/lib/modules-load.d/tvpower-uinput.conf
 install -Dm644 %{_sourcedir}/tvpower-server.service %{buildroot}/usr/lib/systemd/system/tvpower-server.service
 
 %post
+modprobe uinput >/dev/null 2>&1 || true
 udevadm control --reload-rules >/dev/null 2>&1 || true
-udevadm trigger /dev/uinput >/dev/null 2>&1 || true
+udevadm trigger --subsystem-match=misc --sysname-match=uinput >/dev/null 2>&1 || true
 systemctl daemon-reload >/dev/null 2>&1 || true
 
 %preun
@@ -197,6 +208,7 @@ fi
 /usr/share/applications/tvpower-server.desktop
 /usr/share/icons/hicolor/scalable/apps/tvpower-server.svg
 /usr/lib/udev/rules.d/99-tvpower-uinput.rules
+/usr/lib/modules-load.d/tvpower-uinput.conf
 /usr/lib/systemd/system/tvpower-server.service
 EOF
 

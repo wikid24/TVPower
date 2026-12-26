@@ -24,5 +24,18 @@ fn main() {
         return;
     }
 
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("TV Power PC Server v{}", updater::CURRENT_VERSION);
+        println!("Usage: tvpower-server [OPTIONS]");
+        println!("  --headless            Run without system tray icon");
+        println!("  --check-update        Check GitHub Releases for a newer PC Server version");
+        println!("  --update              Download and install the latest PC Server update");
+        println!("  --install-service     Install background system service (requires admin/sudo)");
+        println!("  --uninstall-service   Remove background system service (requires admin/sudo)");
+        println!("  -V, --version         Print version information");
+        println!("  -h, --help            Print this help message");
+        return;
+    }
+
     platform::run_cli(&args);
 }

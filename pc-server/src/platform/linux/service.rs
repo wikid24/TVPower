@@ -15,11 +15,16 @@ pub fn install_systemd_service() -> Result<(), String> {
             .map_err(|e| format!("Failed copying binary to {} (run with sudo): {}", target.display(), e))?;
     }
 
-    // udev rule so local desktop users in `input` group can also use /dev/uinput
+    // Ensure uinput module loads at boot & desktop users in `input` group can open /dev/uinput
+    let _ = fs::create_dir_all("/etc/modules-load.d");
+    let _ = fs::write("/etc/modules-load.d/tvpower-uinput.conf", "uinput\n");
+    let _ = Command::new("modprobe").arg("uinput").status();
     let udev = "KERNEL==\"uinput\", MODE=\"0660\", GROUP=\"input\", OPTIONS+=\"static_node=uinput\"\n";
     let _ = fs::write("/etc/udev/rules.d/99-tvpower-uinput.rules", udev);
     let _ = Command::new("udevadm").args(["control", "--reload-rules"]).status();
-    let _ = Command::new("udevadm").args(["trigger", "/dev/uinput"]).status();
+    let _ = Command::new("udevadm")
+        .args(["trigger", "--subsystem-match=misc", "--sysname-match=uinput"])
+        .status();
 
     let unit = "\
 [Unit]
@@ -63,6 +68,7 @@ pub fn uninstall_systemd_service() -> Result<(), String> {
         .status();
     let _ = fs::remove_file("/etc/systemd/system/tvpower-server.service");
     let _ = fs::remove_file("/etc/udev/rules.d/99-tvpower-uinput.rules");
+    let _ = fs::remove_file("/etc/modules-load.d/tvpower-uinput.conf");
     let _ = Command::new("systemctl").args(["daemon-reload"]).status();
     println!("Removed tvpower-server.service.");
     Ok(())

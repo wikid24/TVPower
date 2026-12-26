@@ -123,7 +123,7 @@ pub fn set_audio_device(device_id: &str) -> bool {
         return false;
     }
     let ok = Command::new("pactl")
-        .args(["set-default-sink", "--", device_id])
+        .args(["--", "set-default-sink", device_id])
         .status()
         .map(|s| s.success())
         .unwrap_or(false);
@@ -134,7 +134,7 @@ pub fn set_audio_device(device_id: &str) -> bool {
                 if let Some(stream_id) = line.split_whitespace().next() {
                     if stream_id.chars().all(|c| c.is_ascii_digit()) {
                         let _ = Command::new("pactl")
-                            .args(["move-sink-input", "--", stream_id, device_id])
+                            .args(["--", "move-sink-input", stream_id, device_id])
                             .status();
                     }
                 }

@@ -1119,6 +1119,55 @@ fn collect_lnk_files(dir: &Path, depth: usize, out: &mut Vec<PcApp>, seen_names:
 }
 
 #[cfg(not(windows))]
+fn resolve_linux_icon_png(icon_spec: &str) -> Option<PathBuf> {
+    let spec = icon_spec.trim();
+    if spec.is_empty() || spec.contains("..") {
+        return None;
+    }
+    let is_raster = |p: &Path| {
+        matches!(
+            p.extension().and_then(|s| s.to_str()).map(|s| s.to_ascii_lowercase()).as_deref(),
+            Some("png") | Some("jpg") | Some("jpeg")
+        ) && p.is_file()
+    };
+    let direct = PathBuf::from(spec);
+    if direct.is_absolute() {
+        return if is_raster(&direct) { Some(direct) } else { None };
+    }
+    if spec.contains('/') || spec.contains('\\') {
+        return None;
+    }
+    let stem = spec.strip_suffix(".png").unwrap_or(spec);
+    let file_png = format!("{}.png", stem);
+    let mut icon_roots = Vec::new();
+    if let Ok(home) = std::env::var("HOME") {
+        icon_roots.push(PathBuf::from(home).join(".local/share/icons"));
+    }
+    icon_roots.push(PathBuf::from("/usr/share/icons"));
+    let themes = ["hicolor", "PiXflat", "Adwaita", "Papirus", "breeze", "Yaru"];
+    let sizes = ["128x128", "64x64", "48x48", "96x96", "256x256", "32x32"];
+    for root in &icon_roots {
+        for theme in &themes {
+            let theme_dir = root.join(theme);
+            if !theme_dir.is_dir() {
+                continue;
+            }
+            for size in &sizes {
+                let candidate = theme_dir.join(size).join("apps").join(&file_png);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    let pixmap = PathBuf::from("/usr/share/pixmaps").join(&file_png);
+    if pixmap.is_file() {
+        return Some(pixmap);
+    }
+    None
+}
+
+#[cfg(not(windows))]
 fn discover_linux_desktop_apps() -> Vec<PcApp> {
     let mut dirs = vec![PathBuf::from("/usr/share/applications")];
     if let Ok(home) = std::env::var("HOME") {
@@ -1140,6 +1189,7 @@ fn discover_linux_desktop_apps() -> Vec<PcApp> {
             };
             let mut in_entry = false;
             let mut name: Option<String> = None;
+            let mut icon_spec: Option<String> = None;
             let mut is_app = false;
             let mut hidden = false;
             for line in text.lines() {
@@ -1159,6 +1209,10 @@ fn discover_linux_desktop_apps() -> Vec<PcApp> {
                     if name.is_none() && !n.trim().is_empty() {
                         name = Some(n.trim().to_string());
                     }
+                } else if let Some(ic) = t.strip_prefix("Icon=") {
+                    if icon_spec.is_none() && !ic.trim().is_empty() {
+                        icon_spec = Some(ic.trim().to_string());
+                    }
                 }
             }
             if is_app && !hidden {
@@ -1166,13 +1220,14 @@ fn discover_linux_desktop_apps() -> Vec<PcApp> {
                     if !is_shortcut_noise(&n) && seen_names.insert(n.to_ascii_lowercase()) {
                         let target = path.to_string_lossy().to_string();
                         let id = format!("app:{}", fnv1a_hex(&target));
+                        let icon_path = icon_spec.as_deref().and_then(resolve_linux_icon_png);
                         apps.push(PcApp {
                             id,
                             name: n,
                             kind: "app".into(),
                             steam_appid: None,
                             target,
-                            icon_path: None,
+                            icon_path,
                         });
                     }
                 }
