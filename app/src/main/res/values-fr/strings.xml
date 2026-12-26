@@ -1322,4 +1322,41 @@
     <string name="air_mouse_btn_size_large">Grand (Portée du pouce)</string>
     <string name="air_mouse_btn_size_xl">Très grand</string>
     <string name="air_mouse_options_title">Options Air Mouse</string>
+
+    <!-- Volume Passthrough / Separate Volume Target -->
+    <string name="settings_volume_target">Cible du volume</string>
+    <string name="settings_volume_target_default">Cet appareil (Par défaut)</string>
+    <string name="settings_volume_target_sub">Rediriger le volume et le mode muet vers un autre TV ou PC enregistré</string>
+    <string name="volume_target_routed_toast_fmt">Volume redirigé vers %1$s</string>
+    <string name="volume_target_reset_toast">Volume rétabli sur cet appareil</string>
+
+    <!-- In-App Media Library Browser (Kodi, Plex, Jellyfin) -->
+    <string name="remote_library">Bibliothèque</string>
+    <string name="remote_browse_library">Parcourir la bibliothèque multimédia</string>
+    <string name="media_lib_title_fmt">Bibliothèque %1$s</string>
+    <string name="media_lib_search_hint">Rechercher films, séries, épisodes…</string>
+    <string name="media_lib_section_recent">Récents</string>
+    <string name="media_lib_section_movies">Films</string>
+    <string name="media_lib_section_shows">Séries</string>
+    <string name="media_lib_section_music">Musique</string>
+    <string name="media_lib_loading">Chargement de la bibliothèque…</string>
+    <string name="media_lib_empty">Aucun élément trouvé</string>
+    <string name="media_lib_play_on_fmt">▶  Lire sur %1$s</string>
+    <string name="media_lib_playing_fmt">Lecture de « %1$s » sur %2$s</string>
+    <string name="media_lib_season_fmt">Saison %1$d</string>
+    <string name="media_lib_episode_code_fmt">S%1$02dE%2$02d</string>
+    <string name="media_lib_runtime_fmt">%1$d min</string>
+    <string name="media_lib_server_btn">Serveur</string>
+    <string name="media_lib_plex_setup_title">Connecter Plex Media Server</string>
+    <string name="media_lib_plex_setup_sub">Saisissez l\'IP locale de votre Plex Media Server (port 32400) pour parcourir vos bibliothèques et lire sur %1$s.</string>
+    <string name="media_lib_plex_server_hint">192.168.1.x:32400</string>
+    <string name="media_lib_plex_token_hint">X-Plex-Token (facultatif si l\'accès LAN est ouvert)</string>
+    <string name="media_lib_plex_discover">Détecter</string>
+    <string name="media_lib_plex_discovering">Recherche du serveur Plex sur le réseau…</string>
+    <string name="media_lib_plex_not_found">Aucun serveur Plex trouvé — saisissez l\'IP manuellement</string>
+    <string name="media_lib_plex_connect">Connecter le serveur</string>
+    <string name="media_lib_invalid_server">Saisissez une adresse IP locale valide</string>
+    <string name="media_lib_back">Retour</string>
+    <string name="media_lib_retry">Réessayer</string>
+    <string name="media_lib_clear_search">Effacer la recherche</string>
 </resources>

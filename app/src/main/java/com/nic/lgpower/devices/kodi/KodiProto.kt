@@ -146,6 +146,281 @@ internal object KodiProto {
     fun executeAddonJson(addonId: String): String =
         rpc("Addons.ExecuteAddon", JSONObject().put("addonid", addonId))
 
+    // ─── In-App Media Library JSON-RPC Helpers ───────────────────────────────────
+
+    fun getRecentlyAddedMoviesJson(limit: Int = 30): String = rpc(
+        "VideoLibrary.GetRecentlyAddedMovies",
+        JSONObject()
+            .put("properties", JSONArray().put("title").put("year").put("runtime").put("rating").put("plot").put("art").put("thumbnail"))
+            .put("limits", JSONObject().put("start", 0).put("end", limit)),
+    )
+
+    fun getRecentlyAddedEpisodesJson(limit: Int = 25): String = rpc(
+        "VideoLibrary.GetRecentlyAddedEpisodes",
+        JSONObject()
+            .put("properties", JSONArray().put("title").put("showtitle").put("season").put("episode").put("runtime").put("rating").put("plot").put("art").put("thumbnail"))
+            .put("limits", JSONObject().put("start", 0).put("end", limit)),
+    )
+
+    fun getMoviesJson(search: String? = null, limit: Int = 80): String {
+        val params = JSONObject()
+            .put("properties", JSONArray().put("title").put("year").put("runtime").put("rating").put("plot").put("art").put("thumbnail"))
+            .put("sort", JSONObject().put("method", "sorttitle").put("order", "ascending"))
+            .put("limits", JSONObject().put("start", 0).put("end", limit))
+        if (!search.isNullOrBlank()) {
+            params.put("filter", JSONObject().put("operator", "contains").put("field", "title").put("value", search.trim()))
+        }
+        return rpc("VideoLibrary.GetMovies", params)
+    }
+
+    fun getTvShowsJson(search: String? = null, limit: Int = 80): String {
+        val params = JSONObject()
+            .put("properties", JSONArray().put("title").put("year").put("rating").put("plot").put("season").put("art").put("thumbnail"))
+            .put("sort", JSONObject().put("method", "sorttitle").put("order", "ascending"))
+            .put("limits", JSONObject().put("start", 0).put("end", limit))
+        if (!search.isNullOrBlank()) {
+            params.put("filter", JSONObject().put("operator", "contains").put("field", "title").put("value", search.trim()))
+        }
+        return rpc("VideoLibrary.GetTVShows", params)
+    }
+
+    fun getSeasonsJson(tvShowId: Int): String = rpc(
+        "VideoLibrary.GetSeasons",
+        JSONObject()
+            .put("tvshowid", tvShowId)
+            .put("properties", JSONArray().put("season").put("showtitle").put("episode").put("art").put("thumbnail"))
+            .put("sort", JSONObject().put("method", "season").put("order", "ascending")),
+    )
+
+    fun getEpisodesJson(tvShowId: Int, season: Int): String = rpc(
+        "VideoLibrary.GetEpisodes",
+        JSONObject()
+            .put("tvshowid", tvShowId)
+            .put("season", season)
+            .put("properties", JSONArray().put("title").put("showtitle").put("season").put("episode").put("runtime").put("rating").put("plot").put("art").put("thumbnail"))
+            .put("sort", JSONObject().put("method", "episode").put("order", "ascending")),
+    )
+
+    fun getAlbumsJson(search: String? = null, limit: Int = 80): String {
+        val params = JSONObject()
+            .put("properties", JSONArray().put("title").put("displayartist").put("year").put("thumbnail"))
+            .put("sort", JSONObject().put("method", "title").put("order", "ascending"))
+            .put("limits", JSONObject().put("start", 0).put("end", limit))
+        if (!search.isNullOrBlank()) {
+            params.put("filter", JSONObject().put("operator", "contains").put("field", "album").put("value", search.trim()))
+        }
+        return rpc("AudioLibrary.GetAlbums", params)
+    }
+
+    fun playerOpenMovieJson(movieId: Int): String =
+        rpc("Player.Open", JSONObject().put("item", JSONObject().put("movieid", movieId)))
+
+    fun playerOpenEpisodeJson(episodeId: Int): String =
+        rpc("Player.Open", JSONObject().put("item", JSONObject().put("episodeid", episodeId)))
+
+    fun playerOpenAlbumJson(albumId: Int): String =
+        rpc("Player.Open", JSONObject().put("item", JSONObject().put("albumid", albumId)))
+
+    private fun extractPosterUrl(item: JSONObject, endpoint: Endpoint?): String? {
+        endpoint ?: return null
+        val art = item.optJSONObject("art")
+        val raw = listOfNotNull(
+            art?.optString("poster")?.takeIf { it.isNotBlank() },
+            art?.optString("season.poster")?.takeIf { it.isNotBlank() },
+            art?.optString("tvshow.poster")?.takeIf { it.isNotBlank() },
+            art?.optString("thumb")?.takeIf { it.isNotBlank() },
+            item.optString("thumbnail").takeIf { it.isNotBlank() },
+        ).firstOrNull() ?: return null
+        return imageUrl(endpoint, raw)
+    }
+
+    private fun formatRating(raw: Double): String? =
+        if (raw > 0.0) String.format(java.util.Locale.US, "%.1f", raw) else null
+
+    fun parseMovies(
+        json: String,
+        endpoint: Endpoint? = null,
+        authHeader: String? = null,
+    ): List<com.nic.lgpower.devices.media.MediaLibraryItem> = runCatching {
+        val root = JSONObject(json)
+        if (root.has("error")) return emptyList()
+        val arr = root.optJSONObject("result")?.optJSONArray("movies") ?: return emptyList()
+        val out = ArrayList<com.nic.lgpower.devices.media.MediaLibraryItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optInt("movieid", -1)
+            if (id < 0) continue
+            val title = o.optString("title").ifBlank { o.optString("label") }.trim()
+            if (title.isEmpty()) continue
+            val year = o.optInt("year", 0).takeIf { it > 1800 }
+            val runtimeMin = o.optInt("runtime", 0).takeIf { it > 0 }?.let { (it + 30) / 60 }
+            out.add(
+                com.nic.lgpower.devices.media.MediaLibraryItem(
+                    id = "movie:$id",
+                    title = title,
+                    year = year,
+                    runtimeMinutes = runtimeMin,
+                    rating = formatRating(o.optDouble("rating", 0.0)),
+                    overview = o.optString("plot", "").trim(),
+                    kind = com.nic.lgpower.devices.media.MediaItemKind.MOVIE,
+                    posterUrl = extractPosterUrl(o, endpoint),
+                    playKey = id.toString(),
+                    authHeader = authHeader,
+                ),
+            )
+        }
+        out
+    }.getOrDefault(emptyList())
+
+    fun parseTvShows(
+        json: String,
+        endpoint: Endpoint? = null,
+        authHeader: String? = null,
+    ): List<com.nic.lgpower.devices.media.MediaLibraryItem> = runCatching {
+        val root = JSONObject(json)
+        if (root.has("error")) return emptyList()
+        val arr = root.optJSONObject("result")?.optJSONArray("tvshows") ?: return emptyList()
+        val out = ArrayList<com.nic.lgpower.devices.media.MediaLibraryItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optInt("tvshowid", -1)
+            if (id < 0) continue
+            val title = o.optString("title").ifBlank { o.optString("label") }.trim()
+            if (title.isEmpty()) continue
+            val year = o.optInt("year", 0).takeIf { it > 1800 }
+            val seasons = o.optInt("season", 0)
+            val sub = if (seasons > 0) "$seasons ${if (seasons == 1) "Season" else "Seasons"}" else ""
+            out.add(
+                com.nic.lgpower.devices.media.MediaLibraryItem(
+                    id = "show:$id",
+                    title = title,
+                    subtitle = sub,
+                    year = year,
+                    rating = formatRating(o.optDouble("rating", 0.0)),
+                    overview = o.optString("plot", "").trim(),
+                    kind = com.nic.lgpower.devices.media.MediaItemKind.SHOW,
+                    posterUrl = extractPosterUrl(o, endpoint),
+                    playKey = id.toString(),
+                    authHeader = authHeader,
+                ),
+            )
+        }
+        out
+    }.getOrDefault(emptyList())
+
+    fun parseSeasons(
+        json: String,
+        tvShowId: Int,
+        endpoint: Endpoint? = null,
+        authHeader: String? = null,
+    ): List<com.nic.lgpower.devices.media.MediaLibraryItem> = runCatching {
+        val root = JSONObject(json)
+        if (root.has("error")) return emptyList()
+        val arr = root.optJSONObject("result")?.optJSONArray("seasons") ?: return emptyList()
+        val out = ArrayList<com.nic.lgpower.devices.media.MediaLibraryItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val seasonNum = o.optInt("season", -1)
+            if (seasonNum < 0) continue
+            val showTitle = o.optString("showtitle", "").trim()
+            val label = o.optString("label").ifBlank { "Season $seasonNum" }.trim()
+            val epCount = o.optInt("episode", 0)
+            val sub = buildString {
+                if (showTitle.isNotEmpty()) append(showTitle)
+                if (epCount > 0) {
+                    if (isNotEmpty()) append(" · ")
+                    append("$epCount ${if (epCount == 1) "ep" else "eps"}")
+                }
+            }
+            out.add(
+                com.nic.lgpower.devices.media.MediaLibraryItem(
+                    id = "season:$tvShowId:$seasonNum",
+                    title = label,
+                    subtitle = sub,
+                    kind = com.nic.lgpower.devices.media.MediaItemKind.SEASON,
+                    posterUrl = extractPosterUrl(o, endpoint),
+                    playKey = "$tvShowId:$seasonNum",
+                    parentId = tvShowId.toString(),
+                    seasonNumber = seasonNum,
+                    authHeader = authHeader,
+                ),
+            )
+        }
+        out
+    }.getOrDefault(emptyList())
+
+    fun parseEpisodes(
+        json: String,
+        endpoint: Endpoint? = null,
+        authHeader: String? = null,
+    ): List<com.nic.lgpower.devices.media.MediaLibraryItem> = runCatching {
+        val root = JSONObject(json)
+        if (root.has("error")) return emptyList()
+        val arr = root.optJSONObject("result")?.optJSONArray("episodes") ?: return emptyList()
+        val out = ArrayList<com.nic.lgpower.devices.media.MediaLibraryItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optInt("episodeid", -1)
+            if (id < 0) continue
+            val title = o.optString("title").ifBlank { o.optString("label") }.trim()
+            if (title.isEmpty()) continue
+            val showTitle = o.optString("showtitle", "").trim()
+            val season = o.optInt("season", -1).takeIf { it >= 0 }
+            val ep = o.optInt("episode", -1).takeIf { it >= 0 }
+            val runtimeMin = o.optInt("runtime", 0).takeIf { it > 0 }?.let { (it + 30) / 60 }
+            out.add(
+                com.nic.lgpower.devices.media.MediaLibraryItem(
+                    id = "episode:$id",
+                    title = title,
+                    subtitle = showTitle,
+                    runtimeMinutes = runtimeMin,
+                    rating = formatRating(o.optDouble("rating", 0.0)),
+                    overview = o.optString("plot", "").trim(),
+                    kind = com.nic.lgpower.devices.media.MediaItemKind.EPISODE,
+                    posterUrl = extractPosterUrl(o, endpoint),
+                    playKey = id.toString(),
+                    seasonNumber = season,
+                    episodeNumber = ep,
+                    authHeader = authHeader,
+                ),
+            )
+        }
+        out
+    }.getOrDefault(emptyList())
+
+    fun parseAlbums(
+        json: String,
+        endpoint: Endpoint? = null,
+        authHeader: String? = null,
+    ): List<com.nic.lgpower.devices.media.MediaLibraryItem> = runCatching {
+        val root = JSONObject(json)
+        if (root.has("error")) return emptyList()
+        val arr = root.optJSONObject("result")?.optJSONArray("albums") ?: return emptyList()
+        val out = ArrayList<com.nic.lgpower.devices.media.MediaLibraryItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optInt("albumid", -1)
+            if (id < 0) continue
+            val title = o.optString("title").ifBlank { o.optString("label") }.trim()
+            if (title.isEmpty()) continue
+            val artist = o.optString("displayartist", "").trim()
+            val year = o.optInt("year", 0).takeIf { it > 1800 }
+            out.add(
+                com.nic.lgpower.devices.media.MediaLibraryItem(
+                    id = "album:$id",
+                    title = title,
+                    subtitle = artist,
+                    year = year,
+                    kind = com.nic.lgpower.devices.media.MediaItemKind.ALBUM,
+                    posterUrl = extractPosterUrl(o, endpoint),
+                    playKey = id.toString(),
+                    authHeader = authHeader,
+                ),
+            )
+        }
+        out
+    }.getOrDefault(emptyList())
+
     data class AudioState(val volume: Int, val muted: Boolean)
 
     fun hasRpcError(json: String): Boolean = runCatching {

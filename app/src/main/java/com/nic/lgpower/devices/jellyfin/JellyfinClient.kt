@@ -32,17 +32,20 @@ class JellyfinClient(
     companion object {
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
         private val EMPTY_BODY = ByteArray(0).toRequestBody(null)
-        private const val MAX_BODY_BYTES = 512 * 1024
+        private const val MAX_BODY_BYTES = 1024 * 1024
         private const val SESSION_CACHE_MS = 12_000L
 
         private data class CachedSession(val sessionId: String, val cachedAtMs: Long)
         private val resolvedSessionCache = ConcurrentHashMap<String, CachedSession>()
+        private val resolvedUserIdCache = ConcurrentHashMap<String, String>()
 
         fun clearSessionCache(address: String? = null) {
             if (address == null) {
                 resolvedSessionCache.clear()
+                resolvedUserIdCache.clear()
             } else {
                 resolvedSessionCache.keys.removeIf { it.startsWith("$address|") }
+                resolvedUserIdCache.keys.removeIf { it.startsWith("$address|") }
             }
         }
     }
@@ -228,6 +231,173 @@ class JellyfinClient(
     fun sendText(text: String, address: String = deviceAddress, authRaw: String = rawAuth): CommandResult {
         if (text.isEmpty()) return CommandResult.Success
         return sendGeneralCommand("SendString", mapOf("String" to text), address, authRaw)
+    }
+
+    // ─── In-App Media Library Browsing & Playback ────────────────────────────────
+
+    private fun resolveUserId(address: String, token: String): Pair<String?, String?> {
+        if (token.isBlank()) return null to "Check Jellyfin login or API key"
+        val cacheKey = "$address|${token.hashCode()}"
+        resolvedUserIdCache[cacheKey]?.let { return it to null }
+        val (meCode, meBody) = request("GET", "/Users/Me", address = address, token = token, timeoutMs = 3_500L)
+        if (meCode in 200..299 && meBody != null) {
+            JellyfinProto.parseUserId(meBody)?.let { uid ->
+                resolvedUserIdCache[cacheKey] = uid
+                return uid to null
+            }
+        }
+        if (meCode == 401 || meCode == 403) return null to "Check Jellyfin login or API key"
+        val (uCode, uBody) = request("GET", "/Users", address = address, token = token, timeoutMs = 3_500L)
+        if (uCode in 200..299 && uBody != null) {
+            JellyfinProto.parseUserId(uBody)?.let { uid ->
+                resolvedUserIdCache[cacheKey] = uid
+                return uid to null
+            }
+        }
+        return when {
+            uCode == 401 || uCode == 403 -> null to "Check Jellyfin login or API key"
+            meCode < 0 && uCode < 0 -> null to "Could not reach Jellyfin server"
+            else -> null to "Could not resolve Jellyfin user profile"
+        }
+    }
+
+    fun listLibrarySections(
+        address: String = deviceAddress,
+        authRaw: String = rawAuth,
+    ): com.nic.lgpower.devices.media.MediaLibraryResult<com.nic.lgpower.devices.media.MediaLibrarySection> {
+        val cfg = JellyfinProto.decodeAuth(authRaw)
+        val (uid, err) = resolveUserId(address, cfg.token)
+        if (uid == null) return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), err)
+        val (code, body) = request("GET", "/Users/$uid/Views", address = address, token = cfg.token, timeoutMs = 4_000L)
+        return when {
+            code in 200..299 && body != null ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(JellyfinProto.parseLibraryViews(body))
+            code == 401 || code == 403 ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Check Jellyfin login or API key")
+            code < 0 ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Could not reach Jellyfin server")
+            else ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Jellyfin returned HTTP $code")
+        }
+    }
+
+    fun browseLibrarySection(
+        sectionId: String,
+        address: String = deviceAddress,
+        authRaw: String = rawAuth,
+    ): com.nic.lgpower.devices.media.MediaLibraryResult<com.nic.lgpower.devices.media.MediaLibraryItem> {
+        val ep = JellyfinProto.parseEndpoint(address)
+            ?: return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Invalid Jellyfin address")
+        val cfg = JellyfinProto.decodeAuth(authRaw)
+        val (uid, err) = resolveUserId(address, cfg.token)
+        if (uid == null) return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), err)
+        val auth = JellyfinProto.authHeader(cfg.token)
+        val path = if (sectionId == "recent") {
+            "/Users/$uid/Items/Latest?Limit=40&Fields=Overview,ProductionYear,RunTimeTicks,CommunityRating&ImageTypeLimit=1"
+        } else {
+            if (!JellyfinProto.isValidSessionId(sectionId)) {
+                return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Invalid library section")
+            }
+            "/Users/$uid/Items?ParentId=$sectionId&SortBy=SortName&SortOrder=Ascending&Recursive=false&Fields=Overview,ProductionYear,RunTimeTicks,CommunityRating,ChildCount&Limit=80"
+        }
+        val (code, body) = request("GET", path, address = address, token = cfg.token, timeoutMs = 5_000L)
+        return when {
+            code in 200..299 && body != null ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(JellyfinProto.parseLibraryItems(body, ep, auth))
+            code == 401 || code == 403 ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Check Jellyfin login or API key")
+            code < 0 ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Could not reach Jellyfin server")
+            else ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Jellyfin returned HTTP $code")
+        }
+    }
+
+    fun listLibraryChildren(
+        item: com.nic.lgpower.devices.media.MediaLibraryItem,
+        address: String = deviceAddress,
+        authRaw: String = rawAuth,
+    ): com.nic.lgpower.devices.media.MediaLibraryResult<com.nic.lgpower.devices.media.MediaLibraryItem> {
+        val ep = JellyfinProto.parseEndpoint(address)
+            ?: return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Invalid Jellyfin address")
+        val cfg = JellyfinProto.decodeAuth(authRaw)
+        val (uid, err) = resolveUserId(address, cfg.token)
+        if (uid == null) return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), err)
+        if (!JellyfinProto.isValidSessionId(item.id)) {
+            return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList())
+        }
+        val auth = JellyfinProto.authHeader(cfg.token)
+        val path = when (item.kind) {
+            com.nic.lgpower.devices.media.MediaItemKind.SHOW ->
+                "/Shows/${item.id}/Seasons?UserId=$uid&Fields=ChildCount"
+            com.nic.lgpower.devices.media.MediaItemKind.SEASON -> {
+                val seriesId = item.parentId?.takeIf { JellyfinProto.isValidSessionId(it) }
+                if (seriesId != null) {
+                    "/Shows/$seriesId/Episodes?UserId=$uid&SeasonId=${item.id}&Fields=Overview,RunTimeTicks,CommunityRating"
+                } else {
+                    "/Users/$uid/Items?ParentId=${item.id}&SortBy=IndexNumber&Fields=Overview,RunTimeTicks,CommunityRating"
+                }
+            }
+            else -> return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList())
+        }
+        val (code, body) = request("GET", path, address = address, token = cfg.token, timeoutMs = 4_500L)
+        return when {
+            code in 200..299 && body != null ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(JellyfinProto.parseLibraryItems(body, ep, auth))
+            code == 401 || code == 403 ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Check Jellyfin login or API key")
+            code < 0 ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Could not reach Jellyfin server")
+            else ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Jellyfin returned HTTP $code")
+        }
+    }
+
+    fun searchLibrary(
+        query: String,
+        address: String = deviceAddress,
+        authRaw: String = rawAuth,
+    ): com.nic.lgpower.devices.media.MediaLibraryResult<com.nic.lgpower.devices.media.MediaLibraryItem> {
+        val q = query.trim()
+        if (q.isEmpty()) return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList())
+        val ep = JellyfinProto.parseEndpoint(address)
+            ?: return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Invalid Jellyfin address")
+        val cfg = JellyfinProto.decodeAuth(authRaw)
+        val (uid, err) = resolveUserId(address, cfg.token)
+        if (uid == null) return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), err)
+        val auth = JellyfinProto.authHeader(cfg.token)
+        val encoded = java.net.URLEncoder.encode(q, "UTF-8")
+        val path = "/Users/$uid/Items?SearchTerm=$encoded&Recursive=true&IncludeItemTypes=Movie,Series,Episode,MusicAlbum&Fields=Overview,ProductionYear,RunTimeTicks,CommunityRating,ChildCount&Limit=40"
+        val (code, body) = request("GET", path, address = address, token = cfg.token, timeoutMs = 4_500L)
+        return when {
+            code in 200..299 && body != null ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(JellyfinProto.parseLibraryItems(body, ep, auth))
+            code == 401 || code == 403 ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Check Jellyfin login or API key")
+            code < 0 ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Could not reach Jellyfin server")
+            else ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Jellyfin returned HTTP $code")
+        }
+    }
+
+    fun playLibraryItem(
+        item: com.nic.lgpower.devices.media.MediaLibraryItem,
+        address: String = deviceAddress,
+        authRaw: String = rawAuth,
+    ): CommandResult {
+        if (!JellyfinProto.isValidSessionId(item.playKey)) return CommandResult.Error("Invalid Jellyfin item ID")
+        val cfg = JellyfinProto.decodeAuth(authRaw)
+        val (sid, sidRes) = resolveSessionId(address, authRaw, forceRefresh = false)
+        if (sid == null || !JellyfinProto.isValidSessionId(sid)) return sidRes
+        val query = "?PlayCommand=PlayNow&ItemIds=${item.playKey}"
+        var (code, _) = request("POST", "/Sessions/$sid/Playing$query", address = address, token = cfg.token)
+        if (code == 404 || code == 400) {
+            val (freshSid, freshRes) = resolveSessionId(address, authRaw, forceRefresh = true)
+            if (freshSid == null || !JellyfinProto.isValidSessionId(freshSid)) return freshRes
+            code = request("POST", "/Sessions/$freshSid/Playing$query", address = address, token = cfg.token).first
+        }
+        return mapHttpResult(code)
     }
 
     private fun mapHttpResult(code: Int): CommandResult = when {

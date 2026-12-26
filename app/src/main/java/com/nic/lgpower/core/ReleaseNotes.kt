@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(120, "1.70.0", "2026-12-26", listOf(
+            "Added In-App Media Library Browsing for Kodi, Plex, and Jellyfin: tap Library on your remote to browse Recent items, Movies, TV Shows (with Show → Season → Episode drill-down), and Music with local LAN poster thumbnails, live search, plot/metadata previews, 1-tap playback, and LAN auto-discovery for Plex Media Server",
+            "Added Volume Passthrough / Separate Volume Target: route any device's Volume pill, Mute button, phone hardware volume keys, Home-Screen Widgets, Lock Screen Remote, and QuickPad to a different saved TV or PC (configured per device in Settings or by long-pressing Mute on the remote)",
+        )),
         Release(119, "1.69.2", "2026-12-24", listOf(
             "Expanded Air Mouse Left & Right click buttons upward into natural thumb-reach distance whenever Air Mouse is active across PC Trackpad (portrait & landscape), Shield/PC Couch touchpad, fullscreen overlay, and floating QuickPad — with per-device Compact / Medium / Large / Extra Large sizing in Settings and live resizing by long-pressing the Air pill",
             "Automatically paused Air Mouse aiming while typing on the Android keyboard (with paused status indicator and smooth resume stabilization on keyboard close) and locked screen orientation while Air Mouse is active so aiming never triggers accidental portrait↔landscape rotations",

@@ -57,23 +57,34 @@ object QuickActionExecutor {
         action: QuickAccessPrefs.MiniAction,
         deadlineMs: Long = 0L,
     ): ActionOutcome {
-        if (com.nic.lgpower.core.DemoMode.isDemoDevice(target)) {
-            WidgetConnectionStatus.recordResult(context.applicationContext, target.id, connected = true)
-            return ActionOutcome(true, target.name)
+        val isVolumeAction = action == QuickAccessPrefs.MiniAction.VOL_UP ||
+            action == QuickAccessPrefs.MiniAction.VOL_DOWN ||
+            action == QuickAccessPrefs.MiniAction.MUTE
+        val effectiveTarget = if (isVolumeAction) {
+            com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(prefs, target)
+        } else {
+            target
+        }
+        val volumeRedirected = effectiveTarget.id != target.id
+        if (com.nic.lgpower.core.DemoMode.isDemoDevice(effectiveTarget)) {
+            WidgetConnectionStatus.recordResult(context.applicationContext, effectiveTarget.id, connected = true)
+            return ActionOutcome(true, effectiveTarget.name)
         }
         val appCtx = context.applicationContext
         HeadlessIdleReaper.onBackgroundCommandStarted(appCtx)
         try {
-            TvHdmiLink.maybeTriggerAutoSwitch(appCtx, prefs, target.id, fromHeadless = true)
-            val driver = RemoteDriverRegistry.forDevice(target)
-            val outcome = driver?.executeAction(appCtx, prefs, target, action.toRemoteAction(), deadlineMs)
-                ?: ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_unsupported_device))
+            if (!volumeRedirected) {
+                TvHdmiLink.maybeTriggerAutoSwitch(appCtx, prefs, target.id, fromHeadless = true)
+            }
+            val driver = RemoteDriverRegistry.forDevice(effectiveTarget)
+            val outcome = driver?.executeAction(appCtx, prefs, effectiveTarget, action.toRemoteAction(), deadlineMs)
+                ?: ActionOutcome(false, effectiveTarget.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_unsupported_device))
             // Blind UDP Wake-on-LAN doesn't prove LAN reachability — don't poison home fingerprints or force dot green.
             if (!outcome.wolSent) {
-                if (outcome.ok && !TvStore.isBtPc(target)) {
+                if (outcome.ok && !TvStore.isBtPc(effectiveTarget)) {
                     HomeNetworkDetector.recordHomeNetwork(appCtx, prefs)
                 }
-                WidgetConnectionStatus.recordResult(appCtx, target.id, connected = outcome.ok)
+                WidgetConnectionStatus.recordResult(appCtx, effectiveTarget.id, connected = outcome.ok)
             }
             return outcome
         } finally {

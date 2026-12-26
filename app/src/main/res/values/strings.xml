@@ -1346,4 +1346,41 @@
     <string name="air_mouse_btn_size_large">Large (Thumb Reach)</string>
     <string name="air_mouse_btn_size_xl">Extra Large</string>
     <string name="air_mouse_options_title">Air Mouse Options</string>
+
+    <!-- Volume Passthrough / Separate Volume Target -->
+    <string name="settings_volume_target">Volume Target</string>
+    <string name="settings_volume_target_default">This device (Default)</string>
+    <string name="settings_volume_target_sub">Route volume &amp; mute to another saved TV or PC</string>
+    <string name="volume_target_routed_toast_fmt">Volume routed to %1$s</string>
+    <string name="volume_target_reset_toast">Volume set back to this device</string>
+
+    <!-- In-App Media Library Browser (Kodi, Plex, Jellyfin) -->
+    <string name="remote_library">Library</string>
+    <string name="remote_browse_library">Browse media library</string>
+    <string name="media_lib_title_fmt">%1$s Library</string>
+    <string name="media_lib_search_hint">Search movies, shows, episodes…</string>
+    <string name="media_lib_section_recent">Recent</string>
+    <string name="media_lib_section_movies">Movies</string>
+    <string name="media_lib_section_shows">TV Shows</string>
+    <string name="media_lib_section_music">Music</string>
+    <string name="media_lib_loading">Loading library…</string>
+    <string name="media_lib_empty">No items found</string>
+    <string name="media_lib_play_on_fmt">▶  Play on %1$s</string>
+    <string name="media_lib_playing_fmt">Playing \"%1$s\" on %2$s</string>
+    <string name="media_lib_season_fmt">Season %1$d</string>
+    <string name="media_lib_episode_code_fmt">S%1$02dE%2$02d</string>
+    <string name="media_lib_runtime_fmt">%1$d min</string>
+    <string name="media_lib_server_btn">Server</string>
+    <string name="media_lib_plex_setup_title">Connect Plex Media Server</string>
+    <string name="media_lib_plex_setup_sub">Enter your local Plex Media Server IP (port 32400) to browse libraries and cast straight to %1$s.</string>
+    <string name="media_lib_plex_server_hint">192.168.1.x:32400</string>
+    <string name="media_lib_plex_token_hint">X-Plex-Token (optional if local auth disabled)</string>
+    <string name="media_lib_plex_discover">Auto-Discover</string>
+    <string name="media_lib_plex_discovering">Scanning LAN for Plex Server…</string>
+    <string name="media_lib_plex_not_found">No Plex Server found on LAN — enter IP manually</string>
+    <string name="media_lib_plex_connect">Connect Server</string>
+    <string name="media_lib_invalid_server">Enter a valid local LAN IP address</string>
+    <string name="media_lib_back">Back</string>
+    <string name="media_lib_retry">Retry</string>
+    <string name="media_lib_clear_search">Clear search</string>
 </resources>

@@ -114,7 +114,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                     keyExecutor.execute {
                         try {
                             runKey(queuedAt) {
-                                dispatchActiveRemoteKey(if (up) RemoteKey.VOL_UP else RemoteKey.VOL_DOWN)
+                                dispatchVolumeRemoteKey(if (up) RemoteKey.VOL_UP else RemoteKey.VOL_DOWN)
                             }
                         }
                         finally { volumeSending.set(false) }
@@ -124,17 +124,14 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                     volumeSentLevel = level
                     AppExecutors.io {
                         try {
-                            val dev = TvStore.active(appPrefs)
-                            if (dev != null) {
-                                RemoteDriverRegistry.forDevice(dev)?.setVolume(this@setupMainPillsAndTouchpads, appPrefs, dev, level)
-                            }
+                            dispatchVolumeSet(level)
                         } finally { volumeSending.set(false) }
                     }
                 }
             }
             if (volumeStepping && !volumeDragging && volumeDragLevel == volumeSentLevel) {
                 volumeSendRunnable = null
-                if (lgMode) scheduleVolumeRefresh()
+                if (activeVolumeTarget()?.let { TvStore.isLgTv(it) } == true) scheduleVolumeRefresh()
                 return
             }
             statusHandler.postDelayed(this, if (volumeStepping) 80 else 50)
@@ -144,21 +141,26 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         pillId = R.id.volume_pill,
         barId  = R.id.volume_bar,
         getLevel = { currentVolume },
-        onTapUp   = { currentVolume?.let { setVolumeState((it + 1).coerceIn(0, 100), currentMuted) }
+        onTapUp   = {
+                      val redirected = isVolumeRedirected()
+                      currentVolume?.let { setVolumeState((it + 1).coerceIn(0, 100), currentMuted, persist = !redirected) }
                       val queuedAt = keyGate.now()
                       keyExecutor.execute {
-                          runKey(queuedAt) { dispatchActiveRemoteKey(RemoteKey.VOL_UP) }
-                          if (lgMode) scheduleVolumeRefresh()
+                          runKey(queuedAt) { dispatchVolumeRemoteKey(RemoteKey.VOL_UP) }
+                          if (activeVolumeTarget()?.let { TvStore.isLgTv(it) } == true) scheduleVolumeRefresh()
                       } },
-        onTapDown = { currentVolume?.let { setVolumeState((it - 1).coerceIn(0, 100), currentMuted) }
+        onTapDown = {
+                      val redirected = isVolumeRedirected()
+                      currentVolume?.let { setVolumeState((it - 1).coerceIn(0, 100), currentMuted, persist = !redirected) }
                       val queuedAt = keyGate.now()
                       keyExecutor.execute {
-                          runKey(queuedAt) { dispatchActiveRemoteKey(RemoteKey.VOL_DOWN) }
-                          if (lgMode) scheduleVolumeRefresh()
+                          runKey(queuedAt) { dispatchVolumeRemoteKey(RemoteKey.VOL_DOWN) }
+                          if (activeVolumeTarget()?.let { TvStore.isLgTv(it) } == true) scheduleVolumeRefresh()
                       } },
         onDragEnd = { level ->
             volumeDragging = false
-            if (activeMode.caps.supportsExactVolumeSlider || shieldMode) setVolumeState(level, currentMuted)
+            val redirected = isVolumeRedirected()
+            if (activeVolumeSupportsExactSlider()) setVolumeState(level, currentMuted, persist = !redirected)
             if (volumeStepping) {
                 volumeDragLevel = level
                 if (volumeSendRunnable == null) {
@@ -174,21 +176,17 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                 // this one the TV ends up at the older level, so wait it out first.
                 val until = System.currentTimeMillis() + 1_500
                 while (volumeSending.get() && System.currentTimeMillis() < until) Thread.sleep(20)
-                val dev = TvStore.active(appPrefs)
-                if (dev != null) {
-                    RemoteDriverRegistry.forDevice(dev)?.setVolume(this@setupMainPillsAndTouchpads, appPrefs, dev, level)
-                    if (lgMode) {
-                        client.settleVolume(level)
-                        scheduleVolumeRefresh()
-                    }
-                }
+                dispatchVolumeSet(level)
             }
         },
         onDragMove = { level ->
             if (!volumeDragging) {
                 volumeDragging = true
                 if (volumeSendRunnable == null) {
-                    volumeStepping = !activeMode.caps.supportsExactVolumeSlider || (lgMode && client.volumeNeedsKeys)
+                    val target = activeVolumeTarget()
+                    val exactSlider = target?.let { com.nic.lgpower.core.DeviceCapabilities.forDevice(it).supportsExactVolumeSlider } == true
+                    val activeLgArc = !isVolumeRedirected() && lgMode && client.volumeNeedsKeys
+                    volumeStepping = !exactSlider || activeLgArc
                     if (volumeStepping) volumeSentLevel = currentVolume ?: level
                 }
             }
@@ -201,17 +199,45 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         sliderEnabled = { true },
         swipeEnabled = { TvStore.devBool(appPrefs, PREF_VOLUME_SWIPE, true) }
     )
-    findViewById<View>(R.id.btn_mute).setOnClickListener {
-        val nextMuted = !currentMuted
-        val v = currentVolume
-        if (v != null && (activeMode.caps.supportsExactVolumeSlider || shieldMode)) setVolumeState(v, nextMuted) else applyMuteUi(nextMuted)
-        sendKeyCommand {
-            val r = dispatchActiveRemoteKey(RemoteKey.MUTE)
-            if (lgMode) {
-                statusHandler.removeCallbacks(volumeRefreshRunnable)
-                statusHandler.postDelayed(volumeRefreshRunnable, 1500)
+    findViewById<View>(R.id.btn_mute).apply {
+        setOnClickListener {
+            val nextMuted = !currentMuted
+            val v = currentVolume
+            val redirected = isVolumeRedirected()
+            if (v != null && activeVolumeSupportsExactSlider()) setVolumeState(v, nextMuted, persist = !redirected) else applyMuteUi(nextMuted)
+            sendKeyCommand {
+                val r = dispatchVolumeRemoteKey(RemoteKey.MUTE)
+                if (activeVolumeTarget()?.let { TvStore.isLgTv(it) } == true) {
+                    statusHandler.removeCallbacks(volumeRefreshRunnable)
+                    statusHandler.postDelayed(volumeRefreshRunnable, 1500)
+                }
+                r
             }
-            r
+        }
+        setOnLongClickListener { v ->
+            val active = TvStore.active(appPrefs) ?: return@setOnLongClickListener false
+            val targets = com.nic.lgpower.devices.VolumeTargetLink.eligibleTargets(appPrefs, active.id)
+            if (targets.isEmpty()) return@setOnLongClickListener false
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            val currentTargetId = com.nic.lgpower.devices.VolumeTargetLink.getTargetId(appPrefs, active.id)
+            val items = buildList {
+                add(Triple("", getString(R.string.settings_volume_target_default), currentTargetId == null))
+                targets.forEach { dev ->
+                    add(Triple(dev.id, dev.name, dev.id == currentTargetId))
+                }
+            }
+            showPickerSheet(getString(R.string.settings_volume_target), items) { picked ->
+                com.nic.lgpower.devices.VolumeTargetLink.setTargetId(appPrefs, active.id, picked.ifBlank { null })
+                if (picked.isBlank()) {
+                    Toast.makeText(this@setupMainPillsAndTouchpads, getString(R.string.volume_target_reset_toast), Toast.LENGTH_SHORT).show()
+                    vOrNull<TextView>(R.id.volume_label)?.text = if (lgMode) (currentVolume?.toString() ?: "") else ""
+                } else {
+                    val chosenName = targets.firstOrNull { it.id == picked }?.name ?: ""
+                    Toast.makeText(this@setupMainPillsAndTouchpads, getString(R.string.volume_target_routed_toast_fmt, chosenName), Toast.LENGTH_SHORT).show()
+                    refreshRedirectedVolumeState()
+                }
+            }
+            true
         }
     }
 
@@ -274,9 +300,13 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         }
     }
 
-    // Media row toggle button (TVs with a bottom extras row swap in the 4-button media row)
+    // Media row toggle button (TVs swap in the 4-button media row; Kodi/Plex/Jellyfin open Library Browser)
     findViewById<View>(R.id.btn_media).setOnClickListener {
         it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        if (kodiMode || plexMode || jellyfinMode) {
+            showMediaLibrarySheet()
+            return@setOnClickListener
+        }
         if (!colorRowJustDismissed) {
             slideRowId = R.id.media_buttons_row
             colorRowOpen = true

@@ -791,9 +791,10 @@ internal fun MainActivity.setupPillDrag(
                         val level = ((1f - event.y / pillHeightPx) * 100).toInt().coerceIn(0, 100)
                         onDragEnd(level)
                         // Clear temporary swipe gauge on stepping-only volume devices so a fake % never freezes on screen
-                        if (pillId == R.id.volume_pill && !activeMode.caps.supportsExactVolumeSlider && !shieldMode) {
+                        if (pillId == R.id.volume_pill && !activeVolumeSupportsExactSlider()) {
                             setPillBarLevel(bar, 0)
-                            ((pill.parent as? android.view.ViewGroup)?.getChildAt(0) as? TextView)?.text = ""
+                            ((pill.parent as? android.view.ViewGroup)?.getChildAt(0) as? TextView)?.text =
+                                if (isVolumeRedirected()) (activeVolumeTarget()?.name?.take(8) ?: "") else ""
                         }
                     } else if (!swipeIgnored && !didHoldRepeat) {
                         if (event.y < pillHeightPx / 2f) onTapUp() else onTapDown()
@@ -808,9 +809,10 @@ internal fun MainActivity.setupPillDrag(
                 if (wasDragging && sliderEnabled()) {
                     val level = ((1f - event.y / pillHeightPx) * 100).toInt().coerceIn(0, 100)
                     onDragEnd(level)
-                    if (pillId == R.id.volume_pill && !activeMode.caps.supportsExactVolumeSlider && !shieldMode) {
+                    if (pillId == R.id.volume_pill && !activeVolumeSupportsExactSlider()) {
                         setPillBarLevel(bar, 0)
-                        ((pill.parent as? android.view.ViewGroup)?.getChildAt(0) as? TextView)?.text = ""
+                        ((pill.parent as? android.view.ViewGroup)?.getChildAt(0) as? TextView)?.text =
+                            if (isVolumeRedirected()) (activeVolumeTarget()?.name?.take(8) ?: "") else ""
                     }
                 }
                 onActionUp?.invoke()

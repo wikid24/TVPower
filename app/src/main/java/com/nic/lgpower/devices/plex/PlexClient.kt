@@ -27,9 +27,44 @@ class PlexClient(
     val targetClientId: String get() = pinnedTarget?.clientKey ?: (prefs.getString(AppPrefs.KEY_CLIENT_KEY, "") ?: "")
 
     companion object {
-        private const val MAX_BODY_BYTES = 256 * 1024
+        private const val MAX_BODY_BYTES = 1024 * 1024
+        private const val PREF_PLEX_SERVER_ADDR = "plex_server_addr_"
+        private const val PREF_PLEX_SERVER_TOKEN = "plex_server_token_"
         private val lastKnownVolumeByHost = ConcurrentHashMap<String, Int>()
         private val lastUnmutedVolumeByHost = ConcurrentHashMap<String, Int>()
+        private val serverMachineIdCache = ConcurrentHashMap<String, String>()
+
+        fun getServerAddress(prefs: android.content.SharedPreferences, deviceId: String?): String =
+            if (deviceId.isNullOrBlank()) "" else prefs.getString("$PREF_PLEX_SERVER_ADDR$deviceId", "") ?: ""
+
+        fun setServerAddress(prefs: android.content.SharedPreferences, deviceId: String, address: String?) {
+            if (deviceId.isBlank()) return
+            val ed = prefs.edit()
+            val trimmed = address?.trim().orEmpty()
+            if (trimmed.isEmpty()) ed.remove("$PREF_PLEX_SERVER_ADDR$deviceId")
+            else ed.putString("$PREF_PLEX_SERVER_ADDR$deviceId", trimmed)
+            ed.apply()
+        }
+
+        fun getServerToken(prefs: android.content.SharedPreferences, deviceId: String?): String =
+            if (deviceId.isNullOrBlank()) "" else prefs.getString("$PREF_PLEX_SERVER_TOKEN$deviceId", "") ?: ""
+
+        fun setServerToken(prefs: android.content.SharedPreferences, deviceId: String, token: String?) {
+            if (deviceId.isBlank()) return
+            val ed = prefs.edit()
+            val trimmed = token?.trim().orEmpty()
+            if (trimmed.isEmpty()) ed.remove("$PREF_PLEX_SERVER_TOKEN$deviceId")
+            else ed.putString("$PREF_PLEX_SERVER_TOKEN$deviceId", trimmed)
+            ed.apply()
+        }
+
+        fun removeForDevice(prefs: android.content.SharedPreferences, deviceId: String) {
+            if (deviceId.isBlank()) return
+            prefs.edit()
+                .remove("$PREF_PLEX_SERVER_ADDR$deviceId")
+                .remove("$PREF_PLEX_SERVER_TOKEN$deviceId")
+                .apply()
+        }
     }
 
     private fun lanClientFor(host: String, timeoutMs: Long = 2_200L): OkHttpClient =
@@ -142,6 +177,230 @@ class PlexClient(
             lastUnmutedVolumeByHost[ep.formatted()] ?: 50
         }
         return setVolume(target, address, targetId)
+    }
+
+    // ─── Plex Media Server (PMS) Auto-Discovery, Library Browsing & Casting ─────
+
+    private fun getFromServer(
+        url: String,
+        host: String,
+        token: String,
+        timeoutMs: Long = 4_500L,
+    ): Pair<Int, String?> = runCatching {
+        val rb = Request.Builder()
+            .url(url)
+            .get()
+            .header("Accept", "application/json")
+            .header("X-Plex-Client-Identifier", PlexProto.CLIENT_IDENTIFIER)
+            .header("X-Plex-Device-Name", PlexProto.CLIENT_NAME)
+            .header("X-Plex-Product", PlexProto.CLIENT_PRODUCT)
+            .header("X-Plex-Version", PlexProto.CLIENT_VERSION)
+        val safeToken = token.filter { it.code in 0x21..0x7E }
+        if (safeToken.isNotBlank()) rb.header("X-Plex-Token", safeToken)
+        lanClientFor(host, timeoutMs).newCall(rb.build()).execute().use { resp ->
+            resp.code to AppHttp.readBoundedUtf8(resp.body, MAX_BODY_BYTES)
+        }
+    }.getOrDefault(-1 to null)
+
+    /** Discovers local Plex Media Servers via UDP GDM (port 32414) + probing the player host on port 32400. */
+    fun discoverLanServers(
+        playerAddress: String = deviceAddress,
+        timeoutMs: Long = 1_400L,
+    ): List<PlexProto.GdmServer> {
+        val found = LinkedHashMap<String, PlexProto.GdmServer>()
+        runCatching {
+            java.net.DatagramSocket().use { sock ->
+                sock.broadcast = true
+                sock.soTimeout = 350
+                val bytes = PlexProto.GDM_QUERY.toByteArray(Charsets.UTF_8)
+                listOf(PlexProto.GDM_MULTICAST_ADDR, "255.255.255.255").forEach { addr ->
+                    runCatching {
+                        val dp = java.net.DatagramPacket(
+                            bytes,
+                            bytes.size,
+                            java.net.InetAddress.getByName(addr),
+                            PlexProto.GDM_SERVER_PORT,
+                        )
+                        sock.send(dp)
+                    }
+                }
+                val buf = ByteArray(2048)
+                val deadline = System.currentTimeMillis() + timeoutMs
+                while (System.currentTimeMillis() < deadline) {
+                    val pkt = java.net.DatagramPacket(buf, buf.size)
+                    try {
+                        sock.receive(pkt)
+                        val sender = pkt.address?.hostAddress ?: continue
+                        val text = String(pkt.data, 0, pkt.length, Charsets.UTF_8)
+                        PlexProto.parseGdmServerResponse(text, sender)?.let { srv ->
+                            found.putIfAbsent(srv.address, srv)
+                        }
+                    } catch (_: java.net.SocketTimeoutException) {
+                        break
+                    }
+                }
+            }
+        }
+        // Also probe player host on port 32400 (common on Shield / HTPC running both server & player)
+        PlexProto.parseEndpoint(playerAddress)?.let { playerEp ->
+            val candidate = PlexProto.Endpoint(playerEp.host, PlexProto.DEFAULT_SERVER_PORT)
+            val key = "${candidate.host}:${candidate.port}"
+            if (!found.containsKey(key)) {
+                val (code, body) = getFromServer(PlexProto.serverIdentityUrl(candidate), candidate.host, "", timeoutMs = 1_200L)
+                if (code in 200..299 && body != null) {
+                    val mid = PlexProto.parseServerMachineId(body).orEmpty()
+                    found[key] = PlexProto.GdmServer(candidate.host, candidate.port, "Plex Media Server", mid)
+                }
+            }
+        }
+        return found.values.toList()
+    }
+
+    private fun resolveServerEndpoint(deviceId: String?): Pair<PlexProto.Endpoint?, String> {
+        val savedAddr = getServerAddress(prefs, deviceId)
+        val token = getServerToken(prefs, deviceId)
+        val parsed = PlexProto.parseServerEndpoint(savedAddr)
+        if (parsed != null) return parsed to token
+        // Attempt silent auto-discovery once if user hasn't configured a server yet
+        val discovered = discoverLanServers(deviceAddress, timeoutMs = 1_000L).firstOrNull()
+        if (discovered != null && !deviceId.isNullOrBlank()) {
+            setServerAddress(prefs, deviceId, discovered.address)
+            if (discovered.machineIdentifier.isNotBlank()) {
+                serverMachineIdCache[discovered.address] = discovered.machineIdentifier
+            }
+            return PlexProto.Endpoint(discovered.ip, discovered.port) to token
+        }
+        return null to token
+    }
+
+    fun listLibrarySections(
+        deviceId: String?,
+    ): com.nic.lgpower.devices.media.MediaLibraryResult<com.nic.lgpower.devices.media.MediaLibrarySection> {
+        val (ep, token) = resolveServerEndpoint(deviceId)
+        if (ep == null) {
+            return com.nic.lgpower.devices.media.MediaLibraryResult(
+                items = emptyList(),
+                error = "Connect your Plex Media Server to browse libraries",
+                needsServerSetup = true,
+            )
+        }
+        val (code, body) = getFromServer(PlexProto.serverSectionsUrl(ep), ep.host, token)
+        return when {
+            code in 200..299 && body != null ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(PlexProto.parseLibrarySections(body))
+            code == 401 || code == 403 ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(
+                    emptyList(),
+                    "Plex Media Server requires an X-Plex-Token",
+                    needsServerSetup = true,
+                )
+            code < 0 ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(
+                    emptyList(),
+                    "Could not reach Plex Media Server at ${ep.host}:${ep.port}",
+                    needsServerSetup = true,
+                )
+            else ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Plex Server returned HTTP $code")
+        }
+    }
+
+    fun browseLibrarySection(
+        deviceId: String?,
+        sectionId: String,
+    ): com.nic.lgpower.devices.media.MediaLibraryResult<com.nic.lgpower.devices.media.MediaLibraryItem> {
+        val (ep, token) = resolveServerEndpoint(deviceId)
+        if (ep == null) return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), needsServerSetup = true)
+        val url = if (sectionId == "recent") {
+            PlexProto.serverRecentlyAddedUrl(ep, 40)
+        } else {
+            PlexProto.serverSectionItemsUrl(ep, sectionId, 80)
+        }
+        val (code, body) = getFromServer(url, ep.host, token)
+        return mapServerItems(code, body, ep, token)
+    }
+
+    fun listLibraryChildren(
+        deviceId: String?,
+        item: com.nic.lgpower.devices.media.MediaLibraryItem,
+    ): com.nic.lgpower.devices.media.MediaLibraryResult<com.nic.lgpower.devices.media.MediaLibraryItem> {
+        val (ep, token) = resolveServerEndpoint(deviceId)
+        if (ep == null) return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), needsServerSetup = true)
+        val (code, body) = getFromServer(PlexProto.serverChildrenUrl(ep, item.playKey), ep.host, token)
+        return mapServerItems(code, body, ep, token)
+    }
+
+    fun searchLibrary(
+        deviceId: String?,
+        query: String,
+    ): com.nic.lgpower.devices.media.MediaLibraryResult<com.nic.lgpower.devices.media.MediaLibraryItem> {
+        val q = query.trim()
+        if (q.isEmpty()) return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList())
+        val (ep, token) = resolveServerEndpoint(deviceId)
+        if (ep == null) return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), needsServerSetup = true)
+        val (code, body) = getFromServer(PlexProto.serverSearchUrl(ep, q, 30), ep.host, token)
+        return when {
+            code in 200..299 && body != null ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(PlexProto.parseSearchHubItems(body, ep, token))
+            code == 401 || code == 403 ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Plex Media Server requires an X-Plex-Token", needsServerSetup = true)
+            code < 0 ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Could not reach Plex Media Server")
+            else ->
+                com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Plex Server returned HTTP $code")
+        }
+    }
+
+    fun playLibraryItem(
+        deviceId: String?,
+        item: com.nic.lgpower.devices.media.MediaLibraryItem,
+        playerAddress: String = deviceAddress,
+        targetId: String = targetClientId,
+    ): CommandResult {
+        val playerEp = PlexProto.parseEndpoint(playerAddress)
+            ?: return CommandResult.Error("No Plex player address configured")
+        val (serverEp, token) = resolveServerEndpoint(deviceId)
+        if (serverEp == null) return CommandResult.Error("Configure Plex Media Server first")
+        val cacheKey = "${serverEp.host}:${serverEp.port}"
+        var machineId = serverMachineIdCache[cacheKey].orEmpty()
+        if (machineId.isBlank()) {
+            val (idCode, idBody) = getFromServer(PlexProto.serverIdentityUrl(serverEp), serverEp.host, token, timeoutMs = 2_000L)
+            if (idCode in 200..299 && idBody != null) {
+                machineId = PlexProto.parseServerMachineId(idBody).orEmpty()
+                if (machineId.isNotBlank()) serverMachineIdCache[cacheKey] = machineId
+            }
+        }
+        val mediaType = when (item.kind) {
+            com.nic.lgpower.devices.media.MediaItemKind.ALBUM,
+            com.nic.lgpower.devices.media.MediaItemKind.TRACK -> "music"
+            else -> "video"
+        }
+        val url = PlexProto.playMediaUrl(
+            playerEp = playerEp,
+            serverEp = serverEp,
+            serverMachineId = machineId,
+            ratingKey = item.playKey,
+            mediaType = mediaType,
+            token = token,
+        )
+        val (code, _) = get(url, playerEp.host, targetId, timeoutMs = 3_000L)
+        return mapHttpResult(code)
+    }
+
+    private fun mapServerItems(
+        code: Int,
+        body: String?,
+        ep: PlexProto.Endpoint,
+        token: String,
+    ): com.nic.lgpower.devices.media.MediaLibraryResult<com.nic.lgpower.devices.media.MediaLibraryItem> = when {
+        code in 200..299 && body != null ->
+            com.nic.lgpower.devices.media.MediaLibraryResult(PlexProto.parseMetadataItems(body, ep, token))
+        code == 401 || code == 403 ->
+            com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Plex Media Server requires an X-Plex-Token", needsServerSetup = true)
+        code < 0 ->
+            com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Could not reach Plex Media Server at ${ep.host}:${ep.port}")
+        else ->
+            com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Plex Server returned HTTP $code")
     }
 
     private fun mapHttpResult(code: Int): CommandResult = when {

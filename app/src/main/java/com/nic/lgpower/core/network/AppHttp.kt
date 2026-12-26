@@ -75,10 +75,10 @@ internal object AppHttp {
     }
 
     /**
-     * Reads at most [maxBytes] from [body] into a UTF-8 string to prevent OOM crashes from
+     * Reads at most [maxBytes] from [body] into a [ByteArray] to prevent OOM crashes from
      * malicious or malfunctioning LAN devices / servers returning unbounded payloads.
      */
-    fun readBoundedUtf8(body: ResponseBody?, maxBytes: Int = 512 * 1024): String? {
+    fun readBoundedBytes(body: ResponseBody?, maxBytes: Int = 512 * 1024): ByteArray? {
         if (body == null) return null
         val contentLen = body.contentLength()
         if (contentLen > maxBytes) return null
@@ -93,9 +93,16 @@ internal object AppHttp {
                 if (total > maxBytes) return null
                 out.write(buf, 0, n)
             }
-            out.toString(StandardCharsets.UTF_8.name())
+            out.toByteArray()
         }
     }
+
+    /**
+     * Reads at most [maxBytes] from [body] into a UTF-8 string to prevent OOM crashes from
+     * malicious or malfunctioning LAN devices / servers returning unbounded payloads.
+     */
+    fun readBoundedUtf8(body: ResponseBody?, maxBytes: Int = 512 * 1024): String? =
+        readBoundedBytes(body, maxBytes)?.toString(StandardCharsets.UTF_8)
 
     private val lanTrustAllManager = object : X509TrustManager {
         override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}

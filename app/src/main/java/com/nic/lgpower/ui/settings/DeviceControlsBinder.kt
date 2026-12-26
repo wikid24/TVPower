@@ -85,6 +85,8 @@ internal class DeviceControlsBinder(
     private val switchShowVolume: Switch = root.findViewById(R.id.switch_show_volume_buttons)
     private val rowVolumeSwipe: View = root.findViewById(R.id.row_volume_swipe)
     private val switchVolumeSwipe: Switch = root.findViewById(R.id.switch_volume_swipe)
+    private val rowVolumeTarget: View? = root.findViewById(R.id.row_volume_target)
+    private val tvVolumeTarget: TextView? = root.findViewById(R.id.tv_volume_target_value)
     private val rowShowBrightness: View = root.findViewById(R.id.row_show_brightness_slider)
     private val switchShowBrightness: Switch = root.findViewById(R.id.switch_show_brightness_slider)
     private val rowBrightnessSwipe: View = root.findViewById(R.id.row_brightness_swipe)
@@ -214,6 +216,21 @@ internal class DeviceControlsBinder(
             onChanged()
         }
 
+        rowVolumeTarget?.setOnClickListener {
+            val dev = getDevice() ?: return@setOnClickListener
+            val targets = com.nic.lgpower.devices.VolumeTargetLink.eligibleTargets(prefs, dev.id)
+            val currentId = com.nic.lgpower.devices.VolumeTargetLink.getTargetId(prefs, dev.id)
+            val items = buildList {
+                add(Triple("", activity.getString(R.string.settings_volume_target_default), currentId == null))
+                targets.forEach { t -> add(Triple(t.id, t.name, t.id == currentId)) }
+            }
+            activity.showPickerSheet(activity.getString(R.string.settings_volume_target), items) { picked ->
+                com.nic.lgpower.devices.VolumeTargetLink.setTargetId(prefs, dev.id, picked.ifBlank { null })
+                refreshVolumeTargetRow(dev)
+                onChanged()
+            }
+        }
+
         switchShowBrightness.setOnCheckedChangeListener { _, checked ->
             if (binding) return@setOnCheckedChangeListener
             val dev = getDevice() ?: return@setOnCheckedChangeListener
@@ -303,6 +320,7 @@ internal class DeviceControlsBinder(
 
             rowShowVolume.visibility = View.VISIBLE
             rowVolumeSwipe.visibility = if (showVolume) View.VISIBLE else View.GONE
+            refreshVolumeTargetRow(dev)
             rowSwipePadHaptic.visibility = if (caps.supportsSwipePad || isPcCouch) View.VISIBLE else View.GONE
 
             val hasExtras = !isPc && RemoteExtraButton.availableFor(dev.type).isNotEmpty()
@@ -367,6 +385,21 @@ internal class DeviceControlsBinder(
         rowAirMouseSens.visibility = if (hasTvAirMouse && enabled) View.VISIBLE else View.GONE
         rowAirMouseClickSize?.visibility = if (hasTvAirMouse && enabled && !TvStore.isLgTv(dev)) View.VISIBLE else View.GONE
         syncSectionGroup(tvSectionNav, groupControls)
+    }
+
+    private fun refreshVolumeTargetRow(dev: TvStore.Tv) {
+        val row = rowVolumeTarget ?: return
+        val targets = com.nic.lgpower.devices.VolumeTargetLink.eligibleTargets(prefs, dev.id)
+        val show = !TvStore.isPc(dev) && targets.isNotEmpty()
+        row.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) {
+            val resolved = com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(prefs, dev)
+            tvVolumeTarget?.text = if (resolved.id == dev.id) {
+                activity.getString(R.string.settings_volume_target_default)
+            } else {
+                resolved.name
+            }
+        }
     }
 
     private fun refreshBrightnessRows(dev: TvStore.Tv) {

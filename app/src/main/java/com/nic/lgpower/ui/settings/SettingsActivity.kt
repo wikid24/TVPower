@@ -225,6 +225,22 @@ class SettingsActivity : ComponentActivity() {
                 controlsBinder.refreshAirMouseFromExternal(com.nic.lgpower.core.AirMouseEngine.isEnabled(prefs, devId))
             }
         }
+        findViewById<View>(R.id.row_pc_volume_target)?.setOnClickListener {
+            val dev = TvStore.active(prefs) ?: return@setOnClickListener
+            val targets = com.nic.lgpower.devices.VolumeTargetLink.eligibleTargets(prefs, dev.id)
+            val currentId = com.nic.lgpower.devices.VolumeTargetLink.getTargetId(prefs, dev.id)
+            val items = buildList {
+                add(Triple("", getString(R.string.settings_volume_target_default), currentId == null))
+                targets.forEach { t -> add(Triple(t.id, t.name, t.id == currentId)) }
+            }
+            showPickerSheet(getString(R.string.settings_volume_target), items) { picked ->
+                com.nic.lgpower.devices.VolumeTargetLink.setTargetId(prefs, dev.id, picked.ifBlank { null })
+                val resolved = com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(prefs, dev)
+                findViewById<TextView>(R.id.tv_pc_volume_target_value)?.text =
+                    if (resolved.id == dev.id) getString(R.string.settings_volume_target_default) else resolved.name
+                hubController.refreshSummaries()
+            }
+        }
         listOf(
             switchKeepScreenOn,
             switchSwapPills,

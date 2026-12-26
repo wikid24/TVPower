@@ -234,6 +234,14 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     }
     findViewById<TextView>(R.id.tv_pc_air_mouse_sensitivity_value).text = airSensLabel
     findViewById<TextView>(R.id.tv_pc_air_mouse_click_size_value).text = airClickSizeLabel
+    val pcVolTargets = com.nic.lgpower.devices.VolumeTargetLink.eligibleTargets(prefs, activeDev.id)
+    val showPcVolTarget = isPc && pcVolTargets.isNotEmpty()
+    findViewById<View>(R.id.row_pc_volume_target)?.visibility = if (showPcVolTarget) View.VISIBLE else View.GONE
+    if (showPcVolTarget) {
+        val resolvedVol = com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(prefs, activeDev)
+        findViewById<TextView>(R.id.tv_pc_volume_target_value)?.text =
+            if (resolvedVol.id == activeDev.id) getString(R.string.settings_volume_target_default) else resolvedVol.name
+    }
     applyPcAirMouseRowVisibility(airMouseShown)
 
     findViewById<View>(R.id.row_accent_ok_button).visibility = tvOrShieldVis

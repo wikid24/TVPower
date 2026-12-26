@@ -357,7 +357,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
         applyBrightnessVisibility()
         refreshShortcuts()
         setScreenOffButton(false)
-        if (lgMode) {
+        if (lgMode && !isVolumeRedirected()) {
             val cachedVolume = appPrefs.getInt("last_volume", -1)
             val cachedMuted = com.nic.lgpower.core.AppPrefs.getMuted(appPrefs, activeDev)
             if (cachedVolume >= 0) setVolumeState(cachedVolume, cachedMuted, persist = false) else applyMuteUi(cachedMuted)
@@ -367,6 +367,11 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
             vOrNull<TextView>(R.id.volume_label)?.text = ""
             vOrNull<View>(R.id.volume_bar)?.let { setPillBarLevel(it, 0) }
             applyMuteUi(com.nic.lgpower.core.AppPrefs.getMuted(appPrefs, activeDev))
+            if (lgMode) {
+                val cachedBrightness = appPrefs.getInt("last_brightness", -1)
+                if (cachedBrightness >= 0) setBrightnessBar(cachedBrightness, persist = false)
+            }
+            if (isVolumeRedirected()) refreshRedirectedVolumeState()
         }
         setStatus(MainActivity.TvStatus.CHECKING)
     }
@@ -644,7 +649,14 @@ internal fun MainActivity.applyDeviceMode() {
         // Streaming box / media center: unified single bottom row (Rew / Play-Pause / FF + device extras)
         v<View>(R.id.touchpad_col).visibility = View.VISIBLE
         v<View>(R.id.dpad_btn_col).visibility = View.GONE
-        v<View>(R.id.col_media).visibility = View.INVISIBLE
+        val hasLibraryBrowser = kodiMode || plexMode || jellyfinMode
+        v<View>(R.id.col_media).visibility = if (hasLibraryBrowser) View.VISIBLE else View.INVISIBLE
+        if (hasLibraryBrowser) {
+            val btnMedia = v<android.widget.ImageButton>(R.id.btn_media)
+            setImgRes(btnMedia, R.drawable.ic_library)
+            btnMedia.contentDescription = getString(R.string.remote_browse_library)
+            vOrNull<TextView>(R.id.tv_media_label)?.text = getString(R.string.remote_library)
+        }
         if (jellyfinMode) {
             (btnInput.parent as? View)?.visibility = View.VISIBLE
             setImgRes(btnInput, R.drawable.ic_input)
@@ -663,6 +675,11 @@ internal fun MainActivity.applyDeviceMode() {
         v<View>(R.id.touchpad_col).visibility = View.VISIBLE
         v<View>(R.id.dpad_btn_col).visibility = View.GONE
         v<View>(R.id.col_media).visibility = View.VISIBLE
+        v<android.widget.ImageButton>(R.id.btn_media).let {
+            setImgRes(it, R.drawable.ic_media)
+            it.contentDescription = getString(R.string.remote_media_keys)
+        }
+        vOrNull<TextView>(R.id.tv_media_label)?.text = getString(R.string.remote_media)
 
         (btnInput.parent as? View)?.visibility = View.VISIBLE
         setImgRes(btnInput, R.drawable.ic_input)
@@ -683,6 +700,11 @@ internal fun MainActivity.applyDeviceMode() {
         v<View>(R.id.touchpad_col).visibility = View.VISIBLE
         v<View>(R.id.dpad_btn_col).visibility = View.GONE
         v<View>(R.id.col_media).visibility = View.VISIBLE
+        v<android.widget.ImageButton>(R.id.btn_media).let {
+            setImgRes(it, R.drawable.ic_media)
+            it.contentDescription = getString(R.string.remote_media_keys)
+        }
+        vOrNull<TextView>(R.id.tv_media_label)?.text = getString(R.string.remote_media)
 
         (btnInput.parent as? View)?.visibility = View.VISIBLE
         setImgRes(btnInput, R.drawable.ic_input)
@@ -699,6 +721,11 @@ internal fun MainActivity.applyDeviceMode() {
         mediaRow.visibility = View.GONE
     } else {
         v<View>(R.id.col_media).visibility = View.VISIBLE
+        v<android.widget.ImageButton>(R.id.btn_media).let {
+            setImgRes(it, R.drawable.ic_media)
+            it.contentDescription = getString(R.string.remote_media_keys)
+        }
+        vOrNull<TextView>(R.id.tv_media_label)?.text = getString(R.string.remote_media)
 
         (btnInput.parent as? View)?.visibility = View.VISIBLE
         setImgRes(btnInput, R.drawable.ic_input)

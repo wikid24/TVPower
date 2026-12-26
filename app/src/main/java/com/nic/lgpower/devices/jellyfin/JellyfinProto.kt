@@ -238,4 +238,143 @@ object JellyfinProto {
         }
         out.filter { it.supportsRemoteControl }
     }.getOrDefault(emptyList())
+
+    // ─── In-App Media Library REST Helpers ───────────────────────────────────────
+
+    fun parseUserId(json: String): String? = runCatching {
+        val trimmed = json.trim()
+        if (trimmed.startsWith("[")) {
+            val arr = JSONArray(trimmed)
+            for (i in 0 until arr.length()) {
+                val id = arr.optJSONObject(i)?.optString("Id", "")?.trim().orEmpty()
+                if (isValidSessionId(id)) return id
+            }
+            null
+        } else {
+            val obj = JSONObject(trimmed)
+            obj.optString("Id", "").trim().takeIf { isValidSessionId(it) }
+                ?: obj.optJSONObject("User")?.optString("Id", "")?.trim()?.takeIf { isValidSessionId(it) }
+        }
+    }.getOrNull()
+
+    fun posterUrl(endpoint: Endpoint, itemId: String, maxWidth: Int = 320): String? {
+        if (!isValidSessionId(itemId)) return null
+        return "${endpoint.baseUrl()}/Items/$itemId/Images/Primary?maxWidth=$maxWidth&quality=85"
+    }
+
+    fun parseLibraryViews(json: String): List<com.nic.lgpower.devices.media.MediaLibrarySection> = runCatching {
+        val items = JSONObject(json).optJSONArray("Items") ?: return emptyList()
+        val out = ArrayList<com.nic.lgpower.devices.media.MediaLibrarySection>(items.length() + 1)
+        out.add(
+            com.nic.lgpower.devices.media.MediaLibrarySection(
+                id = "recent",
+                title = "Recent",
+                kind = com.nic.lgpower.devices.media.MediaSectionKind.RECENT,
+            ),
+        )
+        for (i in 0 until items.length()) {
+            val o = items.optJSONObject(i) ?: continue
+            val id = o.optString("Id", "").trim()
+            val name = o.optString("Name", "").trim()
+            if (!isValidSessionId(id) || name.isEmpty()) continue
+            val collectionType = o.optString("CollectionType", "").lowercase()
+            val kind = when (collectionType) {
+                "movies" -> com.nic.lgpower.devices.media.MediaSectionKind.MOVIES
+                "tvshows" -> com.nic.lgpower.devices.media.MediaSectionKind.SHOWS
+                "music" -> com.nic.lgpower.devices.media.MediaSectionKind.MUSIC
+                else -> com.nic.lgpower.devices.media.MediaSectionKind.OTHER
+            }
+            out.add(com.nic.lgpower.devices.media.MediaLibrarySection(id = id, title = name, kind = kind))
+        }
+        out
+    }.getOrDefault(emptyList())
+
+    fun parseLibraryItems(
+        json: String,
+        endpoint: Endpoint?,
+        authHeader: String?,
+    ): List<com.nic.lgpower.devices.media.MediaLibraryItem> = runCatching {
+        val trimmed = json.trim()
+        val arr = if (trimmed.startsWith("[")) {
+            JSONArray(trimmed)
+        } else {
+            JSONObject(trimmed).optJSONArray("Items") ?: return emptyList()
+        }
+        val out = ArrayList<com.nic.lgpower.devices.media.MediaLibraryItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("Id", "").trim()
+            val title = o.optString("Name", "").trim()
+            if (!isValidSessionId(id) || title.isEmpty()) continue
+            val rawType = o.optString("Type", "")
+            val kind = when (rawType) {
+                "Movie" -> com.nic.lgpower.devices.media.MediaItemKind.MOVIE
+                "Series" -> com.nic.lgpower.devices.media.MediaItemKind.SHOW
+                "Season" -> com.nic.lgpower.devices.media.MediaItemKind.SEASON
+                "Episode" -> com.nic.lgpower.devices.media.MediaItemKind.EPISODE
+                "MusicAlbum" -> com.nic.lgpower.devices.media.MediaItemKind.ALBUM
+                "Audio" -> com.nic.lgpower.devices.media.MediaItemKind.TRACK
+                else -> com.nic.lgpower.devices.media.MediaItemKind.OTHER
+            }
+            val year = o.optInt("ProductionYear", 0).takeIf { it > 1800 }
+            val ticks = o.optLong("RunTimeTicks", 0L)
+            val runtimeMin = if (ticks > 0L) ((ticks / 600_000_000L).toInt()).coerceAtLeast(1) else null
+            val rating = o.optDouble("CommunityRating", 0.0)
+                .takeIf { it > 0.0 }
+                ?.let { String.format(java.util.Locale.US, "%.1f", it) }
+            val seriesName = o.optString("SeriesName", "").trim()
+            val albumArtist = o.optString("AlbumArtist", "").trim()
+            val childCount = o.optInt("ChildCount", 0)
+            val subtitle = when (kind) {
+                com.nic.lgpower.devices.media.MediaItemKind.EPISODE -> seriesName
+                com.nic.lgpower.devices.media.MediaItemKind.SEASON -> buildString {
+                    if (seriesName.isNotEmpty()) append(seriesName)
+                    if (childCount > 0) {
+                        if (isNotEmpty()) append(" · ")
+                        append("$childCount ${if (childCount == 1) "ep" else "eps"}")
+                    }
+                }
+                com.nic.lgpower.devices.media.MediaItemKind.SHOW ->
+                    if (childCount > 0) "$childCount ${if (childCount == 1) "Season" else "Seasons"}" else ""
+                com.nic.lgpower.devices.media.MediaItemKind.ALBUM,
+                com.nic.lgpower.devices.media.MediaItemKind.TRACK -> albumArtist
+                else -> ""
+            }
+            val hasPrimaryImg = o.optJSONObject("ImageTags")?.optString("Primary", "")?.isNotBlank() == true
+            val seriesId = o.optString("SeriesId", "").trim().takeIf { isValidSessionId(it) }
+            val posterId = when {
+                hasPrimaryImg -> id
+                seriesId != null -> seriesId
+                else -> null
+            }
+            val posterUrl = if (posterId != null && endpoint != null) posterUrl(endpoint, posterId) else null
+            val seasonNum = when (kind) {
+                com.nic.lgpower.devices.media.MediaItemKind.SEASON -> o.optInt("IndexNumber", -1).takeIf { it >= 0 }
+                com.nic.lgpower.devices.media.MediaItemKind.EPISODE -> o.optInt("ParentIndexNumber", -1).takeIf { it >= 0 }
+                else -> null
+            }
+            val episodeNum = if (kind == com.nic.lgpower.devices.media.MediaItemKind.EPISODE) {
+                o.optInt("IndexNumber", -1).takeIf { it >= 0 }
+            } else null
+            out.add(
+                com.nic.lgpower.devices.media.MediaLibraryItem(
+                    id = id,
+                    title = title,
+                    subtitle = subtitle,
+                    year = year,
+                    runtimeMinutes = runtimeMin,
+                    rating = rating,
+                    overview = o.optString("Overview", "").trim(),
+                    kind = kind,
+                    posterUrl = posterUrl,
+                    playKey = id,
+                    parentId = seriesId,
+                    seasonNumber = seasonNum,
+                    episodeNumber = episodeNum,
+                    authHeader = authHeader,
+                ),
+            )
+        }
+        out
+    }.getOrDefault(emptyList())
 }

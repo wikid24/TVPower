@@ -880,6 +880,7 @@
                         android:scaleType="center"
                         android:contentDescription="@string/remote_media_keys" />
                     <TextView
+                        android:id="@+id/tv_media_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/remote_media"

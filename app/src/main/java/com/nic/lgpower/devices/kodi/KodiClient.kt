@@ -178,6 +178,132 @@ class KodiClient(
         return mapRpcResult(code, text)
     }
 
+    fun listLibrarySections(): List<com.nic.lgpower.devices.media.MediaLibrarySection> = listOf(
+        com.nic.lgpower.devices.media.MediaLibrarySection("recent", "Recent", com.nic.lgpower.devices.media.MediaSectionKind.RECENT),
+        com.nic.lgpower.devices.media.MediaLibrarySection("movies", "Movies", com.nic.lgpower.devices.media.MediaSectionKind.MOVIES),
+        com.nic.lgpower.devices.media.MediaLibrarySection("shows", "TV Shows", com.nic.lgpower.devices.media.MediaSectionKind.SHOWS),
+        com.nic.lgpower.devices.media.MediaLibrarySection("music", "Music", com.nic.lgpower.devices.media.MediaSectionKind.MUSIC),
+    )
+
+    fun browseLibrarySection(
+        sectionId: String,
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): com.nic.lgpower.devices.media.MediaLibraryResult<com.nic.lgpower.devices.media.MediaLibraryItem> {
+        val ep = KodiProto.parseEndpoint(address)
+            ?: return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Invalid Kodi address")
+        val auth = KodiProto.basicAuthHeader(creds)
+        return when (sectionId) {
+            "recent" -> {
+                val (mCode, mBody) = postRpc(KodiProto.getRecentlyAddedMoviesJson(20), address, creds, timeoutMs = 4_000L)
+                if (mCode == 401 || mCode == 403) {
+                    return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Check Kodi web server username & password")
+                }
+                val (eCode, eBody) = postRpc(KodiProto.getRecentlyAddedEpisodesJson(20), address, creds, timeoutMs = 4_000L)
+                if (mCode !in 200..299 && eCode !in 200..299) {
+                    return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Could not reach Kodi")
+                }
+                val movies = mBody?.let { KodiProto.parseMovies(it, ep, auth) }.orEmpty()
+                val episodes = eBody?.let { KodiProto.parseEpisodes(it, ep, auth) }.orEmpty()
+                com.nic.lgpower.devices.media.MediaLibraryResult(movies + episodes)
+            }
+            "movies" -> {
+                val (code, body) = postRpc(KodiProto.getMoviesJson(limit = 80), address, creds, timeoutMs = 4_500L)
+                mapLibraryItems(code, body) { KodiProto.parseMovies(it, ep, auth) }
+            }
+            "shows" -> {
+                val (code, body) = postRpc(KodiProto.getTvShowsJson(limit = 80), address, creds, timeoutMs = 4_500L)
+                mapLibraryItems(code, body) { KodiProto.parseTvShows(it, ep, auth) }
+            }
+            "music" -> {
+                val (code, body) = postRpc(KodiProto.getAlbumsJson(limit = 80), address, creds, timeoutMs = 4_500L)
+                mapLibraryItems(code, body) { KodiProto.parseAlbums(it, ep, auth) }
+            }
+            else -> com.nic.lgpower.devices.media.MediaLibraryResult(emptyList())
+        }
+    }
+
+    fun listLibraryChildren(
+        item: com.nic.lgpower.devices.media.MediaLibraryItem,
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): com.nic.lgpower.devices.media.MediaLibraryResult<com.nic.lgpower.devices.media.MediaLibraryItem> {
+        val ep = KodiProto.parseEndpoint(address)
+            ?: return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Invalid Kodi address")
+        val auth = KodiProto.basicAuthHeader(creds)
+        return when (item.kind) {
+            com.nic.lgpower.devices.media.MediaItemKind.SHOW -> {
+                val showId = item.playKey.toIntOrNull()
+                    ?: return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList())
+                val (code, body) = postRpc(KodiProto.getSeasonsJson(showId), address, creds, timeoutMs = 4_000L)
+                mapLibraryItems(code, body) { KodiProto.parseSeasons(it, showId, ep, auth) }
+            }
+            com.nic.lgpower.devices.media.MediaItemKind.SEASON -> {
+                val showId = item.parentId?.toIntOrNull() ?: return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList())
+                val season = item.seasonNumber ?: return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList())
+                val (code, body) = postRpc(KodiProto.getEpisodesJson(showId, season), address, creds, timeoutMs = 4_000L)
+                mapLibraryItems(code, body) { KodiProto.parseEpisodes(it, ep, auth) }
+            }
+            else -> com.nic.lgpower.devices.media.MediaLibraryResult(emptyList())
+        }
+    }
+
+    fun searchLibrary(
+        query: String,
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): com.nic.lgpower.devices.media.MediaLibraryResult<com.nic.lgpower.devices.media.MediaLibraryItem> {
+        val q = query.trim()
+        if (q.isEmpty()) return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList())
+        val ep = KodiProto.parseEndpoint(address)
+            ?: return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Invalid Kodi address")
+        val auth = KodiProto.basicAuthHeader(creds)
+        val (mCode, mBody) = postRpc(KodiProto.getMoviesJson(search = q, limit = 30), address, creds, timeoutMs = 4_000L)
+        if (mCode == 401 || mCode == 403) {
+            return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Check Kodi web server username & password")
+        }
+        val (sCode, sBody) = postRpc(KodiProto.getTvShowsJson(search = q, limit = 30), address, creds, timeoutMs = 4_000L)
+        val (aCode, aBody) = postRpc(KodiProto.getAlbumsJson(search = q, limit = 20), address, creds, timeoutMs = 4_000L)
+        if (mCode !in 200..299 && sCode !in 200..299 && aCode !in 200..299) {
+            return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Could not reach Kodi")
+        }
+        val combined = mBody?.let { KodiProto.parseMovies(it, ep, auth) }.orEmpty() +
+            sBody?.let { KodiProto.parseTvShows(it, ep, auth) }.orEmpty() +
+            aBody?.let { KodiProto.parseAlbums(it, ep, auth) }.orEmpty()
+        return com.nic.lgpower.devices.media.MediaLibraryResult(combined)
+    }
+
+    fun playLibraryItem(
+        item: com.nic.lgpower.devices.media.MediaLibraryItem,
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): CommandResult {
+        val id = item.playKey.toIntOrNull() ?: return CommandResult.Error("Invalid Kodi media ID")
+        val payload = when (item.kind) {
+            com.nic.lgpower.devices.media.MediaItemKind.MOVIE -> KodiProto.playerOpenMovieJson(id)
+            com.nic.lgpower.devices.media.MediaItemKind.EPISODE -> KodiProto.playerOpenEpisodeJson(id)
+            com.nic.lgpower.devices.media.MediaItemKind.ALBUM -> KodiProto.playerOpenAlbumJson(id)
+            else -> return CommandResult.Error("Item cannot be played directly")
+        }
+        val (code, text) = postRpc(payload, address, creds)
+        return mapRpcResult(code, text)
+    }
+
+    private fun mapLibraryItems(
+        code: Int,
+        body: String?,
+        parser: (String) -> List<com.nic.lgpower.devices.media.MediaLibraryItem>,
+    ): com.nic.lgpower.devices.media.MediaLibraryResult<com.nic.lgpower.devices.media.MediaLibraryItem> = when {
+        code == 401 || code == 403 ->
+            com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Check Kodi web server username & password")
+        code in 200..299 && body != null && !KodiProto.hasRpcError(body) ->
+            com.nic.lgpower.devices.media.MediaLibraryResult(parser(body))
+        code < 0 ->
+            com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Could not reach Kodi")
+        else ->
+            com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Kodi returned HTTP $code")
+    }
+
     fun loadShortcuts(deviceId: String? = pinnedTarget?.id): List<DeviceApp> {
         val key = if (deviceId != null) TvStore.shortcutsKeyFor(deviceId) else TvStore.shortcutsKey(prefs)
         return com.nic.lgpower.devices.common.DeviceShortcutStore.loadForKey(prefs, key)

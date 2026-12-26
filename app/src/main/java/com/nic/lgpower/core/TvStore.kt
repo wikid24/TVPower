@@ -515,6 +515,8 @@ object TvStore {
         PcShortcutStore.removeForDevice(prefs, id)
         PcModePrefs.removeForDevice(prefs, id)
         TvHdmiLink.removeForDevice(prefs, id)
+        com.nic.lgpower.devices.VolumeTargetLink.removeForDevice(prefs, id)
+        com.nic.lgpower.devices.plex.PlexClient.removeForDevice(prefs, id)
         AirMouseEngine.removeForDevice(prefs, id)
         SmartHomeStore.removeForProfile(prefs, id)
         RemoteExtraButton.resetToDefaults(prefs, id)

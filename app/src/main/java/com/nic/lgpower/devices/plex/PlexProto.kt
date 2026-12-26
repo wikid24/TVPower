@@ -178,4 +178,257 @@ object PlexProto {
         val id = attrs["machineidentifier"].orEmpty()
         return title to id
     }
+
+    // ─── Plex Media Server (PMS, default port 32400) Library Browsing & Casting ───
+
+    const val DEFAULT_SERVER_PORT = 32400
+    const val GDM_SERVER_PORT = 32414
+
+    data class GdmServer(
+        val ip: String,
+        val port: Int,
+        val name: String,
+        val machineIdentifier: String,
+    ) {
+        val address: String get() = if (port == DEFAULT_SERVER_PORT) "$ip:$DEFAULT_SERVER_PORT" else "$ip:$port"
+    }
+
+    /** Parses a Plex Media Server address (defaults to port 32400) and validates private LAN host. */
+    fun parseServerEndpoint(raw: String?): Endpoint? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val noScheme = trimmed
+            .removePrefix("http://")
+            .removePrefix("https://")
+            .substringBefore('/')
+        val colon = noScheme.lastIndexOf(':')
+        val host: String
+        val port: Int
+        if (colon > 0) {
+            host = noScheme.substring(0, colon).trim()
+            port = noScheme.substring(colon + 1).trim().toIntOrNull() ?: return null
+            if (port !in 1..65535) return null
+        } else {
+            host = noScheme.trim()
+            port = DEFAULT_SERVER_PORT
+        }
+        if (!LanHostValidator.isPrivateLanHost(host)) return null
+        return Endpoint(host, port)
+    }
+
+    fun parseGdmServerResponse(packetText: String, senderIp: String): GdmServer? {
+        if (!LanHostValidator.isPrivateLanHost(senderIp)) return null
+        if (!packetText.startsWith("HTTP/1.", ignoreCase = true)) return null
+        val headers = LinkedHashMap<String, String>()
+        packetText.lineSequence().drop(1).forEach { line ->
+            val idx = line.indexOf(':')
+            if (idx > 0) {
+                val k = line.substring(0, idx).trim().lowercase(Locale.ROOT)
+                val v = line.substring(idx + 1).trim()
+                if (k.isNotEmpty()) headers[k] = v
+            }
+        }
+        val contentType = headers["content-type"].orEmpty()
+        val resId = headers["resource-identifier"].orEmpty()
+        if (!contentType.contains("plex", ignoreCase = true) && resId.isBlank()) return null
+        val port = headers["port"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: DEFAULT_SERVER_PORT
+        val name = headers["name"]?.takeIf { it.isNotBlank() } ?: "Plex Media Server"
+        return GdmServer(ip = senderIp, port = port, name = name, machineIdentifier = resId)
+    }
+
+    fun serverIdentityUrl(ep: Endpoint): String = "http://${ep.host}:${ep.port}/identity"
+    fun serverSectionsUrl(ep: Endpoint): String = "http://${ep.host}:${ep.port}/library/sections"
+    fun serverRecentlyAddedUrl(ep: Endpoint, limit: Int = 40): String =
+        "http://${ep.host}:${ep.port}/library/recentlyAdded?X-Plex-Container-Start=0&X-Plex-Container-Size=$limit"
+    fun serverSectionItemsUrl(ep: Endpoint, sectionKey: String, limit: Int = 80): String =
+        "http://${ep.host}:${ep.port}/library/sections/${sectionKey.filter { it.isDigit() }}/all?X-Plex-Container-Start=0&X-Plex-Container-Size=$limit"
+    fun serverChildrenUrl(ep: Endpoint, ratingKey: String): String =
+        "http://${ep.host}:${ep.port}/library/metadata/${ratingKey.filter { it.isDigit() }}/children"
+    fun serverSearchUrl(ep: Endpoint, query: String, limit: Int = 30): String =
+        "http://${ep.host}:${ep.port}/hubs/search?query=${java.net.URLEncoder.encode(query.trim(), "UTF-8")}&limit=$limit"
+
+    fun serverThumbUrl(ep: Endpoint, thumbPath: String): String? {
+        val p = thumbPath.trim()
+        if (p.isEmpty() || !p.startsWith("/")) return null
+        val enc = java.net.URLEncoder.encode(p, "UTF-8")
+        return "http://${ep.host}:${ep.port}/photo/:/transcode?width=300&height=450&minSize=1&upscale=1&url=$enc"
+    }
+
+    fun playMediaUrl(
+        playerEp: Endpoint,
+        serverEp: Endpoint,
+        serverMachineId: String,
+        ratingKey: String,
+        mediaType: String = "video",
+        token: String = "",
+        commandId: Int = nextCommandId(),
+    ): String {
+        val safeKey = ratingKey.filter { it.isDigit() }
+        val keyPath = java.net.URLEncoder.encode("/library/metadata/$safeKey", "UTF-8")
+        val safeMachine = java.net.URLEncoder.encode(serverMachineId.trim(), "UTF-8")
+        val tokenPart = token.trim().takeIf { it.isNotEmpty() }
+            ?.let { "&token=${java.net.URLEncoder.encode(it, "UTF-8")}" }
+            .orEmpty()
+        return "http://${playerEp.host}:${playerEp.port}/player/playback/playMedia" +
+            "?key=$keyPath" +
+            "&containerKey=$keyPath" +
+            "&machineIdentifier=$safeMachine" +
+            "&address=${serverEp.host}" +
+            "&port=${serverEp.port}" +
+            "&protocol=http" +
+            "&offset=0" +
+            "&type=$mediaType" +
+            tokenPart +
+            "&commandID=$commandId"
+    }
+
+    fun parseServerMachineId(body: String): String? = runCatching {
+        val trimmed = body.trim()
+        if (trimmed.startsWith("{")) {
+            org.json.JSONObject(trimmed)
+                .optJSONObject("MediaContainer")
+                ?.optString("machineIdentifier", "")
+                ?.takeIf { it.isNotBlank() }
+        } else {
+            val m = Regex("""machineIdentifier\s*=\s*"([^"]+)"""", RegexOption.IGNORE_CASE).find(trimmed)
+            m?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+        }
+    }.getOrNull()
+
+    fun parseLibrarySections(json: String): List<com.nic.lgpower.devices.media.MediaLibrarySection> = runCatching {
+        val mc = org.json.JSONObject(json).optJSONObject("MediaContainer") ?: return emptyList()
+        val dirs = mc.optJSONArray("Directory") ?: return emptyList()
+        val out = ArrayList<com.nic.lgpower.devices.media.MediaLibrarySection>(dirs.length() + 1)
+        out.add(
+            com.nic.lgpower.devices.media.MediaLibrarySection(
+                id = "recent",
+                title = "Recent",
+                kind = com.nic.lgpower.devices.media.MediaSectionKind.RECENT,
+            ),
+        )
+        for (i in 0 until dirs.length()) {
+            val d = dirs.optJSONObject(i) ?: continue
+            val key = d.optString("key", "").trim()
+            val title = d.optString("title", "").trim()
+            if (key.isEmpty() || title.isEmpty()) continue
+            val type = d.optString("type", "").lowercase(Locale.ROOT)
+            val kind = when (type) {
+                "movie" -> com.nic.lgpower.devices.media.MediaSectionKind.MOVIES
+                "show" -> com.nic.lgpower.devices.media.MediaSectionKind.SHOWS
+                "artist" -> com.nic.lgpower.devices.media.MediaSectionKind.MUSIC
+                else -> com.nic.lgpower.devices.media.MediaSectionKind.OTHER
+            }
+            out.add(com.nic.lgpower.devices.media.MediaLibrarySection(id = key, title = title, kind = kind))
+        }
+        out
+    }.getOrDefault(emptyList())
+
+    private fun parseMetadataObject(
+        o: org.json.JSONObject,
+        serverEp: Endpoint?,
+        token: String,
+    ): com.nic.lgpower.devices.media.MediaLibraryItem? {
+        val ratingKey = o.optString("ratingKey", "").trim()
+        val title = o.optString("title", "").trim()
+        if (ratingKey.isEmpty() || title.isEmpty()) return null
+        val rawType = o.optString("type", "").lowercase(Locale.ROOT)
+        val kind = when (rawType) {
+            "movie" -> com.nic.lgpower.devices.media.MediaItemKind.MOVIE
+            "show" -> com.nic.lgpower.devices.media.MediaItemKind.SHOW
+            "season" -> com.nic.lgpower.devices.media.MediaItemKind.SEASON
+            "episode" -> com.nic.lgpower.devices.media.MediaItemKind.EPISODE
+            "album" -> com.nic.lgpower.devices.media.MediaItemKind.ALBUM
+            "track" -> com.nic.lgpower.devices.media.MediaItemKind.TRACK
+            else -> return null
+        }
+        val year = o.optInt("year", 0).takeIf { it > 1800 }
+        val durationMs = o.optLong("duration", 0L)
+        val runtimeMin = if (durationMs > 0L) ((durationMs / 60_000L).toInt()).coerceAtLeast(1) else null
+        val rating = o.optDouble("audienceRating", o.optDouble("rating", 0.0))
+            .takeIf { it > 0.0 }
+            ?.let { String.format(Locale.US, "%.1f", it) }
+        val grandparent = o.optString("grandparentTitle", "").trim()
+        val parentTitle = o.optString("parentTitle", "").trim()
+        val childCount = o.optInt("childCount", 0)
+        val leafCount = o.optInt("leafCount", 0)
+        val subtitle = when (kind) {
+            com.nic.lgpower.devices.media.MediaItemKind.EPISODE -> grandparent.ifEmpty { parentTitle }
+            com.nic.lgpower.devices.media.MediaItemKind.SEASON -> buildString {
+                if (parentTitle.isNotEmpty()) append(parentTitle)
+                if (leafCount > 0) {
+                    if (isNotEmpty()) append(" · ")
+                    append("$leafCount ${if (leafCount == 1) "ep" else "eps"}")
+                }
+            }
+            com.nic.lgpower.devices.media.MediaItemKind.SHOW ->
+                if (childCount > 0) "$childCount ${if (childCount == 1) "Season" else "Seasons"}" else ""
+            com.nic.lgpower.devices.media.MediaItemKind.ALBUM -> parentTitle
+            com.nic.lgpower.devices.media.MediaItemKind.TRACK -> grandparent.ifEmpty { parentTitle }
+            else -> ""
+        }
+        val thumbPath = listOf(
+            o.optString("thumb", ""),
+            o.optString("parentThumb", ""),
+            o.optString("grandparentThumb", ""),
+        ).firstOrNull { it.startsWith("/") }.orEmpty()
+        val posterUrl = if (serverEp != null && thumbPath.isNotEmpty()) serverThumbUrl(serverEp, thumbPath) else null
+        val seasonNum = when (kind) {
+            com.nic.lgpower.devices.media.MediaItemKind.SEASON -> o.optInt("index", -1).takeIf { it >= 0 }
+            com.nic.lgpower.devices.media.MediaItemKind.EPISODE -> o.optInt("parentIndex", -1).takeIf { it >= 0 }
+            else -> null
+        }
+        val epNum = if (kind == com.nic.lgpower.devices.media.MediaItemKind.EPISODE) {
+            o.optInt("index", -1).takeIf { it >= 0 }
+        } else null
+        return com.nic.lgpower.devices.media.MediaLibraryItem(
+            id = ratingKey,
+            title = title,
+            subtitle = subtitle,
+            year = year,
+            runtimeMinutes = runtimeMin,
+            rating = rating,
+            overview = o.optString("summary", "").trim(),
+            kind = kind,
+            posterUrl = posterUrl,
+            playKey = ratingKey,
+            parentId = o.optString("parentRatingKey", "").takeIf { it.isNotBlank() },
+            seasonNumber = seasonNum,
+            episodeNumber = epNum,
+            plexToken = token.takeIf { it.isNotBlank() },
+        )
+    }
+
+    fun parseMetadataItems(
+        json: String,
+        serverEp: Endpoint?,
+        token: String = "",
+    ): List<com.nic.lgpower.devices.media.MediaLibraryItem> = runCatching {
+        val mc = org.json.JSONObject(json).optJSONObject("MediaContainer") ?: return emptyList()
+        val arr = mc.optJSONArray("Metadata") ?: return emptyList()
+        val out = ArrayList<com.nic.lgpower.devices.media.MediaLibraryItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            parseMetadataObject(o, serverEp, token)?.let { out.add(it) }
+        }
+        out
+    }.getOrDefault(emptyList())
+
+    fun parseSearchHubItems(
+        json: String,
+        serverEp: Endpoint?,
+        token: String = "",
+    ): List<com.nic.lgpower.devices.media.MediaLibraryItem> = runCatching {
+        val mc = org.json.JSONObject(json).optJSONObject("MediaContainer") ?: return emptyList()
+        val hubs = mc.optJSONArray("Hub") ?: return parseMetadataItems(json, serverEp, token)
+        val out = ArrayList<com.nic.lgpower.devices.media.MediaLibraryItem>()
+        for (i in 0 until hubs.length()) {
+            val hub = hubs.optJSONObject(i) ?: continue
+            val arr = hub.optJSONArray("Metadata") ?: continue
+            for (j in 0 until arr.length()) {
+                val o = arr.optJSONObject(j) ?: continue
+                parseMetadataObject(o, serverEp, token)?.let { out.add(it) }
+            }
+        }
+        out
+    }.getOrDefault(emptyList())
 }

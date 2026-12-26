@@ -56,9 +56,9 @@ The small colored dot next to the Settings gear shows the active device's live s
 | **Amazon Fire TV** | Auto (ADB port `5555`) | Enable **ADB Debugging** & accept prompt | D-Pad, media controls, installed apps, Settings shortcut |
 | **NVIDIA Shield** | Auto (mDNS) | 6-char Android TV PIN + optional **Shield Companion** pairing | Voice Search via phone mic, native mouse cursor, Air Mouse, hold-OK/Home, installed apps with icons, live typing |
 | **Android TV / Google TV** | Auto (mDNS) | 6-char pairing code on TV | D-Pad, Swipe Pad, live typing, apps & custom deep-link shortcuts |
-| **Kodi Media Center** | Auto (mDNS + SSDP + scan) | Enable **HTTP Remote Control** (`8080`, optional login) | Exact 0–100 volume slider, add-ons with thumbnails, Playback OSD, Subtitles, Audio Track |
-| **Plex Player** | Auto (GDM `32412` / `32500`) | Enable **Advertise as player** in Plex app | D-Pad, exact volume slider, Play/Pause/Stop/Rewind/FF, OSD, Context Menu (no cloud login) |
-| **Jellyfin Client** | Auto (UDP `7359` / `8096`) | Sign in with Jellyfin username/password or API key | Live **Player switcher** (control Shield/TV/PC Jellyfin clients), exact volume slider, direct typing, OSD |
+| **Kodi Media Center** | Auto (mDNS + SSDP + scan) | Enable **HTTP Remote Control** (`8080`, optional login) | **In-App Library Browser** (Movies/Shows/Music/Search), exact 0–100 volume slider, add-ons with thumbnails, Playback OSD, Subtitles, Audio Track |
+| **Plex Player** | Auto (GDM `32412` / `32500`) | Enable **Advertise as player** in Plex app | **In-App Library Browser** (with LAN Plex Server auto-discovery & casting), D-Pad, exact volume slider, Play/Pause/Stop/Rewind/FF, OSD, Context Menu |
+| **Jellyfin Client** | Auto (UDP `7359` / `8096`) | Sign in with Jellyfin username/password or API key | **In-App Library Browser**, live **Player switcher** (control Shield/TV/PC Jellyfin clients), exact volume slider, direct typing, OSD |
 | **PC over Wi-Fi** | Auto (UDP `47890`) | Run **TV Power PC Server** + 6-digit PIN | Sub-ms trackpad, Air Mouse, full keyboard, Couch Remote, App/Steam launcher, Wake-on-LAN, auto DHCP IP heal, TV HDMI Link |
 | **PC over Bluetooth** | Scan / Pair | Pair directly from TV Power (no PC software needed) | Native Bluetooth HID trackpad, Air Mouse, full keyboard, Couch Remote |
 | **Smart Lights (Yeelight)** | Auto (LAN) | Enable **LAN Control** in Yeelight app | Individual bulbs, Room Groups, custom Presets/Scenes, brightness, color temp & RGB |
@@ -79,9 +79,10 @@ Tap the **navigation mode button** (top-center next to Power and Keyboard) to cy
 - **Fullscreen touchpad:** When D-Pad is your default on LG/Shield/PC Couch, enable this so pressing and holding the Touchpad button opens a full-screen cursor surface (hold until the border fills to lock it open; tap **Exit** or press **Back** to close).
 - **Vibration feedback:** Toggle **Touchpad vibration** and **Swipe Pad vibration** independently per device.
 
-### Volume, Brightness & Channel Pills
+### Volume, Brightness & Channel Pills (and Volume Passthrough)
 - **Tap** the top or bottom of a vertical pill to step up/down, or **drag smoothly** along the pill.
 - **Physical phone volume buttons** always control the active TV, streamer, or PC's volume while the app is open.
+- **Separate Volume Target (Volume Passthrough):** Controlling NVIDIA Shield, Kodi, Plex, Jellyfin, Fire TV, or a PC connected to your TV? Pick a different saved TV or PC under **Settings › Controls & Gestures › Volume Target** (or **Settings › PC Controls & Features › Volume Target**, or **long-press Mute** directly on the remote) so the Volume pill, Mute button, hardware volume keys, Home-Screen Widgets, Lock Screen Remote, and QuickPad all adjust your target TV/PC automatically.
 - **LG webOS Right Pill:** Defaults to OLED **Brightness** slider. Switch it to **Channel +/−** anytime via **Settings › Controls & Gestures › Channel buttons instead of brightness**.
 - **Minimal layout:** Hide the Volume pill, Brightness slider, or disable swipe gestures per device in **Settings › Controls & Gestures**.
 
@@ -93,6 +94,12 @@ Tap the **navigation mode button** (top-center next to Power and Keyboard) to cy
   - **PC Couch Remote (Wi-Fi):** Sends **Wake-on-LAN** to wake a sleeping PC *(tapping Power when the PC is offline also sends Wake-on-LAN)*.
 - **Long-press Back:** Sends device-specific long-back / Exit / Escape actions.
 - **Menu / Settings button:** Automatically matches each brand's stock remote icon (**Gear** on LG/Samsung/Vizio, **\*** on Roku, **Hamburger** on Shield/Android TV/Fire TV/Sony/Kodi/Plex/Jellyfin).
+
+### In-App Media Library Browser *(Kodi, Plex & Jellyfin)*
+- Tap the **Library** button (centered directly below the D-Pad/Touchpad) on any **Kodi**, **Plex**, or **Jellyfin** remote to open a draggable media browser right on your phone:
+  - **Browse & drill down:** Switch between **Recent**, **Movies**, **TV Shows** (drill into **Seasons → Episodes**), and **Music** (or your real Plex/Jellyfin library views) with local LAN poster artwork.
+  - **Live search & details:** Filter your library instantly from the search bar, tap any movie/episode for plot overview & runtime/rating details, or tap **▶** for instant playback on the active player (also triggering **Auto-switch TV HDMI** when linked).
+  - **Plex Media Server setup:** TV Power automatically scans your LAN via UDP GDM (`port 32414`) and checks your player host (`port 32400`). Tap **Server** in the sheet header anytime to enter a custom LAN IP or optional `X-Plex-Token`.
 
 ### Voice Search *(NVIDIA Shield)*
 - Tap the **Voice** microphone button (upper-right next to Home & Mute) to stream your phone's microphone directly to Google Assistant and in-app voice search (Play Store, SmartTube, YouTube, Home) over Android TV Remote Protocol v2 (`port 6466`).

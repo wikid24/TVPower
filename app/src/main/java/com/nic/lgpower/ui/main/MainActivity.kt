@@ -306,6 +306,106 @@ class MainActivity : ComponentActivity() {
         return RemoteDriverRegistry.forDevice(dev)?.sendRemoteKey(this, appPrefs, dev, key)
             ?: CommandResult.Success
     }
+
+    internal fun activeVolumeTarget(): TvStore.Tv? {
+        val active = TvStore.active(appPrefs) ?: return null
+        return com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(appPrefs, active)
+    }
+
+    internal fun isVolumeRedirected(): Boolean =
+        com.nic.lgpower.devices.VolumeTargetLink.isRedirected(appPrefs, TvStore.active(appPrefs))
+
+    internal fun activeVolumeSupportsExactSlider(): Boolean {
+        val target = activeVolumeTarget() ?: return false
+        return com.nic.lgpower.core.DeviceCapabilities.forDevice(target).supportsExactVolumeSlider ||
+            TvStore.isShield(target)
+    }
+
+    internal fun dispatchVolumeRemoteKey(key: RemoteKey): CommandResult {
+        val active = TvStore.active(appPrefs) ?: return CommandResult.Error(getString(R.string.err_no_device_configured))
+        val target = com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(appPrefs, active)
+        if (target.id == active.id) {
+            return dispatchActiveRemoteKey(key)
+        }
+        if (com.nic.lgpower.core.DemoMode.isDemoDevice(target)) {
+            showDemoAction("${target.name}: ${com.nic.lgpower.core.DemoMode.keyLabel(key)}")
+            return CommandResult.Success
+        }
+        val driver = RemoteDriverRegistry.forDevice(target) ?: return CommandResult.Success
+        if (TvStore.isPc(target)) {
+            val action = when (key) {
+                RemoteKey.VOL_UP -> com.nic.lgpower.devices.RemoteAction.VOL_UP
+                RemoteKey.VOL_DOWN -> com.nic.lgpower.devices.RemoteAction.VOL_DOWN
+                RemoteKey.MUTE -> com.nic.lgpower.devices.RemoteAction.MUTE
+                else -> return CommandResult.Success
+            }
+            val outcome = driver.executeAction(this, appPrefs, target, action)
+            return if (outcome.ok) CommandResult.Success else CommandResult.Error(outcome.message ?: target.name)
+        }
+        return driver.sendRemoteKey(this, appPrefs, target, key)
+    }
+
+    internal fun dispatchVolumeSet(level: Int) {
+        val target = activeVolumeTarget() ?: return
+        if (com.nic.lgpower.core.DemoMode.isDemoDevice(target)) {
+            showDemoAction("${target.name}: ${level.coerceIn(0, 100)}%")
+            return
+        }
+        val driver = RemoteDriverRegistry.forDevice(target) ?: return
+        driver.setVolume(this, appPrefs, target, level)
+        if (TvStore.isLgTv(target)) {
+            if (target.id == TvStore.activeId(appPrefs)) {
+                client.settleVolume(level)
+            }
+            scheduleVolumeRefresh()
+        }
+    }
+
+    internal fun refreshRedirectedVolumeState() {
+        val active = TvStore.active(appPrefs) ?: return
+        val target = com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(appPrefs, active)
+        if (target.id == active.id) return
+        val gen = switchGeneration
+        if (com.nic.lgpower.core.DemoMode.isDemoDevice(target)) {
+            if (com.nic.lgpower.core.DeviceCapabilities.forDevice(target).supportsExactVolumeSlider) {
+                setVolumeState(42, false, persist = false)
+            } else {
+                vOrNull<TextView>(R.id.volume_label)?.text = target.name.take(8)
+            }
+            return
+        }
+        if (TvStore.isLgTv(target)) {
+            AppExecutors.io {
+                val state = WebOsClient(this, pinnedTarget = target).getVolume()
+                if (state != null) runOnUiThread {
+                    if (!isFinishing && !isDestroyed && switchGeneration == gen) {
+                        setVolumeState(state.volume, state.muted, persist = false)
+                    }
+                }
+            }
+        } else if (TvStore.isKodi(target)) {
+            AppExecutors.io {
+                val state = com.nic.lgpower.devices.kodi.KodiClient(this, pinnedTarget = target).getAudioState()
+                if (state != null) runOnUiThread {
+                    if (!isFinishing && !isDestroyed && switchGeneration == gen) {
+                        setVolumeState(state.volume, state.muted, persist = false)
+                    }
+                }
+            }
+        } else if (TvStore.isPlex(target)) {
+            AppExecutors.io {
+                val st = com.nic.lgpower.devices.plex.PlexClient(this, pinnedTarget = target).pollTimeline()
+                val vol = st?.volume
+                if (vol != null) runOnUiThread {
+                    if (!isFinishing && !isDestroyed && switchGeneration == gen) {
+                        setVolumeState(vol, st.muted == true || vol == 0, persist = false)
+                    }
+                }
+            }
+        } else {
+            vOrNull<TextView>(R.id.volume_label)?.text = target.name.take(8)
+        }
+    }
     internal var pcTouchpadGesture: PcTouchpadGesture?
         get() = pcState.touchpadGesture
         set(value) { pcState.touchpadGesture = value }
@@ -864,7 +964,7 @@ class MainActivity : ComponentActivity() {
         maybePromptShieldCompanionPairing()
         // Restore cached values immediately only for LG webOS; other devices fetch fresh live state
         val activeDev = TvStore.active(appPrefs)
-        if (lgMode) {
+        if (lgMode && !isVolumeRedirected()) {
             val cachedVolume = appPrefs.getInt("last_volume", -1)
             val cachedMuted = AppPrefs.getMuted(appPrefs, activeDev)
             if (cachedVolume >= 0) setVolumeState(cachedVolume, cachedMuted)
@@ -872,6 +972,11 @@ class MainActivity : ComponentActivity() {
             if (cachedBrightness >= 0) setBrightnessBar(cachedBrightness)
         } else {
             applyMuteUi(AppPrefs.getMuted(appPrefs, activeDev))
+            if (lgMode) {
+                val cachedBrightness = appPrefs.getInt("last_brightness", -1)
+                if (cachedBrightness >= 0) setBrightnessBar(cachedBrightness)
+            }
+            if (isVolumeRedirected()) refreshRedirectedVolumeState()
         }
         startWatching()
     }
@@ -1088,13 +1193,15 @@ class MainActivity : ComponentActivity() {
 
 
     internal val volumeRefreshRunnable = Runnable {
-        if (!lgMode) return@Runnable
+        val target = activeVolumeTarget() ?: return@Runnable
+        if (!TvStore.isLgTv(target)) return@Runnable
         val gen = switchGeneration
+        val isActiveLg = target.id == TvStore.activeId(appPrefs)
         AppExecutors.io {
-            val state = client.getVolume()
+            val state = if (isActiveLg) client.getVolume() else WebOsClient(this, pinnedTarget = target).getVolume()
             if (state != null) runOnUiThread {
-                if (!isFinishing && switchGeneration == gen && lgMode && !isDestroyed) {
-                    setVolumeState(state.volume, state.muted)
+                if (!isFinishing && switchGeneration == gen && !isDestroyed) {
+                    setVolumeState(state.volume, state.muted, persist = isActiveLg)
                 }
             }
         }
@@ -1117,7 +1224,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (!activeMode.hasDevice || smartHomeMode) return super.onKeyDown(keyCode, event)
-        if (pcMode) {
+        val volTarget = activeVolumeTarget()
+        val redirected = isVolumeRedirected()
+        if (pcMode && !redirected) {
             return when (keyCode) {
                 KeyEvent.KEYCODE_VOLUME_UP -> {
                     pcSink().sendShortcut(HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_UP))
@@ -1132,19 +1241,19 @@ class MainActivity : ComponentActivity() {
         }
         return when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> {
-                if (activeMode.caps.supportsExactVolumeSlider || shieldMode) {
-                    currentVolume?.let { setVolumeState((it + 1).coerceIn(0, 100), currentMuted) }
+                if (activeVolumeSupportsExactSlider()) {
+                    currentVolume?.let { setVolumeState((it + 1).coerceIn(0, 100), currentMuted, persist = !redirected) }
                 }
-                sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.VOL_UP) }
-                if (lgMode) scheduleVolumeRefresh()
+                sendKeyCommand { dispatchVolumeRemoteKey(RemoteKey.VOL_UP) }
+                if (volTarget != null && TvStore.isLgTv(volTarget)) scheduleVolumeRefresh()
                 true
             }
             KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                if (activeMode.caps.supportsExactVolumeSlider || shieldMode) {
-                    currentVolume?.let { setVolumeState((it - 1).coerceIn(0, 100), currentMuted) }
+                if (activeVolumeSupportsExactSlider()) {
+                    currentVolume?.let { setVolumeState((it - 1).coerceIn(0, 100), currentMuted, persist = !redirected) }
                 }
-                sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.VOL_DOWN) }
-                if (lgMode) scheduleVolumeRefresh()
+                sendKeyCommand { dispatchVolumeRemoteKey(RemoteKey.VOL_DOWN) }
+                if (volTarget != null && TvStore.isLgTv(volTarget)) scheduleVolumeRefresh()
                 true
             }
             else -> super.onKeyDown(keyCode, event)
