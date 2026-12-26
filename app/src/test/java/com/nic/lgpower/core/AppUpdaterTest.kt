@@ -173,4 +173,97 @@ class AppUpdaterTest {
             )
         )
     }
+
+    @Test
+    fun apkFileNameForVersion_sanitizesAndPreventsPathTraversal() {
+        assertEquals("tvpower-update-1.73.2.apk", AppUpdater.apkFileNameForVersion("1.73.2"))
+        assertEquals("tvpower-update-v1.74.0-rc1.apk", AppUpdater.apkFileNameForVersion("v1.74.0-rc1"))
+        assertEquals("tvpower-update.apk", AppUpdater.apkFileNameForVersion(null))
+        assertEquals("tvpower-update.apk", AppUpdater.apkFileNameForVersion("   "))
+        val sanitized = AppUpdater.apkFileNameForVersion("../../etc/passwd")
+        assertFalse(sanitized.contains("/"))
+        assertFalse(sanitized.contains("\\"))
+        assertTrue(sanitized.startsWith("tvpower-update-") && sanitized.endsWith(".apk"))
+    }
+
+    @Test
+    fun pendingInstall_tracksFreshNewerVersionAndClearsExpiredOrInstalled() {
+        val prefs = com.nic.lgpower.testutil.InMemorySharedPreferences()
+        val t0 = 1_000_000L
+        AppUpdater.savePendingInstall(prefs, "1.74.0", nowMs = t0)
+
+        assertEquals(
+            "1.74.0",
+            AppUpdater.getPendingInstallVersion(prefs, nowMs = t0 + 60_000L, installedVersion = "1.73.1"),
+        )
+        // Already updated -> returns null and clears prefs
+        assertNull(
+            AppUpdater.getPendingInstallVersion(prefs, nowMs = t0 + 60_000L, installedVersion = "1.74.0"),
+        )
+        assertNull(prefs.getString(AppUpdater.PREF_PENDING_INSTALL_VERSION, null))
+
+        // Expired (> 10 minutes) -> returns null and clears prefs
+        AppUpdater.savePendingInstall(prefs, "1.74.0", nowMs = t0)
+        assertNull(
+            AppUpdater.getPendingInstallVersion(
+                prefs,
+                nowMs = t0 + AppUpdater.PENDING_INSTALL_TTL_MS + 1L,
+                installedVersion = "1.73.1",
+            ),
+        )
+        assertNull(prefs.getString(AppUpdater.PREF_PENDING_INSTALL_VERSION, null))
+
+        // Manual clear
+        AppUpdater.savePendingInstall(prefs, "1.74.0", nowMs = t0)
+        AppUpdater.clearPendingInstall(prefs)
+        assertNull(AppUpdater.getPendingInstallVersion(prefs, nowMs = t0 + 1_000L, installedVersion = "1.73.1"))
+    }
+
+    @Test
+    fun extractAndroidWhatsNewBullets_onlyIncludesAndroidSection() {
+        val unifiedNotes = """
+            ## TV Power — Android v1.73.2 & PC Server v2.5.0
+
+            - **Android App:** v1.73.2
+            - **PC Server:** v2.5.0
+
+            ### Android App v1.73.2 (2026-12-26)
+            - Fixed first-try APK install on Android Go tablets
+            - Reorganized release notes
+
+            ### PC Server v2.5.0 (2026-12-23)
+            - Windows Service tray watchdog
+            - Encrypted transport
+
+            ### Downloads
+            - **Android App (v1.73.2):** `tvpower-android-1.73.2.apk`
+        """.trimIndent()
+
+        assertEquals(
+            listOf(
+                "- Fixed first-try APK install on Android Go tablets",
+                "- Reorganized release notes",
+            ),
+            AppUpdater.extractAndroidWhatsNewBullets(unifiedNotes),
+        )
+
+        // Also works even when an older release listed PC Server before Android App
+        val legacyOrder = """
+            ## TV Power — Android v1.73.1 & PC Server v2.5.0
+
+            - **Android App:** v1.73.1
+            - **PC Server:** v2.5.0
+
+            ### PC Server v2.5.0 (2026-12-23)
+            - Server bullet 1
+
+            ### Android App v1.73.1 (2026-12-26)
+            - Shield Kodi OK fix
+        """.trimIndent()
+
+        assertEquals(
+            listOf("- Shield Kodi OK fix"),
+            AppUpdater.extractAndroidWhatsNewBullets(legacyOrder),
+        )
+    }
 }

@@ -24,6 +24,13 @@
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+    </queries>
+
     <application
         android:name=".TvPowerApp"
         android:allowBackup="false"
@@ -158,6 +165,11 @@
         <!-- Internal receiver for optional Lock Screen Remote actions -->
         <receiver
             android:name=".quickaccess.MiniRemoteActionReceiver"
+            android:exported="false" />
+
+        <!-- Internal receiver for in-app PackageInstaller session callbacks -->
+        <receiver
+            android:name=".ui.settings.UpdateInstallReceiver"
             android:exported="false" />
 
         <!-- Short-lived connectedDevice FGS bridge so Bluetooth HID widgets work from home/lock screen -->

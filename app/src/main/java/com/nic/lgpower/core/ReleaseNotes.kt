@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(125, "1.73.2", "2026-12-26", listOf(
+            "Fixed in-app Download & Install failing to open the Android package installer on the first try on low-RAM / Android Go tablets (such as Lenovo TB-7306F): switched to Android's native PackageInstaller.Session API with foreground-aware launch, automatic hardened ACTION_VIEW fallback, cached verified APK reuse, and automatic install resumption after granting 'Install unknown apps'",
+            "Filtered the in-app update dialog's 'What's new' summary to show only Android App changes (hiding PC Server bullets and version headers) and reorganized GitHub Release notes so Android App changes appear above PC Server changes",
+        )),
         Release(124, "1.73.1", "2026-12-26", listOf(
             "Fixed NVIDIA Shield / Android TV OK and Back buttons inside Kodi (OK now opens the Video OSD instead of pausing, tap Back exits fullscreen cleanly instead of stopping, and long-press Back holds Back to stop playback — while keeping port-6466 Gboard hygiene and instant mid-sentence typing intact)",
             "Improved bottom-sheet drawer resizing (Library, Tracks, and Expanded Now Playing): lowered minimum compact height and cushioned downward shrink drags so making drawers slightly smaller no longer triggers accidental dismissal",

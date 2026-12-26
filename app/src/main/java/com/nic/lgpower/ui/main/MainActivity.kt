@@ -937,6 +937,7 @@ class MainActivity : ComponentActivity() {
         HomeNetworkDetector.syncNetworkMonitor(this, appPrefs)
         QuickAccessPrefs.notifyActiveDeviceChanged(this, appPrefs)
         refreshDevToolsButton()
+        com.nic.lgpower.ui.settings.AppUpdaterUi.resumePendingInstallIfReady(this, appPrefs)
 
         if (smartHomeMode) {
             applyDeviceMode()

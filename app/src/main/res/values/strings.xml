@@ -500,6 +500,7 @@
     <string name="updater_open_github_release">Open GitHub Release</string>
     <string name="updater_allow_installs_title">Allow app installs</string>
     <string name="updater_open_settings">Open Settings</string>
+    <string name="updater_preparing_installer">Preparing installer…</string>
     <string name="updater_installer_error">Could not open package installer</string>
 
     <!-- Settings Runtime UI, Backup & Device Details -->

@@ -22,14 +22,82 @@ object AppUpdater {
 
     internal const val PREF_LAST_CHECK_MS = "update_last_check_ms"
     internal const val PREF_SKIPPED_VERSION = "update_skipped_version"
+    internal const val PREF_PENDING_INSTALL_VERSION = "update_pending_install_version"
+    internal const val PREF_PENDING_INSTALL_AT_MS = "update_pending_install_at_ms"
     const val PREF_AUTO_CHECK_UPDATES = "auto_check_updates"
     internal const val AUTO_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+    internal const val PENDING_INSTALL_TTL_MS = 10L * 60L * 1000L
 
     fun isAutoCheckEnabled(prefs: android.content.SharedPreferences): Boolean =
         prefs.getBoolean(PREF_AUTO_CHECK_UPDATES, true)
 
     fun setAutoCheckEnabled(prefs: android.content.SharedPreferences, enabled: Boolean) {
         prefs.edit().putBoolean(PREF_AUTO_CHECK_UPDATES, enabled).apply()
+    }
+
+    internal fun savePendingInstall(
+        prefs: android.content.SharedPreferences,
+        version: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        prefs.edit()
+            .putString(PREF_PENDING_INSTALL_VERSION, version)
+            .putLong(PREF_PENDING_INSTALL_AT_MS, nowMs)
+            .apply()
+    }
+
+    internal fun clearPendingInstall(prefs: android.content.SharedPreferences) {
+        prefs.edit()
+            .remove(PREF_PENDING_INSTALL_VERSION)
+            .remove(PREF_PENDING_INSTALL_AT_MS)
+            .apply()
+    }
+
+    /**
+     * Returns the pending update version waiting for `REQUEST_INSTALL_PACKAGES` approval, or
+     * `null` if none is pending, expired (> 10 min), or already installed.
+     */
+    internal fun getPendingInstallVersion(
+        prefs: android.content.SharedPreferences,
+        nowMs: Long = System.currentTimeMillis(),
+        installedVersion: String = BuildConfig.VERSION_NAME,
+    ): String? {
+        val version = prefs.getString(PREF_PENDING_INSTALL_VERSION, null)?.trim().orEmpty()
+        if (version.isEmpty()) return null
+        val savedAt = prefs.getLong(PREF_PENDING_INSTALL_AT_MS, 0L)
+        val age = nowMs - savedAt
+        if (savedAt <= 0L || age < 0L || age > PENDING_INSTALL_TTL_MS || !isNewer(version, installedVersion)) {
+            clearPendingInstall(prefs)
+            return null
+        }
+        return version
+    }
+
+    internal fun apkFileNameForVersion(version: String?): String {
+        val safe = version.orEmpty().trim()
+            .replace(Regex("[^0-9A-Za-z._-]"), "")
+            .trim('.')
+            .take(32)
+        return if (safe.isEmpty()) "tvpower-update.apk" else "tvpower-update-$safe.apk"
+    }
+
+    internal fun updatesDir(context: Context): File = File(context.cacheDir, "updates")
+
+    /**
+     * Returns a previously downloaded APK for [version] if present and non-empty (and matching
+     * [expectedSizeBytes] when known). Callers MUST still verify [hasMatchingSignature] off-thread.
+     */
+    internal fun findCachedApk(
+        context: Context,
+        version: String,
+        expectedSizeBytes: Long = 0L,
+    ): File? {
+        val file = File(updatesDir(context), apkFileNameForVersion(version))
+        if (!file.exists() || !file.isFile) return null
+        val len = file.length()
+        if (len <= 0L || len > MAX_APK_BYTES) return null
+        if (expectedSizeBytes > 0L && len != expectedSizeBytes) return null
+        return file
     }
 
     private val APK_VERSION_REGEX =
@@ -110,6 +178,47 @@ object AppUpdater {
             .substringBefore('-').substringBefore('+')
         if (cleaned.isEmpty()) return emptyList()
         return cleaned.split('.').map { it.toIntOrNull() ?: 0 }
+    }
+
+    private val ANDROID_SECTION_HEADING_RE = Regex("""^#+\s+Android(?:\s+App)?\b.*""", RegexOption.IGNORE_CASE)
+    private val SKIPPED_SECTION_HEADING_RE = Regex("""^#+\s+(?:PC\s+Server|Downloads?)\b.*""", RegexOption.IGNORE_CASE)
+    private val VERSION_SUMMARY_BULLET_RE = Regex("""^[-*]\s+\*{0,2}(?:Android(?:\s+App)?|PC\s+Server)\s*:\*{0,2}\s*v?\d.*""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Extracts only the Android App changelog bullets from a unified GitHub Release body for the
+     * in-app "What's new" prompt—excluding PC Server notes, Downloads links, and version-summary
+     * header bullets.
+     */
+    internal fun extractAndroidWhatsNewBullets(notes: String, maxBullets: Int = 5): List<String> {
+        val trimmedLines = notes.lines().map { it.trim() }
+        val androidHeadingIdx = trimmedLines.indexOfFirst { ANDROID_SECTION_HEADING_RE.matches(it) }
+        if (androidHeadingIdx >= 0) {
+            val out = mutableListOf<String>()
+            for (i in (androidHeadingIdx + 1) until trimmedLines.size) {
+                val line = trimmedLines[i]
+                if (line.startsWith("#")) break
+                if (line.startsWith("- ") || line.startsWith("* ")) {
+                    out += line
+                    if (out.size >= maxBullets) break
+                }
+            }
+            return out
+        }
+        // Fallback for older/custom releases without an explicit "### Android App" heading
+        val out = mutableListOf<String>()
+        var skippingSection = false
+        for (line in trimmedLines) {
+            if (line.startsWith("#")) {
+                skippingSection = SKIPPED_SECTION_HEADING_RE.matches(line)
+                continue
+            }
+            if (skippingSection) continue
+            if ((line.startsWith("- ") || line.startsWith("* ")) && !VERSION_SUMMARY_BULLET_RE.matches(line)) {
+                out += line
+                if (out.size >= maxBullets) break
+            }
+        }
+        return out
     }
 
     /**
@@ -205,13 +314,14 @@ object AppUpdater {
         isCancelled: () -> Boolean,
         activeCallRef: java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>? = null,
         allowLoopbackForTest: Boolean = false,
+        version: String? = null,
     ): Result<File> = runCatching {
         if (!allowLoopbackForTest && !isTrustedGitHubUrl(url)) error("Untrusted update download URL")
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val dir = updatesDir(context).apply { mkdirs() }
         // Remove any stale cached APK artifacts before downloading a fresh release
         dir.listFiles()?.forEach { it.delete() }
         val tmp = File(dir, "tvpower-update.apk.part")
-        val out = File(dir, "tvpower-update.apk")
+        val out = File(dir, apkFileNameForVersion(version))
 
         val req = Request.Builder()
             .url(url)
@@ -266,6 +376,7 @@ object AppUpdater {
                             error("Downloaded file is not a valid APK archive")
                         }
                         fos.flush()
+                        runCatching { fos.fd.sync() }
                     }
                 }
             }
@@ -278,6 +389,77 @@ object AppUpdater {
             tmp.delete()
         }
         out
+    }
+
+    /**
+     * Streams a verified APK directly into Android's [android.content.pm.PackageInstaller.Session]
+     * and commits it so `system_server` immediately delivers `STATUS_PENDING_USER_ACTION` with a
+     * direct confirmation Intent — bypassing the `FileProvider` + `InstallStart` + `InstallStaging`
+     * cold-start trampoline that frequently stalls on low-RAM Android Go / OEM tablets.
+     */
+    internal fun stageInstallSession(
+        context: Context,
+        apkFile: File,
+        statusReceiver: Class<out android.content.BroadcastReceiver>,
+        commitToken: Long,
+        extraTokenKey: String,
+    ): Result<Int> = runCatching {
+        require(apkFile.exists() && apkFile.isFile && apkFile.length() > 0L) {
+            "APK file missing or empty"
+        }
+        val appCtx = context.applicationContext
+        val installer = appCtx.packageManager.packageInstaller
+        // Clean up any stale uncommitted sessions owned by us before creating a new one
+        runCatching {
+            installer.mySessions.forEach { info ->
+                runCatching { installer.abandonSession(info.sessionId) }
+            }
+        }
+        val params = android.content.pm.PackageInstaller.SessionParams(
+            android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL,
+        ).apply {
+            setSize(apkFile.length())
+            setAppPackageName(appCtx.packageName)
+            setInstallReason(android.content.pm.PackageManager.INSTALL_REASON_USER)
+        }
+        val sessionId = installer.createSession(params)
+        var committed = false
+        try {
+            installer.openSession(sessionId).use { session ->
+                session.openWrite("base.apk", 0L, apkFile.length()).use { out ->
+                    apkFile.inputStream().use { input ->
+                        val buf = ByteArray(32 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            out.write(buf, 0, n)
+                        }
+                    }
+                    session.fsync(out)
+                }
+                val callbackIntent = android.content.Intent(appCtx, statusReceiver).apply {
+                    putExtra(extraTokenKey, commitToken)
+                }
+                val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE
+                } else {
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                }
+                val pendingIntent = android.app.PendingIntent.getBroadcast(
+                    appCtx,
+                    sessionId,
+                    callbackIntent,
+                    piFlags,
+                )
+                session.commit(pendingIntent.intentSender)
+                committed = true
+            }
+        } finally {
+            if (!committed) {
+                runCatching { installer.abandonSession(sessionId) }
+            }
+        }
+        sessionId
     }
 
     /**

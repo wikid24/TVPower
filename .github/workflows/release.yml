@@ -171,17 +171,17 @@ jobs:
               f.write(f"## TV Power — Android v{android_ver} & PC Server v{server_ver}\n\n")
               f.write(f"- **Android App:** v{android_ver}\n")
               f.write(f"- **PC Server:** v{server_ver}\n\n")
-              if srv_notes:
-                  hdr = f"### PC Server v{server_ver}" + (f" ({srv_date})" if srv_date else "")
-                  f.write(f"{hdr}\n")
-                  for line in srv_notes:
-                      f.write(f"- {line}\n")
-                  f.write("\n")
               if m:
                   ver, date, body = m.groups()
                   lines = [s.replace('\\"', '"') for s in re.findall(r'"((?:[^"\\]|\\.)*)"', body)]
                   f.write(f"### Android App v{ver} ({date})\n")
                   for line in lines:
+                      f.write(f"- {line}\n")
+                  f.write("\n")
+              if srv_notes:
+                  hdr = f"### PC Server v{server_ver}" + (f" ({srv_date})" if srv_date else "")
+                  f.write(f"{hdr}\n")
+                  for line in srv_notes:
                       f.write(f"- {line}\n")
                   f.write("\n")
               f.write("### Downloads\n")

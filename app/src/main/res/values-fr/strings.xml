@@ -464,6 +464,7 @@
     <string name="updater_open_github_release">Ouvrir la version GitHub</string>
     <string name="updater_allow_installs_title">Autoriser l\'installation d\'applis</string>
     <string name="updater_open_settings">Ouvrir Paramètres</string>
+    <string name="updater_preparing_installer">Préparation de l\'installation…</string>
     <string name="updater_installer_error">Impossible d\'ouvrir le programme d\'installation</string>
 
     <!-- Settings Runtime UI, Backup & Device Details -->

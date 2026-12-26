@@ -740,6 +740,7 @@ class SettingsActivity : ComponentActivity() {
             refreshQuickAccessUi()
             hubController.refreshSummaries()
         }
+        AppUpdaterUi.resumePendingInstallIfReady(this, prefs)
     }
 
     private fun applyTheme() {
