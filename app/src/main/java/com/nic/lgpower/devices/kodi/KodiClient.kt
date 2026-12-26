@@ -102,12 +102,45 @@ class KodiClient(
         return mapRpcResult(code, text)
     }
 
-    private fun activePlayerId(address: String, creds: String): Int {
+    private fun activePlayerIdOrNull(address: String, creds: String): Int? {
         val (code, text) = postRpc(KodiProto.getActivePlayersJson(), address, creds, timeoutMs = 1_500L)
         if (code in 200..299 && text != null) {
-            KodiProto.parseActivePlayerId(text)?.let { return it }
+            return KodiProto.parseActivePlayerId(text)
         }
-        return 1
+        return null
+    }
+
+    private fun activePlayerId(address: String, creds: String): Int =
+        activePlayerIdOrNull(address, creds) ?: 1
+
+    fun getNowPlaying(
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): com.nic.lgpower.devices.media.MediaNowPlaying? {
+        val pid = activePlayerIdOrNull(address, creds) ?: return null
+        val (pCode, pText) = postRpc(KodiProto.getPlayerPropertiesJson(pid), address, creds, timeoutMs = 2_000L)
+        if (pCode !in 200..299 || pText == null) return null
+        val (iCode, iText) = postRpc(KodiProto.getPlayerItemJson(pid), address, creds, timeoutMs = 2_000L)
+        val ep = KodiProto.parseEndpoint(address)
+        val auth = KodiProto.basicAuthHeader(creds)
+        return KodiProto.parseNowPlaying(
+            propsJson = pText,
+            itemJson = if (iCode in 200..299) iText else null,
+            playerId = pid,
+            endpoint = ep,
+            authHeader = auth,
+        )
+    }
+
+    fun seekTo(
+        positionMs: Long,
+        playerId: Int = -1,
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): CommandResult {
+        val pid = if (playerId >= 0) playerId else activePlayerId(address, creds)
+        val (code, text) = postRpc(KodiProto.playerSeekTimeJson(pid, positionMs), address, creds)
+        return mapRpcResult(code, text)
     }
 
     fun playPause(address: String = deviceAddress, creds: String = credentials): CommandResult {

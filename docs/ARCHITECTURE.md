@@ -44,7 +44,7 @@ Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Prot
 - `RemoteDriver.kt` — polymorphic driver interface (`RemoteAction`, `ActionOutcome`, `ProbeReason`, `executeAction`, `sendRemoteKey`, `setVolume`, `togglePower`, `listInputs`, `switchInput`, `switchLinkedHdmi`, `listApps`, `sendText`, `sendDigit`, `sendNumpadKey`, `launchApp`, `loadShortcuts`, `probeStatus`, `hasLiveSession`, `disconnectIdle`, `probePorts`) & `RemoteDriverRegistry`
 - `TvHdmiLink.kt` — cross-device TV HDMI Link & Auto-Switch coordinator delegating to `RemoteDriver.switchLinkedHdmi` across `MainActivity`, Home-Screen Widgets, Lock Screen Remote, and `QuickPad`
 - `VolumeTargetLink.kt` — per-device Volume Passthrough / Separate Volume Target resolver routing volume/mute across `MainActivity`, hardware volume keys, Home-Screen Widgets, Lock Screen Remote, and `QuickPad`
-- `devices/media/` — unified `MediaLibraryModels.kt` (`MediaLibrarySection`, `MediaLibraryItem`, `MediaLibraryResult`, offline demo data) backing in-app Kodi, Plex, and Jellyfin library browsing
+- `devices/media/` — unified `MediaLibraryModels.kt` (`MediaLibrarySection`, `MediaLibraryItem`, `MediaLibraryResult`, `MediaNowPlaying`, offline demo data) backing in-app Kodi, Plex, and Jellyfin library browsing and live Now Playing + scrubbing
 - `devices/common/` — shared driver building blocks (`DeviceShortcutStore.kt`, `LanDiscovery.kt`, `PowerToggleHelper.kt`)
 - `devices/webos/` — `WebOsDriver.kt`, `WebOsClient.kt`, `WebOsCommands.kt`, `WebOsSession.kt`, `WebOsDiscovery.kt`, `WebOsIpHeal.kt`, `WebOsIconCache.kt`, `LgIrCodes.kt`, `TypingSupport.kt`, `WakeAction.kt`
 - `devices/samsung/` — `SamsungDriver.kt`, `SamsungClient.kt`, `SamsungProto.kt`, `SamsungDiscovery.kt`
@@ -68,7 +68,7 @@ Shared background execution & services backing home-screen widgets and the Lock 
 
 ### 4. `ui/` — Presentation Layer
 All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen Widgets:
-- `ui/main/` — `MainActivity.kt`, `MainState.kt`, `MainDeviceModes.kt`, `MainDeviceWatchers.kt`, `MainAirMouse.kt`, `MainExtrasBar.kt`, `MainPillsAndTheme.kt`, `MainPillsInput.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainDevTools.kt`, `MainVoice.kt`, `MainMediaLibrary.kt`, `MainPcControls.kt`, `MainPcLandscape.kt`, `MainPcMedia.kt`, `MainPcSheets.kt`
+- `ui/main/` — `MainActivity.kt`, `MainState.kt`, `MainDeviceModes.kt`, `MainDeviceWatchers.kt`, `MainAirMouse.kt`, `MainExtrasBar.kt`, `MainPillsAndTheme.kt`, `MainPillsInput.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainDevTools.kt`, `MainVoice.kt`, `MainMediaLibrary.kt`, `MainMediaNowPlaying.kt`, `MainPcControls.kt`, `MainPcLandscape.kt`, `MainPcMedia.kt`, `MainPcSheets.kt`
 - `ui/gestures/` — touch-surface & gyroscope handlers: `LgTouchpadGesture.kt`, `ShieldTouchpadGesture.kt`, `SwipePadGesture.kt`, `PcTouchpadGesture.kt`, `AirMouseController.kt`
 - `ui/quickpad/` — floating bottom-sheet overlay launched from widgets & Lock Screen Remote: `QuickPadActivity.kt`, `QuickPadPanels.kt`
 - `ui/widgets/` — unified home-screen widgets: `WidgetModels.kt`, `WidgetProviders.kt`, `WidgetRenderer.kt`, `WidgetActionReceiver.kt`, `WidgetConnectionStatus.kt`, `WidgetConfigActivity.kt`, `WidgetConfigPreviews.kt`, `WidgetConfigPickers.kt`

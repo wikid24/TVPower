@@ -221,6 +221,106 @@ internal object KodiProto {
     fun playerOpenAlbumJson(albumId: Int): String =
         rpc("Player.Open", JSONObject().put("item", JSONObject().put("albumid", albumId)))
 
+    // ─── Kodi Now Playing & Exact Time Seeking ───────────────────────────────────
+
+    fun getPlayerPropertiesJson(playerId: Int): String = rpc(
+        "Player.GetProperties",
+        JSONObject()
+            .put("playerid", playerId)
+            .put("properties", JSONArray().put("time").put("totaltime").put("speed").put("canseek")),
+    )
+
+    fun getPlayerItemJson(playerId: Int): String = rpc(
+        "Player.GetItem",
+        JSONObject()
+            .put("playerid", playerId)
+            .put("properties", JSONArray().put("title").put("showtitle").put("season").put("episode").put("artist").put("album").put("art").put("thumbnail")),
+    )
+
+    fun playerSeekTimeJson(playerId: Int, positionMs: Long): String {
+        val clamped = positionMs.coerceAtLeast(0L)
+        val hours = (clamped / 3_600_000L).toInt()
+        val mins = ((clamped % 3_600_000L) / 60_000L).toInt()
+        val secs = ((clamped % 60_000L) / 1_000L).toInt()
+        val ms = (clamped % 1_000L).toInt()
+        return rpc(
+            "Player.Seek",
+            JSONObject()
+                .put("playerid", playerId)
+                .put(
+                    "value",
+                    JSONObject().put(
+                        "time",
+                        JSONObject()
+                            .put("hours", hours)
+                            .put("minutes", mins)
+                            .put("seconds", secs)
+                            .put("milliseconds", ms),
+                    ),
+                ),
+        )
+    }
+
+    private fun parseKodiTimeMs(obj: JSONObject?): Long {
+        obj ?: return 0L
+        val h = obj.optInt("hours", 0).coerceAtLeast(0).toLong()
+        val m = obj.optInt("minutes", 0).coerceAtLeast(0).toLong()
+        val s = obj.optInt("seconds", 0).coerceAtLeast(0).toLong()
+        val ms = obj.optInt("milliseconds", 0).coerceAtLeast(0).toLong()
+        return (((h * 60L + m) * 60L + s) * 1000L) + ms
+    }
+
+    fun parseNowPlaying(
+        propsJson: String,
+        itemJson: String?,
+        playerId: Int,
+        endpoint: Endpoint? = null,
+        authHeader: String? = null,
+    ): com.nic.lgpower.devices.media.MediaNowPlaying? = runCatching {
+        val propsRoot = JSONObject(propsJson)
+        if (propsRoot.has("error")) return null
+        val props = propsRoot.optJSONObject("result") ?: return null
+        val posMs = parseKodiTimeMs(props.optJSONObject("time"))
+        val durMs = parseKodiTimeMs(props.optJSONObject("totaltime"))
+        val speed = props.optInt("speed", 0)
+        val canSeek = props.optBoolean("canseek", true) && durMs > 0L
+
+        val item = itemJson?.let {
+            runCatching { JSONObject(it).optJSONObject("result")?.optJSONObject("item") }.getOrNull()
+        }
+        val title = item?.optString("title")?.takeIf { it.isNotBlank() }
+            ?: item?.optString("label")?.takeIf { it.isNotBlank() }
+            ?: "Kodi"
+        val showTitle = item?.optString("showtitle", "")?.trim().orEmpty()
+        val season = item?.optInt("season", -1) ?: -1
+        val episode = item?.optInt("episode", -1) ?: -1
+        val artistArr = item?.optJSONArray("artist")
+        val firstArtist = if (artistArr != null && artistArr.length() > 0) artistArr.optString(0, "").trim() else ""
+        val album = item?.optString("album", "")?.trim().orEmpty()
+        val subtitle = when {
+            showTitle.isNotEmpty() && season >= 0 && episode >= 0 ->
+                String.format(java.util.Locale.US, "%s · S%02dE%02d", showTitle, season, episode)
+            showTitle.isNotEmpty() -> showTitle
+            firstArtist.isNotEmpty() && album.isNotEmpty() -> "$firstArtist · $album"
+            firstArtist.isNotEmpty() -> firstArtist
+            album.isNotEmpty() -> album
+            else -> ""
+        }
+        val posterUrl = item?.let { extractPosterUrl(it, endpoint) }
+        com.nic.lgpower.devices.media.MediaNowPlaying(
+            title = title,
+            subtitle = subtitle,
+            playing = speed != 0,
+            positionMs = posMs.coerceAtMost(if (durMs > 0L) durMs else posMs),
+            durationMs = durMs,
+            posterUrl = posterUrl,
+            authHeader = authHeader,
+            canSeek = canSeek,
+            playerId = playerId,
+            mediaType = if (playerId == 0) "music" else "video",
+        )
+    }.getOrNull()
+
     private fun extractPosterUrl(item: JSONObject, endpoint: Endpoint?): String? {
         endpoint ?: return null
         val art = item.optJSONObject("art")

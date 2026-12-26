@@ -45,8 +45,17 @@ object PlexProto {
         val volume: Int?,        // 0..100
         val muted: Boolean?,
         val mediaType: String?,  // "video", "music", "photo"
+        val timeMs: Long? = null,
+        val durationMs: Long? = null,
+        val key: String? = null,
+        val ratingKey: String? = null,
+        val title: String? = null,
+        val serverAddress: String? = null,
+        val serverPort: Int? = null,
     ) {
         val isPlaying: Boolean get() = state.equals("playing", ignoreCase = true)
+        val isActivePlayback: Boolean get() =
+            state.equals("playing", ignoreCase = true) || state.equals("paused", ignoreCase = true)
     }
 
     /**
@@ -91,6 +100,17 @@ object PlexProto {
     fun setVolumeUrl(ep: Endpoint, level: Int, commandId: Int = nextCommandId()): String {
         val clamped = level.coerceIn(0, 100)
         return playbackUrl(ep, "setParameters", "volume=$clamped&type=video", commandId)
+    }
+
+    fun seekToUrl(
+        ep: Endpoint,
+        positionMs: Long,
+        mediaType: String = "video",
+        commandId: Int = nextCommandId(),
+    ): String {
+        val clamped = positionMs.coerceAtLeast(0L)
+        val safeType = if (mediaType.equals("music", ignoreCase = true)) "music" else "video"
+        return playbackUrl(ep, "seekTo", "offset=$clamped&type=$safeType", commandId)
     }
 
     fun timelinePollUrl(ep: Endpoint, commandId: Int = nextCommandId()): String =
@@ -155,11 +175,21 @@ object PlexProto {
         }
         val entries = TIMELINE_TAG_RE.findAll(xml).map { m ->
             val attrs = ATTR_RE.findAll(m.groupValues[1]).associate { it.groupValues[1].lowercase(Locale.ROOT) to it.groupValues[2] }
+            val keyVal = attrs["key"]?.takeIf { it.isNotBlank() }
+            val ratingKeyVal = attrs["ratingkey"]?.takeIf { it.isNotBlank() }
+                ?: keyVal?.substringAfterLast("/")?.takeIf { it.all(Char::isDigit) && it.isNotEmpty() }
             TimelineState(
                 state = attrs["state"].orEmpty().ifBlank { "stopped" },
                 volume = attrs["volume"]?.toIntOrNull()?.coerceIn(0, 100),
                 muted = attrs["mute"]?.let { it == "1" || it.equals("true", ignoreCase = true) },
                 mediaType = attrs["type"],
+                timeMs = attrs["time"]?.toLongOrNull()?.coerceAtLeast(0L),
+                durationMs = attrs["duration"]?.toLongOrNull()?.coerceAtLeast(0L),
+                key = keyVal,
+                ratingKey = ratingKeyVal,
+                title = attrs["title"]?.takeIf { it.isNotBlank() },
+                serverAddress = attrs["address"]?.takeIf { it.isNotBlank() },
+                serverPort = attrs["port"]?.toIntOrNull()?.takeIf { it in 1..65535 },
             )
         }.toList()
         if (entries.isEmpty()) {
@@ -244,6 +274,8 @@ object PlexProto {
         "http://${ep.host}:${ep.port}/library/sections/${sectionKey.filter { it.isDigit() }}/all?X-Plex-Container-Start=0&X-Plex-Container-Size=$limit"
     fun serverChildrenUrl(ep: Endpoint, ratingKey: String): String =
         "http://${ep.host}:${ep.port}/library/metadata/${ratingKey.filter { it.isDigit() }}/children"
+    fun serverMetadataUrl(ep: Endpoint, ratingKey: String): String =
+        "http://${ep.host}:${ep.port}/library/metadata/${ratingKey.filter { it.isDigit() }}"
     fun serverSearchUrl(ep: Endpoint, query: String, limit: Int = 30): String =
         "http://${ep.host}:${ep.port}/hubs/search?query=${java.net.URLEncoder.encode(query.trim(), "UTF-8")}&limit=$limit"
 

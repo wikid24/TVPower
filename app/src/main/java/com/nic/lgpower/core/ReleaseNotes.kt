@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(121, "1.71.0", "2026-12-26", listOf(
+            "Added live Now Playing & interactive scrubbing for Kodi, Plex, and Jellyfin: displays cover art, title & episode/season subtitle, elapsed/total timestamps, Play/Pause & Stop controls, smooth 1-second local progress ticking, and exact drag-to-seek scrubbing over LAN",
+            "Swapped the Now Playing bar cleanly into the top app-shortcuts slot in portrait mode with a fixed slot height so remote buttons never resize or shift when playback starts or stops (while keeping shortcuts and Now Playing side-by-side in landscape)",
+        )),
         Release(120, "1.70.0", "2026-12-26", listOf(
             "Added In-App Media Library Browsing for Kodi, Plex, and Jellyfin: tap Library on your remote to browse Recent items, Movies, TV Shows (with Show → Season → Episode drill-down), and Music with local LAN poster thumbnails, live search, plot/metadata previews, 1-tap playback, and LAN auto-discovery for Plex Media Server",
             "Added Volume Passthrough / Separate Volume Target: route any device's Volume pill, Mute button, phone hardware volume keys, Home-Screen Widgets, Lock Screen Remote, and QuickPad to a different saved TV or PC (configured per device in Settings or by long-pressing Mute on the remote)",

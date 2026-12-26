@@ -138,6 +138,10 @@ class MainActivity : ComponentActivity() {
     internal var softKeyboardVisible: Boolean = false
     internal var airMouseTypingPulseActive: Boolean = false
     internal var airMouseTypingPulseRunnable: Runnable? = null
+    internal var currentMediaNowPlaying: com.nic.lgpower.devices.media.MediaNowPlaying? = null
+    internal var mediaNpLastAnchorMs: Long = 0L
+    internal var mediaNpScrubbing: Boolean = false
+    internal var mediaNpTickRunnable: Runnable? = null
     internal var activeMode: ActiveDeviceMode = ActiveDeviceMode.EMPTY
     internal val samsungMode: Boolean get() = activeMode.isSamsung
     internal val rokuMode: Boolean get() = activeMode.isRoku
@@ -845,6 +849,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setupMainPillsAndTouchpads()
+        setupMediaNowPlayingControls()
     }
 
     override fun onResume() {
@@ -1041,6 +1046,7 @@ class MainActivity : ComponentActivity() {
         lockHandler.removeCallbacksAndMessages(null)
         readoutHandler.removeCallbacksAndMessages(null)
         stopAirMouse()
+        stopMediaNowPlayingTicker()
         stopShieldVoiceSearch(cancelOnTv = false)
         LowLatencyWifi.release()
         keyExecutor.shutdownNow()
@@ -1090,6 +1096,7 @@ class MainActivity : ComponentActivity() {
         clearPcKeyboardModifiers()
         releaseAllActiveHolds()
         stopAirMouse()
+        stopMediaNowPlayingTicker()
         stopShieldVoiceSearch(cancelOnTv = false)
         LowLatencyWifi.release()
         demoReceiver?.let { runCatching { unregisterReceiver(it) }; demoReceiver = null }

@@ -53,6 +53,39 @@ data class MediaLibraryResult<T>(
 )
 
 /**
+ * Unified Now Playing state with scrubbing position & artwork shared across Kodi, Plex, and Jellyfin.
+ */
+data class MediaNowPlaying(
+    val title: String,
+    val subtitle: String = "",
+    val playing: Boolean = true,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val posterUrl: String? = null,
+    val authHeader: String? = null,
+    val plexToken: String? = null,
+    val canSeek: Boolean = true,
+    val playerId: Int = 1,
+    val mediaType: String = "video",
+) {
+    val hasValidDuration: Boolean get() = durationMs > 0L
+
+    companion object {
+        fun formatTime(ms: Long): String {
+            val totalSec = (ms.coerceAtLeast(0L) / 1000L)
+            val hours = totalSec / 3600L
+            val mins = (totalSec % 3600L) / 60L
+            val secs = totalSec % 60L
+            return if (hours > 0L) {
+                String.format(java.util.Locale.US, "%d:%02d:%02d", hours, mins, secs)
+            } else {
+                String.format(java.util.Locale.US, "%d:%02d", mins, secs)
+            }
+        }
+    }
+}
+
+/**
  * Offline sample library data used strictly in Developer Preview Demo Mode so users can explore
  * the full Kodi / Plex / Jellyfin Library Browser UX without a live media server.
  */

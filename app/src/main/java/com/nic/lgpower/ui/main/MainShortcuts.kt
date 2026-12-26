@@ -29,6 +29,7 @@ import com.nic.lgpower.ui.theme.ThemeManager
  * extracted from [MainActivity].
  */
 internal fun MainActivity.refreshShortcuts() {
+    syncPortraitShortcutsForMediaNowPlaying()
     val outer = findViewById<LinearLayout>(R.id.shortcuts_row)
     val activeId = TvStore.activeId(appPrefs) ?: "_default"
     val baseSig = ThemeManager.getActiveBaseThemeSignature(this)

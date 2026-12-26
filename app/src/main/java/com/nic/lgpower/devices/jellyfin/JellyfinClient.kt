@@ -126,8 +126,10 @@ class JellyfinClient(
         val cfg = JellyfinProto.decodeAuth(authRaw)
         if (cfg.token.isBlank()) return emptyList<JellyfinProto.RemoteSession>() to CommandResult.NeedsPairing
         val (code, body) = request("GET", "/Sessions", address = address, token = cfg.token, timeoutMs = 2_200L)
+        val ep = JellyfinProto.parseEndpoint(address)
+        val auth = JellyfinProto.authHeader(cfg.token)
         return when {
-            code in 200..299 && body != null -> JellyfinProto.parseSessions(body) to CommandResult.Success
+            code in 200..299 && body != null -> JellyfinProto.parseSessions(body, ep, auth) to CommandResult.Success
             code == 401 || code == 403 -> emptyList<JellyfinProto.RemoteSession>() to CommandResult.NeedsPairing
             code < 0 -> emptyList<JellyfinProto.RemoteSession>() to CommandResult.Error("Could not reach Jellyfin server")
             else -> emptyList<JellyfinProto.RemoteSession>() to CommandResult.Error("Jellyfin returned HTTP $code")
@@ -227,6 +229,21 @@ class JellyfinClient(
 
     fun setVolume(level: Int, address: String = deviceAddress, authRaw: String = rawAuth): CommandResult =
         sendGeneralCommand("SetVolume", mapOf("Volume" to level.coerceIn(0, 100).toString()), address, authRaw)
+
+    fun seekTo(positionMs: Long, address: String = deviceAddress, authRaw: String = rawAuth): CommandResult {
+        val ticks = positionMs.coerceAtLeast(0L) * 10_000L
+        val cfg = JellyfinProto.decodeAuth(authRaw)
+        val (sid, sidRes) = resolveSessionId(address, authRaw, forceRefresh = false)
+        if (sid == null || !JellyfinProto.isValidSessionId(sid)) return sidRes
+        val query = "?seekPositionTicks=$ticks"
+        var (code, _) = request("POST", "/Sessions/$sid/Playing/Seek$query", address = address, token = cfg.token)
+        if (code == 404 || code == 400) {
+            val (freshSid, freshRes) = resolveSessionId(address, authRaw, forceRefresh = true)
+            if (freshSid == null || !JellyfinProto.isValidSessionId(freshSid)) return freshRes
+            code = request("POST", "/Sessions/$freshSid/Playing/Seek$query", address = address, token = cfg.token).first
+        }
+        return mapHttpResult(code)
+    }
 
     fun sendText(text: String, address: String = deviceAddress, authRaw: String = rawAuth): CommandResult {
         if (text.isEmpty()) return CommandResult.Success

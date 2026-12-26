@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/d669edcf-9562-4189-a24e-74f538547014
 
 ## Features
 
-- **All your TVs, streamers & media centers** — One app that adapts its buttons, inputs, apps, voice search (NVIDIA Shield), **in-app Library Browser** (Kodi, Plex & Jellyfin with LAN posters, search & 1-tap playback), and **Volume Passthrough** (route any remote's volume & mute to another saved TV or PC).
+- **All your TVs, streamers & media centers** — One app that adapts its buttons, inputs, apps, voice search (NVIDIA Shield), **in-app Library Browser** and **live Now Playing with interactive scrubbing** (Kodi, Plex & Jellyfin with LAN posters, search & 1-tap playback), and **Volume Passthrough** (route any remote's volume & mute to another saved TV or PC).
 - **D-Pad, Touchpad, Swipe Pad & Air Mouse** — Switch anytime between classic navigation, native cursors with a dedicated one-handed mouse scroll wheel (Right/Left/Both/Off), eyes-free gestures, and gyroscope Air Mouse aiming (LG, Shield & PC) with orientation lock, resizable thumb-reach Left/Right click zones, and automatic pause while typing.
 - **PC over Bluetooth or Wi-Fi** — Multi-touch trackpad with integrated laptop-style Left/Right click zone, full keyboard, Couch Remote layout, app/Steam launcher, Wi-Fi Audio Output Switcher, live Now Playing strip, Hybrid Gamepad mode (Xbox 360 & KB+Mouse), and automatic TV HDMI switching (via Bluetooth or [TV Power PC Server](pc-server/README.md)).
 - **Home-screen widgets & floating QuickPad** — Three customizable widget styles with live connection dots, plus a Lock Screen Remote.

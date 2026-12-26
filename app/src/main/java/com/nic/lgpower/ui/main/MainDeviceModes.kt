@@ -357,6 +357,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
         applyBrightnessVisibility()
         refreshShortcuts()
         setScreenOffButton(false)
+        renderMediaNowPlaying(null)
         if (lgMode && !isVolumeRedirected()) {
             val cachedVolume = appPrefs.getInt("last_volume", -1)
             val cachedMuted = com.nic.lgpower.core.AppPrefs.getMuted(appPrefs, activeDev)
@@ -536,11 +537,13 @@ internal fun MainActivity.applyDeviceMode() {
         else -> "webos"
     }
     if (lastAppliedTvBodyModeKey == modeKey) {
+        syncPortraitShortcutsForMediaNowPlaying()
         renderRemoteExtrasBar()
         applyBrightnessVisibility()
         return
     }
     lastAppliedTvBodyModeKey = modeKey
+    syncPortraitShortcutsForMediaNowPlaying()
 
     val caps = activeMode.caps
     val normalRow = v<LinearLayout>(R.id.normal_bottom_row)

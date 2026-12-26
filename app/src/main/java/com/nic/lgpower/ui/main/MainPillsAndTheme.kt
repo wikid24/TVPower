@@ -248,6 +248,7 @@ internal fun MainActivity.applyTheme() {
         }
     }
     applyPcBodyTheme(theme)
+    applyMediaNowPlayingTheme(theme)
     if (noDeviceMode) renderEmptyDeviceBody(theme)
     applyMuteUi(currentMuted, force = true)
     // MainActivity's root paints theme.windowBg; clear default window drawable to avoid full-screen overdraw.

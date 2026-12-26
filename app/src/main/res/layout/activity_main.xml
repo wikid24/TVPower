@@ -82,12 +82,27 @@
 
         <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
 
-        <!-- App shortcuts (populated dynamically from settings) -->
-        <LinearLayout
-            android:id="@+id/shortcuts_row"
+        <!-- Top slot: app shortcuts (swapped in-place with Now Playing on Kodi/Plex/Jellyfin so remote buttons never shift) -->
+        <FrameLayout
+            android:id="@+id/portrait_top_slot"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical" />
+            android:layout_height="wrap_content">
+
+            <!-- App shortcuts (populated dynamically from settings) -->
+            <LinearLayout
+                android:id="@+id/shortcuts_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:orientation="vertical" />
+
+            <include
+                layout="@layout/layout_media_now_playing"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical" />
+
+        </FrameLayout>
 
         <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
 

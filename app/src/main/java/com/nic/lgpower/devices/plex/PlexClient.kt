@@ -33,6 +33,13 @@ class PlexClient(
         private val lastKnownVolumeByHost = ConcurrentHashMap<String, Int>()
         private val lastUnmutedVolumeByHost = ConcurrentHashMap<String, Int>()
         private val serverMachineIdCache = ConcurrentHashMap<String, String>()
+        private data class CachedMeta(
+            val title: String,
+            val subtitle: String,
+            val posterUrl: String?,
+            val plexToken: String?,
+        )
+        private val nowPlayingMetaCache = ConcurrentHashMap<String, CachedMeta>()
 
         fun getServerAddress(prefs: android.content.SharedPreferences, deviceId: String?): String =
             if (deviceId.isNullOrBlank()) "" else prefs.getString("$PREF_PLEX_SERVER_ADDR$deviceId", "") ?: ""
@@ -177,6 +184,92 @@ class PlexClient(
             lastUnmutedVolumeByHost[ep.formatted()] ?: 50
         }
         return setVolume(target, address, targetId)
+    }
+
+    fun seekTo(
+        positionMs: Long,
+        mediaType: String = "video",
+        address: String = deviceAddress,
+        targetId: String = targetClientId,
+    ): CommandResult {
+        val ep = PlexProto.parseEndpoint(address) ?: return CommandResult.Error("No Plex address configured")
+        val (code, _) = get(PlexProto.seekToUrl(ep, positionMs, mediaType), ep.host, targetId)
+        return mapHttpResult(code)
+    }
+
+    /**
+     * Converts a polled [PlexProto.TimelineState] into a rich [com.nic.lgpower.devices.media.MediaNowPlaying],
+     * enriching title, subtitle, and LAN poster once per `ratingKey` from the local Plex Media Server
+     * when available.
+     */
+    fun buildNowPlaying(
+        deviceId: String?,
+        state: PlexProto.TimelineState?,
+    ): com.nic.lgpower.devices.media.MediaNowPlaying? {
+        if (state == null || !state.isActivePlayback) return null
+        val rKey = state.ratingKey.orEmpty()
+        var title = state.title.orEmpty()
+        var subtitle = ""
+        var posterUrl: String? = null
+        var token: String? = null
+
+        if (rKey.isNotEmpty()) {
+            val cached = nowPlayingMetaCache[rKey]
+            if (cached != null) {
+                title = cached.title
+                subtitle = cached.subtitle
+                posterUrl = cached.posterUrl
+                token = cached.plexToken
+            } else {
+                val savedToken = getServerToken(prefs, deviceId)
+                val serverEp = state.serverAddress?.let { addr ->
+                    PlexProto.parseServerEndpoint(
+                        if (state.serverPort != null) "$addr:${state.serverPort}" else addr,
+                    )
+                } ?: PlexProto.parseServerEndpoint(getServerAddress(prefs, deviceId))
+                if (serverEp != null) {
+                    val (code, body) = getFromServer(
+                        PlexProto.serverMetadataUrl(serverEp, rKey),
+                        serverEp.host,
+                        savedToken,
+                        timeoutMs = 2_000L,
+                    )
+                    if (code in 200..299 && body != null) {
+                        PlexProto.parseMetadataItems(body, serverEp, savedToken).firstOrNull()?.let { meta ->
+                            val epSub = buildString {
+                                if (meta.subtitle.isNotBlank()) append(meta.subtitle)
+                                if (meta.seasonNumber != null && meta.episodeNumber != null) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append(String.format(java.util.Locale.US, "S%02dE%02d", meta.seasonNumber, meta.episodeNumber))
+                                } else if (meta.year != null && isEmpty()) {
+                                    append(meta.year)
+                                }
+                            }
+                            val entry = CachedMeta(meta.title, epSub, meta.posterUrl, meta.plexToken)
+                            if (nowPlayingMetaCache.size > 48) nowPlayingMetaCache.clear()
+                            nowPlayingMetaCache[rKey] = entry
+                            title = entry.title
+                            subtitle = entry.subtitle
+                            posterUrl = entry.posterUrl
+                            token = entry.plexToken
+                        }
+                    }
+                }
+            }
+        }
+        val durMs = state.durationMs ?: 0L
+        val posMs = (state.timeMs ?: 0L).coerceAtMost(if (durMs > 0L) durMs else Long.MAX_VALUE)
+        return com.nic.lgpower.devices.media.MediaNowPlaying(
+            title = title.ifBlank { "Plex" },
+            subtitle = subtitle,
+            playing = state.isPlaying,
+            positionMs = posMs,
+            durationMs = durMs,
+            posterUrl = posterUrl,
+            plexToken = token,
+            canSeek = durMs > 0L,
+            mediaType = state.mediaType ?: "video",
+        )
     }
 
     // ─── Plex Media Server (PMS) Auto-Discovery, Library Browsing & Casting ─────

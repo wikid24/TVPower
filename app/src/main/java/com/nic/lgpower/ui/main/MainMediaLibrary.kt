@@ -60,7 +60,7 @@ private val mediaPosterCache: LruCache<String, Bitmap> = object : LruCache<Strin
     override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
 }
 
-private fun MainActivity.loadLanPosterAsync(
+internal fun MainActivity.loadLanPosterAsync(
     imageView: ImageView,
     url: String?,
     authHeader: String?,
@@ -402,6 +402,18 @@ internal fun MainActivity.showMediaLibrarySheet() {
 
     fun playItem(item: MediaLibraryItem) {
         if (isDemo) {
+            val durMs = (item.runtimeMinutes ?: 90).toLong() * 60_000L
+            renderMediaNowPlaying(
+                com.nic.lgpower.devices.media.MediaNowPlaying(
+                    title = item.title,
+                    subtitle = item.subtitle.ifBlank { item.year?.toString().orEmpty() },
+                    playing = true,
+                    positionMs = 0L,
+                    durationMs = durMs,
+                    canSeek = true,
+                    mediaType = if (item.kind == MediaItemKind.ALBUM || item.kind == MediaItemKind.TRACK) "music" else "video",
+                ),
+            )
             Toast.makeText(this, getString(R.string.media_lib_playing_fmt, item.title, activeDev.name), Toast.LENGTH_SHORT).show()
             sheet.dialog.dismiss()
             return

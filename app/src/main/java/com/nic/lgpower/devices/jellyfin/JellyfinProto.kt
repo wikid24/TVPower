@@ -57,6 +57,7 @@ object JellyfinProto {
         val isMuted: Boolean?,
         val isPaused: Boolean?,
         val nowPlayingTitle: String?,
+        val nowPlaying: com.nic.lgpower.devices.media.MediaNowPlaying? = null,
     ) {
         val displayLabel: String
             get() = buildString {
@@ -199,8 +200,12 @@ object JellyfinProto {
         name to id
     }.getOrNull()
 
-    /** Parses `GET /Sessions` JSON array into controllable remote player sessions. */
-    fun parseSessions(json: String): List<RemoteSession> = runCatching {
+    /** Parses `GET /Sessions` JSON array into controllable remote player sessions with live Now Playing state. */
+    fun parseSessions(
+        json: String,
+        endpoint: Endpoint? = null,
+        authHeader: String? = null,
+    ): List<RemoteSession> = runCatching {
         val arr = JSONArray(json)
         val out = ArrayList<RemoteSession>(arr.length())
         for (i in 0 until arr.length()) {
@@ -221,7 +226,52 @@ object JellyfinProto {
             val paused = if (playState != null && playState.has("IsPaused") && !playState.isNull("IsPaused")) {
                 playState.optBoolean("IsPaused")
             } else null
-            val nowPlaying = s.optJSONObject("NowPlayingItem")?.optString("Name", "")?.takeIf { it.isNotBlank() }
+            val npItem = s.optJSONObject("NowPlayingItem")
+            val nowPlayingTitle = npItem?.optString("Name", "")?.takeIf { it.isNotBlank() }
+            val nowPlaying = if (npItem != null && nowPlayingTitle != null) {
+                val posTicks = playState?.optLong("PositionTicks", 0L)?.coerceAtLeast(0L) ?: 0L
+                val durTicks = npItem.optLong("RunTimeTicks", 0L).coerceAtLeast(0L)
+                val posMs = posTicks / 10_000L
+                val durMs = durTicks / 10_000L
+                val canSeek = (playState?.optBoolean("CanSeek", true) ?: true) && durMs > 0L
+                val seriesName = npItem.optString("SeriesName", "").trim()
+                val seasonNum = npItem.optInt("ParentIndexNumber", -1)
+                val epNum = npItem.optInt("IndexNumber", -1)
+                val albumArtist = npItem.optString("AlbumArtist", "").trim()
+                val album = npItem.optString("Album", "").trim()
+                val year = npItem.optInt("ProductionYear", 0).takeIf { it > 1800 }
+                val subtitle = when {
+                    seriesName.isNotEmpty() && seasonNum >= 0 && epNum >= 0 ->
+                        String.format(java.util.Locale.US, "%s · S%02dE%02d", seriesName, seasonNum, epNum)
+                    seriesName.isNotEmpty() -> seriesName
+                    albumArtist.isNotEmpty() && album.isNotEmpty() -> "$albumArtist · $album"
+                    albumArtist.isNotEmpty() -> albumArtist
+                    year != null -> year.toString()
+                    else -> ""
+                }
+                val itemId = npItem.optString("Id", "").trim()
+                val seriesId = npItem.optString("SeriesId", "").trim()
+                val hasPrimary = npItem.optJSONObject("ImageTags")?.optString("Primary", "")?.isNotBlank() == true
+                val posterId = when {
+                    hasPrimary && isValidSessionId(itemId) -> itemId
+                    isValidSessionId(seriesId) -> seriesId
+                    isValidSessionId(itemId) -> itemId
+                    else -> null
+                }
+                val posterUrl = if (posterId != null && endpoint != null) posterUrl(endpoint, posterId) else null
+                val rawType = npItem.optString("Type", "")
+                com.nic.lgpower.devices.media.MediaNowPlaying(
+                    title = nowPlayingTitle,
+                    subtitle = subtitle,
+                    playing = paused != true,
+                    positionMs = posMs.coerceAtMost(if (durMs > 0L) durMs else posMs),
+                    durationMs = durMs,
+                    posterUrl = posterUrl,
+                    authHeader = authHeader,
+                    canSeek = canSeek,
+                    mediaType = if (rawType == "Audio") "music" else "video",
+                )
+            } else null
             out.add(
                 RemoteSession(
                     id = id,
@@ -232,7 +282,8 @@ object JellyfinProto {
                     volumeLevel = vol,
                     isMuted = muted,
                     isPaused = paused,
-                    nowPlayingTitle = nowPlaying,
+                    nowPlayingTitle = nowPlayingTitle,
+                    nowPlaying = nowPlaying,
                 ),
             )
         }

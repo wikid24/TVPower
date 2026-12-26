@@ -119,6 +119,7 @@ internal fun MainActivity.startWatching() {
             renderPcAudioPill(if (wifiPcMode) com.nic.lgpower.core.DemoMode.demoPcAudioState() else null)
             renderPcNowPlaying(if (wifiPcMode) com.nic.lgpower.core.DemoMode.demoPcNowPlaying() else null)
         }
+        renderMediaNowPlaying(demoMediaNowPlayingForActive())
         stopWatching = {}
         return
     }
@@ -383,43 +384,60 @@ internal fun MainActivity.startWatching() {
     }
     if (kodiMode) {
         val targetId = TvStore.activeId(appPrefs)
-        startPeriodicStatusProbe(intervalMs = 4000L) {
+        startPeriodicStatusProbe(intervalMs = 3500L) {
             when (kodiClient.ping()) {
                 is com.nic.lgpower.core.CommandResult.Success -> {
                     if (switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
-                        kodiClient.getAudioState()?.let { audio ->
-                            runOnUiThread {
-                                if (!isFinishing && !isDestroyed && switchGeneration == gen && kodiMode && !volumeDragging) {
+                        val audio = kodiClient.getAudioState()
+                        val np = kodiClient.getNowPlaying()
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed && switchGeneration == gen && kodiMode) {
+                                if (audio != null && !volumeDragging && !isVolumeRedirected()) {
                                     setVolumeState(audio.volume, audio.muted)
                                 }
+                                renderMediaNowPlaying(np)
                             }
                         }
                     }
                     MainActivity.TvStatus.CONNECTED
                 }
                 is com.nic.lgpower.core.CommandResult.NeedsPairing -> MainActivity.TvStatus.PAIRING
-                else -> MainActivity.TvStatus.DISCONNECTED
+                else -> {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && switchGeneration == gen && kodiMode) {
+                            renderMediaNowPlaying(null)
+                        }
+                    }
+                    MainActivity.TvStatus.DISCONNECTED
+                }
             }
         }
         return
     }
     if (plexMode) {
         val targetId = TvStore.activeId(appPrefs)
-        startPeriodicStatusProbe(intervalMs = 4000L) {
+        startPeriodicStatusProbe(intervalMs = 3500L) {
             val state = plexClient.pollTimeline()
             if (state != null) {
                 if (switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
                     val vol = state.volume
-                    if (vol != null) {
-                        runOnUiThread {
-                            if (!isFinishing && !isDestroyed && switchGeneration == gen && plexMode && !volumeDragging) {
+                    val np = plexClient.buildNowPlaying(targetId, state)
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && switchGeneration == gen && plexMode) {
+                            if (vol != null && !volumeDragging && !isVolumeRedirected()) {
                                 setVolumeState(vol, state.muted == true || vol == 0)
                             }
+                            renderMediaNowPlaying(np)
                         }
                     }
                 }
                 MainActivity.TvStatus.CONNECTED
             } else {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && switchGeneration == gen && plexMode) {
+                        renderMediaNowPlaying(null)
+                    }
+                }
                 MainActivity.TvStatus.DISCONNECTED
             }
         }
@@ -427,25 +445,34 @@ internal fun MainActivity.startWatching() {
     }
     if (jellyfinMode) {
         val targetId = TvStore.activeId(appPrefs)
-        startPeriodicStatusProbe(intervalMs = 4000L) {
+        startPeriodicStatusProbe(intervalMs = 3500L) {
             val (sessions, res) = jellyfinClient.listControllableSessions()
             when (res) {
                 is com.nic.lgpower.core.CommandResult.Success -> {
                     if (switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
                         val active = jellyfinClient.pickActiveSession(sessions)
                         val vol = active?.volumeLevel
-                        if (vol != null) {
-                            runOnUiThread {
-                                if (!isFinishing && !isDestroyed && switchGeneration == gen && jellyfinMode && !volumeDragging) {
+                        val np = active?.nowPlaying
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed && switchGeneration == gen && jellyfinMode) {
+                                if (vol != null && !volumeDragging && !isVolumeRedirected()) {
                                     setVolumeState(vol, active.isMuted == true)
                                 }
+                                renderMediaNowPlaying(np)
                             }
                         }
                     }
                     if (sessions.isNotEmpty()) MainActivity.TvStatus.CONNECTED else MainActivity.TvStatus.DISCONNECTED
                 }
                 is com.nic.lgpower.core.CommandResult.NeedsPairing -> MainActivity.TvStatus.PAIRING
-                else -> MainActivity.TvStatus.DISCONNECTED
+                else -> {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && switchGeneration == gen && jellyfinMode) {
+                            renderMediaNowPlaying(null)
+                        }
+                    }
+                    MainActivity.TvStatus.DISCONNECTED
+                }
             }
         }
         return

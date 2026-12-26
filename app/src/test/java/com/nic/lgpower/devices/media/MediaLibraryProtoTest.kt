@@ -159,4 +159,81 @@ class MediaLibraryProtoTest {
             SettingsBackup.isExcludedKey("plex_server_addr_p1"),
         )
     }
+
+    @Test
+    fun nowPlaying_timeFormattingAndKodiPlexJellyfinSeekParsing() {
+        assertEquals("0:00", MediaNowPlaying.formatTime(-5_000L))
+        assertEquals("0:42", MediaNowPlaying.formatTime(42_000L))
+        assertEquals("17:05", MediaNowPlaying.formatTime(17 * 60_000L + 5_000L))
+        assertEquals("2:04:09", MediaNowPlaying.formatTime((2 * 3600L + 4 * 60L + 9L) * 1000L))
+
+        // 1. Kodi Now Playing + exact millisecond seek JSON
+        val kodiEp = KodiProto.parseEndpoint("192.168.1.50:8080")!!
+        val propsJson = """
+            {"jsonrpc":"2.0","id":1,"result":{
+              "time":{"hours":0,"minutes":12,"seconds":34,"milliseconds":500},
+              "totaltime":{"hours":1,"minutes":0,"seconds":0,"milliseconds":0},
+              "speed":1,"canseek":true
+            }}
+        """.trimIndent()
+        val itemJson = """
+            {"jsonrpc":"2.0","id":1,"result":{"item":{
+              "title":"Half Loop","showtitle":"Severance","season":1,"episode":2,
+              "art":{"poster":"image://http%3A%2F%2Fimg%2Fsev.jpg/"}
+            }}}
+        """.trimIndent()
+        val kodiNp = KodiProto.parseNowPlaying(propsJson, itemJson, playerId = 1, endpoint = kodiEp)
+        assertNotNull(kodiNp)
+        assertEquals("Half Loop", kodiNp!!.title)
+        assertEquals("Severance · S01E02", kodiNp.subtitle)
+        assertTrue(kodiNp.playing)
+        assertEquals(754_500L, kodiNp.positionMs)
+        assertEquals(3_600_000L, kodiNp.durationMs)
+        assertTrue(kodiNp.canSeek)
+        assertTrue(kodiNp.posterUrl!!.startsWith("http://192.168.1.50:8080/image/"))
+        val seekJson = KodiProto.playerSeekTimeJson(1, 3_661_250L)
+        assertTrue(seekJson.contains("\"hours\":1"))
+        assertTrue(seekJson.contains("\"minutes\":1"))
+        assertTrue(seekJson.contains("\"seconds\":1"))
+        assertTrue(seekJson.contains("\"milliseconds\":250"))
+
+        // 2. Jellyfin session Now Playing parsing
+        val jfEp = JellyfinProto.parseEndpoint("192.168.1.60:8096")!!
+        val sessionsJson = """
+            [{"Id":"sess1","DeviceName":"Shield","Client":"Android TV","SupportsRemoteControl":true,
+              "PlayState":{"VolumeLevel":60,"IsMuted":false,"IsPaused":true,"CanSeek":true,"PositionTicks":1200000000},
+              "NowPlayingItem":{"Id":"ep5","Name":"Pilot","Type":"Episode","SeriesId":"ser1","SeriesName":"The Expanse","ParentIndexNumber":1,"IndexNumber":1,"RunTimeTicks":30000000000}
+            }]
+        """.trimIndent()
+        val sessions = JellyfinProto.parseSessions(sessionsJson, jfEp, "MediaBrowser Token=\"t\"")
+        assertEquals(1, sessions.size)
+        val jfNp = sessions[0].nowPlaying
+        assertNotNull(jfNp)
+        assertEquals("Pilot", jfNp!!.title)
+        assertEquals("The Expanse · S01E01", jfNp.subtitle)
+        assertFalse(jfNp.playing)
+        assertEquals(120_000L, jfNp.positionMs)
+        assertEquals(3_000_000L, jfNp.durationMs)
+        assertTrue(jfNp.canSeek)
+        assertEquals("http://192.168.1.60:8096/Items/ser1/Images/Primary?maxWidth=320&quality=85", jfNp.posterUrl)
+
+        // 3. Plex timeline position/duration + seekToUrl
+        val timelineXml = """
+            <MediaContainer commandID="1">
+              <Timeline type="video" state="playing" volume="75" time="900000" duration="5400000" key="/library/metadata/555" address="192.168.1.70" port="32400"/>
+            </MediaContainer>
+        """.trimIndent()
+        val plexTl = PlexProto.parseTimeline(timelineXml)
+        assertNotNull(plexTl)
+        assertTrue(plexTl!!.isActivePlayback)
+        assertEquals(900_000L, plexTl.timeMs)
+        assertEquals(5_400_000L, plexTl.durationMs)
+        assertEquals("555", plexTl.ratingKey)
+        assertEquals("192.168.1.70", plexTl.serverAddress)
+        assertEquals(32400, plexTl.serverPort)
+
+        val playerEp = PlexProto.parseEndpoint("192.168.1.227:32500")!!
+        val plexSeek = PlexProto.seekToUrl(playerEp, 900_000L, "video", commandId = 7)
+        assertEquals("http://192.168.1.227:32500/player/playback/seekTo?commandID=7&offset=900000&type=video", plexSeek)
+    }
 }
