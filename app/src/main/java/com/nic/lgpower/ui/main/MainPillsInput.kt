@@ -903,15 +903,17 @@ internal fun MainActivity.setDualPressButton(
     view: View,
     onShortPress: () -> Unit,
     onLongPress: () -> Unit,
+    shieldHoldKeyCode: Int? = null,
 ) {
     val handler = Handler(Looper.getMainLooper())
     var downActive = false
     var longTriggered = false
+    var shieldHeld = false
     val longRunnable = Runnable {
         if (downActive) {
             longTriggered = true
             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            onLongPress()
+            if (!shieldHeld) onLongPress()
         }
     }
     val cancelDown = {
@@ -921,6 +923,10 @@ internal fun MainActivity.setDualPressButton(
         handler.removeCallbacks(longRunnable)
         activeHoldReleases.remove(view)
         downActive = false
+        if (shieldHeld && shieldHoldKeyCode != null) {
+            shieldHeld = false
+            sendShieldKeyRelease(shieldHoldKeyCode)
+        }
     }
     view.setOnClickListener {
         if (!downActive) onShortPress()
@@ -935,6 +941,10 @@ internal fun MainActivity.setDualPressButton(
                 downActive = true
                 longTriggered = false
                 activeHoldReleases[v] = cancelDown
+                if (shieldMode && shieldHoldKeyCode != null) {
+                    shieldHeld = true
+                    sendKeyCommand { shieldClient.sendKey(shieldHoldKeyCode, ShieldProto.DIR_START_LONG) }
+                }
                 handler.postDelayed(
                     longRunnable,
                     android.view.ViewConfiguration.getLongPressTimeout().toLong(),
@@ -942,7 +952,7 @@ internal fun MainActivity.setDualPressButton(
                 true
             }
             MotionEvent.ACTION_UP -> {
-                val fireShort = downActive && !longTriggered
+                val fireShort = downActive && !longTriggered && !shieldHeld
                 cancelDown()
                 if (fireShort) onShortPress()
                 true

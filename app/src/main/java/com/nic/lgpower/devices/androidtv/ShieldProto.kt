@@ -115,6 +115,38 @@ internal object ShieldProto {
         else -> null
     }
 
+    /**
+     * Translates port-6466 (`virtual-remote`) keycodes when Kodi is the foreground Android TV app.
+     *
+     * Google's Android TV Remote Service (`virtual-remote`, VID:PID 18D1:0100) advertises
+     * `SOURCE_GAMEPAD`, so Kodi's built-in `virtual-remote_23b.xml` joystick map intercepts:
+     * - `KEYCODE_DPAD_CENTER` (23) -> Gamepad `<a>` (`Pause` instead of `OSD` in FullscreenVideo)
+     * - `KEYCODE_BACK` (4)         -> Gamepad `<b>` (`Stop` instead of `Fullscreen` / Back)
+     *
+     * Substituting `KEYCODE_ENTER` (66) and `KEYCODE_DEL` (67, `<backspace>`) bypasses
+     * `virtual-remote_23b.xml` completely and hits Kodi's native `keyboard.xml` bindings
+     * (`Select`/`ContextMenu`, `OSD`/`PlayPause`, `Back`, `Fullscreen`/`Stop`) while keeping all
+     * traffic on port 6466 so NVIDIA Shield never switches `default_input_method` to `BeyonderIME`.
+     */
+    fun isKodiPackage(packageName: String?): Boolean {
+        val pkg = packageName?.trim().orEmpty()
+        if (pkg.isEmpty()) return false
+        return pkg.contains("kodi", ignoreCase = true) || pkg.startsWith("org.xbmc.", ignoreCase = true)
+    }
+
+    fun translateKeyCodeForForegroundApp(
+        keyCode: Int,
+        currentApp: String?,
+        imeFieldActive: Boolean = false,
+    ): Int {
+        if (!isKodiPackage(currentApp)) return keyCode
+        return when (keyCode) {
+            KEYCODE_DPAD_CENTER -> KEYCODE_ENTER
+            KEYCODE_BACK -> if (imeFieldActive) KEYCODE_BACK else KEYCODE_DEL
+            else -> keyCode
+        }
+    }
+
     // ── Framing ───────────────────────────────────────────────────────────────
 
     fun writeFrame(out: OutputStream, payload: ByteArray) {

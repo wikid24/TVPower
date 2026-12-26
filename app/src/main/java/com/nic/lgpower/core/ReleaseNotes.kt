@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(124, "1.73.1", "2026-12-26", listOf(
+            "Fixed NVIDIA Shield / Android TV OK and Back buttons inside Kodi (OK now opens the Video OSD instead of pausing, tap Back exits fullscreen cleanly instead of stopping, and long-press Back holds Back to stop playback — while keeping port-6466 Gboard hygiene and instant mid-sentence typing intact)",
+            "Improved bottom-sheet drawer resizing (Library, Tracks, and Expanded Now Playing): lowered minimum compact height and cushioned downward shrink drags so making drawers slightly smaller no longer triggers accidental dismissal",
+        )),
         Release(123, "1.73.0", "2026-12-26", listOf(
             "Added draggable Expanded Now Playing sheet for Kodi, Plex, and Jellyfin (tap cover art or title): larger artwork, collapsible episode/movie Details (year, runtime, rating, genres & plot), precision scrubbing, Prev / −10s / Play-Pause / +30s / Next, and Tracks / Repeat / Shuffle / Stop",
             "Added Pinned Library Shortcuts (Recent, Movies, TV Shows, Music) in the idle top slot for Kodi, Plex, and Jellyfin, plus fast ±1 s and fine ±100 ms Subtitle & Audio Sync offset controls with 1-tap Reset inside Kodi's Tracks sheet",

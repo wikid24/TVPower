@@ -77,6 +77,7 @@ class ShieldClient(
         @Volatile private var voiceSessionId: Int? = null
         private val heldKeys = java.util.Collections.synchronizedSet(LinkedHashSet<Int>())
         private val heldKeyTransport = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+        private val heldWireKeyCodes = java.util.concurrent.ConcurrentHashMap<Int, Int>()
         @Volatile private var held6466CenterDownAtMs = 0L
         @Volatile private var lastEndLongAtMs = 0L
         private var readerGeneration = 0
@@ -881,6 +882,7 @@ class ShieldClient(
         voiceLatch = null
         heldKeys.clear()
         heldKeyTransport.entries.removeIf { it.value == 6466 }
+        heldWireKeyCodes.clear()
         held6466CenterDownAtMs = 0L
         lastEndLongAtMs = 0L
         if (toClose != null || toCloseConnecting != null) {
@@ -906,9 +908,14 @@ class ShieldClient(
         isPower: Boolean = false,
     ): Boolean {
         if (targetIp.isBlank() || !LanHostValidator.isPrivateLanHost(targetIp)) return false
+        val wireKey = if (connectedIp == targetIp && handshakeReady) {
+            ShieldProto.translateKeyCodeForForegroundApp(keyCode, currentApp, imeFieldActive)
+        } else {
+            keyCode
+        }
         return sendPayloadToTarget(
             targetIp = targetIp,
-            payload = ShieldProto.remoteKeyInject(keyCode, ShieldProto.DIR_SHORT),
+            payload = ShieldProto.remoteKeyInject(wireKey, ShieldProto.DIR_SHORT),
             timeoutMs = if (isPower) timeoutMs.coerceAtLeast(6_000) else timeoutMs,
             mac = mac,
             isPower = isPower,
@@ -1083,17 +1090,26 @@ class ShieldClient(
         // (beyonder-remote): injecting keys via beyonder-remote causes Shield's
         // InputMethodManagerService to switch default_input_method to BeyonderIME ("Use the
         // keyboard on your mobile device") and never restore Gboard on disconnect.
+        // When Kodi is in the foreground, translate DPAD_CENTER -> ENTER and BACK -> DEL so
+        // Kodi's built-in `virtual-remote_23b.xml` gamepad map does not hijack OK/Back into
+        // Pause/Stop.
+        if (direction != ShieldProto.DIR_END_LONG && !handshakeReady) {
+            ensureReady()
+        }
+        var wireKeyCode = ShieldProto.translateKeyCodeForForegroundApp(keyCode, currentApp, imeFieldActive)
         when (direction) {
             ShieldProto.DIR_START_LONG -> {
                 heldKeyTransport[keyCode] = 6466
-                heldKeys.add(keyCode)
+                heldWireKeyCodes[keyCode] = wireKeyCode
+                heldKeys.add(wireKeyCode)
                 if (keyCode == ShieldProto.KEYCODE_DPAD_CENTER) {
                     held6466CenterDownAtMs = System.currentTimeMillis()
                 }
             }
             ShieldProto.DIR_END_LONG -> {
                 heldKeyTransport.remove(keyCode)
-                heldKeys.remove(keyCode)
+                wireKeyCode = heldWireKeyCodes.remove(keyCode) ?: wireKeyCode
+                heldKeys.remove(wireKeyCode)
                 val wasSustainedCenterHold = keyCode == ShieldProto.KEYCODE_DPAD_CENTER &&
                     held6466CenterDownAtMs > 0L &&
                     (System.currentTimeMillis() - held6466CenterDownAtMs) >= 300L
@@ -1105,7 +1121,7 @@ class ShieldClient(
                 if (!handshakeReady || remoteOut == null) {
                     return CommandResult.Success
                 }
-                val result = sendPayload(ShieldProto.remoteKeyInject(keyCode, direction))
+                val result = sendPayload(ShieldProto.remoteKeyInject(wireKeyCode, direction))
                 if (result is CommandResult.Success) {
                     lastEndLongAtMs = System.currentTimeMillis()
                 }
@@ -1121,7 +1137,7 @@ class ShieldClient(
                 return result
             }
             ShieldProto.DIR_SHORT -> {
-                val hasOtherHeld = synchronized(heldKeys) { heldKeys.any { it != keyCode } } ||
+                val hasOtherHeld = synchronized(heldKeys) { heldKeys.any { it != wireKeyCode } } ||
                     heldKeyTransport.keys.any { it != keyCode }
                 if (hasOtherHeld) {
                     releaseAllHeldKeys()
@@ -1132,12 +1148,13 @@ class ShieldClient(
         if (lastEndLongAtMs > 0L && elapsedSinceEnd in 0 until 35L) {
             runCatching { Thread.sleep(35L - elapsedSinceEnd) }
         }
-        return sendPayload(ShieldProto.remoteKeyInject(keyCode, direction))
+        return sendPayload(ShieldProto.remoteKeyInject(wireKeyCode, direction))
     }
 
     fun releaseAllHeldKeys() {
         val had8987 = heldKeyTransport.entries.any { it.value == 8987 }
         heldKeyTransport.clear()
+        heldWireKeyCodes.clear()
         if (had8987) {
             shieldService.releaseAllHeldKeys()
             lastEndLongAtMs = System.currentTimeMillis()

@@ -60,6 +60,7 @@ class DraggableBottomSheet(
         var prevRawY = 0f
         var lastDy = 0f
         var startH = defaultHeightPx
+        var startedAboveCompact = false
 
         target.setOnTouchListener { _, event ->
             val content = boundContent
@@ -75,6 +76,9 @@ class DraggableBottomSheet(
                             naturalHeightPx = curH.coerceAtMost(defaultHeightPx)
                         }
                         startH = curH.takeIf { it > 0 } ?: (naturalHeightPx ?: defaultHeightPx)
+                        startedAboveCompact = startH > minDragHeightPx(d) + dp(12)
+                    } else {
+                        startedAboveCompact = false
                     }
                     true
                 }
@@ -105,19 +109,34 @@ class DraggableBottomSheet(
                         setContentHeight(content, desiredH.coerceAtMost(maxH))
                     } else {
                         setContentHeight(content, minDragH)
-                        sheetRoot.translationY = (minDragH - desiredH).toFloat()
+                        val overshoot = (minDragH - desiredH).toFloat()
+                        // Damp overshoot while shrinking from a taller height so hitting compact
+                        // height feels like a physical stop instead of accidentally dismissing.
+                        sheetRoot.translationY = if (startedAboveCompact) overshoot * 0.65f else overshoot
                     }
                     true
                 }
 
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (sheetRoot.translationY > dp(72) || (sheetRoot.translationY > dp(18) && lastDy > dp(5))) {
+                MotionEvent.ACTION_UP -> {
+                    val shouldDismiss = if (startedAboveCompact) {
+                        sheetRoot.translationY > dp(120)
+                    } else {
+                        sheetRoot.translationY > dp(72) || (sheetRoot.translationY > dp(28) && lastDy > dp(6))
+                    }
+                    if (shouldDismiss) {
                         sheetRoot.animate()
                             .translationY(sheetRoot.height.toFloat().coerceAtLeast(dp(300).toFloat()))
                             .setDuration(150)
                             .withEndAction { if (dialog.isShowing) dialog.dismiss() }
                             .start()
                     } else if (sheetRoot.translationY != 0f) {
+                        sheetRoot.animate().translationY(0f).setDuration(160).start()
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    if (sheetRoot.translationY != 0f) {
                         sheetRoot.animate().translationY(0f).setDuration(160).start()
                     }
                     true
@@ -335,7 +354,7 @@ fun Activity.createDraggableBottomSheet(
         dialog = dialog,
         sheetRoot = sheetRoot,
         handleZone = handleZone,
-        compactHeightPx = (screenH * 0.28f).toInt(),
+        compactHeightPx = (screenH * 0.15f).toInt().coerceAtLeast(dp(110)),
         defaultHeightPx = (screenH * defaultHeightFraction).toInt(),
         expandedHeightPx = (screenH * 0.84f).toInt(),
     )

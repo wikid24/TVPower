@@ -822,6 +822,7 @@ class MainActivity : ComponentActivity() {
         }
         setDualPressButton(
             view = findViewById(R.id.btn_back),
+            shieldHoldKeyCode = ShieldProto.KEYCODE_BACK,
             onShortPress = { sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.BACK) } },
             onLongPress = { sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.BACK_LONG) } },
         )

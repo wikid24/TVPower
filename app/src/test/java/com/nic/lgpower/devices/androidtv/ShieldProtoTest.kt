@@ -716,4 +716,40 @@ class ShieldProtoTest {
         val parsedServerEnd = ShieldProto.parseRemote(serverVoiceEnd) as ShieldProto.IncomingRemote.VoiceEnd
         assertEquals(7, parsedServerEnd.sessionId)
     }
+
+    @Test
+    fun kodiForegroundTranslationBypassesVirtualRemoteGamepadMap() {
+        // When Kodi is in foreground, OK -> ENTER (OSD/Select) and Back -> DEL (Back/Fullscreen/hold-Stop)
+        assertEquals(
+            ShieldProto.KEYCODE_ENTER,
+            ShieldProto.translateKeyCodeForForegroundApp(ShieldProto.KEYCODE_DPAD_CENTER, "org.xbmc.kodi"),
+        )
+        assertEquals(
+            ShieldProto.KEYCODE_DEL,
+            ShieldProto.translateKeyCodeForForegroundApp(ShieldProto.KEYCODE_BACK, "org.xbmc.kodi", imeFieldActive = false),
+        )
+        // If Android's IME overlay is open over Kodi, Back stays KEYCODE_BACK so it dismisses the keyboard
+        assertEquals(
+            ShieldProto.KEYCODE_BACK,
+            ShieldProto.translateKeyCodeForForegroundApp(ShieldProto.KEYCODE_BACK, "org.xbmc.kodi", imeFieldActive = true),
+        )
+        // Kodi forks are matched too; D-pad directions remain untouched
+        assertEquals(
+            ShieldProto.KEYCODE_ENTER,
+            ShieldProto.translateKeyCodeForForegroundApp(ShieldProto.KEYCODE_DPAD_CENTER, "net.kodinerds.maven.kodi"),
+        )
+        assertEquals(
+            ShieldProto.KEYCODE_DPAD_UP,
+            ShieldProto.translateKeyCodeForForegroundApp(ShieldProto.KEYCODE_DPAD_UP, "org.xbmc.kodi"),
+        )
+        // Non-Kodi Android TV apps keep standard DPAD_CENTER and BACK
+        assertEquals(
+            ShieldProto.KEYCODE_DPAD_CENTER,
+            ShieldProto.translateKeyCodeForForegroundApp(ShieldProto.KEYCODE_DPAD_CENTER, "com.google.android.youtube.tv"),
+        )
+        assertEquals(
+            ShieldProto.KEYCODE_BACK,
+            ShieldProto.translateKeyCodeForForegroundApp(ShieldProto.KEYCODE_BACK, "com.google.android.tvlauncher"),
+        )
+    }
 }
