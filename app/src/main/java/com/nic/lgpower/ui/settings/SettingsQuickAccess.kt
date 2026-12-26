@@ -97,8 +97,11 @@ internal fun SettingsActivity.setupQuickAccessControls() {
 }
 
 internal fun SettingsActivity.refreshQuickAccessUi() {
-    val miniEnabled = QuickAccessPrefs.isMiniRemoteEnabled(prefs) &&
-        NotificationMiniRemote.hasNotificationPermission(this)
+    val hasNotifPerm = NotificationMiniRemote.hasNotificationPermission(this)
+    if (!hasNotifPerm && QuickAccessPrefs.isMiniRemoteEnabled(prefs)) {
+        QuickAccessPrefs.setMiniRemoteEnabled(prefs, false)
+    }
+    val miniEnabled = QuickAccessPrefs.isMiniRemoteEnabled(prefs) && hasNotifPerm
     val swMini = findViewById<Switch>(R.id.switch_mini_remote_enabled)
     if (swMini.isChecked != miniEnabled) swMini.isChecked = miniEnabled
 
@@ -129,11 +132,15 @@ internal fun SettingsActivity.refreshQuickAccessUi() {
     if (swAutoHide.isChecked != autoHideVal) swAutoHide.isChecked = autoHideVal
 
     val hasBtPc = TvStore.list(prefs).any { TvStore.isBtPc(it) }
-    findViewById<View>(R.id.row_bt_widget_keep_connected).visibility =
-        if (hasBtPc) View.VISIBLE else View.GONE
-    val swKeepBt = findViewById<Switch>(R.id.switch_bt_widget_keep_connected)
-    val keepBtVal = QuickAccessPrefs.isKeepBtWidgetConnected(prefs)
-    if (swKeepBt.isChecked != keepBtVal) swKeepBt.isChecked = keepBtVal
+    val btVis = if (hasBtPc) View.VISIBLE else View.GONE
+    findViewById<View>(R.id.tv_section_bt_widgets)?.visibility = btVis
+    findViewById<View>(R.id.group_bt_widgets)?.visibility = btVis
+    findViewById<View>(R.id.row_bt_widget_keep_connected)?.visibility = btVis
+    if (hasBtPc) {
+        val swKeepBt = findViewById<Switch>(R.id.switch_bt_widget_keep_connected)
+        val keepBtVal = QuickAccessPrefs.isKeepBtWidgetConnected(prefs)
+        if (swKeepBt.isChecked != keepBtVal) swKeepBt.isChecked = keepBtVal
+    }
     syncCardDividers(findViewById(R.id.group_quick_access_home))
 }
 

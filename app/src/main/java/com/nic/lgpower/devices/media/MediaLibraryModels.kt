@@ -28,6 +28,59 @@ data class MediaLibrarySection(
     val kind: MediaSectionKind,
 )
 
+/**
+ * Pure-Kotlin helpers for pinned Plex & Jellyfin Library Shortcuts that sit in the idle top slot
+ * and open the Library Browser directly to a chosen section.
+ */
+object MediaLibraryShortcuts {
+    const val ID_PREFIX = "media_lib:"
+
+    fun shortcutIdFor(sectionId: String): String = "$ID_PREFIX$sectionId"
+
+    fun parseSectionId(appId: String?): String? {
+        if (appId == null || !appId.startsWith(ID_PREFIX)) return null
+        return appId.removePrefix(ID_PREFIX).takeIf { it.isNotBlank() }
+    }
+
+    fun defaultShortcuts(): List<com.nic.lgpower.core.DeviceApp> = listOf(
+        com.nic.lgpower.core.DeviceApp(shortcutIdFor("recent"), "Recent"),
+        com.nic.lgpower.core.DeviceApp(shortcutIdFor("movies"), "Movies"),
+        com.nic.lgpower.core.DeviceApp(shortcutIdFor("shows"), "TV Shows"),
+        com.nic.lgpower.core.DeviceApp(shortcutIdFor("music"), "Music"),
+    )
+
+    fun fromSections(sections: List<MediaLibrarySection>): List<com.nic.lgpower.core.DeviceApp> =
+        sections.map { sec ->
+            com.nic.lgpower.core.DeviceApp(
+                id = shortcutIdFor(sec.id),
+                title = sec.title,
+            )
+        }
+
+    /**
+     * Resolves a shortcut's target section ID against the server's actual [sections] list:
+     * matches exact ID first, then semantic kind (`movies`/`shows`/`music`/`recent`), falling
+     * back to the first available section.
+     */
+    fun resolveSectionId(sections: List<MediaLibrarySection>, requestedId: String?): String? {
+        if (sections.isEmpty()) return null
+        val req = requestedId?.trim().orEmpty()
+        if (req.isEmpty()) return sections.first().id
+        sections.firstOrNull { it.id.equals(req, ignoreCase = true) }?.let { return it.id }
+        val targetKind = when (req.lowercase(java.util.Locale.ROOT)) {
+            "recent" -> MediaSectionKind.RECENT
+            "movies" -> MediaSectionKind.MOVIES
+            "shows", "tv", "tvshows" -> MediaSectionKind.SHOWS
+            "music" -> MediaSectionKind.MUSIC
+            else -> null
+        }
+        if (targetKind != null) {
+            sections.firstOrNull { it.kind == targetKind }?.let { return it.id }
+        }
+        return sections.first().id
+    }
+}
+
 data class MediaLibraryItem(
     val id: String,
     val title: String,
@@ -67,8 +120,16 @@ data class MediaNowPlaying(
     val canSeek: Boolean = true,
     val playerId: Int = 1,
     val mediaType: String = "video",
+    val overview: String = "",
+    val year: Int? = null,
+    val runtimeMinutes: Int? = null,
+    val rating: String? = null,
+    val genres: String = "",
 ) {
     val hasValidDuration: Boolean get() = durationMs > 0L
+    val hasDetails: Boolean
+        get() = overview.isNotBlank() || year != null || runtimeMinutes != null ||
+            !rating.isNullOrBlank() || genres.isNotBlank()
 
     companion object {
         fun formatTime(ms: Long): String {
@@ -164,10 +225,12 @@ object MediaTrackFormat {
         if (code.isEmpty()) return ""
         val lower = code.lowercase(java.util.Locale.ROOT)
         ISO_639_2_TO_NAME[lower]?.let { return it }
-        if (lower.length == 2) {
-            val loc = java.util.Locale.Builder().setLanguage(lower).build()
-            val display = loc.getDisplayLanguage(java.util.Locale.ENGLISH)
-            if (display.isNotBlank() && !display.equals(lower, ignoreCase = true)) return display
+        if (lower.length == 2 && lower[0] in 'a'..'z' && lower[1] in 'a'..'z') {
+            val display = runCatching {
+                java.util.Locale.Builder().setLanguage(lower).build()
+                    .getDisplayLanguage(java.util.Locale.ENGLISH)
+            }.getOrNull()
+            if (!display.isNullOrBlank() && !display.equals(lower, ignoreCase = true)) return display
         }
         return code.replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.ROOT) else it.toString() }
     }

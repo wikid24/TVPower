@@ -141,7 +141,11 @@ class MainActivity : ComponentActivity() {
     internal var currentMediaNowPlaying: com.nic.lgpower.devices.media.MediaNowPlaying? = null
     internal var mediaNpLastAnchorMs: Long = 0L
     internal var mediaNpScrubbing: Boolean = false
+    internal var mediaNpPollHoldoffUntilMs: Long = 0L
     internal var mediaNpTickRunnable: Runnable? = null
+    internal var activeExpandedPlayerDialog: android.app.Dialog? = null
+    internal var activeMediaTracksDialog: android.app.Dialog? = null
+    internal var activeMediaLibraryDialog: android.app.Dialog? = null
     internal var activeMode: ActiveDeviceMode = ActiveDeviceMode.EMPTY
     internal val samsungMode: Boolean get() = activeMode.isSamsung
     internal val rokuMode: Boolean get() = activeMode.isRoku
@@ -1028,6 +1032,12 @@ class MainActivity : ComponentActivity() {
         textInputDialog = null
         numpadDialog?.dismiss()
         numpadDialog = null
+        activeExpandedPlayerDialog?.dismiss()
+        activeExpandedPlayerDialog = null
+        activeMediaTracksDialog?.dismiss()
+        activeMediaTracksDialog = null
+        activeMediaLibraryDialog?.dismiss()
+        activeMediaLibraryDialog = null
         demoPreviewToast?.cancel()
         demoPreviewToast = null
         wifiRepairDialog?.dismiss()
@@ -1139,6 +1149,7 @@ class MainActivity : ComponentActivity() {
         brightnessSendRunnable = null
         volumeSendRunnable = null
         volumeDragging = false
+        mediaNpScrubbing = false
     }
 
     override fun onStop() {

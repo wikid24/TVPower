@@ -51,7 +51,7 @@ internal fun SettingsActivity.openLanguagePicker() {
 
 internal fun SettingsActivity.refreshDeviceProfileSwitcher() {
     val devices = TvStore.list(prefs)
-    val scroll = findViewById<View>(R.id.settings_device_switcher_scroll) ?: return
+    val scroll = findViewById<android.widget.HorizontalScrollView>(R.id.settings_device_switcher_scroll) ?: return
     val strip = findViewById<android.widget.LinearLayout>(R.id.settings_device_switcher) ?: return
     val active = TvStore.active(prefs)
     val showForPage = hubController.currentPage == SettingsPage.HUB || hubController.currentPage.deviceScoped
@@ -59,11 +59,13 @@ internal fun SettingsActivity.refreshDeviceProfileSwitcher() {
         scroll.visibility = View.GONE
         return
     }
+    val animateScroll = scroll.visibility == View.VISIBLE && scroll.width > 0
     scroll.visibility = View.VISIBLE
     strip.removeAllViews()
     val theme = ThemeManager.getActiveTheme(this)
     val d = resources.displayMetrics.density
     fun dp(v: Float) = (v * d).toInt()
+    var selectedPill: View? = null
     devices.forEachIndexed { idx, dev ->
         val selected = dev.id == active.id
         val isWifiPc = TvStore.isWifiPc(dev)
@@ -141,8 +143,46 @@ internal fun SettingsActivity.refreshDeviceProfileSwitcher() {
                 QuickAccessPrefs.notifyActiveDeviceChanged(this, prefs)
                 refreshSettingsInPlace()
             }
+        } else {
+            selectedPill = pill
         }
         strip.addView(pill)
+    }
+    selectedPill?.let { target ->
+        var scrolled = false
+        val scrollToSelected = {
+            if (!scrolled && !isFinishing && !isDestroyed && target.isAttachedToWindow && target.parent === strip && scroll.width > 0 && target.width > 0) {
+                scrolled = true
+                val maxScroll = (strip.width - scroll.width + scroll.paddingLeft + scroll.paddingRight).coerceAtLeast(0)
+                val targetCenter = (target.left + target.right) / 2
+                val scrollTarget = (targetCenter - scroll.width / 2).coerceIn(0, maxScroll)
+                if (animateScroll) scroll.smoothScrollTo(scrollTarget, 0) else scroll.scrollTo(scrollTarget, 0)
+            }
+        }
+        val listener = object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(
+                v: View,
+                left: Int,
+                top: Int,
+                right: Int,
+                bottom: Int,
+                oldLeft: Int,
+                oldTop: Int,
+                oldRight: Int,
+                oldBottom: Int,
+            ) {
+                if (scroll.width <= 0 || target.width <= 0) return
+                v.removeOnLayoutChangeListener(this)
+                scroll.post { scrollToSelected() }
+            }
+        }
+        target.addOnLayoutChangeListener(listener)
+        scroll.post {
+            if (!scrolled && scroll.width > 0 && target.width > 0 && target.isAttachedToWindow && target.parent === strip) {
+                target.removeOnLayoutChangeListener(listener)
+                scrollToSelected()
+            }
+        }
     }
 }
 

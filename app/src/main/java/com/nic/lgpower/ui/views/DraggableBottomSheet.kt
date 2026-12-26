@@ -145,7 +145,7 @@ class DraggableBottomSheet(
     }
 
     fun show() {
-        val act = dialog.context as? Activity
+        val act = UiKit.unwrapActivity(dialog.context)
         if (act != null && !act.isAlive()) return
         dialog.show()
     }

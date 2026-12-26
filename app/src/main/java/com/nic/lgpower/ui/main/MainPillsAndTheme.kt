@@ -366,6 +366,7 @@ internal fun MainActivity.applyDeviceAccentViews(theme: ThemeConfig) {
             if (deviceAccent != null) ColorUtil.withAlpha(deviceAccent, 0x70) else theme.btnGhostBorder,
         )
     }
+    applyMediaNowPlayingTheme(theme)
     refreshAirMouseUi()
 }
 

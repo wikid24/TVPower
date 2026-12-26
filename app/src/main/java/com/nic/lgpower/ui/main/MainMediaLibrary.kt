@@ -53,7 +53,11 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 
 private const val MAX_POSTER_CACHE_KB = 4 * 1024
-private const val MAX_POSTER_BYTES = 1024 * 1024
+private const val MAX_POSTER_BYTES = 2 * 1024 * 1024
+
+private val posterExecutor = java.util.concurrent.Executors.newFixedThreadPool(4) { r ->
+    Thread(r, "tvpower-poster").apply { isDaemon = true }
+}
 
 private val mediaPosterCache: LruCache<String, Bitmap> = object : LruCache<String, Bitmap>(MAX_POSTER_CACHE_KB) {
     override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
@@ -75,15 +79,18 @@ internal fun MainActivity.loadLanPosterAsync(
     }
     val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return
     if (!LanHostValidator.isPrivateLanHost(host)) return
-    val ref = WeakReference(imageView)
-    AppExecutors.io {
+    val appCtx = applicationContext
+    val actRef = WeakReference(this)
+    val ivRef = WeakReference(imageView)
+    posterExecutor.execute {
+        if (ivRef.get()?.tag != url) return@execute
         val bytes = runCatching {
             val rb = Request.Builder().url(url).get()
             if (!authHeader.isNullOrBlank()) rb.header("Authorization", authHeader)
             if (!plexToken.isNullOrBlank()) rb.header("X-Plex-Token", plexToken)
             val isHttps = url.startsWith("https://", ignoreCase = true)
             AppHttp.lanClientFor(
-                context = applicationContext,
+                context = appCtx,
                 targetIp = host,
                 trustAll = isHttps,
                 connectTimeoutMs = 3_000L,
@@ -92,11 +99,13 @@ internal fun MainActivity.loadLanPosterAsync(
                 if (!resp.isSuccessful) null
                 else AppHttp.readBoundedBytes(resp.body, MAX_POSTER_BYTES)
             }
-        }.getOrNull() ?: return@io
-        val bmp = decodeSampledPoster(bytes) ?: return@io
+        }.getOrNull() ?: return@execute
+        val bmp = decodeSampledPoster(bytes) ?: return@execute
         mediaPosterCache.put(url, bmp)
-        runOnUiThread {
-            val iv = ref.get() ?: return@runOnUiThread
+        val act = actRef.get() ?: return@execute
+        act.runOnUiThread {
+            if (act.isFinishing || act.isDestroyed) return@runOnUiThread
+            val iv = ivRef.get() ?: return@runOnUiThread
             if (iv.tag == url) {
                 iv.scaleType = ImageView.ScaleType.CENTER_CROP
                 iv.imageTintList = null
@@ -111,11 +120,12 @@ private fun decodeSampledPoster(bytes: ByteArray): Bitmap? = runCatching {
     val reqHeight = 330
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
     var inSampleSize = 1
     if (opts.outHeight > reqHeight || opts.outWidth > reqWidth) {
         val halfH = opts.outHeight / 2
         val halfW = opts.outWidth / 2
-        while (halfH / inSampleSize >= reqHeight && halfW / inSampleSize >= reqWidth) {
+        while (halfH / inSampleSize >= reqHeight || halfW / inSampleSize >= reqWidth) {
             inSampleSize *= 2
         }
     }
@@ -126,7 +136,8 @@ private fun decodeSampledPoster(bytes: ByteArray): Bitmap? = runCatching {
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
 }.getOrNull()
 
-internal fun MainActivity.showMediaLibrarySheet() {
+internal fun MainActivity.showMediaLibrarySheet(initialSectionId: String? = null) {
+    if (activeMediaLibraryDialog?.isShowing == true) return
     val activeDev = TvStore.active(appPrefs) ?: return
     if (!TvStore.isKodi(activeDev) && !TvStore.isPlex(activeDev) && !TvStore.isJellyfin(activeDev)) return
 
@@ -899,7 +910,8 @@ internal fun MainActivity.showMediaLibrarySheet() {
             isDemo -> {
                 if (sections.isEmpty()) {
                     sections = MediaLibraryDemoData.sections
-                    activeSectionId = sections.first().id
+                    activeSectionId = com.nic.lgpower.devices.media.MediaLibraryShortcuts
+                        .resolveSectionId(sections, initialSectionId)
                     renderSectionsBar()
                 }
                 val items = when {
@@ -911,9 +923,13 @@ internal fun MainActivity.showMediaLibrarySheet() {
             }
             else -> {
                 showLoading()
+                val needSections = sections.isEmpty() && top == null
+                val snapshotSearchQuery = activeSearchQuery
+                val snapshotSectionId = activeSectionId
                 AppExecutors.io {
+                    var resolvedSecId = snapshotSectionId
                     // 1. Load library sections if not yet fetched
-                    if (sections.isEmpty() && top == null) {
+                    if (needSections) {
                         val secRes: MediaLibraryResult<MediaLibrarySection> = when {
                             isKodi -> MediaLibraryResult(kodiClient.listLibrarySections())
                             isPlex -> plexClient.listLibrarySections(activeDev.id)
@@ -922,7 +938,7 @@ internal fun MainActivity.showMediaLibrarySheet() {
                         }
                         if (secRes.needsServerSetup && isPlex) {
                             runOnUiThread {
-                                if (sheet.dialog.isShowing && loadGen.get() == gen) {
+                                if (!isFinishing && !isDestroyed && sheet.dialog.isShowing && loadGen.get() == gen) {
                                     renderPlexServerSetup(secRes.error)
                                 }
                             }
@@ -930,16 +946,22 @@ internal fun MainActivity.showMediaLibrarySheet() {
                         }
                         if (secRes.items.isEmpty() && secRes.error != null) {
                             runOnUiThread {
-                                if (sheet.dialog.isShowing && loadGen.get() == gen) {
+                                if (!isFinishing && !isDestroyed && sheet.dialog.isShowing && loadGen.get() == gen) {
                                     showMessage(secRes.error) { loadCurrentView() }
                                 }
                             }
                             return@io
                         }
-                        sections = secRes.items
-                        if (activeSectionId == null) activeSectionId = sections.firstOrNull()?.id
+                        val pickedSecId = resolvedSecId
+                            ?: com.nic.lgpower.devices.media.MediaLibraryShortcuts
+                                .resolveSectionId(secRes.items, initialSectionId)
+                        resolvedSecId = pickedSecId
                         runOnUiThread {
-                            if (sheet.dialog.isShowing && loadGen.get() == gen) renderSectionsBar()
+                            if (!isFinishing && !isDestroyed && sheet.dialog.isShowing && loadGen.get() == gen) {
+                                sections = secRes.items
+                                if (activeSectionId == null) activeSectionId = pickedSecId
+                                renderSectionsBar()
+                            }
                         }
                     }
 
@@ -951,14 +973,14 @@ internal fun MainActivity.showMediaLibrarySheet() {
                             isJellyfin -> jellyfinClient.listLibraryChildren(top.container, activeDev.ip, activeDev.clientKey)
                             else -> MediaLibraryResult(emptyList())
                         }
-                        activeSearchQuery.isNotBlank() -> when {
-                            isKodi -> kodiClient.searchLibrary(activeSearchQuery, activeDev.ip, activeDev.clientKey)
-                            isPlex -> plexClient.searchLibrary(activeDev.id, activeSearchQuery)
-                            isJellyfin -> jellyfinClient.searchLibrary(activeSearchQuery, activeDev.ip, activeDev.clientKey)
+                        snapshotSearchQuery.isNotBlank() -> when {
+                            isKodi -> kodiClient.searchLibrary(snapshotSearchQuery, activeDev.ip, activeDev.clientKey)
+                            isPlex -> plexClient.searchLibrary(activeDev.id, snapshotSearchQuery)
+                            isJellyfin -> jellyfinClient.searchLibrary(snapshotSearchQuery, activeDev.ip, activeDev.clientKey)
                             else -> MediaLibraryResult(emptyList())
                         }
                         else -> {
-                            val secId = activeSectionId ?: "recent"
+                            val secId = resolvedSecId ?: "recent"
                             when {
                                 isKodi -> kodiClient.browseLibrarySection(secId, activeDev.ip, activeDev.clientKey)
                                 isPlex -> plexClient.browseLibrarySection(activeDev.id, secId)
@@ -969,7 +991,7 @@ internal fun MainActivity.showMediaLibrarySheet() {
                     }
 
                     runOnUiThread {
-                        if (!sheet.dialog.isShowing || loadGen.get() != gen) return@runOnUiThread
+                        if (isFinishing || isDestroyed || !sheet.dialog.isShowing || loadGen.get() != gen) return@runOnUiThread
                         when {
                             itemRes.needsServerSetup && isPlex -> renderPlexServerSetup(itemRes.error)
                             itemRes.error != null && itemRes.items.isEmpty() ->
@@ -1007,6 +1029,7 @@ internal fun MainActivity.showMediaLibrarySheet() {
         clearSearchBtn.visibility = if (q.isNotEmpty()) View.VISIBLE else View.GONE
         pendingSearch?.let { searchHandler.removeCallbacks(it) }
         val r = Runnable {
+            if (!sheet.dialog.isShowing || navStack.isNotEmpty()) return@Runnable
             if (activeSearchQuery != q) {
                 activeSearchQuery = q
                 loadCurrentView()
@@ -1016,9 +1039,11 @@ internal fun MainActivity.showMediaLibrarySheet() {
         searchHandler.postDelayed(r, 320L)
     }
 
+    activeMediaLibraryDialog = sheet.dialog
     sheet.dialog.setOnDismissListener {
         pendingSearch?.let { searchHandler.removeCallbacks(it) }
         loadGen.incrementAndGet()
+        if (activeMediaLibraryDialog === sheet.dialog) activeMediaLibraryDialog = null
     }
 
     sheet.bindScrollableContent(bodyScroll, titleView)

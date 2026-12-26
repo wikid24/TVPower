@@ -32,13 +32,17 @@ internal fun MainActivity.refreshShortcuts() {
     syncPortraitShortcutsForMediaNowPlaying()
     val outer = findViewById<LinearLayout>(R.id.shortcuts_row)
     val activeId = TvStore.activeId(appPrefs) ?: "_default"
-    val baseSig = ThemeManager.getActiveBaseThemeSignature(this)
+    val baseSig = if (kodiMode || plexMode || jellyfinMode) {
+        ThemeManager.getActiveVisualSignature(this)
+    } else {
+        ThemeManager.getActiveBaseThemeSignature(this)
+    }
     val style = RemotePrefs.getShortcutStyle(appPrefs)
     val rawShortcuts = when {
         pcCouchMode -> if (wifiPcMode) appPrefs.getString(TvStore.shortcutsKey(appPrefs), "") else ""
         else -> appPrefs.getString(TvStore.shortcutsKey(appPrefs), null) ?: "_defaults"
     }
-    val contentSig = "$baseSig|$style|$pcCouchMode|$shieldMode|$samsungMode|$rokuMode|$fireTvMode|$vizioMode|$sonyMode|$kodiMode|$rawShortcuts"
+    val contentSig = "$baseSig|$style|$pcCouchMode|$shieldMode|$samsungMode|$rokuMode|$fireTvMode|$vizioMode|$sonyMode|$kodiMode|$plexMode|$jellyfinMode|$rawShortcuts"
 
     // Hide any other device's cached shortcut container without destroying its views
     for (i in 0 until outer.childCount) {
@@ -99,6 +103,11 @@ internal fun MainActivity.refreshShortcuts() {
     val compactSingleRow = pcCouchMode || isLandscape
 
     fun launchShortcut(app: DeviceApp) {
+        val libSectionId = com.nic.lgpower.devices.media.MediaLibraryShortcuts.parseSectionId(app.id)
+        if (libSectionId != null && (plexMode || jellyfinMode || kodiMode)) {
+            showMediaLibrarySheet(initialSectionId = libSectionId)
+            return
+        }
         if (isDemoActive()) {
             showDemoAction("Launch ${app.title}")
             return
@@ -179,21 +188,43 @@ internal fun MainActivity.refreshShortcuts() {
             }
 
             chunk.forEachIndexed { colIndex, app ->
+                val libSectionId = com.nic.lgpower.devices.media.MediaLibraryShortcuts.parseSectionId(app.id)
                 val pillColor = AppIconCache.loadCachedColor(this, app.id) ?: theme.circleBtnBg
                 val iv = ImageView(this).apply {
-                    scaleType = ImageView.ScaleType.FIT_CENTER
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }
 
-                val cached = if (pcCouchMode) wifiPc.loadCachedAppIconMemoryOnly(app.id) else AppIconCache.loadCachedIconMemoryOnly(this, app.id)
-                if (cached != null) {
-                    iv.setImageBitmap(
-                        if (pcCouchMode) IconRenderer.toPcShortcutCircle(cached, pillColor, iconSize.coerceAtLeast(84), cacheKey = app.id)
-                        else IconRenderer.toCircle(cached, cacheKey = app.id)
-                    )
+                if (libSectionId != null) {
+                    val accent = ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg
+                    val keyLower = libSectionId.lowercase(java.util.Locale.ROOT)
+                    val titleLower = app.title.lowercase(java.util.Locale.ROOT)
+                    val iconRes = when {
+                        keyLower == "recent" || titleLower.contains("recent") -> R.drawable.ic_replay
+                        keyLower == "music" || titleLower.contains("music") || titleLower.contains("audio") || titleLower.contains("album") -> R.drawable.ic_media
+                        keyLower in setOf("shows", "tv", "tvshows") || titleLower.contains("show") || titleLower.contains("series") || titleLower.contains("tv") -> R.drawable.ic_apps
+                        else -> R.drawable.ic_library
+                    }
+                    iv.scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    val pad = (iconSize * 0.25f).toInt().coerceAtLeast((9 * density).toInt())
+                    iv.setPadding(pad, pad, pad, pad)
+                    iv.setImageResource(iconRes)
+                    iv.imageTintList = android.content.res.ColorStateList.valueOf(accent)
+                    iv.background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(theme.circleBtnBg)
+                    }
                 } else {
-                    iv.setImageBitmap(IconRenderer.makeLetterCircle(app.title, pillColor, iconSize.coerceAtLeast(84)))
-                    missing.add(app to iv)
+                    iv.scaleType = ImageView.ScaleType.FIT_CENTER
+                    val cached = if (pcCouchMode) wifiPc.loadCachedAppIconMemoryOnly(app.id) else AppIconCache.loadCachedIconMemoryOnly(this, app.id)
+                    if (cached != null) {
+                        iv.setImageBitmap(
+                            if (pcCouchMode) IconRenderer.toPcShortcutCircle(cached, pillColor, iconSize.coerceAtLeast(84), cacheKey = app.id)
+                            else IconRenderer.toCircle(cached, cacheKey = app.id),
+                        )
+                    } else {
+                        iv.setImageBitmap(IconRenderer.makeLetterCircle(app.title, pillColor, iconSize.coerceAtLeast(84)))
+                        missing.add(app to iv)
+                    }
                 }
 
                 val label = TextView(this).apply {
@@ -387,6 +418,16 @@ internal fun MainActivity.loadMissingShortcutIcons(
     if (!shortcutIconLoadInFlight.add(deviceId)) return
     val gen = switchGeneration
 
+    val isKodiSnap = kodiMode
+    val isLgSnap = lgMode
+    val kodiAuthSnap = if (isKodiSnap) kodiClient.authHeader() else null
+    val lanOriginSnap = when {
+        isKodiSnap -> kodiClient.endpointOrigin()
+        isLgSnap -> client.tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" }
+        else -> null
+    }
+    val rokuIpSnap = if (isRoku) rokuClient.deviceIp.takeIf { it.isNotBlank() } else null
+
     AppExecutors.io {
         try {
             if (isCouch) {
@@ -395,7 +436,7 @@ internal fun MainActivity.loadMissingShortcutIcons(
                     val bmp = wifiPc.loadCachedAppIcon(app.id) ?: wifiPc.fetchAppIcon(app.id) ?: return@forEach
                     val circle = IconRenderer.toPcShortcutCircle(bmp, fallbackBg, targetPx, cacheKey = app.id)
                     runOnUiThread {
-                        if (!isFinishing) {
+                        if (!isFinishing && !isDestroyed) {
                             iv.setImageBitmap(circle)
                             pendingShortcutIcons[deviceId]?.remove(pair)
                         }
@@ -411,7 +452,7 @@ internal fun MainActivity.loadMissingShortcutIcons(
                 if (diskBmp != null) {
                     val circle = IconRenderer.toCircle(diskBmp, cacheKey = app.id, maxSizePx = 144)
                     runOnUiThread {
-                        if (!isFinishing) {
+                        if (!isFinishing && !isDestroyed) {
                             iv.setImageBitmap(circle)
                             pendingShortcutIcons[deviceId]?.remove(pair)
                         }
@@ -424,16 +465,10 @@ internal fun MainActivity.loadMissingShortcutIcons(
 
             // 2. Try saved iconUrl first; if missing or stale (e.g. TV IP changed or backup restored),
             //    refresh launch points from the TV/Kodi once and retry with the fresh URL.
-            val isKodiNow = kodiMode
-            val kodiAuth = if (isKodiNow) kodiClient.authHeader() else null
-            val lanOrigin = when {
-                isKodiNow -> kodiClient.endpointOrigin()
-                lgMode -> client.tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" }
-                else -> null
-            }
             val lookupLock = Any()
             var freshTvIconUrls: Map<String, String?>? = null
             fun lookupFreshTvUrl(appId: String): String? = synchronized(lookupLock) {
+                if (switchGeneration != gen) return@synchronized null
                 if (freshTvIconUrls == null) {
                     val (allTvApps, _) = client.listApps()
                     freshTvIconUrls = allTvApps.associate { it.id to it.iconUrl }
@@ -442,6 +477,7 @@ internal fun MainActivity.loadMissingShortcutIcons(
             }
             var freshKodiIconUrls: Map<String, String?>? = null
             fun lookupFreshKodiUrl(appId: String): String? = synchronized(lookupLock) {
+                if (switchGeneration != gen) return@synchronized null
                 if (freshKodiIconUrls == null) {
                     val (allAddons, _) = kodiClient.listAddons()
                     freshKodiIconUrls = allAddons.associate { it.id to it.iconUrl }
@@ -464,23 +500,23 @@ internal fun MainActivity.loadMissingShortcutIcons(
 
             AppExecutors.runParallel(stillMissing, timeoutMs = 15_000L) { pair ->
                 val (app, iv) = pair
-                var bmp = app.iconUrl?.takeIf { it.isNotBlank() }?.let { AppIconCache.cacheIcon(this, app.id, it, kodiAuth, lanOrigin) }
+                var bmp = app.iconUrl?.takeIf { it.isNotBlank() }?.let { AppIconCache.cacheIcon(this, app.id, it, kodiAuthSnap, lanOriginSnap) }
                 if (bmp == null) {
                     val freshUrl = when {
-                        isRoku -> rokuClient.deviceIp.takeIf { it.isNotBlank() }?.let { RokuProto.iconUrl(it, app.id) }
+                        isRoku -> rokuIpSnap?.let { RokuProto.iconUrl(it, app.id) }
                         isShield -> lookupFreshShieldUrl(app.id)
-                        isKodiNow -> lookupFreshKodiUrl(app.id)
-                        lgMode -> lookupFreshTvUrl(app.id)
+                        isKodiSnap -> lookupFreshKodiUrl(app.id)
+                        isLgSnap -> lookupFreshTvUrl(app.id)
                         else -> null
                     }
                     if (!freshUrl.isNullOrBlank() && freshUrl != app.iconUrl) {
-                        bmp = AppIconCache.cacheIcon(this, app.id, freshUrl, kodiAuth, lanOrigin)
+                        bmp = AppIconCache.cacheIcon(this, app.id, freshUrl, kodiAuthSnap, lanOriginSnap)
                     }
                 }
                 if (bmp != null) {
                     val circle = IconRenderer.toCircle(bmp, cacheKey = app.id, maxSizePx = 144)
                     runOnUiThread {
-                        if (!isFinishing) {
+                        if (!isFinishing && !isDestroyed) {
                             iv.setImageBitmap(circle)
                             pendingShortcutIcons[deviceId]?.remove(pair)
                         }

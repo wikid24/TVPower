@@ -301,12 +301,29 @@
 
     </LinearLayout>
 
-    <View
-        android:tag="divider"
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:layout_marginStart="16dp"
-        android:background="#2A2A2E" />
+</LinearLayout>
+
+<TextView
+    android:id="@+id/tv_section_bt_widgets"
+    android:tag="section_label"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="@string/settings_section_bt_widgets"
+    android:textAllCaps="true"
+    android:textColor="#8E8E93"
+    android:textSize="12sp"
+    android:letterSpacing="0.06"
+    android:paddingHorizontal="4dp"
+    android:layout_marginTop="22dp"
+    android:layout_marginBottom="8dp" />
+
+<LinearLayout
+    android:id="@+id/group_bt_widgets"
+    android:tag="surface_bg"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_section_group">
 
     <LinearLayout
         android:id="@+id/row_bt_widget_keep_connected"

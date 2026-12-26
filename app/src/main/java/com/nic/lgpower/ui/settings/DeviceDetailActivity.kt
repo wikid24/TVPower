@@ -196,6 +196,14 @@ class DeviceDetailActivity : ComponentActivity() {
                         showEditJellyfinTokenDialog()
                     }
                 }
+                isPlex -> {
+                    visibility = View.VISIBLE
+                    text = getString(R.string.detail_update_plex_server)
+                    setOnClickListener {
+                        save(isBtPc = false, isSmartHome = false)
+                        showEditPlexServerDialog()
+                    }
+                }
                 isSony -> {
                     visibility = View.VISIBLE
                     text = getString(R.string.detail_update_sony_psk)
@@ -439,6 +447,74 @@ class DeviceDetailActivity : ComponentActivity() {
             UiKit.bindDestroyAutoDismiss(dialog)
             dialog.show()
             UiKit.styleAlertDialog(dialog, theme)
+        }
+    }
+
+    private fun showEditPlexServerDialog() {
+        val theme = ThemeManager.getActiveTheme(this)
+        val d = resources.displayMetrics.density
+        val existingServer = com.nic.lgpower.devices.plex.PlexClient.getServerAddress(prefs, tvId)
+        val existingToken = com.nic.lgpower.devices.plex.PlexClient.getServerToken(prefs, tvId)
+        fun styledField(hintRes: Int, initial: String): EditText = EditText(this).apply {
+            hint = getString(hintRes)
+            setText(initial)
+            setSingleLine()
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setTextColor(theme.primaryText)
+            setHintTextColor(Color.argb(120, Color.red(theme.secondaryText), Color.green(theme.secondaryText), Color.blue(theme.secondaryText)))
+            background = GradientDrawable().apply {
+                setColor(theme.windowBg); cornerRadius = 10 * d
+                setStroke((1f * d).toInt(), theme.btnGhostBorder)
+            }
+            setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
+        }
+        val col = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((20 * d).toInt(), (12 * d).toInt(), (20 * d).toInt(), (4 * d).toInt())
+        }
+        val serverField = styledField(R.string.media_lib_plex_server_hint, existingServer)
+        val tokenField = styledField(R.string.media_lib_plex_token_hint, existingToken)
+        col.addView(serverField)
+        col.addView(
+            tokenField,
+            android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = (10 * d).toInt() },
+        )
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.media_lib_plex_setup_title)
+            .setView(col)
+            .setPositiveButton(R.string.common_save, null)
+            .setNegativeButton(R.string.common_cancel, null)
+            .create()
+        if (isAlive()) {
+            UiKit.bindDestroyAutoDismiss(dialog)
+            dialog.show()
+            UiKit.styleAlertDialog(dialog, theme)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                val rawAddr = serverField.text.toString().trim()
+                val rawTok = tokenField.text.toString().trim()
+                if (rawAddr.isEmpty()) {
+                    com.nic.lgpower.devices.plex.PlexClient.setServerAddress(prefs, tvId, null)
+                    com.nic.lgpower.devices.plex.PlexClient.setServerToken(prefs, tvId, rawTok.ifEmpty { null })
+                    val msgRes = if (rawTok.isEmpty()) R.string.detail_plex_server_cleared else R.string.detail_plex_server_saved
+                    android.widget.Toast.makeText(this, getString(msgRes), android.widget.Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                } else {
+                    val ep = com.nic.lgpower.devices.plex.PlexProto.parseServerEndpoint(rawAddr)
+                    if (ep == null) {
+                        serverField.error = getString(R.string.media_lib_invalid_server)
+                        serverField.requestFocus()
+                    } else {
+                        val stored = if (':' in ep.host) "[${ep.host}]:${ep.port}" else "${ep.host}:${ep.port}"
+                        com.nic.lgpower.devices.plex.PlexClient.setServerAddress(prefs, tvId, stored)
+                        com.nic.lgpower.devices.plex.PlexClient.setServerToken(prefs, tvId, rawTok.ifEmpty { null })
+                        android.widget.Toast.makeText(this, getString(R.string.detail_plex_server_saved), android.widget.Toast.LENGTH_SHORT).show()
+                        dialog.dismiss()
+                    }
+                }
+            }
         }
     }
 

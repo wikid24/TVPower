@@ -79,13 +79,65 @@ internal object KodiProto {
         return "Basic $encoded"
     }
 
-    private fun rpc(method: String, params: JSONObject? = null): String {
+    private fun rpcObject(id: Int, method: String, params: JSONObject? = null): JSONObject {
         val obj = JSONObject()
             .put("jsonrpc", "2.0")
-            .put("id", 1)
+            .put("id", id)
             .put("method", method)
         if (params != null) obj.put("params", params)
-        return obj.toString()
+        return obj
+    }
+
+    private fun rpc(method: String, params: JSONObject? = null): String =
+        rpcObject(1, method, params).toString()
+
+    private fun batchRpc(vararg requests: JSONObject): String {
+        val arr = JSONArray()
+        for (req in requests) arr.put(req)
+        return arr.toString()
+    }
+
+    /**
+     * Parses a JSON-RPC 2.0 batch response array into a map keyed by integer `id`,
+     * or returns null if [json] is not a valid JSON array.
+     */
+    fun parseBatchById(json: String): Map<Int, JSONObject>? = runCatching {
+        val trimmed = json.trim()
+        if (!trimmed.startsWith("[")) return null
+        val arr = JSONArray(trimmed)
+        val out = LinkedHashMap<Int, JSONObject>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val id = obj.optInt("id", -1)
+            if (id >= 0) out[id] = obj
+        }
+        out
+    }.getOrNull()
+
+    data class PollStatusBatch(
+        val audio: AudioState?,
+        val activePlayerId: Int?,
+    )
+
+    /**
+     * Single JSON-RPC 2.0 batch combining `Application.GetProperties` (volume/muted) and
+     * `Player.GetActivePlayers` into one HTTP POST (eliminating separate ping + audio + player polls).
+     */
+    fun pollStatusBatchJson(): String = batchRpc(
+        rpcObject(1, "Application.GetProperties", JSONObject().put("properties", JSONArray().put("volume").put("muted"))),
+        rpcObject(2, "Player.GetActivePlayers"),
+    )
+
+    fun parsePollStatusBatch(json: String): PollStatusBatch? {
+        val byId = parseBatchById(json) ?: return null
+        val audioObj = byId[1]
+        val playersObj = byId[2]
+        val audioOk = audioObj != null && !audioObj.has("error")
+        val playersOk = playersObj != null && !playersObj.has("error")
+        if (!audioOk && !playersOk) return null
+        val audio = if (audioOk) parseAudioState(audioObj.toString()) else null
+        val pid = if (playersOk) parseActivePlayerId(playersObj.toString()) else null
+        return PollStatusBatch(audio = audio, activePlayerId = pid)
     }
 
     fun pingJson(): String = rpc("JSONRPC.Ping")
@@ -118,6 +170,26 @@ internal object KodiProto {
     fun executeActionJson(action: String): String =
         rpc("Input.ExecuteAction", JSONObject().put("action", action))
 
+    /**
+     * Builds either a single `Input.ExecuteAction` RPC or a JSON-RPC 2.0 batch array repeating
+     * [action] [repeatCount] times in one HTTP round-trip (used for ±1 s subtitle/audio sync).
+     */
+    fun executeActionBatchJson(action: String, repeatCount: Int): String {
+        val count = repeatCount.coerceIn(1, 50)
+        if (count == 1) return executeActionJson(action)
+        val batch = JSONArray()
+        for (i in 1..count) {
+            batch.put(
+                JSONObject()
+                    .put("jsonrpc", "2.0")
+                    .put("id", i)
+                    .put("method", "Input.ExecuteAction")
+                    .put("params", JSONObject().put("action", action)),
+            )
+        }
+        return batch.toString()
+    }
+
     fun playerSeekStepJson(playerId: Int, forward: Boolean): String =
         rpc(
             "Player.Seek",
@@ -143,10 +215,41 @@ internal object KodiProto {
                 .put("properties", JSONArray().put("name").put("thumbnail")),
         )
 
+    fun addonsBatchJson(types: List<String>): String {
+        val reqs = types.mapIndexed { idx, type ->
+            rpcObject(
+                idx + 1,
+                "Addons.GetAddons",
+                JSONObject()
+                    .put("type", type)
+                    .put("enabled", true)
+                    .put("properties", JSONArray().put("name").put("thumbnail")),
+            )
+        }
+        return batchRpc(*reqs.toTypedArray())
+    }
+
     fun executeAddonJson(addonId: String): String =
         rpc("Addons.ExecuteAddon", JSONObject().put("addonid", addonId))
 
     // ─── In-App Media Library JSON-RPC Helpers ───────────────────────────────────
+
+    fun recentLibraryBatchJson(limit: Int = 20): String = batchRpc(
+        rpcObject(
+            1,
+            "VideoLibrary.GetRecentlyAddedMovies",
+            JSONObject()
+                .put("properties", JSONArray().put("title").put("year").put("runtime").put("rating").put("plot").put("art").put("thumbnail"))
+                .put("limits", JSONObject().put("start", 0).put("end", limit)),
+        ),
+        rpcObject(
+            2,
+            "VideoLibrary.GetRecentlyAddedEpisodes",
+            JSONObject()
+                .put("properties", JSONArray().put("title").put("showtitle").put("season").put("episode").put("runtime").put("rating").put("plot").put("art").put("thumbnail"))
+                .put("limits", JSONObject().put("start", 0).put("end", limit)),
+        ),
+    )
 
     fun getRecentlyAddedMoviesJson(limit: Int = 30): String = rpc(
         "VideoLibrary.GetRecentlyAddedMovies",
@@ -223,19 +326,61 @@ internal object KodiProto {
 
     // ─── Kodi Now Playing & Exact Time Seeking ───────────────────────────────────
 
-    fun getPlayerPropertiesJson(playerId: Int): String = rpc(
-        "Player.GetProperties",
+    private fun playerPropertiesParams(playerId: Int): JSONObject =
         JSONObject()
             .put("playerid", playerId)
-            .put("properties", JSONArray().put("time").put("totaltime").put("speed").put("canseek")),
+            .put("properties", JSONArray().put("time").put("totaltime").put("speed").put("canseek"))
+
+    private fun playerItemParams(playerId: Int): JSONObject =
+        JSONObject()
+            .put("playerid", playerId)
+            .put(
+                "properties",
+                JSONArray()
+                    .put("title")
+                    .put("showtitle")
+                    .put("season")
+                    .put("episode")
+                    .put("artist")
+                    .put("album")
+                    .put("plot")
+                    .put("year")
+                    .put("rating")
+                    .put("runtime")
+                    .put("genre")
+                    .put("art")
+                    .put("thumbnail"),
+            )
+
+    fun getPlayerPropertiesJson(playerId: Int): String =
+        rpc("Player.GetProperties", playerPropertiesParams(playerId))
+
+    fun getPlayerItemJson(playerId: Int): String =
+        rpc("Player.GetItem", playerItemParams(playerId))
+
+    /** Single JSON-RPC 2.0 batch fetching both playback timing properties and item metadata. */
+    fun nowPlayingBatchJson(playerId: Int): String = batchRpc(
+        rpcObject(1, "Player.GetProperties", playerPropertiesParams(playerId)),
+        rpcObject(2, "Player.GetItem", playerItemParams(playerId)),
     )
 
-    fun getPlayerItemJson(playerId: Int): String = rpc(
-        "Player.GetItem",
-        JSONObject()
-            .put("playerid", playerId)
-            .put("properties", JSONArray().put("title").put("showtitle").put("season").put("episode").put("artist").put("album").put("art").put("thumbnail")),
-    )
+    fun parseNowPlayingBatch(
+        json: String,
+        playerId: Int,
+        endpoint: Endpoint? = null,
+        authHeader: String? = null,
+    ): com.nic.lgpower.devices.media.MediaNowPlaying? {
+        val byId = parseBatchById(json) ?: return null
+        val propsObj = byId[1] ?: return null
+        val itemObj = byId[2]
+        return parseNowPlaying(
+            propsJson = propsObj.toString(),
+            itemJson = itemObj?.toString(),
+            playerId = playerId,
+            endpoint = endpoint,
+            authHeader = authHeader,
+        )
+    }
 
     fun playerSeekTimeJson(playerId: Int, positionMs: Long): String {
         val clamped = positionMs.coerceAtLeast(0L)
@@ -307,6 +452,29 @@ internal object KodiProto {
             else -> ""
         }
         val posterUrl = item?.let { extractPosterUrl(it, endpoint) }
+        val overview = item?.optString("plot", "")?.trim().orEmpty()
+        val year = item?.optInt("year", 0)?.takeIf { it > 1800 }
+        val runtimeSec = item?.optInt("runtime", 0) ?: 0
+        val runtimeMin = when {
+            runtimeSec > 0 -> (runtimeSec / 60).coerceAtLeast(1)
+            durMs > 0L -> (durMs / 60_000L).toInt().coerceAtLeast(1)
+            else -> null
+        }
+        val rating = item?.optDouble("rating", 0.0)
+            ?.takeIf { it > 0.0 && it <= 10.0 }
+            ?.let { String.format(java.util.Locale.US, "%.1f", it) }
+        val genres = buildString {
+            val gArr = item?.optJSONArray("genre")
+            if (gArr != null) {
+                for (i in 0 until minOf(gArr.length(), 3)) {
+                    val g = gArr.optString(i, "").trim()
+                    if (g.isNotEmpty()) {
+                        if (isNotEmpty()) append(" · ")
+                        append(g)
+                    }
+                }
+            }
+        }
         com.nic.lgpower.devices.media.MediaNowPlaying(
             title = title,
             subtitle = subtitle,
@@ -318,13 +486,17 @@ internal object KodiProto {
             canSeek = canSeek,
             playerId = playerId,
             mediaType = if (playerId == 0) "music" else "video",
+            overview = overview,
+            year = year,
+            runtimeMinutes = runtimeMin,
+            rating = rating,
+            genres = genres,
         )
     }.getOrNull()
 
     // ─── Kodi Subtitle & Audio Track Selection ───────────────────────────────────
 
-    fun getPlayerTracksJson(playerId: Int): String = rpc(
-        "Player.GetProperties",
+    private fun playerTracksParams(playerId: Int): JSONObject =
         JSONObject()
             .put("playerid", playerId)
             .put(
@@ -335,8 +507,30 @@ internal object KodiProto {
                     .put("subtitleenabled")
                     .put("audiostreams")
                     .put("currentaudiostream"),
-            ),
+            )
+
+    fun getPlayerTracksJson(playerId: Int): String =
+        rpc("Player.GetProperties", playerTracksParams(playerId))
+
+    /** Single JSON-RPC 2.0 batch fetching subtitle/audio tracks and the active item title. */
+    fun tracksBatchJson(playerId: Int): String = batchRpc(
+        rpcObject(1, "Player.GetProperties", playerTracksParams(playerId)),
+        rpcObject(2, "Player.GetItem", JSONObject().put("playerid", playerId).put("properties", JSONArray().put("title"))),
     )
+
+    fun parseTracksBatch(
+        json: String,
+        playerId: Int,
+    ): com.nic.lgpower.devices.media.MediaTracksResult? {
+        val byId = parseBatchById(json) ?: return null
+        val propsObj = byId[1] ?: return null
+        val itemObj = byId[2]
+        val itemTitle = itemObj?.optJSONObject("result")?.optJSONObject("item")?.let { item ->
+            item.optString("title").takeIf { it.isNotBlank() }
+                ?: item.optString("label").takeIf { it.isNotBlank() }
+        }.orEmpty()
+        return parsePlayerTracks(propsObj.toString(), playerId, itemTitle)
+    }
 
     fun playerSetSubtitleJson(playerId: Int, subtitleIndex: Int?): String = rpc(
         "Player.SetSubtitle",
@@ -351,6 +545,27 @@ internal object KodiProto {
         JSONObject()
             .put("playerid", playerId)
             .put("stream", audioIndex),
+    )
+
+    fun playerSetRepeatJson(playerId: Int, repeat: String = "cycle"): String = rpc(
+        "Player.SetRepeat",
+        JSONObject()
+            .put("playerid", playerId)
+            .put("repeat", repeat),
+    )
+
+    fun playerSetShuffleJson(playerId: Int, shuffle: String = "toggle"): String = rpc(
+        "Player.SetShuffle",
+        JSONObject()
+            .put("playerid", playerId)
+            .put("shuffle", shuffle),
+    )
+
+    fun playerSetShuffleBoolJson(playerId: Int, enabled: Boolean): String = rpc(
+        "Player.SetShuffle",
+        JSONObject()
+            .put("playerid", playerId)
+            .put("shuffle", enabled),
     )
 
     fun parsePlayerTracks(
@@ -674,7 +889,7 @@ internal object KodiProto {
         val root = JSONObject(json)
         if (root.has("error")) return null
         val res = root.optJSONObject("result") ?: return null
-        if (!res.has("volume")) return null
+        if (!res.has("volume") || res.isNull("volume")) return null
         AudioState(
             volume = res.optInt("volume", 0).coerceIn(0, 100),
             muted = res.optBoolean("muted", false),
@@ -686,7 +901,20 @@ internal object KodiProto {
         if (root.has("error")) return null
         val arr = root.optJSONArray("result") ?: return null
         if (arr.length() == 0) return null
-        arr.getJSONObject(0).optInt("playerid", 1)
+        var videoPid: Int? = null
+        var audioPid: Int? = null
+        var fallbackPid: Int? = null
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val pid = obj.optInt("playerid", -1)
+            if (pid < 0) continue
+            when (obj.optString("type", "").lowercase(java.util.Locale.ROOT)) {
+                "video" -> if (videoPid == null) videoPid = pid
+                "audio" -> if (audioPid == null) audioPid = pid
+                else -> if (fallbackPid == null) fallbackPid = pid
+            }
+        }
+        videoPid ?: audioPid ?: fallbackPid
     }.getOrNull()
 
     fun parseAddons(json: String, endpoint: Endpoint? = null): List<DeviceApp> = runCatching {

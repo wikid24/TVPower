@@ -9,10 +9,10 @@
     <dimen name="pill_width">44dp</dimen>
     <dimen name="dpad_size">162dp</dimen>
     <dimen name="ok_size">68dp</dimen>
-    <dimen name="dpad_arrow_size">52dp</dimen>
-    <dimen name="pill_gap">8dp</dimen>
+    <dimen name="dpad_arrow_size">47dp</dimen>
+    <dimen name="pill_gap">20dp</dimen>
     <!-- pill_width + pill_gap -->
-    <dimen name="pill_mirror">52dp</dimen>
+    <dimen name="pill_mirror">64dp</dimen>
     <!-- (dpad_size - 3×nav_btn_size) / 2 -->
     <dimen name="dpad_top_gap">18dp</dimen>
     <!-- dpad_size - 2×nav_btn_size -->

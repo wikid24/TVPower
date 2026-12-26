@@ -388,4 +388,193 @@ class MediaLibraryProtoTest {
             PlexProto.serverPartStreamsUrl(serverEp2, partId = "999", subtitleStreamId = "0"),
         )
     }
+
+    @Test
+    fun libraryShortcutsAndExpandedPlaybackHelpersWorkAcrossAllThree() {
+        // 1. Pinned Library Shortcuts parsing & resolution (exact ID + semantic kind fallback)
+        val defaults = MediaLibraryShortcuts.defaultShortcuts()
+        assertEquals(4, defaults.size)
+        assertEquals("recent", MediaLibraryShortcuts.parseSectionId(defaults[0].id))
+        assertEquals("movies", MediaLibraryShortcuts.parseSectionId(defaults[1].id))
+        assertEquals(null, MediaLibraryShortcuts.parseSectionId("com.netflix.ninja"))
+
+        val plexSections = listOf(
+            MediaLibrarySection("recent", "Recent", MediaSectionKind.RECENT),
+            MediaLibrarySection("1", "4K Movies", MediaSectionKind.MOVIES),
+            MediaLibrarySection("2", "Anime & Shows", MediaSectionKind.SHOWS),
+            MediaLibrarySection("3", "FLAC Music", MediaSectionKind.MUSIC),
+        )
+        assertEquals("1", MediaLibraryShortcuts.resolveSectionId(plexSections, "movies"))
+        assertEquals("2", MediaLibraryShortcuts.resolveSectionId(plexSections, "shows"))
+        assertEquals("3", MediaLibraryShortcuts.resolveSectionId(plexSections, "3"))
+        assertEquals("recent", MediaLibraryShortcuts.resolveSectionId(plexSections, "nonexistent"))
+
+        val mapped = MediaLibraryShortcuts.fromSections(plexSections)
+        assertEquals("media_lib:1", mapped[1].id)
+        assertEquals("4K Movies", mapped[1].title)
+
+        // 2. Kodi repeat/shuffle JSON-RPC payloads
+        val kodiRep = KodiProto.playerSetRepeatJson(1, "cycle")
+        assertTrue(kodiRep.contains("\"Player.SetRepeat\"") && kodiRep.contains("\"repeat\":\"cycle\""))
+        val kodiShuf = KodiProto.playerSetShuffleJson(1, "toggle")
+        assertTrue(kodiShuf.contains("\"Player.SetShuffle\"") && kodiShuf.contains("\"shuffle\":\"toggle\""))
+
+        // 3. Plex repeat/shuffle setParameters URLs
+        val playerEp = PlexProto.parseEndpoint("192.168.1.227:32500")!!
+        assertEquals(
+            "http://192.168.1.227:32500/player/playback/setParameters?commandID=12&repeat=2&type=video",
+            PlexProto.setPlaybackParameterUrl(playerEp, "repeat", 2, "video", commandId = 12),
+        )
+        assertEquals(
+            "http://192.168.1.227:32500/player/playback/setParameters?commandID=13&shuffle=1&type=music",
+            PlexProto.setPlaybackParameterUrl(playerEp, "shuffle", 1, "music", commandId = 13),
+        )
+
+        // 4. Kodi JSON-RPC 2.0 batching for ±1s subtitle/audio sync + Now Playing plot/year/rating/genres
+        val singleAct = KodiProto.executeActionBatchJson("subtitledelayplus", 1)
+        assertTrue(singleAct.trim().startsWith("{"))
+        val batchAct = KodiProto.executeActionBatchJson("subtitledelayplus", 10)
+        val batchArr = org.json.JSONArray(batchAct)
+        assertEquals(10, batchArr.length())
+        assertEquals("subtitledelayplus", batchArr.getJSONObject(9).getJSONObject("params").getString("action"))
+
+        val kodiProps = """{"jsonrpc":"2.0","id":1,"result":{"time":{"hours":0,"minutes":10,"seconds":0,"milliseconds":0},"totaltime":{"hours":2,"minutes":46,"seconds":0,"milliseconds":0},"speed":1,"canseek":true}}"""
+        val kodiItem = """{"jsonrpc":"2.0","id":1,"result":{"item":{"title":"Dune: Part Two","plot":"Paul unites with the Fremen.","year":2024,"rating":8.5,"runtime":9960,"genre":["Sci-Fi","Adventure"]}}}"""
+        val kodiNp = KodiProto.parseNowPlaying(kodiProps, kodiItem, playerId = 1)
+        assertNotNull(kodiNp)
+        assertTrue(kodiNp!!.hasDetails)
+        assertEquals("Paul unites with the Fremen.", kodiNp.overview)
+        assertEquals(2024, kodiNp.year)
+        assertEquals(166, kodiNp.runtimeMinutes)
+        assertEquals("8.5", kodiNp.rating)
+        assertEquals("Sci-Fi · Adventure", kodiNp.genres)
+    }
+
+    @Test
+    fun kodiJsonRpcBatchBuildersAndParsers() {
+        // 1. Poll status batch (volume/muted + active players in one HTTP request)
+        val pollReq = org.json.JSONArray(KodiProto.pollStatusBatchJson())
+        assertEquals(2, pollReq.length())
+        assertEquals("Application.GetProperties", pollReq.getJSONObject(0).getString("method"))
+        assertEquals("Player.GetActivePlayers", pollReq.getJSONObject(1).getString("method"))
+
+        // Out-of-order response IDs still map cleanly (idle state)
+        val idleResp = """
+            [
+              {"jsonrpc":"2.0","id":2,"result":[]},
+              {"jsonrpc":"2.0","id":1,"result":{"volume":62,"muted":false}}
+            ]
+        """.trimIndent()
+        val idleParsed = KodiProto.parsePollStatusBatch(idleResp)
+        assertNotNull(idleParsed)
+        assertEquals(62, idleParsed!!.audio?.volume)
+        assertEquals(false, idleParsed.audio?.muted)
+        assertEquals(null, idleParsed.activePlayerId)
+
+        // Playing state
+        val playingResp = """
+            [
+              {"jsonrpc":"2.0","id":1,"result":{"volume":80,"muted":true}},
+              {"jsonrpc":"2.0","id":2,"result":[{"playerid":1,"type":"video"}]}
+            ]
+        """.trimIndent()
+        val playingParsed = KodiProto.parsePollStatusBatch(playingResp)
+        assertNotNull(playingParsed)
+        assertEquals(80, playingParsed!!.audio?.volume)
+        assertEquals(true, playingParsed.audio?.muted)
+        assertEquals(1, playingParsed.activePlayerId)
+
+        // Invalid / non-batch payload returns null
+        assertEquals(null, KodiProto.parsePollStatusBatch("""{"error":"nope"}"""))
+
+        // 2. Now Playing batch (Player.GetProperties + Player.GetItem in one request)
+        val npReq = org.json.JSONArray(KodiProto.nowPlayingBatchJson(1))
+        assertEquals(2, npReq.length())
+        assertEquals("Player.GetProperties", npReq.getJSONObject(0).getString("method"))
+        assertEquals("Player.GetItem", npReq.getJSONObject(1).getString("method"))
+
+        val npResp = """
+            [
+              {"jsonrpc":"2.0","id":2,"result":{"item":{"title":"Arrival","year":2016,"plot":"Linguist meets aliens.","rating":7.9,"genre":["Sci-Fi"]}}},
+              {"jsonrpc":"2.0","id":1,"result":{"time":{"hours":0,"minutes":20,"seconds":0,"milliseconds":0},"totaltime":{"hours":1,"minutes":56,"seconds":0,"milliseconds":0},"speed":1,"canseek":true}}
+            ]
+        """.trimIndent()
+        val np = KodiProto.parseNowPlayingBatch(npResp, playerId = 1)
+        assertNotNull(np)
+        assertEquals("Arrival", np!!.title)
+        assertEquals(2016, np.year)
+        assertTrue(np.playing)
+        assertEquals(20 * 60_000L, np.positionMs)
+
+        // 3. Tracks batch (subtitles/audio + title in one request)
+        val tracksReq = org.json.JSONArray(KodiProto.tracksBatchJson(1))
+        assertEquals(2, tracksReq.length())
+        val tracksResp = """
+            [
+              {"jsonrpc":"2.0","id":1,"result":{"subtitleenabled":true,"currentsubtitle":{"index":0},"subtitles":[{"index":0,"language":"eng","name":"English"}],"currentaudiostream":{"index":0},"audiostreams":[{"index":0,"language":"eng","codec":"eac3","channels":6}]}},
+              {"jsonrpc":"2.0","id":2,"result":{"item":{"title":"Arrival"}}}
+            ]
+        """.trimIndent()
+        val tracks = KodiProto.parseTracksBatch(tracksResp, playerId = 1)
+        assertNotNull(tracks)
+        assertEquals("Arrival", tracks!!.mediaTitle)
+        assertEquals(1, tracks.subtitles.size)
+        assertEquals(1, tracks.audioTracks.size)
+
+        // 4. Recent library batch & add-ons batch
+        val recentReq = org.json.JSONArray(KodiProto.recentLibraryBatchJson(15))
+        assertEquals(2, recentReq.length())
+        assertEquals("VideoLibrary.GetRecentlyAddedMovies", recentReq.getJSONObject(0).getString("method"))
+        assertEquals("VideoLibrary.GetRecentlyAddedEpisodes", recentReq.getJSONObject(1).getString("method"))
+
+        val addonsReq = org.json.JSONArray(KodiProto.addonsBatchJson(listOf("xbmc.addon.video", "xbmc.addon.audio", "xbmc.addon.executable")))
+        assertEquals(3, addonsReq.length())
+        assertEquals("xbmc.addon.executable", addonsReq.getJSONObject(2).getJSONObject("params").getString("type"))
+    }
+
+    @Test
+    fun stabilityEdgeCases_malformedLocalesNullVolumePlayerPriorityAndPlexIpv6() {
+        // 1. Malformed 2-char language tags must never throw IllformedLocaleException
+        assertEquals("??", MediaTrackFormat.languageName("??"))
+        assertEquals("01", MediaTrackFormat.languageName("01"))
+        assertEquals("--", MediaTrackFormat.languageName("--"))
+        assertEquals("English", MediaTrackFormat.languageName("en"))
+
+        // 2. Kodi JSON null volume must return null (not 0%)
+        assertEquals(
+            null,
+            KodiProto.parseAudioState("""{"jsonrpc":"2.0","id":1,"result":{"volume":null,"muted":false}}"""),
+        )
+
+        // 3. Kodi active player priority prefers video/audio over picture slideshows
+        assertEquals(
+            1,
+            KodiProto.parseActivePlayerId(
+                """{"jsonrpc":"2.0","id":1,"result":[{"playerid":2,"type":"picture"},{"playerid":1,"type":"video"}]}""",
+            ),
+        )
+        assertEquals(
+            0,
+            KodiProto.parseActivePlayerId(
+                """{"jsonrpc":"2.0","id":1,"result":[{"playerid":2,"type":"picture"},{"playerid":0,"type":"audio"}]}""",
+            ),
+        )
+
+        // 4. Plex IPv6, case-insensitive scheme, and query/fragment stripping
+        val v6WithPort = PlexProto.parseServerEndpoint("HTTP://[fd00::1]:32400/library?x=1#top")
+        assertNotNull(v6WithPort)
+        assertEquals("fd00::1", v6WithPort!!.host)
+        assertEquals(32400, v6WithPort.port)
+        assertEquals("http://[fd00::1]:32400/identity", PlexProto.serverIdentityUrl(v6WithPort))
+
+        val v6Bare = PlexProto.parseServerEndpoint("fd00::1")
+        assertNotNull(v6Bare)
+        assertEquals("fd00::1", v6Bare!!.host)
+        assertEquals(32400, v6Bare.port)
+
+        val v6Bracketed = PlexProto.parseEndpoint("[fd00::1]")
+        assertNotNull(v6Bracketed)
+        assertEquals("fd00::1", v6Bracketed!!.host)
+        assertEquals(32500, v6Bracketed.port)
+    }
 }

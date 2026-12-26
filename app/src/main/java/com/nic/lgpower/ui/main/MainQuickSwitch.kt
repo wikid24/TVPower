@@ -195,11 +195,41 @@ internal fun MainActivity.refreshQuickSwitch() {
         if (idx > 0) lp.marginStart = (8 * d).toInt()
         container.addView(pill, lp)
     }
+    val animateScroll = scroll.visibility == View.VISIBLE && scroll.width > 0 && renderedPillActiveId != null
     selectedPill?.let { target ->
+        var scrolled = false
+        val scrollToSelected = {
+            if (!scrolled && !isFinishing && !isDestroyed && target.isAttachedToWindow && target.parent === container && scroll.width > 0 && target.width > 0) {
+                scrolled = true
+                val maxScroll = (container.width - scroll.width + scroll.paddingLeft + scroll.paddingRight).coerceAtLeast(0)
+                val targetCenter = (target.left + target.right) / 2
+                val scrollTarget = (targetCenter - scroll.width / 2).coerceIn(0, maxScroll)
+                if (animateScroll) scroll.smoothScrollTo(scrollTarget, 0) else scroll.scrollTo(scrollTarget, 0)
+            }
+        }
+        val listener = object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(
+                v: View,
+                left: Int,
+                top: Int,
+                right: Int,
+                bottom: Int,
+                oldLeft: Int,
+                oldTop: Int,
+                oldRight: Int,
+                oldBottom: Int,
+            ) {
+                if (scroll.width <= 0 || target.width <= 0) return
+                v.removeOnLayoutChangeListener(this)
+                scroll.post { scrollToSelected() }
+            }
+        }
+        target.addOnLayoutChangeListener(listener)
         scroll.post {
-            val targetCenter = (target.left + target.right) / 2
-            val scrollTarget = (targetCenter - scroll.width / 2).coerceAtLeast(0)
-            scroll.smoothScrollTo(scrollTarget, 0)
+            if (!scrolled && scroll.width > 0 && target.width > 0 && target.isAttachedToWindow && target.parent === container) {
+                target.removeOnLayoutChangeListener(listener)
+                scrollToSelected()
+            }
         }
     }
 }

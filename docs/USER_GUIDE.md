@@ -32,7 +32,7 @@ Welcome to **TV Power**, a fast, ad-free, open-source Android remote for every T
 ### Switching & Managing Devices
 - **Quick-switch pill bar:** Tap any device pill below the header to switch remotes instantaneously with zero flicker.
 - **Long-press any device pill** (or open **Settings › Manage Devices**) to rename a device, edit its IP/MAC address, re-pair, reorder devices, or delete it.
-- **Header dropdown:** Tap the device title at the top to switch devices, jump to **Customize extra buttons…**, or add a new device.
+- **Header dropdown:** Tap the device title at the top to switch devices or add a new device.
 
 ### Connection Status Dot
 The small colored dot next to the Settings gear shows the active device's live status:
@@ -96,12 +96,13 @@ Tap the **navigation mode button** (top-center next to Power and Keyboard) to cy
 - **Menu / Settings button:** Automatically matches each brand's stock remote icon (**Gear** on LG/Samsung/Vizio, **\*** on Roku, **Hamburger** on Shield/Android TV/Fire TV/Sony/Kodi/Plex/Jellyfin).
 
 ### In-App Media Library Browser, Now Playing & Track Picker *(Kodi, Plex & Jellyfin)*
-- **Live Now Playing & Interactive Scrubbing:** Whenever Kodi, Plex, or Jellyfin is playing media, a live **Now Playing** bar automatically displays LAN cover art, title & episode/artist subtitle, Play/Pause & Stop controls, elapsed/total timestamps with smooth 1-second ticking, and an accent-tinted scrub bar to jump to any timestamp. In portrait mode it cleanly swaps into the top app-shortcuts slot without shifting or resizing any remote buttons; in landscape it stays visible alongside your shortcuts.
-- **Subtitles & Audio Track Picker (`Tracks`):** Tap **Tracks** on the bottom row to open a half-height draggable sheet (drag the top handle up or down to any height) with **Subtitles** and **Audio** tabs. Pick **Off** or any available track with language, codec/channels, and **Forced / SDH / Default** badges; when a video includes 6+ tracks, a live filter bar appears automatically so large Blu-ray/remux lists can be narrowed down instantly.
+- **Live Now Playing, Scrubbing & Expanded Player:** Whenever Kodi, Plex, or Jellyfin is playing media, a live **Now Playing** bar automatically displays LAN cover art, title & episode/artist subtitle, Play/Pause & Stop controls, elapsed/total timestamps with smooth 1-second ticking, and an accent-tinted scrub bar to jump to any timestamp. Tap the poster or title to open the draggable **Expanded Now Playing** sheet with larger artwork, collapsible episode/movie **Details** (year, runtime, rating, genres, plot), **Prev / −10s / Play-Pause / +30s / Next**, and **Tracks / Repeat / Shuffle / Stop**. In portrait mode the compact bar cleanly swaps into the top shortcuts slot without shifting or resizing any remote buttons; in landscape it stays visible alongside your shortcuts.
+- **Pinned Library Shortcuts:** When nothing is playing on Kodi, Plex, or Jellyfin, the top shortcut slot displays quick-launch **Recent · Movies · TV Shows · Music** library shortcuts (customizable per device under **Settings › Library & Add-ons** / **Library Shortcuts**), opening the Library Browser straight to that section.
+- **Subtitles & Audio Track Picker (`Tracks`) & Kodi Sync Offset:** Tap **Tracks** on the bottom row to open a half-height draggable sheet (drag the top handle up or down to any height) with **Subtitles** and **Audio** tabs. Pick **Off** or any available track with language, codec/channels, and **Forced / SDH / Default** badges; when a video includes 6+ tracks, a live filter bar appears automatically. On **Kodi**, a built-in sync bar lets you nudge subtitle or audio timing in fast **±1 s** or fine **±100 ms** steps with a 1-tap **Reset**.
 - **Library Browser:** Tap the **Library** button (centered directly below the D-Pad/Touchpad) on any **Kodi**, **Plex**, or **Jellyfin** remote to open a half-height draggable media browser right on your phone:
   - **Browse & drill down:** Switch between **Recent**, **Movies**, **TV Shows** (drill into **Seasons → Episodes**), and **Music** (or your real Plex/Jellyfin library views) with local LAN poster artwork.
   - **Live search & details:** Filter your library instantly from the search bar, tap any movie/episode for plot overview & runtime/rating details, or tap **▶** for instant playback on the active player (also triggering **Auto-switch TV HDMI** when linked).
-  - **Plex Media Server setup:** TV Power automatically scans your LAN via UDP GDM (`port 32414`) and checks your player host (`port 32400`). Tap **Server** in the sheet header anytime to enter a custom LAN IP or optional `X-Plex-Token`.
+  - **Plex Media Server setup:** TV Power automatically scans your LAN via UDP GDM (`port 32414`) and checks your player host (`port 32400`). Tap **Server** in the Library header — or **Plex Media Server** under **Settings › Manage Devices › [Plex]** — anytime to edit or clear a custom LAN IP (IPv4/IPv6) or optional `X-Plex-Token`.
 
 ### Voice Search *(NVIDIA Shield)*
 - Tap the **Voice** microphone button (upper-right next to Home & Mute) to stream your phone's microphone directly to Google Assistant and in-app voice search (Play Store, SmartTube, YouTube, Home) over Android TV Remote Protocol v2 (`port 6466`).
@@ -123,10 +124,9 @@ On TVs that support numeric channel entry (LG, Samsung, Vizio, Sony, Android TV)
 ### Customizable Extra Remote Buttons
 Every TV, streamer, and media center exposes device-specific extra buttons along the bottom row — such as LG's **Screen Off / Picture / Sound / More**, Samsung's **Ambient / Guide**, Roku's **Replay / Find Remote / Search**, Kodi/Plex/Jellyfin's **Stop / OSD / Audio / Subtitles**, or Fire TV's **Settings**.
 
-You can hide any buttons you don't use (or hide all of them for a clean, minimal remote) per device in three ways:
+You can hide any buttons you don't use (or hide all of them for a clean, minimal remote) per device in two ways:
 1. **Long-press any extra button** directly on the remote.
-2. Tap the **device header dropdown → Customize extra buttons…**.
-3. Open **Settings › Controls & Gestures › Extra Remote Buttons**.
+2. Open **Settings › Controls & Gestures › Extra Remote Buttons**.
 
 ### On-Screen Keyboard
 Available on LG, Samsung, Sony, Roku, Fire TV, Shield, Android TV, Kodi, Jellyfin, and PCs *(Vizio and Plex do not expose text input)* — tap **Keyboard** to type using your phone's full keyboard:
@@ -325,12 +325,13 @@ Open **Settings › Appearance & Display** (app-wide) or **Settings › Theme & 
 - **8 Built-in Themes:** **Dark**, **Light**, **Nord**, **Dracula**, **Monokai**, **One Light**, **Catppuccin**, and **Solarized Light**.
 - **Per-Device Identity:** Assign a unique theme, custom accent color (with full RGB/hex color picker), and optional **Accent OK Button** to each device so you know at a glance which room/device you're controlling.
 - **Keep Screen On:** Enable in **Settings › Appearance & Display** if you use a phone as a dedicated coffee-table remote.
-- **Swap Volume & Right Pill:** Enable in **Settings › Appearance & Display** to move the Volume slider to the right side of the D-Pad for easier right-handed reach.
+- **Swap Volume & Right Pill:** Enable under **Settings › Appearance & Display › Remote Layout** to move the Volume slider to the right side of the D-Pad for easier right-handed reach.
 - **App Language:** Switch between **System Default**, **English**, and **Français** anytime under **Settings › Appearance & Display › Language** (supported on Android 8–16; spatial layouts such as the D-Pad, touchpads, gamepad, and keyboard rows remain ergonomically LTR in RTL locales).
 
 ### Unified Settings & Grouped Controls
-- **Persistent device switcher:** Switch between any paired device from the pill bar at the top of the Settings Hub or any device-scoped sub-page (**Controls & Gestures**, **App Shortcuts**, **TV HDMI Link**, **Theme & Accent**).
-- **Grouped Controls & Gestures:** Options are organized into clean cards (**PC Controls**, **Navigation & Pointer**, **Volume & Brightness**, **Buttons & Haptics**, and **Power**), automatically showing only controls supported by the selected device.
+- **Persistent auto-scrolling device switcher:** Switch between any paired device from the pill bar at the top of the Settings Hub or any device-scoped sub-page (**Controls & Gestures**, **App Shortcuts / Library & Add-ons**, **TV HDMI Link**, **Theme & Accent**) — opening Settings automatically centers the currently selected device onscreen even when many devices are saved.
+- **Grouped Controls & Gestures:** Options are organized into clean cards (**Trackpad & Layout**, **Air Mouse**, and **Volume** on PCs; **Navigation & Pointer**, **Volume / Volume & Brightness / Volume & Channels**, **Buttons & Haptics**, and **Power** on TVs & media players), automatically showing only controls supported by the selected device.
+- **Dedicated global sections:** **Remote Layout** (under **Appearance & Display**) and **Bluetooth Widgets** (under **Lock Screen Remote**, shown whenever a Bluetooth PC is paired) keep global options logically separated.
 - **100% LAN-only privacy option:** Toggle **Automatically check for updates** off in **Settings › About & Updates** if you prefer zero outbound internet checks (all remote controls and app icons already stay strictly on your local LAN).
 
 ### Developer Preview Mode

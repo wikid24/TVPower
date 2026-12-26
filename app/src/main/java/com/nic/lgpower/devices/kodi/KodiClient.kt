@@ -30,7 +30,8 @@ class KodiClient(
 
     companion object {
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
-        private const val MAX_BODY_BYTES = 512 * 1024
+        private const val MAX_BODY_BYTES = 2 * 1024 * 1024
+        private const val MAX_ACTION_BATCH_STEPS = 50
     }
 
     private fun lanClientFor(host: String, timeoutMs: Long = 2_500L): OkHttpClient =
@@ -113,22 +114,62 @@ class KodiClient(
     private fun activePlayerId(address: String, creds: String): Int =
         activePlayerIdOrNull(address, creds) ?: 1
 
+    internal data class PollSnapshot(
+        val result: CommandResult,
+        val audio: KodiProto.AudioState? = null,
+        val nowPlaying: com.nic.lgpower.devices.media.MediaNowPlaying? = null,
+    )
+
+    /**
+     * Fetches Kodi reachability, volume/mute, active player, and (if playing) Now Playing
+     * metadata using JSON-RPC 2.0 batch requests:
+     * - Idle: 1 HTTP POST total (down from 3).
+     * - Playing: 2 HTTP POSTs total (down from 5).
+     */
+    internal fun pollStatusAndNowPlaying(
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): PollSnapshot {
+        val (code, text) = postRpc(KodiProto.pollStatusBatchJson(), address, creds, timeoutMs = 2_000L)
+        if (code == 401 || code == 403) return PollSnapshot(CommandResult.NeedsPairing)
+        if (code !in 200..299 || text == null) {
+            return PollSnapshot(CommandResult.Error("Could not reach Kodi"))
+        }
+        val status = KodiProto.parsePollStatusBatch(text)
+            ?: return PollSnapshot(CommandResult.Error("Unexpected Kodi response"))
+        val pid = status.activePlayerId ?: return PollSnapshot(
+            result = CommandResult.Success,
+            audio = status.audio,
+            nowPlaying = null,
+        )
+        val (npCode, npText) = postRpc(KodiProto.nowPlayingBatchJson(pid), address, creds, timeoutMs = 2_000L)
+        val np = if (npCode in 200..299 && npText != null) {
+            KodiProto.parseNowPlayingBatch(
+                json = npText,
+                playerId = pid,
+                endpoint = KodiProto.parseEndpoint(address),
+                authHeader = KodiProto.basicAuthHeader(creds),
+            )
+        } else null
+        return PollSnapshot(
+            result = CommandResult.Success,
+            audio = status.audio,
+            nowPlaying = np,
+        )
+    }
+
     fun getNowPlaying(
         address: String = deviceAddress,
         creds: String = credentials,
     ): com.nic.lgpower.devices.media.MediaNowPlaying? {
         val pid = activePlayerIdOrNull(address, creds) ?: return null
-        val (pCode, pText) = postRpc(KodiProto.getPlayerPropertiesJson(pid), address, creds, timeoutMs = 2_000L)
-        if (pCode !in 200..299 || pText == null) return null
-        val (iCode, iText) = postRpc(KodiProto.getPlayerItemJson(pid), address, creds, timeoutMs = 2_000L)
-        val ep = KodiProto.parseEndpoint(address)
-        val auth = KodiProto.basicAuthHeader(creds)
-        return KodiProto.parseNowPlaying(
-            propsJson = pText,
-            itemJson = if (iCode in 200..299) iText else null,
+        val (code, text) = postRpc(KodiProto.nowPlayingBatchJson(pid), address, creds, timeoutMs = 2_000L)
+        if (code !in 200..299 || text == null) return null
+        return KodiProto.parseNowPlayingBatch(
+            json = text,
             playerId = pid,
-            endpoint = ep,
-            authHeader = auth,
+            endpoint = KodiProto.parseEndpoint(address),
+            authHeader = KodiProto.basicAuthHeader(creds),
         )
     }
 
@@ -170,25 +211,23 @@ class KodiClient(
         address: String = deviceAddress,
         creds: String = credentials,
     ): com.nic.lgpower.devices.media.MediaTracksResult {
-        val pid = activePlayerIdOrNull(address, creds)
-            ?: return com.nic.lgpower.devices.media.MediaTracksResult(nothingPlaying = true)
-        val (pCode, pText) = postRpc(KodiProto.getPlayerTracksJson(pid), address, creds, timeoutMs = 2_500L)
+        val (pCode, pText) = postRpc(KodiProto.getActivePlayersJson(), address, creds, timeoutMs = 1_800L)
         if (pCode == 401 || pCode == 403) {
             return com.nic.lgpower.devices.media.MediaTracksResult(error = "Check Kodi web server username & password")
         }
         if (pCode !in 200..299 || pText == null) {
             return com.nic.lgpower.devices.media.MediaTracksResult(error = "Could not reach Kodi")
         }
-        val (iCode, iText) = postRpc(KodiProto.getPlayerItemJson(pid), address, creds, timeoutMs = 2_000L)
-        val itemTitle = if (iCode in 200..299 && iText != null) {
-            runCatching {
-                val item = org.json.JSONObject(iText).optJSONObject("result")?.optJSONObject("item")
-                item?.optString("title")?.takeIf { it.isNotBlank() }
-                    ?: item?.optString("label")?.takeIf { it.isNotBlank() }
-                    ?: ""
-            }.getOrDefault("")
-        } else ""
-        return KodiProto.parsePlayerTracks(pText, pid, itemTitle)
+        val pid = KodiProto.parseActivePlayerId(pText)
+            ?: return com.nic.lgpower.devices.media.MediaTracksResult(nothingPlaying = true)
+        val (code, text) = postRpc(KodiProto.tracksBatchJson(pid), address, creds, timeoutMs = 2_500L)
+        if (code == 401 || code == 403) {
+            return com.nic.lgpower.devices.media.MediaTracksResult(error = "Check Kodi web server username & password")
+        }
+        if (code !in 200..299 || text == null) {
+            return com.nic.lgpower.devices.media.MediaTracksResult(error = "Could not reach Kodi")
+        }
+        return KodiProto.parseTracksBatch(text, pid)
             ?: com.nic.lgpower.devices.media.MediaTracksResult(error = "Could not read tracks from Kodi")
     }
 
@@ -214,6 +253,110 @@ class KodiClient(
         return mapRpcResult(code, text)
     }
 
+    private fun executeChunkedActionSteps(
+        action: String,
+        totalSteps: Int,
+        address: String,
+        creds: String,
+    ): CommandResult {
+        var remaining = totalSteps.coerceAtLeast(1)
+        while (remaining > 0) {
+            val chunk = minOf(remaining, MAX_ACTION_BATCH_STEPS)
+            val (code, text) = postRpc(KodiProto.executeActionBatchJson(action, chunk), address, creds)
+            val res = mapBatchRpcResult(code, text)
+            if (res !is CommandResult.Success) return res
+            remaining -= chunk
+        }
+        return CommandResult.Success
+    }
+
+    /**
+     * Nudges Kodi's active subtitle delay by [deltaMs] in 100 ms steps using JSON-RPC 2.0
+     * batch requests (chunked to ≤50 steps per HTTP round-trip so large resets never truncate).
+     */
+    fun nudgeSubtitleDelay(
+        deltaMs: Int,
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): CommandResult {
+        val steps = (kotlin.math.abs(deltaMs) / 100).coerceAtLeast(1)
+        val action = if (deltaMs >= 0) "subtitledelayplus" else "subtitledelayminus"
+        return executeChunkedActionSteps(action, steps, address, creds)
+    }
+
+    /**
+     * Nudges Kodi's active audio offset by [deltaMs] in 25 ms steps using JSON-RPC 2.0
+     * batch requests (chunked to ≤50 steps per HTTP round-trip so large resets never truncate).
+     */
+    fun nudgeAudioDelay(
+        deltaMs: Int,
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): CommandResult {
+        val steps = (kotlin.math.abs(deltaMs) / 25).coerceAtLeast(1)
+        val action = if (deltaMs >= 0) "audiodelayplus" else "audiodelayminus"
+        return executeChunkedActionSteps(action, steps, address, creds)
+    }
+
+    private fun mapBatchRpcResult(code: Int, text: String?): CommandResult = when {
+        code in 200..299 && text != null -> {
+            val trimmed = text.trim()
+            if (trimmed.startsWith("[")) {
+                val byId = KodiProto.parseBatchById(trimmed)
+                when {
+                    byId.isNullOrEmpty() -> CommandResult.Error("Unexpected Kodi batch response")
+                    byId.values.any { it.has("error") } -> CommandResult.Error("Kodi rejected batch action")
+                    else -> CommandResult.Success
+                }
+            } else {
+                mapRpcResult(code, text)
+            }
+        }
+        else -> mapRpcResult(code, text)
+    }
+
+    fun setRepeat(
+        mode: String,
+        playerId: Int = -1,
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): CommandResult {
+        val safeMode = when (mode) {
+            "off", "one", "all", "cycle" -> mode
+            else -> "cycle"
+        }
+        val pid = if (playerId >= 0) playerId else activePlayerId(address, creds)
+        val (code, text) = postRpc(KodiProto.playerSetRepeatJson(pid, safeMode), address, creds)
+        return mapRpcResult(code, text)
+    }
+
+    fun setShuffle(
+        enabled: Boolean,
+        playerId: Int = -1,
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): CommandResult {
+        val pid = if (playerId >= 0) playerId else activePlayerId(address, creds)
+        val (code, text) = postRpc(KodiProto.playerSetShuffleBoolJson(pid, enabled), address, creds)
+        return mapRpcResult(code, text)
+    }
+
+    fun cycleRepeat(
+        playerId: Int = -1,
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): CommandResult = setRepeat("cycle", playerId, address, creds)
+
+    fun toggleShuffle(
+        playerId: Int = -1,
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): CommandResult {
+        val pid = if (playerId >= 0) playerId else activePlayerId(address, creds)
+        val (code, text) = postRpc(KodiProto.playerSetShuffleJson(pid, "toggle"), address, creds)
+        return mapRpcResult(code, text)
+    }
+
     fun seekStep(forward: Boolean, address: String = deviceAddress, creds: String = credentials): CommandResult {
         val pid = activePlayerId(address, creds)
         val (code, text) = postRpc(KodiProto.playerSeekStepJson(pid, forward), address, creds)
@@ -233,24 +376,29 @@ class KodiClient(
 
     fun listAddons(address: String = deviceAddress, creds: String = credentials): Pair<List<DeviceApp>, String?> {
         val ep = KodiProto.parseEndpoint(address)
+        val types = listOf("xbmc.addon.video", "xbmc.addon.audio", "xbmc.addon.executable")
+        val (code, text) = postRpc(KodiProto.addonsBatchJson(types), address, creds, timeoutMs = 4_000L)
+        if (code == 401 || code == 403) {
+            return emptyList<DeviceApp>() to "Check Kodi web server username & password"
+        }
+        if (code !in 200..299 || text == null) {
+            return emptyList<DeviceApp>() to "Could not load add-ons from Kodi"
+        }
+        val byId = KodiProto.parseBatchById(text)
+            ?: return emptyList<DeviceApp>() to "Could not load add-ons from Kodi"
         val combined = LinkedHashMap<String, DeviceApp>()
-        var authError = false
         var anySuccess = false
-        for (type in listOf("xbmc.addon.video", "xbmc.addon.audio", "xbmc.addon.executable")) {
-            val (code, text) = postRpc(KodiProto.getAddonsJson(type), address, creds, timeoutMs = 3_500L)
-            if (code == 401 || code == 403) {
-                authError = true
-                break
-            }
-            if (code in 200..299 && text != null && !KodiProto.hasRpcError(text)) {
+        for (i in 1..types.size) {
+            val respObj = byId[i] ?: continue
+            if (!respObj.has("error")) {
                 anySuccess = true
-                KodiProto.parseAddons(text, ep).forEach { combined.putIfAbsent(it.id, it) }
+                KodiProto.parseAddons(respObj.toString(), ep).forEach { combined.putIfAbsent(it.id, it) }
             }
         }
-        return when {
-            authError -> emptyList<DeviceApp>() to "Check Kodi web server username & password"
-            anySuccess -> combined.values.sortedBy { it.title.lowercase() } to null
-            else -> emptyList<DeviceApp>() to "Could not load add-ons from Kodi"
+        return if (anySuccess) {
+            combined.values.sortedBy { it.title.lowercase() } to null
+        } else {
+            emptyList<DeviceApp>() to "Could not load add-ons from Kodi"
         }
     }
 
@@ -276,16 +424,24 @@ class KodiClient(
         val auth = KodiProto.basicAuthHeader(creds)
         return when (sectionId) {
             "recent" -> {
-                val (mCode, mBody) = postRpc(KodiProto.getRecentlyAddedMoviesJson(20), address, creds, timeoutMs = 4_000L)
-                if (mCode == 401 || mCode == 403) {
+                val (code, body) = postRpc(KodiProto.recentLibraryBatchJson(20), address, creds, timeoutMs = 4_500L)
+                if (code == 401 || code == 403) {
                     return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Check Kodi web server username & password")
                 }
-                val (eCode, eBody) = postRpc(KodiProto.getRecentlyAddedEpisodesJson(20), address, creds, timeoutMs = 4_000L)
-                if (mCode !in 200..299 && eCode !in 200..299) {
+                if (code !in 200..299 || body == null) {
                     return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Could not reach Kodi")
                 }
-                val movies = mBody?.let { KodiProto.parseMovies(it, ep, auth) }.orEmpty()
-                val episodes = eBody?.let { KodiProto.parseEpisodes(it, ep, auth) }.orEmpty()
+                val byId = KodiProto.parseBatchById(body)
+                    ?: return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Could not reach Kodi")
+                val mObj = byId[1]
+                val eObj = byId[2]
+                val mOk = mObj != null && !mObj.has("error")
+                val eOk = eObj != null && !eObj.has("error")
+                if (!mOk && !eOk) {
+                    return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), "Kodi could not load recent items")
+                }
+                val movies = if (mOk) KodiProto.parseMovies(mObj.toString(), ep, auth) else emptyList()
+                val episodes = if (eOk) KodiProto.parseEpisodes(eObj.toString(), ep, auth) else emptyList()
                 com.nic.lgpower.devices.media.MediaLibraryResult(movies + episodes)
             }
             "movies" -> {
@@ -386,13 +542,19 @@ class KodiClient(
     }
 
     fun loadShortcuts(deviceId: String? = pinnedTarget?.id): List<DeviceApp> {
-        val key = if (deviceId != null) TvStore.shortcutsKeyFor(deviceId) else TvStore.shortcutsKey(prefs)
-        return com.nic.lgpower.devices.common.DeviceShortcutStore.loadForKey(prefs, key)
+        val id = deviceId ?: TvStore.activeId(prefs)
+        val key = if (id != null) TvStore.shortcutsKeyFor(id) else TvStore.shortcutsKey(prefs)
+        val saved = com.nic.lgpower.devices.common.DeviceShortcutStore.loadForKey(prefs, key)
+        if (saved.isNotEmpty()) return saved
+        val explicitlyCleared = id != null && prefs.getBoolean("shortcuts_cleared_$id", false)
+        return if (explicitlyCleared) emptyList() else com.nic.lgpower.devices.media.MediaLibraryShortcuts.defaultShortcuts()
     }
 
     fun saveShortcuts(apps: List<DeviceApp>) {
-        val key = pinnedTarget?.let { TvStore.shortcutsKeyFor(it.id) } ?: TvStore.shortcutsKey(prefs)
+        val id = pinnedTarget?.id ?: TvStore.activeId(prefs)
+        val key = if (id != null) TvStore.shortcutsKeyFor(id) else TvStore.shortcutsKey(prefs)
         com.nic.lgpower.devices.common.DeviceShortcutStore.saveForKey(prefs, key, apps)
+        if (id != null) prefs.edit().putBoolean("shortcuts_cleared_$id", apps.isEmpty()).apply()
     }
 
     private fun mapRpcResult(code: Int, text: String?): CommandResult = when {

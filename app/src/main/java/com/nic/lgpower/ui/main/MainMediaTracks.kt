@@ -44,6 +44,7 @@ import java.util.concurrent.atomic.AtomicInteger
 internal fun MainActivity.showMediaTracksSheet(
     initialKind: MediaTrackKind = MediaTrackKind.SUBTITLE,
 ) {
+    if (activeMediaTracksDialog?.isShowing == true) return
     val activeDev = TvStore.active(appPrefs) ?: return
     val isKodi = TvStore.isKodi(activeDev)
     val isPlex = TvStore.isPlex(activeDev)
@@ -71,11 +72,14 @@ internal fun MainActivity.showMediaTracksSheet(
     val root = sheet.sheetRoot
 
     val loadGen = AtomicInteger(0)
+    val selectGen = AtomicInteger(0)
     var activeKind = initialKind
     var currentResult: MediaTracksResult? = null
     var filterQuery = ""
     var demoActiveSubId: String? = "0"
     var demoActiveAudioId: String? = "a0"
+    var kodiSubOffsetMs = 0
+    var kodiAudioOffsetMs = 0
 
     // ─── Header Row ──────────────────────────────────────────────────────────────
     val headerRow = LinearLayout(this).apply {
@@ -241,6 +245,189 @@ internal fun MainActivity.showMediaTracksSheet(
     scroll.addView(contentCol)
     root.addView(scroll)
 
+    // ─── Kodi Subtitle & Audio Sync Offset Bar (pinned cleanly below track list) ─
+    val syncBar = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(12), dp(9), dp(12), dp(9))
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 12f * d
+            setColor(theme.surfaceBg)
+            setStroke(dp(1).coerceAtLeast(1), theme.btnGhostBorder)
+        }
+        visibility = View.GONE
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = dp(10) }
+    }
+    val syncHeaderRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { bottomMargin = dp(7) }
+    }
+    val syncTitleTv = TextView(this).apply {
+        textSize = 12.5f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(theme.primaryText)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    }
+    val syncDeltaTv = TextView(this).apply {
+        textSize = 12f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(theme.secondaryText)
+        maxLines = 1
+    }
+    val syncResetBtn = TextView(this).apply {
+        text = getString(R.string.media_tracks_sync_reset)
+        textSize = 11f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(theme.secondaryText)
+        setPadding(dp(8), dp(2), dp(8), dp(2))
+        isClickable = true
+        isFocusable = true
+        visibility = View.GONE
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 6f * d
+            setColor(ColorUtil.withAlpha(theme.windowBg, 0xCC))
+            setStroke(dp(1).coerceAtLeast(1), theme.btnGhostBorder)
+        }
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { marginStart = dp(8) }
+    }
+    syncHeaderRow.addView(syncTitleTv)
+    syncHeaderRow.addView(syncDeltaTv)
+    syncHeaderRow.addView(syncResetBtn)
+    syncBar.addView(syncHeaderRow)
+
+    val syncButtonsRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        )
+    }
+    fun makeSyncStepBtn(label: String, isCoarse: Boolean, hasStartMargin: Boolean): TextView = TextView(this).apply {
+        text = label
+        textSize = 12f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(if (isCoarse) theme.primaryText else theme.primaryText)
+        gravity = Gravity.CENTER
+        setPadding(dp(6), dp(8), dp(6), dp(8))
+        isClickable = true
+        isFocusable = true
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 10f * d
+            setColor(if (isCoarse) ColorUtil.withAlpha(accent, 0x22) else theme.circleBtnBg)
+            if (isCoarse) setStroke(dp(1).coerceAtLeast(1), ColorUtil.withAlpha(accent, 0x66))
+        }
+        layoutParams = LinearLayout.LayoutParams(
+            0,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            1f,
+        ).apply { if (hasStartMargin) marginStart = dp(6) }
+    }
+    val syncMinus1sBtn = makeSyncStepBtn(getString(R.string.media_tracks_sync_minus_1s), isCoarse = true, hasStartMargin = false)
+    val syncMinusFineBtn = makeSyncStepBtn(getString(R.string.media_tracks_sync_earlier_fmt, 100), isCoarse = false, hasStartMargin = true)
+    val syncPlusFineBtn = makeSyncStepBtn(getString(R.string.media_tracks_sync_later_fmt, 100), isCoarse = false, hasStartMargin = true)
+    val syncPlus1sBtn = makeSyncStepBtn(getString(R.string.media_tracks_sync_plus_1s), isCoarse = true, hasStartMargin = true)
+    syncButtonsRow.addView(syncMinus1sBtn)
+    syncButtonsRow.addView(syncMinusFineBtn)
+    syncButtonsRow.addView(syncPlusFineBtn)
+    syncButtonsRow.addView(syncPlus1sBtn)
+    syncBar.addView(syncButtonsRow)
+    if (isKodi) root.addView(syncBar)
+
+    fun formatSyncDelta(deltaMs: Int): String {
+        val absMs = kotlin.math.abs(deltaMs)
+        return when {
+            deltaMs == 0 -> getString(R.string.media_tracks_sync_delta_zero)
+            absMs >= 1000 -> {
+                val secStr = String.format(java.util.Locale.US, "%.1f", absMs / 1000.0).removeSuffix(".0")
+                if (deltaMs > 0) getString(R.string.media_tracks_sync_delta_sec_pos_fmt, secStr)
+                else getString(R.string.media_tracks_sync_delta_sec_neg_fmt, secStr)
+            }
+            deltaMs > 0 -> getString(R.string.media_tracks_sync_delta_pos_fmt, absMs)
+            else -> getString(R.string.media_tracks_sync_delta_neg_fmt, absMs)
+        }
+    }
+
+    fun updateSyncBar() {
+        if (!isKodi) return
+        val res = currentResult
+        val showSync = res != null && !res.nothingPlaying && res.error == null
+        syncBar.visibility = if (showSync) View.VISIBLE else View.GONE
+        if (!showSync) return
+        val isSubTab = activeKind == MediaTrackKind.SUBTITLE
+        val delta = if (isSubTab) kodiSubOffsetMs else kodiAudioOffsetMs
+        syncTitleTv.text = getString(if (isSubTab) R.string.media_tracks_sub_sync_title else R.string.media_tracks_audio_sync_title)
+        syncDeltaTv.text = formatSyncDelta(delta)
+        syncDeltaTv.setTextColor(if (delta == 0) theme.secondaryText else accent)
+        syncResetBtn.visibility = if (delta != 0) View.VISIBLE else View.GONE
+    }
+
+    fun nudgeSync(deltaMs: Int) {
+        if (deltaMs == 0) return
+        val isSubTab = activeKind == MediaTrackKind.SUBTITLE
+        if (isSubTab) {
+            kodiSubOffsetMs += deltaMs
+        } else {
+            kodiAudioOffsetMs += deltaMs
+        }
+        updateSyncBar()
+        if (isDemo) return
+        AppExecutors.io {
+            val res = if (isSubTab) {
+                kodiClient.nudgeSubtitleDelay(deltaMs, activeDev.ip, activeDev.clientKey)
+            } else {
+                kodiClient.nudgeAudioDelay(deltaMs, activeDev.ip, activeDev.clientKey)
+            }
+            if (res !is CommandResult.Success) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && sheet.dialog.isShowing) {
+                        if (isSubTab) kodiSubOffsetMs -= deltaMs else kodiAudioOffsetMs -= deltaMs
+                        updateSyncBar()
+                        val msg = (res as? CommandResult.Error)?.message
+                            ?: getString(R.string.media_tracks_switch_failed)
+                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+    syncMinus1sBtn.setOnClickListener { v ->
+        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        nudgeSync(-1000)
+    }
+    syncMinusFineBtn.setOnClickListener { v ->
+        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        nudgeSync(-100)
+    }
+    syncPlusFineBtn.setOnClickListener { v ->
+        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        nudgeSync(100)
+    }
+    syncPlus1sBtn.setOnClickListener { v ->
+        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        nudgeSync(1000)
+    }
+    syncResetBtn.setOnClickListener { v ->
+        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        val isSubTab = activeKind == MediaTrackKind.SUBTITLE
+        val cur = if (isSubTab) kodiSubOffsetMs else kodiAudioOffsetMs
+        if (cur != 0) nudgeSync(-cur)
+    }
+
     fun styleTabs() {
         val res = currentResult
         val subCount = res?.subtitles?.size
@@ -295,6 +482,7 @@ internal fun MainActivity.showMediaTracksSheet(
     fun selectTrack(kind: MediaTrackKind, trackId: String?) {
         val res = currentResult ?: return
         val prevRes = res
+        val sGen = selectGen.incrementAndGet()
         val updated = when (kind) {
             MediaTrackKind.SUBTITLE -> res.copy(
                 subtitlesEnabled = trackId != null,
@@ -371,7 +559,7 @@ internal fun MainActivity.showMediaTracksSheet(
             }
             if (cmdRes !is CommandResult.Success) {
                 runOnUiThread {
-                    if (!isFinishing && sheet.dialog.isShowing) {
+                    if (!isFinishing && !isDestroyed && sheet.dialog.isShowing && selectGen.get() == sGen) {
                         currentResult = prevRes
                         renderContent()
                         val msg = (cmdRes as? CommandResult.Error)?.message
@@ -530,6 +718,7 @@ internal fun MainActivity.showMediaTracksSheet(
 
     renderContent = {
         styleTabs()
+        updateSyncBar()
         contentCol.removeAllViews()
         val res = currentResult
         if (res == null) {
@@ -669,7 +858,8 @@ internal fun MainActivity.showMediaTracksSheet(
                     else -> plexClient.getTracks(activeDev.id, activeDev.ip, activeDev.clientKey)
                 }
                 runOnUiThread {
-                    if (isFinishing || !sheet.dialog.isShowing || loadGen.get() != gen) return@runOnUiThread
+                    if (isFinishing || isDestroyed || !sheet.dialog.isShowing || loadGen.get() != gen) return@runOnUiThread
+                    selectGen.incrementAndGet()
                     currentResult = loaded
                     renderContent()
                 }
@@ -706,7 +896,12 @@ internal fun MainActivity.showMediaTracksSheet(
             renderContent()
         }
     }
-    sheet.dialog.setOnDismissListener { loadGen.incrementAndGet() }
+    activeMediaTracksDialog = sheet.dialog
+    sheet.dialog.setOnDismissListener {
+        loadGen.incrementAndGet()
+        selectGen.incrementAndGet()
+        if (activeMediaTracksDialog === sheet.dialog) activeMediaTracksDialog = null
+    }
 
     sheet.bindScrollableContent(scroll, titleCol)
     sheet.show()

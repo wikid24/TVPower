@@ -26,8 +26,12 @@ object PlexProto {
 
     fun nextCommandId(): Int = commandIdCounter.getAndIncrement()
 
+    private fun formatAuthorityHost(host: String): String =
+        if (':' in host && !host.startsWith("[")) "[$host]" else host
+
     data class Endpoint(val host: String, val port: Int = DEFAULT_PORT) {
-        fun formatted(): String = if (port == DEFAULT_PORT) host else "$host:$port"
+        fun origin(): String = "http://${formatAuthorityHost(host)}:$port"
+        fun formatted(): String = if (port == DEFAULT_PORT) host else "${formatAuthorityHost(host)}:$port"
     }
 
     data class GdmPlayer(
@@ -60,34 +64,50 @@ object PlexProto {
             state.equals("playing", ignoreCase = true) || state.equals("paused", ignoreCase = true)
     }
 
-    /**
-     * Parses `"192.168.1.40"`, `"192.168.1.40:32500"`, or `"http://192.168.1.40:32500"`
-     * and validates that the host is a private LAN IPv4 address.
-     */
-    fun parseEndpoint(raw: String?): Endpoint? {
+    private fun parseHostPort(raw: String?, defaultPort: Int): Endpoint? {
         val trimmed = raw?.trim().orEmpty()
         if (trimmed.isEmpty()) return null
         val noScheme = trimmed
-            .removePrefix("http://")
-            .removePrefix("https://")
+            .replaceFirst(Regex("^https?://", RegexOption.IGNORE_CASE), "")
             .substringBefore('/')
-        val colon = noScheme.lastIndexOf(':')
+            .substringBefore('?')
+            .substringBefore('#')
+            .trim()
+        if (noScheme.isEmpty()) return null
         val host: String
         val port: Int
-        if (colon > 0) {
-            host = noScheme.substring(0, colon).trim()
-            port = noScheme.substring(colon + 1).trim().toIntOrNull() ?: return null
-            if (port !in 1..65535) return null
+        if (noScheme.startsWith("[")) {
+            val close = noScheme.indexOf(']')
+            if (close <= 1) return null
+            host = noScheme.substring(1, close).trim()
+            val rest = noScheme.substring(close + 1).trim()
+            port = when {
+                rest.isEmpty() -> defaultPort
+                rest.startsWith(":") -> rest.substring(1).trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+                else -> return null
+            }
         } else {
-            host = noScheme.trim()
-            port = DEFAULT_PORT
+            val colon = noScheme.lastIndexOf(':')
+            if (colon > 0 && noScheme.indexOf(':') == colon) {
+                host = noScheme.substring(0, colon).trim()
+                port = noScheme.substring(colon + 1).trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            } else {
+                host = noScheme
+                port = defaultPort
+            }
         }
         if (!LanHostValidator.isPrivateLanHost(host)) return null
         return Endpoint(host, port)
     }
 
+    /**
+     * Parses a user-entered Plex player address (`"192.168.1.50"`, `"192.168.1.50:32500"`, `"[fd00::1]:32500"`, etc.)
+     * and validates that the host is a private LAN address.
+     */
+    fun parseEndpoint(raw: String?): Endpoint? = parseHostPort(raw, DEFAULT_PORT)
+
     fun navigationUrl(ep: Endpoint, action: String, commandId: Int = nextCommandId()): String =
-        "http://${ep.host}:${ep.port}/player/navigation/$action?commandID=$commandId"
+        "${ep.origin()}/player/navigation/$action?commandID=$commandId"
 
     fun playbackUrl(
         ep: Endpoint,
@@ -96,7 +116,7 @@ object PlexProto {
         commandId: Int = nextCommandId(),
     ): String {
         val suffix = if (extraQuery.isNotBlank()) "&$extraQuery" else ""
-        return "http://${ep.host}:${ep.port}/player/playback/$action?commandID=$commandId$suffix"
+        return "${ep.origin()}/player/playback/$action?commandID=$commandId$suffix"
     }
 
     fun setVolumeUrl(ep: Endpoint, level: Int, commandId: Int = nextCommandId()): String {
@@ -113,6 +133,17 @@ object PlexProto {
         val clamped = positionMs.coerceAtLeast(0L)
         val safeType = if (mediaType.equals("music", ignoreCase = true)) "music" else "video"
         return playbackUrl(ep, "seekTo", "offset=$clamped&type=$safeType", commandId)
+    }
+
+    fun setPlaybackParameterUrl(
+        ep: Endpoint,
+        paramName: String,
+        value: Int,
+        mediaType: String = "video",
+        commandId: Int = nextCommandId(),
+    ): String {
+        val safeType = if (mediaType.equals("music", ignoreCase = true)) "music" else "video"
+        return playbackUrl(ep, "setParameters", "$paramName=$value&type=$safeType", commandId)
     }
 
     fun setStreamsUrl(
@@ -149,14 +180,14 @@ object PlexProto {
             parts.add("audioStreamID=$it")
         }
         parts.add("allParts=1")
-        return "http://${serverEp.host}:${serverEp.port}/library/parts/$safePart?${parts.joinToString("&")}"
+        return "${serverEp.origin()}/library/parts/$safePart?${parts.joinToString("&")}"
     }
 
     fun timelinePollUrl(ep: Endpoint, commandId: Int = nextCommandId()): String =
-        "http://${ep.host}:${ep.port}/player/timeline/poll?wait=0&commandID=$commandId"
+        "${ep.origin()}/player/timeline/poll?wait=0&commandID=$commandId"
 
     fun resourcesUrl(ep: Endpoint): String =
-        "http://${ep.host}:${ep.port}/resources"
+        "${ep.origin()}/resources"
 
     /**
      * Parses a Plex GDM UDP player response packet:
@@ -265,27 +296,7 @@ object PlexProto {
     }
 
     /** Parses a Plex Media Server address (defaults to port 32400) and validates private LAN host. */
-    fun parseServerEndpoint(raw: String?): Endpoint? {
-        val trimmed = raw?.trim().orEmpty()
-        if (trimmed.isEmpty()) return null
-        val noScheme = trimmed
-            .removePrefix("http://")
-            .removePrefix("https://")
-            .substringBefore('/')
-        val colon = noScheme.lastIndexOf(':')
-        val host: String
-        val port: Int
-        if (colon > 0) {
-            host = noScheme.substring(0, colon).trim()
-            port = noScheme.substring(colon + 1).trim().toIntOrNull() ?: return null
-            if (port !in 1..65535) return null
-        } else {
-            host = noScheme.trim()
-            port = DEFAULT_SERVER_PORT
-        }
-        if (!LanHostValidator.isPrivateLanHost(host)) return null
-        return Endpoint(host, port)
-    }
+    fun parseServerEndpoint(raw: String?): Endpoint? = parseHostPort(raw, DEFAULT_SERVER_PORT)
 
     fun parseGdmServerResponse(packetText: String, senderIp: String): GdmServer? {
         if (!LanHostValidator.isPrivateLanHost(senderIp)) return null
@@ -307,24 +318,24 @@ object PlexProto {
         return GdmServer(ip = senderIp, port = port, name = name, machineIdentifier = resId)
     }
 
-    fun serverIdentityUrl(ep: Endpoint): String = "http://${ep.host}:${ep.port}/identity"
-    fun serverSectionsUrl(ep: Endpoint): String = "http://${ep.host}:${ep.port}/library/sections"
+    fun serverIdentityUrl(ep: Endpoint): String = "${ep.origin()}/identity"
+    fun serverSectionsUrl(ep: Endpoint): String = "${ep.origin()}/library/sections"
     fun serverRecentlyAddedUrl(ep: Endpoint, limit: Int = 40): String =
-        "http://${ep.host}:${ep.port}/library/recentlyAdded?X-Plex-Container-Start=0&X-Plex-Container-Size=$limit"
+        "${ep.origin()}/library/recentlyAdded?X-Plex-Container-Start=0&X-Plex-Container-Size=$limit"
     fun serverSectionItemsUrl(ep: Endpoint, sectionKey: String, limit: Int = 80): String =
-        "http://${ep.host}:${ep.port}/library/sections/${sectionKey.filter { it.isDigit() }}/all?X-Plex-Container-Start=0&X-Plex-Container-Size=$limit"
+        "${ep.origin()}/library/sections/${sectionKey.filter { it.isDigit() }}/all?X-Plex-Container-Start=0&X-Plex-Container-Size=$limit"
     fun serverChildrenUrl(ep: Endpoint, ratingKey: String): String =
-        "http://${ep.host}:${ep.port}/library/metadata/${ratingKey.filter { it.isDigit() }}/children"
+        "${ep.origin()}/library/metadata/${ratingKey.filter { it.isDigit() }}/children"
     fun serverMetadataUrl(ep: Endpoint, ratingKey: String): String =
-        "http://${ep.host}:${ep.port}/library/metadata/${ratingKey.filter { it.isDigit() }}"
+        "${ep.origin()}/library/metadata/${ratingKey.filter { it.isDigit() }}"
     fun serverSearchUrl(ep: Endpoint, query: String, limit: Int = 30): String =
-        "http://${ep.host}:${ep.port}/hubs/search?query=${java.net.URLEncoder.encode(query.trim(), "UTF-8")}&limit=$limit"
+        "${ep.origin()}/hubs/search?query=${java.net.URLEncoder.encode(query.trim(), "UTF-8")}&limit=$limit"
 
     fun serverThumbUrl(ep: Endpoint, thumbPath: String): String? {
         val p = thumbPath.trim()
         if (p.isEmpty() || !p.startsWith("/")) return null
         val enc = java.net.URLEncoder.encode(p, "UTF-8")
-        return "http://${ep.host}:${ep.port}/photo/:/transcode?width=300&height=450&minSize=1&upscale=1&url=$enc"
+        return "${ep.origin()}/photo/:/transcode?width=300&height=450&minSize=1&upscale=1&url=$enc"
     }
 
     fun playMediaUrl(
@@ -342,7 +353,7 @@ object PlexProto {
         val tokenPart = token.trim().takeIf { it.isNotEmpty() }
             ?.let { "&token=${java.net.URLEncoder.encode(it, "UTF-8")}" }
             .orEmpty()
-        return "http://${playerEp.host}:${playerEp.port}/player/playback/playMedia" +
+        return "${playerEp.origin()}/player/playback/playMedia" +
             "?key=$keyPath" +
             "&containerKey=$keyPath" +
             "&machineIdentifier=$safeMachine" +

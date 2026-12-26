@@ -170,7 +170,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         getString(R.string.settings_section_fmt, devPrefix, getString(R.string.settings_section_appearance))
     findViewById<TextView>(R.id.tv_section_smart_home).text =
         getString(R.string.settings_section_fmt, devPrefix, getString(R.string.settings_page_smart_home))
-    findViewById<TextView>(R.id.tv_section_pc_controls).text = getString(R.string.settings_section_pc_controls)
+    findViewById<TextView>(R.id.tv_section_pc_controls).text = getString(R.string.settings_section_pc_trackpad_layout)
     findViewById<TextView>(R.id.tv_section_tv_hdmi_link).text =
         getString(R.string.settings_section_fmt, devPrefix, getString(R.string.settings_hub_tv_hdmi_link))
     findViewById<TextView>(R.id.tv_section_shortcuts).text = getString(
@@ -180,7 +180,8 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
             when {
                 TvStore.isWifiPc(activeDev) -> R.string.settings_hub_apps_and_shortcuts
                 isPc -> R.string.settings_hub_keyboard_shortcuts
-                isKodi -> R.string.settings_hub_kodi_addons
+                isKodi -> R.string.settings_hub_kodi_library_addons
+                TvStore.isPlex(activeDev) || TvStore.isJellyfin(activeDev) -> R.string.settings_hub_library_shortcuts
                 else -> R.string.settings_hub_app_shortcuts
             },
         ),
@@ -217,13 +218,16 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     )
     val switchPcShowAir = findViewById<Switch>(R.id.switch_pc_show_air_mouse)
     fun applyPcAirMouseRowVisibility(enabled: Boolean) {
+        val showAirCard = gyroSupported && isPc
+        findViewById<View>(R.id.tv_section_pc_air_mouse)?.visibility = if (showAirCard) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.group_pc_air_mouse)?.visibility = if (showAirCard) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_pc_show_air_mouse).visibility =
-            if (gyroSupported && isPc) View.VISIBLE else View.GONE
+            if (showAirCard) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_pc_air_mouse_sensitivity).visibility =
-            if (gyroSupported && isPc && enabled) View.VISIBLE else View.GONE
+            if (showAirCard && enabled) View.VISIBLE else View.GONE
         findViewById<View>(R.id.row_pc_air_mouse_click_size).visibility =
-            if (gyroSupported && isPc && enabled) View.VISIBLE else View.GONE
-        syncCardDividers(findViewById(R.id.group_pc_controls))
+            if (showAirCard && enabled) View.VISIBLE else View.GONE
+        syncCardDividers(findViewById(R.id.group_pc_air_mouse))
     }
     switchPcShowAir.setOnCheckedChangeListener(null)
     switchPcShowAir.isChecked = airMouseShown
@@ -234,19 +238,31 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     }
     findViewById<TextView>(R.id.tv_pc_air_mouse_sensitivity_value).text = airSensLabel
     findViewById<TextView>(R.id.tv_pc_air_mouse_click_size_value).text = airClickSizeLabel
+
     val pcVolTargets = com.nic.lgpower.devices.VolumeTargetLink.eligibleTargets(prefs, activeDev.id)
-    val showPcVolTarget = isPc && pcVolTargets.isNotEmpty()
+    val showPcVolTarget = isPc && !isPcCouch && pcVolTargets.isNotEmpty()
+    findViewById<View>(R.id.tv_section_pc_volume)?.visibility = if (showPcVolTarget) View.VISIBLE else View.GONE
+    findViewById<View>(R.id.group_pc_volume)?.visibility = if (showPcVolTarget) View.VISIBLE else View.GONE
     findViewById<View>(R.id.row_pc_volume_target)?.visibility = if (showPcVolTarget) View.VISIBLE else View.GONE
     if (showPcVolTarget) {
         val resolvedVol = com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(prefs, activeDev)
         findViewById<TextView>(R.id.tv_pc_volume_target_value)?.text =
             if (resolvedVol.id == activeDev.id) getString(R.string.settings_volume_target_default) else resolvedVol.name
+        syncCardDividers(findViewById(R.id.group_pc_volume))
     }
     applyPcAirMouseRowVisibility(airMouseShown)
 
     findViewById<View>(R.id.row_accent_ok_button).visibility = tvOrShieldVis
     findViewById<View>(R.id.divider_accent_ok_button).visibility = tvOrShieldVis
-    findViewById<Switch>(R.id.switch_accent_ok_button).isChecked = activeDev.accentOkButton
+    findViewById<Switch>(R.id.switch_accent_ok_button).apply {
+        setOnCheckedChangeListener(null)
+        isChecked = activeDev.accentOkButton
+        setOnCheckedChangeListener { _, checked ->
+            val id = TvStore.activeId(prefs) ?: return@setOnCheckedChangeListener
+            TvStore.updateAccentOkButton(prefs, id, checked)
+        }
+    }
+    syncCardDividers(findViewById(R.id.group_device_appearance))
 
     if (isSmartHome) {
         val profileId = activeDev.id
@@ -387,7 +403,8 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
             hubController.refreshSummaries()
         }
 
-        // PC mouse click bar toggle (Wi-Fi & Bluetooth PCs)
+        // PC mouse click bar toggle (Trackpad mode only — hidden in Couch Remote mode)
+        findViewById<View>(R.id.row_pc_show_mouse_buttons)?.visibility = if (!isPcCouch) View.VISIBLE else View.GONE
         val showMouseBtnsSwitch = findViewById<Switch>(R.id.switch_pc_show_mouse_buttons)
         showMouseBtnsSwitch.setOnCheckedChangeListener(null)
         showMouseBtnsSwitch.isChecked = PcModePrefs.isShowMouseButtons(prefs, pcId)
@@ -395,11 +412,24 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
             PcModePrefs.setShowMouseButtons(prefs, pcId, checked)
         }
 
-        // Wi-Fi PC Audio, Gamepad & Now Playing visibility toggles
-        val wifiToolsVis = if (isWifiPc) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.row_pc_show_audio).visibility = wifiToolsVis
-        findViewById<View>(R.id.row_pc_show_gamepad).visibility = wifiToolsVis
-        findViewById<View>(R.id.row_pc_show_now_playing).visibility = wifiToolsVis
+        // Per-device PC Scroll Wheel & Landscape side swap
+        val pcWheel = com.nic.lgpower.core.AirMouseEngine.getScrollWheelSide(prefs, pcId, activeDev.type)
+        findViewById<TextView>(R.id.tv_pc_scroll_wheel_value)?.text = getString(pcWheel.shortLabelRes)
+
+        val landscapeSwapRow = findViewById<View>(R.id.row_pc_landscape_swap)
+        landscapeSwapRow?.visibility = if (!isPcCouch) View.VISIBLE else View.GONE
+        val landscapeSwapSwitch = findViewById<Switch>(R.id.switch_pc_landscape_swap)
+        landscapeSwapSwitch?.setOnCheckedChangeListener(null)
+        landscapeSwapSwitch?.isChecked = PcModePrefs.isLandscapeSwapped(prefs, pcId)
+        landscapeSwapSwitch?.setOnCheckedChangeListener { _, checked ->
+            PcModePrefs.setLandscapeSwapped(prefs, pcId, checked)
+        }
+
+        // Wi-Fi PC Audio, Gamepad & Now Playing visibility toggles (Trackpad mode only)
+        val wifiTrackpadToolsVis = if (isWifiPc && !isPcCouch) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.row_pc_show_audio).visibility = wifiTrackpadToolsVis
+        findViewById<View>(R.id.row_pc_show_gamepad).visibility = wifiTrackpadToolsVis
+        findViewById<View>(R.id.row_pc_show_now_playing).visibility = wifiTrackpadToolsVis
         val showAudioSwitch = findViewById<Switch>(R.id.switch_pc_show_audio)
         showAudioSwitch.setOnCheckedChangeListener(null)
         showAudioSwitch.isChecked = PcModePrefs.isShowAudioButton(prefs, pcId)
@@ -480,6 +510,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         isAndroidTv || isVizio -> getString(R.string.settings_browse_apps)
         isRoku -> getString(R.string.settings_load_channels_roku)
         isKodi -> getString(R.string.settings_load_addons_kodi)
+        TvStore.isPlex(activeDev) || TvStore.isJellyfin(activeDev) -> getString(R.string.settings_load_library_sections)
         else -> getString(R.string.settings_load_apps)
     }
     val manualVis = if (isAndroidTvFamily) View.VISIBLE else View.GONE
@@ -505,6 +536,8 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         isVizio -> vizioClient.loadShortcuts()
         isSony -> sonyClient.loadShortcuts()
         isKodi -> kodiClient.loadShortcuts()
+        TvStore.isPlex(activeDev) -> plexClient.loadShortcuts(activeId)
+        TvStore.isJellyfin(activeDev) -> jellyfinClient.loadShortcuts(activeId)
         else -> client.loadShortcuts()
     }
     if (current.isNotEmpty()) {
@@ -566,6 +599,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
             isAndroidTv || isVizio -> getString(R.string.settings_no_shortcuts_browse)
             isRoku -> getString(R.string.settings_no_shortcuts_roku)
             isKodi -> getString(R.string.settings_no_addons_kodi_empty)
+            TvStore.isPlex(activeDev) || TvStore.isJellyfin(activeDev) -> getString(R.string.settings_no_shortcuts_library)
             else -> getString(R.string.settings_no_shortcuts_load)
         }
     }

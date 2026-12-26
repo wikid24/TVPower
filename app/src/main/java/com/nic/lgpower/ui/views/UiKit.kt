@@ -229,7 +229,7 @@ internal object UiKit {
         dialog.show()
     }
 
-    private fun unwrapActivity(context: Context): Activity? {
+    internal fun unwrapActivity(context: Context): Activity? {
         var cur: Context? = context
         while (cur is ContextWrapper) {
             if (cur is Activity) return cur

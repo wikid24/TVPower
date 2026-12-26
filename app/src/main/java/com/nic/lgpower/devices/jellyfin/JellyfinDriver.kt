@@ -166,6 +166,19 @@ object JellyfinDriver : RemoteDriver {
         level: Int,
     ): CommandResult = clientFor(context, prefs, target).setVolume(level)
 
+    override fun loadShortcuts(
+        context: Context,
+        target: TvStore.Tv,
+    ): List<com.nic.lgpower.core.DeviceApp> =
+        JellyfinClient(context, pinnedTarget = target).loadShortcuts(target.id)
+
+    override fun listApps(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): Pair<List<com.nic.lgpower.core.DeviceApp>, String?> =
+        clientFor(context, prefs, target).listShortcutOptions()
+
     override fun probeStatus(
         context: Context,
         prefs: SharedPreferences,

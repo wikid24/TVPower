@@ -161,7 +161,9 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
             page == SettingsPage.SHORTCUTS && activeDev != null && TvStore.isPc(activeDev) ->
                 activity.getString(R.string.settings_hub_keyboard_shortcuts)
             page == SettingsPage.SHORTCUTS && activeDev != null && TvStore.isKodi(activeDev) ->
-                activity.getString(R.string.settings_hub_kodi_addons)
+                activity.getString(R.string.settings_hub_kodi_library_addons)
+            page == SettingsPage.SHORTCUTS && activeDev != null && (TvStore.isPlex(activeDev) || TvStore.isJellyfin(activeDev)) ->
+                activity.getString(R.string.settings_hub_library_shortcuts)
             page == SettingsPage.PC_FEATURES ->
                 activity.getString(R.string.settings_hub_tv_hdmi_link)
             else -> activity.getString(page.titleRes)
@@ -281,16 +283,22 @@ internal class SettingsHubController(private val activity: SettingsActivity) {
                     )
                 } else {
                     val isKodi = TvStore.isKodi(activeDev)
-                    titleTv.text = activity.getString(if (isKodi) R.string.settings_hub_kodi_addons else R.string.settings_hub_app_shortcuts)
-                    iconIv.setImageResource(R.drawable.ic_tune)
+                    val isLibShortcut = TvStore.isPlex(activeDev) || TvStore.isJellyfin(activeDev)
+                    titleTv.text = activity.getString(
+                        when {
+                            isKodi -> R.string.settings_hub_kodi_library_addons
+                            isLibShortcut -> R.string.settings_hub_library_shortcuts
+                            else -> R.string.settings_hub_app_shortcuts
+                        },
+                    )
+                    iconIv.setImageResource(if (isLibShortcut || isKodi) R.drawable.ic_library else R.drawable.ic_tune)
                     val curText = activity.findViewById<TextView>(R.id.tv_shortcuts_summary)?.text?.toString().orEmpty()
                     val selectedMatch = Regex("(\\d+/\\d+)").find(curText)?.groupValues?.getOrNull(1)
-                    sumTv.text = if (selectedMatch != null) {
-                        activity.getString(R.string.settings_hub_shortcuts_pinned_fmt, selectedMatch)
-                    } else if (isKodi) {
-                        activity.getString(R.string.settings_hub_kodi_addons_sub)
-                    } else {
-                        activity.getString(R.string.settings_hub_app_shortcuts_sub)
+                    sumTv.text = when {
+                        selectedMatch != null -> activity.getString(R.string.settings_hub_shortcuts_pinned_fmt, selectedMatch)
+                        isKodi -> activity.getString(R.string.settings_hub_kodi_library_addons_sub)
+                        isLibShortcut -> activity.getString(R.string.settings_hub_library_shortcuts_sub)
+                        else -> activity.getString(R.string.settings_hub_app_shortcuts_sub)
                     }
                 }
             }

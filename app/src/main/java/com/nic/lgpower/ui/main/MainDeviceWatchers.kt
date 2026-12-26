@@ -384,31 +384,42 @@ internal fun MainActivity.startWatching() {
     }
     if (kodiMode) {
         val targetId = TvStore.activeId(appPrefs)
-        startPeriodicStatusProbe(intervalMs = 3500L) {
-            when (kodiClient.ping()) {
+        startAdaptiveStatusProbe {
+            val snap = kodiClient.pollStatusAndNowPlaying()
+            when (snap.result) {
                 is com.nic.lgpower.core.CommandResult.Success -> {
                     if (switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
-                        val audio = kodiClient.getAudioState()
-                        val np = kodiClient.getNowPlaying()
                         runOnUiThread {
                             if (!isFinishing && !isDestroyed && switchGeneration == gen && kodiMode) {
-                                if (audio != null && !volumeDragging && !isVolumeRedirected()) {
-                                    setVolumeState(audio.volume, audio.muted)
+                                snap.audio?.let { audio ->
+                                    if (!volumeDragging && !isVolumeRedirected()) {
+                                        setVolumeState(audio.volume, audio.muted)
+                                    }
                                 }
-                                renderMediaNowPlaying(np)
+                                renderMediaNowPlaying(snap.nowPlaying, fromPoll = true)
                             }
                         }
                     }
-                    MainActivity.TvStatus.CONNECTED
+                    // Poll every 4s while playing (local 1s ticker handles smooth scrub updates)
+                    // and back off to 6s while connected & idle to save Wi-Fi radio power.
+                    val nextDelayMs = if (snap.nowPlaying != null) 4_000L else 6_000L
+                    MainActivity.TvStatus.CONNECTED to nextDelayMs
                 }
-                is com.nic.lgpower.core.CommandResult.NeedsPairing -> MainActivity.TvStatus.PAIRING
+                is com.nic.lgpower.core.CommandResult.NeedsPairing -> {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && switchGeneration == gen && kodiMode) {
+                            renderMediaNowPlaying(null, fromPoll = true)
+                        }
+                    }
+                    MainActivity.TvStatus.PAIRING to 5_000L
+                }
                 else -> {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed && switchGeneration == gen && kodiMode) {
-                            renderMediaNowPlaying(null)
+                            renderMediaNowPlaying(null, fromPoll = true)
                         }
                     }
-                    MainActivity.TvStatus.DISCONNECTED
+                    MainActivity.TvStatus.DISCONNECTED to 5_000L
                 }
             }
         }
@@ -427,7 +438,7 @@ internal fun MainActivity.startWatching() {
                             if (vol != null && !volumeDragging && !isVolumeRedirected()) {
                                 setVolumeState(vol, state.muted == true || vol == 0)
                             }
-                            renderMediaNowPlaying(np)
+                            renderMediaNowPlaying(np, fromPoll = true)
                         }
                     }
                 }
@@ -435,7 +446,7 @@ internal fun MainActivity.startWatching() {
             } else {
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed && switchGeneration == gen && plexMode) {
-                        renderMediaNowPlaying(null)
+                        renderMediaNowPlaying(null, fromPoll = true)
                     }
                 }
                 MainActivity.TvStatus.DISCONNECTED
@@ -458,17 +469,24 @@ internal fun MainActivity.startWatching() {
                                 if (vol != null && !volumeDragging && !isVolumeRedirected()) {
                                     setVolumeState(vol, active.isMuted == true)
                                 }
-                                renderMediaNowPlaying(np)
+                                renderMediaNowPlaying(np, fromPoll = true)
                             }
                         }
                     }
                     if (sessions.isNotEmpty()) MainActivity.TvStatus.CONNECTED else MainActivity.TvStatus.DISCONNECTED
                 }
-                is com.nic.lgpower.core.CommandResult.NeedsPairing -> MainActivity.TvStatus.PAIRING
+                is com.nic.lgpower.core.CommandResult.NeedsPairing -> {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && switchGeneration == gen && jellyfinMode) {
+                            renderMediaNowPlaying(null, fromPoll = true)
+                        }
+                    }
+                    MainActivity.TvStatus.PAIRING
+                }
                 else -> {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed && switchGeneration == gen && jellyfinMode) {
-                            renderMediaNowPlaying(null)
+                            renderMediaNowPlaying(null, fromPoll = true)
                         }
                     }
                     MainActivity.TvStatus.DISCONNECTED
@@ -706,6 +724,12 @@ private fun MainActivity.startPeriodicDeviceProbe(
 private fun MainActivity.startPeriodicStatusProbe(
     intervalMs: Long,
     probeStatus: () -> MainActivity.TvStatus,
+) = startAdaptiveStatusProbe {
+    probeStatus() to intervalMs
+}
+
+private fun MainActivity.startAdaptiveStatusProbe(
+    probeStatusWithNextDelay: () -> Pair<MainActivity.TvStatus, Long>,
 ) {
     setStatus(MainActivity.TvStatus.CHECKING)
     val alive = AtomicBoolean(true)
@@ -714,11 +738,11 @@ private fun MainActivity.startPeriodicStatusProbe(
         if (!alive.get()) return@Runnable
         AppExecutors.io {
             if (!alive.get()) return@io
-            val status = probeStatus()
+            val (status, nextDelayMs) = probeStatusWithNextDelay()
             runOnUiThread {
                 if (alive.get() && stopWatching != null) {
                     setStatus(status)
-                    statusHandler.postDelayed(tick, intervalMs)
+                    statusHandler.postDelayed(tick, nextDelayMs.coerceAtLeast(1_000L))
                 }
             }
         }

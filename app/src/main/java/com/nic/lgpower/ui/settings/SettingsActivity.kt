@@ -78,6 +78,8 @@ class SettingsActivity : ComponentActivity() {
     internal val vizioClient by lazy { com.nic.lgpower.devices.vizio.VizioClient(this) }
     internal val sonyClient by lazy { com.nic.lgpower.devices.sony.SonyClient(this) }
     internal val kodiClient by lazy { com.nic.lgpower.devices.kodi.KodiClient(this) }
+    internal val plexClient by lazy { com.nic.lgpower.devices.plex.PlexClient(this) }
+    internal val jellyfinClient by lazy { com.nic.lgpower.devices.jellyfin.JellyfinClient(this) }
     internal val shieldClient by lazy { ShieldClient(this) }
     internal val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
     internal var shieldPairDialog: AlertDialog? = null
@@ -195,7 +197,9 @@ class SettingsActivity : ComponentActivity() {
                 NotificationMiniRemote.sync(this, prefs)
             },
             onAirMouseChanged = { checked ->
-                if (switchPcShowAirMouse.isChecked != checked) switchPcShowAirMouse.isChecked = checked
+                if (TvStore.active(prefs)?.let { TvStore.isPc(it) } == true && switchPcShowAirMouse.isChecked != checked) {
+                    switchPcShowAirMouse.isChecked = checked
+                }
             },
         )
         findViewById<View>(R.id.row_pc_air_mouse_sensitivity).setOnClickListener {
@@ -225,6 +229,18 @@ class SettingsActivity : ComponentActivity() {
                 controlsBinder.refreshAirMouseFromExternal(com.nic.lgpower.core.AirMouseEngine.isEnabled(prefs, devId))
             }
         }
+        findViewById<View>(R.id.row_pc_scroll_wheel)?.setOnClickListener {
+            val dev = TvStore.active(prefs) ?: return@setOnClickListener
+            val cur = com.nic.lgpower.core.AirMouseEngine.getScrollWheelSide(prefs, dev.id, dev.type)
+            val items = com.nic.lgpower.core.AirMouseEngine.ScrollWheelSide.entries.map { side ->
+                Triple(side.key, getString(side.shortLabelRes), side == cur)
+            }
+            showPickerSheet(getString(R.string.settings_scroll_wheel), items) { picked ->
+                val chosen = com.nic.lgpower.core.AirMouseEngine.ScrollWheelSide.fromKey(picked)
+                com.nic.lgpower.core.AirMouseEngine.setScrollWheelSide(prefs, dev.id, chosen)
+                findViewById<TextView>(R.id.tv_pc_scroll_wheel_value)?.text = getString(chosen.shortLabelRes)
+            }
+        }
         findViewById<View>(R.id.row_pc_volume_target)?.setOnClickListener {
             val dev = TvStore.active(prefs) ?: return@setOnClickListener
             val targets = com.nic.lgpower.devices.VolumeTargetLink.eligibleTargets(prefs, dev.id)
@@ -246,6 +262,7 @@ class SettingsActivity : ComponentActivity() {
             switchSwapPills,
             switchPcShowAirMouse,
             findViewById(R.id.switch_pc_show_mouse_buttons),
+            findViewById(R.id.switch_pc_landscape_swap),
             findViewById(R.id.switch_pc_show_audio),
             findViewById(R.id.switch_pc_show_gamepad),
             findViewById(R.id.switch_accent_ok_button),
@@ -282,6 +299,8 @@ class SettingsActivity : ComponentActivity() {
                 TvStore.activeIsVizio(prefs) -> vizioClient.saveShortcuts(chosen)
                 TvStore.activeIsSony(prefs) -> sonyClient.saveShortcuts(chosen)
                 TvStore.activeIsKodi(prefs) -> kodiClient.saveShortcuts(chosen)
+                TvStore.activeIsPlex(prefs) -> plexClient.saveShortcuts(chosen)
+                TvStore.activeIsJellyfin(prefs) -> jellyfinClient.saveShortcuts(chosen)
                 else -> client.saveShortcuts(chosen)
             }
             updateSummary(chosen)
@@ -576,18 +595,43 @@ class SettingsActivity : ComponentActivity() {
                         if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
                         loadAppsSpinner.visibility = View.GONE
                         loadBtn.isEnabled = true
+                        val combined = com.nic.lgpower.devices.media.MediaLibraryShortcuts.defaultShortcuts() + addons
+                        adapter.setApps(combined, adapter.selectedApps.ifEmpty { kodiClient.loadShortcuts() })
+                        appsGrid.visibility = View.VISIBLE
+                        updateSummary(adapter.selectedApps)
+                        if (error != null) {
+                            Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                        } else if (addons.isEmpty()) {
+                            Toast.makeText(this, getString(R.string.settings_no_addons_kodi), Toast.LENGTH_SHORT).show()
+                        } else {
+                            downloadMissingIcons(addons, requestDeviceId)
+                        }
+                    }
+                }
+                return@setOnClickListener
+            }
+            if (TvStore.activeIsPlex(prefs) || TvStore.activeIsJellyfin(prefs)) {
+                val isPlex = TvStore.activeIsPlex(prefs)
+                loadAppsSpinner.visibility = View.VISIBLE
+                loadBtn.isEnabled = false
+                AppExecutors.io {
+                    val (options, error) = if (isPlex) {
+                        plexClient.listShortcutOptions(requestDeviceId)
+                    } else {
+                        jellyfinClient.listShortcutOptions()
+                    }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
+                        loadAppsSpinner.visibility = View.GONE
+                        loadBtn.isEnabled = true
                         if (error != null) {
                             Toast.makeText(this, error, Toast.LENGTH_LONG).show()
                             return@runOnUiThread
                         }
-                        if (addons.isEmpty()) {
-                            Toast.makeText(this, getString(R.string.settings_no_addons_kodi), Toast.LENGTH_SHORT).show()
-                            return@runOnUiThread
-                        }
-                        adapter.setApps(addons, adapter.selectedApps.ifEmpty { kodiClient.loadShortcuts() })
+                        val currentSaved = if (isPlex) plexClient.loadShortcuts(requestDeviceId) else jellyfinClient.loadShortcuts(requestDeviceId)
+                        adapter.setApps(options, adapter.selectedApps.ifEmpty { currentSaved })
                         appsGrid.visibility = View.VISIBLE
                         updateSummary(adapter.selectedApps)
-                        downloadMissingIcons(addons, requestDeviceId)
                     }
                 }
                 return@setOnClickListener
@@ -727,6 +771,7 @@ class SettingsActivity : ComponentActivity() {
             R.id.switch_accent_ok_button,
             R.id.switch_pc_couch_mode,
             R.id.switch_pc_show_mouse_buttons,
+            R.id.switch_pc_landscape_swap,
             R.id.switch_pc_show_audio,
             R.id.switch_pc_show_gamepad,
             R.id.switch_shortcut_style,

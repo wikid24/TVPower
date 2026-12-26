@@ -457,6 +457,40 @@ class JellyfinClient(
         return mapHttpResult(code)
     }
 
+    /** Sets Jellyfin repeat mode: `"RepeatNone"`, `"RepeatAll"`, or `"RepeatOne"`. */
+    fun setRepeatMode(
+        mode: String,
+        address: String = deviceAddress,
+        authRaw: String = rawAuth,
+    ): CommandResult = sendGeneralCommand("SetRepeatMode", mapOf("RepeatMode" to mode), address, authRaw)
+
+    fun loadShortcuts(deviceId: String? = pinnedTarget?.id): List<com.nic.lgpower.core.DeviceApp> {
+        val id = deviceId ?: TvStore.activeId(prefs)
+        val key = if (id != null) TvStore.shortcutsKeyFor(id) else TvStore.shortcutsKey(prefs)
+        val saved = com.nic.lgpower.devices.common.DeviceShortcutStore.loadForKey(prefs, key)
+        if (saved.isNotEmpty()) return saved
+        val explicitlyCleared = id != null && prefs.getBoolean("shortcuts_cleared_$id", false)
+        return if (explicitlyCleared) emptyList() else com.nic.lgpower.devices.media.MediaLibraryShortcuts.defaultShortcuts()
+    }
+
+    fun saveShortcuts(apps: List<com.nic.lgpower.core.DeviceApp>) {
+        val id = pinnedTarget?.id ?: TvStore.activeId(prefs)
+        val key = if (id != null) TvStore.shortcutsKeyFor(id) else TvStore.shortcutsKey(prefs)
+        com.nic.lgpower.devices.common.DeviceShortcutStore.saveForKey(prefs, key, apps)
+        if (id != null) prefs.edit().putBoolean("shortcuts_cleared_$id", apps.isEmpty()).apply()
+    }
+
+    fun listShortcutOptions(
+        address: String = deviceAddress,
+        authRaw: String = rawAuth,
+    ): Pair<List<com.nic.lgpower.core.DeviceApp>, String?> {
+        val secRes = listLibrarySections(address, authRaw)
+        if (secRes.items.isNotEmpty()) {
+            return com.nic.lgpower.devices.media.MediaLibraryShortcuts.fromSections(secRes.items) to null
+        }
+        return com.nic.lgpower.devices.media.MediaLibraryShortcuts.defaultShortcuts() to null
+    }
+
     private fun mapHttpResult(code: Int): CommandResult = when {
         code in 200..299 -> CommandResult.Success
         code == 401 || code == 403 -> CommandResult.NeedsPairing

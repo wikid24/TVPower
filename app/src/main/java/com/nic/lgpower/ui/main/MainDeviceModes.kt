@@ -70,7 +70,6 @@ internal fun MainActivity.setupTitlePicker() {
     title.setOnClickListener {
         val tvs = TvStore.list(appPrefs)
         val activeId = TvStore.activeId(appPrefs)
-        val activeDev = tvs.firstOrNull { it.id == activeId }
         val baseItems = tvs.map {
             val baseLabel = when {
                 TvStore.isSmartHome(it) -> getString(R.string.device_picker_lights_fmt, it.name)
@@ -96,9 +95,6 @@ internal fun MainActivity.setupTitlePicker() {
             Triple(it.id, label, it.id == activeId)
         }
         val extraActions = buildList {
-            if (activeDev != null && RemoteExtraButton.availableFor(activeDev.type).isNotEmpty()) {
-                add(Triple("__extras", getString(R.string.device_picker_customize_extras), false))
-            }
             add(Triple("__add", getString(R.string.device_picker_add_device), false))
             if (tvs.isEmpty()) {
                 add(Triple("__demo", getString(R.string.empty_state_try_demo), false))
@@ -108,12 +104,9 @@ internal fun MainActivity.setupTitlePicker() {
         showPickerSheet(
             getString(R.string.device_picker_title),
             items,
-            onLongPress = { id -> if (id != "__add" && id != "__extras" && id != "__demo") showTvActions(id) },
+            onLongPress = { id -> if (id != "__add" && id != "__demo") showTvActions(id) },
         ) { id ->
             when {
-                id == "__extras" -> activeDev?.let { dev ->
-                    showExtraButtonsSheet(appPrefs, dev) { renderRemoteExtrasBar(force = true) }
-                }
                 id == "__add" -> startActivity(android.content.Intent(this, SetupActivity::class.java)
                     .putExtra(SetupActivity.EXTRA_ADD_TV, true))
                 id == "__demo" -> {
@@ -232,6 +225,8 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     brightnessSendRunnable = null
     volumeSendRunnable = null
     volumeDragging = false
+    mediaNpScrubbing = false
+    mediaNpPollHoldoffUntilMs = 0L
     shieldCompanionPromptDialog?.dismiss()
     shieldCompanionPromptDialog = null
     textInputDialog?.dismiss()
@@ -240,6 +235,12 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     wifiRepairDialog = null
     shieldMousePairDialog?.dismiss()
     shieldMousePairDialog = null
+    activeExpandedPlayerDialog?.dismiss()
+    activeExpandedPlayerDialog = null
+    activeMediaTracksDialog?.dismiss()
+    activeMediaTracksDialog = null
+    activeMediaLibraryDialog?.dismiss()
+    activeMediaLibraryDialog = null
     stopAirMouse()
     exitTouchpadFn?.invoke()
     numpadDialog?.dismiss()

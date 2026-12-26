@@ -39,8 +39,17 @@ class PlexClient(
             val subtitle: String,
             val posterUrl: String?,
             val plexToken: String?,
+            val overview: String = "",
+            val year: Int? = null,
+            val runtimeMinutes: Int? = null,
+            val rating: String? = null,
         )
         private val nowPlayingMetaCache = ConcurrentHashMap<String, CachedMeta>()
+
+        fun clearServerCache() {
+            serverMachineIdCache.clear()
+            nowPlayingMetaCache.clear()
+        }
 
         fun getServerAddress(prefs: android.content.SharedPreferences, deviceId: String?): String =
             if (deviceId.isNullOrBlank()) "" else prefs.getString("$PREF_PLEX_SERVER_ADDR$deviceId", "") ?: ""
@@ -52,6 +61,7 @@ class PlexClient(
             if (trimmed.isEmpty()) ed.remove("$PREF_PLEX_SERVER_ADDR$deviceId")
             else ed.putString("$PREF_PLEX_SERVER_ADDR$deviceId", trimmed)
             ed.apply()
+            clearServerCache()
         }
 
         fun getServerToken(prefs: android.content.SharedPreferences, deviceId: String?): String =
@@ -64,6 +74,7 @@ class PlexClient(
             if (trimmed.isEmpty()) ed.remove("$PREF_PLEX_SERVER_TOKEN$deviceId")
             else ed.putString("$PREF_PLEX_SERVER_TOKEN$deviceId", trimmed)
             ed.apply()
+            clearServerCache()
         }
 
         fun removeForDevice(prefs: android.content.SharedPreferences, deviceId: String) {
@@ -72,6 +83,7 @@ class PlexClient(
                 .remove("$PREF_PLEX_SERVER_ADDR$deviceId")
                 .remove("$PREF_PLEX_SERVER_TOKEN$deviceId")
                 .apply()
+            clearServerCache()
         }
     }
 
@@ -140,16 +152,22 @@ class PlexClient(
         return mapHttpResult(code)
     }
 
-    fun sendPlayback(action: String, address: String = deviceAddress, targetId: String = targetClientId): CommandResult {
+    fun sendPlayback(
+        action: String,
+        address: String = deviceAddress,
+        targetId: String = targetClientId,
+        mediaType: String = "video",
+    ): CommandResult {
         val ep = PlexProto.parseEndpoint(address) ?: return CommandResult.Error("No Plex address configured")
-        val (code, _) = get(PlexProto.playbackUrl(ep, action, "type=video"), ep.host, targetId)
+        val safeType = if (mediaType.equals("music", ignoreCase = true)) "music" else "video"
+        val (code, _) = get(PlexProto.playbackUrl(ep, action, "type=$safeType"), ep.host, targetId)
         return mapHttpResult(code)
     }
 
     fun playPause(address: String = deviceAddress, targetId: String = targetClientId): CommandResult {
         val timeline = pollTimeline(address, targetId, timeoutMs = 1_200L)
         val action = if (timeline?.isPlaying == true) "pause" else "play"
-        return sendPlayback(action, address, targetId)
+        return sendPlayback(action, address, targetId, timeline?.mediaType ?: "video")
     }
 
     fun setVolume(level: Int, address: String = deviceAddress, targetId: String = targetClientId): CommandResult {
@@ -198,6 +216,30 @@ class PlexClient(
         return mapHttpResult(code)
     }
 
+    /** Sets Plex repeat mode: `0` = off, `1` = repeat one, `2` = repeat all. */
+    fun setRepeat(
+        mode: Int,
+        mediaType: String = "video",
+        address: String = deviceAddress,
+        targetId: String = targetClientId,
+    ): CommandResult {
+        val ep = PlexProto.parseEndpoint(address) ?: return CommandResult.Error("No Plex address configured")
+        val (code, _) = get(PlexProto.setPlaybackParameterUrl(ep, "repeat", mode.coerceIn(0, 2), mediaType), ep.host, targetId)
+        return mapHttpResult(code)
+    }
+
+    /** Sets Plex shuffle mode: `0` = off, `1` = on. */
+    fun setShuffle(
+        enabled: Boolean,
+        mediaType: String = "video",
+        address: String = deviceAddress,
+        targetId: String = targetClientId,
+    ): CommandResult {
+        val ep = PlexProto.parseEndpoint(address) ?: return CommandResult.Error("No Plex address configured")
+        val (code, _) = get(PlexProto.setPlaybackParameterUrl(ep, "shuffle", if (enabled) 1 else 0, mediaType), ep.host, targetId)
+        return mapHttpResult(code)
+    }
+
     /**
      * Converts a polled [PlexProto.TimelineState] into a rich [com.nic.lgpower.devices.media.MediaNowPlaying],
      * enriching title, subtitle, and LAN poster once per `ratingKey` from the local Plex Media Server
@@ -213,47 +255,70 @@ class PlexClient(
         var subtitle = ""
         var posterUrl: String? = null
         var token: String? = null
+        var overview = ""
+        var year: Int? = null
+        var runtimeMinutes: Int? = null
+        var rating: String? = null
 
         if (rKey.isNotEmpty()) {
-            val cached = nowPlayingMetaCache[rKey]
+            val savedToken = getServerToken(prefs, deviceId)
+            val serverEp = state.serverAddress?.let { addr ->
+                PlexProto.parseServerEndpoint(
+                    if (state.serverPort != null) {
+                        val fmtHost = if (':' in addr && !addr.startsWith("[")) "[$addr]" else addr
+                        "$fmtHost:${state.serverPort}"
+                    } else addr,
+                )
+            } ?: PlexProto.parseServerEndpoint(getServerAddress(prefs, deviceId))
+            val cacheKey = "${deviceId.orEmpty()}|${serverEp?.formatted().orEmpty()}|$rKey"
+            val cached = nowPlayingMetaCache[cacheKey]
             if (cached != null) {
                 title = cached.title
                 subtitle = cached.subtitle
                 posterUrl = cached.posterUrl
                 token = cached.plexToken
-            } else {
-                val savedToken = getServerToken(prefs, deviceId)
-                val serverEp = state.serverAddress?.let { addr ->
-                    PlexProto.parseServerEndpoint(
-                        if (state.serverPort != null) "$addr:${state.serverPort}" else addr,
-                    )
-                } ?: PlexProto.parseServerEndpoint(getServerAddress(prefs, deviceId))
-                if (serverEp != null) {
-                    val (code, body) = getFromServer(
-                        PlexProto.serverMetadataUrl(serverEp, rKey),
-                        serverEp.host,
-                        savedToken,
-                        timeoutMs = 2_000L,
-                    )
-                    if (code in 200..299 && body != null) {
-                        PlexProto.parseMetadataItems(body, serverEp, savedToken).firstOrNull()?.let { meta ->
-                            val epSub = buildString {
-                                if (meta.subtitle.isNotBlank()) append(meta.subtitle)
-                                if (meta.seasonNumber != null && meta.episodeNumber != null) {
-                                    if (isNotEmpty()) append(" · ")
-                                    append(String.format(java.util.Locale.US, "S%02dE%02d", meta.seasonNumber, meta.episodeNumber))
-                                } else if (meta.year != null && isEmpty()) {
-                                    append(meta.year)
-                                }
+                overview = cached.overview
+                year = cached.year
+                runtimeMinutes = cached.runtimeMinutes
+                rating = cached.rating
+            } else if (serverEp != null) {
+                val (code, body) = getFromServer(
+                    PlexProto.serverMetadataUrl(serverEp, rKey),
+                    serverEp.host,
+                    savedToken,
+                    timeoutMs = 2_000L,
+                )
+                if (code in 200..299 && body != null) {
+                    PlexProto.parseMetadataItems(body, serverEp, savedToken).firstOrNull()?.let { meta ->
+                        val epSub = buildString {
+                            if (meta.subtitle.isNotBlank()) append(meta.subtitle)
+                            if (meta.seasonNumber != null && meta.episodeNumber != null) {
+                                if (isNotEmpty()) append(" · ")
+                                append(String.format(java.util.Locale.US, "S%02dE%02d", meta.seasonNumber, meta.episodeNumber))
+                            } else if (meta.year != null && isEmpty()) {
+                                append(meta.year)
                             }
-                            val entry = CachedMeta(meta.title, epSub, meta.posterUrl, meta.plexToken)
-                            if (nowPlayingMetaCache.size > 48) nowPlayingMetaCache.clear()
-                            nowPlayingMetaCache[rKey] = entry
-                            title = entry.title
-                            subtitle = entry.subtitle
-                            posterUrl = entry.posterUrl
-                            token = entry.plexToken
                         }
+                        val entry = CachedMeta(
+                            title = meta.title,
+                            subtitle = epSub,
+                            posterUrl = meta.posterUrl,
+                            plexToken = meta.plexToken,
+                            overview = meta.overview,
+                            year = meta.year,
+                            runtimeMinutes = meta.runtimeMinutes,
+                            rating = meta.rating,
+                        )
+                        if (nowPlayingMetaCache.size > 48) nowPlayingMetaCache.clear()
+                        nowPlayingMetaCache[cacheKey] = entry
+                        title = entry.title
+                        subtitle = entry.subtitle
+                        posterUrl = entry.posterUrl
+                        token = entry.plexToken
+                        overview = entry.overview
+                        year = entry.year
+                        runtimeMinutes = entry.runtimeMinutes
+                        rating = entry.rating
                     }
                 }
             }
@@ -270,6 +335,10 @@ class PlexClient(
             plexToken = token,
             canSeek = durMs > 0L,
             mediaType = state.mediaType ?: "video",
+            overview = overview,
+            year = year,
+            runtimeMinutes = runtimeMinutes ?: if (durMs > 0L) (durMs / 60_000L).toInt().coerceAtLeast(1) else null,
+            rating = rating,
         )
     }
 
@@ -333,17 +402,23 @@ class PlexClient(
                 error = "Plex did not report a media ID for the current stream",
             )
         }
-        val resolvedPair = resolveServerEndpoint(deviceId)
-        val serverEp = timeline.serverAddress?.let { addr ->
+        val timelineServerEp = timeline.serverAddress?.let { addr ->
+            val fmtHost = if (':' in addr && !addr.startsWith("[")) "[$addr]" else addr
             PlexProto.parseServerEndpoint(
-                if (timeline.serverPort != null) "$addr:${timeline.serverPort}" else addr,
+                if (timeline.serverPort != null) "$fmtHost:${timeline.serverPort}" else fmtHost,
             )
-        } ?: resolvedPair.first
-            ?: return com.nic.lgpower.devices.media.MediaTracksResult(
-                error = "Configure your LAN Plex Media Server to list subtitle & audio tracks",
-                needsServerSetup = true,
-            )
-        val token = resolvedPair.second.ifBlank { getServerToken(prefs, deviceId) }
+        }
+        val (serverEp, token) = if (timelineServerEp != null) {
+            timelineServerEp to getServerToken(prefs, deviceId)
+        } else {
+            val resolvedPair = resolveServerEndpoint(deviceId)
+            val ep = resolvedPair.first
+                ?: return com.nic.lgpower.devices.media.MediaTracksResult(
+                    error = "Configure your LAN Plex Media Server to list subtitle & audio tracks",
+                    needsServerSetup = true,
+                )
+            ep to resolvedPair.second.ifBlank { getServerToken(prefs, deviceId) }
+        }
         val (code, body) = getFromServer(
             PlexProto.serverMetadataUrl(serverEp, rKey),
             serverEp.host,
@@ -631,6 +706,30 @@ class PlexClient(
         )
         val (code, _) = get(url, playerEp.host, targetId, timeoutMs = 3_000L)
         return mapHttpResult(code)
+    }
+
+    fun loadShortcuts(deviceId: String? = pinnedTarget?.id): List<com.nic.lgpower.core.DeviceApp> {
+        val id = deviceId ?: TvStore.activeId(prefs)
+        val key = if (id != null) TvStore.shortcutsKeyFor(id) else TvStore.shortcutsKey(prefs)
+        val saved = com.nic.lgpower.devices.common.DeviceShortcutStore.loadForKey(prefs, key)
+        if (saved.isNotEmpty()) return saved
+        val explicitlyCleared = id != null && prefs.getBoolean("shortcuts_cleared_$id", false)
+        return if (explicitlyCleared) emptyList() else com.nic.lgpower.devices.media.MediaLibraryShortcuts.defaultShortcuts()
+    }
+
+    fun saveShortcuts(apps: List<com.nic.lgpower.core.DeviceApp>) {
+        val id = pinnedTarget?.id ?: TvStore.activeId(prefs)
+        val key = if (id != null) TvStore.shortcutsKeyFor(id) else TvStore.shortcutsKey(prefs)
+        com.nic.lgpower.devices.common.DeviceShortcutStore.saveForKey(prefs, key, apps)
+        if (id != null) prefs.edit().putBoolean("shortcuts_cleared_$id", apps.isEmpty()).apply()
+    }
+
+    fun listShortcutOptions(deviceId: String? = pinnedTarget?.id): Pair<List<com.nic.lgpower.core.DeviceApp>, String?> {
+        val secRes = listLibrarySections(deviceId)
+        if (secRes.items.isNotEmpty()) {
+            return com.nic.lgpower.devices.media.MediaLibraryShortcuts.fromSections(secRes.items) to null
+        }
+        return com.nic.lgpower.devices.media.MediaLibraryShortcuts.defaultShortcuts() to null
     }
 
     private fun mapServerItems(

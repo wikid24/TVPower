@@ -138,13 +138,17 @@ class SetupQuickConfigTest {
         assertFalse("Samsung should not show Touchpad", "Touchpad" in samsungTexts)
         assertTrue("Expected Swipe Pad for Samsung", "Swipe Pad" in samsungTexts)
 
-        // Plex does NOT support app shortcuts — section must be omitted
+        // Plex shows Library Shortcuts (not generic App Shortcuts)
         activity.showSuccess("192.168.1.52", TvStore.TYPE_PLEX, "Living Room Plex")
         ShadowLooper.idleMainLooper()
         val plexTexts = collectTexts(quickContainer)
         assertFalse(
-            "Plex should not show App Shortcuts section",
+            "Plex should not show generic App Shortcuts section",
             activity.getString(R.string.settings_hub_app_shortcuts) in plexTexts,
+        )
+        assertTrue(
+            "Expected Library Shortcuts section for Plex",
+            activity.getString(R.string.settings_hub_library_shortcuts) in plexTexts,
         )
 
         // Wi-Fi PC: default Suggested accent + "+ Pair Another Device" chaining + Couch Mode + HDMI Link

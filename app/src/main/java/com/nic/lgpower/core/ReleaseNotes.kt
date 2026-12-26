@@ -11,6 +11,12 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(123, "1.73.0", "2026-12-26", listOf(
+            "Added draggable Expanded Now Playing sheet for Kodi, Plex, and Jellyfin (tap cover art or title): larger artwork, collapsible episode/movie Details (year, runtime, rating, genres & plot), precision scrubbing, Prev / −10s / Play-Pause / +30s / Next, and Tracks / Repeat / Shuffle / Stop",
+            "Added Pinned Library Shortcuts (Recent, Movies, TV Shows, Music) in the idle top slot for Kodi, Plex, and Jellyfin, plus fast ±1 s and fine ±100 ms Subtitle & Audio Sync offset controls with 1-tap Reset inside Kodi's Tracks sheet",
+            "Reorganized Settings and polished remote ergonomics: split PC Controls into Trackpad & Layout (with Touchpad Scroll Wheel & Swap Landscape Sides), Air Mouse, and Volume cards; separated Remote Layout and Bluetooth Widgets; added Plex Media Server editing in Device Detail; increased spacing between Volume/Brightness sliders and the D-pad across all screen sizes; auto-scrolled overloaded Settings & Remote device pill bars to keep the active device onscreen; and removed Customize extra buttons from the header device picker",
+            "Added Kodi JSON-RPC 2.0 poll batching with adaptive idle backoff (65–80% less foreground Wi-Fi traffic) and completed a full stability & API 26–36 compatibility pass (malformed locale tag protection, dedicated poster loader pool, Plex IPv6 support, non-stacking Settings dividers, PC Couch Mode deduplication, and dialog/lifecycle hardening)",
+        )),
         Release(122, "1.72.0", "2026-12-26", listOf(
             "Added interactive Subtitles & Audio Track Picker (Tracks button) for Kodi, Plex, and Jellyfin: pick Off or any subtitle/audio stream with language, codec, channels, and Forced / SDH / Default badges, a 2-tab Subtitles | Audio switcher with zero height jump, live filter search for large track lists (6+ tracks), and instant in-place track switching",
             "Upgraded the Tracks and Media Library bottom sheets to open cleanly at half-height by default and freely drag up or down to any height via the top grab handle without accidentally dismissing",

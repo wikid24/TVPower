@@ -498,6 +498,7 @@ object TvStore {
         write(prefs, rest)
         prefs.edit()
             .remove("${SHORTCUTS}_$id")
+            .remove("shortcuts_cleared_$id")
             .remove("wake_action_$id")
             .remove("right_pill_$id")
             .remove("${RemotePrefs.PREF_PAD_INSTEAD_OF_DPAD}_$id")

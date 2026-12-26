@@ -329,7 +329,8 @@ internal fun SetupActivity.buildQuickConfigUi(
         // 3. App Shortcuts / Kodi Add-ons / PC Apps & Steam Games picker
         if (caps.supportsAppShortcuts) {
             val labelRes = when (type) {
-                TvStore.TYPE_KODI -> R.string.settings_hub_kodi_addons
+                TvStore.TYPE_KODI -> R.string.settings_hub_kodi_library_addons
+                TvStore.TYPE_PLEX, TvStore.TYPE_JELLYFIN -> R.string.settings_hub_library_shortcuts
                 TvStore.TYPE_WIFI_PC -> R.string.settings_pc_apps_games
                 else -> R.string.settings_hub_app_shortcuts
             }

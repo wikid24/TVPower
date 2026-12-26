@@ -26,15 +26,23 @@ import com.nic.lgpower.ui.theme.ThemeManager
  */
 
 internal fun MainActivity.setupMediaNowPlayingControls() {
+    findViewById<View>(R.id.media_np_open_area)?.setOnClickListener { v ->
+        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        showExpandedNowPlayingSheet()
+    }
+
     findViewById<View>(R.id.btn_media_np_play_pause)?.setOnClickListener { v ->
         v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         if (isDemoActive()) {
             val cur = currentMediaNowPlaying ?: return@setOnClickListener
-            renderMediaNowPlaying(cur.copy(playing = !cur.playing))
+            val est = estimateCurrentMediaPositionMs(cur)
+            renderMediaNowPlaying(cur.copy(playing = !cur.playing, positionMs = est))
             return@setOnClickListener
         }
         currentMediaNowPlaying?.let { cur ->
-            renderMediaNowPlaying(cur.copy(playing = !cur.playing))
+            val est = estimateCurrentMediaPositionMs(cur)
+            mediaNpPollHoldoffUntilMs = SystemClock.elapsedRealtime() + 2_000L
+            renderMediaNowPlaying(cur.copy(playing = !cur.playing, positionMs = est))
         }
         sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.PLAY_PAUSE) }
     }
@@ -45,6 +53,7 @@ internal fun MainActivity.setupMediaNowPlayingControls() {
             renderMediaNowPlaying(null)
             return@setOnClickListener
         }
+        mediaNpPollHoldoffUntilMs = SystemClock.elapsedRealtime() + 2_000L
         renderMediaNowPlaying(null)
         sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.STOP) }
     }
@@ -71,6 +80,7 @@ internal fun MainActivity.setupMediaNowPlayingControls() {
             val targetMs = ((np.durationMs * sb.progress) / 1000L).coerceIn(0L, np.durationMs)
             sb.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             val updated = np.copy(positionMs = targetMs)
+            mediaNpPollHoldoffUntilMs = SystemClock.elapsedRealtime() + 2_000L
             renderMediaNowPlaying(updated)
             if (isDemoActive()) return
             val dev = TvStore.active(appPrefs) ?: return
@@ -159,12 +169,14 @@ internal fun MainActivity.syncPortraitShortcutsForMediaNowPlaying() {
     shortcuts.visibility = if (!isLandscape && cardVisible) View.INVISIBLE else View.VISIBLE
 }
 
-internal fun MainActivity.renderMediaNowPlaying(np: MediaNowPlaying?) {
+internal fun MainActivity.renderMediaNowPlaying(np: MediaNowPlaying?, fromPoll: Boolean = false) {
     val card = vOrNull<View>(R.id.media_now_playing_card) ?: return
     val supportsCard = kodiMode || plexMode || jellyfinMode
+    if (fromPoll && SystemClock.elapsedRealtime() < mediaNpPollHoldoffUntilMs) return
     if (!supportsCard || np == null) {
         currentMediaNowPlaying = null
         mediaNpLastAnchorMs = 0L
+        mediaNpScrubbing = false
         stopMediaNowPlayingTicker()
         card.visibility = View.GONE
         syncPortraitShortcutsForMediaNowPlaying()
@@ -226,7 +238,11 @@ internal fun MainActivity.renderMediaNowPlaying(np: MediaNowPlaying?) {
                 val elapsedSinceAnchor = (SystemClock.elapsedRealtime() - mediaNpLastAnchorMs).coerceAtLeast(0L)
                 val estPos = (cur.positionMs + elapsedSinceAnchor).coerceAtMost(cur.durationMs)
                 syncMediaScrubUi(estPos, cur.durationMs, cur.canSeek)
-                statusHandler.postDelayed(this, 1_000L)
+                if (estPos < cur.durationMs) {
+                    statusHandler.postDelayed(this, 1_000L)
+                } else {
+                    mediaNpTickRunnable = null
+                }
             }
         }
         mediaNpTickRunnable = tick
@@ -252,6 +268,11 @@ internal fun MainActivity.demoMediaNowPlayingForActive(): MediaNowPlaying? = whe
         positionMs = 42 * 60_000L + 18_000L,
         durationMs = 166 * 60_000L,
         canSeek = true,
+        overview = "Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family.",
+        year = 2024,
+        runtimeMinutes = 166,
+        rating = "8.5",
+        genres = "Sci-Fi · Adventure",
     )
     plexMode -> MediaNowPlaying(
         title = "Half Loop",
@@ -260,6 +281,11 @@ internal fun MainActivity.demoMediaNowPlayingForActive(): MediaNowPlaying? = whe
         positionMs = 17 * 60_000L + 45_000L,
         durationMs = 48 * 60_000L,
         canSeek = true,
+        overview = "The team trains new hire Helly on macrodata refinement while Mark takes a day off to meet with a mysterious former colleague.",
+        year = 2022,
+        runtimeMinutes = 48,
+        rating = "8.7",
+        genres = "Drama · Sci-Fi · Thriller",
     )
     jellyfinMode -> MediaNowPlaying(
         title = "Interstellar",
@@ -268,6 +294,11 @@ internal fun MainActivity.demoMediaNowPlayingForActive(): MediaNowPlaying? = whe
         positionMs = 64 * 60_000L + 12_000L,
         durationMs = 169 * 60_000L,
         canSeek = true,
+        overview = "A team of explorers travels through a wormhole in space in an attempt to ensure humanity's survival.",
+        year = 2014,
+        runtimeMinutes = 169,
+        rating = "8.7",
+        genres = "Sci-Fi · Drama · Adventure",
     )
     else -> null
 }

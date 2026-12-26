@@ -71,6 +71,8 @@ internal class DeviceControlsBinder(
     private val tvDefaultNavPad: TextView = root.findViewById(R.id.tv_default_nav_pad_value)
     private val rowFullscreenTouchpad: View = root.findViewById(R.id.row_fullscreen_touchpad)
     private val switchFullscreenTouchpad: Switch = root.findViewById(R.id.switch_fullscreen_touchpad)
+    private val rowScrollWheel: View? = root.findViewById(R.id.row_scroll_wheel)
+    private val tvScrollWheel: TextView? = root.findViewById(R.id.tv_scroll_wheel_value)
     private val rowTouchpadHaptic: View = root.findViewById(R.id.row_touchpad_haptic)
     private val switchTouchpadHaptic: Switch = root.findViewById(R.id.switch_touchpad_haptic)
     private val rowShowAirMouse: View = root.findViewById(R.id.row_show_air_mouse)
@@ -146,6 +148,20 @@ internal class DeviceControlsBinder(
             val dev = getDevice() ?: return@setOnCheckedChangeListener
             TvStore.setDevBoolFor(prefs, dev.id, RemotePrefs.PREF_FULLSCREEN_TOUCHPAD, checked)
             onChanged()
+        }
+
+        rowScrollWheel?.setOnClickListener {
+            val dev = getDevice() ?: return@setOnClickListener
+            val cur = AirMouseEngine.getScrollWheelSide(prefs, dev.id, dev.type)
+            val items = AirMouseEngine.ScrollWheelSide.entries.map { side ->
+                Triple(side.key, activity.getString(side.shortLabelRes), side == cur)
+            }
+            activity.showPickerSheet(activity.getString(R.string.settings_scroll_wheel), items) { picked ->
+                val chosen = AirMouseEngine.ScrollWheelSide.fromKey(picked)
+                AirMouseEngine.setScrollWheelSide(prefs, dev.id, chosen)
+                tvScrollWheel?.text = activity.getString(chosen.shortLabelRes)
+                onChanged()
+            }
         }
 
         switchTouchpadHaptic.setOnCheckedChangeListener { _, checked ->
@@ -372,6 +388,11 @@ internal class DeviceControlsBinder(
         rowDefaultNavPad.visibility = if (caps.supportsSwipePad || isPcCouch) View.VISIBLE else View.GONE
         rowFullscreenTouchpad.visibility =
             if (hasTouchpad && defaultNavPad == QuickAccessPrefs.PadStartMode.DPAD) View.VISIBLE else View.GONE
+        rowScrollWheel?.visibility = if (hasTouchpad && !isPc) View.VISIBLE else View.GONE
+        if (hasTouchpad && !isPc) {
+            val curWheel = AirMouseEngine.getScrollWheelSide(prefs, dev.id, dev.type)
+            tvScrollWheel?.text = activity.getString(curWheel.shortLabelRes)
+        }
         rowTouchpadHaptic.visibility = if (hasTouchpad) View.VISIBLE else View.GONE
         syncSectionGroup(tvSectionNav, groupControls)
         syncSectionGroup(tvSectionButtons, groupButtons)
@@ -390,7 +411,8 @@ internal class DeviceControlsBinder(
     private fun refreshVolumeTargetRow(dev: TvStore.Tv) {
         val row = rowVolumeTarget ?: return
         val targets = com.nic.lgpower.devices.VolumeTargetLink.eligibleTargets(prefs, dev.id)
-        val show = !TvStore.isPc(dev) && targets.isNotEmpty()
+        val isPcCouch = TvStore.isPc(dev) && com.nic.lgpower.devices.pc.PcModePrefs.isCouchMode(prefs, dev.id)
+        val show = (!TvStore.isPc(dev) || isPcCouch) && targets.isNotEmpty()
         row.visibility = if (show) View.VISIBLE else View.GONE
         if (show) {
             val resolved = com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(prefs, dev)
@@ -403,10 +425,18 @@ internal class DeviceControlsBinder(
     }
 
     private fun refreshBrightnessRows(dev: TvStore.Tv) {
+        val caps = DeviceCapabilities.forDevice(dev)
         val isBrightnessMode = TvStore.isLgTv(dev) && RightPill.get(prefs, dev.id) != RightPill.CHANNEL
         val showBrightness = TvStore.devBoolFor(prefs, dev.id, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, true)
         rowShowBrightness.visibility = if (isBrightnessMode) View.VISIBLE else View.GONE
         rowBrightnessSwipe.visibility = if (isBrightnessMode && showBrightness) View.VISIBLE else View.GONE
+        tvSectionSliders?.text = activity.getString(
+            when {
+                TvStore.isLgTv(dev) -> R.string.settings_section_controls_volume_brightness
+                caps.supportsChannelPill -> R.string.settings_section_volume_channels
+                else -> R.string.settings_section_volume
+            },
+        )
         syncSectionGroup(tvSectionSliders, groupSliders)
     }
 }
@@ -418,6 +448,11 @@ internal fun buildControlsSummary(
     device: TvStore.Tv,
 ): String {
     val caps = DeviceCapabilities.forDevice(device)
+    val volTarget = com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(prefs, device)
+    val volRedirect = if (volTarget.id != device.id) {
+        context.getString(R.string.settings_hub_vol_target_fmt, volTarget.name)
+    } else null
+
     if (TvStore.isPc(device)) {
         val isCouch = PcModePrefs.isCouchMode(prefs, device.id)
         val parts = buildList {
@@ -436,6 +471,7 @@ internal fun buildControlsSummary(
                     add(context.getString(R.string.settings_hub_air_mouse_off))
                 }
             }
+            if (volRedirect != null) add(volRedirect)
         }
         return parts.joinToString(" · ")
     }
@@ -454,7 +490,9 @@ internal fun buildControlsSummary(
                 ),
             )
         }
-        if (!TvStore.devBoolFor(prefs, device.id, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, true)) {
+        if (volRedirect != null) {
+            add(volRedirect)
+        } else if (!TvStore.devBoolFor(prefs, device.id, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, true)) {
             add(context.getString(R.string.settings_hub_volume_hidden))
         }
     }
@@ -586,7 +624,9 @@ internal fun syncCardDividers(card: ViewGroup) {
         if (v.tag == "divider") {
             val hasRowAfter = children.subList(i + 1, children.size)
                 .any { it.tag != "divider" && it.visibility == View.VISIBLE }
-            v.visibility = if (seenVisibleRow && hasRowAfter) View.VISIBLE else View.GONE
+            val show = seenVisibleRow && hasRowAfter
+            v.visibility = if (show) View.VISIBLE else View.GONE
+            if (show) seenVisibleRow = false
         } else if (v.visibility == View.VISIBLE) {
             seenVisibleRow = true
         }

@@ -261,6 +261,23 @@ object JellyfinProto {
                 }
                 val posterUrl = if (posterId != null && endpoint != null) posterUrl(endpoint, posterId) else null
                 val rawType = npItem.optString("Type", "")
+                val overview = npItem.optString("Overview", "").trim()
+                val rating = npItem.optDouble("CommunityRating", 0.0)
+                    .takeIf { it > 0.0 && it <= 10.0 }
+                    ?.let { String.format(java.util.Locale.US, "%.1f", it) }
+                val runtimeMin = if (durMs > 0L) (durMs / 60_000L).toInt().coerceAtLeast(1) else null
+                val genres = buildString {
+                    val gArr = npItem.optJSONArray("Genres")
+                    if (gArr != null) {
+                        for (gIdx in 0 until minOf(gArr.length(), 3)) {
+                            val g = gArr.optString(gIdx, "").trim()
+                            if (g.isNotEmpty()) {
+                                if (isNotEmpty()) append(" · ")
+                                append(g)
+                            }
+                        }
+                    }
+                }
                 com.nic.lgpower.devices.media.MediaNowPlaying(
                     title = nowPlayingTitle,
                     subtitle = subtitle,
@@ -271,6 +288,11 @@ object JellyfinProto {
                     authHeader = authHeader,
                     canSeek = canSeek,
                     mediaType = if (rawType == "Audio") "music" else "video",
+                    overview = overview,
+                    year = year,
+                    runtimeMinutes = runtimeMin,
+                    rating = rating,
+                    genres = genres,
                 )
             } else null
             val tracks = if (npItem != null && nowPlayingTitle != null) {
