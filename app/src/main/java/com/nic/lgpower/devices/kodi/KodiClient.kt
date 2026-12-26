@@ -166,6 +166,54 @@ class KodiClient(
     fun cycleAudioTrack(address: String = deviceAddress, creds: String = credentials): CommandResult =
         executeAction("audionextlanguage", address, creds)
 
+    fun getTracks(
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): com.nic.lgpower.devices.media.MediaTracksResult {
+        val pid = activePlayerIdOrNull(address, creds)
+            ?: return com.nic.lgpower.devices.media.MediaTracksResult(nothingPlaying = true)
+        val (pCode, pText) = postRpc(KodiProto.getPlayerTracksJson(pid), address, creds, timeoutMs = 2_500L)
+        if (pCode == 401 || pCode == 403) {
+            return com.nic.lgpower.devices.media.MediaTracksResult(error = "Check Kodi web server username & password")
+        }
+        if (pCode !in 200..299 || pText == null) {
+            return com.nic.lgpower.devices.media.MediaTracksResult(error = "Could not reach Kodi")
+        }
+        val (iCode, iText) = postRpc(KodiProto.getPlayerItemJson(pid), address, creds, timeoutMs = 2_000L)
+        val itemTitle = if (iCode in 200..299 && iText != null) {
+            runCatching {
+                val item = org.json.JSONObject(iText).optJSONObject("result")?.optJSONObject("item")
+                item?.optString("title")?.takeIf { it.isNotBlank() }
+                    ?: item?.optString("label")?.takeIf { it.isNotBlank() }
+                    ?: ""
+            }.getOrDefault("")
+        } else ""
+        return KodiProto.parsePlayerTracks(pText, pid, itemTitle)
+            ?: com.nic.lgpower.devices.media.MediaTracksResult(error = "Could not read tracks from Kodi")
+    }
+
+    fun setSubtitleTrack(
+        subtitleIndex: Int?,
+        playerId: Int = -1,
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): CommandResult {
+        val pid = if (playerId >= 0) playerId else activePlayerId(address, creds)
+        val (code, text) = postRpc(KodiProto.playerSetSubtitleJson(pid, subtitleIndex), address, creds)
+        return mapRpcResult(code, text)
+    }
+
+    fun setAudioTrack(
+        audioIndex: Int,
+        playerId: Int = -1,
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): CommandResult {
+        val pid = if (playerId >= 0) playerId else activePlayerId(address, creds)
+        val (code, text) = postRpc(KodiProto.playerSetAudioStreamJson(pid, audioIndex), address, creds)
+        return mapRpcResult(code, text)
+    }
+
     fun seekStep(forward: Boolean, address: String = deviceAddress, creds: String = credentials): CommandResult {
         val pid = activePlayerId(address, creds)
         val (code, text) = postRpc(KodiProto.playerSeekStepJson(pid, forward), address, creds)

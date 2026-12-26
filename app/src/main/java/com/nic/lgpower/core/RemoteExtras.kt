@@ -165,23 +165,32 @@ enum class RemoteExtraButton(
         iconRes = R.drawable.ic_colors,
     );
 
+    private fun isMediaTrackPlayer(deviceType: String): Boolean =
+        deviceType == TvStore.TYPE_KODI || deviceType == TvStore.TYPE_PLEX || deviceType == TvStore.TYPE_JELLYFIN
+
     @androidx.annotation.StringRes
     fun labelResFor(deviceType: String): Int = when {
-        this == CAPTIONS && deviceType == TvStore.TYPE_KODI -> R.string.action_subtitles_short
+        this == CAPTIONS && isMediaTrackPlayer(deviceType) -> R.string.media_tracks_short
         else -> defaultLabelRes
     }
 
     @androidx.annotation.StringRes
     fun titleResFor(deviceType: String): Int = when {
-        this == CAPTIONS && deviceType == TvStore.TYPE_KODI -> R.string.action_subtitles
+        this == CAPTIONS && isMediaTrackPlayer(deviceType) -> R.string.media_tracks_title
         this == INFO && deviceType == TvStore.TYPE_SONY -> R.string.extra_info_sony_title
         else -> defaultTitleRes
     }
 
     @androidx.annotation.StringRes
     fun descriptionResFor(deviceType: String): Int = when {
-        this == CAPTIONS && deviceType == TvStore.TYPE_KODI -> R.string.extra_captions_kodi_desc
+        this == CAPTIONS && isMediaTrackPlayer(deviceType) -> R.string.media_tracks_extra_desc
         else -> descriptionRes
+    }
+
+    @androidx.annotation.DrawableRes
+    fun iconResFor(deviceType: String): Int = when {
+        this == CAPTIONS && isMediaTrackPlayer(deviceType) -> R.drawable.ic_media_tracks
+        else -> iconRes
     }
 
     fun labelFor(context: android.content.Context, deviceType: String): String =
@@ -217,13 +226,13 @@ enum class RemoteExtraButton(
                 NUMPAD, COLORS, GUIDE, CAPTIONS, INFO, EXIT,
             )
             TvStore.TYPE_KODI -> listOf(
-                REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, INFO, OSD, CAPTIONS, AUDIO_TRACK,
+                REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, INFO, OSD, CAPTIONS,
             )
             TvStore.TYPE_PLEX -> listOf(
-                REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, OSD,
+                REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, OSD, CAPTIONS,
             )
             TvStore.TYPE_JELLYFIN -> listOf(
-                REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, OSD, DEVICE_SETTINGS,
+                REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, OSD, CAPTIONS, DEVICE_SETTINGS,
             )
             TvStore.TYPE_FIRE_TV -> listOf(
                 REWIND, PLAY_PAUSE, FAST_FORWARD, DEVICE_SETTINGS,
@@ -245,8 +254,8 @@ enum class RemoteExtraButton(
             TvStore.TYPE_VIZIO -> setOf(NUMPAD, CAPTIONS, INFO, EXIT)
             TvStore.TYPE_SONY -> setOf(NUMPAD, COLORS, GUIDE, CAPTIONS, INFO)
             TvStore.TYPE_KODI -> setOf(REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, OSD, CAPTIONS)
-            TvStore.TYPE_PLEX -> setOf(REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, OSD)
-            TvStore.TYPE_JELLYFIN -> setOf(REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, OSD)
+            TvStore.TYPE_PLEX -> setOf(REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, OSD, CAPTIONS)
+            TvStore.TYPE_JELLYFIN -> setOf(REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, OSD, CAPTIONS)
             TvStore.TYPE_FIRE_TV -> setOf(REWIND, PLAY_PAUSE, FAST_FORWARD, DEVICE_SETTINGS)
             TvStore.TYPE_SHIELD -> setOf(REWIND, PLAY_PAUSE, FAST_FORWARD)
             TvStore.TYPE_ANDROID_TV -> setOf(REWIND, PLAY_PAUSE, FAST_FORWARD, GUIDE)

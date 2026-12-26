@@ -321,6 +321,145 @@ internal object KodiProto {
         )
     }.getOrNull()
 
+    // ─── Kodi Subtitle & Audio Track Selection ───────────────────────────────────
+
+    fun getPlayerTracksJson(playerId: Int): String = rpc(
+        "Player.GetProperties",
+        JSONObject()
+            .put("playerid", playerId)
+            .put(
+                "properties",
+                JSONArray()
+                    .put("subtitles")
+                    .put("currentsubtitle")
+                    .put("subtitleenabled")
+                    .put("audiostreams")
+                    .put("currentaudiostream"),
+            ),
+    )
+
+    fun playerSetSubtitleJson(playerId: Int, subtitleIndex: Int?): String = rpc(
+        "Player.SetSubtitle",
+        JSONObject()
+            .put("playerid", playerId)
+            .put("subtitle", subtitleIndex ?: "off")
+            .put("enable", subtitleIndex != null),
+    )
+
+    fun playerSetAudioStreamJson(playerId: Int, audioIndex: Int): String = rpc(
+        "Player.SetAudioStream",
+        JSONObject()
+            .put("playerid", playerId)
+            .put("stream", audioIndex),
+    )
+
+    fun parsePlayerTracks(
+        propsJson: String,
+        playerId: Int,
+        mediaTitle: String = "",
+    ): com.nic.lgpower.devices.media.MediaTracksResult? = runCatching {
+        val root = JSONObject(propsJson)
+        if (root.has("error")) return null
+        val res = root.optJSONObject("result") ?: return null
+
+        val subEnabled = res.optBoolean("subtitleenabled", false)
+        val curSubIdx = res.optJSONObject("currentsubtitle")
+            ?.takeIf { it.has("index") }
+            ?.optInt("index", -1)
+            ?.takeIf { it >= 0 }
+        val activeSubId = if (subEnabled && curSubIdx != null) curSubIdx.toString() else null
+
+        val curAudioIdx = res.optJSONObject("currentaudiostream")
+            ?.takeIf { it.has("index") }
+            ?.optInt("index", -1)
+            ?.takeIf { it >= 0 }
+        val activeAudioId = curAudioIdx?.toString()
+
+        val subsArr = res.optJSONArray("subtitles")
+        val subtitles = ArrayList<com.nic.lgpower.devices.media.MediaTrack>(subsArr?.length() ?: 0)
+        if (subsArr != null) {
+            for (i in 0 until subsArr.length()) {
+                val s = subsArr.optJSONObject(i) ?: continue
+                val idx = s.optInt("index", i)
+                val rawLang = s.optString("language", "").trim()
+                val lang = com.nic.lgpower.devices.media.MediaTrackFormat.languageName(rawLang)
+                val name = s.optString("name", "").trim()
+                val isForced = s.optBoolean("isforced", false)
+                val isDefault = s.optBoolean("isdefault", false)
+                val isImpaired = s.optBoolean("isimpaired", false)
+                val title = when {
+                    lang.isNotEmpty() -> lang
+                    name.isNotEmpty() -> name
+                    else -> "Track ${idx + 1}"
+                }
+                val detail = if (name.isNotEmpty() && !name.equals(title, ignoreCase = true)) name else ""
+                val idStr = idx.toString()
+                subtitles.add(
+                    com.nic.lgpower.devices.media.MediaTrack(
+                        id = idStr,
+                        kind = com.nic.lgpower.devices.media.MediaTrackKind.SUBTITLE,
+                        title = title,
+                        detail = detail,
+                        language = lang.ifEmpty { rawLang },
+                        isDefault = isDefault,
+                        isForced = isForced,
+                        isHearingImpaired = isImpaired,
+                        isActive = activeSubId == idStr,
+                    ),
+                )
+            }
+        }
+
+        val audioArr = res.optJSONArray("audiostreams")
+        val audioTracks = ArrayList<com.nic.lgpower.devices.media.MediaTrack>(audioArr?.length() ?: 0)
+        if (audioArr != null) {
+            for (i in 0 until audioArr.length()) {
+                val a = audioArr.optJSONObject(i) ?: continue
+                val idx = a.optInt("index", i)
+                val rawLang = a.optString("language", "").trim()
+                val lang = com.nic.lgpower.devices.media.MediaTrackFormat.languageName(rawLang)
+                val name = a.optString("name", "").trim()
+                val codec = a.optString("codec", "").trim().uppercase(java.util.Locale.ROOT)
+                val ch = com.nic.lgpower.devices.media.MediaTrackFormat.channelLayout(a.optInt("channels", 0))
+                val isDefault = a.optBoolean("isdefault", false)
+                val isImpaired = a.optBoolean("isimpaired", false)
+                val title = when {
+                    lang.isNotEmpty() -> lang
+                    name.isNotEmpty() -> name
+                    else -> "Audio ${idx + 1}"
+                }
+                val detailParts = ArrayList<String>(3)
+                if (name.isNotEmpty() && !name.equals(title, ignoreCase = true)) detailParts.add(name)
+                if (codec.isNotEmpty() && !name.contains(codec, ignoreCase = true)) detailParts.add(codec)
+                if (ch.isNotEmpty() && !name.contains(ch, ignoreCase = true)) detailParts.add(ch)
+                val idStr = idx.toString()
+                audioTracks.add(
+                    com.nic.lgpower.devices.media.MediaTrack(
+                        id = idStr,
+                        kind = com.nic.lgpower.devices.media.MediaTrackKind.AUDIO,
+                        title = title,
+                        detail = detailParts.joinToString(" · "),
+                        language = lang.ifEmpty { rawLang },
+                        isDefault = isDefault,
+                        isHearingImpaired = isImpaired,
+                        isActive = activeAudioId == idStr,
+                    ),
+                )
+            }
+        }
+
+        com.nic.lgpower.devices.media.MediaTracksResult(
+            mediaTitle = mediaTitle,
+            subtitles = subtitles,
+            audioTracks = audioTracks,
+            subtitlesEnabled = subEnabled && activeSubId != null,
+            activeSubtitleId = activeSubId,
+            activeAudioId = activeAudioId,
+            playerId = playerId,
+            mediaType = if (playerId == 0) "music" else "video",
+        )
+    }.getOrNull()
+
     private fun extractPosterUrl(item: JSONObject, endpoint: Endpoint?): String? {
         endpoint ?: return null
         val art = item.optJSONObject("art")

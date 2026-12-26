@@ -7,6 +7,7 @@ import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.AppHttp
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -294,6 +295,158 @@ class PlexClient(
             resp.code to AppHttp.readBoundedUtf8(resp.body, MAX_BODY_BYTES)
         }
     }.getOrDefault(-1 to null)
+
+    private fun putToServer(
+        url: String,
+        host: String,
+        token: String,
+        timeoutMs: Long = 3_000L,
+    ): Int = runCatching {
+        val rb = Request.Builder()
+            .url(url)
+            .put(ByteArray(0).toRequestBody(null))
+            .header("Accept", "application/json")
+            .header("X-Plex-Client-Identifier", PlexProto.CLIENT_IDENTIFIER)
+            .header("X-Plex-Device-Name", PlexProto.CLIENT_NAME)
+            .header("X-Plex-Product", PlexProto.CLIENT_PRODUCT)
+            .header("X-Plex-Version", PlexProto.CLIENT_VERSION)
+        val safeToken = token.filter { it.code in 0x21..0x7E }
+        if (safeToken.isNotBlank()) rb.header("X-Plex-Token", safeToken)
+        lanClientFor(host, timeoutMs).newCall(rb.build()).execute().use { resp -> resp.code }
+    }.getOrDefault(-1)
+
+    fun getTracks(
+        deviceId: String?,
+        address: String = deviceAddress,
+        targetId: String = targetClientId,
+    ): com.nic.lgpower.devices.media.MediaTracksResult {
+        val timeline = pollTimeline(address, targetId, timeoutMs = 2_000L)
+            ?: return com.nic.lgpower.devices.media.MediaTracksResult(
+                error = "Could not reach Plex — ensure Plex is open with \"Advertise as player\" enabled",
+            )
+        if (!timeline.isActivePlayback) {
+            return com.nic.lgpower.devices.media.MediaTracksResult(nothingPlaying = true)
+        }
+        val rKey = timeline.ratingKey.orEmpty()
+        if (rKey.isEmpty()) {
+            return com.nic.lgpower.devices.media.MediaTracksResult(
+                error = "Plex did not report a media ID for the current stream",
+            )
+        }
+        val resolvedPair = resolveServerEndpoint(deviceId)
+        val serverEp = timeline.serverAddress?.let { addr ->
+            PlexProto.parseServerEndpoint(
+                if (timeline.serverPort != null) "$addr:${timeline.serverPort}" else addr,
+            )
+        } ?: resolvedPair.first
+            ?: return com.nic.lgpower.devices.media.MediaTracksResult(
+                error = "Configure your LAN Plex Media Server to list subtitle & audio tracks",
+                needsServerSetup = true,
+            )
+        val token = resolvedPair.second.ifBlank { getServerToken(prefs, deviceId) }
+        val (code, body) = getFromServer(
+            PlexProto.serverMetadataUrl(serverEp, rKey),
+            serverEp.host,
+            token,
+            timeoutMs = 3_500L,
+        )
+        return when {
+            code in 200..299 && body != null ->
+                PlexProto.parseMediaTracks(body, timeline, serverEp.formatted())
+                    ?: com.nic.lgpower.devices.media.MediaTracksResult(error = "Could not parse Plex track list")
+            code == 401 || code == 403 ->
+                com.nic.lgpower.devices.media.MediaTracksResult(
+                    error = "Plex Media Server requires an X-Plex-Token",
+                    needsServerSetup = true,
+                )
+            code < 0 ->
+                com.nic.lgpower.devices.media.MediaTracksResult(
+                    error = "Could not reach Plex Media Server at ${serverEp.host}:${serverEp.port}",
+                )
+            else ->
+                com.nic.lgpower.devices.media.MediaTracksResult(error = "Plex Server returned HTTP $code")
+        }
+    }
+
+    fun setSubtitleTrack(
+        deviceId: String?,
+        streamId: String?,
+        partId: String? = null,
+        serverAddress: String? = null,
+        mediaType: String = "video",
+        address: String = deviceAddress,
+        targetId: String = targetClientId,
+    ): CommandResult = applyPlexStreams(
+        deviceId = deviceId,
+        subtitleStreamId = streamId ?: "0",
+        audioStreamId = null,
+        partId = partId,
+        serverAddress = serverAddress,
+        mediaType = mediaType,
+        address = address,
+        targetId = targetId,
+    )
+
+    fun setAudioTrack(
+        deviceId: String?,
+        streamId: String,
+        partId: String? = null,
+        serverAddress: String? = null,
+        mediaType: String = "video",
+        address: String = deviceAddress,
+        targetId: String = targetClientId,
+    ): CommandResult = applyPlexStreams(
+        deviceId = deviceId,
+        subtitleStreamId = null,
+        audioStreamId = streamId,
+        partId = partId,
+        serverAddress = serverAddress,
+        mediaType = mediaType,
+        address = address,
+        targetId = targetId,
+    )
+
+    private fun applyPlexStreams(
+        deviceId: String?,
+        subtitleStreamId: String?,
+        audioStreamId: String?,
+        partId: String?,
+        serverAddress: String?,
+        mediaType: String,
+        address: String,
+        targetId: String,
+    ): CommandResult {
+        val playerEp = PlexProto.parseEndpoint(address) ?: return CommandResult.Error("No Plex address configured")
+        val playerUrl = PlexProto.setStreamsUrl(
+            ep = playerEp,
+            subtitleStreamId = subtitleStreamId,
+            audioStreamId = audioStreamId,
+            mediaType = mediaType,
+        )
+        val (playerCode, _) = get(playerUrl, playerEp.host, targetId, timeoutMs = 2_500L)
+
+        // Also persist selection on Plex Media Server's media part when available so both live
+        // playback and server-managed clients stay in sync.
+        var serverCode = -1
+        if (!partId.isNullOrBlank()) {
+            val serverEp = PlexProto.parseServerEndpoint(serverAddress)
+                ?: PlexProto.parseServerEndpoint(getServerAddress(prefs, deviceId))
+            if (serverEp != null) {
+                val token = getServerToken(prefs, deviceId)
+                val partUrl = PlexProto.serverPartStreamsUrl(
+                    serverEp = serverEp,
+                    partId = partId,
+                    subtitleStreamId = subtitleStreamId,
+                    audioStreamId = audioStreamId,
+                )
+                serverCode = putToServer(partUrl, serverEp.host, token, timeoutMs = 2_500L)
+            }
+        }
+        return when {
+            playerCode in 200..299 || serverCode in 200..299 -> CommandResult.Success
+            else -> mapHttpResult(playerCode)
+        }
+    }
 
     /** Discovers local Plex Media Servers via UDP GDM (port 32414) + probing the player host on port 32400. */
     fun discoverLanServers(

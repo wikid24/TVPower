@@ -58,6 +58,7 @@ object JellyfinProto {
         val isPaused: Boolean?,
         val nowPlayingTitle: String?,
         val nowPlaying: com.nic.lgpower.devices.media.MediaNowPlaying? = null,
+        val tracks: com.nic.lgpower.devices.media.MediaTracksResult? = null,
     ) {
         val displayLabel: String
             get() = buildString {
@@ -272,6 +273,9 @@ object JellyfinProto {
                     mediaType = if (rawType == "Audio") "music" else "video",
                 )
             } else null
+            val tracks = if (npItem != null && nowPlayingTitle != null) {
+                parseSessionTracks(npItem, playState, nowPlayingTitle)
+            } else null
             out.add(
                 RemoteSession(
                     id = id,
@@ -284,11 +288,122 @@ object JellyfinProto {
                     isPaused = paused,
                     nowPlayingTitle = nowPlayingTitle,
                     nowPlaying = nowPlaying,
+                    tracks = tracks,
                 ),
             )
         }
         out.filter { it.supportsRemoteControl }
     }.getOrDefault(emptyList())
+
+    private fun parseSessionTracks(
+        npItem: JSONObject,
+        playState: JSONObject?,
+        mediaTitle: String,
+    ): com.nic.lgpower.devices.media.MediaTracksResult {
+        val activeSubIdx = if (playState != null && playState.has("SubtitleStreamIndex") && !playState.isNull("SubtitleStreamIndex")) {
+            playState.optInt("SubtitleStreamIndex", -1).takeIf { it >= 0 }
+        } else null
+        val activeAudioIdx = if (playState != null && playState.has("AudioStreamIndex") && !playState.isNull("AudioStreamIndex")) {
+            playState.optInt("AudioStreamIndex", -1).takeIf { it >= 0 }
+        } else null
+        val activeSubId = activeSubIdx?.toString()
+        val activeAudioId = activeAudioIdx?.toString()
+
+        val streams = npItem.optJSONArray("MediaStreams")
+            ?: npItem.optJSONArray("MediaSources")?.optJSONObject(0)?.optJSONArray("MediaStreams")
+        val subtitles = ArrayList<com.nic.lgpower.devices.media.MediaTrack>()
+        val audioTracks = ArrayList<com.nic.lgpower.devices.media.MediaTrack>()
+        if (streams != null) {
+            for (i in 0 until streams.length()) {
+                val st = streams.optJSONObject(i) ?: continue
+                val type = st.optString("Type", "").trim()
+                val idx = st.optInt("Index", -1)
+                if (idx < 0) continue
+                val idStr = idx.toString()
+                val rawLang = st.optString("Language", "").trim()
+                val lang = com.nic.lgpower.devices.media.MediaTrackFormat.languageName(rawLang)
+                val displayTitle = st.optString("DisplayTitle", "").trim()
+                val rawTitle = st.optString("Title", "").trim()
+                val codec = st.optString("Codec", "").trim().uppercase(java.util.Locale.ROOT)
+                val isDefault = st.optBoolean("IsDefault", false)
+                val isForced = st.optBoolean("IsForced", false)
+                val isImpaired = st.optBoolean("IsHearingImpaired", false)
+                when {
+                    type.equals("Subtitle", ignoreCase = true) -> {
+                        val title = when {
+                            lang.isNotEmpty() -> lang
+                            displayTitle.isNotEmpty() -> displayTitle
+                            rawTitle.isNotEmpty() -> rawTitle
+                            else -> "Track ${subtitles.size + 1}"
+                        }
+                        val detailParts = ArrayList<String>(3)
+                        if (rawTitle.isNotEmpty() && !rawTitle.equals(title, ignoreCase = true)) {
+                            detailParts.add(rawTitle)
+                        } else if (displayTitle.isNotEmpty() && !displayTitle.equals(title, ignoreCase = true)) {
+                            detailParts.add(displayTitle)
+                        }
+                        if (codec.isNotEmpty() && detailParts.none { it.contains(codec, ignoreCase = true) }) {
+                            detailParts.add(codec)
+                        }
+                        subtitles.add(
+                            com.nic.lgpower.devices.media.MediaTrack(
+                                id = idStr,
+                                kind = com.nic.lgpower.devices.media.MediaTrackKind.SUBTITLE,
+                                title = title,
+                                detail = detailParts.joinToString(" · "),
+                                language = lang.ifEmpty { rawLang },
+                                isDefault = isDefault,
+                                isForced = isForced,
+                                isHearingImpaired = isImpaired,
+                                isActive = activeSubId == idStr,
+                            ),
+                        )
+                    }
+                    type.equals("Audio", ignoreCase = true) -> {
+                        val chLayout = st.optString("ChannelLayout", "").trim().ifEmpty {
+                            com.nic.lgpower.devices.media.MediaTrackFormat.channelLayout(st.optInt("Channels", 0))
+                        }
+                        val title = when {
+                            lang.isNotEmpty() -> lang
+                            displayTitle.isNotEmpty() -> displayTitle
+                            rawTitle.isNotEmpty() -> rawTitle
+                            else -> "Audio ${audioTracks.size + 1}"
+                        }
+                        val detailParts = ArrayList<String>(3)
+                        if (displayTitle.isNotEmpty() && !displayTitle.equals(title, ignoreCase = true)) {
+                            detailParts.add(displayTitle)
+                        } else {
+                            if (rawTitle.isNotEmpty() && !rawTitle.equals(title, ignoreCase = true)) detailParts.add(rawTitle)
+                            if (codec.isNotEmpty()) detailParts.add(codec)
+                            if (chLayout.isNotEmpty()) detailParts.add(chLayout)
+                        }
+                        audioTracks.add(
+                            com.nic.lgpower.devices.media.MediaTrack(
+                                id = idStr,
+                                kind = com.nic.lgpower.devices.media.MediaTrackKind.AUDIO,
+                                title = title,
+                                detail = detailParts.joinToString(" · "),
+                                language = lang.ifEmpty { rawLang },
+                                isDefault = isDefault,
+                                isHearingImpaired = isImpaired,
+                                isActive = activeAudioId == idStr,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        val rawType = npItem.optString("Type", "")
+        return com.nic.lgpower.devices.media.MediaTracksResult(
+            mediaTitle = mediaTitle,
+            subtitles = subtitles,
+            audioTracks = audioTracks,
+            subtitlesEnabled = activeSubId != null,
+            activeSubtitleId = activeSubId,
+            activeAudioId = activeAudioId,
+            mediaType = if (rawType == "Audio") "music" else "video",
+        )
+    }
 
     // ─── In-App Media Library REST Helpers ───────────────────────────────────────
 

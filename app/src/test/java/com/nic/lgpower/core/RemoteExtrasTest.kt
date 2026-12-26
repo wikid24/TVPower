@@ -12,9 +12,25 @@ class RemoteExtrasTest {
     fun deviceSpecificExtrasMatchEachEcosystem() {
         val kodi = RemoteExtraButton.availableFor(TvStore.TYPE_KODI)
         assertTrue(RemoteExtraButton.REWIND in kodi && RemoteExtraButton.PLAY_PAUSE in kodi && RemoteExtraButton.FAST_FORWARD in kodi)
-        assertTrue(RemoteExtraButton.STOP in kodi && RemoteExtraButton.OSD in kodi && RemoteExtraButton.AUDIO_TRACK in kodi)
-        assertEquals(com.nic.lgpower.R.string.action_subtitles_short, RemoteExtraButton.CAPTIONS.labelResFor(TvStore.TYPE_KODI))
-        assertEquals(com.nic.lgpower.R.string.action_subtitles, RemoteExtraButton.CAPTIONS.titleResFor(TvStore.TYPE_KODI))
+        assertTrue(RemoteExtraButton.STOP in kodi && RemoteExtraButton.OSD in kodi && RemoteExtraButton.CAPTIONS in kodi)
+        assertFalse(RemoteExtraButton.AUDIO_TRACK in kodi)
+        assertEquals(com.nic.lgpower.R.string.media_tracks_short, RemoteExtraButton.CAPTIONS.labelResFor(TvStore.TYPE_KODI))
+        assertEquals(com.nic.lgpower.R.string.media_tracks_title, RemoteExtraButton.CAPTIONS.titleResFor(TvStore.TYPE_KODI))
+        assertEquals(com.nic.lgpower.R.drawable.ic_media_tracks, RemoteExtraButton.CAPTIONS.iconResFor(TvStore.TYPE_KODI))
+
+        val plex = RemoteExtraButton.availableFor(TvStore.TYPE_PLEX)
+        assertTrue(RemoteExtraButton.CAPTIONS in plex)
+        assertFalse(RemoteExtraButton.AUDIO_TRACK in plex)
+        assertEquals(com.nic.lgpower.R.string.media_tracks_short, RemoteExtraButton.CAPTIONS.labelResFor(TvStore.TYPE_PLEX))
+        assertEquals(com.nic.lgpower.R.drawable.ic_media_tracks, RemoteExtraButton.CAPTIONS.iconResFor(TvStore.TYPE_PLEX))
+
+        val jellyfin = RemoteExtraButton.availableFor(TvStore.TYPE_JELLYFIN)
+        assertTrue(RemoteExtraButton.CAPTIONS in jellyfin)
+        assertFalse(RemoteExtraButton.AUDIO_TRACK in jellyfin)
+        assertEquals(com.nic.lgpower.R.string.media_tracks_short, RemoteExtraButton.CAPTIONS.labelResFor(TvStore.TYPE_JELLYFIN))
+        assertEquals(com.nic.lgpower.R.drawable.ic_media_tracks, RemoteExtraButton.CAPTIONS.iconResFor(TvStore.TYPE_JELLYFIN))
+        // TV remotes keep standard Captions icon & label
+        assertEquals(com.nic.lgpower.R.drawable.ic_captions, RemoteExtraButton.CAPTIONS.iconResFor(TvStore.TYPE_WEBOS))
 
         val roku = RemoteExtraButton.availableFor(TvStore.TYPE_ROKU)
         assertTrue(RemoteExtraButton.REWIND in roku && RemoteExtraButton.PLAY_PAUSE in roku && RemoteExtraButton.FAST_FORWARD in roku)

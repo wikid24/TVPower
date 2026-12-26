@@ -39,7 +39,6 @@ import com.nic.lgpower.devices.plex.PlexClient
 import com.nic.lgpower.devices.plex.PlexProto
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeManager
-import com.nic.lgpower.ui.views.attachSheetDragToDismiss
 import com.nic.lgpower.ui.views.createDraggableBottomSheet
 import okhttp3.Request
 import java.lang.ref.WeakReference
@@ -150,7 +149,7 @@ internal fun MainActivity.showMediaLibrarySheet() {
         theme = theme,
         horizontalPaddingDp = 16,
         bottomPaddingDp = 16,
-        defaultHeightFraction = 0.84f,
+        defaultHeightFraction = 0.36f,
     )
     val root = sheet.sheetRoot
 
@@ -312,7 +311,7 @@ internal fun MainActivity.showMediaLibrarySheet() {
             FrameLayout.LayoutParams.WRAP_CONTENT,
         )
     }
-    val bodyHeight = (resources.displayMetrics.heightPixels * 0.56f).toInt().coerceAtLeast(dp(280))
+    val bodyHeight = sheet.defaultHeightPx.coerceAtLeast(dp(240))
     val bodyScroll = ScrollView(this).apply {
         overScrollMode = View.OVER_SCROLL_NEVER
         isFillViewport = true
@@ -1022,7 +1021,7 @@ internal fun MainActivity.showMediaLibrarySheet() {
         loadGen.incrementAndGet()
     }
 
-    attachSheetDragToDismiss(sheet.dialog, sheet.sheetRoot, sheet.handleZone, headerRow)
-    sheet.dialog.show()
+    sheet.bindScrollableContent(bodyScroll, titleView)
+    sheet.show()
     loadCurrentView()
 }

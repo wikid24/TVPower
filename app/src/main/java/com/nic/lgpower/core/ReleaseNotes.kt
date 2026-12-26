@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(122, "1.72.0", "2026-12-26", listOf(
+            "Added interactive Subtitles & Audio Track Picker (Tracks button) for Kodi, Plex, and Jellyfin: pick Off or any subtitle/audio stream with language, codec, channels, and Forced / SDH / Default badges, a 2-tab Subtitles | Audio switcher with zero height jump, live filter search for large track lists (6+ tracks), and instant in-place track switching",
+            "Upgraded the Tracks and Media Library bottom sheets to open cleanly at half-height by default and freely drag up or down to any height via the top grab handle without accidentally dismissing",
+        )),
         Release(121, "1.71.0", "2026-12-26", listOf(
             "Added live Now Playing & interactive scrubbing for Kodi, Plex, and Jellyfin: displays cover art, title & episode/season subtitle, elapsed/total timestamps, Play/Pause & Stop controls, smooth 1-second local progress ticking, and exact drag-to-seek scrubbing over LAN",
             "Swapped the Now Playing bar cleanly into the top app-shortcuts slot in portrait mode with a fixed slot height so remote buttons never resize or shift when playback starts or stops (while keeping shortcuts and Now Playing side-by-side in landscape)",

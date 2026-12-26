@@ -1383,4 +1383,27 @@
     <string name="media_lib_back">Back</string>
     <string name="media_lib_retry">Retry</string>
     <string name="media_lib_clear_search">Clear search</string>
+
+    <!-- Subtitle & Audio Track Picker (Kodi, Plex, Jellyfin) -->
+    <string name="media_tracks_short">Tracks</string>
+    <string name="media_tracks_title">Subtitles &amp; Audio</string>
+    <string name="media_tracks_extra_desc">Choose subtitle or audio track</string>
+    <string name="media_tracks_refresh">Refresh tracks</string>
+    <string name="media_tracks_tab_audio">Audio</string>
+    <string name="media_tracks_tab_subtitles_count_fmt">Subtitles (%1$d)</string>
+    <string name="media_tracks_tab_audio_count_fmt">Audio (%1$d)</string>
+    <string name="media_tracks_filter_hint">Filter by language, codec, forced, SDH…</string>
+    <string name="media_tracks_loading">Loading tracks…</string>
+    <string name="media_tracks_off">Off</string>
+    <string name="media_tracks_off_desc">Disable subtitles</string>
+    <string name="media_tracks_badge_forced">Forced</string>
+    <string name="media_tracks_badge_sdh">SDH</string>
+    <string name="media_tracks_badge_default">Default</string>
+    <string name="media_tracks_nothing_playing_fmt">Start playing a video on %1$s to choose subtitle and audio tracks.</string>
+    <string name="media_tracks_plex_needs_server">Connect your LAN Plex Media Server in the Library browser to list subtitle and audio tracks.</string>
+    <string name="media_tracks_open_library_setup">Open Library Setup</string>
+    <string name="media_tracks_no_matches_fmt">No tracks match \"%1$s\"</string>
+    <string name="media_tracks_none_subtitles">No subtitle tracks available for this video</string>
+    <string name="media_tracks_none_audio">No audio tracks reported for this stream</string>
+    <string name="media_tracks_switch_failed">Could not switch track</string>
 </resources>

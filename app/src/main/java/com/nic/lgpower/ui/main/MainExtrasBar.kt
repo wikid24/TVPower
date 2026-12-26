@@ -164,7 +164,7 @@ internal fun MainActivity.renderRemoteExtrasBar(force: Boolean = false) {
         } else {
             ImageButton(this).apply {
                 if (extra == RemoteExtraButton.SCREEN_OFF) id = R.id.btn_screen_off
-                setImageResource(extra.iconRes)
+                setImageResource(extra.iconResFor(deviceType))
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
                 val pad = (btnSizePx * 0.25f).toInt().coerceAtLeast((9 * d).toInt())
                 setPadding(pad, pad, pad, pad)
@@ -272,11 +272,23 @@ private fun MainActivity.handleExtraButtonTap(extra: RemoteExtraButton) {
         RemoteExtraButton.FAST_FORWARD -> sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.FAST_FORWARD) }
         RemoteExtraButton.AMBIENT -> sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.AMBIENT) }
         RemoteExtraButton.GUIDE -> sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.GUIDE) }
-        RemoteExtraButton.CAPTIONS -> sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.CAPTIONS) }
+        RemoteExtraButton.CAPTIONS -> {
+            if (kodiMode || plexMode || jellyfinMode) {
+                showMediaTracksSheet(com.nic.lgpower.devices.media.MediaTrackKind.SUBTITLE)
+            } else {
+                sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.CAPTIONS) }
+            }
+        }
         RemoteExtraButton.INFO -> sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.INFO) }
         RemoteExtraButton.OSD -> sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.OSD) }
         RemoteExtraButton.STOP -> sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.STOP) }
-        RemoteExtraButton.AUDIO_TRACK -> sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.AUDIO_TRACK) }
+        RemoteExtraButton.AUDIO_TRACK -> {
+            if (kodiMode || plexMode || jellyfinMode) {
+                showMediaTracksSheet(com.nic.lgpower.devices.media.MediaTrackKind.AUDIO)
+            } else {
+                sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.AUDIO_TRACK) }
+            }
+        }
         RemoteExtraButton.EXIT -> sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.EXIT) }
         RemoteExtraButton.INSTANT_REPLAY -> sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.INSTANT_REPLAY) }
         RemoteExtraButton.FIND_REMOTE -> sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.FIND_REMOTE) }

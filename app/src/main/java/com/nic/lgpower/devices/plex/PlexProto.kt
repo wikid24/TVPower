@@ -52,6 +52,8 @@ object PlexProto {
         val title: String? = null,
         val serverAddress: String? = null,
         val serverPort: Int? = null,
+        val subtitleStreamId: String? = null,
+        val audioStreamId: String? = null,
     ) {
         val isPlaying: Boolean get() = state.equals("playing", ignoreCase = true)
         val isActivePlayback: Boolean get() =
@@ -111,6 +113,43 @@ object PlexProto {
         val clamped = positionMs.coerceAtLeast(0L)
         val safeType = if (mediaType.equals("music", ignoreCase = true)) "music" else "video"
         return playbackUrl(ep, "seekTo", "offset=$clamped&type=$safeType", commandId)
+    }
+
+    fun setStreamsUrl(
+        ep: Endpoint,
+        subtitleStreamId: String? = null,
+        audioStreamId: String? = null,
+        mediaType: String = "video",
+        commandId: Int = nextCommandId(),
+    ): String {
+        val safeType = if (mediaType.equals("music", ignoreCase = true)) "music" else "video"
+        val parts = ArrayList<String>(3)
+        subtitleStreamId?.filter { it.isDigit() }?.takeIf { it.isNotEmpty() }?.let {
+            parts.add("subtitleStreamID=$it")
+        }
+        audioStreamId?.filter { it.isDigit() }?.takeIf { it.isNotEmpty() }?.let {
+            parts.add("audioStreamID=$it")
+        }
+        parts.add("type=$safeType")
+        return playbackUrl(ep, "setStreams", parts.joinToString("&"), commandId)
+    }
+
+    fun serverPartStreamsUrl(
+        serverEp: Endpoint,
+        partId: String,
+        subtitleStreamId: String? = null,
+        audioStreamId: String? = null,
+    ): String {
+        val safePart = partId.filter { it.isDigit() }
+        val parts = ArrayList<String>(3)
+        subtitleStreamId?.filter { it.isDigit() }?.takeIf { it.isNotEmpty() }?.let {
+            parts.add("subtitleStreamID=$it")
+        }
+        audioStreamId?.filter { it.isDigit() }?.takeIf { it.isNotEmpty() }?.let {
+            parts.add("audioStreamID=$it")
+        }
+        parts.add("allParts=1")
+        return "http://${serverEp.host}:${serverEp.port}/library/parts/$safePart?${parts.joinToString("&")}"
     }
 
     fun timelinePollUrl(ep: Endpoint, commandId: Int = nextCommandId()): String =
@@ -190,6 +229,8 @@ object PlexProto {
                 title = attrs["title"]?.takeIf { it.isNotBlank() },
                 serverAddress = attrs["address"]?.takeIf { it.isNotBlank() },
                 serverPort = attrs["port"]?.toIntOrNull()?.takeIf { it in 1..65535 },
+                subtitleStreamId = attrs["subtitlestreamid"]?.takeIf { it.isNotBlank() },
+                audioStreamId = attrs["audiostreamid"]?.takeIf { it.isNotBlank() },
             )
         }.toList()
         if (entries.isEmpty()) {
@@ -463,4 +504,150 @@ object PlexProto {
         }
         out
     }.getOrDefault(emptyList())
+
+    /**
+     * Parses subtitle (`streamType == 3`) and audio (`streamType == 2`) streams from a PMS
+     * `GET /library/metadata/{ratingKey}` JSON response, merging active stream IDs reported on the
+     * player's `/player/timeline/poll` when available.
+     */
+    fun parseMediaTracks(
+        json: String,
+        timeline: TimelineState? = null,
+        serverAddress: String? = null,
+    ): com.nic.lgpower.devices.media.MediaTracksResult? = runCatching {
+        val mc = org.json.JSONObject(json).optJSONObject("MediaContainer") ?: return null
+        val meta = mc.optJSONArray("Metadata")?.optJSONObject(0) ?: return null
+        val title = meta.optString("title", "").trim().ifBlank { timeline?.title.orEmpty() }
+        val part = meta.optJSONArray("Media")?.optJSONObject(0)?.optJSONArray("Part")?.optJSONObject(0)
+        val partId = part?.optString("id", "")?.takeIf { it.isNotBlank() }
+        val streams = part?.optJSONArray("Stream")
+
+        val timelineSubId = timeline?.subtitleStreamId?.trim()?.takeIf { it.isNotEmpty() }
+        val timelineAudioId = timeline?.audioStreamId?.trim()?.takeIf { it.isNotEmpty() }
+
+        var resolvedSubId: String? = when {
+            timelineSubId == "0" -> null
+            timelineSubId != null -> timelineSubId
+            else -> null
+        }
+        var resolvedAudioId: String? = timelineAudioId
+
+        val subtitles = ArrayList<com.nic.lgpower.devices.media.MediaTrack>()
+        val audioTracks = ArrayList<com.nic.lgpower.devices.media.MediaTrack>()
+
+        if (streams != null) {
+            // If timeline didn't include stream IDs, fall back to PMS `selected: true` markers
+            if (timelineSubId == null) {
+                for (i in 0 until streams.length()) {
+                    val st = streams.optJSONObject(i) ?: continue
+                    if (st.optInt("streamType", 0) == 3 && st.optBoolean("selected", false)) {
+                        resolvedSubId = st.optString("id", "").takeIf { it.isNotBlank() }
+                        break
+                    }
+                }
+            }
+            if (timelineAudioId == null) {
+                for (i in 0 until streams.length()) {
+                    val st = streams.optJSONObject(i) ?: continue
+                    if (st.optInt("streamType", 0) == 2 && st.optBoolean("selected", false)) {
+                        resolvedAudioId = st.optString("id", "").takeIf { it.isNotBlank() }
+                        break
+                    }
+                }
+            }
+
+            for (i in 0 until streams.length()) {
+                val st = streams.optJSONObject(i) ?: continue
+                val streamType = st.optInt("streamType", 0)
+                val id = st.optString("id", "").trim()
+                if (id.isEmpty()) continue
+                val langRaw = st.optString("language", "").trim()
+                    .ifEmpty { st.optString("languageCode", "").trim() }
+                val lang = com.nic.lgpower.devices.media.MediaTrackFormat.languageName(langRaw)
+                val displayTitle = st.optString("extendedDisplayTitle", "").trim()
+                    .ifEmpty { st.optString("displayTitle", "").trim() }
+                val rawTitle = st.optString("title", "").trim()
+                val codec = st.optString("codec", "").trim().uppercase(Locale.ROOT)
+                val isDefault = st.optBoolean("default", false)
+                val isForced = st.optBoolean("forced", false)
+                val isImpaired = st.optBoolean("hearingImpaired", false)
+
+                when (streamType) {
+                    3 -> {
+                        val label = when {
+                            lang.isNotEmpty() -> lang
+                            displayTitle.isNotEmpty() -> displayTitle
+                            rawTitle.isNotEmpty() -> rawTitle
+                            else -> "Track ${subtitles.size + 1}"
+                        }
+                        val detailParts = ArrayList<String>(3)
+                        if (rawTitle.isNotEmpty() && !rawTitle.equals(label, ignoreCase = true)) {
+                            detailParts.add(rawTitle)
+                        } else if (displayTitle.isNotEmpty() && !displayTitle.equals(label, ignoreCase = true)) {
+                            detailParts.add(displayTitle)
+                        }
+                        if (codec.isNotEmpty() && detailParts.none { it.contains(codec, ignoreCase = true) }) {
+                            detailParts.add(codec)
+                        }
+                        subtitles.add(
+                            com.nic.lgpower.devices.media.MediaTrack(
+                                id = id,
+                                kind = com.nic.lgpower.devices.media.MediaTrackKind.SUBTITLE,
+                                title = label,
+                                detail = detailParts.joinToString(" · "),
+                                language = lang.ifEmpty { langRaw },
+                                isDefault = isDefault,
+                                isForced = isForced,
+                                isHearingImpaired = isImpaired,
+                                isActive = resolvedSubId == id,
+                            ),
+                        )
+                    }
+                    2 -> {
+                        val ch = st.optString("audioChannelLayout", "").trim().substringBefore("(").ifEmpty {
+                            com.nic.lgpower.devices.media.MediaTrackFormat.channelLayout(st.optInt("channels", 0))
+                        }
+                        val label = when {
+                            lang.isNotEmpty() -> lang
+                            displayTitle.isNotEmpty() -> displayTitle
+                            rawTitle.isNotEmpty() -> rawTitle
+                            else -> "Audio ${audioTracks.size + 1}"
+                        }
+                        val detailParts = ArrayList<String>(3)
+                        if (displayTitle.isNotEmpty() && !displayTitle.equals(label, ignoreCase = true)) {
+                            detailParts.add(displayTitle)
+                        } else {
+                            if (rawTitle.isNotEmpty() && !rawTitle.equals(label, ignoreCase = true)) detailParts.add(rawTitle)
+                            if (codec.isNotEmpty()) detailParts.add(codec)
+                            if (ch.isNotEmpty()) detailParts.add(ch)
+                        }
+                        audioTracks.add(
+                            com.nic.lgpower.devices.media.MediaTrack(
+                                id = id,
+                                kind = com.nic.lgpower.devices.media.MediaTrackKind.AUDIO,
+                                title = label,
+                                detail = detailParts.joinToString(" · "),
+                                language = lang.ifEmpty { langRaw },
+                                isDefault = isDefault,
+                                isHearingImpaired = isImpaired,
+                                isActive = resolvedAudioId == id,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+        com.nic.lgpower.devices.media.MediaTracksResult(
+            mediaTitle = title,
+            subtitles = subtitles,
+            audioTracks = audioTracks,
+            subtitlesEnabled = resolvedSubId != null,
+            activeSubtitleId = resolvedSubId,
+            activeAudioId = resolvedAudioId,
+            mediaType = timeline?.mediaType ?: "video",
+            plexPartId = partId,
+            plexServerAddress = serverAddress,
+        )
+    }.getOrNull()
 }

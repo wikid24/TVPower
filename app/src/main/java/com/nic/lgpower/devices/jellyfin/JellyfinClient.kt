@@ -250,6 +250,46 @@ class JellyfinClient(
         return sendGeneralCommand("SendString", mapOf("String" to text), address, authRaw)
     }
 
+    fun getTracks(
+        address: String = deviceAddress,
+        authRaw: String = rawAuth,
+    ): com.nic.lgpower.devices.media.MediaTracksResult {
+        val (sessions, res) = listControllableSessions(address, authRaw)
+        if (res !is CommandResult.Success) {
+            val msg = when (res) {
+                is CommandResult.NeedsPairing -> "Check Jellyfin login or API key"
+                is CommandResult.Error -> res.message
+                else -> "Could not reach Jellyfin server"
+            }
+            return com.nic.lgpower.devices.media.MediaTracksResult(error = msg)
+        }
+        val active = pickActiveSession(sessions, authRaw)
+            ?: return com.nic.lgpower.devices.media.MediaTracksResult(nothingPlaying = true)
+        return active.tracks ?: com.nic.lgpower.devices.media.MediaTracksResult(nothingPlaying = true)
+    }
+
+    fun setSubtitleTrack(
+        streamIndex: Int?,
+        address: String = deviceAddress,
+        authRaw: String = rawAuth,
+    ): CommandResult = sendGeneralCommand(
+        "SetSubtitleStreamIndex",
+        mapOf("Index" to (streamIndex ?: -1).toString()),
+        address,
+        authRaw,
+    )
+
+    fun setAudioTrack(
+        streamIndex: Int,
+        address: String = deviceAddress,
+        authRaw: String = rawAuth,
+    ): CommandResult = sendGeneralCommand(
+        "SetAudioStreamIndex",
+        mapOf("Index" to streamIndex.toString()),
+        address,
+        authRaw,
+    )
+
     // ─── In-App Media Library Browsing & Playback ────────────────────────────────
 
     private fun resolveUserId(address: String, token: String): Pair<String?, String?> {

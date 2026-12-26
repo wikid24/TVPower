@@ -85,6 +85,140 @@ data class MediaNowPlaying(
     }
 }
 
+/** Kind of selectable playback track (Subtitles or Audio). */
+enum class MediaTrackKind {
+    SUBTITLE,
+    AUDIO,
+}
+
+/**
+ * Unified selectable subtitle or audio track shared across Kodi, Plex, and Jellyfin.
+ */
+data class MediaTrack(
+    val id: String,
+    val kind: MediaTrackKind,
+    val title: String,
+    val detail: String = "",
+    val language: String = "",
+    val isDefault: Boolean = false,
+    val isForced: Boolean = false,
+    val isHearingImpaired: Boolean = false,
+    val isActive: Boolean = false,
+)
+
+/**
+ * Snapshot of all selectable subtitle & audio tracks for the currently playing media item.
+ */
+data class MediaTracksResult(
+    val mediaTitle: String = "",
+    val subtitles: List<MediaTrack> = emptyList(),
+    val audioTracks: List<MediaTrack> = emptyList(),
+    val subtitlesEnabled: Boolean = false,
+    val activeSubtitleId: String? = null,
+    val activeAudioId: String? = null,
+    val playerId: Int = 1,
+    val mediaType: String = "video",
+    val plexPartId: String? = null,
+    val plexServerAddress: String? = null,
+    val error: String? = null,
+    val nothingPlaying: Boolean = false,
+    val needsServerSetup: Boolean = false,
+)
+
+/** Shared pure-Kotlin helpers for formatting ISO language codes & channel layouts. */
+object MediaTrackFormat {
+    private val ISO_639_2_TO_NAME = mapOf(
+        "eng" to "English",
+        "fre" to "French", "fra" to "French",
+        "spa" to "Spanish",
+        "ger" to "German", "deu" to "German",
+        "ita" to "Italian",
+        "por" to "Portuguese",
+        "jpn" to "Japanese",
+        "kor" to "Korean",
+        "chi" to "Chinese", "zho" to "Chinese",
+        "rus" to "Russian",
+        "ara" to "Arabic",
+        "hin" to "Hindi",
+        "dut" to "Dutch", "nld" to "Dutch",
+        "pol" to "Polish",
+        "swe" to "Swedish",
+        "nor" to "Norwegian",
+        "dan" to "Danish",
+        "fin" to "Finnish",
+        "tur" to "Turkish",
+        "cze" to "Czech", "ces" to "Czech",
+        "hun" to "Hungarian",
+        "rum" to "Romanian", "ron" to "Romanian",
+        "gre" to "Greek", "ell" to "Greek",
+        "heb" to "Hebrew",
+        "tha" to "Thai",
+        "vie" to "Vietnamese",
+        "ind" to "Indonesian",
+        "ukr" to "Ukrainian",
+        "und" to "Unknown",
+    )
+
+    fun languageName(raw: String?): String {
+        val code = raw?.trim().orEmpty()
+        if (code.isEmpty()) return ""
+        val lower = code.lowercase(java.util.Locale.ROOT)
+        ISO_639_2_TO_NAME[lower]?.let { return it }
+        if (lower.length == 2) {
+            val loc = java.util.Locale.Builder().setLanguage(lower).build()
+            val display = loc.getDisplayLanguage(java.util.Locale.ENGLISH)
+            if (display.isNotBlank() && !display.equals(lower, ignoreCase = true)) return display
+        }
+        return code.replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.ROOT) else it.toString() }
+    }
+
+    fun channelLayout(channels: Int): String = when (channels) {
+        1 -> "Mono"
+        2 -> "2.0"
+        6 -> "5.1"
+        8 -> "7.1"
+        in 3..16 -> "${channels}ch"
+        else -> ""
+    }
+}
+
+/**
+ * Offline sample subtitle & audio tracks for Developer Preview Demo Mode (10 subtitles + 4 audio
+ * tracks so both the search filter bar and instant switching can be previewed offline).
+ */
+object MediaTracksDemoData {
+    fun sample(mediaTitle: String, activeSubId: String? = "0", activeAudioId: String? = "a0"): MediaTracksResult {
+        val subs = listOf(
+            MediaTrack("0", MediaTrackKind.SUBTITLE, "English", "SRT", "English", isDefault = true),
+            MediaTrack("1", MediaTrackKind.SUBTITLE, "English", "SDH · PGS", "English", isHearingImpaired = true),
+            MediaTrack("2", MediaTrackKind.SUBTITLE, "English", "Forced · SRT", "English", isForced = true),
+            MediaTrack("3", MediaTrackKind.SUBTITLE, "French", "SRT", "French"),
+            MediaTrack("4", MediaTrackKind.SUBTITLE, "French", "Forced · SRT", "French", isForced = true),
+            MediaTrack("5", MediaTrackKind.SUBTITLE, "Spanish", "ASS", "Spanish"),
+            MediaTrack("6", MediaTrackKind.SUBTITLE, "German", "PGS", "German"),
+            MediaTrack("7", MediaTrackKind.SUBTITLE, "Italian", "SRT", "Italian"),
+            MediaTrack("8", MediaTrackKind.SUBTITLE, "Japanese", "ASS", "Japanese"),
+            MediaTrack("9", MediaTrackKind.SUBTITLE, "Korean", "SRT", "Korean"),
+        ).map { it.copy(isActive = activeSubId != null && it.id == activeSubId) }
+
+        val audio = listOf(
+            MediaTrack("a0", MediaTrackKind.AUDIO, "English", "TrueHD Atmos · 7.1", "English", isDefault = true),
+            MediaTrack("a1", MediaTrackKind.AUDIO, "English", "AC3 · 5.1", "English"),
+            MediaTrack("a2", MediaTrackKind.AUDIO, "French", "EAC3 · 5.1", "French"),
+            MediaTrack("a3", MediaTrackKind.AUDIO, "Japanese", "DTS-HD MA · 5.1", "Japanese"),
+        ).map { it.copy(isActive = it.id == activeAudioId) }
+
+        return MediaTracksResult(
+            mediaTitle = mediaTitle,
+            subtitles = subs,
+            audioTracks = audio,
+            subtitlesEnabled = activeSubId != null,
+            activeSubtitleId = activeSubId,
+            activeAudioId = activeAudioId,
+        )
+    }
+}
+
 /**
  * Offline sample library data used strictly in Developer Preview Demo Mode so users can explore
  * the full Kodi / Plex / Jellyfin Library Browser UX without a live media server.

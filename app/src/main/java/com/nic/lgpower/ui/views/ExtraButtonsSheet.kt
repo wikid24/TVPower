@@ -181,7 +181,7 @@ fun Activity.showExtraButtonsSheet(
             }
         } else {
             ImageView(this).apply {
-                setImageResource(btn.iconRes)
+                setImageResource(btn.iconResFor(device.type))
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
                 setPadding(dp(7), dp(7), dp(7), dp(7))
                 if (btn != RemoteExtraButton.COLORS) {

@@ -1359,4 +1359,27 @@
     <string name="media_lib_back">Retour</string>
     <string name="media_lib_retry">Réessayer</string>
     <string name="media_lib_clear_search">Effacer la recherche</string>
+
+    <!-- Subtitle & Audio Track Picker (Kodi, Plex, Jellyfin) -->
+    <string name="media_tracks_short">Pistes</string>
+    <string name="media_tracks_title">Sous-titres et audio</string>
+    <string name="media_tracks_extra_desc">Choisir une piste de sous-titres ou audio</string>
+    <string name="media_tracks_refresh">Actualiser les pistes</string>
+    <string name="media_tracks_tab_audio">Audio</string>
+    <string name="media_tracks_tab_subtitles_count_fmt">Sous-titres (%1$d)</string>
+    <string name="media_tracks_tab_audio_count_fmt">Audio (%1$d)</string>
+    <string name="media_tracks_filter_hint">Filtrer par langue, codec, forcé, SDH…</string>
+    <string name="media_tracks_loading">Chargement des pistes…</string>
+    <string name="media_tracks_off">Désactivé</string>
+    <string name="media_tracks_off_desc">Masquer les sous-titres</string>
+    <string name="media_tracks_badge_forced">Forcé</string>
+    <string name="media_tracks_badge_sdh">SDH</string>
+    <string name="media_tracks_badge_default">Défaut</string>
+    <string name="media_tracks_nothing_playing_fmt">Lancez une vidéo sur %1$s pour choisir les pistes audio et sous-titres.</string>
+    <string name="media_tracks_plex_needs_server">Connectez votre Plex Media Server local dans la bibliothèque pour lister les pistes audio et sous-titres.</string>
+    <string name="media_tracks_open_library_setup">Configurer le serveur</string>
+    <string name="media_tracks_no_matches_fmt">Aucune piste ne correspond à « %1$s »</string>
+    <string name="media_tracks_none_subtitles">Aucune piste de sous-titres disponible pour cette vidéo</string>
+    <string name="media_tracks_none_audio">Aucune piste audio signalée pour ce flux</string>
+    <string name="media_tracks_switch_failed">Impossible de changer de piste</string>
 </resources>

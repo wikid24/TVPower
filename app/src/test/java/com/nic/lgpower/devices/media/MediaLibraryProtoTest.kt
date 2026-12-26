@@ -236,4 +236,156 @@ class MediaLibraryProtoTest {
         val plexSeek = PlexProto.seekToUrl(playerEp, 900_000L, "video", commandId = 7)
         assertEquals("http://192.168.1.227:32500/player/playback/seekTo?commandID=7&offset=900000&type=video", plexSeek)
     }
+
+    @Test
+    fun subtitleAndAudioTracksParseAndBuildCommandsAcrossKodiJellyfinAndPlex() {
+        // 0. Language & channel formatters
+        assertEquals("English", MediaTrackFormat.languageName("eng"))
+        assertEquals("French", MediaTrackFormat.languageName("fra"))
+        assertEquals("Japanese", MediaTrackFormat.languageName("jpn"))
+        assertEquals("7.1", MediaTrackFormat.channelLayout(8))
+        assertEquals("5.1", MediaTrackFormat.channelLayout(6))
+
+        // 1. Kodi JSON-RPC tracks parse + SetSubtitle / SetAudioStream payloads
+        val kodiProps = """
+            {
+              "jsonrpc": "2.0",
+              "id": 1,
+              "result": {
+                "subtitleenabled": true,
+                "currentsubtitle": {"index": 1, "language": "eng", "name": "SDH"},
+                "subtitles": [
+                  {"index": 0, "language": "eng", "name": "English", "isdefault": true, "isforced": false, "isimpaired": false},
+                  {"index": 1, "language": "eng", "name": "SDH", "isdefault": false, "isforced": false, "isimpaired": true},
+                  {"index": 2, "language": "fre", "name": "Forced", "isdefault": false, "isforced": true, "isimpaired": false}
+                ],
+                "currentaudiostream": {"index": 0, "language": "eng"},
+                "audiostreams": [
+                  {"index": 0, "language": "eng", "name": "TrueHD Atmos", "codec": "truehd", "channels": 8, "isdefault": true},
+                  {"index": 1, "language": "jpn", "name": "", "codec": "dts", "channels": 6, "isdefault": false}
+                ]
+              }
+            }
+        """.trimIndent()
+        val kodiTracks = KodiProto.parsePlayerTracks(kodiProps, playerId = 1, mediaTitle = "Dune: Part Two")
+        assertNotNull(kodiTracks)
+        assertEquals("Dune: Part Two", kodiTracks!!.mediaTitle)
+        assertTrue(kodiTracks.subtitlesEnabled)
+        assertEquals("1", kodiTracks.activeSubtitleId)
+        assertEquals(3, kodiTracks.subtitles.size)
+        assertTrue(kodiTracks.subtitles[1].isActive && kodiTracks.subtitles[1].isHearingImpaired)
+        assertTrue(kodiTracks.subtitles[2].isForced && kodiTracks.subtitles[2].title == "French")
+        assertEquals(2, kodiTracks.audioTracks.size)
+        assertTrue(kodiTracks.audioTracks[0].isActive && kodiTracks.audioTracks[0].detail.contains("7.1"))
+        assertEquals("Japanese", kodiTracks.audioTracks[1].title)
+
+        val setSubOn = KodiProto.playerSetSubtitleJson(1, 2)
+        assertTrue(setSubOn.contains("\"Player.SetSubtitle\"") && setSubOn.contains("\"subtitle\":2") && setSubOn.contains("\"enable\":true"))
+        val setSubOff = KodiProto.playerSetSubtitleJson(1, null)
+        assertTrue(setSubOff.contains("\"subtitle\":\"off\"") && setSubOff.contains("\"enable\":false"))
+        val setAudio = KodiProto.playerSetAudioStreamJson(1, 1)
+        assertTrue(setAudio.contains("\"Player.SetAudioStream\"") && setAudio.contains("\"stream\":1"))
+
+        // 2. Jellyfin /Sessions MediaStreams parsing
+        val jfSessionsJson = """
+            [
+              {
+                "Id": "sess9",
+                "DeviceName": "Living Room TV",
+                "Client": "Android TV",
+                "UserName": "Alex",
+                "SupportsRemoteControl": true,
+                "PlayState": {
+                  "PositionTicks": 600000000,
+                  "IsPaused": false,
+                  "SubtitleStreamIndex": 3,
+                  "AudioStreamIndex": 1
+                },
+                "NowPlayingItem": {
+                  "Id": "item9",
+                  "Name": "Interstellar",
+                  "Type": "Movie",
+                  "RunTimeTicks": 100000000000,
+                  "MediaStreams": [
+                    {"Index": 0, "Type": "Video", "Codec": "hevc"},
+                    {"Index": 1, "Type": "Audio", "Language": "eng", "Codec": "truehd", "ChannelLayout": "7.1", "DisplayTitle": "English TrueHD 7.1", "IsDefault": true},
+                    {"Index": 2, "Type": "Subtitle", "Language": "eng", "Codec": "srt", "DisplayTitle": "English (SRT)"},
+                    {"Index": 3, "Type": "Subtitle", "Language": "spa", "Codec": "ass", "DisplayTitle": "Spanish (Forced)", "IsForced": true}
+                  ]
+                }
+              }
+            ]
+        """.trimIndent()
+        val jfTracks = JellyfinProto.parseSessions(jfSessionsJson).single().tracks
+        assertNotNull(jfTracks)
+        assertEquals("Interstellar", jfTracks!!.mediaTitle)
+        assertTrue(jfTracks.subtitlesEnabled)
+        assertEquals("3", jfTracks.activeSubtitleId)
+        assertEquals("1", jfTracks.activeAudioId)
+        assertEquals(2, jfTracks.subtitles.size)
+        assertTrue(jfTracks.subtitles[1].isActive && jfTracks.subtitles[1].isForced)
+        assertEquals(1, jfTracks.audioTracks.size)
+        assertTrue(jfTracks.audioTracks[0].isActive)
+
+        // 3. Plex timeline stream IDs + PMS metadata Stream parsing + setStreams/part URLs
+        val plexTlXml = """
+            <MediaContainer commandID="1">
+              <Timeline type="video" state="playing" time="1000" duration="60000" key="/library/metadata/42" subtitleStreamID="202" audioStreamID="101" address="192.168.1.70" port="32400"/>
+            </MediaContainer>
+        """.trimIndent()
+        val plexTl = PlexProto.parseTimeline(plexTlXml)
+        assertNotNull(plexTl)
+        assertEquals("202", plexTl!!.subtitleStreamId)
+        assertEquals("101", plexTl.audioStreamId)
+
+        val plexMetaJson = """
+            {
+              "MediaContainer": {
+                "Metadata": [
+                  {
+                    "ratingKey": "42",
+                    "title": "Severance",
+                    "Media": [
+                      {
+                        "Part": [
+                          {
+                            "id": 999,
+                            "Stream": [
+                              {"id": 100, "streamType": 1, "codec": "hevc"},
+                              {"id": 101, "streamType": 2, "selected": true, "codec": "eac3", "channels": 6, "language": "English", "displayTitle": "English (EAC3 5.1)"},
+                              {"id": 201, "streamType": 3, "selected": true, "codec": "srt", "language": "English", "displayTitle": "English (SRT)"},
+                              {"id": 202, "streamType": 3, "codec": "srt", "language": "French", "displayTitle": "French (Forced)", "forced": true}
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val plexTracks = PlexProto.parseMediaTracks(plexMetaJson, plexTl, "192.168.1.70:32400")
+        assertNotNull(plexTracks)
+        assertEquals("999", plexTracks!!.plexPartId)
+        assertEquals("202", plexTracks.activeSubtitleId)
+        assertTrue(plexTracks.subtitles[1].isActive && plexTracks.subtitles[1].isForced)
+        assertFalse(plexTracks.subtitles[0].isActive)
+        assertEquals("101", plexTracks.activeAudioId)
+
+        val plexOffTracks = PlexProto.parseMediaTracks(plexMetaJson, plexTl.copy(subtitleStreamId = "0"))
+        assertFalse(plexOffTracks!!.subtitlesEnabled)
+        assertEquals(null, plexOffTracks.activeSubtitleId)
+
+        val playerEp2 = PlexProto.parseEndpoint("192.168.1.227:32500")!!
+        val serverEp2 = PlexProto.parseServerEndpoint("192.168.1.70:32400")!!
+        assertEquals(
+            "http://192.168.1.227:32500/player/playback/setStreams?commandID=9&subtitleStreamID=202&type=video",
+            PlexProto.setStreamsUrl(playerEp2, subtitleStreamId = "202", commandId = 9),
+        )
+        assertEquals(
+            "http://192.168.1.70:32400/library/parts/999?subtitleStreamID=0&allParts=1",
+            PlexProto.serverPartStreamsUrl(serverEp2, partId = "999", subtitleStreamId = "0"),
+        )
+    }
 }
