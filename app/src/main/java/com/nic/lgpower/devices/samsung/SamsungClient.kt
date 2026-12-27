@@ -167,7 +167,7 @@ class SamsungClient(
             if (rem < 500L) return false
             val latch = CountDownLatch(1)
             val okRef = AtomicBoolean(false)
-            val url = SamsungProto.remoteUrl(ip, token = savedToken, secure = secure)
+            val url = SamsungProto.remoteUrl(ip, clientName = clientNameFor(ip), token = savedToken, secure = secure)
             val req = Request.Builder().url(url).build()
             val ws = lanClientFor(ip).newWebSocket(req, object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, text: String) {
@@ -216,12 +216,14 @@ class SamsungClient(
             tokenAuthSupportByIp[ip] = info.tokenAuthSupport
         }
 
+        val pairName = uniqueInstallClientName()
         val first = openAndWaitForConnect(
             ip,
             existingToken = "",
             secure = useSecure,
             timeoutMs = timeoutMs,
             persistToken = false,
+            clientNameOverride = pairName,
         )
         // Only fall back to ws://8001 for older 2016–2017 models when tokenAuthSupport wasn't confirmed
         // and the failure wasn't a user-prompt timeout on an already-connected wss://8002 TV.
@@ -234,11 +236,40 @@ class SamsungClient(
                 secure = false,
                 timeoutMs = timeoutMs,
                 persistToken = false,
+                clientNameOverride = pairName,
             ).let { res ->
-                if (res is PairResult.Paired) PairResult.Paired(res.token, info) else res
+                if (res is PairResult.Paired) {
+                    saveClientNameFor(ip, pairName)
+                    PairResult.Paired(res.token, info)
+                } else res
             }
         }
-        return if (first is PairResult.Paired) PairResult.Paired(first.token, info) else first
+        return if (first is PairResult.Paired) {
+            saveClientNameFor(ip, pairName)
+            PairResult.Paired(first.token, info)
+        } else first
+    }
+
+    private fun uniqueInstallClientName(): String {
+        val existing = prefs.getString("samsung_client_install_id", null)?.trim()
+        val id = if (!existing.isNullOrEmpty()) {
+            existing
+        } else {
+            java.util.UUID.randomUUID().toString().replace("-", "").take(4).also {
+                prefs.edit().putString("samsung_client_install_id", it).apply()
+            }
+        }
+        return "${SamsungProto.DEFAULT_CLIENT_NAME} ($id)"
+    }
+
+    private fun clientNameFor(ip: String): String =
+        prefs.getString("samsung_client_name_$ip", null)?.takeIf { it.isNotBlank() }
+            ?: SamsungProto.DEFAULT_CLIENT_NAME
+
+    private fun saveClientNameFor(ip: String, name: String) {
+        if (ip.isNotBlank() && name.isNotBlank()) {
+            prefs.edit().putString("samsung_client_name_$ip", name).apply()
+        }
     }
 
     private fun openAndWaitForConnect(
@@ -247,13 +278,15 @@ class SamsungClient(
         secure: Boolean,
         timeoutMs: Long,
         persistToken: Boolean = true,
+        clientNameOverride: String? = null,
     ): PairResult {
         if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) {
             return PairResult.Error("Invalid TV IP")
         }
         val latch = CountDownLatch(1)
         val resultRef = AtomicReference<PairResult?>(null)
-        val url = SamsungProto.remoteUrl(ip, token = existingToken, secure = secure)
+        val name = clientNameOverride ?: clientNameFor(ip)
+        val url = SamsungProto.remoteUrl(ip, clientName = name, token = existingToken, secure = secure)
         val req = Request.Builder().url(url).build()
 
         val ws = lanClientFor(ip).newWebSocket(req, object : WebSocketListener() {

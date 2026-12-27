@@ -59,6 +59,20 @@ class JellyfinClient(
             readTimeoutMs = timeoutMs + 1_000L,
         )
 
+    private fun clientDeviceId(): String {
+        val existing = prefs.getString("jellyfin_client_device_id", null)?.trim()
+        if (!existing.isNullOrEmpty()) return existing
+        val created = "tvpower-android-${java.util.UUID.randomUUID().toString().take(8)}"
+        prefs.edit().putString("jellyfin_client_device_id", created).apply()
+        return created
+    }
+
+    private fun clientDeviceName(): String =
+        android.os.Build.MODEL?.trim()?.takeIf { it.isNotEmpty() } ?: JellyfinProto.DEVICE_NAME
+
+    private fun buildAuthHeader(token: String): String =
+        JellyfinProto.authHeader(token = token, deviceId = clientDeviceId(), deviceName = clientDeviceName())
+
     private fun request(
         method: String,
         path: String,
@@ -71,7 +85,7 @@ class JellyfinClient(
         return runCatching {
             val rb = Request.Builder()
                 .url("${ep.baseUrl()}$path")
-                .header("Authorization", JellyfinProto.authHeader(token))
+                .header("Authorization", buildAuthHeader(token))
                 .header("Accept", "application/json")
             if (method == "POST") {
                 val reqBody = bodyJson?.toRequestBody(JSON_MEDIA) ?: EMPTY_BODY
@@ -127,7 +141,7 @@ class JellyfinClient(
         if (cfg.token.isBlank()) return emptyList<JellyfinProto.RemoteSession>() to CommandResult.NeedsPairing
         val (code, body) = request("GET", "/Sessions", address = address, token = cfg.token, timeoutMs = 2_200L)
         val ep = JellyfinProto.parseEndpoint(address)
-        val auth = JellyfinProto.authHeader(cfg.token)
+        val auth = buildAuthHeader(cfg.token)
         return when {
             code in 200..299 && body != null -> JellyfinProto.parseSessions(body, ep, auth) to CommandResult.Success
             code == 401 || code == 403 -> emptyList<JellyfinProto.RemoteSession>() to CommandResult.NeedsPairing
@@ -348,7 +362,7 @@ class JellyfinClient(
         val cfg = JellyfinProto.decodeAuth(authRaw)
         val (uid, err) = resolveUserId(address, cfg.token)
         if (uid == null) return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), err)
-        val auth = JellyfinProto.authHeader(cfg.token)
+        val auth = buildAuthHeader(cfg.token)
         val path = if (sectionId == "recent") {
             "/Users/$uid/Items/Latest?Limit=40&Fields=Overview,ProductionYear,RunTimeTicks,CommunityRating&ImageTypeLimit=1"
         } else {
@@ -383,7 +397,7 @@ class JellyfinClient(
         if (!JellyfinProto.isValidSessionId(item.id)) {
             return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList())
         }
-        val auth = JellyfinProto.authHeader(cfg.token)
+        val auth = buildAuthHeader(cfg.token)
         val path = when (item.kind) {
             com.nic.lgpower.devices.media.MediaItemKind.SHOW ->
                 "/Shows/${item.id}/Seasons?UserId=$uid&Fields=ChildCount"
@@ -422,7 +436,7 @@ class JellyfinClient(
         val cfg = JellyfinProto.decodeAuth(authRaw)
         val (uid, err) = resolveUserId(address, cfg.token)
         if (uid == null) return com.nic.lgpower.devices.media.MediaLibraryResult(emptyList(), err)
-        val auth = JellyfinProto.authHeader(cfg.token)
+        val auth = buildAuthHeader(cfg.token)
         val encoded = java.net.URLEncoder.encode(q, "UTF-8")
         val path = "/Users/$uid/Items?SearchTerm=$encoded&Recursive=true&IncludeItemTypes=Movie,Series,Episode,MusicAlbum&Fields=Overview,ProductionYear,RunTimeTicks,CommunityRating,ChildCount&Limit=40"
         val (code, body) = request("GET", path, address = address, token = cfg.token, timeoutMs = 4_500L)

@@ -21,8 +21,8 @@ android {
         applicationId "com.nic.lgpower"
         minSdk 26
         targetSdk 36
-        versionCode 126
-        versionName "1.73.3"
+        versionCode 127
+        versionName "1.73.4"
     }
 
     androidResources {

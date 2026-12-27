@@ -23,6 +23,14 @@ class ShieldProtoTest {
         assertEquals(256, parts!!.first.size)
         assertTrue(parts.second.isNotEmpty())
         assertEquals(64, ShieldCert.certFingerprint(id.certificate).length)
+        assertTrue(ShieldCert.isLegacySharedCert(id.certificate))
+        val uniqueA = ShieldCert.generateSelfSigned("tvpower-a1b2c3d4")
+        val uniqueB = ShieldCert.generateSelfSigned("tvpower-e5f60718")
+        assertFalse(ShieldCert.isLegacySharedCert(uniqueA.certificate))
+        assertEquals("CN=tvpower-a1b2c3d4", uniqueA.certificate.subjectX500Principal.name)
+        assertTrue(
+            uniqueA.certificate.subjectX500Principal.name != uniqueB.certificate.subjectX500Principal.name,
+        )
         val ctx = ShieldCert.sslContext(id)
         assertEquals("TLSv1.2", ctx.protocol)
     }

@@ -114,4 +114,18 @@ class JellyfinProtoTest {
         assertEquals(true, s.isPaused)
         assertEquals("Interstellar", s.nowPlayingTitle)
     }
+
+    @Test
+    fun authHeader_supportsPerInstallDeviceIdAndSanitizesInjection() {
+        val h = JellyfinProto.authHeader(
+            token = "tok123",
+            deviceId = "tvpower-android-1a2b3c4d",
+            deviceName = "Pixel \"8\"\r\nEvil",
+        )
+        assertTrue(h.contains("DeviceId=\"tvpower-android-1a2b3c4d\""))
+        assertTrue(h.contains("Device=\"Pixel 8Evil\""))
+        assertTrue(h.contains("Token=\"tok123\""))
+        assertTrue(!h.contains("\r"))
+        assertTrue(!h.contains("\n"))
+    }
 }

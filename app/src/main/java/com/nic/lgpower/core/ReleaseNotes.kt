@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(127, "1.73.4", "2026-12-26", listOf(
+            "Fixed pairing multiple phones to the same NVIDIA Shield / Android TV at the same time: each installation now generates a unique persistent client TLS certificate Subject (CN=tvpower-<id>) and unique port-6467 / port-8987 client names (automatically rotating legacy shared CN=tvpower certs on re-pair) so pairing a second phone no longer overwrites the first phone's TrustStore entry",
+            "Added unique per-install client IDs for Jellyfin (DeviceId), Samsung Smart TV (new pairings, preserving existing tokens), and Plex (X-Plex-Client-Identifier) so multiple phones can control the same media player or TV simultaneously without token or commandID collisions",
+        )),
         Release(126, "1.73.3", "2026-12-26", listOf(
             "Fixed Kodi remote OK, D-Pad (Up/Down/Left/Right), Back, and Play/Pause buttons to match native Android TV remote behavior: routes OK, D-Pad, and Back through Kodi 19+'s Input.ButtonEvent (KB keymap) so OK opens the playback OSD during fullscreen video (and selects buttons when OSD or menus are open), D-Pad seeks/navigates via Kodi's active window keymap, Back closes OSD or exits fullscreen cleanly, and Play/Pause starts the highlighted menu item when idle — with automatic fallbacks for older Kodi (< 19)",
         )),

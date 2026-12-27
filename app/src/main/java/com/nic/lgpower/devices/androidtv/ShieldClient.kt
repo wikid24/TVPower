@@ -317,7 +317,7 @@ class ShieldClient(
         Thread({
             var sock: SSLSocket? = null
             try {
-                val identity = ShieldCert.getOrCreate(prefs)
+                val identity = ShieldCert.ensureUniqueForPairing(prefs)
                 val serverCertRef = AtomicReference<X509Certificate?>(null)
                 val ctx = ShieldCert.sslContext(identity) { serverCertRef.set(it) }
                 val raw = openBoundSocket(ip, PAIRING_PORT, timeoutMs = 8_000)
@@ -346,8 +346,9 @@ class ShieldClient(
                 val out = sock.outputStream
                 val inp = sock.inputStream
 
-                val clientName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "TV Power"
-                ShieldProto.writeFrame(out, ShieldProto.pairingRequest("tvpower", clientName))
+                val serviceName = ShieldCert.clientCommonName(prefs)
+                val clientName = ShieldCert.clientDisplayName(prefs, Build.MODEL)
+                ShieldProto.writeFrame(out, ShieldProto.pairingRequest(serviceName, clientName))
                 val reqAck = ShieldProto.parsePairing(ShieldProto.readFrame(inp))
                 if (!reqAck.isRequestAck || reqAck.status != ShieldProto.STATUS_OK) {
                     throw IllegalStateException("Pairing request rejected (${reqAck.status})")

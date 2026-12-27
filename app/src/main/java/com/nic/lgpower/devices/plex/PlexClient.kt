@@ -96,6 +96,20 @@ class PlexClient(
             readTimeoutMs = timeoutMs + 1_000L,
         )
 
+    private fun clientIdentifier(): String {
+        val existing = prefs.getString("plex_client_identifier", null)?.trim()
+        if (!existing.isNullOrEmpty()) return existing
+        val created = "tvpower-android-${java.util.UUID.randomUUID().toString().take(8)}"
+        prefs.edit().putString("plex_client_identifier", created).apply()
+        return created
+    }
+
+    private fun clientDeviceName(): String {
+        val suffix = clientIdentifier().takeLast(4)
+        val model = android.os.Build.MODEL?.trim()?.takeIf { it.isNotEmpty() }
+        return if (model != null) "${PlexProto.CLIENT_NAME} ($model $suffix)" else "${PlexProto.CLIENT_NAME} ($suffix)"
+    }
+
     private fun get(
         url: String,
         host: String,
@@ -105,8 +119,8 @@ class PlexClient(
         val rb = Request.Builder()
             .url(url)
             .get()
-            .header("X-Plex-Client-Identifier", PlexProto.CLIENT_IDENTIFIER)
-            .header("X-Plex-Device-Name", PlexProto.CLIENT_NAME)
+            .header("X-Plex-Client-Identifier", clientIdentifier())
+            .header("X-Plex-Device-Name", clientDeviceName())
             .header("X-Plex-Product", PlexProto.CLIENT_PRODUCT)
             .header("X-Plex-Version", PlexProto.CLIENT_VERSION)
         val safeTargetId = targetId.filter { it.code in 0x21..0x7E }
@@ -354,8 +368,8 @@ class PlexClient(
             .url(url)
             .get()
             .header("Accept", "application/json")
-            .header("X-Plex-Client-Identifier", PlexProto.CLIENT_IDENTIFIER)
-            .header("X-Plex-Device-Name", PlexProto.CLIENT_NAME)
+            .header("X-Plex-Client-Identifier", clientIdentifier())
+            .header("X-Plex-Device-Name", clientDeviceName())
             .header("X-Plex-Product", PlexProto.CLIENT_PRODUCT)
             .header("X-Plex-Version", PlexProto.CLIENT_VERSION)
         val safeToken = token.filter { it.code in 0x21..0x7E }
@@ -375,8 +389,8 @@ class PlexClient(
             .url(url)
             .put(ByteArray(0).toRequestBody(null))
             .header("Accept", "application/json")
-            .header("X-Plex-Client-Identifier", PlexProto.CLIENT_IDENTIFIER)
-            .header("X-Plex-Device-Name", PlexProto.CLIENT_NAME)
+            .header("X-Plex-Client-Identifier", clientIdentifier())
+            .header("X-Plex-Device-Name", clientDeviceName())
             .header("X-Plex-Product", PlexProto.CLIENT_PRODUCT)
             .header("X-Plex-Version", PlexProto.CLIENT_VERSION)
         val safeToken = token.filter { it.code in 0x21..0x7E }

@@ -138,11 +138,18 @@ object JellyfinProto {
 
     fun isValidSessionId(id: String?): Boolean = id != null && SESSION_ID_RE.matches(id)
 
-    /** Standard Jellyfin `Authorization` header (sanitizes token to prevent header-parameter injection). */
-    fun authHeader(token: String = ""): String = buildString {
+    private fun sanitizeHeaderParam(raw: String, fallback: String): String =
+        raw.filter { it.code in 0x20..0x7E && it != '"' && it != '\\' }.trim().ifEmpty { fallback }
+
+    /** Standard Jellyfin `Authorization` header (sanitizes parameters to prevent header injection). */
+    fun authHeader(
+        token: String = "",
+        deviceId: String = DEVICE_ID,
+        deviceName: String = DEVICE_NAME,
+    ): String = buildString {
         append("MediaBrowser Client=\"").append(CLIENT_NAME).append("\", ")
-        append("Device=\"").append(DEVICE_NAME).append("\", ")
-        append("DeviceId=\"").append(DEVICE_ID).append("\", ")
+        append("Device=\"").append(sanitizeHeaderParam(deviceName, DEVICE_NAME)).append("\", ")
+        append("DeviceId=\"").append(sanitizeHeaderParam(deviceId, DEVICE_ID)).append("\", ")
         append("Version=\"").append(CLIENT_VERSION).append("\"")
         val safeToken = token.filter { it.code in 0x21..0x7E && it != '"' && it != '\\' }
         if (safeToken.isNotBlank()) {

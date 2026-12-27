@@ -30,24 +30,80 @@ internal object ShieldCert {
 
     private const val PREF_PRIV = "shield_client_priv_b64"
     private const val PREF_CERT = "shield_client_cert_b64"
+    private const val PREF_INSTALL_ID = "shield_client_install_id"
+    internal const val LEGACY_COMMON_NAME = "tvpower"
 
     data class Identity(val privateKey: PrivateKey, val certificate: X509Certificate)
 
+    /**
+     * Returns a persistent per-install 8-hex-char identifier so multiple phones running TV Power
+     * never share the same X.509 Subject CN or pairing name on an Android TV / NVIDIA Shield.
+     */
+    @Synchronized
+    fun installId(prefs: SharedPreferences): String {
+        val existing = prefs.getString(PREF_INSTALL_ID, null)?.trim()
+        if (!existing.isNullOrEmpty() && existing.length >= 8 && existing.all { it.isLetterOrDigit() }) {
+            return existing
+        }
+        val fresh = ByteArray(4).also { SecureRandom().nextBytes(it) }
+            .joinToString("") { "%02x".format(it) }
+        prefs.edit().putString(PREF_INSTALL_ID, fresh).apply()
+        return fresh
+    }
+
+    fun clientCommonName(prefs: SharedPreferences): String = "tvpower-${installId(prefs)}"
+
+    fun clientDisplayName(prefs: SharedPreferences, model: String? = android.os.Build.MODEL): String {
+        val base = model?.trim()?.takeIf { it.isNotEmpty() } ?: "TV Power"
+        return "$base (${installId(prefs).take(4)})"
+    }
+
+    /**
+     * Returns true when [cert] uses the legacy hardcoded `CN=tvpower` subject that collided across
+     * multiple phones paired to the same Android TV / Shield TrustStore.
+     */
+    fun isLegacySharedCert(cert: X509Certificate): Boolean {
+        val dn = cert.subjectX500Principal?.name?.trim().orEmpty()
+        return dn.equals("CN=$LEGACY_COMMON_NAME", ignoreCase = true)
+    }
+
     @Synchronized
     fun getOrCreate(prefs: SharedPreferences): Identity {
+        loadSaved(prefs)?.let { return it }
+        return createAndPersist(prefs, clientCommonName(prefs))
+    }
+
+    /**
+     * Loads the persistent client identity for a new pairing handshake on port 6467.
+     * If this device still holds a legacy shared `CN=tvpower` certificate, automatically rotates
+     * it to a unique `CN=tvpower-<installId>` certificate so pairing a second phone never
+     * overwrites another phone's trusted certificate on the Shield / Android TV.
+     */
+    @Synchronized
+    fun ensureUniqueForPairing(prefs: SharedPreferences): Identity {
+        val existing = loadSaved(prefs)
+        if (existing != null && !isLegacySharedCert(existing.certificate)) {
+            return existing
+        }
+        return createAndPersist(prefs, clientCommonName(prefs))
+    }
+
+    private fun loadSaved(prefs: SharedPreferences): Identity? {
         val privB64 = prefs.getString(PREF_PRIV, null)
         val certB64 = prefs.getString(PREF_CERT, null)
-        if (!privB64.isNullOrBlank() && !certB64.isNullOrBlank()) {
-            runCatching {
-                val privBytes = Base64.decode(privB64, Base64.NO_WRAP)
-                val certBytes = Base64.decode(certB64, Base64.NO_WRAP)
-                val key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(privBytes))
-                val cert = CertificateFactory.getInstance("X.509")
-                    .generateCertificate(ByteArrayInputStream(certBytes)) as X509Certificate
-                return Identity(key, cert)
-            }
-        }
-        val fresh = generateSelfSigned()
+        if (privB64.isNullOrBlank() || certB64.isNullOrBlank()) return null
+        return runCatching {
+            val privBytes = Base64.decode(privB64, Base64.NO_WRAP)
+            val certBytes = Base64.decode(certB64, Base64.NO_WRAP)
+            val key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(privBytes))
+            val cert = CertificateFactory.getInstance("X.509")
+                .generateCertificate(ByteArrayInputStream(certBytes)) as X509Certificate
+            Identity(key, cert)
+        }.getOrNull()
+    }
+
+    private fun createAndPersist(prefs: SharedPreferences, commonName: String): Identity {
+        val fresh = generateSelfSigned(commonName)
         prefs.edit()
             .putString(PREF_PRIV, Base64.encodeToString(fresh.privateKey.encoded, Base64.NO_WRAP))
             .putString(PREF_CERT, Base64.encodeToString(fresh.certificate.encoded, Base64.NO_WRAP))
@@ -56,7 +112,7 @@ internal object ShieldCert {
     }
 
     /** Pure-Java self-signed X.509 v3 DER certificate generator (works on Android and JVM tests). */
-    fun generateSelfSigned(commonName: String = "tvpower"): Identity {
+    fun generateSelfSigned(commonName: String = LEGACY_COMMON_NAME): Identity {
         val kpg = KeyPairGenerator.getInstance("RSA")
         kpg.initialize(2048, SecureRandom())
         val kp = kpg.generateKeyPair()

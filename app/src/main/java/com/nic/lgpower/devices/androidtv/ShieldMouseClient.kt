@@ -439,7 +439,7 @@ class ShieldMouseClient(context: Context) {
         Thread({
             var sock: SSLSocket? = null
             try {
-                val bootstrap = ShieldCert.generateSelfSigned("TV Power")
+                val bootstrap = ShieldCert.generateSelfSigned(ShieldCert.clientCommonName(prefs))
                 val serverCertRef = AtomicReference<X509Certificate?>(null)
                 val ctx = ShieldCert.sslContext(bootstrap) { serverCertRef.set(it) }
                 val port = prefs.getInt(portKey(ip), ShieldMouseProto.DEFAULT_PORT)
@@ -461,7 +461,7 @@ class ShieldMouseClient(context: Context) {
 
                 val out = sock.outputStream
                 val inp = sock.inputStream
-                ShieldMouseProto.writePacket(out, ShieldMouseProto.helloPacket())
+                ShieldMouseProto.writePacket(out, ShieldMouseProto.helloPacket(name = ShieldCert.clientDisplayName(prefs)))
                 waitForAuth(inp, ShieldMouseProto.AUTH_ACCESS)
 
                 ShieldMouseProto.writePacket(out, ShieldMouseProto.requestPinPacket())
@@ -673,7 +673,7 @@ class ShieldMouseClient(context: Context) {
 
             val out = sock.outputStream
             val inp = sock.inputStream
-            ShieldMouseProto.writePacket(out, ShieldMouseProto.helloPacket())
+            ShieldMouseProto.writePacket(out, ShieldMouseProto.helloPacket(name = ShieldCert.clientDisplayName(prefs)))
             val accessDetail = waitForAuth(inp, ShieldMouseProto.AUTH_ACCESS)
             sock.soTimeout = 0
             val level = ShieldMouseProto.parseAccessLevel(accessDetail)
