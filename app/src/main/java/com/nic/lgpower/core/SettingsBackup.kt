@@ -65,6 +65,7 @@ object SettingsBackup {
         "last_seen_version",
         "mini_remote_lockscreen",
         "mini_remote_persistent",
+        "plex_client_identifier",
     )
 
     /** Launcher-assigned per-phone widget IDs, retired QS tile prefs, and developer demo flags must not migrate. */

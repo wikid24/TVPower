@@ -292,6 +292,26 @@ class SettingsBackupTest {
         assertFalse(restoredTvs.contains("demo_shield"))
     }
 
+    @Test
+    fun backupExcludesPerPhonePlexClientIdentifier() {
+        val bytes = SettingsBackup.encodeBackup(
+            prefsAll = mapOf(
+                "plex_client_identifier" to "tvpower-android-phone1",
+                "active_tv" to "plex1",
+            ),
+            customThemes = emptyMap(),
+            passphrase = null,
+            appVersion = "1.73.4",
+            appVersionCode = 127,
+        )
+        val parsed = (SettingsBackup.inspect(bytes) as SettingsBackup.InspectResult.Ready).backup
+        assertFalse("plex_client_identifier" in parsed.prefs)
+
+        val dest = memoryPrefs(mutableMapOf("plex_client_identifier" to "tvpower-android-phone2"))
+        assertTrue(SettingsBackup.applyPrefs(dest, parsed.prefs, currentVersionCode = 127))
+        assertEquals("tvpower-android-phone2", dest.getString("plex_client_identifier", ""))
+    }
+
     private fun memoryPrefs(initial: MutableMap<String, Any?> = LinkedHashMap()): SharedPreferences =
         com.nic.lgpower.testutil.InMemorySharedPreferences(initial)
 }
