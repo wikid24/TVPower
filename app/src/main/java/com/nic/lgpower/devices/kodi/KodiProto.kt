@@ -140,9 +140,53 @@ internal object KodiProto {
         return PollStatusBatch(audio = audio, activePlayerId = pid)
     }
 
+    const val WINDOW_FULLSCREEN_VIDEO = 12005
+    const val WINDOW_VISUALISATION = 12006
+
     fun pingJson(): String = rpc("JSONRPC.Ping")
 
     fun inputJson(action: String): String = rpc("Input.$action")
+
+    /**
+     * Builds a Kodi 19+ `Input.ButtonEvent` request that routes a key press through Kodi's
+     * keymap engine (e.g. `button = "return"`, `keymap = "KB"` opens the playback OSD during
+     * fullscreen video and performs `Select` in menus/OSD/dialogs — matching Android TV OK).
+     */
+    fun buttonEventJson(button: String, keymap: String = "KB", holdTimeMs: Int = 0): String {
+        val params = JSONObject()
+            .put("button", button)
+            .put("keymap", keymap)
+        if (holdTimeMs > 0) params.put("holdtime", holdTimeMs)
+        return rpc("Input.ButtonEvent", params)
+    }
+
+    fun getCurrentWindowJson(): String = rpc(
+        "GUI.GetProperties",
+        JSONObject().put("properties", JSONArray().put("currentwindow").put("currentcontrol")),
+    )
+
+    data class CurrentWindowState(val windowId: Int, val controlLabel: String)
+
+    fun parseCurrentWindowState(json: String): CurrentWindowState? = runCatching {
+        val obj = JSONObject(json)
+        if (obj.has("error")) return null
+        val result = obj.optJSONObject("result") ?: return null
+        val win = result.optJSONObject("currentwindow") ?: return null
+        val id = win.optInt("id", -1)
+        if (id < 0) return null
+        val controlLabel = result.optJSONObject("currentcontrol")?.optString("label", "")?.trim().orEmpty()
+        CurrentWindowState(windowId = id, controlLabel = controlLabel)
+    }.getOrNull()
+
+    /**
+     * Returns true when Kodi is in fullscreen video/music playback with no OSD or dialog control
+     * currently focused — the exact state where legacy `Input.Select` is a no-op and `Input.ShowOSD`
+     * should be sent instead.
+     */
+    fun shouldShowOsdForOk(state: CurrentWindowState?): Boolean =
+        state != null &&
+            (state.windowId == WINDOW_FULLSCREEN_VIDEO || state.windowId == WINDOW_VISUALISATION) &&
+            state.controlLabel.isEmpty()
 
     fun sendTextJson(text: String, done: Boolean = true): String =
         rpc("Input.SendText", JSONObject().put("text", text).put("done", done))

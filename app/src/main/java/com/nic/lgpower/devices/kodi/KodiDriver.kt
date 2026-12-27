@@ -38,14 +38,14 @@ object KodiDriver : RemoteDriver {
             RemoteAction.STOP -> kodi.stop()
             RemoteAction.FAST_FORWARD -> kodi.seekStep(forward = true)
             RemoteAction.NEXT_TRACK -> kodi.skipTrack(next = true)
-            RemoteAction.OK -> kodi.sendInput("Select")
-            RemoteAction.BACK -> kodi.sendInput("Back")
+            RemoteAction.OK -> kodi.sendOk()
+            RemoteAction.BACK -> kodi.sendKeyButton("backspace", "Back")
             RemoteAction.HOME -> kodi.sendInput("Home")
             RemoteAction.MENU -> kodi.sendInput("ContextMenu")
-            RemoteAction.UP -> kodi.sendInput("Up")
-            RemoteAction.DOWN -> kodi.sendInput("Down")
-            RemoteAction.LEFT -> kodi.sendInput("Left")
-            RemoteAction.RIGHT -> kodi.sendInput("Right")
+            RemoteAction.UP -> kodi.sendKeyButton("up", "Up")
+            RemoteAction.DOWN -> kodi.sendKeyButton("down", "Down")
+            RemoteAction.LEFT -> kodi.sendKeyButton("left", "Left")
+            RemoteAction.RIGHT -> kodi.sendKeyButton("right", "Right")
             RemoteAction.CAPTIONS -> kodi.cycleSubtitles()
             RemoteAction.POWER,
             RemoteAction.CH_DOWN,
@@ -77,13 +77,13 @@ object KodiDriver : RemoteDriver {
     ): CommandResult {
         val kodi = clientFor(context, prefs, target)
         return when (key) {
-            RemoteKey.UP -> kodi.sendInput("Up")
-            RemoteKey.DOWN -> kodi.sendInput("Down")
-            RemoteKey.LEFT -> kodi.sendInput("Left")
-            RemoteKey.RIGHT -> kodi.sendInput("Right")
-            RemoteKey.OK -> kodi.sendInput("Select")
+            RemoteKey.UP -> kodi.sendKeyButton("up", "Up")
+            RemoteKey.DOWN -> kodi.sendKeyButton("down", "Down")
+            RemoteKey.LEFT -> kodi.sendKeyButton("left", "Left")
+            RemoteKey.RIGHT -> kodi.sendKeyButton("right", "Right")
+            RemoteKey.OK -> kodi.sendOk()
             RemoteKey.HOME, RemoteKey.BACK_LONG -> kodi.sendInput("Home")
-            RemoteKey.BACK -> kodi.sendInput("Back")
+            RemoteKey.BACK -> kodi.sendKeyButton("backspace", "Back")
             RemoteKey.MENU -> kodi.sendInput("ContextMenu")
             RemoteKey.MENU_LONG, RemoteKey.INFO -> kodi.sendInput("Info")
             RemoteKey.OSD -> kodi.sendInput("ShowOSD")
@@ -96,7 +96,7 @@ object KodiDriver : RemoteDriver {
             RemoteKey.FAST_FORWARD -> kodi.seekStep(forward = true)
             RemoteKey.CAPTIONS -> kodi.cycleSubtitles()
             RemoteKey.AUDIO_TRACK -> kodi.cycleAudioTrack()
-            RemoteKey.EXIT -> kodi.sendInput("Back")
+            RemoteKey.EXIT -> kodi.sendKeyButton("backspace", "Back")
             RemoteKey.CH_UP, RemoteKey.CH_DOWN,
             RemoteKey.RED, RemoteKey.GREEN, RemoteKey.YELLOW, RemoteKey.BLUE,
             RemoteKey.GUIDE, RemoteKey.AMBIENT, RemoteKey.INSTANT_REPLAY,

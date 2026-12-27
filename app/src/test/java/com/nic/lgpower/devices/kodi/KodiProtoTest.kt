@@ -117,4 +117,46 @@ class KodiProtoTest {
         val ssdpV6 = "HTTP/1.1 200 OK\r\nSERVER: Linux/6.1 UPnP/1.0 Kodi/21.0\r\nLOCATION: http://[fd12::42]:1650/desc.xml\r\n"
         assertEquals("fd12::42", KodiProto.parseSsdpKodiHost(ssdpV6))
     }
+
+    @Test
+    fun `buttonEventJson and fullscreen window OSD fallback match keyboard and Android TV OK behavior`() {
+        for (btn in listOf("return", "up", "down", "left", "right", "backspace", "play_pause")) {
+            val tap = JSONObject(KodiProto.buttonEventJson(btn, "KB"))
+            assertEquals("Input.ButtonEvent", tap.getString("method"))
+            assertEquals(btn, tap.getJSONObject("params").getString("button"))
+            assertEquals("KB", tap.getJSONObject("params").getString("keymap"))
+            assertFalse(tap.getJSONObject("params").has("holdtime"))
+        }
+
+        val hold = JSONObject(KodiProto.buttonEventJson("return", "KB", holdTimeMs = 800))
+        assertEquals(800, hold.getJSONObject("params").getInt("holdtime"))
+
+        val winReq = JSONObject(KodiProto.getCurrentWindowJson())
+        assertEquals("GUI.GetProperties", winReq.getString("method"))
+
+        // Fullscreen video with OSD closed (empty currentcontrol label) -> open OSD
+        val fullscreenIdle = KodiProto.parseCurrentWindowState(
+            """{"id":1,"jsonrpc":"2.0","result":{"currentwindow":{"id":12005,"label":"Fullscreen video"},"currentcontrol":{"label":""}}}""",
+        )
+        assertTrue(KodiProto.shouldShowOsdForOk(fullscreenIdle))
+
+        // Fullscreen video with VideoOSD open and focused on Pause -> send Select, not ShowOSD
+        val fullscreenOsdOpen = KodiProto.parseCurrentWindowState(
+            """{"id":1,"jsonrpc":"2.0","result":{"currentwindow":{"id":12005,"label":"Fullscreen video"},"currentcontrol":{"label":"Pause"}}}""",
+        )
+        assertFalse(KodiProto.shouldShowOsdForOk(fullscreenOsdOpen))
+
+        // Fullscreen music visualisation with OSD closed -> open OSD
+        val visIdle = KodiProto.parseCurrentWindowState(
+            """{"id":1,"jsonrpc":"2.0","result":{"currentwindow":{"id":12006,"label":"Visualisation"},"currentcontrol":{"label":""}}}""",
+        )
+        assertTrue(KodiProto.shouldShowOsdForOk(visIdle))
+
+        // Standard menu window -> always Select
+        val homeMenu = KodiProto.parseCurrentWindowState(
+            """{"id":1,"jsonrpc":"2.0","result":{"currentwindow":{"id":10000,"label":"Home"},"currentcontrol":{"label":""}}}""",
+        )
+        assertFalse(KodiProto.shouldShowOsdForOk(homeMenu))
+        assertFalse(KodiProto.shouldShowOsdForOk(null))
+    }
 }

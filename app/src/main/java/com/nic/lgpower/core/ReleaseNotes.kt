@@ -11,6 +11,9 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(126, "1.73.3", "2026-12-26", listOf(
+            "Fixed Kodi remote OK, D-Pad (Up/Down/Left/Right), Back, and Play/Pause buttons to match native Android TV remote behavior: routes OK, D-Pad, and Back through Kodi 19+'s Input.ButtonEvent (KB keymap) so OK opens the playback OSD during fullscreen video (and selects buttons when OSD or menus are open), D-Pad seeks/navigates via Kodi's active window keymap, Back closes OSD or exits fullscreen cleanly, and Play/Pause starts the highlighted menu item when idle — with automatic fallbacks for older Kodi (< 19)",
+        )),
         Release(125, "1.73.2", "2026-12-26", listOf(
             "Fixed in-app Download & Install failing to open the Android package installer on the first try on low-RAM / Android Go tablets (such as Lenovo TB-7306F): switched to Android's native PackageInstaller.Session API with foreground-aware launch, automatic hardened ACTION_VIEW fallback, cached verified APK reuse, and automatic install resumption after granting 'Install unknown apps'",
             "Filtered the in-app update dialog's 'What's new' summary to show only Android App changes (hiding PC Server bullets and version headers) and reorganized GitHub Release notes so Android App changes appear above PC Server changes",

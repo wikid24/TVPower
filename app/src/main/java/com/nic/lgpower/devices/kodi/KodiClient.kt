@@ -76,6 +76,50 @@ class KodiClient(
         return mapRpcResult(code, text)
     }
 
+    /**
+     * Routes a navigation key press through Kodi 19+'s `Input.ButtonEvent` (`keymap = "KB"`)
+     * so Kodi applies its active window keymap (`keyboard.xml`) identically to a physical
+     * keyboard or Android TV remote (e.g. Left/Right seek and Back exits fullscreen during
+     * playback, while navigating normally in menus and an open OSD). Falls back to
+     * `Input.<fallbackInputAction>` on older Kodi (< 19).
+     */
+    fun sendKeyButton(
+        button: String,
+        fallbackInputAction: String,
+        address: String = deviceAddress,
+        creds: String = credentials,
+    ): CommandResult {
+        val (code, text) = postRpc(KodiProto.buttonEventJson(button, "KB"), address, creds)
+        if (code in 200..299 && text != null && !KodiProto.hasRpcError(text)) {
+            return CommandResult.Success
+        }
+        if (code == 401 || code == 403 || code < 0) {
+            return mapRpcResult(code, text)
+        }
+        return sendInput(fallbackInputAction, address, creds)
+    }
+
+    /**
+     * Sends a context-aware OK/Enter press matching a physical Android TV or keyboard remote:
+     * routes `"return"` through Kodi's `"KB"` keymap via `Input.ButtonEvent` (Kodi 19+) so
+     * menus, dialogs, and an open OSD execute `Select`, while fullscreen video/music opens the
+     * playback OSD. Falls back on older Kodi (< 19) by inspecting `GUI.GetProperties` and
+     * sending `Input.ShowOSD` during unfocused fullscreen playback or `Input.Select` otherwise.
+     */
+    fun sendOk(address: String = deviceAddress, creds: String = credentials): CommandResult {
+        val (code, text) = postRpc(KodiProto.buttonEventJson("return", "KB"), address, creds)
+        if (code in 200..299 && text != null && !KodiProto.hasRpcError(text)) {
+            return CommandResult.Success
+        }
+        if (code == 401 || code == 403 || code < 0) {
+            return mapRpcResult(code, text)
+        }
+        val (wCode, wText) = postRpc(KodiProto.getCurrentWindowJson(), address, creds, timeoutMs = 1_500L)
+        val winState = if (wCode in 200..299 && wText != null) KodiProto.parseCurrentWindowState(wText) else null
+        val fallbackAction = if (KodiProto.shouldShowOsdForOk(winState)) "ShowOSD" else "Select"
+        return sendInput(fallbackAction, address, creds)
+    }
+
     fun sendText(text: String, address: String = deviceAddress, creds: String = credentials): CommandResult {
         if (text.isEmpty()) return CommandResult.Success
         val (code, body) = postRpc(KodiProto.sendTextJson(text), address, creds)
@@ -185,9 +229,24 @@ class KodiClient(
     }
 
     fun playPause(address: String = deviceAddress, creds: String = credentials): CommandResult {
-        val pid = activePlayerId(address, creds)
-        val (code, text) = postRpc(KodiProto.playerPlayPauseJson(pid), address, creds)
-        return mapRpcResult(code, text)
+        val (pCode, pText) = postRpc(KodiProto.getActivePlayersJson(), address, creds, timeoutMs = 1_500L)
+        if (pCode == 401 || pCode == 403 || pCode < 0) {
+            return mapRpcResult(pCode, pText)
+        }
+        val pid = if (pCode in 200..299 && pText != null) KodiProto.parseActivePlayerId(pText) else null
+        if (pid != null) {
+            val (code, text) = postRpc(KodiProto.playerPlayPauseJson(pid), address, creds)
+            return mapRpcResult(code, text)
+        }
+        // Nothing playing: start playback of the currently highlighted menu item (matching Android TV Play/Pause).
+        val (code, text) = postRpc(KodiProto.buttonEventJson("play_pause", "KB"), address, creds)
+        if (code in 200..299 && text != null && !KodiProto.hasRpcError(text)) {
+            return CommandResult.Success
+        }
+        if (code == 401 || code == 403 || code < 0) {
+            return mapRpcResult(code, text)
+        }
+        return executeAction("play", address, creds)
     }
 
     fun stop(address: String = deviceAddress, creds: String = credentials): CommandResult {
