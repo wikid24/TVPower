@@ -1,5 +1,11 @@
 # TV Power PC Server Changelog
 
+## v2.5.2 (2026-12-26)
+- **WirePlumber (`wpctl`) Audio Control fallback on Linux:** automatically falls back to `wpctl` when `pactl` (`pulseaudio-utils`) is not installed (such as stock Ubuntu 24.04+ Desktop), restoring full volume, mute, and audio output switching out of the box.
+- **`wget` HTTPS-only updater fallback on Linux:** `--check-update` and `--update` automatically fall back to `wget --https-only` with strict GitHub redirect-host verification when `curl` is not preinstalled (such as stock Ubuntu Desktop).
+- **Fixed Fedora 45+ (RPM 6.x) self-updates:** passed `--nosignature` to `rpm -Uvh` during `tvpower-server --update` so unsigned GitHub Release `.rpm` upgrades succeed on RPM 6.x systems.
+- **Automated 4-distro Linux CI & E2E smoke test:** added `.github/workflows/linux-test.yml` and `pc-server/packaging/e2e-smoke.py` to test `.deb`, `.rpm`, `.pkg.tar.zst`, and `.AppImage` across Ubuntu, Debian, Fedora, and Arch on every PC Server change.
+
 ## v2.5.1 (2026-12-26)
 - **Fixed Linux Audio Output Switching (`pactl`):** moved `--` before the `set-default-sink` and `move-sink-input` subcommands (`pactl -- set-default-sink <sink>`) so PipeWire/PulseAudio sink switching and stream migration succeed cleanly.
 - **Fixed Linux `/dev/uinput` activation on distros with modular `uinput`:** shipped `tvpower-uinput.conf` into `modules-load.d` (`.deb`, Arch `.pkg.tar.zst`, `.rpm`, `PKGBUILD`, and `--install-service`), added `modprobe uinput`, and switched to `udevadm trigger --subsystem-match=misc --sysname-match=uinput` so Wayland/X11 mouse, keyboard, and virtual Xbox 360 gamepad access works immediately without rebooting.

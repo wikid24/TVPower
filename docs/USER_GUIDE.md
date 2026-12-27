@@ -142,7 +142,7 @@ Download the standalone Rust companion from [GitHub Releases](../../releases/lat
   - **Recommended:** Accept the one-time **Install Windows Service** prompt (or enable it from the tray menu) so TV Power starts automatically on boot and can control **elevated/Administrator apps, UAC prompts, and the Windows login screen**.
 - **Ubuntu / Debian / Mint:** `sudo apt install ./tvpower-server_*_amd64.deb`
 - **Arch / Manjaro:** `sudo pacman -U ./tvpower-server-*-x86_64.pkg.tar.zst`
-- **Fedora / openSUSE:** `sudo dnf install ./tvpower-server-*.rpm`
+- **Fedora / openSUSE:** `sudo dnf install --nogpgcheck ./tvpower-server-*.rpm`
 - **Portable Linux:** `chmod +x TVPower-Server-*.AppImage && ./TVPower-Server-*.AppImage`
 
 <details>

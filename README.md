@@ -45,7 +45,7 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 - **Linux PC Server:**
   - **Ubuntu / Debian / Mint / Pop!_OS:** `.deb` (`sudo apt install ./tvpower-server_*_amd64.deb`)
   - **Arch / Manjaro / EndeavourOS:** `.pkg.tar.zst` (`sudo pacman -U ./tvpower-server-*-x86_64.pkg.tar.zst`)
-  - **Fedora / openSUSE / RHEL:** `.rpm` (`sudo dnf install ./tvpower-server-*.rpm`)
+  - **Fedora / openSUSE / RHEL:** `.rpm` (`sudo dnf install --nogpgcheck ./tvpower-server-*.rpm`)
   - **Portable (any distro):** `.AppImage` (`chmod +x` and run)
 
 ## Quick Setup

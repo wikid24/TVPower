@@ -25,7 +25,7 @@ Download from the [GitHub Releases](../../releases/latest) page:
 | **Windows 10/11** | `tvpower-server-windows-x86_64-<ver>.exe` | Double-click to run (no install needed) |
 | **Ubuntu / Debian / Mint / Pop!_OS** | `tvpower-server_<ver>_amd64.deb` | `sudo apt install ./tvpower-server_*_amd64.deb` |
 | **Arch / Manjaro / EndeavourOS** | `tvpower-server-<ver>-1-x86_64.pkg.tar.zst` | `sudo pacman -U ./tvpower-server-*-x86_64.pkg.tar.zst` *(or `makepkg -si` using [PKGBUILD](packaging/arch/PKGBUILD))* |
-| **Fedora / openSUSE / RHEL** | `tvpower-server-<ver>-1.x86_64.rpm` | `sudo dnf install ./tvpower-server-*.rpm` |
+| **Fedora / openSUSE / RHEL** | `tvpower-server-<ver>-1.x86_64.rpm` | `sudo dnf install --nogpgcheck ./tvpower-server-*.rpm` |
 | **Any Linux Distro (Portable)** | `TVPower-Server-<ver>-x86_64.AppImage` | `chmod +x TVPower-Server-*.AppImage && ./TVPower-Server-*.AppImage` |
 
 **Windows Service location:** If you enable the optional Windows Service, the executable is installed to `C:\ProgramData\TVPowerServer\tvpower-server.exe` (registered as `TVPowerPcService`), and you can delete the downloaded `.exe` afterwards.
@@ -44,5 +44,5 @@ cargo build --release
 
 To build all Linux packages locally on Ubuntu/Debian:
 ```bash
-./packaging/build-linux-packages.sh 2.5.1 target/release/tvpower-server dist
+./packaging/build-linux-packages.sh 2.5.2 target/release/tvpower-server dist
 ```

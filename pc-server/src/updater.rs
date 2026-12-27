@@ -1,6 +1,6 @@
 //! Zero-dependency GitHub Releases version checker & binary downloader.
 //! - Windows: native WinHTTP (OS TLS, system proxy, follows redirects, 0 crates).
-//! - Linux: `curl -fsSL` (standard on Linux distros, 0 crates).
+//! - Linux: `curl -fsSL` with automatic `wget --https-only` fallback (stock Ubuntu Desktop ships `wget` without `curl`, 0 crates).
 
 use std::fs::File;
 use std::io::Write;
@@ -665,7 +665,56 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
     }
 }
 
-// ── Linux curl HTTPS client ──────────────────────────────────────────────────
+// ── Linux curl / wget HTTPS client ───────────────────────────────────────────
+
+/// Verifies that every `Location:` redirect printed by `wget` on stderr stays on a trusted GitHub HTTPS domain.
+#[allow(dead_code)]
+fn verify_wget_redirects(stderr: &str) -> Result<(), String> {
+    for line in stderr.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("Location:") {
+            let target = rest
+                .trim()
+                .split_whitespace()
+                .next()
+                .unwrap_or("");
+            if !is_trusted_github_url(target) {
+                return Err(format!("Refused untrusted redirect host: {}", target));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn https_get_bytes_wget(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<u8>, String> {
+    use std::process::Command;
+    let mut cmd = Command::new("wget");
+    cmd.args([
+        "--https-only",
+        "--max-redirect=5",
+        "--timeout=15",
+        "--tries=1",
+        "-U",
+        &format!("TVPower-Server/{}", CURRENT_VERSION),
+    ]);
+    if github_api {
+        cmd.arg("--header=Accept: application/vnd.github+json");
+    }
+    cmd.args(["-O", "-", "--", url]);
+    let out = cmd
+        .output()
+        .map_err(|e| format!("Could not run curl or wget to check updates: {}", e))?;
+    let stderr_text = String::from_utf8_lossy(&out.stderr);
+    if !out.status.success() {
+        return Err(format!("Download failed: {}", stderr_text.trim()));
+    }
+    verify_wget_redirects(&stderr_text)?;
+    if out.stdout.len() > max_bytes {
+        return Err("Downloaded payload exceeded maximum allowed size".into());
+    }
+    Ok(out.stdout)
+}
 
 #[cfg(not(windows))]
 fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<u8>, String> {
@@ -697,9 +746,13 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
     }
     cmd.arg("--");
     cmd.arg(url);
-    let out = cmd
-        .output()
-        .map_err(|e| format!("Could not run curl to check updates: {}", e))?;
+    let out = match cmd.output() {
+        Ok(o) => o,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return https_get_bytes_wget(url, github_api, max_bytes);
+        }
+        Err(e) => return Err(format!("Could not run curl to check updates: {}", e)),
+    };
     if !out.status.success() {
         return Err(format!(
             "Download failed: {}",
@@ -728,6 +781,22 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wget_redirect_verification_enforces_trusted_github_hosts() {
+        let ok_log = "--2026-12-26--  https://github.com/wikid24/TVPower/releases/latest\n\
+            HTTP request sent, awaiting response... 302 Found\n\
+            Location: https://objects.githubusercontent.com/github-production-release-asset/foo [following]\n\
+            200 OK\n";
+        assert!(verify_wget_redirects(ok_log).is_ok());
+
+        let evil_log = "HTTP request sent, awaiting response... 302 Found\n\
+            Location: https://evil.example.com/payload.deb [following]\n";
+        assert!(verify_wget_redirects(evil_log).is_err());
+
+        let downgrade_log = "Location: http://github.com/wikid24/TVPower [following]\n";
+        assert!(verify_wget_redirects(downgrade_log).is_err());
+    }
 
     #[test]
     fn trusted_github_url_validation() {

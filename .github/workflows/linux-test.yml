@@ -1,0 +1,165 @@
+name: Linux Multi-Distro Test
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'pc-server/**'
+      - '.github/workflows/linux-test.yml'
+  pull_request:
+    branches: [master]
+    paths:
+      - 'pc-server/**'
+      - '.github/workflows/linux-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-e2e:
+    name: Build Linux Packages & Run Encrypted E2E
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pc-server
+
+      - name: Install packaging & Xvfb tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rpm zstd xvfb xauth libxtst6
+
+      - name: Run Rust unit tests & build all 4 Linux packages
+        working-directory: pc-server
+        run: |
+          SERVER_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+          cargo test
+          cargo build --release
+          chmod +x packaging/build-linux-packages.sh packaging/e2e-smoke.py
+          ./packaging/build-linux-packages.sh "${SERVER_VER}" target/release/tvpower-server dist
+
+      - name: Run encrypted V2 E2E test (X11 XTest via Xvfb)
+        working-directory: pc-server
+        run: |
+          xvfb-run -a python3 packaging/e2e-smoke.py self-test --bin ./target/release/tvpower-server
+
+      - name: Run encrypted V2 E2E test (/dev/uinput + Xbox 360 gamepad if kernel module available)
+        working-directory: pc-server
+        run: |
+          if sudo modprobe uinput 2>/dev/null && [ -e /dev/uinput ]; then
+            sudo chmod 0666 /dev/uinput
+            python3 packaging/e2e-smoke.py self-test --bin ./target/release/tvpower-server --expect-uinput
+          else
+            echo "Kernel uinput module not exposed on this hosted runner; skipping /dev/uinput gamepad check."
+          fi
+
+      - name: Upload built Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-test-packages
+          path: pc-server/dist/*
+          retention-days: 1
+
+  distro-matrix:
+    name: Distro Package Smoke (${{ matrix.name }})
+    needs: [build-and-e2e]
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu 24.04 (.deb + wget-only + AppImage)
+            image: ubuntu:24.04
+            kind: ubuntu-deb
+          - name: Debian Bookworm (.deb + curl + AppImage)
+            image: debian:bookworm-slim
+            kind: debian-deb
+          - name: Fedora Latest (.rpm + RPM 6.x + AppImage)
+            image: fedora:latest
+            kind: fedora-rpm
+          - name: Arch Linux (.pkg.tar.zst + pacman + AppImage)
+            image: archlinux:latest
+            kind: arch-pkg
+    steps:
+      - name: Download built Linux packages
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-test-packages
+          path: /tmp/tvpower-dist
+
+      - name: Verify Ubuntu 24.04 .deb (no curl, wget updater fallback) & AppImage
+        if: matrix.kind == 'ubuntu-deb'
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates wget
+          if command -v curl >/dev/null 2>&1; then
+            echo "Expected stock Ubuntu container without curl" >&2
+            exit 1
+          fi
+          dpkg -i /tmp/tvpower-dist/tvpower-server_*_amd64.deb
+          test -f /usr/lib/modules-load.d/tvpower-uinput.conf
+          test -f /lib/udev/rules.d/99-tvpower-uinput.rules
+          test -f /lib/systemd/system/tvpower-server.service
+          test -f /usr/share/icons/hicolor/scalable/apps/tvpower-server.svg
+          tvpower-server --version
+          tvpower-server --help | grep -q -- '--headless'
+          tvpower-server --check-update
+          chmod +x /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage
+          /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage --appimage-extract-and-run --version
+
+      - name: Verify Debian Bookworm .deb (curl updater) & AppImage
+        if: matrix.kind == 'debian-deb'
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates curl
+          dpkg -i /tmp/tvpower-dist/tvpower-server_*_amd64.deb
+          test -f /usr/lib/modules-load.d/tvpower-uinput.conf
+          test -f /lib/udev/rules.d/99-tvpower-uinput.rules
+          tvpower-server --version
+          tvpower-server --help | grep -q -- '--check-update'
+          tvpower-server --check-update
+          chmod +x /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage
+          /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage --appimage-extract-and-run --version
+
+      - name: Verify Fedora Latest .rpm (RPM 6.x --nosignature) & AppImage
+        if: matrix.kind == 'fedora-rpm'
+        run: |
+          rpm --version
+          rpm -Uvh --nosignature /tmp/tvpower-dist/tvpower-server-*-1.x86_64.rpm
+          rpm -q tvpower-server
+          test -f /usr/lib/modules-load.d/tvpower-uinput.conf
+          test -f /usr/lib/udev/rules.d/99-tvpower-uinput.rules
+          test -f /usr/lib/systemd/system/tvpower-server.service
+          tvpower-server --version
+          tvpower-server --help | grep -q -- '--update'
+          tvpower-server --check-update
+          chmod +x /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage
+          /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage --appimage-extract-and-run --version
+
+      - name: Verify Arch Linux .pkg.tar.zst (pacman hooks) & AppImage
+        if: matrix.kind == 'arch-pkg'
+        run: |
+          pacman -U --noconfirm /tmp/tvpower-dist/tvpower-server-*-x86_64.pkg.tar.zst
+          pacman -Q tvpower-server
+          test -f /usr/lib/modules-load.d/tvpower-uinput.conf
+          test -f /usr/lib/udev/rules.d/99-tvpower-uinput.rules
+          test -f /usr/lib/systemd/system/tvpower-server.service
+          tvpower-server --version
+          tvpower-server --help | grep -q -- '--install-service'
+          tvpower-server --check-update
+          chmod +x /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage
+          /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage --appimage-extract-and-run --version

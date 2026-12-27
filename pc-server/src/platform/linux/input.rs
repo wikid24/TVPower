@@ -963,7 +963,7 @@ impl InputBackend for LinuxInputBackend {
 
     fn capabilities(&self) -> u8 {
         let mut caps = 0u8;
-        if audio_media::has_pactl() {
+        if audio_media::has_audio_control() {
             caps |= CAP_AUDIO_CONTROL;
         }
         if audio_media::has_playerctl() {

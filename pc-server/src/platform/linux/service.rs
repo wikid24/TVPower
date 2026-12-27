@@ -134,7 +134,7 @@ pub fn check_for_updates(apply: bool) -> Result<(), String> {
     let managers: &[(&str, &[&str], &str, &[&str], &str)] = &[
         ("dpkg", &["-s", "tvpower-server"], ".deb", &["apt", "install", "-y"], "apt"),
         ("pacman", &["-Q", "tvpower-server"], ".pkg.tar.zst", &["pacman", "-U", "--noconfirm"], "pacman"),
-        ("rpm", &["-q", "tvpower-server"], ".rpm", &["rpm", "-Uvh"], "rpm"),
+        ("rpm", &["-q", "tvpower-server"], ".rpm", &["rpm", "-Uvh", "--nosignature"], "rpm"),
     ];
     for &(probe_bin, probe_args, ext, install_args, mgr_name) in managers {
         let installed = Command::new(probe_bin)
