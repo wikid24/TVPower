@@ -333,6 +333,9 @@ fun SmartHomeUi.showHomeAssistantConnectDialog(
             SmartDeviceKind.PLUG -> activity.getString(R.string.ha_kind_plug)
             SmartDeviceKind.SWITCH -> activity.getString(R.string.ha_kind_switch)
             SmartDeviceKind.BLIND -> activity.getString(R.string.ha_kind_blind)
+            SmartDeviceKind.FAN -> activity.getString(R.string.ha_kind_fan)
+            SmartDeviceKind.CLIMATE -> activity.getString(R.string.ha_kind_climate)
+            SmartDeviceKind.SCENE -> activity.getString(R.string.ha_kind_scene)
             else -> activity.getString(R.string.ha_kind_other)
         }
     }
@@ -343,9 +346,12 @@ fun SmartHomeUi.showHomeAssistantConnectDialog(
             val matchesFilter = when (activeFilter) {
                 "lights" -> item.device.kind == SmartDeviceKind.LIGHT
                 "switches" -> item.device.kind == SmartDeviceKind.SWITCH || item.device.kind == SmartDeviceKind.PLUG
+                "climate" -> item.device.kind == SmartDeviceKind.CLIMATE || item.device.kind == SmartDeviceKind.FAN
                 "other" -> item.device.kind != SmartDeviceKind.LIGHT &&
                     item.device.kind != SmartDeviceKind.SWITCH &&
-                    item.device.kind != SmartDeviceKind.PLUG
+                    item.device.kind != SmartDeviceKind.PLUG &&
+                    item.device.kind != SmartDeviceKind.CLIMATE &&
+                    item.device.kind != SmartDeviceKind.FAN
                 else -> true
             }
             if (!matchesFilter) return@filter false
@@ -425,6 +431,7 @@ fun SmartHomeUi.showHomeAssistantConnectDialog(
         "all" to R.string.ha_filter_all,
         "lights" to R.string.ha_filter_lights,
         "switches" to R.string.ha_filter_switches,
+        "climate" to R.string.ha_filter_climate,
         "other" to R.string.ha_filter_other,
     )
     val filterViews = ArrayList<Pair<String, TextView>>()

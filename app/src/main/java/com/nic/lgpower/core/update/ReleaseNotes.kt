@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(132, "1.75.1", "2026-12-28", listOf(
+            "Upgraded Home Assistant Smart Home UI with tailored controls & per-kind icons for every device type: Thermostats (climate.* target temperature stepper, dynamic HVAC mode pills & °C/°F auto-detection), Blinds/Covers (Open / Stop / Close & 0–100% position slider), Fans (0–100% speed slider), Switches & Plugs, and 1-tap Run buttons for stateless Scenes & Scripts",
+            "Made mixed Smart Home profiles safer & clearer: Lights On / Lights Off targets only lights when plugs, blinds, thermostats, or scenes are also present, and section labels automatically adapt to DEVICES (+ Add) with a Climate filter in the Home Assistant import dialog",
+        )),
         Release(131, "1.75.0", "2026-12-28", listOf(
             "Added local Home Assistant support: auto-discovers Home Assistant hubs via mDNS (_home-assistant._tcp.), authenticates with a Long-Lived Access Token over local HTTP/HTTPS (port 8123), and imports lights (brightness, Kelvin/mireds color temperature & RGB/HS color), switches, plugs, fans, blinds/covers, scenes, and scripts with searchable multi-select filtering and single-request batch state refresh across rooms, presets, widgets, and Lock Screen Remote",
             "Refactored internal remote drivers, media player controllers, Air Mouse pointer sink, LAN discovery coordinator, and per-device preference cleanup/backup exclusions for cleaner architecture and reliability across all supported devices",

@@ -47,7 +47,7 @@ Fast, ad-free, open-source Android remote for your TVs, streamers, media centers
 | **PC over Wi-Fi** | UDP `47890` | Run **PC Server** + 6-digit PIN | Sub-ms trackpad, Air Mouse, keyboard, Audio Switcher, Now Playing, Gamepad, Apps/Steam, WoL, HDMI Link |
 | **PC over Bluetooth** | BT Scan | Pair from inside TV Power | Native Bluetooth HID trackpad, Air Mouse, keyboard, Couch Remote *(works offline)* |
 | **Yeelight Lights** | LAN | Enable **LAN Control** in Yeelight app | Bulbs, room groups, brightness, color temp, RGB & scenes |
-| **Home Assistant** | mDNS `_home-assistant._tcp.` | **Long-Lived Access Token** (`8123`) | Lights (brightness, color temp, RGB), switches, plugs, blinds, scenes & scripts with single-request batch refresh |
+| **Home Assistant** | mDNS `_home-assistant._tcp.` | **Long-Lived Access Token** (`8123`) | Lights (brightness, color temp, RGB), thermostats (`climate.*` target temp & HVAC modes), fans (speed %), blinds (Open/Stop/Close + position %), switches/plugs, scenes & scripts with single-request batch refresh |
 
 </details>
 
@@ -173,8 +173,8 @@ Download the standalone Rust companion from [GitHub Releases](../../releases/lat
 ### Home Assistant
 1. In Home Assistant, open **Profile › Security › Long-lived access tokens** and create a token for TV Power.
 2. In TV Power, tap **Add Device** and select your discovered **Home Assistant** server *(or open **Add Smart Lights › Connect Home Assistant** / enter `IP:8123` manually)*.
-3. Paste your token, tap **Connect**, filter or search your entities, and import the lights, switches, plugs, fans, blinds/covers, scenes, or scripts you want to control.
-4. Organize imported devices into **Room Groups**, adjust brightness/color temp/RGB, and trigger devices or scenes from the app, **Quick Action widgets**, or **Lock Screen Remote**.
+3. Paste your token, tap **Connect**, filter or search your entities, and import the lights, thermostats (`climate.*`), fans, blinds/covers, switches, plugs, scenes, or scripts you want to control.
+4. Each device kind renders tailored controls (brightness/color temp/RGB for lights, target temp stepper & HVAC mode pills for thermostats, Open/Stop/Close + position slider for blinds, speed slider for fans, and 1-tap **Run** for scenes/scripts), while **Lights On / Lights Off** safely targets only lights in mixed profiles. Organize devices into **Room Groups** or assign them to **Quick Action widgets** and **Lock Screen Remote**.
 
 ### Yeelight LAN
 1. In the **Yeelight** app, open each bulb › **Settings › LAN Control** → **On**.

@@ -20,7 +20,9 @@ enum class SmartDeviceKind(val id: String, val label: String) {
     SWITCH("switch", "Switch"),
     PLUG("plug", "Plug"),
     BLIND("blind", "Blind"),
+    FAN("fan", "Fan"),
     CLIMATE("climate", "Climate"),
+    SCENE("scene", "Scene"),
     OTHER("other", "Device");
 
     companion object {
@@ -33,7 +35,10 @@ enum class SmartCapability(val id: String) {
     POWER("power"),
     BRIGHTNESS("brightness"),
     COLOR_TEMP("color_temp"),
-    COLOR_RGB("color_rgb");
+    COLOR_RGB("color_rgb"),
+    POSITION("position"),
+    FAN_SPEED("fan_speed"),
+    CLIMATE("climate");
 
     companion object {
         fun fromId(id: String?): SmartCapability? =
@@ -65,6 +70,20 @@ data class SmartDeviceState(
     val rgb: Int = 0xFFFFFF,
     val colorMode: Int = COLOR_MODE_CT,
     val updatedAtMs: Long = 0L,
+    /** 0–100% open position for covers/blinds, or 0–100% speed for fans. */
+    val position: Int = 100,
+    /** Live measured temperature for `climate.*` thermostats. */
+    val currentTemp: Float? = null,
+    /** Target setpoint temperature for `climate.*` thermostats. */
+    val targetTemp: Float? = null,
+    /** Current HVAC mode (`off`, `heat`, `cool`, `heat_cool`, `auto`, `dry`, `fan_only`). */
+    val hvacMode: String = "",
+    /** Supported HVAC modes advertised by the thermostat. */
+    val hvacModes: List<String> = emptyList(),
+    val minTemp: Float = 15f,
+    val maxTemp: Float = 30f,
+    val tempStep: Float = 0.5f,
+    val tempUnit: String = "°C",
 ) {
     companion object {
         const val COLOR_MODE_RGB = 1
@@ -117,6 +136,10 @@ sealed class SmartCommand {
     data class SetColorTemp(val kelvin: Int, val transitionMs: Int = 200) : SmartCommand()
     data class SetRgb(val rgb: Int, val transitionMs: Int = 200) : SmartCommand()
     data class ApplyScene(val scene: SmartScene, val transitionMs: Int = 300) : SmartCommand()
+    data class SetPosition(val percent: Int) : SmartCommand()
+    data object StopCover : SmartCommand()
+    data class SetClimateTemp(val temperature: Float) : SmartCommand()
+    data class SetHvacMode(val mode: String) : SmartCommand()
 }
 
 data class SmartDiscoveredDevice(

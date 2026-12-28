@@ -36,6 +36,7 @@ object HomeAssistantProto {
         "fan",
         "input_boolean",
         "cover",
+        "climate",
         "scene",
         "script",
     )
@@ -156,11 +157,13 @@ object HomeAssistantProto {
 
     private fun kindSortOrder(kind: SmartDeviceKind): Int = when (kind) {
         SmartDeviceKind.LIGHT -> 0
-        SmartDeviceKind.PLUG -> 1
-        SmartDeviceKind.SWITCH -> 2
+        SmartDeviceKind.CLIMATE -> 1
+        SmartDeviceKind.FAN -> 2
         SmartDeviceKind.BLIND -> 3
-        SmartDeviceKind.CLIMATE -> 4
-        SmartDeviceKind.OTHER -> 5
+        SmartDeviceKind.PLUG -> 4
+        SmartDeviceKind.SWITCH -> 5
+        SmartDeviceKind.SCENE -> 6
+        SmartDeviceKind.OTHER -> 7
     }
 
     /** Parses a single Home Assistant state JSON object (`GET /api/states/<entity_id>` or array element). */
@@ -186,6 +189,9 @@ object HomeAssistantProto {
             "switch" -> if (deviceClass == "outlet") SmartDeviceKind.PLUG else SmartDeviceKind.SWITCH
             "input_boolean" -> SmartDeviceKind.SWITCH
             "cover" -> SmartDeviceKind.BLIND
+            "fan" -> SmartDeviceKind.FAN
+            "climate" -> SmartDeviceKind.CLIMATE
+            "scene", "script" -> SmartDeviceKind.SCENE
             else -> SmartDeviceKind.OTHER
         }
 
@@ -193,40 +199,55 @@ object HomeAssistantProto {
         var minCt = DEFAULT_MIN_COLOR_TEMP
         var maxCt = DEFAULT_MAX_COLOR_TEMP
 
-        if (domain == "light") {
-            val colorModes = readStringSet(attrs.optJSONArray("supported_color_modes"))
-            if (colorModes.isNotEmpty()) {
-                val hasColor = colorModes.any { it in setOf("rgb", "rgbw", "rgbww", "hs", "xy") }
-                val hasCt = "color_temp" in colorModes || "rgbww" in colorModes
-                val hasBright = hasColor || hasCt || "brightness" in colorModes
-                if (hasBright) caps.add(SmartCapability.BRIGHTNESS)
-                if (hasCt) caps.add(SmartCapability.COLOR_TEMP)
-                if (hasColor) caps.add(SmartCapability.COLOR_RGB)
-            } else {
-                // Fallback for older HA integrations using legacy supported_features bitmask
-                val features = attrs.optInt("supported_features", 0)
-                if ((features and 1) != 0 || !attrs.isNull("brightness")) caps.add(SmartCapability.BRIGHTNESS)
-                if ((features and 2) != 0 || !attrs.isNull("color_temp_kelvin") || !attrs.isNull("color_temp")) {
-                    caps.add(SmartCapability.COLOR_TEMP)
+        when (domain) {
+            "light" -> {
+                val colorModes = readStringSet(attrs.optJSONArray("supported_color_modes"))
+                if (colorModes.isNotEmpty()) {
+                    val hasColor = colorModes.any { it in setOf("rgb", "rgbw", "rgbww", "hs", "xy") }
+                    val hasCt = "color_temp" in colorModes || "rgbww" in colorModes
+                    val hasBright = hasColor || hasCt || "brightness" in colorModes
+                    if (hasBright) caps.add(SmartCapability.BRIGHTNESS)
+                    if (hasCt) caps.add(SmartCapability.COLOR_TEMP)
+                    if (hasColor) caps.add(SmartCapability.COLOR_RGB)
+                } else {
+                    val features = attrs.optInt("supported_features", 0)
+                    if ((features and 1) != 0 || !attrs.isNull("brightness")) caps.add(SmartCapability.BRIGHTNESS)
+                    if ((features and 2) != 0 || !attrs.isNull("color_temp_kelvin") || !attrs.isNull("color_temp")) {
+                        caps.add(SmartCapability.COLOR_TEMP)
+                    }
+                    if ((features and 16) != 0 || attrs.has("rgb_color") || attrs.has("hs_color")) {
+                        caps.add(SmartCapability.COLOR_RGB)
+                    }
                 }
-                if ((features and 16) != 0 || attrs.has("rgb_color") || attrs.has("hs_color")) {
-                    caps.add(SmartCapability.COLOR_RGB)
+
+                val attrMinK = attrs.optInt("min_color_temp_kelvin", 0)
+                val attrMaxK = attrs.optInt("max_color_temp_kelvin", 0)
+                if (attrMinK in MIN_COLOR_TEMP..MAX_COLOR_TEMP && attrMaxK in attrMinK..MAX_COLOR_TEMP) {
+                    minCt = attrMinK
+                    maxCt = attrMaxK
+                } else {
+                    val minMireds = attrs.optInt("min_mireds", 0)
+                    val maxMireds = attrs.optInt("max_mireds", 0)
+                    if (minMireds in 50..1000 && maxMireds in minMireds..1000) {
+                        minCt = (1_000_000 / maxMireds).coerceIn(MIN_COLOR_TEMP, MAX_COLOR_TEMP)
+                        maxCt = (1_000_000 / minMireds).coerceIn(minCt, MAX_COLOR_TEMP)
+                    }
                 }
             }
-
-            // Color temperature bounds (prefer Kelvin, fallback to legacy mireds)
-            val attrMinK = attrs.optInt("min_color_temp_kelvin", 0)
-            val attrMaxK = attrs.optInt("max_color_temp_kelvin", 0)
-            if (attrMinK in MIN_COLOR_TEMP..MAX_COLOR_TEMP && attrMaxK in attrMinK..MAX_COLOR_TEMP) {
-                minCt = attrMinK
-                maxCt = attrMaxK
-            } else {
-                val minMireds = attrs.optInt("min_mireds", 0)
-                val maxMireds = attrs.optInt("max_mireds", 0)
-                if (minMireds in 50..1000 && maxMireds in minMireds..1000) {
-                    minCt = (1_000_000 / maxMireds).coerceIn(MIN_COLOR_TEMP, MAX_COLOR_TEMP)
-                    maxCt = (1_000_000 / minMireds).coerceIn(minCt, MAX_COLOR_TEMP)
+            "cover" -> {
+                val features = attrs.optInt("supported_features", 0)
+                if ((features and 4) != 0 || !attrs.isNull("current_position")) {
+                    caps.add(SmartCapability.POSITION)
                 }
+            }
+            "fan" -> {
+                val features = attrs.optInt("supported_features", 0)
+                if ((features and 1) != 0 || !attrs.isNull("percentage")) {
+                    caps.add(SmartCapability.FAN_SPEED)
+                }
+            }
+            "climate" -> {
+                caps.add(SmartCapability.CLIMATE)
             }
         }
 
@@ -275,6 +296,7 @@ object HomeAssistantProto {
         val online = stateStr.isNotEmpty() && stateStr != "unavailable" && stateStr != "unknown"
         val isOn = when (domain) {
             "cover" -> stateStr == "open" || stateStr == "opening"
+            "climate" -> online && stateStr != "off"
             "scene" -> false
             else -> stateStr == "on"
         }
@@ -308,6 +330,45 @@ object HomeAssistantProto {
             }
         }
 
+        val position = when (domain) {
+            "cover" -> if (!attrs.isNull("current_position")) attrs.optInt("current_position", if (isOn) 100 else 0).coerceIn(0, 100) else if (isOn) 100 else 0
+            "fan" -> if (!attrs.isNull("percentage")) attrs.optInt("percentage", if (isOn) 100 else 0).coerceIn(0, 100) else if (isOn) 100 else 0
+            else -> 100
+        }
+
+        var currentTemp: Float? = null
+        var targetTemp: Float? = null
+        var hvacMode = ""
+        var hvacModes: List<String> = emptyList()
+        var minTemp = 15f
+        var maxTemp = 30f
+        var tempStep = 0.5f
+        var tempUnit = "°C"
+
+        if (domain == "climate") {
+            hvacMode = if (online) stateStr else "off"
+            hvacModes = readStringSet(attrs.optJSONArray("hvac_modes")).toList()
+            currentTemp = optFloatOrNull(attrs, "current_temperature")
+            targetTemp = optFloatOrNull(attrs, "temperature")
+                ?: optFloatOrNull(attrs, "target_temp_high")
+                ?: optFloatOrNull(attrs, "target_temp_low")
+            val rawMin = optFloatOrNull(attrs, "min_temp")
+            val rawMax = optFloatOrNull(attrs, "max_temp")
+            val looksFahrenheit = (rawMin != null && rawMin > 40f) ||
+                (rawMax != null && rawMax > 45f) ||
+                (targetTemp != null && targetTemp > 45f) ||
+                (currentTemp != null && currentTemp > 45f)
+            tempUnit = if (looksFahrenheit) "°F" else "°C"
+            minTemp = rawMin ?: if (looksFahrenheit) 50f else 15f
+            maxTemp = (rawMax ?: if (looksFahrenheit) 90f else 30f).coerceAtLeast(minTemp + 1f)
+            val rawStep = optFloatOrNull(attrs, "target_temp_step")
+            tempStep = when {
+                rawStep != null && rawStep in 0.1f..5f -> rawStep
+                looksFahrenheit -> 1f
+                else -> 0.5f
+            }
+        }
+
         return SmartDeviceState(
             online = online,
             isOn = isOn,
@@ -316,7 +377,22 @@ object HomeAssistantProto {
             rgb = rgb,
             colorMode = colorMode,
             updatedAtMs = nowMs,
+            position = position,
+            currentTemp = currentTemp,
+            targetTemp = targetTemp,
+            hvacMode = hvacMode,
+            hvacModes = hvacModes,
+            minTemp = minTemp,
+            maxTemp = maxTemp,
+            tempStep = tempStep,
+            tempUnit = tempUnit,
         )
+    }
+
+    private fun optFloatOrNull(obj: JSONObject, key: String): Float? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val d = obj.optDouble(key, Double.NaN)
+        return if (d.isNaN() || d.isInfinite()) null else d.toFloat()
     }
 
     /**
@@ -336,7 +412,35 @@ object HomeAssistantProto {
             "cover" -> when (command) {
                 is SmartCommand.SetPower -> ServiceCall("cover", if (command.on) "open_cover" else "close_cover", payload.toString())
                 is SmartCommand.Toggle -> ServiceCall("cover", "toggle", payload.toString())
+                is SmartCommand.SetPosition -> {
+                    payload.put("position", command.percent.coerceIn(0, 100))
+                    ServiceCall("cover", "set_cover_position", payload.toString())
+                }
+                is SmartCommand.StopCover -> ServiceCall("cover", "stop_cover", payload.toString())
                 is SmartCommand.ApplyScene -> ServiceCall("cover", if (command.scene.powerOn) "open_cover" else "close_cover", payload.toString())
+                else -> null
+            }
+            "fan" -> when (command) {
+                is SmartCommand.SetPower -> ServiceCall("fan", if (command.on) "turn_on" else "turn_off", payload.toString())
+                is SmartCommand.Toggle -> ServiceCall("fan", "toggle", payload.toString())
+                is SmartCommand.SetPosition -> {
+                    payload.put("percentage", command.percent.coerceIn(0, 100))
+                    ServiceCall("fan", "set_percentage", payload.toString())
+                }
+                is SmartCommand.ApplyScene -> ServiceCall("fan", if (command.scene.powerOn) "turn_on" else "turn_off", payload.toString())
+                else -> null
+            }
+            "climate" -> when (command) {
+                is SmartCommand.SetPower -> ServiceCall("climate", if (command.on) "turn_on" else "turn_off", payload.toString())
+                is SmartCommand.SetClimateTemp -> {
+                    val rounded = (command.temperature * 10f).roundToInt() / 10.0
+                    payload.put("temperature", rounded)
+                    ServiceCall("climate", "set_temperature", payload.toString())
+                }
+                is SmartCommand.SetHvacMode -> {
+                    payload.put("hvac_mode", command.mode.trim().lowercase(Locale.US))
+                    ServiceCall("climate", "set_hvac_mode", payload.toString())
+                }
                 else -> null
             }
             "scene" -> when (command) {
@@ -351,7 +455,7 @@ object HomeAssistantProto {
                 is SmartCommand.ApplyScene -> ServiceCall("script", if (command.scene.powerOn) "turn_on" else "turn_off", payload.toString())
                 else -> null
             }
-            else -> when (command) { // switch, fan, input_boolean
+            else -> when (command) { // switch, input_boolean
                 is SmartCommand.SetPower -> ServiceCall(domain, if (command.on) "turn_on" else "turn_off", payload.toString())
                 is SmartCommand.Toggle -> ServiceCall(domain, "toggle", payload.toString())
                 is SmartCommand.ApplyScene -> ServiceCall(domain, if (command.scene.powerOn) "turn_on" else "turn_off", payload.toString())
@@ -364,7 +468,7 @@ object HomeAssistantProto {
         device: SmartDevice,
         payload: JSONObject,
         command: SmartCommand,
-    ): ServiceCall {
+    ): ServiceCall? {
         fun addTransition(ms: Int) {
             if (ms > 0) {
                 val secs = (ms.coerceIn(50, 5000) / 1000.0)
@@ -427,6 +531,7 @@ object HomeAssistantProto {
                     ServiceCall("light", "turn_on", payload.toString())
                 }
             }
+            else -> null
         }
     }
 

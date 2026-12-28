@@ -93,9 +93,14 @@ class SmartHomePanel(
         val card: LinearLayout,
         val iconBg: ImageView,
         val status: TextView,
-        val powerBtn: ImageButton,
+        val powerBtn: ImageButton?,
+        val runBtn: TextView?,
         val brightBar: SeekBar?,
         val brightLabel: TextView?,
+        val positionBar: SeekBar?,
+        val positionLabel: TextView?,
+        val climateTargetView: TextView?,
+        val climateModeChips: Map<String, TextView>,
     )
 
     private val groupCards = ArrayList<GroupCardRefs>()
@@ -134,7 +139,13 @@ class SmartHomePanel(
         }
         for (dev in devices) {
             sb.append("D:").append(dev.id).append(':').append(dev.name)
-                .append(':').append(dev.capabilities.size).append(';')
+                .append(':').append(dev.kind.id)
+                .append(':').append(dev.capabilities.size)
+            if (dev.kind == SmartDeviceKind.CLIMATE) {
+                val modes = controller.stateOf(dev.id)?.hvacModes.orEmpty()
+                if (modes.isNotEmpty()) sb.append(':').append(modes.joinToString(","))
+            }
+            sb.append(';')
         }
         return sb.toString()
     }
@@ -173,8 +184,12 @@ class SmartHomePanel(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).also { it.bottomMargin = dp(16f) }
         }
+        val hasLights = devices.any { it.kind == SmartDeviceKind.LIGHT }
+        val hasNonLights = devices.any { it.kind != SmartDeviceKind.LIGHT }
+        val mixedProfile = hasLights && hasNonLights
+
         val btnAllOn = TextView(activity).apply {
-            text = activity.getString(R.string.lights_all_on)
+            text = activity.getString(if (mixedProfile) R.string.ha_lights_all_on else R.string.lights_all_on)
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -190,7 +205,7 @@ class SmartHomePanel(
             }
         }
         val btnAllOff = TextView(activity).apply {
-            text = activity.getString(R.string.lights_all_off)
+            text = activity.getString(if (mixedProfile) R.string.ha_lights_all_off else R.string.lights_all_off)
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -328,7 +343,11 @@ class SmartHomePanel(
         }
         val chevronText = if (lightsCollapsed) "▸" else "▾"
         collapseToggle.addView(TextView(activity).apply {
-            text = activity.getString(R.string.lights_header_count_fmt, devices.size, chevronText)
+            text = activity.getString(
+                if (hasNonLights) R.string.ha_devices_header_count_fmt else R.string.lights_header_count_fmt,
+                devices.size,
+                chevronText,
+            )
             textSize = 11.5f
             letterSpacing = 0.08f
             setTypeface(null, Typeface.BOLD)
@@ -348,7 +367,7 @@ class SmartHomePanel(
         }
         lightsHeader.addView(collapseToggle)
         lightsHeader.addView(TextView(activity).apply {
-            text = activity.getString(R.string.lights_add_light_btn)
+            text = activity.getString(if (hasNonLights) R.string.ha_add_device_btn else R.string.lights_add_light_btn)
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(accent)
@@ -1064,7 +1083,12 @@ class SmartHomePanel(
             isFocusable = true
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                controller.toggleDevice(device)
+                if (device.kind == SmartDeviceKind.SCENE) {
+                    controller.triggerScene(device)
+                    Toast.makeText(activity, activity.getString(R.string.ha_triggered_toast_fmt, device.name), Toast.LENGTH_SHORT).show()
+                } else {
+                    controller.toggleDevice(device)
+                }
             }
             setOnLongClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -1098,7 +1122,7 @@ class SmartHomePanel(
         }
 
         val icon = ImageView(activity).apply {
-            setImageResource(R.drawable.ic_lightbulb)
+            setImageResource(SmartHomeUi.iconResForKind(device.kind))
             val pad = dp(7f)
             setPadding(pad, pad, pad, pad)
             layoutParams = LinearLayout.LayoutParams(dp(34f), dp(34f)).also {
@@ -1152,22 +1176,47 @@ class SmartHomePanel(
             }
         }
 
-        val powerBtn = ImageButton(activity).apply {
-            setImageResource(R.drawable.ic_power)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
-            layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f))
-            setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                controller.toggleDevice(device)
-            }
-        }
-
         topRow.addView(dragHandle)
         topRow.addView(icon)
         topRow.addView(textCol)
         topRow.addView(tuneBtn)
-        topRow.addView(powerBtn)
+
+        var powerBtn: ImageButton? = null
+        var runBtn: TextView? = null
+        if (device.kind == SmartDeviceKind.SCENE) {
+            runBtn = TextView(activity).apply {
+                text = activity.getString(R.string.ha_run_btn)
+                textSize = 12.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(accent)
+                setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
+                background = GradientDrawable().apply {
+                    cornerRadius = 10f * d
+                    setColor(ColorUtil.mix(theme.surfaceBg, accent, 0.18f))
+                    setStroke(dp(1f), ColorUtil.mix(theme.surfaceBg, accent, 0.50f))
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    controller.triggerScene(device)
+                    Toast.makeText(activity, activity.getString(R.string.ha_triggered_toast_fmt, device.name), Toast.LENGTH_SHORT).show()
+                }
+            }
+            topRow.addView(runBtn)
+        } else {
+            powerBtn = ImageButton(activity).apply {
+                setImageResource(R.drawable.ic_power)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+                layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f))
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    controller.toggleDevice(device)
+                }
+            }
+            topRow.addView(powerBtn)
+        }
         card.addView(topRow)
 
         var brightBar: SeekBar? = null
@@ -1225,7 +1274,210 @@ class SmartHomePanel(
             brightLabel = pctTv
         }
 
-        return DeviceCardRefs(device, card, icon, status, powerBtn, brightBar, brightLabel)
+        // Blinds: Open / Stop / Close quick row
+        if (device.kind == SmartDeviceKind.BLIND) {
+            val blindRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).also {
+                    it.topMargin = dp(8f)
+                    it.marginStart = dp(4f)
+                }
+            }
+            fun blindPill(resId: Int, marginEndDp: Float, onTap: () -> Unit) = TextView(activity).apply {
+                text = activity.getString(resId)
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(theme.primaryText)
+                setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+                background = GradientDrawable().apply {
+                    cornerRadius = 9f * d
+                    setColor(ColorUtil.withAlpha(theme.windowBg, 0xCC))
+                    setStroke(dp(1f), theme.btnGhostBorder)
+                }
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also {
+                    if (marginEndDp > 0f) it.marginEnd = dp(marginEndDp)
+                }
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    onTap()
+                }
+            }
+            blindRow.addView(blindPill(R.string.ha_blind_open, 6f) { controller.setDevicePower(device, true) })
+            blindRow.addView(blindPill(R.string.ha_blind_stop, 6f) { controller.stopCover(device) })
+            blindRow.addView(blindPill(R.string.ha_blind_close, 0f) { controller.setDevicePower(device, false) })
+            card.addView(blindRow)
+        }
+
+        // Cover Position or Fan Speed inline slider
+        var positionBar: SeekBar? = null
+        var positionLabel: TextView? = null
+        if (device.supports(SmartCapability.POSITION) || device.supports(SmartCapability.FAN_SPEED)) {
+            val posDragKey = "pos:${device.id}"
+            val sliderRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).also {
+                    it.topMargin = dp(6f)
+                    it.marginStart = dp(4f)
+                }
+            }
+            val sb = SeekBar(activity).apply {
+                max = 100
+                progress = 100
+                progressTintList = ColorStateList.valueOf(SmartHomeUi.mutedTrackColor(activity, theme))
+                thumbTintList = ColorStateList.valueOf(SmartHomeUi.mutedThumbColor(activity, theme))
+                progressBackgroundTintList = ColorStateList.valueOf(theme.switchTrackOff)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val pctTv = TextView(activity).apply {
+                text = "100%"
+                textSize = 11.5f
+                setTextColor(theme.secondaryText)
+                gravity = Gravity.END
+                layoutParams = LinearLayout.LayoutParams(dp(40f), LinearLayout.LayoutParams.WRAP_CONTENT)
+            }
+            sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                    activeDragKey = posDragKey
+                }
+
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val pct = progress.coerceIn(0, 100)
+                    pctTv.text = "$pct%"
+                    if (fromUser) {
+                        controller.setDevicePosition(device, pct, device.id, immediate = false)
+                    }
+                }
+
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    val pct = (seekBar?.progress ?: 0).coerceIn(0, 100)
+                    activeDragKey = null
+                    controller.setDevicePosition(device, pct, device.id, immediate = true)
+                }
+            })
+            sliderRow.addView(sb)
+            sliderRow.addView(pctTv)
+            card.addView(sliderRow)
+            positionBar = sb
+            positionLabel = pctTv
+        }
+
+        // Climate Thermostat inline controls (− / Target Temp / + and quick HVAC modes)
+        var climateTargetView: TextView? = null
+        val climateModeChips = LinkedHashMap<String, TextView>()
+        if (device.supports(SmartCapability.CLIMATE)) {
+            val stepRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).also {
+                    it.topMargin = dp(8f)
+                    it.marginStart = dp(4f)
+                }
+            }
+            val targetTv = TextView(activity).apply {
+                text = "—"
+                textSize = 15f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(theme.primaryText)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            fun tempStepBtn(label: String, dir: Float) = TextView(activity).apply {
+                text = label
+                textSize = 17f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setTextColor(theme.primaryText)
+                background = GradientDrawable().apply {
+                    cornerRadius = 9f * d
+                    setColor(ColorUtil.withAlpha(theme.windowBg, 0xCC))
+                    setStroke(dp(1f), theme.btnGhostBorder)
+                }
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(dp(44f), dp(32f))
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    val cur = controller.stateOf(device.id) ?: SmartDeviceState(online = true)
+                    val base = cur.targetTemp ?: cur.currentTemp ?: ((cur.minTemp + cur.maxTemp) / 2f)
+                    controller.setClimateTargetTemp(device, base + dir * cur.tempStep)
+                }
+            }
+            stepRow.addView(tempStepBtn("−", -1f))
+            stepRow.addView(targetTv)
+            stepRow.addView(tempStepBtn("+", 1f))
+            card.addView(stepRow)
+            climateTargetView = targetTv
+
+            val initialModes = controller.stateOf(device.id)?.hvacModes
+                ?.takeIf { it.isNotEmpty() }
+                ?: listOf("off", "heat", "cool", "auto")
+            val modesScroll = HorizontalScrollView(activity).apply {
+                isHorizontalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).also {
+                    it.topMargin = dp(7f)
+                    it.marginStart = dp(4f)
+                }
+            }
+            val modesRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            initialModes.forEachIndexed { idx, mode ->
+                val chip = TextView(activity).apply {
+                    text = SmartHomeUi.hvacModeLabel(activity, mode)
+                    textSize = 11.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+                    isClickable = true
+                    isFocusable = true
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).also { if (idx > 0) it.marginStart = dp(6f) }
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        controller.setClimateHvacMode(device, mode)
+                    }
+                }
+                climateModeChips[mode] = chip
+                modesRow.addView(chip)
+            }
+            modesScroll.addView(modesRow)
+            card.addView(modesScroll)
+        }
+
+        return DeviceCardRefs(
+            device = device,
+            card = card,
+            iconBg = icon,
+            status = status,
+            powerBtn = powerBtn,
+            runBtn = runBtn,
+            brightBar = brightBar,
+            brightLabel = brightLabel,
+            positionBar = positionBar,
+            positionLabel = positionLabel,
+            climateTargetView = climateTargetView,
+            climateModeChips = climateModeChips,
+        )
     }
 
     private fun startLightDrag(view: View, payload: DragPayload) {
@@ -1263,9 +1515,11 @@ class SmartHomePanel(
         val states = controller.statesSnapshot()
         val byId = devices.associateBy { it.id }
 
-        val anyOn = devices.any { states[it.id]?.isOn == true }
+        val allTargets = controller.allPowerTargets(devices)
+        val anyOn = allTargets.any { states[it.id]?.isOn == true }
         val onBorder = theme.btnGhostBorderPressed
         val stroke1 = dp(1f)
+        val accent = uiAccent(theme)
 
         // Calm, clean All On / All Off styling (OLED-friendly, matching ic_power icon)
         val allOnTint = if (anyOn) theme.pillLabelText else theme.secondaryText
@@ -1274,7 +1528,7 @@ class SmartHomePanel(
             SmartHomeUi.attachLeadingIcon(this, R.drawable.ic_power, dp(16f), allOnTint, dp(6f))
             updateRoundedBg(this, 12f * d, theme.surfaceBg, stroke1, if (anyOn) onBorder else theme.btnGhostBorder)
         }
-        val allOffTint = if (!anyOn && devices.isNotEmpty()) theme.pillLabelText else theme.secondaryText
+        val allOffTint = if (!anyOn && allTargets.isNotEmpty()) theme.pillLabelText else theme.secondaryText
         allOffBtn?.apply {
             setTextColor(allOffTint)
             SmartHomeUi.attachLeadingIcon(this, R.drawable.ic_power, dp(16f), ColorUtil.withAlpha(allOffTint, 0x99), dp(6f))
@@ -1330,33 +1584,66 @@ class SmartHomePanel(
             val st = states[ref.device.id]
             val isOn = st?.isOn == true
             val online = st?.online == true
-            val iconTint = when {
-                !isOn -> theme.secondaryText
-                st.colorMode == SmartDeviceState.COLOR_MODE_RGB -> (0xFF000000.toInt() or (st.rgb and 0xFFFFFF))
-                else -> SmartHomeUi.SOFT_BULB_WARM
+            val iconTint = when (ref.device.kind) {
+                SmartDeviceKind.LIGHT -> when {
+                    !isOn -> theme.secondaryText
+                    st.colorMode == SmartDeviceState.COLOR_MODE_RGB -> (0xFF000000.toInt() or (st.rgb and 0xFFFFFF))
+                    else -> SmartHomeUi.SOFT_BULB_WARM
+                }
+                SmartDeviceKind.CLIMATE -> when (st?.hvacMode?.lowercase()) {
+                    "heat" -> SmartHomeUi.HEAT_ORANGE
+                    "cool" -> SmartHomeUi.COOL_BLUE
+                    "auto", "heat_cool", "dry", "fan_only" -> accent
+                    else -> theme.secondaryText
+                }
+                SmartDeviceKind.SCENE -> accent
+                else -> if (isOn) accent else theme.secondaryText
             }
             val devTrack = when {
-                isOn && st.colorMode == SmartDeviceState.COLOR_MODE_RGB ->
+                ref.device.kind == SmartDeviceKind.LIGHT && isOn && st.colorMode == SmartDeviceState.COLOR_MODE_RGB ->
                     ColorUtil.mix(theme.surfaceBg, 0xFF000000.toInt() or (st.rgb and 0xFFFFFF), 0.65f)
                 else -> trackColor
             }
             val devThumb = when {
-                isOn && st.colorMode == SmartDeviceState.COLOR_MODE_RGB ->
+                ref.device.kind == SmartDeviceKind.LIGHT && isOn && st.colorMode == SmartDeviceState.COLOR_MODE_RGB ->
                     ColorUtil.mix(theme.surfaceBg, 0xFF000000.toInt() or (st.rgb and 0xFFFFFF), 0.80f)
                 else -> thumbColor
             }
 
             updateRoundedBg(ref.card, 14f * d, theme.surfaceBg, stroke1, if (isOn) onBorder else theme.btnGhostBorder)
             ref.iconBg.imageTintList = ColorStateList.valueOf(iconTint)
-            updateRoundedBg(ref.iconBg, 10f * d, ColorUtil.withAlpha(iconTint, if (isOn) 0x20 else 0x12))
+            updateRoundedBg(ref.iconBg, 10f * d, ColorUtil.withAlpha(iconTint, if (isOn || ref.device.kind == SmartDeviceKind.SCENE) 0x20 else 0x12))
             ref.status.text = when {
                 st == null -> activity.getString(R.string.lights_status_checking_fmt, ref.device.host)
                 !online -> activity.getString(R.string.lights_status_offline_fmt, ref.device.host)
+                ref.device.kind == SmartDeviceKind.SCENE -> activity.getString(R.string.ha_scene_ready)
+                ref.device.kind == SmartDeviceKind.BLIND -> when {
+                    !isOn -> activity.getString(R.string.ha_blind_closed)
+                    ref.device.supports(SmartCapability.POSITION) -> activity.getString(R.string.ha_blind_open_pct_fmt, st.position)
+                    else -> activity.getString(R.string.ha_blind_open)
+                }
+                ref.device.kind == SmartDeviceKind.FAN -> when {
+                    isOn && ref.device.supports(SmartCapability.FAN_SPEED) -> activity.getString(R.string.ha_fan_speed_fmt, st.position)
+                    isOn -> activity.getString(R.string.common_on)
+                    else -> activity.getString(R.string.common_off)
+                }
+                ref.device.kind == SmartDeviceKind.CLIMATE -> {
+                    val modeLabel = SmartHomeUi.hvacModeLabel(activity, st.hvacMode.ifEmpty { "off" })
+                    val curStr = st.currentTemp?.let { SmartHomeUi.formatTemp(it, st.tempUnit) }
+                    val tgtStr = st.targetTemp?.let { SmartHomeUi.formatTemp(it, st.tempUnit) }
+                    when {
+                        curStr != null && tgtStr != null && st.hvacMode != "off" ->
+                            activity.getString(R.string.ha_climate_status_fmt, modeLabel, curStr, tgtStr)
+                        curStr != null -> activity.getString(R.string.ha_climate_status_cur_fmt, modeLabel, curStr)
+                        tgtStr != null -> activity.getString(R.string.ha_climate_status_cur_fmt, modeLabel, tgtStr)
+                        else -> modeLabel
+                    }
+                }
                 isOn && ref.device.supports(SmartCapability.BRIGHTNESS) -> activity.getString(R.string.lights_status_on_bright_fmt, st.brightness)
                 isOn -> activity.getString(R.string.common_on)
                 else -> activity.getString(R.string.common_off)
             }
-            SmartHomeUi.stylePowerButton(ref.powerBtn, isOn, activity, theme, d)
+            ref.powerBtn?.let { SmartHomeUi.stylePowerButton(it, isOn, activity, theme, d) }
 
             if (ref.brightBar != null && activeDragKey != ref.device.id) {
                 val pct = (st?.brightness ?: 100).coerceIn(1, 100)
@@ -1367,6 +1654,45 @@ class SmartHomePanel(
                 ref.brightBar.progressBackgroundTintList = ColorStateList.valueOf(theme.switchTrackOff)
                 ref.brightLabel?.text = "$pct%"
                 ref.brightLabel?.alpha = if (isOn) 1f else 0.45f
+            }
+
+            val posDragKey = "pos:${ref.device.id}"
+            if (ref.positionBar != null && activeDragKey != posDragKey) {
+                val pct = (st?.position ?: if (isOn) 100 else 0).coerceIn(0, 100)
+                ref.positionBar.progress = pct
+                ref.positionBar.alpha = if (isOn) 1f else 0.45f
+                ref.positionBar.progressTintList = ColorStateList.valueOf(trackColor)
+                ref.positionBar.thumbTintList = ColorStateList.valueOf(thumbColor)
+                ref.positionBar.progressBackgroundTintList = ColorStateList.valueOf(theme.switchTrackOff)
+                ref.positionLabel?.text = "$pct%"
+                ref.positionLabel?.alpha = if (isOn) 1f else 0.45f
+            }
+
+            if (ref.climateTargetView != null) {
+                val tgt = st?.targetTemp ?: st?.currentTemp
+                val unit = st?.tempUnit ?: "°C"
+                ref.climateTargetView.text = if (tgt != null) SmartHomeUi.formatTemp(tgt, unit) else "—"
+                ref.climateTargetView.alpha = if (st?.hvacMode == "off") 0.55f else 1f
+            }
+
+            if (ref.climateModeChips.isNotEmpty()) {
+                val activeMode = st?.hvacMode?.lowercase().orEmpty()
+                for ((mode, chip) in ref.climateModeChips) {
+                    val sel = mode == activeMode
+                    val tint = when (mode) {
+                        "heat" -> SmartHomeUi.HEAT_ORANGE
+                        "cool" -> SmartHomeUi.COOL_BLUE
+                        else -> accent
+                    }
+                    chip.setTextColor(if (sel) theme.pillLabelText else theme.secondaryText)
+                    updateRoundedBg(
+                        chip,
+                        9f * d,
+                        if (sel) ColorUtil.mix(theme.surfaceBg, tint, 0.28f) else ColorUtil.withAlpha(theme.windowBg, 0xCC),
+                        stroke1,
+                        if (sel) ColorUtil.mix(theme.surfaceBg, tint, 0.65f) else theme.btnGhostBorder,
+                    )
+                }
             }
         }
     }

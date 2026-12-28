@@ -34,7 +34,7 @@ https://github.com/user-attachments/assets/d669edcf-9562-4189-a24e-74f538547014
 - **Portrait, landscape & tablet layouts** — Zero-scroll 2-column landscape remote and swappable left/right PC landscape view with inline Shortcuts & Apps, built-in Desktop Numpad, full F1–F12/Nav deck, and 2-row non-scrolling modifiers.
 - **Themes, per-device identity & localization** — Eight dark and light themes with custom device accents, hideable extra buttons, and English & French localization with an in-app Language switcher.
 - **Offline encrypted backup** — Move all devices and shortcuts to a new phone via a single `.tvpower` file, no account needed.
-- **Smart Home (Home Assistant & Yeelight LAN)** — Local Wi-Fi control for Home Assistant lights, switches, plugs, blinds, and scenes (mDNS discovery + Long-Lived Access Token) as well as Yeelight LAN bulbs, room groups, brightness, color temp, RGB, and presets.
+- **Smart Home (Home Assistant & Yeelight LAN)** — Local Wi-Fi control for Home Assistant lights, thermostats (target temp & HVAC modes), fans (speed %), blinds (Open/Stop/Close & position), switches, plugs, and scenes (mDNS discovery + Long-Lived Access Token) as well as Yeelight LAN bulbs, room groups, brightness, color temp, RGB, and presets.
 
 ## Download
 

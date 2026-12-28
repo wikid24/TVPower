@@ -108,13 +108,13 @@ class HomeAssistantProtoTest {
         """.trimIndent()
 
         val parsed = HomeAssistantProto.parseStatesArray(json, ep, nowMs = 5000L)
-        // Sensor skipped; 6 supported entities parsed and sorted by kind (lights -> plug -> switch -> blind -> scene)
+        // Sensor skipped; 6 supported entities parsed and sorted by kind (lights -> blind -> plug -> switch -> scene)
         assertEquals(6, parsed.size)
         assertEquals("ha:light.legacy_mired_bulb", parsed[0].device.id)
         assertEquals("ha:light.living_room_lamp", parsed[1].device.id)
-        assertEquals("ha:switch.tv_outlet", parsed[2].device.id)
-        assertEquals("ha:switch.porch_switch", parsed[3].device.id)
-        assertEquals("ha:cover.living_blinds", parsed[4].device.id)
+        assertEquals("ha:cover.living_blinds", parsed[2].device.id)
+        assertEquals("ha:switch.tv_outlet", parsed[3].device.id)
+        assertEquals("ha:switch.porch_switch", parsed[4].device.id)
         assertEquals("ha:scene.movie_time", parsed[5].device.id)
 
         // Verify full-featured light
@@ -127,11 +127,11 @@ class HomeAssistantProtoTest {
         assertEquals(6500, lamp.device.maxColorTemp)
         assertEquals("light.living_room_lamp", lamp.device.extra[HomeAssistantProto.EXTRA_ENTITY_ID])
         assertTrue(lamp.initialState!!.online)
-        assertTrue(lamp.initialState!!.isOn)
-        assertEquals(50, lamp.initialState!!.brightness)
-        assertEquals(3200, lamp.initialState!!.colorTemp)
-        assertEquals(0xFFA050, lamp.initialState!!.rgb)
-        assertEquals(SmartDeviceState.COLOR_MODE_CT, lamp.initialState!!.colorMode)
+        assertTrue(lamp.initialState.isOn)
+        assertEquals(50, lamp.initialState.brightness)
+        assertEquals(3200, lamp.initialState.colorTemp)
+        assertEquals(0xFFA050, lamp.initialState.rgb)
+        assertEquals(SmartDeviceState.COLOR_MODE_CT, lamp.initialState.colorMode)
 
         // Verify legacy mireds fallback
         val legacy = parsed[0]
@@ -140,14 +140,99 @@ class HomeAssistantProtoTest {
         assertEquals(2000, legacy.device.minColorTemp)
         assertEquals(6535, legacy.device.maxColorTemp)
         assertTrue(legacy.initialState!!.online)
-        assertFalse(legacy.initialState!!.isOn)
+        assertFalse(legacy.initialState.isOn)
 
-        // Verify outlet -> PLUG, unavailable switch -> offline, open cover -> isOn=true
-        assertEquals(SmartDeviceKind.PLUG, parsed[2].device.kind)
-        assertFalse(parsed[3].initialState!!.online)
-        assertEquals(SmartDeviceKind.BLIND, parsed[4].device.kind)
-        assertTrue(parsed[4].initialState!!.isOn)
-        assertEquals(SmartDeviceKind.OTHER, parsed[5].device.kind)
+        // Verify blind, outlet -> PLUG, unavailable switch -> offline, scene -> SCENE
+        assertEquals(SmartDeviceKind.BLIND, parsed[2].device.kind)
+        assertTrue(parsed[2].initialState!!.isOn)
+        assertEquals(SmartDeviceKind.PLUG, parsed[3].device.kind)
+        assertFalse(parsed[4].initialState!!.online)
+        assertEquals(SmartDeviceKind.SCENE, parsed[5].device.kind)
+    }
+
+    @Test
+    fun parseEntityState_andServiceCalls_supportClimateCoverPositionAndFanSpeed() {
+        val ep = HomeAssistantProto.parseEndpoint("192.168.1.50:8123")!!
+        val json = """
+        [
+          {
+            "entity_id": "climate.living_room",
+            "state": "heat",
+            "attributes": {
+              "friendly_name": "Living Room Thermostat",
+              "current_temperature": 68.5,
+              "temperature": 71.0,
+              "min_temp": 55,
+              "max_temp": 85,
+              "target_temp_step": 1.0,
+              "hvac_modes": ["off", "heat", "cool", "auto"]
+            }
+          },
+          {
+            "entity_id": "cover.bedroom_shades",
+            "state": "open",
+            "attributes": {
+              "friendly_name": "Bedroom Shades",
+              "current_position": 65,
+              "supported_features": 15
+            }
+          },
+          {
+            "entity_id": "fan.ceiling_fan",
+            "state": "on",
+            "attributes": {
+              "friendly_name": "Ceiling Fan",
+              "percentage": 50,
+              "supported_features": 1
+            }
+          }
+        ]
+        """.trimIndent()
+
+        val items = HomeAssistantProto.parseStatesArray(json, ep, nowMs = 9000L)
+        assertEquals(3, items.size)
+
+        // Climate (Fahrenheit auto-detected)
+        val climate = items[0]
+        assertEquals(SmartDeviceKind.CLIMATE, climate.device.kind)
+        assertTrue(climate.device.supports(SmartCapability.CLIMATE))
+        assertEquals("heat", climate.initialState!!.hvacMode)
+        assertEquals(listOf("off", "heat", "cool", "auto"), climate.initialState.hvacModes)
+        assertEquals(68.5f, climate.initialState.currentTemp!!, 0.01f)
+        assertEquals(71.0f, climate.initialState.targetTemp!!, 0.01f)
+        assertEquals("°F", climate.initialState.tempUnit)
+        assertTrue(climate.initialState.isOn)
+
+        val tempCall = HomeAssistantProto.buildServiceCall(climate.device, SmartCommand.SetClimateTemp(72.0f))!!
+        assertEquals("climate", tempCall.domain)
+        assertEquals("set_temperature", tempCall.service)
+        assertEquals(72.0, JSONObject(tempCall.bodyJson).getDouble("temperature"), 0.01)
+
+        val modeCall = HomeAssistantProto.buildServiceCall(climate.device, SmartCommand.SetHvacMode("cool"))!!
+        assertEquals("set_hvac_mode", modeCall.service)
+        assertEquals("cool", JSONObject(modeCall.bodyJson).getString("hvac_mode"))
+
+        // Fan speed
+        val fan = items[1]
+        assertEquals(SmartDeviceKind.FAN, fan.device.kind)
+        assertTrue(fan.device.supports(SmartCapability.FAN_SPEED))
+        assertEquals(50, fan.initialState!!.position)
+        val fanCall = HomeAssistantProto.buildServiceCall(fan.device, SmartCommand.SetPosition(75))!!
+        assertEquals("fan", fanCall.domain)
+        assertEquals("set_percentage", fanCall.service)
+        assertEquals(75, JSONObject(fanCall.bodyJson).getInt("percentage"))
+
+        // Cover position & stop
+        val blind = items[2]
+        assertEquals(SmartDeviceKind.BLIND, blind.device.kind)
+        assertTrue(blind.device.supports(SmartCapability.POSITION))
+        assertEquals(65, blind.initialState!!.position)
+        val posCall = HomeAssistantProto.buildServiceCall(blind.device, SmartCommand.SetPosition(40))!!
+        assertEquals("cover", posCall.domain)
+        assertEquals("set_cover_position", posCall.service)
+        assertEquals(40, JSONObject(posCall.bodyJson).getInt("position"))
+        val stopCall = HomeAssistantProto.buildServiceCall(blind.device, SmartCommand.StopCover)!!
+        assertEquals("stop_cover", stopCall.service)
     }
 
     @Test
@@ -204,7 +289,7 @@ class HomeAssistantProtoTest {
         // Stateless scene: turn_on works, SetPower(false) is a clean null no-op
         val sceneDev = light.copy(
             id = "ha:scene.relax",
-            kind = SmartDeviceKind.OTHER,
+            kind = SmartDeviceKind.SCENE,
             model = "scene",
             capabilities = setOf(SmartCapability.POWER),
             extra = mapOf(HomeAssistantProto.EXTRA_ENTITY_ID to "scene.relax"),

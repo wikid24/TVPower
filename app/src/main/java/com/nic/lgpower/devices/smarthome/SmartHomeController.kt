@@ -129,17 +129,94 @@ class SmartHomeController(
     /** Instant 1-tap toggle for a single device with optimistic UI feedback. */
     fun toggleDevice(device: SmartDevice) {
         if (closed) return
+        if (device.kind == SmartDeviceKind.SCENE) {
+            triggerScene(device)
+            return
+        }
         val current = states[device.id]
         val nextOn = !(current?.isOn ?: false)
         setDevicePower(device, nextOn)
     }
 
-    fun setDevicePower(device: SmartDevice, on: Boolean) {
+    /** Triggers a stateless Home Assistant scene or script without leaving a sticky ON state. */
+    fun triggerScene(device: SmartDevice) {
         if (closed) return
         val prev = states[device.id] ?: SmartDeviceState(online = true)
-        states[device.id] = prev.copy(online = true, isOn = on, updatedAtMs = System.currentTimeMillis())
+        states[device.id] = prev.copy(online = true, isOn = false, updatedAtMs = System.currentTimeMillis())
+        notifyUi()
+        dispatchToDevices(listOf(device), SmartCommand.SetPower(true))
+    }
+
+    fun setDevicePower(device: SmartDevice, on: Boolean) {
+        if (closed) return
+        if (device.kind == SmartDeviceKind.SCENE) {
+            if (on) triggerScene(device)
+            return
+        }
+        val prev = states[device.id] ?: SmartDeviceState(online = true)
+        states[device.id] = prev.copy(
+            online = true,
+            isOn = on,
+            position = if (device.kind == SmartDeviceKind.BLIND) (if (on) 100 else 0) else prev.position,
+            hvacMode = if (device.kind == SmartDeviceKind.CLIMATE && !on) "off" else prev.hvacMode,
+            updatedAtMs = System.currentTimeMillis(),
+        )
         notifyUi()
         dispatchToDevices(listOf(device), SmartCommand.SetPower(on))
+    }
+
+    /** Throttled cover position (0–100%) or fan speed (0–100%) update. */
+    fun setDevicePosition(device: SmartDevice, percent: Int, key: String, immediate: Boolean) {
+        if (closed) return
+        val clamped = percent.coerceIn(0, 100)
+        val prev = states[device.id] ?: SmartDeviceState(online = true)
+        states[device.id] = prev.copy(
+            online = true,
+            isOn = clamped > 0,
+            position = clamped,
+            updatedAtMs = System.currentTimeMillis(),
+        )
+        notifyUi()
+        throttleSlider("pos:$key", immediate) {
+            dispatchToDevices(listOf(device), SmartCommand.SetPosition(clamped))
+        }
+    }
+
+    /** Immediately stops a moving blind/cover. */
+    fun stopCover(device: SmartDevice) {
+        if (closed) return
+        dispatchToDevices(listOf(device), SmartCommand.StopCover)
+    }
+
+    /** Updates target temperature on a `climate.*` thermostat with optimistic feedback. */
+    fun setClimateTargetTemp(device: SmartDevice, temperature: Float) {
+        if (closed) return
+        val prev = states[device.id] ?: SmartDeviceState(online = true)
+        val clamped = temperature.coerceIn(prev.minTemp, prev.maxTemp)
+        states[device.id] = prev.copy(
+            online = true,
+            targetTemp = clamped,
+            updatedAtMs = System.currentTimeMillis(),
+        )
+        notifyUi()
+        throttleSlider("clim:${device.id}", immediate = false) {
+            dispatchToDevices(listOf(device), SmartCommand.SetClimateTemp(clamped))
+        }
+    }
+
+    /** Switches the active HVAC mode (`off`, `heat`, `cool`, `auto`, etc.) on a thermostat. */
+    fun setClimateHvacMode(device: SmartDevice, mode: String) {
+        if (closed) return
+        val clean = mode.trim().lowercase()
+        val prev = states[device.id] ?: SmartDeviceState(online = true)
+        states[device.id] = prev.copy(
+            online = true,
+            isOn = clean != "off",
+            hvacMode = clean,
+            updatedAtMs = System.currentTimeMillis(),
+        )
+        notifyUi()
+        dispatchToDevices(listOf(device), SmartCommand.SetHvacMode(clean))
     }
 
     /**
@@ -154,16 +231,33 @@ class SmartHomeController(
         setDevicesPower(members, !anyOn)
     }
 
+    /**
+     * Safely targets only lights when a profile mixes lights with plugs/blinds/thermostats/scenes
+     * (so tapping "All Off" never unplugs a TV or opens blinds). Falls back to non-scene devices
+     * when the profile contains no lights.
+     */
+    fun allPowerTargets(all: List<SmartDevice> = devices()): List<SmartDevice> {
+        val lights = all.filter { it.kind == SmartDeviceKind.LIGHT }
+        return if (lights.isNotEmpty()) lights else all.filter { it.kind != SmartDeviceKind.SCENE }
+    }
+
     fun setAllPower(on: Boolean) {
-        setDevicesPower(devices(), on)
+        setDevicesPower(allPowerTargets(), on)
     }
 
     fun setDevicesPower(targets: List<SmartDevice>, on: Boolean) {
         if (closed || targets.isEmpty()) return
         val now = System.currentTimeMillis()
         for (dev in targets) {
+            if (dev.kind == SmartDeviceKind.SCENE) continue
             val prev = states[dev.id] ?: SmartDeviceState(online = true)
-            states[dev.id] = prev.copy(online = true, isOn = on, updatedAtMs = now)
+            states[dev.id] = prev.copy(
+                online = true,
+                isOn = on,
+                position = if (dev.kind == SmartDeviceKind.BLIND) (if (on) 100 else 0) else prev.position,
+                hvacMode = if (dev.kind == SmartDeviceKind.CLIMATE && !on) "off" else prev.hvacMode,
+                updatedAtMs = now,
+            )
         }
         notifyUi()
         dispatchToDevices(targets, SmartCommand.SetPower(on))

@@ -57,8 +57,38 @@ object SmartHomeUi {
     // Subtle muted OLED-friendly indicator tints (never blinding white or loud yellow)
     internal val SOFT_BULB_WARM = 0xFFCFA968.toInt()
     internal val SOFT_TEMP_TRACK = 0xFFC8A978.toInt()
+    internal val HEAT_ORANGE = 0xFFEA7B43.toInt()
+    internal val COOL_BLUE = 0xFF4CA8F5.toInt()
     internal val REMOVE_RED = 0xFFE05555.toInt()
     internal val IPV4_REGEX = Regex("^((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$")
+
+    @androidx.annotation.DrawableRes
+    internal fun iconResForKind(kind: SmartDeviceKind): Int = when (kind) {
+        SmartDeviceKind.LIGHT -> R.drawable.ic_lightbulb
+        SmartDeviceKind.SWITCH -> R.drawable.ic_smart_switch
+        SmartDeviceKind.PLUG -> R.drawable.ic_smart_plug
+        SmartDeviceKind.BLIND -> R.drawable.ic_smart_blind
+        SmartDeviceKind.FAN -> R.drawable.ic_smart_fan
+        SmartDeviceKind.CLIMATE -> R.drawable.ic_smart_thermostat
+        SmartDeviceKind.SCENE -> R.drawable.ic_smart_scene
+        SmartDeviceKind.OTHER -> R.drawable.ic_smart_switch
+    }
+
+    internal fun hvacModeLabel(context: Context, mode: String): String = when (mode.lowercase()) {
+        "off" -> context.getString(R.string.ha_hvac_off)
+        "heat" -> context.getString(R.string.ha_hvac_heat)
+        "cool" -> context.getString(R.string.ha_hvac_cool)
+        "auto" -> context.getString(R.string.ha_hvac_auto)
+        "heat_cool" -> context.getString(R.string.ha_hvac_heat_cool)
+        "dry" -> context.getString(R.string.ha_hvac_dry)
+        "fan_only" -> context.getString(R.string.ha_hvac_fan_only)
+        else -> mode.replaceFirstChar { it.uppercase() }
+    }
+
+    internal fun formatTemp(value: Float, unit: String): String {
+        val rounded = kotlin.math.round(value * 10f) / 10f
+        return if (rounded % 1f == 0f) "${rounded.toInt()}$unit" else "$rounded$unit"
+    }
 
     internal fun mutedTrackColor(activity: Activity, theme: ThemeConfig): Int {
         val devAccent = ThemeManager.getActiveAccentColor(activity)

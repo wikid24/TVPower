@@ -208,6 +208,7 @@ object YeelightProto {
                     }
                 }
             }
+            else -> emptyList()
         }
     }
 

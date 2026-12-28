@@ -35,6 +35,9 @@ object HomeAssistantDriver : SmartDeviceDriver {
         SmartDeviceKind.SWITCH,
         SmartDeviceKind.PLUG,
         SmartDeviceKind.BLIND,
+        SmartDeviceKind.FAN,
+        SmartDeviceKind.CLIMATE,
+        SmartDeviceKind.SCENE,
         SmartDeviceKind.OTHER,
     )
     override val setupHint: String =

@@ -147,7 +147,9 @@ fun SmartHomeUi.showControlSheet(
     }
     root.addView(subtitleView)
 
-    // Power On / Off row
+    val singleDevice = if (group == null && currentTargets.size == 1) currentTargets[0] else null
+
+    // Primary Action row (kind-aware: Run for Scenes, Open/Stop/Close for Blinds, Turn On/Off otherwise)
     if (currentTargets.isNotEmpty()) {
         val powerRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -156,47 +158,262 @@ fun SmartHomeUi.showControlSheet(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).also { it.bottomMargin = dp(14f) }
         }
-        powerRow.addView(TextView(activity).apply {
-            text = activity.getString(R.string.lights_turn_on)
-            textSize = 14f
-            gravity = Gravity.CENTER
+        when (singleDevice?.kind) {
+            SmartDeviceKind.SCENE -> {
+                powerRow.addView(TextView(activity).apply {
+                    text = activity.getString(R.string.ha_run_btn)
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(theme.pillLabelText)
+                    setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+                    SmartHomeUi.attachLeadingIcon(this, R.drawable.ic_smart_scene, dp(16f), theme.pillLabelText, dp(6f))
+                    background = GradientDrawable().apply {
+                        cornerRadius = 10f * d
+                        setColor(ColorUtil.mix(theme.surfaceBg, accent, 0.25f))
+                        setStroke(dp(1f), ColorUtil.mix(theme.surfaceBg, accent, 0.55f))
+                    }
+                    isClickable = true
+                    isFocusable = true
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        controller.triggerScene(singleDevice)
+                        Toast.makeText(activity, activity.getString(R.string.ha_triggered_toast_fmt, singleDevice.name), Toast.LENGTH_SHORT).show()
+                    }
+                })
+            }
+            SmartDeviceKind.BLIND -> {
+                fun blindBtn(labelRes: Int, highlight: Boolean, marginEndDp: Float, onTap: () -> Unit) = TextView(activity).apply {
+                    text = activity.getString(labelRes)
+                    textSize = 13.5f
+                    gravity = Gravity.CENTER
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(if (highlight) theme.pillLabelText else theme.secondaryText)
+                    setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+                    background = GradientDrawable().apply {
+                        cornerRadius = 10f * d
+                        setColor(if (highlight) ColorUtil.mix(theme.surfaceBg, accent, 0.25f) else theme.windowBg)
+                        setStroke(dp(1f), if (highlight) ColorUtil.mix(theme.surfaceBg, accent, 0.55f) else theme.btnGhostBorder)
+                    }
+                    isClickable = true
+                    isFocusable = true
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also {
+                        if (marginEndDp > 0f) it.marginEnd = dp(marginEndDp)
+                    }
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        onTap()
+                    }
+                }
+                powerRow.addView(blindBtn(R.string.ha_blind_open, true, 6f) { controller.setDevicePower(singleDevice, true) })
+                powerRow.addView(blindBtn(R.string.ha_blind_stop, false, 6f) { controller.stopCover(singleDevice) })
+                powerRow.addView(blindBtn(R.string.ha_blind_close, false, 0f) { controller.setDevicePower(singleDevice, false) })
+            }
+            else -> {
+                powerRow.addView(TextView(activity).apply {
+                    text = activity.getString(R.string.lights_turn_on)
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(theme.pillLabelText)
+                    setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+                    SmartHomeUi.attachLeadingIcon(this, R.drawable.ic_power, dp(16f), theme.pillLabelText, dp(6f))
+                    background = GradientDrawable().apply {
+                        cornerRadius = 10f * d
+                        setColor(ColorUtil.mix(theme.surfaceBg, accent, 0.25f))
+                        setStroke(dp(1f), ColorUtil.mix(theme.surfaceBg, accent, 0.55f))
+                    }
+                    isClickable = true
+                    isFocusable = true
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also { it.marginEnd = dp(8f) }
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        controller.setDevicesPower(currentTargets, true)
+                    }
+                })
+                powerRow.addView(TextView(activity).apply {
+                    text = activity.getString(R.string.lights_turn_off)
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(theme.secondaryText)
+                    setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+                    SmartHomeUi.attachLeadingIcon(this, R.drawable.ic_power, dp(16f), ColorUtil.withAlpha(theme.secondaryText, 0x99), dp(6f))
+                    background = GradientDrawable().apply {
+                        cornerRadius = 10f * d; setColor(theme.windowBg); setStroke(dp(1f), theme.btnGhostBorder)
+                    }
+                    isClickable = true
+                    isFocusable = true
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        controller.setDevicesPower(currentTargets, false)
+                    }
+                })
+            }
+        }
+        root.addView(powerRow)
+    }
+
+    // Cover Position / Fan Speed slider (single blind or fan)
+    if (singleDevice != null && (singleDevice.supports(SmartCapability.POSITION) || singleDevice.supports(SmartCapability.FAN_SPEED))) {
+        val isBlind = singleDevice.kind == SmartDeviceKind.BLIND
+        var livePos = (firstState?.position ?: 100).coerceIn(0, 100)
+        val posValue = TextView(activity).apply {
+            text = "$livePos%"
+            textSize = 12f
+            setTextColor(theme.secondaryText)
+        }
+        root.addView(labeledSliderHeader(
+            activity.getString(if (isBlind) R.string.ha_position_label else R.string.ha_fan_speed_label),
+            posValue,
+            theme,
+        ))
+        root.addView(SeekBar(activity).apply {
+            max = 100
+            progress = livePos
+            progressTintList = ColorStateList.valueOf(SmartHomeUi.mutedTrackColor(activity, theme))
+            thumbTintList = ColorStateList.valueOf(SmartHomeUi.mutedThumbColor(activity, theme))
+            progressBackgroundTintList = ColorStateList.valueOf(theme.switchTrackOff)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).also { it.bottomMargin = dp(14f) }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    livePos = progress.coerceIn(0, 100)
+                    posValue.text = "$livePos%"
+                    if (fromUser) controller.setDevicePosition(singleDevice, livePos, "sheet:$key", immediate = false)
+                }
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    livePos = (seekBar?.progress ?: 0).coerceIn(0, 100)
+                    controller.setDevicePosition(singleDevice, livePos, "sheet:$key", immediate = true)
+                }
+            })
+        })
+    }
+
+    // Climate Thermostat controls (Target Temp stepper + HVAC Mode selector)
+    if (singleDevice != null && singleDevice.supports(SmartCapability.CLIMATE)) {
+        val st = firstState ?: SmartDeviceState(online = true)
+        var liveTarget = (st.targetTemp ?: st.currentTemp ?: ((st.minTemp + st.maxTemp) / 2f)).coerceIn(st.minTemp, st.maxTemp)
+        val tempReadout = TextView(activity).apply {
+            text = SmartHomeUi.formatTemp(liveTarget, st.tempUnit)
+            textSize = 18f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(theme.pillLabelText)
-            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
-            SmartHomeUi.attachLeadingIcon(this, R.drawable.ic_power, dp(16f), theme.pillLabelText, dp(6f))
+            setTextColor(theme.primaryText)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        root.addView(TextView(activity).apply {
+            text = activity.getString(R.string.ha_climate_target_label)
+            isAllCaps = true
+            textSize = 11f
+            letterSpacing = 0.06f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(theme.sectionLabel)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).also { it.bottomMargin = dp(8f) }
+        })
+        val stepRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).also { it.bottomMargin = dp(14f) }
+        }
+        fun stepBtn(symbol: String, delta: Float) = TextView(activity).apply {
+            text = symbol
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(theme.primaryText)
             background = GradientDrawable().apply {
                 cornerRadius = 10f * d
-                setColor(ColorUtil.mix(theme.surfaceBg, accent, 0.25f))
-                setStroke(dp(1f), ColorUtil.mix(theme.surfaceBg, accent, 0.55f))
+                setColor(theme.windowBg)
+                setStroke(dp(1f), theme.btnGhostBorder)
             }
             isClickable = true
             isFocusable = true
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also { it.marginEnd = dp(8f) }
+            layoutParams = LinearLayout.LayoutParams(dp(56f), dp(42f))
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                controller.setDevicesPower(currentTargets, true)
+                liveTarget = (liveTarget + delta).coerceIn(st.minTemp, st.maxTemp)
+                tempReadout.text = SmartHomeUi.formatTemp(liveTarget, st.tempUnit)
+                controller.setClimateTargetTemp(singleDevice, liveTarget)
             }
-        })
-        powerRow.addView(TextView(activity).apply {
-            text = activity.getString(R.string.lights_turn_off)
-            textSize = 14f
-            gravity = Gravity.CENTER
+        }
+        stepRow.addView(stepBtn("−", -st.tempStep))
+        stepRow.addView(tempReadout)
+        stepRow.addView(stepBtn("+", st.tempStep))
+        root.addView(stepRow)
+
+        val modes = st.hvacModes.ifEmpty { listOf("off", "heat", "cool", "auto") }
+        var activeMode = st.hvacMode.ifEmpty { "off" }
+        root.addView(TextView(activity).apply {
+            text = activity.getString(R.string.ha_climate_mode_label)
+            isAllCaps = true
+            textSize = 11f
+            letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(theme.secondaryText)
-            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
-            SmartHomeUi.attachLeadingIcon(this, R.drawable.ic_power, dp(16f), ColorUtil.withAlpha(theme.secondaryText, 0x99), dp(6f))
-            background = GradientDrawable().apply {
-                cornerRadius = 10f * d; setColor(theme.windowBg); setStroke(dp(1f), theme.btnGhostBorder)
-            }
-            isClickable = true
-            isFocusable = true
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                controller.setDevicesPower(currentTargets, false)
-            }
+            setTextColor(theme.sectionLabel)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).also { it.bottomMargin = dp(8f) }
         })
-        root.addView(powerRow)
+        val modeWrap = WrapLayout(activity).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).also { it.bottomMargin = dp(14f) }
+        }
+        val modeChips = ArrayList<Pair<String, TextView>>()
+        fun styleModeChips() {
+            modeChips.forEach { (m, tv) ->
+                val sel = m == activeMode
+                val modeTint = when (m) {
+                    "heat" -> SmartHomeUi.HEAT_ORANGE
+                    "cool" -> SmartHomeUi.COOL_BLUE
+                    else -> accent
+                }
+                tv.setTextColor(if (sel) theme.pillLabelText else theme.secondaryText)
+                tv.background = GradientDrawable().apply {
+                    cornerRadius = 10f * d
+                    setColor(if (sel) ColorUtil.mix(theme.surfaceBg, modeTint, 0.28f) else theme.windowBg)
+                    setStroke(dp(1f), if (sel) ColorUtil.mix(theme.surfaceBg, modeTint, 0.65f) else theme.btnGhostBorder)
+                }
+            }
+        }
+        for (m in modes) {
+            val chip = TextView(activity).apply {
+                text = SmartHomeUi.hvacModeLabel(activity, m)
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+                isClickable = true
+                isFocusable = true
+                layoutParams = ViewGroup.MarginLayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { marginEnd = dp(8f); bottomMargin = dp(8f) }
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    activeMode = m
+                    styleModeChips()
+                    controller.setClimateHvacMode(singleDevice, m)
+                }
+            }
+            modeChips.add(m to chip)
+            modeWrap.addView(chip)
+        }
+        styleModeChips()
+        root.addView(modeWrap)
     }
 
     var liveBright = (firstState?.brightness ?: 100).coerceIn(1, 100)
@@ -315,8 +532,8 @@ fun SmartHomeUi.showControlSheet(
         root.addView(wrap)
     }
 
-    // Editable presets strip inside the sheet (tap to apply, long-press to edit, '+ Save' to save current)
-    if (currentTargets.isNotEmpty()) {
+    // Editable presets strip inside the sheet (only relevant when at least one light is targeted)
+    if (currentTargets.any { it.kind == SmartDeviceKind.LIGHT }) {
         val presetWrap = WrapLayout(activity).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
