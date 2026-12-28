@@ -158,6 +158,16 @@ object FireTvDriver : RemoteDriver {
         }
     }
 
+    override fun pollLiveState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): com.nic.lgpower.devices.LiveDeviceSnapshot =
+        com.nic.lgpower.devices.LiveDeviceSnapshot(
+            status = probeStatus(context, prefs, target, forceReconnect = false),
+            nextPollDelayMs = 5_000L,
+        )
+
     override fun disconnectIdle(context: Context) {
         FireTvClient.resetConnection()
     }

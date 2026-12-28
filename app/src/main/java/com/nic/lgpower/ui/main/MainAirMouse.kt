@@ -47,7 +47,7 @@ internal fun MainActivity.dispatchAirMouseMove(dx: Int, dy: Int) {
             }
         }
         lgMode -> {
-            if (tvConnected) client.pointerMove(dx, dy)
+            if (tvConnected) webOsClient.pointerMove(dx, dy)
         }
     }
 }
@@ -72,7 +72,7 @@ internal fun MainActivity.dispatchAirMouseScroll(delta: Int) {
             }
         }
         lgMode -> {
-            if (tvConnected) client.pointerScroll(0, delta)
+            if (tvConnected) webOsClient.pointerScroll(0, delta)
         }
     }
 }
@@ -92,7 +92,7 @@ internal fun MainActivity.bindAirMouseScrollWheel(wheel: AirMouseScrollWheelView
                         shieldMouseClient.connectIfPaired(ip)
                     }
                 }
-                lgMode -> client.warmPointerSession()
+                lgMode -> webOsClient.warmPointerSession()
             }
         }
         if (isAirMouseActive) {
@@ -144,7 +144,7 @@ internal fun MainActivity.toggleAirMouse(anchor: View? = null) {
                 shieldMouseClient.connectIfPaired(ip)
             }
         }
-        lgMode -> client.warmPointerSession()
+        lgMode -> webOsClient.warmPointerSession()
     }
 
     val sens = AirMouseEngine.getSensitivity(appPrefs, com.nic.lgpower.core.TvStore.activeId(appPrefs))
@@ -153,11 +153,8 @@ internal fun MainActivity.toggleAirMouse(anchor: View? = null) {
     }
 }
 
-internal fun MainActivity.airMouseBaseGainForActiveDevice(): Float = when {
-    lgMode -> 1050f
-    shieldMode -> 920f
-    else -> 1750f // Desktop monitors (1080p–4K / multi-monitor) need higher default cursor speed
-}
+internal fun MainActivity.airMouseBaseGainForActiveDevice(): Float =
+    com.nic.lgpower.ui.gestures.PointerSinks.baseGainForType(activeMode.caps.type)
 
 internal fun MainActivity.showAirMouseSensitivityPicker(anchor: View? = null) {
     anchor?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -315,14 +312,7 @@ internal fun Activity.showAirMouseOptionsSheet(
 }
 
 internal fun MainActivity.syncAirMouseOrientationLock(active: Boolean) {
-    val desired = if (active) {
-        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
-    } else {
-        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    }
-    if (requestedOrientation != desired) {
-        runCatching { requestedOrientation = desired }
-    }
+    com.nic.lgpower.ui.gestures.PointerSinks.syncOrientationLock(this, active)
 }
 
 internal fun MainActivity.stopAirMouse() {

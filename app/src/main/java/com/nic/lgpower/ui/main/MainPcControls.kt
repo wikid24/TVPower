@@ -1216,7 +1216,7 @@ internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
                 return
             }
             AppExecutors.io {
-                client.sendWakeOnLan()
+                webOsClient.sendWakeOnLan()
                 runOnUiThread {
                     Toast.makeText(this, getString(R.string.main_sent_wol_fmt, active?.name ?: "PC"), Toast.LENGTH_SHORT).show()
                 }

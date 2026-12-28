@@ -148,13 +148,8 @@ internal fun MainActivity.showMediaLibrarySheet(initialSectionId: String? = null
     fun dp(v: Int) = (v * d).toInt()
     val isDemo = DemoMode.isDemoDevice(activeDev)
     val isPlex = TvStore.isPlex(activeDev)
-    val isKodi = TvStore.isKodi(activeDev)
-    val isJellyfin = TvStore.isJellyfin(activeDev)
-    val ecosystemLabel = when {
-        isKodi -> "Kodi"
-        isPlex -> "Plex"
-        else -> "Jellyfin"
-    }
+    val ecosystemLabel = com.nic.lgpower.devices.media.MediaPlayerRegistry.forDevice(activeDev)?.ecosystemLabel
+        ?: "Media"
 
     val sheet = createDraggableBottomSheet(
         theme = theme,
@@ -431,12 +426,9 @@ internal fun MainActivity.showMediaLibrarySheet(initialSectionId: String? = null
         maybeAutoSwitchLinkedTvOnInput()
         Toast.makeText(this, getString(R.string.media_lib_playing_fmt, item.title, activeDev.name), Toast.LENGTH_SHORT).show()
         AppExecutors.io {
-            val res: CommandResult = when {
-                isKodi -> kodiClient.playLibraryItem(item, activeDev.ip, activeDev.clientKey)
-                isPlex -> plexClient.playLibraryItem(activeDev.id, item, activeDev.ip, activeDev.clientKey)
-                isJellyfin -> jellyfinClient.playLibraryItem(item, activeDev.ip, activeDev.clientKey)
-                else -> CommandResult.Error("Unsupported")
-            }
+            val controller = com.nic.lgpower.devices.media.MediaPlayerRegistry.forDevice(activeDev)
+            val res: CommandResult = controller?.playItem(this, activeDev, item)
+                ?: CommandResult.Error("Unsupported")
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 when (res) {
@@ -846,7 +838,7 @@ internal fun MainActivity.showMediaLibrarySheet(initialSectionId: String? = null
                 statusLabel.text = getString(R.string.media_lib_plex_discovering)
                 statusLabel.visibility = View.VISIBLE
                 AppExecutors.io {
-                    val servers = plexClient.discoverLanServers(activeDev.ip)
+                    val servers = PlexClient(context, pinnedTarget = activeDev).discoverLanServers(activeDev.ip)
                     runOnUiThread {
                         if (!sheet.dialog.isShowing) return@runOnUiThread
                         val first = servers.firstOrNull()
@@ -927,15 +919,13 @@ internal fun MainActivity.showMediaLibrarySheet(initialSectionId: String? = null
                 val snapshotSearchQuery = activeSearchQuery
                 val snapshotSectionId = activeSectionId
                 AppExecutors.io {
+                    val controller = com.nic.lgpower.devices.media.MediaPlayerRegistry.forDevice(activeDev)
                     var resolvedSecId = snapshotSectionId
                     // 1. Load library sections if not yet fetched
                     if (needSections) {
-                        val secRes: MediaLibraryResult<MediaLibrarySection> = when {
-                            isKodi -> MediaLibraryResult(kodiClient.listLibrarySections())
-                            isPlex -> plexClient.listLibrarySections(activeDev.id)
-                            isJellyfin -> jellyfinClient.listLibrarySections(activeDev.ip, activeDev.clientKey)
-                            else -> MediaLibraryResult(emptyList(), "Unsupported")
-                        }
+                        val secRes: MediaLibraryResult<MediaLibrarySection> =
+                            controller?.listSections(this, activeDev)
+                                ?: MediaLibraryResult(emptyList(), "Unsupported")
                         if (secRes.needsServerSetup && isPlex) {
                             runOnUiThread {
                                 if (!isFinishing && !isDestroyed && sheet.dialog.isShowing && loadGen.get() == gen) {
@@ -967,27 +957,10 @@ internal fun MainActivity.showMediaLibrarySheet(initialSectionId: String? = null
 
                     // 2. Load items for current drill-down container, search query, or active section
                     val itemRes: MediaLibraryResult<MediaLibraryItem> = when {
-                        top?.container != null -> when {
-                            isKodi -> kodiClient.listLibraryChildren(top.container, activeDev.ip, activeDev.clientKey)
-                            isPlex -> plexClient.listLibraryChildren(activeDev.id, top.container)
-                            isJellyfin -> jellyfinClient.listLibraryChildren(top.container, activeDev.ip, activeDev.clientKey)
-                            else -> MediaLibraryResult(emptyList())
-                        }
-                        snapshotSearchQuery.isNotBlank() -> when {
-                            isKodi -> kodiClient.searchLibrary(snapshotSearchQuery, activeDev.ip, activeDev.clientKey)
-                            isPlex -> plexClient.searchLibrary(activeDev.id, snapshotSearchQuery)
-                            isJellyfin -> jellyfinClient.searchLibrary(snapshotSearchQuery, activeDev.ip, activeDev.clientKey)
-                            else -> MediaLibraryResult(emptyList())
-                        }
-                        else -> {
-                            val secId = resolvedSecId ?: "recent"
-                            when {
-                                isKodi -> kodiClient.browseLibrarySection(secId, activeDev.ip, activeDev.clientKey)
-                                isPlex -> plexClient.browseLibrarySection(activeDev.id, secId)
-                                isJellyfin -> jellyfinClient.browseLibrarySection(secId, activeDev.ip, activeDev.clientKey)
-                                else -> MediaLibraryResult(emptyList())
-                            }
-                        }
+                        controller == null -> MediaLibraryResult(emptyList())
+                        top?.container != null -> controller.listChildren(this, activeDev, top.container)
+                        snapshotSearchQuery.isNotBlank() -> controller.searchLibrary(this, activeDev, snapshotSearchQuery)
+                        else -> controller.browseSection(this, activeDev, resolvedSecId ?: "recent")
                     }
 
                     runOnUiThread {

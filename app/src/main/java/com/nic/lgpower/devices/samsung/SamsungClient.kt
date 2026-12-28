@@ -46,13 +46,13 @@ class SamsungClient(
     private val appContext = context.applicationContext
     private val prefs = AppPrefs.get(appContext)
 
-    val tvIp: String get() = pinnedTarget?.ip ?: (prefs.getString("tv_ip", "") ?: "")
-    val tvMac: String get() = pinnedTarget?.mac ?: (prefs.getString("tv_mac", "") ?: "")
+    val tvIp: String get() = pinnedTarget?.ip ?: (prefs.getString(AppPrefs.KEY_TV_IP, "") ?: "")
+    val tvMac: String get() = pinnedTarget?.mac ?: (prefs.getString(AppPrefs.KEY_TV_MAC, "") ?: "")
     var token: String
-        get() = pinnedTarget?.clientKey ?: (prefs.getString("client_key", "") ?: "")
+        get() = pinnedTarget?.clientKey ?: (prefs.getString(AppPrefs.KEY_CLIENT_KEY, "") ?: "")
         set(value) {
             if (pinnedTarget == null) {
-                prefs.edit().putString("client_key", value).apply()
+                prefs.edit().putString(AppPrefs.KEY_CLIENT_KEY, value).apply()
                 TvStore.syncFromLive(prefs)
             }
         }
@@ -451,7 +451,7 @@ class SamsungClient(
             if (pinnedTarget == null) {
                 if (info.frameTvSupport) isFrameTv = true
                 if (info.wifiMac.isNotBlank() && tvMac.isBlank()) {
-                    prefs.edit().putString("tv_mac", info.wifiMac).apply()
+                    prefs.edit().putString(AppPrefs.KEY_TV_MAC, info.wifiMac).apply()
                     TvStore.syncFromLive(prefs)
                 }
             }

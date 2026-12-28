@@ -94,8 +94,8 @@ object QuickActionExecutor {
 
     internal fun runActiveLgWithRetry(
         client: com.nic.lgpower.devices.webos.WebOsClient,
-        send: () -> com.nic.lgpower.devices.webos.WebOsClient.Result,
-    ): com.nic.lgpower.devices.webos.WebOsClient.Result =
+        send: () -> com.nic.lgpower.core.CommandResult,
+    ): com.nic.lgpower.core.CommandResult =
         com.nic.lgpower.devices.webos.WebOsDriver.runWithRetry(client, send)
 
     internal fun ensureWifiPcConnected(

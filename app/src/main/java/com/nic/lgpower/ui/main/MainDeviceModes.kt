@@ -387,7 +387,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
             when {
                 shieldMode -> shieldClient.resumeConnection()
                 lgMode -> {
-                    client.resumeConnection()
+                    webOsClient.resumeConnection()
                     WebOsIpHeal.begin()
                 }
                 else -> Unit
@@ -783,7 +783,7 @@ internal fun MainActivity.showTvActions(id: String) {
                         wifiPc.disconnect()
                     }
                     TvStore.remove(appPrefs, id)
-                    if (TvStore.list(appPrefs).isEmpty() && client.tvIp.isBlank()) {
+                    if (TvStore.list(appPrefs).isEmpty() && webOsClient.tvIp.isBlank()) {
                         NotificationMiniRemote.sync(this, appPrefs)
                         WidgetRenderer.refreshAllAsync(this)
                         appPrefs.edit().putBoolean(MainActivity.PREF_SKIPPED_SETUP, true).apply()

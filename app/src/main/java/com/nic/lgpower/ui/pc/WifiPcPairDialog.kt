@@ -148,7 +148,7 @@ internal fun ComponentActivity.showWifiPcPairDialog(
                             // to another device mid-PIN never overwrites its saved pairing key.
                             when {
                                 deviceId != null && TvStore.activeId(prefs) == deviceId -> {
-                                    prefs.edit().putString("client_key", token).apply()
+                                    prefs.edit().putString(com.nic.lgpower.core.AppPrefs.KEY_CLIENT_KEY, token).apply()
                                     TvStore.syncFromLive(prefs)
                                     wifiPc.connect(cleanIp, token, displayName)
                                 }

@@ -144,6 +144,15 @@ object KodiDriver : RemoteDriver {
         level: Int,
     ): CommandResult = clientFor(context, prefs, target).setVolume(level)
 
+    override fun getVolumeState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): com.nic.lgpower.devices.VolumeSnapshot? =
+        clientFor(context, prefs, target).getAudioState()?.let {
+            com.nic.lgpower.devices.VolumeSnapshot(it.volume, it.muted)
+        }
+
     override fun probeStatus(
         context: Context,
         prefs: SharedPreferences,
@@ -154,6 +163,37 @@ object KodiDriver : RemoteDriver {
         is CommandResult.NeedsPairing ->
             RemoteDriver.ProbeStatus.NeedsPairing(RemoteDriver.ProbeReason.CHECK_KODI_LOGIN)
         else -> RemoteDriver.ProbeStatus.Disconnected()
+    }
+
+    override fun pollLiveState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): com.nic.lgpower.devices.LiveDeviceSnapshot {
+        val snap = clientFor(context, prefs, target).pollStatusAndNowPlaying()
+        return when (snap.result) {
+            is CommandResult.Success -> com.nic.lgpower.devices.LiveDeviceSnapshot(
+                status = RemoteDriver.ProbeStatus.Connected,
+                volume = snap.audio?.let { com.nic.lgpower.devices.VolumeSnapshot(it.volume, it.muted) },
+                nowPlaying = snap.nowPlaying,
+                tracksNowPlaying = true,
+                // Poll every 4s while playing (local 1s ticker handles smooth scrub updates)
+                // and back off to 6s while connected & idle to save Wi-Fi radio power.
+                nextPollDelayMs = if (snap.nowPlaying != null) 4_000L else 6_000L,
+            )
+            is CommandResult.NeedsPairing -> com.nic.lgpower.devices.LiveDeviceSnapshot(
+                status = RemoteDriver.ProbeStatus.NeedsPairing(RemoteDriver.ProbeReason.CHECK_KODI_LOGIN),
+                nowPlaying = null,
+                tracksNowPlaying = true,
+                nextPollDelayMs = 5_000L,
+            )
+            else -> com.nic.lgpower.devices.LiveDeviceSnapshot(
+                status = RemoteDriver.ProbeStatus.Disconnected(),
+                nowPlaying = null,
+                tracksNowPlaying = true,
+                nextPollDelayMs = 5_000L,
+            )
+        }
     }
 
     override fun probePorts(target: TvStore.Tv): IntArray {

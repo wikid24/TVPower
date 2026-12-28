@@ -166,6 +166,16 @@ object JellyfinDriver : RemoteDriver {
         level: Int,
     ): CommandResult = clientFor(context, prefs, target).setVolume(level)
 
+    override fun getVolumeState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): com.nic.lgpower.devices.VolumeSnapshot? {
+        val session = clientFor(context, prefs, target).getActiveSessionState() ?: return null
+        val vol = session.volumeLevel ?: return null
+        return com.nic.lgpower.devices.VolumeSnapshot(vol.coerceIn(0, 100), session.isMuted == true)
+    }
+
     override fun loadShortcuts(
         context: Context,
         target: TvStore.Tv,
@@ -192,6 +202,43 @@ object JellyfinDriver : RemoteDriver {
                 RemoteDriver.ProbeStatus.NeedsPairing(RemoteDriver.ProbeReason.CHECK_JELLYFIN_LOGIN)
             else ->
                 RemoteDriver.ProbeStatus.Disconnected(RemoteDriver.ProbeReason.NO_JELLYFIN_PLAYER)
+        }
+    }
+
+    override fun pollLiveState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): com.nic.lgpower.devices.LiveDeviceSnapshot {
+        val jf = clientFor(context, prefs, target)
+        val (sessions, res) = jf.listControllableSessions()
+        return when (res) {
+            is CommandResult.Success -> {
+                val active = jf.pickActiveSession(sessions)
+                val vol = active?.volumeLevel?.let { v ->
+                    com.nic.lgpower.devices.VolumeSnapshot(v.coerceIn(0, 100), active.isMuted == true)
+                }
+                com.nic.lgpower.devices.LiveDeviceSnapshot(
+                    status = if (sessions.isNotEmpty()) RemoteDriver.ProbeStatus.Connected
+                    else RemoteDriver.ProbeStatus.Disconnected(RemoteDriver.ProbeReason.NO_JELLYFIN_PLAYER),
+                    volume = vol,
+                    nowPlaying = active?.nowPlaying,
+                    tracksNowPlaying = true,
+                    nextPollDelayMs = 3_500L,
+                )
+            }
+            is CommandResult.NeedsPairing -> com.nic.lgpower.devices.LiveDeviceSnapshot(
+                status = RemoteDriver.ProbeStatus.NeedsPairing(RemoteDriver.ProbeReason.CHECK_JELLYFIN_LOGIN),
+                nowPlaying = null,
+                tracksNowPlaying = true,
+                nextPollDelayMs = 3_500L,
+            )
+            else -> com.nic.lgpower.devices.LiveDeviceSnapshot(
+                status = RemoteDriver.ProbeStatus.Disconnected(),
+                nowPlaying = null,
+                tracksNowPlaying = true,
+                nextPollDelayMs = 3_500L,
+            )
         }
     }
 

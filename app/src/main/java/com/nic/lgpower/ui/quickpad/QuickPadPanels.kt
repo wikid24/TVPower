@@ -1180,9 +1180,9 @@ internal fun QuickPadActivity.switchInputOnTarget(inp: DeviceInputSource) {
                 } else {
                     client.switchInputForLinkedTv(dev.ip, dev.clientKey, inp.id).first
                 }
-                if (res is WebOsClient.Result.Success) {
+                if (res is com.nic.lgpower.core.CommandResult.Success) {
                     HomeNetworkDetector.recordHomeNetwork(this, prefs); null
-                } else (res as? WebOsClient.Result.Error)?.message ?: getString(R.string.quickpad_switch_input_err_fmt, inp.label)
+                } else (res as? com.nic.lgpower.core.CommandResult.Error)?.message ?: getString(R.string.quickpad_switch_input_err_fmt, inp.label)
             }
             TvStore.TYPE_ROKU -> {
                 val res = RokuClient(this, pinnedTarget = dev).launchApp(inp.id, dev.ip)

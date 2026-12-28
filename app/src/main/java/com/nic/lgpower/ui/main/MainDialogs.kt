@@ -16,7 +16,6 @@ import androidx.core.widget.doAfterTextChanged
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.CommandResult
-import com.nic.lgpower.devices.webos.toCommandResult
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.roku.RokuProto
 import com.nic.lgpower.devices.webos.LgPictureModes
@@ -65,7 +64,7 @@ internal fun MainActivity.showPicturePicker() {
         return
     }
     AppExecutors.io {
-        val ctx = client.getPictureContext()
+        val ctx = webOsClient.getPictureContext()
         val remembered = LgPictureModes.SignalRange.fromKey(
             appPrefs.getString(pictureRangePrefKey(ctx.foregroundAppId), null)
         )
@@ -129,7 +128,7 @@ internal fun MainActivity.displayPicturePicker(
             brightnessAwaitingModeRead = true
             brightnessWriteQueue.dropPending()
             sendCommand {
-                val res = client.setPictureMode(id).toCommandResult()
+                val res = webOsClient.setPictureMode(id)
                 if (res is CommandResult.Success) {
                     runOnUiThread {
                         if (switchGeneration == gen && !isFinishing && !isDestroyed) {
@@ -195,7 +194,7 @@ internal fun MainActivity.showSoundPicker(initialTab: String? = null) {
         return
     }
     AppExecutors.io {
-        val ctx = client.getSoundContext()
+        val ctx = webOsClient.getSoundContext()
         runOnUiThread {
             if (!isFinishing && !isDestroyed &&
                 lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
@@ -248,7 +247,7 @@ internal fun MainActivity.displaySoundPicker(
             appPrefs.edit().putString(soundTabPrefKey(), tabId).apply()
             if (tabId == SOUND_TAB_OUTPUT) {
                 sendCommand {
-                    val res = client.setSoundOutput(id).toCommandResult()
+                    val res = webOsClient.setSoundOutput(id)
                     if (res is CommandResult.Success) {
                         runOnUiThread {
                             if (switchGeneration == gen && lgMode && !isFinishing && !isDestroyed) {
@@ -259,13 +258,15 @@ internal fun MainActivity.displaySoundPicker(
                     res
                 }
             } else {
-                sendCommand { client.setSoundMode(id).toCommandResult() }
+                sendCommand { webOsClient.setSoundMode(id) }
             }
         }
     }
 }
 
 internal fun MainActivity.showSonySoundOutputPicker() {
+    val active = com.nic.lgpower.core.TvStore.active(appPrefs) ?: return
+    val driver = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(active) ?: return
     val gen = switchGeneration
     if (isDemoActive()) {
         val demo = listOf(
@@ -280,22 +281,26 @@ internal fun MainActivity.showSonySoundOutputPicker() {
         return
     }
     AppExecutors.io {
-        val options = sonyClient.getSoundOutputs()
+        val options = driver.listAudioOutputs(this, appPrefs, active)
         runOnUiThread {
             if (!isFinishing && !isDestroyed &&
                 lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
                 switchGeneration == gen
             ) {
+                if (options.isEmpty()) {
+                    Toast.makeText(this, R.string.tv_sound_options_unavailable, Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
                 showPickerSheet(
                     getString(R.string.lg_sound_output_title),
-                    options.map { Triple(it.value, it.label, it.isCurrent) },
+                    options.map { Triple(it.id, it.label, it.isCurrent) },
                 ) { value ->
                     if (switchGeneration != gen || isFinishing || isDestroyed) return@showPickerSheet
                     sendCommand {
-                        val res = sonyClient.setSoundOutput(value)
+                        val res = driver.setAudioOutput(this, appPrefs, active, value)
                         if (res is CommandResult.Success) {
                             runOnUiThread {
-                                if (switchGeneration == gen && sonyMode && !isFinishing && !isDestroyed) {
+                                if (switchGeneration == gen && !isFinishing && !isDestroyed) {
                                     scheduleVolumeRefresh()
                                 }
                             }
@@ -309,6 +314,8 @@ internal fun MainActivity.showSonySoundOutputPicker() {
 }
 
 internal fun MainActivity.showVizioPicturePicker() {
+    val active = com.nic.lgpower.core.TvStore.active(appPrefs) ?: return
+    val driver = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(active) ?: return
     val gen = switchGeneration
     if (isDemoActive()) {
         val demo = listOf(
@@ -326,24 +333,22 @@ internal fun MainActivity.showVizioPicturePicker() {
         return
     }
     AppExecutors.io {
-        val list = vizioClient.getPictureModes()
+        val options = driver.listPictureModes(this, appPrefs, active)
         runOnUiThread {
             if (!isFinishing && !isDestroyed &&
                 lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
                 switchGeneration == gen
             ) {
-                if (list == null || list.options.isEmpty()) {
+                if (options.isEmpty()) {
                     Toast.makeText(this, R.string.tv_picture_modes_unavailable, Toast.LENGTH_SHORT).show()
                     return@runOnUiThread
                 }
                 showPickerSheet(
                     getString(R.string.remote_picture_mode),
-                    list.options.map { (v, label) ->
-                        Triple(v, label, list.currentValue != null && v.equals(list.currentValue, ignoreCase = true))
-                    },
+                    options.map { Triple(it.id, it.label, it.isCurrent) },
                 ) { mode ->
                     if (switchGeneration != gen || isFinishing || isDestroyed) return@showPickerSheet
-                    sendCommand { vizioClient.setPictureMode(mode) }
+                    sendCommand { driver.setPictureMode(this, appPrefs, active, mode) }
                 }
             }
         }
@@ -351,6 +356,8 @@ internal fun MainActivity.showVizioPicturePicker() {
 }
 
 internal fun MainActivity.showVizioSoundPicker(initialTab: String? = null) {
+    val active = com.nic.lgpower.core.TvStore.active(appPrefs) ?: return
+    val driver = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(active) ?: return
     val gen = switchGeneration
     val resolvedTab = initialTab
         ?: appPrefs.getString(soundTabPrefKey(), SOUND_TAB_OUTPUT)
@@ -385,18 +392,15 @@ internal fun MainActivity.showVizioSoundPicker(initialTab: String? = null) {
         return
     }
     AppExecutors.io {
-        val ctx = vizioClient.getSoundContext()
+        val speakerItems = driver.listAudioOutputs(this, appPrefs, active)
+            .map { Triple(it.id, it.label, it.isCurrent) }
+        val eqItems = driver.listSoundModes(this, appPrefs, active)
+            .map { Triple(it.id, it.label, it.isCurrent) }
         runOnUiThread {
             if (!isFinishing && !isDestroyed &&
                 lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
                 switchGeneration == gen
             ) {
-                val speakerItems = ctx.speakers?.options?.map { (v, label) ->
-                    Triple(v, label, ctx.speakers.currentValue != null && v.equals(ctx.speakers.currentValue, ignoreCase = true))
-                }.orEmpty()
-                val eqItems = ctx.eq?.options?.map { (v, label) ->
-                    Triple(v, label, ctx.eq.currentValue != null && v.equals(ctx.eq.currentValue, ignoreCase = true))
-                }.orEmpty()
                 when {
                     speakerItems.isNotEmpty() && eqItems.isNotEmpty() -> {
                         val tabs = listOf(
@@ -408,10 +412,10 @@ internal fun MainActivity.showVizioSoundPicker(initialTab: String? = null) {
                             appPrefs.edit().putString(soundTabPrefKey(), tabId).apply()
                             if (tabId == SOUND_TAB_OUTPUT) {
                                 sendCommand {
-                                    val res = vizioClient.setAudioSpeakers(id)
+                                    val res = driver.setAudioOutput(this, appPrefs, active, id)
                                     if (res is CommandResult.Success) {
                                         runOnUiThread {
-                                            if (switchGeneration == gen && vizioMode && !isFinishing && !isDestroyed) {
+                                            if (switchGeneration == gen && !isFinishing && !isDestroyed) {
                                                 scheduleVolumeRefresh()
                                             }
                                         }
@@ -419,7 +423,7 @@ internal fun MainActivity.showVizioSoundPicker(initialTab: String? = null) {
                                     res
                                 }
                             } else {
-                                sendCommand { vizioClient.setSoundMode(id) }
+                                sendCommand { driver.setSoundMode(this, appPrefs, active, id) }
                             }
                         }
                     }
@@ -427,10 +431,10 @@ internal fun MainActivity.showVizioSoundPicker(initialTab: String? = null) {
                         showPickerSheet(getString(R.string.lg_sound_output_title), speakerItems) { id ->
                             if (switchGeneration != gen || isFinishing || isDestroyed) return@showPickerSheet
                             sendCommand {
-                                val res = vizioClient.setAudioSpeakers(id)
+                                val res = driver.setAudioOutput(this, appPrefs, active, id)
                                 if (res is CommandResult.Success) {
                                     runOnUiThread {
-                                        if (switchGeneration == gen && vizioMode && !isFinishing && !isDestroyed) {
+                                        if (switchGeneration == gen && !isFinishing && !isDestroyed) {
                                             scheduleVolumeRefresh()
                                         }
                                     }
@@ -442,7 +446,7 @@ internal fun MainActivity.showVizioSoundPicker(initialTab: String? = null) {
                     eqItems.isNotEmpty() -> {
                         showPickerSheet(getString(R.string.remote_sound_mode), eqItems) { id ->
                             if (switchGeneration != gen || isFinishing || isDestroyed) return@showPickerSheet
-                            sendCommand { vizioClient.setSoundMode(id) }
+                            sendCommand { driver.setSoundMode(this, appPrefs, active, id) }
                         }
                     }
                     else -> {
@@ -663,7 +667,7 @@ internal fun MainActivity.showTextInputDialog() {
     // mode on its own when the TV reports a new one
     if (lgMode) {
         AppExecutors.io {
-            client.refreshSoftwareVersion()
+            webOsClient.refreshSoftwareVersion()
             if (searchOnly && !TypingSupport.isRefused(appPrefs)) runOnUiThread {
                 if (!dialog.isShowing) return@runOnUiThread
                 searchOnly = false
@@ -764,14 +768,14 @@ internal fun MainActivity.showTextInputDialog() {
         AppExecutors.io {
             val result: WebOsClient.TypeResult = when {
                 search -> {
-                    when (val r = client.openInBrowser(text)) {
-                        is WebOsClient.Result.Success -> WebOsClient.TypeResult.Typed
-                        is WebOsClient.Result.NeedsPairing -> WebOsClient.TypeResult.NeedsPairing
-                        is WebOsClient.Result.Error -> WebOsClient.TypeResult.Failed(
+                    when (val r = webOsClient.openInBrowser(text)) {
+                        is CommandResult.Success -> WebOsClient.TypeResult.Typed
+                        is CommandResult.NeedsPairing -> WebOsClient.TypeResult.NeedsPairing
+                        is CommandResult.Error -> WebOsClient.TypeResult.Failed(
                             if (isPermissionError(r.message)) getString(R.string.remote_tv_link_blocked) else r.message)
                     }
                 }
-                else -> client.typeText(text)
+                else -> webOsClient.typeText(text)
             }
             if (result is WebOsClient.TypeResult.Refused) TypingSupport.markRefused(appPrefs)
             runOnUiThread {
@@ -932,7 +936,7 @@ internal fun MainActivity.showTextInputDialog() {
             stopShieldFocus
         }
         else -> {
-            client.watchKeyboardFocus { f ->
+            webOsClient.watchKeyboardFocus { f ->
                 runOnUiThread {
                     if (!dialog.isShowing) return@runOnUiThread
                     focus = f

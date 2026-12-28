@@ -200,6 +200,81 @@ object VizioDriver : RemoteDriver {
         level: Int,
     ): CommandResult = clientFor(context, prefs, target).setVolume(level)
 
+    override fun getVolumeState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): com.nic.lgpower.devices.VolumeSnapshot? =
+        clientFor(context, prefs, target).getVolumeState()?.let {
+            com.nic.lgpower.devices.VolumeSnapshot(it.volume, it.muted)
+        }
+
+    override fun listAudioOutputs(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): List<com.nic.lgpower.devices.SettingOption> {
+        val speakers = clientFor(context, prefs, target).getSoundContext().speakers ?: return emptyList()
+        return speakers.options.map { (value, label) ->
+            com.nic.lgpower.devices.SettingOption(
+                id = value,
+                label = label,
+                isCurrent = speakers.currentValue != null && value.equals(speakers.currentValue, ignoreCase = true),
+            )
+        }
+    }
+
+    override fun setAudioOutput(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        outputId: String,
+    ): CommandResult = clientFor(context, prefs, target).setAudioSpeakers(outputId)
+
+    override fun listPictureModes(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): List<com.nic.lgpower.devices.SettingOption> {
+        val list = clientFor(context, prefs, target).getPictureModes() ?: return emptyList()
+        return list.options.map { (value, label) ->
+            com.nic.lgpower.devices.SettingOption(
+                id = value,
+                label = label,
+                isCurrent = list.currentValue != null && value.equals(list.currentValue, ignoreCase = true),
+            )
+        }
+    }
+
+    override fun setPictureMode(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        modeId: String,
+    ): CommandResult = clientFor(context, prefs, target).setPictureMode(modeId)
+
+    override fun listSoundModes(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): List<com.nic.lgpower.devices.SettingOption> {
+        val eq = clientFor(context, prefs, target).getSoundContext().eq ?: return emptyList()
+        return eq.options.map { (value, label) ->
+            com.nic.lgpower.devices.SettingOption(
+                id = value,
+                label = label,
+                isCurrent = eq.currentValue != null && value.equals(eq.currentValue, ignoreCase = true),
+            )
+        }
+    }
+
+    override fun setSoundMode(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        modeId: String,
+    ): CommandResult = clientFor(context, prefs, target).setSoundMode(modeId)
+
     override fun switchLinkedHdmi(
         context: Context,
         prefs: SharedPreferences,
@@ -224,6 +299,23 @@ object VizioDriver : RemoteDriver {
     ): RemoteDriver.ProbeStatus {
         val on = VizioClient(context, pinnedTarget = target).probePowerMode() == true
         return if (on) RemoteDriver.ProbeStatus.Connected else RemoteDriver.ProbeStatus.Disconnected()
+    }
+
+    override fun pollLiveState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): com.nic.lgpower.devices.LiveDeviceSnapshot {
+        val vizio = clientFor(context, prefs, target)
+        val on = vizio.probePowerMode() == true
+        val vol = if (on) {
+            vizio.getVolumeState()?.let { com.nic.lgpower.devices.VolumeSnapshot(it.volume, it.muted) }
+        } else null
+        return com.nic.lgpower.devices.LiveDeviceSnapshot(
+            status = if (on) RemoteDriver.ProbeStatus.Connected else RemoteDriver.ProbeStatus.Disconnected(),
+            volume = vol,
+            nextPollDelayMs = 4_000L,
+        )
     }
 
     override fun probePorts(target: TvStore.Tv): IntArray =

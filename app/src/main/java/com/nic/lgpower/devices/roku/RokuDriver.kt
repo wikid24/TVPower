@@ -229,5 +229,19 @@ object RokuDriver : RemoteDriver {
         return if (online) RemoteDriver.ProbeStatus.Connected else RemoteDriver.ProbeStatus.Disconnected()
     }
 
+    override fun pollLiveState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): com.nic.lgpower.devices.LiveDeviceSnapshot {
+        val info = clientFor(context, prefs, target).probeInfo()
+        val on = info != null && info.isPoweredOn
+        return com.nic.lgpower.devices.LiveDeviceSnapshot(
+            status = if (on) RemoteDriver.ProbeStatus.Connected else RemoteDriver.ProbeStatus.Disconnected(),
+            nextPollDelayMs = 4_000L,
+            discoveredMac = info?.bestMac?.takeIf { it.isNotBlank() },
+        )
+    }
+
     override fun probePorts(target: TvStore.Tv): IntArray = intArrayOf(8060)
 }

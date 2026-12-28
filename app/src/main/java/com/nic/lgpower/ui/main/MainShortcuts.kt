@@ -82,7 +82,7 @@ internal fun MainActivity.refreshShortcuts() {
             if (shieldMode || fireTvMode) ShieldAdbClient.seedAppColors(appPrefs, loaded)
             loaded
         }
-        else -> client.loadShortcuts()
+        else -> webOsClient.loadShortcuts()
     }
     if (shortcuts.isEmpty()) return
 
@@ -151,7 +151,7 @@ internal fun MainActivity.refreshShortcuts() {
         if (lgMode) {
             val gen = ++wakeHomeGen
             AppExecutors.io {
-                if (tvIsOn()) client.launchApp(app.id) else wakeTv(gen) { client.launchApp(app.id) }
+                if (tvIsOn()) webOsClient.launchApp(app.id) else wakeTv(gen) { webOsClient.launchApp(app.id) }
             }
             return
         }
@@ -423,10 +423,10 @@ internal fun MainActivity.loadMissingShortcutIcons(
     val kodiAuthSnap = if (isKodiSnap) kodiClient.authHeader() else null
     val lanOriginSnap = when {
         isKodiSnap -> kodiClient.endpointOrigin()
-        isLgSnap -> client.tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" }
+        isLgSnap -> webOsClient.tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" }
         else -> null
     }
-    val rokuIpSnap = if (isRoku) rokuClient.deviceIp.takeIf { it.isNotBlank() } else null
+    val rokuIpSnap = if (isRoku) TvStore.active(appPrefs)?.ip?.takeIf { it.isNotBlank() } else null
 
     AppExecutors.io {
         try {
@@ -470,7 +470,7 @@ internal fun MainActivity.loadMissingShortcutIcons(
             fun lookupFreshTvUrl(appId: String): String? = synchronized(lookupLock) {
                 if (switchGeneration != gen) return@synchronized null
                 if (freshTvIconUrls == null) {
-                    val (allTvApps, _) = client.listApps()
+                    val (allTvApps, _) = webOsClient.listApps()
                     freshTvIconUrls = allTvApps.associate { it.id to it.iconUrl }
                 }
                 freshTvIconUrls?.get(appId)

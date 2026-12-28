@@ -45,7 +45,6 @@ import com.nic.lgpower.core.ReleaseNotes
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.core.network.LowLatencyWifi
-import com.nic.lgpower.devices.webos.toCommandResult
 import com.nic.lgpower.devices.RemoteDriverRegistry
 import com.nic.lgpower.devices.RemoteKey
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
@@ -60,7 +59,6 @@ import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.devices.pc.PcInputSink
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.pc.WifiPcProto
-import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.roku.RokuProto
 import com.nic.lgpower.devices.samsung.SamsungProto
 import com.nic.lgpower.devices.samsung.SamsungClient
@@ -104,15 +102,9 @@ class MainActivity : ComponentActivity() {
         super.attachBaseContext(wrapped)
     }
 
-    internal val client by lazy { WebOsClient(this) }
+    internal val webOsClient by lazy { WebOsClient(this) }
     internal val samsungClient by lazy { SamsungClient(this) }
-    internal val rokuClient by lazy { RokuClient(this) }
-    internal val fireTvClient by lazy { com.nic.lgpower.devices.firetv.FireTvClient(this) }
-    internal val vizioClient by lazy { com.nic.lgpower.devices.vizio.VizioClient(this) }
-    internal val sonyClient by lazy { com.nic.lgpower.devices.sony.SonyClient(this) }
     internal val kodiClient by lazy { com.nic.lgpower.devices.kodi.KodiClient(this) }
-    internal val plexClient by lazy { com.nic.lgpower.devices.plex.PlexClient(this) }
-    internal val jellyfinClient by lazy { com.nic.lgpower.devices.jellyfin.JellyfinClient(this) }
     internal val shieldClient by lazy { ShieldClient(this) }
     internal val shieldMouseClient by lazy { ShieldMouseClient.getInstance(this) }
     internal val btHid by lazy { BluetoothHidClient.getInstance(this) }
@@ -363,7 +355,7 @@ class MainActivity : ComponentActivity() {
         driver.setVolume(this, appPrefs, target, level)
         if (TvStore.isLgTv(target)) {
             if (target.id == TvStore.activeId(appPrefs)) {
-                client.settleVolume(level)
+                webOsClient.settleVolume(level)
             }
             scheduleVolumeRefresh()
         }
@@ -374,39 +366,22 @@ class MainActivity : ComponentActivity() {
         val target = com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(appPrefs, active)
         if (target.id == active.id) return
         val gen = switchGeneration
+        val supportsExact = com.nic.lgpower.core.DeviceCapabilities.forDevice(target).supportsExactVolumeSlider
         if (com.nic.lgpower.core.DemoMode.isDemoDevice(target)) {
-            if (com.nic.lgpower.core.DeviceCapabilities.forDevice(target).supportsExactVolumeSlider) {
+            if (supportsExact) {
                 setVolumeState(42, false, persist = false)
             } else {
                 vOrNull<TextView>(R.id.volume_label)?.text = target.name.take(8)
             }
             return
         }
-        if (TvStore.isLgTv(target)) {
+        val driver = RemoteDriverRegistry.forDevice(target)
+        if (supportsExact && driver != null) {
             AppExecutors.io {
-                val state = WebOsClient(this, pinnedTarget = target).getVolume()
+                val state = driver.getVolumeState(this, appPrefs, target)
                 if (state != null) runOnUiThread {
                     if (!isFinishing && !isDestroyed && switchGeneration == gen) {
                         setVolumeState(state.volume, state.muted, persist = false)
-                    }
-                }
-            }
-        } else if (TvStore.isKodi(target)) {
-            AppExecutors.io {
-                val state = com.nic.lgpower.devices.kodi.KodiClient(this, pinnedTarget = target).getAudioState()
-                if (state != null) runOnUiThread {
-                    if (!isFinishing && !isDestroyed && switchGeneration == gen) {
-                        setVolumeState(state.volume, state.muted, persist = false)
-                    }
-                }
-            }
-        } else if (TvStore.isPlex(target)) {
-            AppExecutors.io {
-                val st = com.nic.lgpower.devices.plex.PlexClient(this, pinnedTarget = target).pollTimeline()
-                val vol = st?.volume
-                if (vol != null) runOnUiThread {
-                    if (!isFinishing && !isDestroyed && switchGeneration == gen) {
-                        setVolumeState(vol, st.muted == true || vol == 0, persist = false)
                     }
                 }
             }
@@ -645,7 +620,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val incomingBackupUri = if (intent?.action == android.content.Intent.ACTION_VIEW) intent.data else null
         // Recover active device live prefs if an earlier add-device SetupActivity was killed while backgrounded
-        if (TvStore.list(appPrefs).isNotEmpty() && appPrefs.getString("tv_ip", "").isNullOrBlank()) {
+        if (TvStore.list(appPrefs).isNotEmpty() && appPrefs.getString(AppPrefs.KEY_TV_IP, "").isNullOrBlank()) {
             TvStore.cancelAdd(appPrefs)
         }
         val openTargetId = intent?.getStringExtra(com.nic.lgpower.ui.widgets.WidgetActionReceiver.EXTRA_TARGET_ID).orEmpty()
@@ -657,7 +632,7 @@ class MainActivity : ComponentActivity() {
         // First launch: no device configured — go through setup unless user chose to explore first
         if (TvStore.list(appPrefs).isEmpty() &&
             !appPrefs.getBoolean(PREF_SKIPPED_SETUP, false) &&
-            (client.tvIp.isBlank() || appPrefs.getString("client_key", "").isNullOrBlank())
+            (webOsClient.tvIp.isBlank() || appPrefs.getString(AppPrefs.KEY_CLIENT_KEY, "").isNullOrBlank())
         ) {
             // Fresh install: nothing is "new" to this user, so no what's-new on first open
             appPrefs.edit().putInt("last_seen_version", BuildConfig.VERSION_CODE).apply()
@@ -783,7 +758,7 @@ class MainActivity : ComponentActivity() {
             if (lgMode) {
                 val gen = ++wakeHomeGen
                 AppExecutors.io {
-                    if (tvIsOn()) client.turnOff() else wakeTv(gen) { client.afterWake() }
+                    if (tvIsOn()) webOsClient.turnOff() else wakeTv(gen) { webOsClient.afterWake() }
                 }
                 return@setOnClickListener
             }
@@ -955,7 +930,7 @@ class MainActivity : ComponentActivity() {
             when {
                 shieldMode -> shieldClient.resumeConnection()
                 lgMode -> {
-                    client.resumeConnection()
+                    webOsClient.resumeConnection()
                     WebOsIpHeal.begin()
                 }
                 else -> Unit
@@ -1171,7 +1146,7 @@ class MainActivity : ComponentActivity() {
             levelsPollActive = true
             val gen = switchGeneration
             AppExecutors.io {
-                val s = client.getTvState() ?: return@io
+                val s = webOsClient.getTvState() ?: return@io
                 runOnUiThread {
                     if (isFinishing || switchGeneration != gen || !lgMode || isDestroyed) return@runOnUiThread
                     if (!brightnessDragging && !brightnessWriteQueue.isSettling()) {
@@ -1233,31 +1208,16 @@ class MainActivity : ComponentActivity() {
         if (volumeDragging || volumeWriteQueue.isBusy()) return@Runnable
         val target = activeVolumeTarget() ?: return@Runnable
         if (!supportsLiveVolumeRefresh(target)) return@Runnable
+        val driver = RemoteDriverRegistry.forDevice(target) ?: return@Runnable
         val gen = switchGeneration
         val isActiveTarget = target.id == TvStore.activeId(appPrefs)
         AppExecutors.io {
-            val volAndMute: Pair<Int, Boolean>? = when {
-                TvStore.isLgTv(target) -> {
-                    val s = if (isActiveTarget) client.getVolume() else WebOsClient(this, pinnedTarget = target).getVolume()
-                    s?.let { it.volume to it.muted }
-                }
-                target.type == TvStore.TYPE_SONY -> {
-                    val s = if (isActiveTarget) sonyClient.getVolumeState()
-                    else com.nic.lgpower.devices.sony.SonyClient(this, pinnedTarget = target).getVolumeState()
-                    s?.let { it.volume to it.muted }
-                }
-                target.type == TvStore.TYPE_VIZIO -> {
-                    val s = if (isActiveTarget) vizioClient.getVolumeState()
-                    else com.nic.lgpower.devices.vizio.VizioClient(this, pinnedTarget = target).getVolumeState()
-                    s?.let { it.volume to it.muted }
-                }
-                else -> null
-            }
-            if (volAndMute != null) runOnUiThread {
+            val state = driver.getVolumeState(this, appPrefs, target)
+            if (state != null) runOnUiThread {
                 if (!isFinishing && switchGeneration == gen && !isDestroyed &&
                     !volumeDragging && !volumeWriteQueue.isBusy()
                 ) {
-                    setVolumeState(volAndMute.first, volAndMute.second, persist = isActiveTarget)
+                    setVolumeState(state.volume, state.muted, persist = isActiveTarget)
                 }
             }
         }
@@ -1268,7 +1228,7 @@ class MainActivity : ComponentActivity() {
         if (!lgMode || brightnessDragging || brightnessWriteQueue.isBusy()) return@Runnable
         val gen = switchGeneration
         AppExecutors.io {
-            val level = client.getBrightness()
+            val level = webOsClient.getBrightness()
             if (level != null) runOnUiThread {
                 if (!isFinishing && switchGeneration == gen && lgMode && !isDestroyed &&
                     !brightnessDragging && !brightnessWriteQueue.isBusy()

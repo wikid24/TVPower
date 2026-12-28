@@ -6,8 +6,9 @@ Developer maintenance reference mapping transport protocols, authentication, liv
 > - Capability flags: `app/src/main/java/com/nic/lgpower/core/DeviceCapabilities.kt`
 > - Bottom extra buttons (available & defaults): `app/src/main/java/com/nic/lgpower/core/RemoteExtras.kt`
 > - Unified driver interface & registry: `app/src/main/java/com/nic/lgpower/devices/RemoteDriver.kt`
+> - Unified rich media-player controller & registry (Kodi / Plex / Jellyfin): `app/src/main/java/com/nic/lgpower/devices/media/MediaPlayerController.kt`
 > - Per-phone backup exclusions: `app/src/main/java/com/nic/lgpower/core/SettingsBackup.kt`
-> - Capability parity tests: `DeviceCapabilitiesTest.kt`, `RemoteExtrasTest.kt`, `WidgetCommandRoutingTest.kt`
+> - Capability parity tests: `DeviceCapabilitiesTest.kt`, `RemoteExtrasTest.kt`, `MediaPlayerRegistryTest.kt`, `WidgetCommandRoutingTest.kt`
 
 ---
 

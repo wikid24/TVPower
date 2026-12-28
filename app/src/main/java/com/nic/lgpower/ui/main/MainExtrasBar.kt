@@ -16,7 +16,6 @@ import com.nic.lgpower.R
 import com.nic.lgpower.core.RemoteExtraButton
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.webos.WebOsClient
-import com.nic.lgpower.devices.webos.toCommandResult
 import com.nic.lgpower.devices.RemoteKey
 import com.nic.lgpower.devices.androidtv.ShieldProto
 import com.nic.lgpower.ui.theme.ThemeManager
@@ -242,11 +241,13 @@ private fun MainActivity.handleExtraButtonTap(extra: RemoteExtraButton) {
                 return
             }
             if (sonyMode) {
+                val active = TvStore.active(appPrefs) ?: return
+                val driver = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(active) ?: return
                 val targetOff = !currentScreenOff
                 setScreenOffButton(targetOff)
                 val gen = switchGeneration
                 sendCommand {
-                    val res = sonyClient.setScreenOff(targetOff)
+                    val res = driver.setScreenOff(this, appPrefs, active, targetOff)
                     if (res !is com.nic.lgpower.core.CommandResult.Success) {
                         runOnUiThread {
                             if (switchGeneration == gen && sonyMode && !isFinishing && !isDestroyed) {
@@ -262,20 +263,20 @@ private fun MainActivity.handleExtraButtonTap(extra: RemoteExtraButton) {
             setScreenOffButton(true)
             val gen = switchGeneration
             sendCommand {
-                val raw = client.turnOffScreen()
-                if (raw !is WebOsClient.Result.Success) {
+                val raw = webOsClient.turnOffScreen()
+                if (raw !is com.nic.lgpower.core.CommandResult.Success) {
                     runOnUiThread {
                         if (switchGeneration == gen && lgMode && !isFinishing && !isDestroyed) {
                             setScreenOffButton(false)
                         }
                     }
-                    if (raw is WebOsClient.Result.Error && WebOsClient.isNoPowerServiceError(raw.message)) {
+                    if (raw is com.nic.lgpower.core.CommandResult.Error && WebOsClient.isNoPowerServiceError(raw.message)) {
                         return@sendCommand com.nic.lgpower.core.CommandResult.Error(
                             getString(R.string.lg_screen_off_unsupported),
                         )
                     }
                 }
-                raw.toCommandResult()
+                raw
             }
         }
         RemoteExtraButton.PICTURE -> {
@@ -302,7 +303,7 @@ private fun MainActivity.handleExtraButtonTap(extra: RemoteExtraButton) {
             if (isDemoActive()) {
                 showDemoAction("More Actions (…)")
             } else {
-                sendKeyCommand { client.openMoreActions().toCommandResult() }
+                sendKeyCommand { webOsClient.openMoreActions() }
             }
         }
         RemoteExtraButton.NUMPAD -> showNumpadSheet()

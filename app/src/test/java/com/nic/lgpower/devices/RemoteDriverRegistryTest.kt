@@ -17,10 +17,7 @@ import com.nic.lgpower.devices.roku.RokuDriver
 import com.nic.lgpower.devices.samsung.SamsungDriver
 import com.nic.lgpower.devices.sony.SonyDriver
 import com.nic.lgpower.devices.vizio.VizioDriver
-import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.devices.webos.WebOsDriver
-import com.nic.lgpower.devices.webos.toCommandResult
-import com.nic.lgpower.devices.webos.toWebOsResult
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -120,23 +117,15 @@ class RemoteDriverRegistryTest {
     }
 
     @Test
-    fun `CommandResult bridges preserve Success, NeedsPairing, and Error fidelity`() {
+    fun `CommandResult preserves Success, NeedsPairing, and Error fidelity`() {
         assertTrue(CommandResult.Success.isSuccess)
         assertNull(CommandResult.Success.errorMessageOrNull("Living Room TV"))
-        assertEquals(CommandResult.Success, WebOsClient.Result.Success.toCommandResult())
-        assertEquals(WebOsClient.Result.Success, CommandResult.Success.toWebOsResult())
 
         assertFalse(CommandResult.NeedsPairing.isSuccess)
         assertEquals("Living Room TV needs pairing — open the app", CommandResult.NeedsPairing.errorMessageOrNull("Living Room TV"))
-        assertEquals(CommandResult.NeedsPairing, WebOsClient.Result.NeedsPairing.toCommandResult())
-        assertEquals(WebOsClient.Result.NeedsPairing, CommandResult.NeedsPairing.toWebOsResult())
 
-        val err = WebOsClient.Result.Error("Timeout").toCommandResult()
-        assertEquals(CommandResult.Error("Timeout"), err)
+        val err = CommandResult.Error("Timeout")
         assertEquals("Timeout", err.errorMessageOrNull("Living Room TV"))
-        assertEquals(WebOsClient.Result.Error("Timeout"), err.toWebOsResult())
-
-        assertEquals(CommandResult.Success, CommandResult.Success)
         assertEquals("Auth denied", CommandResult.Error("Auth denied").errorMessageOrNull("Samsung"))
     }
 

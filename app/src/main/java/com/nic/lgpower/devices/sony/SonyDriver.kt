@@ -212,6 +212,48 @@ object SonyDriver : RemoteDriver {
         level: Int,
     ): CommandResult = clientFor(context, prefs, target).setVolume(level)
 
+    override fun getVolumeState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): com.nic.lgpower.devices.VolumeSnapshot? =
+        clientFor(context, prefs, target).getVolumeState()?.let {
+            com.nic.lgpower.devices.VolumeSnapshot(it.volume, it.muted)
+        }
+
+    override fun setScreenOff(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        off: Boolean,
+    ): CommandResult = clientFor(context, prefs, target).setScreenOff(off)
+
+    override fun toggleScreenOff(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): CommandResult {
+        val sony = clientFor(context, prefs, target)
+        val currentlyOff = sony.isScreenOff() == true
+        return sony.setScreenOff(!currentlyOff)
+    }
+
+    override fun listAudioOutputs(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): List<com.nic.lgpower.devices.SettingOption> =
+        clientFor(context, prefs, target).getSoundOutputs().map {
+            com.nic.lgpower.devices.SettingOption(it.value, it.label, it.isCurrent)
+        }
+
+    override fun setAudioOutput(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        outputId: String,
+    ): CommandResult = clientFor(context, prefs, target).setSoundOutput(outputId)
+
     override fun switchLinkedHdmi(
         context: Context,
         prefs: SharedPreferences,
@@ -236,6 +278,23 @@ object SonyDriver : RemoteDriver {
     ): RemoteDriver.ProbeStatus {
         val on = SonyClient(context, pinnedTarget = target).getPowerStatus() == true
         return if (on) RemoteDriver.ProbeStatus.Connected else RemoteDriver.ProbeStatus.Disconnected()
+    }
+
+    override fun pollLiveState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): com.nic.lgpower.devices.LiveDeviceSnapshot {
+        val sony = clientFor(context, prefs, target)
+        val on = sony.getPowerStatus() == true
+        val vol = if (on) {
+            sony.getVolumeState()?.let { com.nic.lgpower.devices.VolumeSnapshot(it.volume, it.muted) }
+        } else null
+        return com.nic.lgpower.devices.LiveDeviceSnapshot(
+            status = if (on) RemoteDriver.ProbeStatus.Connected else RemoteDriver.ProbeStatus.Disconnected(),
+            volume = vol,
+            nextPollDelayMs = 4_000L,
+        )
     }
 
     override fun probePorts(target: TvStore.Tv): IntArray = intArrayOf(SonyProto.HTTP_PORT)

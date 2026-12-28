@@ -34,10 +34,7 @@ import com.nic.lgpower.ui.views.createDraggableBottomSheet
 internal fun MainActivity.showExpandedNowPlayingSheet() {
     if (activeExpandedPlayerDialog?.isShowing == true) return
     val activeDev = TvStore.active(appPrefs) ?: return
-    val isKodi = TvStore.isKodi(activeDev)
-    val isPlex = TvStore.isPlex(activeDev)
-    val isJellyfin = TvStore.isJellyfin(activeDev)
-    if (!isKodi && !isPlex && !isJellyfin) return
+    val mediaController = com.nic.lgpower.devices.media.MediaPlayerRegistry.forDevice(activeDev) ?: return
     val initialNp = currentMediaNowPlaying ?: return
 
     val theme = ThemeManager.getActiveTheme(this)
@@ -46,11 +43,7 @@ internal fun MainActivity.showExpandedNowPlayingSheet() {
     val d = resources.displayMetrics.density
     fun dp(v: Int) = (v * d).toInt()
     val isDemo = isDemoActive()
-    val ecosystemLabel = when {
-        isKodi -> "Kodi"
-        isPlex -> "Plex"
-        else -> "Jellyfin"
-    }
+    val ecosystemLabel = mediaController.ecosystemLabel
 
     val sheet = createDraggableBottomSheet(
         theme = theme,
@@ -445,7 +438,7 @@ internal fun MainActivity.showExpandedNowPlayingSheet() {
 
     val pillTracks = makeActionPill(getString(R.string.media_tracks_short), R.drawable.ic_media_tracks)
     val pillRepeat = makeActionPill(getString(R.string.media_np_repeat))
-    val pillShuffle = if (isKodi || isPlex) makeActionPill(getString(R.string.media_np_shuffle)) else null
+    val pillShuffle = if (mediaController.supportsShuffle) makeActionPill(getString(R.string.media_np_shuffle)) else null
     val pillStop = makeActionPill(getString(R.string.action_stop), R.drawable.ic_media_stop)
 
     actionsRow.addView(pillTracks)
@@ -550,11 +543,8 @@ internal fun MainActivity.showExpandedNowPlayingSheet() {
         syncSheetUi()
         if (isDemo) return
         AppExecutors.io {
-            when {
-                isKodi -> kodiClient.seekTo(clamped, updated.playerId, activeDev.ip, activeDev.clientKey)
-                isPlex -> plexClient.seekTo(clamped, updated.mediaType, activeDev.ip, activeDev.clientKey)
-                isJellyfin -> jellyfinClient.seekTo(clamped, activeDev.ip, activeDev.clientKey)
-            }
+            com.nic.lgpower.devices.media.MediaPlayerRegistry.forDevice(activeDev)
+                ?.seekTo(this, activeDev, updated, clamped)
         }
     }
 
@@ -623,13 +613,10 @@ internal fun MainActivity.showExpandedNowPlayingSheet() {
             commitSeekTo(0L)
             return@setOnClickListener
         }
-        val mediaType = currentMediaNowPlaying?.mediaType ?: "video"
+        val np = currentMediaNowPlaying
         AppExecutors.io {
-            when {
-                isKodi -> kodiClient.skipTrack(next = false, address = activeDev.ip, creds = activeDev.clientKey)
-                isPlex -> plexClient.sendPlayback("skipPrevious", activeDev.ip, activeDev.clientKey, mediaType)
-                isJellyfin -> jellyfinClient.sendPlaystate("PreviousTrack", activeDev.ip, activeDev.clientKey)
-            }
+            com.nic.lgpower.devices.media.MediaPlayerRegistry.forDevice(activeDev)
+                ?.skipTrack(this, activeDev, np, next = false)
         }
     }
 
@@ -641,13 +628,10 @@ internal fun MainActivity.showExpandedNowPlayingSheet() {
             syncSheetUi()
             return@setOnClickListener
         }
-        val mediaType = currentMediaNowPlaying?.mediaType ?: "video"
+        val np = currentMediaNowPlaying
         AppExecutors.io {
-            when {
-                isKodi -> kodiClient.skipTrack(next = true, address = activeDev.ip, creds = activeDev.clientKey)
-                isPlex -> plexClient.sendPlayback("skipNext", activeDev.ip, activeDev.clientKey, mediaType)
-                isJellyfin -> jellyfinClient.sendPlaystate("NextTrack", activeDev.ip, activeDev.clientKey)
-            }
+            com.nic.lgpower.devices.media.MediaPlayerRegistry.forDevice(activeDev)
+                ?.skipTrack(this, activeDev, np, next = true)
         }
     }
 
@@ -668,33 +652,14 @@ internal fun MainActivity.showExpandedNowPlayingSheet() {
         styleTogglePill(pillRepeat, label, targetRepeat != 0)
         if (isDemo) return@setOnClickListener
         val np = currentMediaNowPlaying
+        val repeatMode = when (targetRepeat) {
+            1 -> com.nic.lgpower.devices.media.MediaRepeatMode.ALL
+            2 -> com.nic.lgpower.devices.media.MediaRepeatMode.ONE
+            else -> com.nic.lgpower.devices.media.MediaRepeatMode.OFF
+        }
         AppExecutors.io {
-            when {
-                isKodi -> {
-                    val kodiMode = when (targetRepeat) {
-                        1 -> "all"
-                        2 -> "one"
-                        else -> "off"
-                    }
-                    kodiClient.setRepeat(kodiMode, np?.playerId ?: -1, activeDev.ip, activeDev.clientKey)
-                }
-                isPlex -> {
-                    val plexModeVal = when (targetRepeat) {
-                        1 -> 2 // repeat all
-                        2 -> 1 // repeat one
-                        else -> 0
-                    }
-                    plexClient.setRepeat(plexModeVal, np?.mediaType ?: "video", activeDev.ip, activeDev.clientKey)
-                }
-                isJellyfin -> {
-                    val jfMode = when (targetRepeat) {
-                        1 -> "RepeatAll"
-                        2 -> "RepeatOne"
-                        else -> "RepeatNone"
-                    }
-                    jellyfinClient.setRepeatMode(jfMode, activeDev.ip, activeDev.clientKey)
-                }
-            }
+            com.nic.lgpower.devices.media.MediaPlayerRegistry.forDevice(activeDev)
+                ?.setRepeat(this, activeDev, np, repeatMode)
         }
     }
 
@@ -706,10 +671,8 @@ internal fun MainActivity.showExpandedNowPlayingSheet() {
         if (isDemo) return@setOnClickListener
         val np = currentMediaNowPlaying
         AppExecutors.io {
-            when {
-                isKodi -> kodiClient.setShuffle(targetShuffle, np?.playerId ?: -1, activeDev.ip, activeDev.clientKey)
-                isPlex -> plexClient.setShuffle(targetShuffle, np?.mediaType ?: "video", activeDev.ip, activeDev.clientKey)
-            }
+            com.nic.lgpower.devices.media.MediaPlayerRegistry.forDevice(activeDev)
+                ?.setShuffle(this, activeDev, np, targetShuffle)
         }
     }
 

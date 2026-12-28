@@ -116,8 +116,15 @@ class QuickPadActivity : ComponentActivity() {
     private var lastAutoOpenedShieldImeKey: String? = null
     private var lgClientCache: Pair<String, WebOsClient>? = null
     private var shieldClientCache: Pair<String, ShieldClient>? = null
-    private val airMouseSupported: Boolean by lazy { AirMouseController.isSupported(this) }
-    private var airMouseController: AirMouseController? = null
+    private val airMouseHost: com.nic.lgpower.ui.gestures.AirMouseSessionHost by lazy {
+        com.nic.lgpower.ui.gestures.AirMouseSessionHost(
+            activity = this,
+            isTranslucent = true,
+            onMove = { dx, dy -> dispatchQuickPadAirMouseMove(dx, dy) },
+            onStateChanged = { onAirMouseUiRefresh?.invoke() },
+        )
+    }
+    private val airMouseSupported: Boolean get() = airMouseHost.isSupported
     private var activeScrollLeft: AirMouseScrollWheelView? = null
     private var activeScrollRight: AirMouseScrollWheelView? = null
     private var onAirMouseUiRefresh: (() -> Unit)? = null
@@ -141,50 +148,16 @@ class QuickPadActivity : ComponentActivity() {
         return created
     }
 
-    private fun syncQuickPadAirMouseOrientationLock(active: Boolean) {
-        // Android 8.0 (API 26) throws IllegalStateException if a translucent Activity sets orientation.
-        if (android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.O) return
-        val desired = if (active) {
-            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED
-        } else {
-            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-        if (requestedOrientation != desired) {
-            runCatching { requestedOrientation = desired }
-        }
-    }
-
-    private fun ensureAirMouseController(): AirMouseController {
-        airMouseController?.let { return it }
-        return AirMouseController(this) { dx, dy ->
-            dispatchQuickPadAirMouseMove(dx, dy)
-        }.also { ctrl ->
-            ctrl.setOnStateChanged { active ->
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        syncQuickPadAirMouseOrientationLock(active)
-                        onAirMouseUiRefresh?.invoke()
-                    }
-                }
-            }
-            airMouseController = ctrl
-        }
-    }
-
-    private fun isQuickPadAirMouseActive(): Boolean = airMouseController?.isActive == true
+    private fun isQuickPadAirMouseActive(): Boolean = airMouseHost.isActive
 
     private fun stopQuickPadAirMouse() {
         activeScrollLeft?.cancelInteraction()
         activeScrollRight?.cancelInteraction()
-        airMouseController?.stop()
-        syncQuickPadAirMouseOrientationLock(false)
+        airMouseHost.stop()
     }
 
-    private fun quickPadAirMouseBaseGain(): Float = when {
-        TvStore.isLgTv(targetDevice) -> 1050f
-        TvStore.isShield(targetDevice) -> 920f
-        else -> 1750f
-    }
+    private fun quickPadAirMouseBaseGain(): Float =
+        com.nic.lgpower.ui.gestures.PointerSinks.baseGainForType(targetDevice.type)
 
     private fun dispatchQuickPadAirMouseMove(dx: Int, dy: Int) {
         if (!::targetDevice.isInitialized || DemoMode.isDemoDevice(targetDevice)) return
@@ -224,7 +197,7 @@ class QuickPadActivity : ComponentActivity() {
     private fun toggleQuickPadAirMouse(anchor: View) {
         anchor.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         if (isQuickPadAirMouseActive()) {
-            airMouseController?.stop()
+            airMouseHost.stop()
             return
         }
         if (!airMouseSupported || !caps.supportsAirMouse || !AirMouseEngine.isEnabled(prefs, targetDevice.id)) return
@@ -246,7 +219,7 @@ class QuickPadActivity : ComponentActivity() {
             }
         }
         val sens = AirMouseEngine.getSensitivity(prefs, targetDevice.id)
-        if (!ensureAirMouseController().start(sens, quickPadAirMouseBaseGain())) {
+        if (!airMouseHost.start(sens, quickPadAirMouseBaseGain())) {
             Toast.makeText(this, getString(R.string.air_mouse_unavailable), Toast.LENGTH_SHORT).show()
         }
     }
@@ -260,8 +233,8 @@ class QuickPadActivity : ComponentActivity() {
             deviceId = devId,
             showClickButtonSize = showClickSize,
             onSensitivitySelected = { v ->
-                airMouseController?.setSensitivity(v)
-                airMouseController?.setBaseGain(quickPadAirMouseBaseGain())
+                airMouseHost.setSensitivity(v)
+                airMouseHost.setBaseGain(quickPadAirMouseBaseGain())
             },
             onClickSizeSelected = {
                 onAirMouseUiRefresh?.invoke()
@@ -387,7 +360,7 @@ class QuickPadActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        airMouseController?.setFocusPaused(!hasFocus)
+        airMouseHost.setFocusPaused(!hasFocus)
     }
 
     override fun onPause() {
@@ -688,16 +661,16 @@ class QuickPadActivity : ComponentActivity() {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
                             when (probeRes) {
-                                WebOsClient.Result.Success -> {
+                                com.nic.lgpower.core.CommandResult.Success -> {
                                     setHeaderStatus(getString(R.string.quickpad_connected_fmt, "LG TV"), WidgetConnectionStatus.COLOR_CONNECTED)
                                     HomeNetworkDetector.recordHomeNetwork(this, prefs)
                                     WidgetConnectionStatus.recordResult(this, dev.id, connected = true)
                                 }
-                                WebOsClient.Result.NeedsPairing -> {
+                                com.nic.lgpower.core.CommandResult.NeedsPairing -> {
                                     setHeaderStatus(getString(R.string.quickpad_accept_pairing_tv), WidgetConnectionStatus.COLOR_PAIRING)
                                     WidgetConnectionStatus.recordResult(this, dev.id, connected = false)
                                 }
-                                is WebOsClient.Result.Error -> {
+                                is com.nic.lgpower.core.CommandResult.Error -> {
                                     setHeaderStatus(getString(R.string.quickpad_not_connected_retry), WidgetConnectionStatus.COLOR_DISCONNECTED)
                                     WidgetConnectionStatus.recordResult(this, dev.id, connected = false)
                                 }
@@ -884,7 +857,7 @@ class QuickPadActivity : ComponentActivity() {
             sheet.setPadding(dp(16), dp(10), dp(16), if (imeVisible) dp(10) else dp(18))
             if (quickPadImeVisible != imeVisible) {
                 quickPadImeVisible = imeVisible
-                airMouseController?.setKeyboardPaused(imeVisible)
+                airMouseHost.setKeyboardPaused(imeVisible)
                 onAirMouseUiRefresh?.invoke()
             }
             insets
@@ -1352,8 +1325,8 @@ class QuickPadActivity : ComponentActivity() {
                                 }
                             }
                             if (isQuickPadAirMouseActive()) {
-                                airMouseController?.setPaused(touching, if (isLeft) "qp_scroll_l" else "qp_scroll_r")
-                                if (!touching) airMouseController?.stabilizeForClick()
+                                airMouseHost.setPaused(touching, if (isLeft) "qp_scroll_l" else "qp_scroll_r")
+                                if (!touching) airMouseHost.stabilizeForClick()
                             }
                         }
                     }
@@ -1447,7 +1420,7 @@ class QuickPadActivity : ComponentActivity() {
                     val supportsScroll = caps.supportsAirMouse
                     val airActive = eligibleAir && isQuickPadAirMouseActive()
                     if (airActive) {
-                        airMouseController?.setKeyboardPaused(quickPadImeVisible)
+                        airMouseHost.setKeyboardPaused(quickPadImeVisible)
                     }
                     val scrollSide = AirMouseEngine.getScrollWheelSide(prefs, targetDevice.id, caps.type)
 
@@ -1654,7 +1627,7 @@ class QuickPadActivity : ComponentActivity() {
                                         held = true
                                         v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                                         styleHalf(this, true)
-                                        if (isQuickPadAirMouseActive()) airMouseController?.stabilizeForClick()
+                                        if (isQuickPadAirMouseActive()) airMouseHost.stabilizeForClick()
                                         onState(true)
                                         true
                                     }
@@ -1691,11 +1664,11 @@ class QuickPadActivity : ComponentActivity() {
                 fun updateAirClutch(ev: android.view.MotionEvent) {
                     if (!isQuickPadAirMouseActive()) return
                     when (ev.actionMasked) {
-                        android.view.MotionEvent.ACTION_DOWN -> airMouseController?.setPaused(true, "qp_pad")
+                        android.view.MotionEvent.ACTION_DOWN -> airMouseHost.setPaused(true, "qp_pad")
                         android.view.MotionEvent.ACTION_UP,
                         android.view.MotionEvent.ACTION_CANCEL -> {
-                            airMouseController?.setPaused(false, "qp_pad")
-                            airMouseController?.stabilizeForClick()
+                            airMouseHost.setPaused(false, "qp_pad")
+                            airMouseHost.stabilizeForClick()
                         }
                     }
                 }
@@ -1711,7 +1684,7 @@ class QuickPadActivity : ComponentActivity() {
                                 refreshTouchpadOverlayUi()
                             },
                             onMouseClick = {
-                                if (isQuickPadAirMouseActive()) airMouseController?.stabilizeForClick()
+                                if (isQuickPadAirMouseActive()) airMouseHost.stabilizeForClick()
                             },
                         )
                         pcTouchpad = gesture

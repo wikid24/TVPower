@@ -349,12 +349,7 @@ object SmartHomeStore {
             TvStore.switchTo(prefs, existing.id)
             return existing
         }
-        prefs.edit()
-            .putString("tv_ip", "lan")
-            .putString("tv_mac", "")
-            .putString("client_key", "")
-            .putString("device_type", TvStore.TYPE_SMART_HOME)
-            .apply()
+        TvStore.writeLiveCredentials(prefs, ip = "lan", mac = "", clientKey = "", type = TvStore.TYPE_SMART_HOME)
         return TvStore.addFromLive(prefs, name.ifBlank { "Lights" }, type = TvStore.TYPE_SMART_HOME)
     }
 

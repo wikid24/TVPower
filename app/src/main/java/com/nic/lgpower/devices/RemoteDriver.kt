@@ -62,6 +62,32 @@ data class ActionOutcome(
     val wolSent: Boolean = false,
 )
 
+/** Live volume and mute snapshot returned by drivers that support reading exact volume state. */
+data class VolumeSnapshot(
+    val volume: Int,
+    val muted: Boolean,
+)
+
+/** Selectable TV setting entry (such as an audio output terminal or preset). */
+data class SettingOption(
+    val id: String,
+    val label: String,
+    val isCurrent: Boolean = false,
+)
+
+/**
+ * Live reachability, audio, and Now Playing telemetry returned by periodic-poll drivers
+ * (Samsung, Roku, Fire TV, Vizio, Sony, Kodi, Plex, Jellyfin).
+ */
+data class LiveDeviceSnapshot(
+    val status: RemoteDriver.ProbeStatus,
+    val volume: VolumeSnapshot? = null,
+    val nowPlaying: com.nic.lgpower.devices.media.MediaNowPlaying? = null,
+    val tracksNowPlaying: Boolean = false,
+    val nextPollDelayMs: Long = 4_000L,
+    val discoveredMac: String? = null,
+)
+
 /** Discrete live-remote keys dispatched from the main remote UI across all TV ecosystems. */
 enum class RemoteKey {
     UP,
@@ -232,6 +258,84 @@ interface RemoteDriver {
         target: TvStore.Tv,
         level: Int,
     ): CommandResult = CommandResult.Success
+
+    /** Reads the live volume & mute state on devices that expose it (null when unsupported or unreachable). */
+    fun getVolumeState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): VolumeSnapshot? = null
+
+    /** Blanks or restores the TV display panel while keeping audio playing (on drivers with `supportsScreenOff`). */
+    fun setScreenOff(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        off: Boolean,
+    ): CommandResult = CommandResult.Error("Screen Off isn't supported on ${target.name}")
+
+    /** Headless Screen Off action for widgets (toggles on TVs that expose current panel state, otherwise blanks). */
+    fun toggleScreenOff(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): CommandResult = setScreenOff(context, prefs, target, off = true)
+
+    /** Lists selectable audio output options on drivers with `supportsAudioOutput`. */
+    fun listAudioOutputs(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): List<SettingOption> = emptyList()
+
+    /** Switches the active audio output on drivers with `supportsAudioOutput`. */
+    fun setAudioOutput(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        outputId: String,
+    ): CommandResult = CommandResult.Error("Audio output switching isn't supported on ${target.name}")
+
+    /** Lists selectable picture presets on drivers with dynamic picture lists (e.g. Vizio SmartCast). */
+    fun listPictureModes(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): List<SettingOption> = emptyList()
+
+    /** Switches the active picture preset on drivers with `supportsPictureSound`. */
+    fun setPictureMode(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        modeId: String,
+    ): CommandResult = CommandResult.Error("Picture mode switching isn't supported on ${target.name}")
+
+    /** Lists selectable sound presets on drivers with dynamic sound mode lists (e.g. Vizio EQ). */
+    fun listSoundModes(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): List<SettingOption> = emptyList()
+
+    /** Switches the active sound preset on drivers with `supportsPictureSound`. */
+    fun setSoundMode(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        modeId: String,
+    ): CommandResult = CommandResult.Error("Sound mode switching isn't supported on ${target.name}")
+
+    /**
+     * Polls live reachability, volume, and Now Playing state for periodic-poll drivers.
+     * Push/WebSocket drivers (LG webOS, Shield/Android TV, Wi-Fi/BT PC) return `null` and keep
+     * their dedicated real-time socket listeners.
+     */
+    fun pollLiveState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): LiveDeviceSnapshot? = null
 
     /**
      * Switches a linked TV to [hdmiId] (e.g. `"HDMI_1"`), returning `(ok, switched, message)`.

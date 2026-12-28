@@ -4,6 +4,7 @@ import android.content.Context
 import com.nic.lgpower.TestLog
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
+import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceInputSource
 import com.nic.lgpower.core.TvStore
@@ -45,17 +46,17 @@ class WebOsClient(
 
     internal val prefs = AppPrefs.get(context)
 
-    val tvIp: String get() = pinnedTarget?.ip ?: (prefs.getString("tv_ip", DEFAULT_TV_IP) ?: DEFAULT_TV_IP)
-    val tvMac: String get() = pinnedTarget?.mac ?: (prefs.getString("tv_mac", "") ?: "")
+    val tvIp: String get() = pinnedTarget?.ip ?: (prefs.getString(AppPrefs.KEY_TV_IP, DEFAULT_TV_IP) ?: DEFAULT_TV_IP)
+    val tvMac: String get() = pinnedTarget?.mac ?: (prefs.getString(AppPrefs.KEY_TV_MAC, "") ?: "")
     internal fun savedClientKey(): String? =
         if (pinnedTarget != null) pinnedTarget.clientKey.ifBlank { null }
-        else prefs.getString("client_key", null)
+        else prefs.getString(AppPrefs.KEY_CLIENT_KEY, null)
 
     fun saveTvIp(ip: String) {
-        if (pinnedTarget == null) prefs.edit().putString("tv_ip", ip).apply()
+        if (pinnedTarget == null) prefs.edit().putString(AppPrefs.KEY_TV_IP, ip).apply()
     }
     fun saveTvMac(mac: String) {
-        if (pinnedTarget == null) prefs.edit().putString("tv_mac", mac).apply()
+        if (pinnedTarget == null) prefs.edit().putString(AppPrefs.KEY_TV_MAC, mac).apply()
     }
 
     fun getMacFromDevice(): String? {
@@ -80,7 +81,7 @@ class WebOsClient(
         val saved = macList(tvMac)
         val merged = (saved + found).distinctBy { it.uppercase(Locale.ROOT) }
         if (merged != saved) {
-            prefs.edit().putString("tv_mac", merged.joinToString(", ")).apply()
+            prefs.edit().putString(AppPrefs.KEY_TV_MAC, merged.joinToString(", ")).apply()
             TvStore.syncFromLive(prefs)
         }
     }
@@ -89,12 +90,6 @@ class WebOsClient(
 
     fun sendWakeOnLanTo(ip: String, macStr: String) {
         com.nic.lgpower.core.network.WakeOnLan.send(context, ip, macStr)
-    }
-
-    sealed class Result {
-        object Success : Result()
-        object NeedsPairing : Result()
-        data class Error(val message: String) : Result()
     }
 
     internal fun buildClient(pingIntervalSecs: Long = 0, targetHost: String = tvIp): OkHttpClient =
@@ -260,7 +255,7 @@ class WebOsClient(
                                 val current = ip == tvIp
                                 val key = json.optJSONObject("payload")?.optString("client-key")
                                 if (pinnedTarget == null && current && !key.isNullOrEmpty()) {
-                                    prefs.edit().putString("client_key", key).apply()
+                                    prefs.edit().putString(AppPrefs.KEY_CLIENT_KEY, key).apply()
                                     TvStore.syncFromLive(prefs)
                                 }
                                 // The TV can hand back the key the pointer already failed with
@@ -511,12 +506,12 @@ class WebOsClient(
         return pointer != null
     }
 
-    internal fun execute(uri: String, payload: JSONObject = JSONObject(), timeoutSecs: Long = 6): Result {
+    internal fun execute(uri: String, payload: JSONObject = JSONObject(), timeoutSecs: Long = 6): CommandResult {
         resumeGate.await(RESUME_GATE_MAX_MS)
         return when (val r = commandSession().send(uri, payload, timeoutSecs)) {
-            is CmdReply.Ok         -> Result.Success
-            is CmdReply.NeedsPairing -> Result.NeedsPairing
-            is CmdReply.Err        -> Result.Error(r.msg)
+            is CmdReply.Ok         -> CommandResult.Success
+            is CmdReply.NeedsPairing -> CommandResult.NeedsPairing
+            is CmdReply.Err        -> CommandResult.Error(r.msg)
         }
     }
 
@@ -649,7 +644,7 @@ class WebOsClient(
                                 TestLog.sock("reg", sid, "registered")
                                 val key = json.optJSONObject("payload")?.optString("client-key")
                                 if (pinnedTarget == null && ip == tvIp && !key.isNullOrEmpty()) {
-                                    prefs.edit().putString("client_key", key).apply()
+                                    prefs.edit().putString(AppPrefs.KEY_CLIENT_KEY, key).apply()
                                     TvStore.syncFromLive(prefs)
                                 }
                                 webSocket.send(JSONObject().apply {
@@ -954,28 +949,28 @@ class WebOsClient(
         return session
     }
 
-    fun pressKey(keyCode: String): Result {
-        if (buildWsRequest() == null) return Result.Error("No TV IP configured")
+    fun pressKey(keyCode: String): CommandResult {
+        if (buildWsRequest() == null) return CommandResult.Error("No TV IP configured")
         resumeGate.await(RESUME_GATE_MAX_MS)
-        var session = keySession() ?: return Result.NeedsPairing
+        var session = keySession() ?: return CommandResult.NeedsPairing
         var replaced = false
         var resent = false
         while (true) {
             when {
                 session.waitUntilReady() -> {
-                    if (session.sendKey(keyCode)) return Result.Success
+                    if (session.sendKey(keyCode)) return CommandResult.Success
                     // A press meant for a TV the user has since switched away from must not reach the new one
-                    if (resent || session.ip != tvIp) return Result.Error("Lost the connection to the TV. Try again")
+                    if (resent || session.ip != tvIp) return CommandResult.Error("Lost the connection to the TV. Try again")
                     resent = true
-                    session = keySession() ?: return Result.NeedsPairing
+                    session = keySession() ?: return CommandResult.NeedsPairing
                 }
-                session.pairingStillMissing() -> return Result.NeedsPairing
+                session.pairingStillMissing() -> return CommandResult.NeedsPairing
                 // Another caller replaced the session at its deadline; the new one gets its own wait
                 session.retired && !replaced && session.ip == tvIp -> {
                     replaced = true
-                    session = keySession() ?: return Result.NeedsPairing
+                    session = keySession() ?: return CommandResult.NeedsPairing
                 }
-                else -> return Result.Error("Timeout. Is the TV on and reachable?")
+                else -> return CommandResult.Error("Timeout. Is the TV on and reachable?")
             }
         }
     }
@@ -1242,10 +1237,10 @@ class WebOsClient(
 
     fun turnOffScreen() = execute("ssap://com.webos.service.tvpower/power/turnOffScreen")
     fun turnOnScreen()  = execute("ssap://com.webos.service.tvpower/power/turnOnScreen")
-    fun turnOff(): Result {
+    fun turnOff(): CommandResult {
         val ip = tvIp
         val res = execute("ssap://system/turnOff")
-        if (res is Result.Success && ip.isNotBlank() && ip !in everReportedPowerStateIps) {
+        if (res is CommandResult.Success && ip.isNotBlank() && ip !in everReportedPowerStateIps) {
             assumedOffByIp[ip] = System.currentTimeMillis()
             presenceLock.withLock {
                 presence = Presence.Reported("Power Off", null)
@@ -1286,13 +1281,13 @@ class WebOsClient(
 
 
     fun getVolume(): VolumeState? = getVolumeImpl()
-    fun brightnessUp(): Result = brightnessUpImpl()
-    fun brightnessDown(): Result = brightnessDownImpl()
-    fun setBrightness(level: Int): Result = setBrightnessImpl(level)
-    fun setVolume(level: Int): Result = setVolumeImpl(level)
+    fun brightnessUp(): CommandResult = brightnessUpImpl()
+    fun brightnessDown(): CommandResult = brightnessDownImpl()
+    fun setBrightness(level: Int): CommandResult = setBrightnessImpl(level)
+    fun setVolume(level: Int): CommandResult = setVolumeImpl(level)
     fun settleVolume(target: Int) = settleVolumeImpl(target)
     fun getBrightness(): Int? = getBrightnessImpl()
-    fun adjustBrightness(delta: Int): Result = adjustBrightnessImpl(delta)
+    fun adjustBrightness(delta: Int): CommandResult = adjustBrightnessImpl(delta)
 
     data class TvState(val brightness: Int?, val volume: Int?, val muted: Boolean)
     fun getTvState(): TvState? = getTvStateImpl()
@@ -1301,7 +1296,7 @@ class WebOsClient(
     fun cachedInputs(): List<DeviceInputSource> = cachedInputsImpl()
     fun cachedInputsForTv(tvId: String?): List<DeviceInputSource> = cachedInputsForTvImpl(tvId)
     fun switchInput(inputId: String) = execute("ssap://tv/switchInput", JSONObject().put("inputId", inputId))
-    fun switchInputForLinkedTv(ip: String, clientKey: String, inputId: String): Pair<Result, Boolean> =
+    fun switchInputForLinkedTv(ip: String, clientKey: String, inputId: String): Pair<CommandResult, Boolean> =
         switchInputForLinkedTvImpl(ip, clientKey, inputId)
 
     internal data class PictureContext(
@@ -1310,7 +1305,7 @@ class WebOsClient(
         val foregroundAppId: String?,
     )
 
-    fun setPictureMode(mode: String): Result = setPictureModeImpl(mode)
+    fun setPictureMode(mode: String): CommandResult = setPictureModeImpl(mode)
     fun getCurrentPictureMode(): String? = getCurrentPictureModeImpl()
     internal fun getPictureContext(): PictureContext = getPictureContextImpl()
     internal data class SoundContext(
@@ -1318,11 +1313,11 @@ class WebOsClient(
         val soundOutput: String?,
     )
 
-    fun setSoundMode(mode: String): Result = setSoundModeImpl(mode)
-    fun lunaRequest(lunaUri: String, params: JSONObject = JSONObject()): Result = lunaRequestImpl(lunaUri, params)
+    fun setSoundMode(mode: String): CommandResult = setSoundModeImpl(mode)
+    fun lunaRequest(lunaUri: String, params: JSONObject = JSONObject()): CommandResult = lunaRequestImpl(lunaUri, params)
     fun getSoundMode(): String? = getSoundModeImpl()
     fun getSoundOutput(): String? = getSoundOutputImpl()
-    fun setSoundOutput(output: String): Result = setSoundOutputImpl(output)
+    fun setSoundOutput(output: String): CommandResult = setSoundOutputImpl(output)
     internal fun getSoundContext(): SoundContext = getSoundContextImpl()
 
     fun launchApp(appId: String) = execute(
@@ -1335,7 +1330,7 @@ class WebOsClient(
      * pointer-input-socket button command (the exact keycode mapped to the Magic Remote `...`
      * button in webOS `network-input-service`).
      */
-    fun openMoreActions(): Result = pressKey("SCREEN_REMOTE")
+    fun openMoreActions(): CommandResult = pressKey("SCREEN_REMOTE")
     /**
      * The factory menus are the launcher's `com.webos.app.factorywin` app with an `irKey`, the same
      * call ColorControl and bscpylgtv make. inStop (factory reset) and tilt (locks the remote until a
@@ -1361,7 +1356,7 @@ class WebOsClient(
     // was woken over the network stays on whatever it boots into.
     fun probe() = execute("ssap://system/getSystemInfo", timeoutSecs = 3)
 
-    fun afterWake(): Result {
+    fun afterWake(): CommandResult {
         val a = WakeAction.get(prefs)
         return when (a.kind) {
             WakeAction.STAY  -> probe()
@@ -1389,7 +1384,7 @@ class WebOsClient(
 
 
     fun typeText(text: String): TypeResult = typeTextImpl(text)
-    fun openInBrowser(url: String): Result = openInBrowserImpl(url)
+    fun openInBrowser(url: String): CommandResult = openInBrowserImpl(url)
 
     @Volatile internal var kbdFocus = KeyboardFocus.UNKNOWN
     @Volatile internal var kbdTextLength = -1
@@ -1514,16 +1509,4 @@ class WebOsClient(
 
         fun brandColor(appId: String): Int? = com.nic.lgpower.core.AppIconCache.brandColor(appId)
     }
-}
-
-fun WebOsClient.Result.toCommandResult(): com.nic.lgpower.core.CommandResult = when (this) {
-    WebOsClient.Result.Success -> com.nic.lgpower.core.CommandResult.Success
-    WebOsClient.Result.NeedsPairing -> com.nic.lgpower.core.CommandResult.NeedsPairing
-    is WebOsClient.Result.Error -> com.nic.lgpower.core.CommandResult.Error(message)
-}
-
-fun com.nic.lgpower.core.CommandResult.toWebOsResult(): WebOsClient.Result = when (this) {
-    com.nic.lgpower.core.CommandResult.Success -> WebOsClient.Result.Success
-    com.nic.lgpower.core.CommandResult.NeedsPairing -> WebOsClient.Result.NeedsPairing
-    is com.nic.lgpower.core.CommandResult.Error -> WebOsClient.Result.Error(message)
 }

@@ -246,6 +246,24 @@ object SamsungDriver : RemoteDriver {
         return if (online) RemoteDriver.ProbeStatus.Connected else RemoteDriver.ProbeStatus.Disconnected()
     }
 
+    override fun pollLiveState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): com.nic.lgpower.devices.LiveDeviceSnapshot {
+        val samsung = clientFor(context, prefs, target)
+        val info = samsung.probeInfo(timeoutMs = 1_500)
+        if (info != null) {
+            samsung.isFrameTv = info.frameTvSupport
+        }
+        val on = info != null && info.powerState.equals("on", ignoreCase = true)
+        return com.nic.lgpower.devices.LiveDeviceSnapshot(
+            status = if (on) RemoteDriver.ProbeStatus.Connected else RemoteDriver.ProbeStatus.Disconnected(),
+            nextPollDelayMs = 4_000L,
+            discoveredMac = info?.wifiMac?.takeIf { it.isNotBlank() },
+        )
+    }
+
     override fun disconnectIdle(context: Context) {
         SamsungClient.resetConnection()
     }

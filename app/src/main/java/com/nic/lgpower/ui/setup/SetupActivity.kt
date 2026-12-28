@@ -344,12 +344,7 @@ class SetupActivity : ComponentActivity() {
                 addCancelled = true
                 stopPairing?.invoke()
                 stopPairing = null
-                prefs.edit()
-                    .remove("tv_ip")
-                    .remove("tv_mac")
-                    .remove("client_key")
-                    .remove("device_type")
-                    .apply()
+                TvStore.clearLiveCredentials(prefs)
             }
             return
         }

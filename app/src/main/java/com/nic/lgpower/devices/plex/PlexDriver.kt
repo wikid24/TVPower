@@ -109,6 +109,16 @@ object PlexDriver : RemoteDriver {
         level: Int,
     ): CommandResult = clientFor(context, prefs, target).setVolume(level)
 
+    override fun getVolumeState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): com.nic.lgpower.devices.VolumeSnapshot? {
+        val st = clientFor(context, prefs, target).pollTimeline() ?: return null
+        val vol = st.volume ?: return null
+        return com.nic.lgpower.devices.VolumeSnapshot(vol, st.muted == true || vol == 0)
+    }
+
     override fun loadShortcuts(
         context: Context,
         target: TvStore.Tv,
@@ -131,6 +141,34 @@ object PlexDriver : RemoteDriver {
         val ok = PlexClient(context, pinnedTarget = target).pollTimeline() != null
         return if (ok) RemoteDriver.ProbeStatus.Connected
         else RemoteDriver.ProbeStatus.Disconnected(RemoteDriver.ProbeReason.OPEN_PLEX_PLAYER)
+    }
+
+    override fun pollLiveState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): com.nic.lgpower.devices.LiveDeviceSnapshot {
+        val plex = clientFor(context, prefs, target)
+        val state = plex.pollTimeline()
+        return if (state != null) {
+            val vol = state.volume?.let { v ->
+                com.nic.lgpower.devices.VolumeSnapshot(v, state.muted == true || v == 0)
+            }
+            com.nic.lgpower.devices.LiveDeviceSnapshot(
+                status = RemoteDriver.ProbeStatus.Connected,
+                volume = vol,
+                nowPlaying = plex.buildNowPlaying(target.id, state),
+                tracksNowPlaying = true,
+                nextPollDelayMs = 3_500L,
+            )
+        } else {
+            com.nic.lgpower.devices.LiveDeviceSnapshot(
+                status = RemoteDriver.ProbeStatus.Disconnected(RemoteDriver.ProbeReason.OPEN_PLEX_PLAYER),
+                nowPlaying = null,
+                tracksNowPlaying = true,
+                nextPollDelayMs = 3_500L,
+            )
+        }
     }
 
     override fun probePorts(target: TvStore.Tv): IntArray {

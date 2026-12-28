@@ -122,9 +122,9 @@ internal class TvIpHealer {
     private fun search(env: HealEnv, gen: Int, requireKey: Boolean, onMoved: () -> Unit) {
         val prefs = env.prefs
         val tv = TvStore.active(prefs) ?: return
-        val ip = prefs.getString("tv_ip", "") ?: ""
+        val ip = prefs.getString(com.nic.lgpower.core.AppPrefs.KEY_TV_IP, "") ?: ""
         if (ip.isBlank() || tv.udn.isBlank()) return
-        if (requireKey && prefs.getString("client_key", "").isNullOrEmpty()) return
+        if (requireKey && prefs.getString(com.nic.lgpower.core.AppPrefs.KEY_CLIENT_KEY, "").isNullOrEmpty()) return
         // Checked before the budget is spent: sweeps used up on mobile data would be missing once Wi-Fi is back
         if (!env.hasLan()) return
         if (!searching.compareAndSet(false, true)) return
@@ -165,7 +165,7 @@ internal class TvIpHealer {
     private fun fillUdn(env: HealEnv, gen: Int) {
         val prefs = env.prefs
         val tv = TvStore.active(prefs) ?: return
-        val ip = prefs.getString("tv_ip", "") ?: ""
+        val ip = prefs.getString(com.nic.lgpower.core.AppPrefs.KEY_TV_IP, "") ?: ""
         if (ip.isBlank() || tv.udn.isNotBlank()) return
         if (!filling.compareAndSet(false, true)) return
         if (!synchronized(fillTried) { fillTried.add("${tv.id}|$ip") }) { filling.set(false); return }

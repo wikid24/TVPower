@@ -252,7 +252,6 @@
     <string name="settings_keep_screen_on_sub">Empêche la mise en veille du téléphone pendant l\'utilisation d\'une télécommande</string>
 
     <!-- Settings Sub-Pages: PC Controls, TV HDMI Link & Shortcuts -->
-    <string name="settings_section_pc_controls">Commandes PC</string>
     <string name="settings_pc_couch_remote">Télécommande salon</string>
     <string name="settings_pc_couch_remote_sub">Utiliser une disposition de style TV avec D-Pad, pavé tactile intégré et raccourcis d\'applis/jeux</string>
     <string name="settings_pc_apps_games">Applis PC et jeux Steam</string>
@@ -542,7 +541,6 @@
     <string name="settings_hub_volume_hidden">Volume masqué</string>
     <string name="settings_hub_pc_apps_and_keys_fmt">%1$d applis PC · %2$d touches</string>
     <string name="settings_hub_shortcuts_pinned_fmt">%1$s épinglés · Style et disposition</string>
-    <string name="settings_hub_kodi_addons_sub">Épinglez vos extensions Kodi favorites et choisissez le style des raccourcis</string>
     <string name="settings_hub_app_shortcuts_sub">Épinglez vos applis favorites et choisissez le style des raccourcis</string>
     <string name="settings_hub_keyboard_shortcuts">Raccourcis clavier</string>
     <plurals name="settings_hub_keyboard_shortcuts_summary">
@@ -891,7 +889,6 @@
     <string name="extra_ambient_desc">Activer/désactiver le mode Ambient ou Art de Samsung</string>
     <string name="extra_guide_desc">Ouvrir le guide des programmes TV en direct</string>
     <string name="extra_captions_desc">Activer/désactiver les sous-titres</string>
-    <string name="extra_captions_kodi_desc">Changer de piste de sous-titres dans Kodi</string>
     <string name="extra_info_short">Infos</string>
     <string name="extra_info_title">Infos / Détails</string>
     <string name="extra_info_sony_title">Infos / Affichage</string>
@@ -1039,14 +1036,11 @@
     <string name="device_shown_on_bar_desc">Affiché dans la barre d\'appareils. Appuyer pour masquer.</string>
     <string name="quickpad_open_app">Ouvrir l\'appli</string>
     <string name="quickpad_swipe_hint">Glisser pour naviguer · Appuyer pour OK</string>
-    <string name="quickpad_tv_touchpad_hint">Glisser pour le curseur · Appuyer pour cliquer · Défiler à 2 doigts</string>
     <string name="quickpad_type_hint_fmt">Saisir pour envoyer à %1$s…</string>
     <string name="quickpad_text_unsupported_fmt">La saisie de texte n\'est pas prise en charge sur %1$s</string>
     <string name="quickpad_loading_inputs_fmt">Chargement des entrées de %1$s…</string>
     <string name="quickpad_no_inputs_fmt">Aucune entrée trouvée sur %1$s</string>
     <string name="quickpad_switch_input_err_fmt">Impossible de passer sur %1$s</string>
-    <string name="quickpad_left_click">Clic gauche</string>
-    <string name="quickpad_right_click">Clic droit</string>
     <string name="sheet_drag_desc">Glisser pour agrandir, réduire ou fermer</string>
 
     <!-- Device Actions, PC Shortcuts Sheet & Backup UI -->
@@ -1336,8 +1330,6 @@
     <string name="pc_land_tab_shortcuts">Raccourcis</string>
     <string name="pc_land_tab_numpad">Pavé num.</string>
     <string name="pc_land_tab_fkeys">Touches F</string>
-    <string name="pc_land_tab_apps">Applis</string>
-    <string name="pc_land_tab_more_desc">Organiser les raccourcis et la taille des boutons</string>
     <string name="settings_air_mouse_click_size">Boutons de clic Air Mouse</string>
     <string name="air_mouse_btn_size_compact">Compact (Standard)</string>
     <string name="air_mouse_btn_size_medium">Moyen</string>
@@ -1348,7 +1340,6 @@
     <!-- Volume Passthrough / Separate Volume Target -->
     <string name="settings_volume_target">Cible du volume</string>
     <string name="settings_volume_target_default">Cet appareil (Par défaut)</string>
-    <string name="settings_volume_target_sub">Rediriger le volume et le mode muet vers un autre TV ou PC enregistré</string>
     <string name="volume_target_routed_toast_fmt">Volume redirigé vers %1$s</string>
     <string name="volume_target_reset_toast">Volume rétabli sur cet appareil</string>
 
@@ -1357,15 +1348,10 @@
     <string name="remote_browse_library">Parcourir la bibliothèque multimédia</string>
     <string name="media_lib_title_fmt">Bibliothèque %1$s</string>
     <string name="media_lib_search_hint">Rechercher films, séries, épisodes…</string>
-    <string name="media_lib_section_recent">Récents</string>
-    <string name="media_lib_section_movies">Films</string>
-    <string name="media_lib_section_shows">Séries</string>
-    <string name="media_lib_section_music">Musique</string>
     <string name="media_lib_loading">Chargement de la bibliothèque…</string>
     <string name="media_lib_empty">Aucun élément trouvé</string>
     <string name="media_lib_play_on_fmt">▶  Lire sur %1$s</string>
     <string name="media_lib_playing_fmt">Lecture de « %1$s » sur %2$s</string>
-    <string name="media_lib_season_fmt">Saison %1$d</string>
     <string name="media_lib_episode_code_fmt">S%1$02dE%2$02d</string>
     <string name="media_lib_runtime_fmt">%1$d min</string>
     <string name="media_lib_server_btn">Serveur</string>

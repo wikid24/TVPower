@@ -680,7 +680,7 @@ private fun SetupActivity.fetchQuickSetupApps(ip: String, type: String): Pair<Li
                 addons to addons.take(4)
             }
             TvStore.TYPE_WIFI_PC -> {
-                val token = prefs.getString("client_key", "").orEmpty()
+                val token = prefs.getString(com.nic.lgpower.core.AppPrefs.KEY_CLIENT_KEY, "").orEmpty()
                 if (ip.isNotBlank() && token.isNotBlank() && !wifiPc.isConnectedTo(ip)) {
                     wifiPc.connect(ip, token, "PC")
                 }

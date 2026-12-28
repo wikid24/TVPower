@@ -232,7 +232,7 @@ class ShieldClient(
     private val prefs = AppPrefs.get(appContext)
     private val shieldService by lazy { ShieldMouseClient.getInstance(appContext) }
 
-    val deviceIp: String get() = pinnedTarget?.ip ?: (prefs.getString("tv_ip", "") ?: "")
+    val deviceIp: String get() = pinnedTarget?.ip ?: (prefs.getString(AppPrefs.KEY_TV_IP, "") ?: "")
 
     val isGenericAndroidTv: Boolean
         get() = pinnedTarget?.let { TvStore.isAndroidTv(it) } ?: TvStore.activeIsAndroidTv(prefs)
@@ -387,9 +387,9 @@ class ShieldClient(
 
     fun savePairedDevice(ip: String, fingerprint: String, deviceType: String = TvStore.TYPE_SHIELD) {
         prefs.edit()
-            .putString("tv_ip", ip)
-            .putString("client_key", fingerprint)
-            .putString("device_type", deviceType)
+            .putString(AppPrefs.KEY_TV_IP, ip)
+            .putString(AppPrefs.KEY_CLIENT_KEY, fingerprint)
+            .putString(AppPrefs.KEY_DEVICE_TYPE, deviceType)
             .apply()
     }
 
@@ -1604,8 +1604,8 @@ class ShieldClient(
                 it.clientKey.isNotBlank()
         }?.clientKey
         if (!fromStore.isNullOrBlank()) return fromStore
-        if (targetIp.equals(prefs.getString("tv_ip", "").orEmpty(), ignoreCase = true)) {
-            return prefs.getString("client_key", null)?.takeIf { it.isNotBlank() }
+        if (targetIp.equals(prefs.getString(AppPrefs.KEY_TV_IP, "").orEmpty(), ignoreCase = true)) {
+            return prefs.getString(AppPrefs.KEY_CLIENT_KEY, null)?.takeIf { it.isNotBlank() }
         }
         return null
     }

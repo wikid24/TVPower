@@ -165,7 +165,6 @@ class WidgetActionReceiver : BroadcastReceiver() {
 
         val target = QuickAccessPrefs.resolveControllableDevice(prefs, targetId)
             ?: return context.getString(R.string.quickpad_no_device)
-        val isActive = target.id == TvStore.activeId(prefs)
 
         if (mappedMini != null) {
             val outcome = QuickActionExecutor.executeAction(context, prefs, targetId, mappedMini, deadlineMs)
@@ -176,23 +175,19 @@ class WidgetActionReceiver : BroadcastReceiver() {
         }
 
         if (cmd == WidgetCommand.SCREEN_OFF) {
-            if (target.type == TvStore.TYPE_SONY) {
-                val sony = if (isActive) com.nic.lgpower.devices.sony.SonyClient(context)
-                else com.nic.lgpower.devices.sony.SonyClient(context, pinnedTarget = target)
-                val currentlyOff = sony.isScreenOff() == true
-                val res = sony.setScreenOff(!currentlyOff)
-                WidgetConnectionStatus.recordResult(context, target.id, connected = (res is com.nic.lgpower.core.CommandResult.Success))
-                return when (res) {
-                    com.nic.lgpower.core.CommandResult.Success -> null
-                    com.nic.lgpower.core.CommandResult.NeedsPairing -> "Check Pre-Shared Key on ${target.name}"
-                    is com.nic.lgpower.core.CommandResult.Error -> res.message
-                }
+            if (!com.nic.lgpower.core.DeviceCapabilities.forDevice(target).supportsScreenOff) {
+                return context.getString(R.string.widget_screen_off_lg_only)
             }
-            if (!TvStore.isLgTv(target)) return context.getString(R.string.widget_screen_off_lg_only)
-            val client = if (isActive) WebOsClient(context) else WebOsClient(context, pinnedTarget = target)
-            val res = QuickActionExecutor.runActiveLgWithRetry(client) { client.turnOffScreen() }
-            WidgetConnectionStatus.recordResult(context, target.id, connected = (res is WebOsClient.Result.Success))
-            return webOsError(context, res, target.name)
+            val driver = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(target)
+                ?: return context.getString(R.string.widget_screen_off_lg_only)
+            val res = driver.toggleScreenOff(context, prefs, target)
+            WidgetConnectionStatus.recordResult(context, target.id, connected = (res is com.nic.lgpower.core.CommandResult.Success))
+            return when (res) {
+                is com.nic.lgpower.core.CommandResult.Success -> null
+                is com.nic.lgpower.core.CommandResult.NeedsPairing ->
+                    context.getString(R.string.widget_accept_pairing_fmt, target.name)
+                is com.nic.lgpower.core.CommandResult.Error -> res.message
+            }
         }
         return null
     }
@@ -324,12 +319,6 @@ class WidgetActionReceiver : BroadcastReceiver() {
         val ir = context.getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager ?: return false
         if (!ir.hasIrEmitter()) return false
         return runCatching { ir.transmit(LgIrCodes.CARRIER_HZ, LgIrCodes.LG_OK_PATTERN); true }.getOrDefault(false)
-    }
-
-    private fun webOsError(context: Context, res: WebOsClient.Result, label: String): String? = when (res) {
-        is WebOsClient.Result.Success -> null
-        is WebOsClient.Result.NeedsPairing -> context.getString(R.string.widget_accept_pairing_fmt, label)
-        is WebOsClient.Result.Error -> res.message
     }
 
     companion object {

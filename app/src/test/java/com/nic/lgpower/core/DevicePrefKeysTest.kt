@@ -1,0 +1,55 @@
+package com.nic.lgpower.core
+
+import com.nic.lgpower.testutil.InMemorySharedPreferences
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DevicePrefKeysTest {
+
+    @Test
+    fun `removeForDevice clears flat and scoped keys without touching other devices`() {
+        val prefs = InMemorySharedPreferences(
+            mutableMapOf(
+                "shortcuts_tv1" to "[]",
+                "inputs_cache_tv1" to "[]",
+                "lg_sound_tab_tv1" to "output",
+                "lg_pic_range_tv1" to "HDR",
+                "lg_pic_range_tv1_com.webos.app.hdmi2" to "HDR",
+                "lg_pic_range_tv1_com.webos.app.hdmi1" to "SDR",
+                "samsung_frame_tv1" to true,
+                AppPrefs.muteKeyForDevice("tv1") to true,
+                // Another device's keys must remain untouched
+                "shortcuts_tv2" to "[]",
+                "lg_sound_tab_tv2" to "mode",
+                "lg_pic_range_tv2_com.webos.app.hdmi2" to "HDR",
+            )
+        )
+
+        DevicePrefKeys.removeForDevice(prefs, "tv1")
+
+        assertFalse(prefs.contains("shortcuts_tv1"))
+        assertFalse(prefs.contains("inputs_cache_tv1"))
+        assertFalse(prefs.contains("lg_sound_tab_tv1"))
+        assertFalse(prefs.contains("lg_pic_range_tv1"))
+        assertFalse(prefs.contains("lg_pic_range_tv1_com.webos.app.hdmi2"))
+        assertFalse(prefs.contains("lg_pic_range_tv1_com.webos.app.hdmi1"))
+        assertFalse(prefs.contains("samsung_frame_tv1"))
+        assertFalse(prefs.contains(AppPrefs.muteKeyForDevice("tv1")))
+
+        assertTrue(prefs.contains("shortcuts_tv2"))
+        assertTrue(prefs.contains("lg_sound_tab_tv2"))
+        assertTrue(prefs.contains("lg_pic_range_tv2_com.webos.app.hdmi2"))
+    }
+
+    @Test
+    fun `isExcludedFromBackup filters per-phone IDs, widget configs, and demo flags`() {
+        assertTrue(DevicePrefKeys.isExcludedFromBackup("plex_client_identifier"))
+        assertTrue(DevicePrefKeys.isExcludedFromBackup("vizio_pair_device_id"))
+        assertTrue(DevicePrefKeys.isExcludedFromBackup("widget_cfg_v2_42"))
+        assertTrue(DevicePrefKeys.isExcludedFromBackup("dev_demo_mode"))
+        assertTrue(DevicePrefKeys.isExcludedFromBackup("shortcuts_demo_webos"))
+        assertFalse(DevicePrefKeys.isExcludedFromBackup("lg_sound_tab_tv1"))
+        assertFalse(DevicePrefKeys.isExcludedFromBackup("active_tv"))
+    }
+}

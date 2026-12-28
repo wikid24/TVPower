@@ -53,12 +53,8 @@ import com.nic.lgpower.ui.setup.SetupActivity.Screen
 /** Network device discovery (SSDP/mDNS/UDP), results list, manual IP entry, and Smart Lights entry. */
 
 /** Formats media-app names like `"Jellyfin (HomeServer)"` / `"Plex (Shield)"` (matching Kodi). */
-internal fun formatMediaAppName(brand: String, rawName: String?): String {
-    val clean = rawName?.trim().orEmpty()
-    if (clean.isEmpty() || clean.equals(brand, ignoreCase = true)) return brand
-    if (clean.startsWith(brand, ignoreCase = true)) return clean
-    return "$brand ($clean)"
-}
+internal fun formatMediaAppName(brand: String, rawName: String?): String =
+    com.nic.lgpower.devices.common.DiscoveryFormatting.formatMediaAppName(brand, rawName)
 
 private fun DiscoveredDevice.stableKey(): String = "$type|$ip"
 
@@ -70,16 +66,17 @@ internal fun SetupActivity.startDiscovery() {
     shownDiscoveryCard = null
     showScreen(Screen.SEARCHING)
     AppExecutors.io {
-        // Append-only map preserves strict arrival order so rows never jump under the user's thumb while scanning.
-        val orderedDevices = LinkedHashMap<String, DiscoveredDevice>()
-        val shieldIps = HashSet<String>()
-        val extraCandidateHosts = LinkedHashSet<String>()
+        val accumulator = com.nic.lgpower.devices.common.DiscoveryAccumulator<DiscoveredDevice>(
+            keyOf = { it.stableKey() },
+            ipOf = { it.ip },
+            typeOf = { it.type },
+        )
         val kodiFound = LinkedHashMap<String, com.nic.lgpower.devices.kodi.KodiDiscovery.FoundKodi>()
         val plexFound = LinkedHashMap<String, com.nic.lgpower.devices.plex.PlexDiscovery.FoundPlex>()
 
         fun publishSnapshot(scanning: Boolean) {
             if (discoveryGen.get() != scanGen) return
-            val snapshot = synchronized(orderedDevices) { orderedDevices.values.toList() }
+            val snapshot = accumulator.snapshot()
             if (scanning && snapshot.isEmpty()) return
             runOnUiThread {
                 if (!isFinishing && !isDestroyed && discoveryGen.get() == scanGen &&
@@ -91,37 +88,9 @@ internal fun SetupActivity.startDiscovery() {
         }
 
         fun recordDevices(items: List<DiscoveredDevice>, replaceFireTvIp: Boolean = false) {
-            if (items.isEmpty()) return
-            var changed = false
-            synchronized(orderedDevices) {
-                for (dev in items) {
-                    if (dev.type == TvStore.TYPE_FIRE_TV && dev.ip in shieldIps) continue
-                    if (replaceFireTvIp) {
-                        val fireKey = "${TvStore.TYPE_FIRE_TV}|${dev.ip}"
-                        if (orderedDevices.containsKey(fireKey)) {
-                            // Replace Fire TV row in-place with the more specific Shield/Android TV entry without shifting other rows
-                            val rebuilt = LinkedHashMap<String, DiscoveredDevice>(orderedDevices.size)
-                            for ((k, v) in orderedDevices) {
-                                if (k == fireKey) rebuilt[dev.stableKey()] = dev else rebuilt[k] = v
-                            }
-                            orderedDevices.clear()
-                            orderedDevices.putAll(rebuilt)
-                            changed = true
-                            continue
-                        }
-                    }
-                    val key = dev.stableKey()
-                    val existing = orderedDevices[key]
-                    if (existing == null) {
-                        orderedDevices[key] = dev
-                        changed = true
-                    } else if (existing != dev) {
-                        orderedDevices[key] = dev
-                        changed = true
-                    }
-                }
+            if (accumulator.record(items, replaceFireTvIp = replaceFireTvIp)) {
+                publishSnapshot(scanning = true)
             }
-            if (changed) publishSnapshot(scanning = true)
         }
 
         val latch = java.util.concurrent.CountDownLatch(12)
@@ -161,12 +130,7 @@ internal fun SetupActivity.startDiscovery() {
         }
         launchProbe {
             val found = ShieldDiscovery.discover(this)
-            synchronized(orderedDevices) {
-                found.forEach {
-                    shieldIps.add(it.ip)
-                    extraCandidateHosts.add(it.ip)
-                }
-            }
+            found.forEach { accumulator.markShieldFamilyIp(it.ip) }
             recordDevices(
                 found.map { s ->
                     val type = if (s.isShield) TvStore.TYPE_SHIELD else TvStore.TYPE_ANDROID_TV
@@ -178,7 +142,7 @@ internal fun SetupActivity.startDiscovery() {
         }
         launchProbe {
             val found = com.nic.lgpower.devices.firetv.FireTvDiscovery.discover(this)
-            synchronized(orderedDevices) { found.forEach { extraCandidateHosts.add(it.ip) } }
+            found.forEach { accumulator.addCandidateHost(it.ip) }
             recordDevices(found.map { f ->
                 DiscoveredDevice(f.ip, f.name.ifBlank { "Fire TV" }, null, TvStore.TYPE_FIRE_TV)
             })
@@ -228,7 +192,7 @@ internal fun SetupActivity.startDiscovery() {
         }
         launchProbe {
             val found = WifiPcDiscovery.discover(this)
-            synchronized(orderedDevices) { found.forEach { extraCandidateHosts.add(it.ip) } }
+            found.forEach { accumulator.addCandidateHost(it.ip) }
             recordDevices(found.map { p ->
                 val label = p.hostname.ifBlank { "PC" }
                 if (p.mac.isNotBlank()) pcMacs[p.ip] = p.mac
@@ -247,12 +211,11 @@ internal fun SetupActivity.startDiscovery() {
         if (discoveryGen.get() != scanGen) return@io
 
         // Also probe any newly discovered Shield / Android TV / Fire TV / PC hosts for a running Kodi or Plex app
-        val extraHosts = synchronized(orderedDevices) { extraCandidateHosts.toList() }
         val uncheckedKodiHosts = synchronized(kodiFound) {
-            extraHosts.filter { host -> kodiFound.keys.none { it == host || it.startsWith("$host:") } }
+            accumulator.uncheckedCandidateHosts(kodiFound.keys)
         }
         val uncheckedPlexHosts = synchronized(plexFound) {
-            extraHosts.filter { host -> plexFound.keys.none { it == host || it.startsWith("$host:") } }
+            accumulator.uncheckedCandidateHosts(plexFound.keys)
         }
         if (uncheckedKodiHosts.isNotEmpty() || uncheckedPlexHosts.isNotEmpty()) {
             val extraLatch = java.util.concurrent.CountDownLatch(uncheckedKodiHosts.size + uncheckedPlexHosts.size)

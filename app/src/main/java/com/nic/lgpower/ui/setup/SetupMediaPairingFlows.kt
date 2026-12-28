@@ -73,12 +73,13 @@ internal fun SetupActivity.selectRoku(ip: String, suggestedName: String?) {
             if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
             if (info != null) {
                 rokuInfos[ip] = info
-                prefs.edit()
-                    .putString("tv_ip", ip)
-                    .putString("tv_mac", info.mac)
-                    .putString("client_key", if (info.isTv) "roku_tv" else "roku")
-                    .putString("device_type", TvStore.TYPE_ROKU)
-                    .apply()
+                TvStore.writeLiveCredentials(
+                    prefs,
+                    ip = ip,
+                    mac = info.mac,
+                    clientKey = if (info.isTv) "roku_tv" else "roku",
+                    type = TvStore.TYPE_ROKU,
+                )
                 pairedUdn = info.udn.ifBlank { null } ?: udns[ip]
                 showSuccess(ip, TvStore.TYPE_ROKU, suggestedName ?: info.name)
             } else {
@@ -114,12 +115,7 @@ internal fun SetupActivity.selectFireTv(ip: String, suggestedName: String?) {
             when (res) {
                 is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.Connected -> {
                     val info = com.nic.lgpower.devices.firetv.FireTvProto.parseDeviceInfo(res.rawProps)
-                    prefs.edit()
-                        .putString("tv_ip", ip)
-                        .putString("tv_mac", "")
-                        .putString("client_key", "adb")
-                        .putString("device_type", TvStore.TYPE_FIRE_TV)
-                        .apply()
+                    TvStore.writeLiveCredentials(prefs, ip = ip, clientKey = "adb", type = TvStore.TYPE_FIRE_TV)
                     showSuccess(ip, TvStore.TYPE_FIRE_TV, suggestedName ?: info.displayName)
                 }
                 is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.PortClosed ->
@@ -264,12 +260,7 @@ internal fun SetupActivity.selectVizio(ip: String, suggestedName: String?) {
                                     Toast.makeText(this, getString(R.string.setup_repaired_fmt, existingVizio.name), Toast.LENGTH_SHORT).show()
                                     finish()
                                 } else {
-                                    prefs.edit()
-                                        .putString("tv_ip", ip)
-                                        .putString("tv_mac", "")
-                                        .putString("client_key", token)
-                                        .putString("device_type", TvStore.TYPE_VIZIO)
-                                        .apply()
+                                    TvStore.writeLiveCredentials(prefs, ip = ip, clientKey = token, type = TvStore.TYPE_VIZIO)
                                     showSuccess(ip, TvStore.TYPE_VIZIO, suggestedName ?: "Vizio TV")
                                 }
                             } else {
@@ -331,12 +322,7 @@ internal fun SetupActivity.selectSony(ip: String, suggestedName: String?) {
                         (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                             .hideSoftInputFromWindow(pinField.windowToken, 0)
                         findViewById<View>(R.id.pin_group).visibility = View.GONE
-                        prefs.edit()
-                            .putString("tv_ip", ip)
-                            .putString("tv_mac", info.mac)
-                            .putString("client_key", psk)
-                            .putString("device_type", TvStore.TYPE_SONY)
-                            .apply()
+                        TvStore.writeLiveCredentials(prefs, ip = ip, mac = info.mac, clientKey = psk, type = TvStore.TYPE_SONY)
                         showSuccess(ip, TvStore.TYPE_SONY, suggestedName ?: info.name)
                     } else {
                         pinSubmit.isEnabled = true
@@ -382,12 +368,7 @@ internal fun SetupActivity.selectKodi(ip: String, suggestedName: String?) {
             if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
             when (pingRes) {
                 is com.nic.lgpower.core.CommandResult.Success -> {
-                    prefs.edit()
-                        .putString("tv_ip", ip)
-                        .putString("tv_mac", "")
-                        .putString("client_key", resolvedCreds)
-                        .putString("device_type", TvStore.TYPE_KODI)
-                        .apply()
+                    TvStore.writeLiveCredentials(prefs, ip = ip, clientKey = resolvedCreds, type = TvStore.TYPE_KODI)
                     showSuccess(ip, TvStore.TYPE_KODI, suggestedName ?: "Kodi")
                 }
                 is com.nic.lgpower.core.CommandResult.NeedsPairing -> {
@@ -467,12 +448,7 @@ internal fun SetupActivity.selectKodi(ip: String, suggestedName: String?) {
                                             (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                                                 .hideSoftInputFromWindow(passField.windowToken, 0)
                                             loginGroup.visibility = View.GONE
-                                            prefs.edit()
-                                                .putString("tv_ip", ip)
-                                                .putString("tv_mac", "")
-                                                .putString("client_key", creds)
-                                                .putString("device_type", TvStore.TYPE_KODI)
-                                                .apply()
+                                            TvStore.writeLiveCredentials(prefs, ip = ip, clientKey = creds, type = TvStore.TYPE_KODI)
                                             showSuccess(ip, TvStore.TYPE_KODI, suggestedName ?: "Kodi")
                                         }
                                         is com.nic.lgpower.core.CommandResult.NeedsPairing -> {
@@ -533,12 +509,7 @@ internal fun SetupActivity.selectPlex(ip: String, suggestedName: String?) {
                     suggestedName?.takeIf { it.isNotBlank() } ?: probed.first,
                 )
                 val resolvedId = knownId.ifBlank { probed.second }
-                prefs.edit()
-                    .putString("tv_ip", ip)
-                    .putString("tv_mac", "")
-                    .putString("client_key", resolvedId)
-                    .putString("device_type", TvStore.TYPE_PLEX)
-                    .apply()
+                TvStore.writeLiveCredentials(prefs, ip = ip, clientKey = resolvedId, type = TvStore.TYPE_PLEX)
                 showSuccess(ip, TvStore.TYPE_PLEX, resolvedName)
             } else {
                 showPairingFailed(ip, deviceType = TvStore.TYPE_PLEX, suggestedName = suggestedName)
@@ -680,12 +651,7 @@ internal fun SetupActivity.selectJellyfin(ip: String, suggestedName: String?) {
                                             username = if (isRawApiKey) "" else userOrKey,
                                         ),
                                     )
-                                    prefs.edit()
-                                        .putString("tv_ip", ip)
-                                        .putString("tv_mac", "")
-                                        .putString("client_key", encodedAuth)
-                                        .putString("device_type", TvStore.TYPE_JELLYFIN)
-                                        .apply()
+                                    TvStore.writeLiveCredentials(prefs, ip = ip, clientKey = encodedAuth, type = TvStore.TYPE_JELLYFIN)
                                     showSuccess(ip, TvStore.TYPE_JELLYFIN, serverName)
                                 }
                                 authRes is com.nic.lgpower.core.CommandResult.NeedsPairing -> {

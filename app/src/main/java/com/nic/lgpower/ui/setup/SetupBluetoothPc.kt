@@ -660,12 +660,7 @@ internal fun SetupActivity.completeBluetoothPcPairing(address: String, name: Str
     findViewById<View>(R.id.pin_group).visibility = View.GONE
     findViewById<View>(R.id.btn_pairing_retry).visibility = View.GONE
     findViewById<View>(R.id.btn_pairing_search).visibility = View.GONE
-    prefs.edit()
-        .putString("tv_ip", address)
-        .putString("tv_mac", address)
-        .putString("client_key", "bt_hid")
-        .putString("device_type", TvStore.TYPE_BT_PC)
-        .apply()
+    TvStore.writeLiveCredentials(prefs, ip = address, mac = address, clientKey = "bt_hid", type = TvStore.TYPE_BT_PC)
     pairedUdn = address
     showSuccess(address, TvStore.TYPE_BT_PC, name)
 }

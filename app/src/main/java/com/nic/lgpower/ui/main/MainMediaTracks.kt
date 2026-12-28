@@ -46,10 +46,9 @@ internal fun MainActivity.showMediaTracksSheet(
 ) {
     if (activeMediaTracksDialog?.isShowing == true) return
     val activeDev = TvStore.active(appPrefs) ?: return
-    val isKodi = TvStore.isKodi(activeDev)
+    val mediaController = com.nic.lgpower.devices.media.MediaPlayerRegistry.forDevice(activeDev) ?: return
+    val isKodi = mediaController.supportsSyncOffset
     val isPlex = TvStore.isPlex(activeDev)
-    val isJellyfin = TvStore.isJellyfin(activeDev)
-    if (!isKodi && !isPlex && !isJellyfin) return
 
     val theme = ThemeManager.getActiveTheme(this)
     val accent = ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg
@@ -57,11 +56,7 @@ internal fun MainActivity.showMediaTracksSheet(
     val d = resources.displayMetrics.density
     fun dp(v: Int) = (v * d).toInt()
     val isDemo = DemoMode.isDemoDevice(activeDev)
-    val ecosystemLabel = when {
-        isKodi -> "Kodi"
-        isPlex -> "Plex"
-        else -> "Jellyfin"
-    }
+    val ecosystemLabel = mediaController.ecosystemLabel
 
     val sheet = createDraggableBottomSheet(
         theme = theme,
@@ -503,60 +498,9 @@ internal fun MainActivity.showMediaTracksSheet(
         renderContent()
 
         AppExecutors.io {
-            val cmdRes: CommandResult = when {
-                isKodi -> when (kind) {
-                    MediaTrackKind.SUBTITLE -> kodiClient.setSubtitleTrack(
-                        subtitleIndex = trackId?.toIntOrNull(),
-                        playerId = res.playerId,
-                        address = activeDev.ip,
-                        creds = activeDev.clientKey,
-                    )
-                    MediaTrackKind.AUDIO -> {
-                        val idx = trackId?.toIntOrNull()
-                        if (idx != null) {
-                            kodiClient.setAudioTrack(idx, res.playerId, activeDev.ip, activeDev.clientKey)
-                        } else CommandResult.Error("Invalid audio track")
-                    }
-                }
-                isJellyfin -> when (kind) {
-                    MediaTrackKind.SUBTITLE -> jellyfinClient.setSubtitleTrack(
-                        streamIndex = trackId?.toIntOrNull(),
-                        address = activeDev.ip,
-                        authRaw = activeDev.clientKey,
-                    )
-                    MediaTrackKind.AUDIO -> {
-                        val idx = trackId?.toIntOrNull()
-                        if (idx != null) {
-                            jellyfinClient.setAudioTrack(idx, activeDev.ip, activeDev.clientKey)
-                        } else CommandResult.Error("Invalid audio track")
-                    }
-                }
-                isPlex -> when (kind) {
-                    MediaTrackKind.SUBTITLE -> plexClient.setSubtitleTrack(
-                        deviceId = activeDev.id,
-                        streamId = trackId,
-                        partId = res.plexPartId,
-                        serverAddress = res.plexServerAddress,
-                        mediaType = res.mediaType,
-                        address = activeDev.ip,
-                        targetId = activeDev.clientKey,
-                    )
-                    MediaTrackKind.AUDIO -> {
-                        if (trackId != null) {
-                            plexClient.setAudioTrack(
-                                deviceId = activeDev.id,
-                                streamId = trackId,
-                                partId = res.plexPartId,
-                                serverAddress = res.plexServerAddress,
-                                mediaType = res.mediaType,
-                                address = activeDev.ip,
-                                targetId = activeDev.clientKey,
-                            )
-                        } else CommandResult.Error("Invalid audio track")
-                    }
-                }
-                else -> CommandResult.Error("Unsupported device")
-            }
+            val controller = com.nic.lgpower.devices.media.MediaPlayerRegistry.forDevice(activeDev)
+            val cmdRes: CommandResult = controller?.selectTrack(this, activeDev, res, kind, trackId)
+                ?: CommandResult.Error("Unsupported device")
             if (cmdRes !is CommandResult.Success) {
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed && sheet.dialog.isShowing && selectGen.get() == sGen) {
@@ -852,11 +796,9 @@ internal fun MainActivity.showMediaTracksSheet(
             renderContent()
         } else {
             AppExecutors.io {
-                val loaded = when {
-                    isKodi -> kodiClient.getTracks(activeDev.ip, activeDev.clientKey)
-                    isJellyfin -> jellyfinClient.getTracks(activeDev.ip, activeDev.clientKey)
-                    else -> plexClient.getTracks(activeDev.id, activeDev.ip, activeDev.clientKey)
-                }
+                val loaded = com.nic.lgpower.devices.media.MediaPlayerRegistry.forDevice(activeDev)
+                    ?.getTracks(this, activeDev)
+                    ?: MediaTracksResult(error = "Unsupported")
                 runOnUiThread {
                     if (isFinishing || isDestroyed || !sheet.dialog.isShowing || loadGen.get() != gen) return@runOnUiThread
                     selectGen.incrementAndGet()

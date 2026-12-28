@@ -5,8 +5,6 @@ import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.webos.WebOsClient
-import com.nic.lgpower.devices.webos.toCommandResult
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,18 +71,17 @@ class WakeOnLanAndLanHostTest {
     }
 
     @Test
-    fun commandResult_mapsWebOsAndSamsungResultsConsistently() {
-        assertTrue(WebOsClient.Result.Success.toCommandResult().isSuccess)
-        assertNull(WebOsClient.Result.Success.toCommandResult().errorMessageOrNull("LG"))
+    fun commandResult_formatsSuccessNeedsPairingAndErrorsConsistently() {
+        assertTrue(CommandResult.Success.isSuccess)
+        assertNull(CommandResult.Success.errorMessageOrNull("LG"))
         assertEquals(
             "LG needs pairing — open the app",
-            WebOsClient.Result.NeedsPairing.toCommandResult().errorMessageOrNull("LG"),
+            CommandResult.NeedsPairing.errorMessageOrNull("LG"),
         )
         assertEquals(
             "Timed out",
-            WebOsClient.Result.Error("Timed out").toCommandResult().errorMessageOrNull("LG"),
+            CommandResult.Error("Timed out").errorMessageOrNull("LG"),
         )
-        assertTrue(CommandResult.Success.isSuccess)
         assertEquals(
             "Could not reach Samsung",
             CommandResult.Error("").errorMessageOrNull("Samsung"),

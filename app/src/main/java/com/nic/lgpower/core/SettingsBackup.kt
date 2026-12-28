@@ -55,36 +55,10 @@ object SettingsBackup {
 
     private val SAFE_THEME_ID = Regex("^[a-zA-Z0-9_-]{1,64}$")
 
-    /** Device-local ephemeral keys that should not be copied across installs or phones. */
-    private val EXCLUDED_PREF_KEYS = setOf(
-        "update_last_check_ms",
-        "update_skipped_version",
-        "tour_pending",
-        "tour_settings_pending",
-        "skipped_first_run_setup",
-        "last_seen_version",
-        "mini_remote_lockscreen",
-        "mini_remote_persistent",
-        "plex_client_identifier",
-        "vizio_pair_device_id",
-    )
-
-    /** Launcher-assigned per-phone widget IDs, retired QS tile prefs, and developer demo flags must not migrate. */
-    private val EXCLUDED_PREF_PREFIXES = listOf(
-        "widget_cfg_v2_",
-        "shortcut_widget_",
-        "qs_tile",
-        "dev_demo_",
-    )
-
     private const val MAX_PREF_KEY_LEN = 128
     private const val MAX_PREF_STRING_LEN = 512 * 1024
 
-    internal fun isExcludedKey(key: String): Boolean =
-        key in EXCLUDED_PREF_KEYS ||
-            EXCLUDED_PREF_PREFIXES.any { key.startsWith(it) } ||
-            key.contains("_demo_") ||
-            key.endsWith("_demo")
+    internal fun isExcludedKey(key: String): Boolean = DevicePrefKeys.isExcludedFromBackup(key)
 
     internal fun isSafePrefKey(key: String): Boolean {
         if (key.isEmpty() || key.length > MAX_PREF_KEY_LEN) return false
@@ -579,7 +553,7 @@ object SettingsBackup {
                     }
                 }
             }
-        } else if (!(prefs["tv_ip"] as? PrefValue.Str)?.value.isNullOrBlank()) {
+        } else if (!(prefs[AppPrefs.KEY_TV_IP] as? PrefValue.Str)?.value.isNullOrBlank()) {
             deviceCount = 1
         }
 

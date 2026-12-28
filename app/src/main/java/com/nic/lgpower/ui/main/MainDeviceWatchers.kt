@@ -317,212 +317,60 @@ internal fun MainActivity.startWatching() {
         updateShieldStatusDot()
         return
     }
-    if (samsungMode) {
-        val targetId = TvStore.activeId(appPrefs)
-        startPeriodicDeviceProbe(intervalMs = 4000L) {
-            val info = samsungClient.probeInfo(timeoutMs = 1500)
-            if (info != null && switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
-                samsungClient.isFrameTv = info.frameTvSupport
-                if (samsungClient.tvMac.isBlank() && info.wifiMac.isNotBlank()) {
-                    appPrefs.edit().putString("tv_mac", info.wifiMac).apply()
-                    TvStore.syncFromLive(appPrefs)
-                }
-            }
-            info != null && info.powerState.equals("on", ignoreCase = true)
-        }
-        return
-    }
-    if (rokuMode) {
-        val targetId = TvStore.activeId(appPrefs)
-        startPeriodicDeviceProbe(intervalMs = 4000L) {
-            val info = rokuClient.probeInfo()
-            if (info != null && switchGeneration == gen && TvStore.activeId(appPrefs) == targetId &&
-                rokuClient.deviceMac.isBlank() && info.bestMac.isNotBlank()
-            ) {
-                appPrefs.edit().putString("tv_mac", info.bestMac).apply()
-                TvStore.syncFromLive(appPrefs)
-            }
-            info != null && info.isPoweredOn
-        }
-        return
-    }
-    if (fireTvMode) {
-        startPeriodicStatusProbe(intervalMs = 5000L) {
-            if (com.nic.lgpower.devices.firetv.FireTvClient.isConnectedTo(fireTvClient.deviceIp)) {
-                return@startPeriodicStatusProbe MainActivity.TvStatus.CONNECTED
-            }
-            when (fireTvClient.probe()) {
-                is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.Connected -> MainActivity.TvStatus.CONNECTED
-                is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.AuthRejected -> MainActivity.TvStatus.PAIRING
-                else -> MainActivity.TvStatus.DISCONNECTED
-            }
-        }
-        return
-    }
-    if (vizioMode) {
-        val targetId = TvStore.activeId(appPrefs)
-        startPeriodicDeviceProbe(intervalMs = 4000L) {
-            val on = vizioClient.probePowerMode() == true
-            if (on && switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
-                vizioClient.getVolumeState()?.let { vs ->
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed && switchGeneration == gen &&
-                            vizioMode && !volumeDragging && !volumeWriteQueue.isSettling()
-                        ) {
-                            setVolumeState(vs.volume, vs.muted)
-                        }
-                    }
-                }
-            }
-            on
-        }
-        return
-    }
-    if (sonyMode) {
-        val targetId = TvStore.activeId(appPrefs)
-        startPeriodicDeviceProbe(intervalMs = 4000L) {
-            val on = sonyClient.getPowerStatus() == true
-            if (on && switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
-                sonyClient.getVolumeState()?.let { vs ->
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed && switchGeneration == gen &&
-                            sonyMode && !volumeDragging && !volumeWriteQueue.isSettling()
-                        ) {
-                            setVolumeState(vs.volume, vs.muted)
-                        }
-                    }
-                }
-            }
-            on
-        }
-        return
-    }
-    if (kodiMode) {
-        val targetId = TvStore.activeId(appPrefs)
-        startAdaptiveStatusProbe {
-            val snap = kodiClient.pollStatusAndNowPlaying()
-            when (snap.result) {
-                is com.nic.lgpower.core.CommandResult.Success -> {
-                    if (switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
-                        runOnUiThread {
-                            if (!isFinishing && !isDestroyed && switchGeneration == gen && kodiMode) {
-                                snap.audio?.let { audio ->
-                                    if (!volumeDragging && !isVolumeRedirected()) {
-                                        setVolumeState(audio.volume, audio.muted)
-                                    }
-                                }
-                                renderMediaNowPlaying(snap.nowPlaying, fromPoll = true)
-                            }
-                        }
-                    }
-                    // Poll every 4s while playing (local 1s ticker handles smooth scrub updates)
-                    // and back off to 6s while connected & idle to save Wi-Fi radio power.
-                    val nextDelayMs = if (snap.nowPlaying != null) 4_000L else 6_000L
-                    MainActivity.TvStatus.CONNECTED to nextDelayMs
-                }
-                is com.nic.lgpower.core.CommandResult.NeedsPairing -> {
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed && switchGeneration == gen && kodiMode) {
-                            renderMediaNowPlaying(null, fromPoll = true)
-                        }
-                    }
-                    MainActivity.TvStatus.PAIRING to 5_000L
-                }
-                else -> {
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed && switchGeneration == gen && kodiMode) {
-                            renderMediaNowPlaying(null, fromPoll = true)
-                        }
-                    }
-                    MainActivity.TvStatus.DISCONNECTED to 5_000L
-                }
-            }
-        }
-        return
-    }
-    if (plexMode) {
-        val targetId = TvStore.activeId(appPrefs)
-        startPeriodicStatusProbe(intervalMs = 3500L) {
-            val state = plexClient.pollTimeline()
-            if (state != null) {
+    // Unified adaptive polling path for all periodic-poll ecosystems
+    // (Samsung, Roku, Fire TV, Vizio, Sony, Kodi, Plex, Jellyfin).
+    // Push/WebSocket ecosystems (LG webOS, Shield/Android TV, PC) stay on their real-time sockets.
+    val activeDev = TvStore.active(appPrefs)
+    if (!lgMode && activeDev != null) {
+        val driver = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(activeDev)
+        if (driver != null) {
+            val targetId = activeDev.id
+            startAdaptiveStatusProbe {
+                val snap = driver.pollLiveState(this, appPrefs, activeDev)
+                    ?: return@startAdaptiveStatusProbe MainActivity.TvStatus.DISCONNECTED to 5_000L
                 if (switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
-                    val vol = state.volume
-                    val np = plexClient.buildNowPlaying(targetId, state)
+                    val mac = snap.discoveredMac
+                    if (!mac.isNullOrBlank() && appPrefs.getString(com.nic.lgpower.core.AppPrefs.KEY_TV_MAC, "").isNullOrBlank()) {
+                        appPrefs.edit().putString(com.nic.lgpower.core.AppPrefs.KEY_TV_MAC, mac).apply()
+                        TvStore.syncFromLive(appPrefs)
+                    }
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed && switchGeneration == gen && plexMode) {
-                            if (vol != null && !volumeDragging && !isVolumeRedirected()) {
-                                setVolumeState(vol, state.muted == true || vol == 0)
-                            }
-                            renderMediaNowPlaying(np, fromPoll = true)
+                        if (isFinishing || isDestroyed || switchGeneration != gen || TvStore.activeId(appPrefs) != targetId) {
+                            return@runOnUiThread
                         }
-                    }
-                }
-                MainActivity.TvStatus.CONNECTED
-            } else {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed && switchGeneration == gen && plexMode) {
-                        renderMediaNowPlaying(null, fromPoll = true)
-                    }
-                }
-                MainActivity.TvStatus.DISCONNECTED
-            }
-        }
-        return
-    }
-    if (jellyfinMode) {
-        val targetId = TvStore.activeId(appPrefs)
-        startPeriodicStatusProbe(intervalMs = 3500L) {
-            val (sessions, res) = jellyfinClient.listControllableSessions()
-            when (res) {
-                is com.nic.lgpower.core.CommandResult.Success -> {
-                    if (switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
-                        val active = jellyfinClient.pickActiveSession(sessions)
-                        val vol = active?.volumeLevel
-                        val np = active?.nowPlaying
-                        runOnUiThread {
-                            if (!isFinishing && !isDestroyed && switchGeneration == gen && jellyfinMode) {
-                                if (vol != null && !volumeDragging && !isVolumeRedirected()) {
-                                    setVolumeState(vol, active.isMuted == true)
-                                }
-                                renderMediaNowPlaying(np, fromPoll = true)
+                        snap.volume?.let { vs ->
+                            if (!volumeDragging && !volumeWriteQueue.isSettling() && !isVolumeRedirected()) {
+                                setVolumeState(vs.volume, vs.muted)
                             }
                         }
-                    }
-                    if (sessions.isNotEmpty()) MainActivity.TvStatus.CONNECTED else MainActivity.TvStatus.DISCONNECTED
-                }
-                is com.nic.lgpower.core.CommandResult.NeedsPairing -> {
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed && switchGeneration == gen && jellyfinMode) {
-                            renderMediaNowPlaying(null, fromPoll = true)
+                        if (snap.tracksNowPlaying) {
+                            renderMediaNowPlaying(snap.nowPlaying, fromPoll = true)
                         }
                     }
-                    MainActivity.TvStatus.PAIRING
                 }
-                else -> {
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed && switchGeneration == gen && jellyfinMode) {
-                            renderMediaNowPlaying(null, fromPoll = true)
-                        }
-                    }
-                    MainActivity.TvStatus.DISCONNECTED
+                val uiStatus = when (snap.status) {
+                    is com.nic.lgpower.devices.RemoteDriver.ProbeStatus.Connected -> MainActivity.TvStatus.CONNECTED
+                    is com.nic.lgpower.devices.RemoteDriver.ProbeStatus.NeedsPairing -> MainActivity.TvStatus.PAIRING
+                    is com.nic.lgpower.devices.RemoteDriver.ProbeStatus.Disconnected -> MainActivity.TvStatus.DISCONNECTED
                 }
+                uiStatus to snap.nextPollDelayMs
             }
+            return
         }
-        return
     }
-    if (client.tvIp.isBlank()) {
+    if (webOsClient.tvIp.isBlank()) {
         setStatus(MainActivity.TvStatus.SEARCHING)
         autoDiscover()
         return
     }
     // Starts the pointer's TLS handshake alongside the command session's instead of after the
     // "TV is on" report; it registers once the command session has
-    client.warmPointerSession()
-    stopWatching = client.watchPower { p ->
+    webOsClient.warmPointerSession()
+    stopWatching = webOsClient.watchPower { p ->
         runOnUiThread {
             if (switchGeneration == gen && !isFinishing && !isDestroyed) applyPresence(p)
         }
-        WebOsIpHeal.onPresence(this, p, client.unreachableNeverOpened) {
+        WebOsIpHeal.onPresence(this, p, webOsClient.unreachableNeverOpened) {
             // The watcher is asleep on its retry pause with the old address; a new one connects at once
             runOnUiThread {
                 if (stopWatching != null && switchGeneration == gen && !isFinishing && !isDestroyed) {
@@ -542,7 +390,7 @@ internal fun MainActivity.applyPresence(p: WebOsClient.Presence) {
         WebOsClient.Presence.NeedsPairing -> setStatus(MainActivity.TvStatus.PAIRING)
         is WebOsClient.Presence.Reported -> {
             setStatus(if (p.isOn) MainActivity.TvStatus.CONNECTED else MainActivity.TvStatus.DISCONNECTED)
-            if (p.isOn) client.warmPointerSession()
+            if (p.isOn) webOsClient.warmPointerSession()
             setScreenOffButton(p.isOn && p.screenOff)
         }
     }
@@ -556,7 +404,7 @@ internal fun MainActivity.applyPresence(p: WebOsClient.Presence) {
         }
         if (!wasOn) {
             // Refreshes the cached input list so the after-wake picker has it with the TV off
-            AppExecutors.io { client.getExternalInputList() }
+            AppExecutors.io { webOsClient.getExternalInputList() }
             // Retry any LG TV shortcut icons that were waiting for the TV to come online
             val activeId = TvStore.activeId(appPrefs) ?: "_default"
             if (!pendingShortcutIcons[activeId].isNullOrEmpty()) {
@@ -579,13 +427,13 @@ internal fun MainActivity.applyPresence(p: WebOsClient.Presence) {
 }
 
 internal fun MainActivity.tvIsOn() =
-    (client.awaitPresence(3_000) as? WebOsClient.Presence.Reported)?.isOn == true
+    (webOsClient.awaitPresence(3_000) as? WebOsClient.Presence.Reported)?.isOn == true
 
 // WoL, then retry the action until webOS answers: ~3 s from Quick Start standby,
 // 15-20 s from a cold boot. A TV woken over the network can come up with its panel
 // dark, so the screen is forced on afterwards.
-internal fun MainActivity.wakeTv(gen: Int, action: () -> WebOsClient.Result) {
-    client.sendWakeOnLan()
+internal fun MainActivity.wakeTv(gen: Int, action: () -> com.nic.lgpower.core.CommandResult) {
+    webOsClient.sendWakeOnLan()
     WebOsIpHeal.onWake()
     val hintAfter = appPrefs.getInt("wake_hint_after_s", WAKE_HINT_FIRST_S)
     val inFlight = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -596,9 +444,9 @@ internal fun MainActivity.wakeTv(gen: Int, action: () -> WebOsClient.Result) {
         // released together when it registers, so each would send the action
         if (inFlight.compareAndSet(false, true)) AppExecutors.io {
             try {
-                if (wakeHomeGen == gen && action() is WebOsClient.Result.Success) {
+                if (wakeHomeGen == gen && action() is com.nic.lgpower.core.CommandResult.Success) {
                     ++wakeHomeGen
-                    client.turnOnScreen()
+                    webOsClient.turnOnScreen()
                     runOnUiThread { wakeHint?.dismiss() }
                 }
             } finally {
@@ -724,7 +572,7 @@ internal fun MainActivity.autoDiscover() {
             discovering = false
             if (isFinishing || isDestroyed || switchGeneration != gen || !lgMode) return@runOnUiThread
             if (found.isNotEmpty()) {
-                client.saveTvIp(found[0])
+                webOsClient.saveTvIp(found[0])
                 startWatching()
             } else {
                 setStatus(MainActivity.TvStatus.DISCONNECTED)
@@ -734,23 +582,9 @@ internal fun MainActivity.autoDiscover() {
 }
 
 /**
- * Runs a pooled periodic LAN power probe on [AppExecutors.io] scheduled via [statusHandler],
+ * Runs a pooled adaptive LAN status probe on [AppExecutors.io] scheduled via [statusHandler],
  * replacing per-device polling threads and 250ms busy-sleep loops with zero idle wakeups.
  */
-private fun MainActivity.startPeriodicDeviceProbe(
-    intervalMs: Long,
-    probeIsOn: () -> Boolean,
-) = startPeriodicStatusProbe(intervalMs) {
-    if (probeIsOn()) MainActivity.TvStatus.CONNECTED else MainActivity.TvStatus.DISCONNECTED
-}
-
-private fun MainActivity.startPeriodicStatusProbe(
-    intervalMs: Long,
-    probeStatus: () -> MainActivity.TvStatus,
-) = startAdaptiveStatusProbe {
-    probeStatus() to intervalMs
-}
-
 private fun MainActivity.startAdaptiveStatusProbe(
     probeStatusWithNextDelay: () -> Pair<MainActivity.TvStatus, Long>,
 ) {

@@ -79,7 +79,7 @@ internal fun SetupActivity.selectTv(ip: String) {
             runOnUiThread {
                 if (addCancelled) return@runOnUiThread
                 client.saveTvIp(ip)
-                prefs.edit().putString("device_type", TvStore.TYPE_WEBOS).apply()
+                prefs.edit().putString(AppPrefs.KEY_DEVICE_TYPE, TvStore.TYPE_WEBOS).apply()
                 pairedUdn = udns[ip]
                 // Grab MAC (and the fingerprint, if discovery did not have it) while the name step shows
                 AppExecutors.io {
@@ -118,12 +118,7 @@ internal fun SetupActivity.selectSamsung(ip: String, suggestedName: String?) {
                     val info = res.info ?: samsungInfos[ip]
                     if (info != null) samsungInfos[ip] = info
                     val mac = info?.wifiMac.orEmpty()
-                    prefs.edit()
-                        .putString("tv_ip", ip)
-                        .putString("tv_mac", mac)
-                        .putString("client_key", res.token)
-                        .putString("device_type", TvStore.TYPE_SAMSUNG)
-                        .apply()
+                    TvStore.writeLiveCredentials(prefs, ip = ip, mac = mac, clientKey = res.token, type = TvStore.TYPE_SAMSUNG)
                     pairedUdn = info?.udn?.ifBlank { null } ?: udns[ip]
                     showSuccess(
                         ip,
@@ -464,12 +459,7 @@ internal fun SetupActivity.showWifiPcPinPrompt(
                         (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                             .hideSoftInputFromWindow(pinField.windowToken, 0)
                         pinGroup.visibility = View.GONE
-                        prefs.edit()
-                            .putString("tv_ip", ip)
-                            .putString("tv_mac", pcMacs[ip].orEmpty())
-                            .putString("client_key", token)
-                            .putString("device_type", TvStore.TYPE_WIFI_PC)
-                            .apply()
+                        TvStore.writeLiveCredentials(prefs, ip = ip, mac = pcMacs[ip].orEmpty(), clientKey = token, type = TvStore.TYPE_WIFI_PC)
                         pairedUdn = null
                         showSuccess(ip, TvStore.TYPE_WIFI_PC, suggestedName)
                     } else {

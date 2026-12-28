@@ -85,11 +85,8 @@ internal fun MainActivity.setupMediaNowPlayingControls() {
             if (isDemoActive()) return
             val dev = TvStore.active(appPrefs) ?: return
             AppExecutors.io {
-                when {
-                    TvStore.isKodi(dev) -> kodiClient.seekTo(targetMs, updated.playerId, dev.ip, dev.clientKey)
-                    TvStore.isPlex(dev) -> plexClient.seekTo(targetMs, updated.mediaType, dev.ip, dev.clientKey)
-                    TvStore.isJellyfin(dev) -> jellyfinClient.seekTo(targetMs, dev.ip, dev.clientKey)
-                }
+                com.nic.lgpower.devices.media.MediaPlayerRegistry.forDevice(dev)
+                    ?.seekTo(applicationContext, dev, updated, targetMs)
             }
         }
     })

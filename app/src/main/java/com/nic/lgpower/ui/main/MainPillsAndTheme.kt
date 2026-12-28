@@ -396,7 +396,7 @@ internal fun MainActivity.cycleNavPadMode() {
         when {
             pcCouchMode -> {}
             shieldMode -> shieldMouseClient.connectIfPaired(shieldClient.deviceIp)
-            else -> client.warmPointerSession()
+            else -> webOsClient.warmPointerSession()
         }
     }
     applyPadMode()
@@ -529,21 +529,21 @@ internal fun MainActivity.setupBrightnessPill() {
             // Right after switching Picture Mode, read the new mode's backlight first so we step
             // from the TV's real level instead of the previous mode's stale cached value.
             AppExecutors.io {
-                val fresh = client.getBrightness()
+                val fresh = webOsClient.getBrightness()
                 runOnUiThread {
                     if (isFinishing || isDestroyed || switchGeneration != gen || !lgMode) return@runOnUiThread
                     brightnessAwaitingModeRead = false
                     val base = fresh ?: currentBrightness ?: 50
                     val lvl = (base + delta).coerceIn(0, 100)
                     setBrightnessBar(lvl)
-                    brightnessWriteQueue.submit(lvl, gen) { client.setBrightness(it) }
+                    brightnessWriteQueue.submit(lvl, gen) { webOsClient.setBrightness(it) }
                 }
             }
             return
         }
         val lvl = ((currentBrightness ?: 50) + delta).coerceIn(0, 100)
         setBrightnessBar(lvl)
-        brightnessWriteQueue.submit(lvl, gen) { client.setBrightness(it) }
+        brightnessWriteQueue.submit(lvl, gen) { webOsClient.setBrightness(it) }
     }
     setupPillDrag(
         pillId = R.id.brightness_pill,
@@ -557,7 +557,7 @@ internal fun MainActivity.setupBrightnessPill() {
             setBrightnessBar(level)
             val gen = switchGeneration
             brightnessWriteQueue.submit(level, gen) { lvl ->
-                client.setBrightness(lvl)
+                webOsClient.setBrightness(lvl)
                 runOnUiThread {
                     if (switchGeneration == gen && lgMode && !isFinishing && !isDestroyed) {
                         scheduleBrightnessRefresh()
@@ -568,7 +568,7 @@ internal fun MainActivity.setupBrightnessPill() {
         onDragMove = { level ->
             brightnessDragging = true
             brightnessAwaitingModeRead = false
-            brightnessWriteQueue.submit(level, switchGeneration) { client.setBrightness(it) }
+            brightnessWriteQueue.submit(level, switchGeneration) { webOsClient.setBrightness(it) }
         },
         onDragCancel = {
             brightnessDragging = false

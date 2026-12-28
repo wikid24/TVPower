@@ -55,7 +55,6 @@ import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.pc.PcInputSink
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.pc.WifiPcProto
-import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.roku.RokuProto
 import com.nic.lgpower.devices.samsung.SamsungProto
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
@@ -187,7 +186,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                 if (volumeSendRunnable == null) {
                     val target = activeVolumeTarget()
                     val exactSlider = target?.let { com.nic.lgpower.core.DeviceCapabilities.forDevice(it).supportsExactVolumeSlider } == true
-                    val activeLgArc = !isVolumeRedirected() && lgMode && client.volumeNeedsKeys
+                    val activeLgArc = !isVolumeRedirected() && lgMode && webOsClient.volumeNeedsKeys
                     volumeStepping = !exactSlider || activeLgArc
                     if (volumeStepping) volumeSentLevel = currentVolume ?: level
                 }
@@ -421,7 +420,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
 
     // Overlay & pad-surface multi-touch gestures (lazily created on first touch so startup avoids eager client init)
     val touchpadHaptic = { TvStore.devBool(appPrefs, PREF_TOUCHPAD_HAPTIC, false) }
-    val overlayGesture by lazy { LgTouchpadGesture(client, resources.displayMetrics.density, hapticMovePx, touchpadHaptic) }
+    val overlayGesture by lazy { LgTouchpadGesture(webOsClient, resources.displayMetrics.density, hapticMovePx, touchpadHaptic) }
     val shieldOverlayMouseGesture by lazy { ShieldTouchpadGesture(shieldMouseClient, resources.displayMetrics.density, hapticMovePx, touchpadHaptic) }
     val shieldPadMouseGesture by lazy { ShieldTouchpadGesture(shieldMouseClient, resources.displayMetrics.density, hapticMovePx, touchpadHaptic) }
     val shieldStepPx = 28f * resources.displayMetrics.density
@@ -535,7 +534,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
     }
 
     // Pad that stands in for the d-pad in Touchpad or Swipe Pad mode
-    val padGesture by lazy { LgTouchpadGesture(client, resources.displayMetrics.density, hapticMovePx, touchpadHaptic) }
+    val padGesture by lazy { LgTouchpadGesture(webOsClient, resources.displayMetrics.density, hapticMovePx, touchpadHaptic) }
     findViewById<View>(R.id.btn_pad_air_mouse)?.apply {
         setOnClickListener { toggleAirMouse(it) }
         setOnLongClickListener { showAirMouseSensitivityPicker(it); true }
@@ -577,7 +576,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                     shieldMouseClient.connectIfPaired(ip)
                 }
             } else {
-                client.warmPointerSession()
+                webOsClient.warmPointerSession()
             }
         }
         when {
@@ -703,10 +702,10 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             when {
                 pcCouchMode -> pcSink().sendKeyTap(HidProtocol.KEY_ESC, 0)
                 shieldMode -> sendKeyCommand { shieldClient.pressBack() }
-                else -> client.pointerKey("BACK")
+                else -> webOsClient.pointerKey("BACK")
             }
         }
-        btnClick?.let { bindMouseButton(it, ShieldMouseProto.BTN_LEFT) { client.pointerClick() } }
+        btnClick?.let { bindMouseButton(it, ShieldMouseProto.BTN_LEFT) { webOsClient.pointerClick() } }
         btnRightClick?.let { bindMouseButton(it, ShieldMouseProto.BTN_RIGHT) }
         btnExit?.setOnClickListener { exitTouchpad() }
         return ov
@@ -763,7 +762,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                 ovView.visibility = View.VISIBLE
                 btnExit?.visibility = View.VISIBLE
                 touchpadHint?.visibility = View.VISIBLE
-                if (!shieldMode && !pcCouchMode) client.warmPointerSession()
+                if (!shieldMode && !pcCouchMode) webOsClient.warmPointerSession()
                 dragCarryX = 0f
                 dragCarryY = 0f
                 resetBorder()
@@ -825,7 +824,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                     }
                     return@setOnTouchListener true
                 }
-                moveAccumulator += Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
+                moveAccumulator += kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
                 if (moveAccumulator >= hapticMovePx) {
                     if (touchpadHaptic()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     moveAccumulator = 0f
@@ -839,7 +838,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                 if (pcCouchMode) {
                     if (sendDx != 0 || sendDy != 0) pcSink().move(sendDx, sendDy)
                 } else {
-                    client.pointerMove(sendDx, sendDy)
+                    webOsClient.pointerMove(sendDx, sendDy)
                 }
                 true
             }

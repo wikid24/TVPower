@@ -2,6 +2,7 @@ package com.nic.lgpower.devices.webos
 
 import com.nic.lgpower.TestLog
 import com.nic.lgpower.core.AppExecutors
+import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceInputSource
 import com.nic.lgpower.core.TvStore
@@ -74,8 +75,8 @@ internal fun WebOsClient.getBrightnessImpl(): Int? {
         ?.optJSONObject("settings")?.optString("backlight")?.toIntOrNull()
 }
 
-internal fun WebOsClient.adjustBrightnessImpl(delta: Int): WebOsClient.Result {
-    if (buildWsRequest() == null) return WebOsClient.Result.Error("No TV IP configured")
+internal fun WebOsClient.adjustBrightnessImpl(delta: Int): CommandResult {
+    if (buildWsRequest() == null) return CommandResult.Error("No TV IP configured")
     val session = commandSession()
     val current = run {
         val r = session.send(
@@ -84,7 +85,7 @@ internal fun WebOsClient.adjustBrightnessImpl(delta: Int): WebOsClient.Result {
         )
         (r as? WebOsClient.CmdReply.Ok)?.payload
             ?.optJSONObject("settings")?.optString("backlight")?.toIntOrNull()
-    } ?: return WebOsClient.Result.Error("Could not read backlight")
+    } ?: return CommandResult.Error("Could not read backlight")
     return setBrightness((current + delta).coerceIn(0, 100))
 }
 
@@ -253,8 +254,8 @@ internal fun WebOsClient.setSoundModeImpl(mode: String) = lunaRequest(
         .put("settings", JSONObject().put("soundMode", mode))
 )
 
-internal fun WebOsClient.lunaRequestImpl(uri: String, params: JSONObject): WebOsClient.Result {
-    if (buildWsRequest() == null) return WebOsClient.Result.Error("No TV IP configured")
+internal fun WebOsClient.lunaRequestImpl(uri: String, params: JSONObject): CommandResult {
+    if (buildWsRequest() == null) return CommandResult.Error("No TV IP configured")
     WebOsClient.resumeGate.await(WebOsClient.RESUME_GATE_MAX_MS)
     val lunaUri = "luna://$uri"
     val session = commandSession()
@@ -271,18 +272,18 @@ internal fun WebOsClient.lunaRequestImpl(uri: String, params: JSONObject): WebOs
     )
     val alertId = (alertReply as? WebOsClient.CmdReply.Ok)?.payload?.optString("alertId")
     if (alertId.isNullOrEmpty()) return when (alertReply) {
-        is WebOsClient.CmdReply.NeedsPairing -> WebOsClient.Result.NeedsPairing
-        is WebOsClient.CmdReply.Err          -> WebOsClient.Result.Error(alertReply.msg)
-        else -> WebOsClient.Result.Error("No alertId returned")
+        is WebOsClient.CmdReply.NeedsPairing -> CommandResult.NeedsPairing
+        is WebOsClient.CmdReply.Err          -> CommandResult.Error(alertReply.msg)
+        else -> CommandResult.Error("No alertId returned")
     }
 
     return when (val r = session.send(
         "ssap://system.notifications/closeAlert",
         JSONObject().put("alertId", alertId)
     )) {
-        is WebOsClient.CmdReply.Ok           -> WebOsClient.Result.Success
-        is WebOsClient.CmdReply.NeedsPairing -> WebOsClient.Result.NeedsPairing
-        is WebOsClient.CmdReply.Err          -> WebOsClient.Result.Error(r.msg)
+        is WebOsClient.CmdReply.Ok           -> CommandResult.Success
+        is WebOsClient.CmdReply.NeedsPairing -> CommandResult.NeedsPairing
+        is WebOsClient.CmdReply.Err          -> CommandResult.Error(r.msg)
     }
 }
 
@@ -312,15 +313,15 @@ internal fun WebOsClient.getSoundOutputImpl(): String? {
         ?: payload.optString("soundOutput").takeIf { it.isNotBlank() }
 }
 
-internal fun WebOsClient.setSoundOutputImpl(output: String): WebOsClient.Result {
-    if (buildWsRequest() == null) return WebOsClient.Result.Error("No TV IP configured")
+internal fun WebOsClient.setSoundOutputImpl(output: String): CommandResult {
+    if (buildWsRequest() == null) return CommandResult.Error("No TV IP configured")
     // Primary route: standard webOS SSAP changeSoundOutput (no alert flash, reports real errors).
     val primary = execute(
         "ssap://com.webos.service.apiadapter/audio/changeSoundOutput",
         JSONObject().put("output", output)
     )
-    if (primary is WebOsClient.Result.Success || primary is WebOsClient.Result.NeedsPairing) {
-        if (primary is WebOsClient.Result.Success) {
+    if (primary is CommandResult.Success || primary is CommandResult.NeedsPairing) {
+        if (primary is CommandResult.Success) {
             noteSoundOutput(JSONObject().put("soundOutput", output))
         }
         return primary
@@ -332,8 +333,8 @@ internal fun WebOsClient.setSoundOutputImpl(output: String): WebOsClient.Result 
             "ssap://com.webos.service.apiadapter/audio/changeSoundOutput",
             JSONObject().put("output", alt)
         )
-        if (retry is WebOsClient.Result.Success || retry is WebOsClient.Result.NeedsPairing) {
-            if (retry is WebOsClient.Result.Success) {
+        if (retry is CommandResult.Success || retry is CommandResult.NeedsPairing) {
+            if (retry is CommandResult.Success) {
                 noteSoundOutput(JSONObject().put("soundOutput", alt))
             }
             return retry
@@ -347,7 +348,7 @@ internal fun WebOsClient.setSoundOutputImpl(output: String): WebOsClient.Result 
             .put("category", "sound")
             .put("settings", JSONObject().put("soundOutput", output))
     )
-    if (luna is WebOsClient.Result.Success) {
+    if (luna is CommandResult.Success) {
         noteSoundOutput(JSONObject().put("soundOutput", output))
     }
     return luna
@@ -379,9 +380,9 @@ internal fun WebOsClient.getSoundContextImpl(): WebOsClient.SoundContext {
 /** Types into the TV's focused field. A permission refusal is retried through the notification route when its effect can be seen. */
 internal fun WebOsClient.typeTextImpl(text: String): WebOsClient.TypeResult {
     return when (val r = sendText(text)) {
-        is WebOsClient.Result.Success -> WebOsClient.TypeResult.Typed
-        is WebOsClient.Result.NeedsPairing -> WebOsClient.TypeResult.NeedsPairing
-        is WebOsClient.Result.Error ->
+        is CommandResult.Success -> WebOsClient.TypeResult.Typed
+        is CommandResult.NeedsPairing -> WebOsClient.TypeResult.NeedsPairing
+        is CommandResult.Error ->
             if (!isPermissionError(r.message)) WebOsClient.TypeResult.Failed(r.message)
             else if (typeThroughNotification(text)) WebOsClient.TypeResult.Typed
             else WebOsClient.TypeResult.Refused
@@ -395,7 +396,7 @@ private fun WebOsClient.typeThroughNotification(text: String): Boolean {
     val before = kbdTextLength
     if (kbdFocus != KeyboardFocus.FIELD || before < 0) return false
     if (lunaRequest("com.webos.service.ime/insertText",
-            JSONObject().put("text", text).put("replace", false)) !is WebOsClient.Result.Success) return false
+            JSONObject().put("text", text).put("replace", false)) !is CommandResult.Success) return false
     val until = System.currentTimeMillis() + 2_000
     while (System.currentTimeMillis() < until) {
         if (kbdTextLength > before) return true
@@ -556,17 +557,17 @@ internal fun WebOsClient.switchInputForLinkedTvImpl(
     ip: String,
     clientKey: String,
     inputId: String,
-): Pair<WebOsClient.Result, Boolean> {
+): Pair<CommandResult, Boolean> {
     if (ip.isBlank() || inputId.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) {
-        return WebOsClient.Result.Error("Invalid linked TV address") to false
+        return CommandResult.Error("Invalid linked TV address") to false
     }
     val urlHost = LanHostValidator.formatUrlHost(ip)
     val req = runCatching { Request.Builder().url("wss://$urlHost:${WebOsClient.TV_PORT}").build() }.getOrNull()
-        ?: return WebOsClient.Result.Error("Invalid TV URL") to false
+        ?: return CommandResult.Error("Invalid TV URL") to false
     val http = buildClient(pingIntervalSecs = 0, targetHost = ip)
     val latch = CountDownLatch(1)
-    val resultRef = AtomicReference<Pair<WebOsClient.Result, Boolean>>(
-        WebOsClient.Result.Error("Timed out reaching TV") to false
+    val resultRef = AtomicReference<Pair<CommandResult, Boolean>>(
+        CommandResult.Error("Timed out reaching TV") to false
     )
     val expectedAppId = "com.webos.app.${inputId.lowercase(Locale.ROOT).replace("_", "")}"
 
@@ -588,13 +589,13 @@ internal fun WebOsClient.switchInputForLinkedTvImpl(
                     webSocket.send(fg.toString())
                 }
                 id == "reg_0" && (type == "response" || type == "error") -> {
-                    resultRef.set(WebOsClient.Result.NeedsPairing to false)
+                    resultRef.set(CommandResult.NeedsPairing to false)
                     latch.countDown()
                 }
                 id == "fg_1" -> {
                     val currentApp = msg.optJSONObject("payload")?.optString("appId").orEmpty()
                     if (type != "error" && currentApp.equals(expectedAppId, ignoreCase = true)) {
-                        resultRef.set(WebOsClient.Result.Success to true)
+                        resultRef.set(CommandResult.Success to true)
                         latch.countDown()
                     } else {
                         val sw = JSONObject()
@@ -607,9 +608,9 @@ internal fun WebOsClient.switchInputForLinkedTvImpl(
                 }
                 id == "sw_2" -> {
                     val res = if (type == "error" || responseFailed(msg)) {
-                        WebOsClient.Result.Error(frameErrorText(msg) ?: msg.optString("error", "Switch failed"))
+                        CommandResult.Error(frameErrorText(msg) ?: msg.optString("error", "Switch failed"))
                     } else {
-                        WebOsClient.Result.Success
+                        CommandResult.Success
                     }
                     resultRef.set(res to false)
                     latch.countDown()
@@ -618,7 +619,7 @@ internal fun WebOsClient.switchInputForLinkedTvImpl(
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            resultRef.set(WebOsClient.Result.Error(t.message ?: "Connection failed") to false)
+            resultRef.set(CommandResult.Error(t.message ?: "Connection failed") to false)
             latch.countDown()
         }
 
@@ -661,7 +662,7 @@ internal fun WebOsClient.watchForPairingImpl(
         while (running.get()) {
             val req = runCatching { Request.Builder().url("wss://$ip:${WebOsClient.TV_PORT}").build() }.getOrNull()
                 ?: break
-            val savedKey = prefs.getString("client_key", null)
+            val savedKey = prefs.getString(com.nic.lgpower.core.AppPrefs.KEY_CLIENT_KEY, null)
             val http = buildClient(targetHost = ip)
             val latch = CountDownLatch(1)
             currentLatch.set(latch)
@@ -680,7 +681,7 @@ internal fun WebOsClient.watchForPairingImpl(
                             val stillWanted = synchronized(stopLock) {
                                 running.get().also { wanted ->
                                     if (wanted) {
-                                        if (!key.isNullOrEmpty()) prefs.edit().putString("client_key", key).apply()
+                                        if (!key.isNullOrEmpty()) prefs.edit().putString(com.nic.lgpower.core.AppPrefs.KEY_CLIENT_KEY, key).apply()
                                         running.set(false)
                                     }
                                 }

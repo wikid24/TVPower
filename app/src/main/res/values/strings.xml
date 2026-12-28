@@ -288,7 +288,6 @@
     <string name="settings_keep_screen_on_sub">Prevents your phone from sleeping while using any remote</string>
 
     <!-- Settings Sub-Pages: PC Controls, TV HDMI Link & Shortcuts -->
-    <string name="settings_section_pc_controls">PC Controls</string>
     <string name="settings_pc_couch_remote">Couch Remote</string>
     <string name="settings_pc_couch_remote_sub">Use a TV-style D-pad, in-place touchpad, and app/game shortcuts layout</string>
     <string name="settings_pc_apps_games">PC Apps &amp; Steam Games</string>
@@ -577,7 +576,6 @@
     <string name="settings_hub_volume_hidden">Volume hidden</string>
     <string name="settings_hub_pc_apps_and_keys_fmt">%1$d PC apps · %2$d keys</string>
     <string name="settings_hub_shortcuts_pinned_fmt">%1$s pinned · Style &amp; layout</string>
-    <string name="settings_hub_kodi_addons_sub">Pin favorite Kodi add-ons and choose shortcut style</string>
     <string name="settings_hub_app_shortcuts_sub">Pin favorite apps and choose shortcut style</string>
     <string name="settings_hub_keyboard_shortcuts">Keyboard Shortcuts</string>
     <plurals name="settings_hub_keyboard_shortcuts_summary">
@@ -921,7 +919,6 @@
     <string name="extra_ambient_desc">Toggle Samsung Ambient or Frame Art Mode</string>
     <string name="extra_guide_desc">Open the live TV program guide</string>
     <string name="extra_captions_desc">Toggle subtitles or closed captions</string>
-    <string name="extra_captions_kodi_desc">Cycle subtitle tracks in Kodi</string>
     <string name="extra_info_short">Info</string>
     <string name="extra_info_title">Info / Details</string>
     <string name="extra_info_sony_title">Info / Display</string>
@@ -1067,14 +1064,11 @@
     <string name="device_shown_on_bar_desc">Shown on device pill bar. Tap to hide.</string>
     <string name="quickpad_open_app">Open App</string>
     <string name="quickpad_swipe_hint">Swipe to navigate · Tap for OK</string>
-    <string name="quickpad_tv_touchpad_hint">Drag to move cursor · Tap to click · 2-finger scroll</string>
     <string name="quickpad_type_hint_fmt">Type to send to %1$s…</string>
     <string name="quickpad_text_unsupported_fmt">Text input isn\'t supported on %1$s</string>
     <string name="quickpad_loading_inputs_fmt">Loading inputs from %1$s…</string>
     <string name="quickpad_no_inputs_fmt">No inputs found on %1$s</string>
     <string name="quickpad_switch_input_err_fmt">Could not switch to %1$s</string>
-    <string name="quickpad_left_click">Left Click</string>
-    <string name="quickpad_right_click">Right Click</string>
     <string name="sheet_drag_desc">Drag to expand, contract, or close</string>
 
     <!-- Device Actions, PC Shortcuts Sheet & Backup UI -->
@@ -1359,9 +1353,6 @@
     <string name="pc_land_tab_shortcuts">Shortcuts</string>
     <string name="pc_land_tab_numpad">Numpad</string>
     <string name="pc_land_tab_fkeys">F-Keys</string>
-    <string name="pc_land_tab_apps">Apps</string>
-    <string name="pc_land_tab_more_desc">Organize shortcuts and button size</string>
-    <string name="symbol_ellipsis" translatable="false">⋯</string>
     <string name="settings_air_mouse_click_size">Air Mouse Click Buttons</string>
     <string name="air_mouse_btn_size_compact">Compact (Standard)</string>
     <string name="air_mouse_btn_size_medium">Medium</string>
@@ -1372,7 +1363,6 @@
     <!-- Volume Passthrough / Separate Volume Target -->
     <string name="settings_volume_target">Volume Target</string>
     <string name="settings_volume_target_default">This device (Default)</string>
-    <string name="settings_volume_target_sub">Route volume &amp; mute to another saved TV or PC</string>
     <string name="volume_target_routed_toast_fmt">Volume routed to %1$s</string>
     <string name="volume_target_reset_toast">Volume set back to this device</string>
 
@@ -1381,15 +1371,10 @@
     <string name="remote_browse_library">Browse media library</string>
     <string name="media_lib_title_fmt">%1$s Library</string>
     <string name="media_lib_search_hint">Search movies, shows, episodes…</string>
-    <string name="media_lib_section_recent">Recent</string>
-    <string name="media_lib_section_movies">Movies</string>
-    <string name="media_lib_section_shows">TV Shows</string>
-    <string name="media_lib_section_music">Music</string>
     <string name="media_lib_loading">Loading library…</string>
     <string name="media_lib_empty">No items found</string>
     <string name="media_lib_play_on_fmt">▶  Play on %1$s</string>
     <string name="media_lib_playing_fmt">Playing \"%1$s\" on %2$s</string>
-    <string name="media_lib_season_fmt">Season %1$d</string>
     <string name="media_lib_episode_code_fmt">S%1$02dE%2$02d</string>
     <string name="media_lib_runtime_fmt">%1$d min</string>
     <string name="media_lib_server_btn">Server</string>

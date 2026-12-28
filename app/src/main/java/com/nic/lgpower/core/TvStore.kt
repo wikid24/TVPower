@@ -9,7 +9,6 @@ import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.core.network.sameUdn
-import com.nic.lgpower.quickaccess.QuickAccessPrefs
 
 /**
  * Saved TVs. The flat `tv_ip` / `tv_mac` / `client_key` prefs stay the live
@@ -285,13 +284,40 @@ object TvStore {
         }
     }
 
+    /** Writes live connection credentials atomically using canonical [AppPrefs] keys. */
+    fun writeLiveCredentials(
+        prefs: SharedPreferences,
+        ip: String,
+        mac: String = "",
+        clientKey: String = "",
+        type: String,
+    ) {
+        prefs.edit()
+            .putString(AppPrefs.KEY_TV_IP, ip)
+            .putString(AppPrefs.KEY_TV_MAC, mac)
+            .putString(AppPrefs.KEY_CLIENT_KEY, clientKey)
+            .putString(AppPrefs.KEY_DEVICE_TYPE, type)
+            .apply()
+    }
+
+    /** Clears live connection credentials (and optionally [ACTIVE]) using canonical [AppPrefs] keys. */
+    fun clearLiveCredentials(prefs: SharedPreferences, clearActive: Boolean = false) {
+        val ed = prefs.edit()
+            .remove(AppPrefs.KEY_TV_IP)
+            .remove(AppPrefs.KEY_TV_MAC)
+            .remove(AppPrefs.KEY_CLIENT_KEY)
+            .remove(AppPrefs.KEY_DEVICE_TYPE)
+        if (clearActive) ed.remove(ACTIVE)
+        ed.apply()
+    }
+
     /** Writes the live connection prefs into the active entry (no-op when already in sync). */
     @Synchronized fun syncFromLive(prefs: SharedPreferences) {
         val id = prefs.getString(ACTIVE, null) ?: return
-        val ip = prefs.getString("tv_ip", "") ?: ""
+        val ip = prefs.getString(AppPrefs.KEY_TV_IP, "") ?: ""
         if (ip.isBlank()) return
-        val mac = prefs.getString("tv_mac", "") ?: ""
-        val key = prefs.getString("client_key", "") ?: ""
+        val mac = prefs.getString(AppPrefs.KEY_TV_MAC, "") ?: ""
+        val key = prefs.getString(AppPrefs.KEY_CLIENT_KEY, "") ?: ""
         val current = read(prefs)
         val existing = current.firstOrNull { it.id == id } ?: return
         if (existing.ip == ip && existing.mac == mac && existing.clientKey == key) return
@@ -311,14 +337,14 @@ object TvStore {
         val tv = Tv(
             id,
             name.ifBlank { nextDefaultName(prefs, type) },
-            prefs.getString("tv_ip", "") ?: "",
-            prefs.getString("tv_mac", "") ?: "",
-            prefs.getString("client_key", "") ?: "",
+            prefs.getString(AppPrefs.KEY_TV_IP, "") ?: "",
+            prefs.getString(AppPrefs.KEY_TV_MAC, "") ?: "",
+            prefs.getString(AppPrefs.KEY_CLIENT_KEY, "") ?: "",
             udn,
             type,
         )
         write(prefs, read(prefs) + tv)
-        prefs.edit().putString(ACTIVE, tv.id).putString("device_type", tv.type).apply()
+        prefs.edit().putString(ACTIVE, tv.id).putString(AppPrefs.KEY_DEVICE_TYPE, tv.type).apply()
         return tv
     }
 
@@ -338,30 +364,25 @@ object TvStore {
         val tv = read(prefs).firstOrNull { it.id == id } ?: return
         prefs.edit()
             .putString(ACTIVE, tv.id)
-            .putString("tv_ip", tv.ip)
-            .putString("tv_mac", tv.mac)
-            .putString("client_key", tv.clientKey)
-            .putString("device_type", tv.type)
-            .remove("last_volume").remove("last_muted").remove("last_brightness")
+            .putString(AppPrefs.KEY_TV_IP, tv.ip)
+            .putString(AppPrefs.KEY_TV_MAC, tv.mac)
+            .putString(AppPrefs.KEY_CLIENT_KEY, tv.clientKey)
+            .putString(AppPrefs.KEY_DEVICE_TYPE, tv.type)
+            .remove(AppPrefs.KEY_LAST_VOLUME).remove(AppPrefs.KEY_LAST_MUTED).remove(AppPrefs.KEY_LAST_BRIGHTNESS)
             .apply()
     }
 
     /** Clears the live prefs so a new pairing starts clean; the active entry keeps its copy. */
     @Synchronized fun beginAdd(prefs: SharedPreferences) {
         syncFromLive(prefs)
-        prefs.edit().remove("tv_ip").remove("tv_mac").remove("client_key").remove("device_type").apply()
+        clearLiveCredentials(prefs)
     }
 
     /** Undo of [beginAdd] when the user backs out before pairing. */
     @Synchronized fun cancelAdd(prefs: SharedPreferences) {
         val id = prefs.getString(ACTIVE, null) ?: return
         val tv = read(prefs).firstOrNull { it.id == id } ?: return
-        prefs.edit()
-            .putString("tv_ip", tv.ip)
-            .putString("tv_mac", tv.mac)
-            .putString("client_key", tv.clientKey)
-            .putString("device_type", tv.type)
-            .apply()
+        writeLiveCredentials(prefs, tv.ip, tv.mac, tv.clientKey, tv.type)
     }
 
     /** Reorders [current] to match [orderedIds]; any unlisted items remain at the end in original order. */
@@ -401,8 +422,8 @@ object TvStore {
                 udn = if (ip.isBlank() || ip == it.ip) it.udn else "") else it
         })
         if (prefs.getString(ACTIVE, null) == id) {
-            val e = prefs.edit().putString("tv_mac", mac)
-            if (ip.isNotBlank()) e.putString("tv_ip", ip)
+            val e = prefs.edit().putString(AppPrefs.KEY_TV_MAC, mac)
+            if (ip.isNotBlank()) e.putString(AppPrefs.KEY_TV_IP, ip)
             e.apply()
         }
     }
@@ -411,7 +432,7 @@ object TvStore {
     @Synchronized fun updateClientKey(prefs: SharedPreferences, id: String, clientKey: String) {
         write(prefs, read(prefs).map { if (it.id == id) it.copy(clientKey = clientKey) else it })
         if (prefs.getString(ACTIVE, null) == id) {
-            prefs.edit().putString("client_key", clientKey).apply()
+            prefs.edit().putString(AppPrefs.KEY_CLIENT_KEY, clientKey).apply()
         }
     }
 
@@ -430,10 +451,10 @@ object TvStore {
         if (toIp.isBlank() || toIp == fromIp) return false
         val tv = list(prefs).firstOrNull { it.id == id } ?: return false
         val active = prefs.getString(ACTIVE, null) == id
-        val current = if (active) prefs.getString("tv_ip", "") ?: "" else tv.ip
+        val current = if (active) prefs.getString(AppPrefs.KEY_TV_IP, "") ?: "" else tv.ip
         if (current != fromIp) return false
         write(prefs, read(prefs).map { if (it.id == id) it.copy(ip = toIp) else it })
-        if (active) prefs.edit().putString("tv_ip", toIp).apply()
+        if (active) prefs.edit().putString(AppPrefs.KEY_TV_IP, toIp).apply()
         return true
     }
 
@@ -442,7 +463,7 @@ object TvStore {
         if (udn.isBlank()) return false
         val tv = list(prefs).firstOrNull { it.id == id } ?: return false
         val active = prefs.getString(ACTIVE, null) == id
-        val current = if (active) prefs.getString("tv_ip", "") ?: "" else tv.ip
+        val current = if (active) prefs.getString(AppPrefs.KEY_TV_IP, "") ?: "" else tv.ip
         if (tv.udn.isNotBlank() || current != ip || list(prefs).any { sameUdn(it.udn, udn) }) return false
         write(prefs, read(prefs).map { if (it.id == id) it.copy(udn = udn) else it })
         return true
@@ -496,23 +517,7 @@ object TvStore {
         syncFromLive(prefs)
         val rest = read(prefs).filter { it.id != id }
         write(prefs, rest)
-        prefs.edit()
-            .remove("${SHORTCUTS}_$id")
-            .remove("shortcuts_cleared_$id")
-            .remove("wake_action_$id")
-            .remove("right_pill_$id")
-            .remove("${RemotePrefs.PREF_PAD_INSTEAD_OF_DPAD}_$id")
-            .remove("${QuickAccessPrefs.PREF_DEFAULT_NAV_PAD}_$id")
-            .remove("${RemotePrefs.PREF_FULLSCREEN_TOUCHPAD}_$id")
-            .remove("${RemotePrefs.PREF_TOUCHPAD_HAPTIC}_$id")
-            .remove("${RemotePrefs.PREF_SWIPE_PAD_HAPTIC}_$id")
-            .remove("${RemotePrefs.PREF_SHOW_VOLUME_BUTTONS}_$id")
-            .remove("${RemotePrefs.PREF_VOLUME_SWIPE}_$id")
-            .remove("${RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER}_$id")
-            .remove("${RemotePrefs.PREF_BRIGHTNESS_SWIPE}_$id")
-            .remove(AppPrefs.muteKeyForDevice(id))
-            .remove("samsung_frame_$id")
-            .apply()
+        DevicePrefKeys.removeForDevice(prefs, id)
         PcShortcutStore.removeForDevice(prefs, id)
         PcModePrefs.removeForDevice(prefs, id)
         TvHdmiLink.removeForDevice(prefs, id)
@@ -524,7 +529,7 @@ object TvStore {
         if (prefs.getString(ACTIVE, null) == id) {
             val next = rest.firstOrNull()
             if (next != null) switchTo(prefs, next.id)
-            else prefs.edit().remove(ACTIVE).remove("tv_ip").remove("tv_mac").remove("client_key").remove("device_type").apply()
+            else clearLiveCredentials(prefs, clearActive = true)
         }
     }
 
@@ -533,12 +538,18 @@ object TvStore {
         if (prefs.contains(LIST)) return
         synchronized(this) {
             if (prefs.contains(LIST)) return
-            val ip = prefs.getString("tv_ip", "") ?: ""
+            val ip = prefs.getString(AppPrefs.KEY_TV_IP, "") ?: ""
             if (ip.isBlank()) {
                 write(prefs, emptyList())
                 return
             }
-            val tv = Tv(UUID.randomUUID().toString(), "LG TV", ip, prefs.getString("tv_mac", "") ?: "", prefs.getString("client_key", "") ?: "")
+            val tv = Tv(
+                UUID.randomUUID().toString(),
+                "LG TV",
+                ip,
+                prefs.getString(AppPrefs.KEY_TV_MAC, "") ?: "",
+                prefs.getString(AppPrefs.KEY_CLIENT_KEY, "") ?: "",
+            )
             write(prefs, listOf(tv))
             val e = prefs.edit().putString(ACTIVE, tv.id)
             prefs.getString(SHORTCUTS, null)?.let { e.putString("${SHORTCUTS}_${tv.id}", it) }

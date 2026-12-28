@@ -23,9 +23,9 @@ object WebOsDriver : RemoteDriver {
     private fun clientFor(context: Context, prefs: SharedPreferences, target: TvStore.Tv): WebOsClient =
         if (target.id == TvStore.activeId(prefs)) WebOsClient(context) else WebOsClient(context, pinnedTarget = target)
 
-    fun runWithRetry(client: WebOsClient, send: () -> WebOsClient.Result): WebOsClient.Result {
+    fun runWithRetry(client: WebOsClient, send: () -> CommandResult): CommandResult {
         val first = send()
-        if (first !is WebOsClient.Result.Error) return first
+        if (first !is CommandResult.Error) return first
         client.forceResetConnection()
         return send()
     }
@@ -49,17 +49,17 @@ object WebOsDriver : RemoteDriver {
             if (presence is WebOsClient.Presence.Reported && presence.isOn) {
                 val res = client.turnOff()
                 return when (res) {
-                    is WebOsClient.Result.Success -> ActionOutcome(true, target.name)
-                    is WebOsClient.Result.NeedsPairing -> ActionOutcome(false, target.name, "Accept pairing on ${target.name}")
-                    is WebOsClient.Result.Error -> ActionOutcome(false, target.name, res.message)
+                    is CommandResult.Success -> ActionOutcome(true, target.name)
+                    is CommandResult.NeedsPairing -> ActionOutcome(false, target.name, "Accept pairing on ${target.name}")
+                    is CommandResult.Error -> ActionOutcome(false, target.name, res.message)
                 }
             }
             if (presence is WebOsClient.Presence.Unknown && client.commandMaybeUp()) {
                 val off = client.turnOff()
-                if (off is WebOsClient.Result.Success) {
+                if (off is CommandResult.Success) {
                     return ActionOutcome(true, target.name)
                 }
-                if (off is WebOsClient.Result.NeedsPairing) {
+                if (off is CommandResult.NeedsPairing) {
                     return ActionOutcome(false, target.name, "Accept pairing on ${target.name}")
                 }
             }
@@ -103,13 +103,13 @@ object WebOsDriver : RemoteDriver {
                 RemoteAction.OPEN_PAD,
                 RemoteAction.KEYBOARD,
                 RemoteAction.KEY_SHORTCUTS,
-                RemoteAction.APP_SHORTCUTS -> WebOsClient.Result.Success
+                RemoteAction.APP_SHORTCUTS -> CommandResult.Success
             }
         }
         return when (res) {
-            is WebOsClient.Result.Success -> ActionOutcome(true, target.name)
-            is WebOsClient.Result.NeedsPairing -> ActionOutcome(false, target.name, "Accept pairing on ${target.name}")
-            is WebOsClient.Result.Error -> ActionOutcome(false, target.name, res.message)
+            is CommandResult.Success -> ActionOutcome(true, target.name)
+            is CommandResult.NeedsPairing -> ActionOutcome(false, target.name, "Accept pairing on ${target.name}")
+            is CommandResult.Error -> ActionOutcome(false, target.name, res.message)
         }
     }
 
@@ -150,9 +150,9 @@ object WebOsDriver : RemoteDriver {
             RemoteKey.GUIDE -> client.pressKey("GUIDE")
             RemoteKey.OSD, RemoteKey.AUDIO_TRACK, RemoteKey.AMBIENT,
             RemoteKey.INSTANT_REPLAY, RemoteKey.FIND_REMOTE,
-            RemoteKey.SEARCH, RemoteKey.DEVICE_SETTINGS -> WebOsClient.Result.Success
+            RemoteKey.SEARCH, RemoteKey.DEVICE_SETTINGS -> CommandResult.Success
         }
-        return res.toCommandResult()
+        return res
     }
 
     override fun sendText(
@@ -167,7 +167,7 @@ object WebOsDriver : RemoteDriver {
             WebOsClient.TypeResult.NeedsPairing -> CommandResult.NeedsPairing
             WebOsClient.TypeResult.Refused -> client.openInBrowser(
                 "https://www.google.com/search?q=${java.net.URLEncoder.encode(text, "UTF-8")}"
-            ).toCommandResult()
+            )
             is WebOsClient.TypeResult.Failed -> CommandResult.Error(r.message)
         }
     }
@@ -191,7 +191,7 @@ object WebOsDriver : RemoteDriver {
         inputId: String,
     ): CommandResult {
         val client = clientFor(context, prefs, target)
-        return (if (inputId.isBlank()) client.pressKey("HOME") else client.switchInput(inputId)).toCommandResult()
+        return (if (inputId.isBlank()) client.pressKey("HOME") else client.switchInput(inputId))
     }
 
     override fun listApps(
@@ -208,7 +208,7 @@ object WebOsDriver : RemoteDriver {
         digit: Int,
     ): CommandResult {
         if (digit !in 0..9) return CommandResult.Error("Invalid digit $digit")
-        return clientFor(context, prefs, target).pressKey("$digit").toCommandResult()
+        return clientFor(context, prefs, target).pressKey("$digit")
     }
 
     override fun sendNumpadKey(
@@ -230,7 +230,7 @@ object WebOsDriver : RemoteDriver {
             NumpadKey.ENTER -> client.pressEnter()
             NumpadKey.LIVE_TV -> client.launchApp("com.webos.app.livetv")
         }
-        return res.toCommandResult()
+        return res
     }
 
     override fun launchApp(
@@ -244,9 +244,9 @@ object WebOsDriver : RemoteDriver {
         val client = clientFor(context, prefs, target)
         val res = runWithRetry(client) { client.launchApp(appId) }
         val err = when (res) {
-            WebOsClient.Result.Success -> null
-            WebOsClient.Result.NeedsPairing -> "Accept pairing on ${target.name}"
-            is WebOsClient.Result.Error -> res.message.ifBlank { "Could not launch $label" }
+            CommandResult.Success -> null
+            CommandResult.NeedsPairing -> "Accept pairing on ${target.name}"
+            is CommandResult.Error -> res.message.ifBlank { "Could not launch $label" }
         }
         return ActionOutcome(err == null, target.name, err)
     }
@@ -266,7 +266,34 @@ object WebOsDriver : RemoteDriver {
         prefs: SharedPreferences,
         target: TvStore.Tv,
         level: Int,
-    ): CommandResult = clientFor(context, prefs, target).setVolume(level).toCommandResult()
+    ): CommandResult = clientFor(context, prefs, target).setVolume(level)
+
+    override fun getVolumeState(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+    ): com.nic.lgpower.devices.VolumeSnapshot? =
+        clientFor(context, prefs, target).getVolume()?.let {
+            com.nic.lgpower.devices.VolumeSnapshot(it.volume, it.muted)
+        }
+
+    override fun setScreenOff(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        off: Boolean,
+    ): CommandResult {
+        val client = clientFor(context, prefs, target)
+        val res = runWithRetry(client) { if (off) client.turnOffScreen() else client.turnOnScreen() }
+        return res
+    }
+
+    override fun setAudioOutput(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        outputId: String,
+    ): CommandResult = clientFor(context, prefs, target).setSoundOutput(outputId)
 
     override fun switchLinkedHdmi(
         context: Context,
@@ -278,11 +305,11 @@ object WebOsDriver : RemoteDriver {
         val (res, alreadyOn) = WebOsClient(context.applicationContext)
             .switchInputForLinkedTv(target.ip, target.clientKey, hdmiId)
         return when (res) {
-            is WebOsClient.Result.Success ->
+            is CommandResult.Success ->
                 if (alreadyOn) Triple(true, false, "${target.name} is already on $label")
                 else Triple(true, true, "Switched ${target.name} to $label")
-            is WebOsClient.Result.NeedsPairing -> Triple(false, false, "${target.name} needs pairing")
-            is WebOsClient.Result.Error -> Triple(false, false, res.message)
+            is CommandResult.NeedsPairing -> Triple(false, false, "${target.name} needs pairing")
+            is CommandResult.Error -> Triple(false, false, res.message)
         }
     }
 
