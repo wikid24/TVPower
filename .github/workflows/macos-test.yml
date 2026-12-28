@@ -23,7 +23,7 @@ concurrency:
 jobs:
   build-and-e2e:
     name: Build macOS Universal (arm64 + x86_64) & Run Encrypted E2E
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
