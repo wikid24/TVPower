@@ -611,23 +611,17 @@ class MainActivity : ComponentActivity() {
     internal var exitTouchpadFn: (() -> Unit)? = null
     internal var moveAccumulator = 0f
     internal val hapticMovePx: Float get() = 11f * resources.displayMetrics.density
-    internal var brightnessDragLevel = 0
-    internal var brightnessSentLevel = -1
-    internal val brightnessSending = AtomicBoolean(false)
     internal var brightnessSendRunnable: Runnable? = null
     internal var volumeSendRunnable: Runnable? = null
     internal var volumeDragging = false
-    // One write in flight at a time, latest level wins: a backlight write is two round
-    // trips (createAlert + closeAlert) and a drag produces dozens of levels per second
-    internal val brightnessSendLoop: Runnable = object : Runnable {
-        override fun run() {
-            if (brightnessDragLevel != brightnessSentLevel && brightnessSending.compareAndSet(false, true)) {
-                val level = brightnessDragLevel
-                brightnessSentLevel = level
-                AppExecutors.io { try { client.setBrightness(level) } finally { brightnessSending.set(false) } }
-            }
-            statusHandler.postDelayed(this, 50)
-        }
+    internal var brightnessDragging = false
+    @Volatile internal var brightnessAwaitingModeRead = false
+    internal var levelsPollActive = false
+    internal val volumeWriteQueue by lazy {
+        com.nic.lgpower.core.LevelWriteQueue(currentGen = { switchGeneration })
+    }
+    internal val brightnessWriteQueue by lazy {
+        com.nic.lgpower.core.LevelWriteQueue(currentGen = { switchGeneration })
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -1151,6 +1145,11 @@ class MainActivity : ComponentActivity() {
         brightnessSendRunnable = null
         volumeSendRunnable = null
         volumeDragging = false
+        brightnessDragging = false
+        brightnessAwaitingModeRead = false
+        levelsPollActive = false
+        volumeWriteQueue.dropPending()
+        brightnessWriteQueue.dropPending()
         mediaNpScrubbing = false
     }
 
@@ -1165,14 +1164,25 @@ class MainActivity : ComponentActivity() {
     // Backlight has no push channel, so the levels are polled while the TV is on
     internal val levelsRefresh = object : Runnable {
         override fun run() {
-            if (!tvConnected || stopWatching == null || !lgMode) return
+            if (!tvConnected || stopWatching == null || !lgMode) {
+                levelsPollActive = false
+                return
+            }
+            levelsPollActive = true
             val gen = switchGeneration
             AppExecutors.io {
                 val s = client.getTvState() ?: return@io
                 runOnUiThread {
                     if (isFinishing || switchGeneration != gen || !lgMode || isDestroyed) return@runOnUiThread
-                    s.brightness?.let { setBrightnessBar(it) }
-                    s.volume?.let { setVolumeState(it, s.muted) }
+                    if (!brightnessDragging && !brightnessWriteQueue.isSettling()) {
+                        s.brightness?.let {
+                            brightnessAwaitingModeRead = false
+                            setBrightnessBar(it)
+                        }
+                    }
+                    if (!volumeDragging && !volumeWriteQueue.isSettling()) {
+                        s.volume?.let { setVolumeState(it, s.muted) }
+                    }
                 }
             }
             statusHandler.postDelayed(this, levelsInterval)
@@ -1213,6 +1223,7 @@ class MainActivity : ComponentActivity() {
 
 
     internal val volumeRefreshRunnable = Runnable {
+        if (volumeDragging || volumeWriteQueue.isBusy()) return@Runnable
         val target = activeVolumeTarget() ?: return@Runnable
         if (!TvStore.isLgTv(target)) return@Runnable
         val gen = switchGeneration
@@ -1220,7 +1231,9 @@ class MainActivity : ComponentActivity() {
         AppExecutors.io {
             val state = if (isActiveLg) client.getVolume() else WebOsClient(this, pinnedTarget = target).getVolume()
             if (state != null) runOnUiThread {
-                if (!isFinishing && switchGeneration == gen && !isDestroyed) {
+                if (!isFinishing && switchGeneration == gen && !isDestroyed &&
+                    !volumeDragging && !volumeWriteQueue.isBusy()
+                ) {
                     setVolumeState(state.volume, state.muted, persist = isActiveLg)
                 }
             }
@@ -1229,12 +1242,15 @@ class MainActivity : ComponentActivity() {
 
 
     internal val brightnessRefreshRunnable = Runnable {
-        if (!lgMode) return@Runnable
+        if (!lgMode || brightnessDragging || brightnessWriteQueue.isBusy()) return@Runnable
         val gen = switchGeneration
         AppExecutors.io {
             val level = client.getBrightness()
             if (level != null) runOnUiThread {
-                if (!isFinishing && switchGeneration == gen && lgMode && !isDestroyed) {
+                if (!isFinishing && switchGeneration == gen && lgMode && !isDestroyed &&
+                    !brightnessDragging && !brightnessWriteQueue.isBusy()
+                ) {
+                    brightnessAwaitingModeRead = false
                     setBrightnessBar(level)
                 }
             }

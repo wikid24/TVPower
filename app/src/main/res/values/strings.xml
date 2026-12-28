@@ -1143,8 +1143,13 @@
     <string name="wake_hint_ir_note">This phone has an infrared blaster: hold Power to turn the TV on with that instead.</string>
     <string name="lg_pic_vivid">Vivid</string>
     <string name="lg_pic_standard">Standard</string>
+    <string name="lg_screen_off_unsupported">Screen Off isn\'t supported on this TV</string>
     <string name="lg_pic_eco">Eco</string>
     <string name="lg_pic_cinema">Cinema</string>
+    <string name="lg_pic_cinema_home">Cinema Home</string>
+    <string name="lg_pic_range_sdr">SDR</string>
+    <string name="lg_pic_range_hdr">HDR</string>
+    <string name="lg_pic_range_dv">Dolby Vision</string>
     <string name="lg_pic_expert1">Expert (Bright Room)</string>
     <string name="lg_pic_expert2">Expert (Dark Room)</string>
     <string name="lg_pic_game">Game Optimizer</string>

@@ -65,6 +65,7 @@ import kotlin.math.abs
 
 internal fun MainActivity.setupPcModeControls() {
     val dragLayer = findViewById<View>(R.id.pc_touchpad_drag_layer) ?: findViewById(R.id.pc_touchpad_surface)
+    com.nic.lgpower.ui.views.UiKit.excludeLeftEdgeSystemBackGesture(dragLayer)
     // Keep touchpad non-focusable so touching/dragging never steals focus or dismisses the soft keyboard
     dragLayer.isFocusable = false
     dragLayer.isFocusableInTouchMode = false

@@ -36,7 +36,7 @@ TVPower/
 `TvPowerApp.kt` is the single root `Application` class; every other production file lives cleanly inside one of 4 top-level feature domains:
 
 ### 1. `core/` — App-Wide Infrastructure
-- **`core/`** — app-wide primitives & maintenance: `TvStore.kt`, `RemotePrefs.kt` (`RemotePrefs`, `RightPill`), `AirMouseEngine.kt`, `DeviceCapabilities.kt`, `RemoteExtras.kt`, `DemoMode.kt`, `DevDiagnostics.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`, `DeviceShortcutCodec`), `IconFileCache.kt`, `AppIconCache.kt`, `AppLocaleManager.kt`, `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`, `AppUpdater.kt`, `ReleaseNotes.kt`
+- **`core/`** — app-wide primitives & maintenance: `TvStore.kt`, `RemotePrefs.kt` (`RemotePrefs`, `RightPill`), `LevelWriteQueue.kt`, `AirMouseEngine.kt`, `DeviceCapabilities.kt`, `RemoteExtras.kt`, `DemoMode.kt`, `DevDiagnostics.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`, `DeviceShortcutCodec`), `IconFileCache.kt`, `AppIconCache.kt`, `AppLocaleManager.kt`, `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`, `AppUpdater.kt`, `ReleaseNotes.kt`
 - **`core/network/`** — all LAN, VPN (Tailscale / WireGuard), HTTP, Wi-Fi, WoL & home-network detection: `AppHttp.kt`, `NoDelaySocketFactory.kt`, `LanNetwork.kt`, `LanHostValidator.kt`, `NetworkIdentifiers.kt` (`macList`, `sameUdn`, `scrubAddresses`), `LowLatencyWifi.kt`, `WakeOnLan.kt`, `HomeNetworkDetector.kt`
 
 ### 2. `devices/` — Pure Device Protocols, Discovery, Clients & Drivers (Zero UI / QuickAccess / `R.*`)
@@ -46,7 +46,7 @@ Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Prot
 - `VolumeTargetLink.kt` — per-device Volume Passthrough / Separate Volume Target resolver routing volume/mute across `MainActivity`, hardware volume keys, Home-Screen Widgets, Lock Screen Remote, and `QuickPad`
 - `devices/media/` — unified `MediaLibraryModels.kt` (`MediaLibrarySection`, `MediaLibraryItem`, `MediaLibraryResult`, `MediaNowPlaying`, `MediaTrack`, `MediaTracksResult`, offline demo data) backing in-app Kodi, Plex, and Jellyfin library browsing, live Now Playing + scrubbing, and Subtitles & Audio track selection
 - `devices/common/` — shared driver building blocks (`DeviceShortcutStore.kt`, `LanDiscovery.kt`, `PowerToggleHelper.kt`)
-- `devices/webos/` — `WebOsDriver.kt`, `WebOsClient.kt`, `WebOsCommands.kt`, `WebOsSession.kt`, `WebOsDiscovery.kt`, `WebOsIpHeal.kt`, `WebOsIconCache.kt`, `LgIrCodes.kt`, `TypingSupport.kt`, `WakeAction.kt`
+- `devices/webos/` — `WebOsDriver.kt`, `WebOsClient.kt`, `WebOsCommands.kt`, `WebOsSession.kt`, `WebOsDiscovery.kt`, `WebOsIpHeal.kt`, `WebOsIconCache.kt`, `LgPictureModes.kt`, `LgIrCodes.kt`, `TypingSupport.kt`, `WakeAction.kt`
 - `devices/samsung/` — `SamsungDriver.kt`, `SamsungClient.kt`, `SamsungProto.kt`, `SamsungDiscovery.kt`
 - `devices/roku/` — `RokuDriver.kt`, `RokuClient.kt`, `RokuProto.kt`, `RokuDiscovery.kt`
 - `devices/androidtv/` — `AndroidTvDriver.kt`, `ShieldClient.kt`, `ShieldProto.kt`, `ShieldKeyboardLogic.kt`, `ShieldCert.kt`, `ShieldDiscovery.kt`, `ShieldMouseClient.kt`, `ShieldMouseProto.kt`, `ShieldAdbClient.kt`

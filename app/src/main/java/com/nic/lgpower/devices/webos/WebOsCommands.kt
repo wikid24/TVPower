@@ -185,7 +185,65 @@ internal fun WebOsClient.getCurrentPictureModeImpl(): String? {
         JSONObject().put("category", "picture").put("keys", JSONArray().put("pictureMode"))
     )
     return (reply as? WebOsClient.CmdReply.Ok)?.payload
-        ?.optJSONObject("settings")?.optString("pictureMode")
+        ?.optJSONObject("settings")?.optString("pictureMode")?.takeIf { it.isNotBlank() }
+}
+
+internal fun WebOsClient.getPictureContextImpl(): WebOsClient.PictureContext {
+    if (buildWsRequest() == null) return WebOsClient.PictureContext(null, null, null)
+    val session = commandSession()
+    val modeRef = AtomicReference<String?>(null)
+    val rangeRef = AtomicReference<LgPictureModes.SignalRange?>(null)
+    val fgRef = AtomicReference<String?>(null)
+    val latch = CountDownLatch(2)
+
+    AppExecutors.io {
+        try {
+            val reply = session.send(
+                "ssap://settings/getSystemSettings",
+                JSONObject().put("category", "picture").put("keys", JSONArray().put("pictureMode"))
+            )
+            if (reply is WebOsClient.CmdReply.Ok) {
+                val payload = reply.payload
+                val mode = payload?.optJSONObject("settings")?.optString("pictureMode")
+                    ?.takeIf { it.isNotBlank() }
+                modeRef.set(mode)
+                val dimRange = payload?.optJSONObject("dimension")?.optString("dynamicRange")
+                    ?.let { LgPictureModes.detectSignalRangeFromDimension(it) }
+                rangeRef.set(mode?.let { LgPictureModes.detectSignalRange(it) } ?: dimRange)
+            } else {
+                // Newer webOS firmware blocks reading pictureMode over SSAP, but backlight still
+                // succeeds and may carry dimension.dynamicRange on some builds.
+                val blReply = session.send(
+                    "ssap://settings/getSystemSettings",
+                    JSONObject().put("category", "picture").put("keys", JSONArray().put("backlight"))
+                )
+                val dim = (blReply as? WebOsClient.CmdReply.Ok)?.payload?.optJSONObject("dimension")
+                if (dim != null) {
+                    rangeRef.set(LgPictureModes.detectSignalRangeFromDimension(dim.optString("dynamicRange")))
+                }
+            }
+        } finally {
+            latch.countDown()
+        }
+    }
+
+    AppExecutors.io {
+        try {
+            val reply = session.send("ssap://com.webos.applicationManager/getForegroundAppInfo", JSONObject())
+            val appId = (reply as? WebOsClient.CmdReply.Ok)?.payload?.optString("appId")
+                ?.takeIf { it.isNotBlank() }
+            fgRef.set(appId)
+        } finally {
+            latch.countDown()
+        }
+    }
+
+    latch.await(4_000, TimeUnit.MILLISECONDS)
+    return WebOsClient.PictureContext(
+        currentMode = modeRef.get(),
+        detectedRange = rangeRef.get(),
+        foregroundAppId = fgRef.get(),
+    )
 }
 
 internal fun WebOsClient.setSoundModeImpl(mode: String) = lunaRequest(

@@ -1155,17 +1155,63 @@ class WebOsClient(
                     session.awaitSettled()
                     when (session.state) {
                         CmdState.READY -> {
-                            val sub = session.subscribe(POWER_STATE_URI) { p ->
+                            val watchIp = session.ip
+                            val noPowerService = java.util.concurrent.atomic.AtomicBoolean(false)
+                            val sub = session.exchange("subscribe", POWER_STATE_URI, JSONObject()) { json, _ ->
+                                val frameType = json.optString("type")
+                                if (frameType == "error") {
+                                    val err = json.optString("error").ifEmpty { frameErrorText(json).orEmpty() }
+                                    if (isNoPowerServiceError(err) && watchIp !in everReportedPowerStateIps) {
+                                        noPowerService.set(true)
+                                        val offAt = assumedOffByIp[watchIp]
+                                        if (offAt != null && System.currentTimeMillis() - offAt < ASSUMED_OFF_GRACE_MS) {
+                                            publish(Presence.Reported("Power Off", null), listener)
+                                        } else {
+                                            assumedOffByIp.remove(watchIp)
+                                            publish(Presence.Reported("Active", null), listener)
+                                        }
+                                    } else {
+                                        publish(Presence.Unknown, listener)
+                                    }
+                                    return@exchange
+                                }
+                                val p = json.optJSONObject("payload")
                                 val state = p?.optString("state").orEmpty()
                                 when {
                                     p == null -> publish(Presence.Unknown, listener)
                                     // A payload without a state says nothing about the TV, so it must not read as "on"
                                     state.isEmpty() -> {}
-                                    else -> publish(Presence.Reported(state, p.optString("processing").ifEmpty { null }), listener)
+                                    else -> {
+                                        everReportedPowerStateIps.add(watchIp)
+                                        assumedOffByIp.remove(watchIp)
+                                        noPowerService.set(false)
+                                        publish(Presence.Reported(state, p.optString("processing").ifEmpty { null }), listener)
+                                    }
                                 }
                             }
                             val since = System.currentTimeMillis()
-                            try { session.awaitDeath() } finally { sub?.let(session::unsubscribe) }
+                            try {
+                                while (session.state == CmdState.READY) {
+                                    if (noPowerService.get()) {
+                                        Thread.sleep(WATCH_RETRY_MS)
+                                        if (session.state != CmdState.READY) break
+                                        if (!session.answersWithin(2_500L)) {
+                                            publish(Presence.Unreachable, listener)
+                                            session.close()
+                                            break
+                                        }
+                                        val offAt = assumedOffByIp[watchIp]
+                                        if (offAt != null && System.currentTimeMillis() - offAt >= ASSUMED_OFF_GRACE_MS) {
+                                            assumedOffByIp.remove(watchIp)
+                                            publish(Presence.Reported("Active", null), listener)
+                                        }
+                                    } else {
+                                        Thread.sleep(500L)
+                                    }
+                                }
+                            } finally {
+                                sub?.let { session.endExchange(it, unsubscribe = true) }
+                            }
                             delayMs = if (System.currentTimeMillis() - since < 2_000 && !session.replacedAsStale) WATCH_RETRY_MS else 0
                         }
                         CmdState.NEEDS_PAIRING -> {
@@ -1196,7 +1242,18 @@ class WebOsClient(
 
     fun turnOffScreen() = execute("ssap://com.webos.service.tvpower/power/turnOffScreen")
     fun turnOnScreen()  = execute("ssap://com.webos.service.tvpower/power/turnOnScreen")
-    fun turnOff()       = execute("ssap://system/turnOff")
+    fun turnOff(): Result {
+        val ip = tvIp
+        val res = execute("ssap://system/turnOff")
+        if (res is Result.Success && ip.isNotBlank() && ip !in everReportedPowerStateIps) {
+            assumedOffByIp[ip] = System.currentTimeMillis()
+            presenceLock.withLock {
+                presence = Presence.Reported("Power Off", null)
+                presenceChanged.signalAll()
+            }
+        }
+        return res
+    }
 
     fun pressEnter() = pressKey("ENTER")
     fun pressUp()    = pressKey("UP")
@@ -1247,8 +1304,15 @@ class WebOsClient(
     fun switchInputForLinkedTv(ip: String, clientKey: String, inputId: String): Pair<Result, Boolean> =
         switchInputForLinkedTvImpl(ip, clientKey, inputId)
 
+    internal data class PictureContext(
+        val currentMode: String?,
+        val detectedRange: LgPictureModes.SignalRange?,
+        val foregroundAppId: String?,
+    )
+
     fun setPictureMode(mode: String): Result = setPictureModeImpl(mode)
     fun getCurrentPictureMode(): String? = getCurrentPictureModeImpl()
+    internal fun getPictureContext(): PictureContext = getPictureContextImpl()
     fun setSoundMode(mode: String): Result = setSoundModeImpl(mode)
     fun lunaRequest(lunaUri: String, params: JSONObject = JSONObject()): Result = lunaRequestImpl(lunaUri, params)
     fun getSoundMode(): String? = getSoundModeImpl()
@@ -1427,6 +1491,18 @@ class WebOsClient(
         private val OFF_STATES = setOf("Active Standby", "Suspend", "Power Off")
         private val OFF_TRANSITIONS = listOf("Power Off", "Standby", "Suspend")
         private val TV_OWN_OUTPUTS = setOf("tv_speaker", "tv_external_speaker", "headphone", "tv_speaker_headphone")
+        private const val ASSUMED_OFF_GRACE_MS = 10_000L
+        private val everReportedPowerStateIps = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        private val assumedOffByIp = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+        /** True when a TV answers 404 / no such service or method (typical on 2014 webOS 1.x TVs). */
+        internal fun isNoPowerServiceError(errorText: String?): Boolean {
+            if (errorText.isNullOrBlank()) return false
+            val lower = errorText.lowercase()
+            return lower.contains("404") ||
+                lower.contains("no such service") ||
+                lower.contains("no such method")
+        }
 
         fun brandColor(appId: String): Int? = com.nic.lgpower.core.AppIconCache.brandColor(appId)
     }

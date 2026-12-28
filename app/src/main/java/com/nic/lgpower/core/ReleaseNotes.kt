@@ -11,6 +11,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(129, "1.73.6", "2026-12-28", listOf(
+            "Added SDR, HDR10, and Dolby Vision Picture Mode switching for LG webOS TVs: fixes Standard mode ID ('normal' instead of 'standard'), auto-detects the active dynamic range when exposed by the TV, and provides a steady-height SDR / HDR / Dolby Vision tab selector remembered per HDMI input, webOS app, and Live TV source when firmware blocks reading pictureMode",
+            "Serialized LG Volume & Brightness slider writes (LevelWriteQueue) so rapid dragging sends clean latest-value updates without flooding the TV, cancels cleanly on interrupted gestures, refreshes brightness reliably after picture-mode switches, and resumes level polling consistently after returning from background",
+            "Improved LG webOS 1.x compatibility and UI resilience: added 404 fallback on getPowerState, post-turnOff status grace, clean Screen Off reset + unsupported toast when a TV rejects screen power-off, Android 10+ left-edge back-gesture exclusion on touchpads, and lifecycle/device-switch guards on picker sheets",
+        )),
         Release(128, "1.73.5", "2026-12-27", listOf(
             "Excluded per-phone Plex client identifier (plex_client_identifier) from .tvpower backups so cloning a backup onto a second phone keeps independent Plex commandID streams without affecting single-phone restores",
         )),

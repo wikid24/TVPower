@@ -1118,8 +1118,13 @@
     <string name="wake_hint_ir_note">Ce téléphone dispose d\'un émetteur infrarouge : maintenez Alimentation pour allumer la TV par IR.</string>
     <string name="lg_pic_vivid">Vif</string>
     <string name="lg_pic_standard">Standard</string>
+    <string name="lg_screen_off_unsupported">L\'extinction de l\'écran n\'est pas prise en charge par ce téléviseur</string>
     <string name="lg_pic_eco">Éco</string>
     <string name="lg_pic_cinema">Cinéma</string>
+    <string name="lg_pic_cinema_home">Accueil Cinéma</string>
+    <string name="lg_pic_range_sdr">SDR</string>
+    <string name="lg_pic_range_hdr">HDR</string>
+    <string name="lg_pic_range_dv">Dolby Vision</string>
     <string name="lg_pic_expert1">Expert (Pièce lumineuse)</string>
     <string name="lg_pic_expert2">Expert (Pièce sombre)</string>
     <string name="lg_pic_game">Optimiseur de jeu</string>

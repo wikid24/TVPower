@@ -523,28 +523,59 @@ internal fun MainActivity.setupBrightnessPill() {
         setImgRes(this, R.drawable.ic_brightness_down)
         contentDescription = getString(R.string.remote_brightness_down)
     }
+    fun stepBrightness(delta: Int) {
+        val gen = switchGeneration
+        if (brightnessAwaitingModeRead) {
+            // Right after switching Picture Mode, read the new mode's backlight first so we step
+            // from the TV's real level instead of the previous mode's stale cached value.
+            AppExecutors.io {
+                val fresh = client.getBrightness()
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || switchGeneration != gen || !lgMode) return@runOnUiThread
+                    brightnessAwaitingModeRead = false
+                    val base = fresh ?: currentBrightness ?: 50
+                    val lvl = (base + delta).coerceIn(0, 100)
+                    setBrightnessBar(lvl)
+                    brightnessWriteQueue.submit(lvl, gen) { client.setBrightness(it) }
+                }
+            }
+            return
+        }
+        val lvl = ((currentBrightness ?: 50) + delta).coerceIn(0, 100)
+        setBrightnessBar(lvl)
+        brightnessWriteQueue.submit(lvl, gen) { client.setBrightness(it) }
+    }
     setupPillDrag(
         pillId = R.id.brightness_pill,
         barId  = R.id.brightness_bar,
         getLevel = { currentBrightness },
-        onTapUp   = { val lvl = ((currentBrightness ?: 50) + 5).coerceIn(0, 100)
-                      setBrightnessBar(lvl)
-                      AppExecutors.io { client.setBrightness(lvl) } },
-        onTapDown = { val lvl = ((currentBrightness ?: 50) - 5).coerceIn(0, 100)
-                      setBrightnessBar(lvl)
-                      AppExecutors.io { client.setBrightness(lvl) } },
+        onTapUp   = { stepBrightness(+5) },
+        onTapDown = { stepBrightness(-5) },
         onDragEnd = { level ->
-            statusHandler.removeCallbacks(brightnessSendLoop)
-            brightnessSendRunnable = null
+            brightnessDragging = false
+            brightnessAwaitingModeRead = false
             setBrightnessBar(level)
-            AppExecutors.io { client.setBrightness(level); scheduleBrightnessRefresh() }
+            val gen = switchGeneration
+            brightnessWriteQueue.submit(level, gen) { lvl ->
+                client.setBrightness(lvl)
+                runOnUiThread {
+                    if (switchGeneration == gen && lgMode && !isFinishing && !isDestroyed) {
+                        scheduleBrightnessRefresh()
+                    }
+                }
+            }
         },
         onDragMove = { level ->
-            brightnessDragLevel = level
-            if (brightnessSendRunnable == null) {
-                brightnessSendRunnable = brightnessSendLoop
-                statusHandler.post(brightnessSendLoop)
-            }
+            brightnessDragging = true
+            brightnessAwaitingModeRead = false
+            brightnessWriteQueue.submit(level, switchGeneration) { client.setBrightness(it) }
+        },
+        onDragCancel = {
+            brightnessDragging = false
+            brightnessWriteQueue.dropPending()
+            // Restore displayed slider back to the TV's actual level instead of sending a cancelled drag
+            currentBrightness?.let { setBrightnessBar(it, persist = false) }
+            scheduleBrightnessRefresh(delayMs = 0L)
         },
         sliderEnabled = { true },
         swipeEnabled = { TvStore.devBool(appPrefs, RemotePrefs.PREF_BRIGHTNESS_SWIPE, true) },
@@ -640,6 +671,7 @@ internal fun MainActivity.setupPillDrag(
     onTapDown: () -> Unit,
     onDragEnd: (Int) -> Unit,
     onDragMove: ((Int) -> Unit)? = null,
+    onDragCancel: (() -> Unit)? = null,
     sliderEnabled: () -> Boolean = { true },
     swipeEnabled: () -> Boolean = { true },
     onActionUp: (() -> Unit)? = null
@@ -807,17 +839,17 @@ internal fun MainActivity.setupPillDrag(
             }
             MotionEvent.ACTION_CANCEL -> {
                 val wasDragging = isDragging
+                isDragging = false
                 cancelPillHold()
                 if (wasDragging && sliderEnabled()) {
-                    val level = ((1f - event.y / pillHeightPx) * 100).toInt().coerceIn(0, 100)
-                    onDragEnd(level)
+                    // A system-cancelled drag (e.g. Back gesture) must never commit a stray level.
+                    onDragCancel?.invoke()
                     if (pillId == R.id.volume_pill && !activeVolumeSupportsExactSlider()) {
                         setPillBarLevel(bar, 0)
                         ((pill.parent as? android.view.ViewGroup)?.getChildAt(0) as? TextView)?.text =
                             if (isVolumeRedirected()) (activeVolumeTarget()?.name?.take(8) ?: "") else ""
                     }
                 }
-                onActionUp?.invoke()
                 true
             }
             else -> false
@@ -870,9 +902,9 @@ internal fun MainActivity.setVolumeState(level: Int, muted: Boolean, persist: Bo
     applyMuteUi(muted)
 }
 
-internal fun MainActivity.scheduleBrightnessRefresh() {
+internal fun MainActivity.scheduleBrightnessRefresh(delayMs: Long = 200L) {
     statusHandler.removeCallbacks(brightnessRefreshRunnable)
-    statusHandler.postDelayed(brightnessRefreshRunnable, 200)
+    statusHandler.postDelayed(brightnessRefreshRunnable, delayMs)
 }
 
 internal fun MainActivity.setBrightnessBar(level: Int, persist: Boolean = true) {

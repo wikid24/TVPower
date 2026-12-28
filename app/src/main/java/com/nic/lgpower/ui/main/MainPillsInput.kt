@@ -122,11 +122,9 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                 } else {
                     val level = volumeDragLevel
                     volumeSentLevel = level
-                    AppExecutors.io {
-                        try {
-                            dispatchVolumeSet(level)
-                        } finally { volumeSending.set(false) }
-                    }
+                    val gen = switchGeneration
+                    volumeSending.set(false)
+                    volumeWriteQueue.submit(level, gen) { dispatchVolumeSet(it) }
                 }
             }
             if (volumeStepping && !volumeDragging && volumeDragLevel == volumeSentLevel) {
@@ -171,12 +169,16 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             }
             statusHandler.removeCallbacks(volumeSendLoop)
             volumeSendRunnable = null
-            AppExecutors.io {
-                // A send from the drag loop may still be in flight; if it lands after
-                // this one the TV ends up at the older level, so wait it out first.
-                val until = System.currentTimeMillis() + 1_500
-                while (volumeSending.get() && System.currentTimeMillis() < until) Thread.sleep(20)
-                dispatchVolumeSet(level)
+            val gen = switchGeneration
+            volumeWriteQueue.submit(level, gen) { lvl ->
+                dispatchVolumeSet(lvl)
+                if (activeVolumeTarget()?.let { TvStore.isLgTv(it) } == true) {
+                    runOnUiThread {
+                        if (switchGeneration == gen && !isFinishing && !isDestroyed) {
+                            scheduleVolumeRefresh()
+                        }
+                    }
+                }
             }
         },
         onDragMove = { level ->
@@ -191,9 +193,26 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                 }
             }
             volumeDragLevel = level
-            if (volumeSendRunnable == null) {
-                volumeSendRunnable = volumeSendLoop
-                statusHandler.post(volumeSendLoop)
+            if (volumeStepping) {
+                if (volumeSendRunnable == null) {
+                    volumeSendRunnable = volumeSendLoop
+                    statusHandler.post(volumeSendLoop)
+                }
+            } else {
+                volumeWriteQueue.submit(level, switchGeneration) { dispatchVolumeSet(it) }
+            }
+        },
+        onDragCancel = {
+            volumeDragging = false
+            statusHandler.removeCallbacks(volumeSendLoop)
+            volumeSendRunnable = null
+            volumeWriteQueue.dropPending()
+            // Snap displayed bar back to the TV's current volume instead of sending a cancelled drag
+            if (activeVolumeSupportsExactSlider()) {
+                currentVolume?.let { setVolumeState(it, currentMuted, persist = false) }
+            }
+            if (activeVolumeTarget()?.let { TvStore.isLgTv(it) } == true) {
+                scheduleVolumeRefresh()
             }
         },
         sliderEnabled = { true },
@@ -283,7 +302,10 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         AppExecutors.io {
             val (inputs, error) = driver.listInputs(this, appPrefs, dev)
             runOnUiThread {
-                if (isFinishing || isDestroyed || switchGeneration != gen) return@runOnUiThread
+                if (isFinishing || isDestroyed ||
+                    !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
+                    switchGeneration != gen
+                ) return@runOnUiThread
                 if (error != null || inputs.isEmpty()) {
                     Toast.makeText(this, error ?: getString(R.string.remote_no_inputs_found), Toast.LENGTH_SHORT).show()
                     return@runOnUiThread
@@ -294,6 +316,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                     else -> getString(R.string.remote_brand_inputs_fmt, caps.shortLabel)
                 }
                 showPickerSheet(title, inputs.map { inp -> Triple(inp.id, inp.label, false) }) { inputId ->
+                    if (switchGeneration != gen || isFinishing || isDestroyed) return@showPickerSheet
                     sendCommand { driver.switchInput(this, appPrefs, dev, inputId) }
                 }
             }
@@ -526,6 +549,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         }
     }
     val padTouchTarget = findViewById<View>(R.id.pad_drag_layer) ?: findViewById(R.id.pad_surface)
+    UiKit.excludeLeftEdgeSystemBackGesture(padTouchTarget)
     padTouchTarget.setOnTouchListener { v, event ->
         if (navPadMode == NavPadMode.SWIPE_PAD) {
             return@setOnTouchListener swipePadGesture.onTouch(v, event)
@@ -646,6 +670,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         // Apply press animations BEFORE bindMouseButton / ov touch listener so mouse buttons aren't overwritten
         applyPressAnimations(ov)
         val overlayDragTarget = ov.findViewById<View>(R.id.touchpad_overlay_drag_layer) ?: ov
+        UiKit.excludeLeftEdgeSystemBackGesture(overlayDragTarget)
         overlayDragTarget.setOnTouchListener { v, event ->
             if (isLocked && isAirMouseActive) {
                 when (event.actionMasked) {

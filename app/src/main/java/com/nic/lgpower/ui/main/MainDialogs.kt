@@ -19,53 +19,132 @@ import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.devices.webos.toCommandResult
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.roku.RokuProto
+import com.nic.lgpower.devices.webos.LgPictureModes
 import com.nic.lgpower.devices.webos.TypingSupport
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.devices.webos.KeyboardFocus
 import com.nic.lgpower.devices.webos.isPermissionError
+import com.nic.lgpower.ui.views.PickerTab
 import com.nic.lgpower.ui.views.showShieldServicePairDialog
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.PcKeyEditText
 import com.nic.lgpower.ui.views.showPickerSheet
+import com.nic.lgpower.ui.views.showTabbedPickerSheet
 
 /** Picture, Sound, Input, Shield Mouse pairing, and TV Text Input dialogs for MainActivity. */
 
+private fun MainActivity.pictureRangePrefKey(foregroundAppId: String?): String {
+    val tvId = com.nic.lgpower.core.TvStore.activeId(appPrefs).orEmpty()
+    val fg = foregroundAppId?.trim().orEmpty()
+    return if (fg.isNotEmpty()) "lg_pic_range_${tvId}_$fg" else "lg_pic_range_$tvId"
+}
+
 internal fun MainActivity.showPicturePicker() {
-    // LG C4 SDR picture modes — the API doesn't expose a modes list
-    val modes = listOf(
-        "vivid"      to getString(R.string.lg_pic_vivid),
-        "standard"   to getString(R.string.lg_pic_standard),
-        "eco"        to getString(R.string.lg_pic_eco),
-        "cinema"     to getString(R.string.lg_pic_cinema),
-        "expert1"    to getString(R.string.lg_pic_expert1),
-        "expert2"    to getString(R.string.lg_pic_expert2),
-        "game"       to getString(R.string.lg_pic_game),
-        "filmMaker"  to getString(R.string.lg_pic_filmmaker),
-        "sports"     to getString(R.string.lg_pic_sports),
+    val labels = LgPictureModes.Labels(
+        vivid = getString(R.string.lg_pic_vivid),
+        standard = getString(R.string.lg_pic_standard),
+        eco = getString(R.string.lg_pic_eco),
+        cinemaHome = getString(R.string.lg_pic_cinema_home),
+        cinema = getString(R.string.lg_pic_cinema),
+        expertBright = getString(R.string.lg_pic_expert1),
+        expertDark = getString(R.string.lg_pic_expert2),
+        game = getString(R.string.lg_pic_game),
+        filmmaker = getString(R.string.lg_pic_filmmaker),
+        sports = getString(R.string.lg_pic_sports),
     )
+    val gen = switchGeneration
     if (isDemoActive()) {
-        displayPicturePicker(modes, "cinema")
+        displayPicturePicker(
+            labels = labels,
+            initialRange = LgPictureModes.SignalRange.SDR,
+            current = "cinema",
+            foregroundAppId = null,
+            gen = gen,
+        )
         return
     }
-    val gen = switchGeneration
     AppExecutors.io {
-        val current = client.getCurrentPictureMode()
+        val ctx = client.getPictureContext()
+        val remembered = LgPictureModes.SignalRange.fromKey(
+            appPrefs.getString(pictureRangePrefKey(ctx.foregroundAppId), null)
+        )
+        val initialRange = ctx.detectedRange ?: remembered ?: LgPictureModes.SignalRange.SDR
         runOnUiThread {
-            if (!isFinishing && !isDestroyed && switchGeneration == gen) {
-                displayPicturePicker(modes, current)
+            if (!isFinishing && !isDestroyed &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                switchGeneration == gen
+            ) {
+                displayPicturePicker(
+                    labels = labels,
+                    initialRange = initialRange,
+                    current = ctx.currentMode,
+                    foregroundAppId = ctx.foregroundAppId,
+                    gen = gen,
+                )
             }
         }
     }
 }
 
-
-internal fun MainActivity.displayPicturePicker(modes: List<Pair<String, String>>, current: String?) {
-    if (isFinishing || isDestroyed) return
-    showPickerSheet(getString(R.string.remote_picture_mode), modes.map { (id, label) -> Triple(id, label, id == current) }) { id ->
+internal fun MainActivity.displayPicturePicker(
+    labels: LgPictureModes.Labels,
+    initialRange: LgPictureModes.SignalRange,
+    current: String?,
+    foregroundAppId: String?,
+    gen: Int = switchGeneration,
+) {
+    if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+    val tabs = listOf(
+        PickerTab(
+            id = LgPictureModes.SignalRange.SDR.name,
+            label = getString(R.string.lg_pic_range_sdr),
+            items = LgPictureModes.modesForRange(LgPictureModes.SignalRange.SDR, current, labels)
+                .map { (id, label) -> Triple(id, label, id == current) },
+        ),
+        PickerTab(
+            id = LgPictureModes.SignalRange.HDR.name,
+            label = getString(R.string.lg_pic_range_hdr),
+            items = LgPictureModes.modesForRange(LgPictureModes.SignalRange.HDR, current, labels)
+                .map { (id, label) -> Triple(id, label, id == current) },
+        ),
+        PickerTab(
+            id = LgPictureModes.SignalRange.DOLBY_VISION.name,
+            label = getString(R.string.lg_pic_range_dv),
+            items = LgPictureModes.modesForRange(LgPictureModes.SignalRange.DOLBY_VISION, current, labels)
+                .map { (id, label) -> Triple(id, label, id == current) },
+        ),
+    )
+    showTabbedPickerSheet(
+        title = getString(R.string.remote_picture_mode),
+        tabs = tabs,
+        initialTabId = initialRange.name,
+    ) { tabId, id ->
+        if (switchGeneration != gen || isFinishing || isDestroyed) return@showTabbedPickerSheet
         if (isDemoActive()) {
             showDemoAction("Picture → $id")
         } else {
-            sendCommand { client.setPictureMode(id).toCommandResult() }
+            appPrefs.edit().putString(pictureRangePrefKey(foregroundAppId), tabId).apply()
+            // Backlight changes per picture mode on LG TVs; wait for a fresh read before stepping brightness.
+            brightnessAwaitingModeRead = true
+            brightnessWriteQueue.dropPending()
+            sendCommand {
+                val res = client.setPictureMode(id).toCommandResult()
+                if (res is CommandResult.Success) {
+                    runOnUiThread {
+                        if (switchGeneration == gen && !isFinishing && !isDestroyed) {
+                            scheduleBrightnessRefresh(delayMs = 350L)
+                            statusHandler.postDelayed({
+                                if (switchGeneration == gen && lgMode && !isFinishing && !isDestroyed) {
+                                    scheduleBrightnessRefresh(delayMs = 0L)
+                                }
+                            }, 1_100L)
+                        }
+                    }
+                } else {
+                    brightnessAwaitingModeRead = false
+                }
+                res
+            }
         }
     }
 }
@@ -80,24 +159,32 @@ internal fun MainActivity.showSoundPicker() {
         "news"        to getString(R.string.lg_sound_news),
         "aiSoundPlus" to getString(R.string.lg_sound_ai_plus),
     )
+    val gen = switchGeneration
     if (isDemoActive()) {
-        displaySoundPicker(modes, "movie")
+        displaySoundPicker(modes, "movie", gen)
         return
     }
-    val gen = switchGeneration
     AppExecutors.io {
         val current = client.getSoundMode()
         runOnUiThread {
-            if (!isFinishing && !isDestroyed && switchGeneration == gen) {
-                displaySoundPicker(modes, current)
+            if (!isFinishing && !isDestroyed &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                switchGeneration == gen
+            ) {
+                displaySoundPicker(modes, current, gen)
             }
         }
     }
 }
 
-internal fun MainActivity.displaySoundPicker(modes: List<Pair<String, String>>, current: String?) {
-    if (isFinishing || isDestroyed) return
+internal fun MainActivity.displaySoundPicker(
+    modes: List<Pair<String, String>>,
+    current: String?,
+    gen: Int = switchGeneration,
+) {
+    if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
     showPickerSheet(getString(R.string.remote_sound_mode), modes.map { (id, label) -> Triple(id, label, id == current) }) { id ->
+        if (switchGeneration != gen || isFinishing || isDestroyed) return@showPickerSheet
         if (isDemoActive()) {
             showDemoAction("Sound → $id")
         } else {

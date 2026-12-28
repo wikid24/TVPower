@@ -15,6 +15,7 @@ import android.widget.TextView
 import com.nic.lgpower.R
 import com.nic.lgpower.core.RemoteExtraButton
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.devices.webos.toCommandResult
 import com.nic.lgpower.devices.RemoteKey
 import com.nic.lgpower.devices.androidtv.ShieldProto
@@ -242,7 +243,23 @@ private fun MainActivity.handleExtraButtonTap(extra: RemoteExtraButton) {
             }
             if (currentScreenOff) return
             setScreenOffButton(true)
-            sendCommand { client.turnOffScreen().toCommandResult() }
+            val gen = switchGeneration
+            sendCommand {
+                val raw = client.turnOffScreen()
+                if (raw !is WebOsClient.Result.Success) {
+                    runOnUiThread {
+                        if (switchGeneration == gen && lgMode && !isFinishing && !isDestroyed) {
+                            setScreenOffButton(false)
+                        }
+                    }
+                    if (raw is WebOsClient.Result.Error && WebOsClient.isNoPowerServiceError(raw.message)) {
+                        return@sendCommand com.nic.lgpower.core.CommandResult.Error(
+                            getString(R.string.lg_screen_off_unsupported),
+                        )
+                    }
+                }
+                raw.toCommandResult()
+            }
         }
         RemoteExtraButton.PICTURE -> {
             if (lgMode) showPicturePicker()

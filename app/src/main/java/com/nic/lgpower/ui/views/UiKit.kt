@@ -237,4 +237,27 @@ internal object UiKit {
         }
         return null
     }
+
+    /**
+     * Excludes Android's edge Back gesture along the left edge of a touchpad surface (API 29+)
+     * so swiping right from near the left edge moves the cursor/swipe-pad instead of navigating
+     * back. Clamps vertically to Android's 200 dp per-edge exclusion budget centered on the view.
+     */
+    fun excludeLeftEdgeSystemBackGesture(view: View) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return
+        fun applyRects(v: View) {
+            if (v.width <= 0 || v.height <= 0) return
+            val d = v.resources.displayMetrics.density
+            val stripW = (36f * d).toInt().coerceIn(1, v.width)
+            val maxH = (200f * d).toInt()
+            val h = minOf(v.height, maxH)
+            val top = (v.height - h) / 2
+            androidx.core.view.ViewCompat.setSystemGestureExclusionRects(
+                v,
+                listOf(android.graphics.Rect(0, top, stripW, top + h)),
+            )
+        }
+        view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> applyRects(v) }
+        if (view.width > 0 && view.height > 0) applyRects(view)
+    }
 }

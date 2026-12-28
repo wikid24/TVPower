@@ -531,26 +531,34 @@ internal fun MainActivity.applyPresence(p: WebOsClient.Presence) {
             setScreenOffButton(p.isOn && p.screenOff)
         }
     }
-    if (tvConnected && !wasOn) {
-        statusHandler.removeCallbacks(levelsRefresh)
-        statusHandler.post(levelsRefresh)
-        // Refreshes the cached input list so the after-wake picker has it with the TV off
-        AppExecutors.io { client.getExternalInputList() }
-        // Retry any LG TV shortcut icons that were waiting for the TV to come online
-        val activeId = TvStore.activeId(appPrefs) ?: "_default"
-        if (!pendingShortcutIcons[activeId].isNullOrEmpty()) {
-            val targetPx = (44 * resources.displayMetrics.density).toInt().coerceAtLeast(84)
-            loadMissingShortcutIcons(
-                deviceId = activeId,
-                targetPx = targetPx,
-                isCouch = false,
-                isShield = false,
-                isSamsung = false,
-                isRoku = false,
-                fallbackBg = ThemeManager.getActiveTheme(this).circleBtnBg,
-            )
+    if (tvConnected) {
+        // Restart the 5 s level poll after onPause/onResume even when tvConnected stayed true,
+        // without resetting its cadence on repeated power reports while already running.
+        if (!levelsPollActive) {
+            levelsPollActive = true
+            statusHandler.removeCallbacks(levelsRefresh)
+            statusHandler.post(levelsRefresh)
         }
-    } else if (!tvConnected) {
+        if (!wasOn) {
+            // Refreshes the cached input list so the after-wake picker has it with the TV off
+            AppExecutors.io { client.getExternalInputList() }
+            // Retry any LG TV shortcut icons that were waiting for the TV to come online
+            val activeId = TvStore.activeId(appPrefs) ?: "_default"
+            if (!pendingShortcutIcons[activeId].isNullOrEmpty()) {
+                val targetPx = (44 * resources.displayMetrics.density).toInt().coerceAtLeast(84)
+                loadMissingShortcutIcons(
+                    deviceId = activeId,
+                    targetPx = targetPx,
+                    isCouch = false,
+                    isShield = false,
+                    isSamsung = false,
+                    isRoku = false,
+                    fallbackBg = ThemeManager.getActiveTheme(this).circleBtnBg,
+                )
+            }
+        }
+    } else {
+        levelsPollActive = false
         statusHandler.removeCallbacks(levelsRefresh)
     }
 }
