@@ -30,7 +30,9 @@ import com.nic.lgpower.devices.RemoteKey
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseProto
+import com.nic.lgpower.devices.appletv.AppleTvSessionManager
 import com.nic.lgpower.devices.firetv.FireTvClient
+import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.samsung.SamsungClient
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
@@ -143,8 +145,8 @@ internal fun MainActivity.showDevToolsSheet() {
         val shieldIp = activeShieldIp()
         val s6466 = ShieldClient.diagnosticStatus()
         val s8987 = ShieldMouseClient.getInstance(this).diagnosticStatus(shieldIp)
-        val pcState = WifiPcClient.peekInstance()?.state()?.javaClass?.simpleName ?: "NONE"
-        val btState = btHid.state().javaClass.simpleName
+        val pcState = wifiPcStateName(WifiPcClient.peekInstance()?.state())
+        val btState = btHidStateName(btHid.state())
         val lgState = if (lgMode) (if (tvConnected) "CONNECTED" else "IDLE") else "INACTIVE"
         val overrides = DevDiagnostics.activeOverridesSummary(appPrefs)
         return buildString {
@@ -457,8 +459,8 @@ internal fun MainActivity.showDevToolsSheet() {
                         val p8987 = probeTcpPort(this@showDevToolsSheet, active.ip, ShieldMouseProto.DEFAULT_PORT)
                         "6466=$p6466 8987=$p8987"
                     }
-                    TvStore.isWifiPc(active) -> "wifiPc=${wifiPc.state().javaClass.simpleName} ip=${active.ip}"
-                    TvStore.isBtPc(active) -> "btHid=${btHid.state().javaClass.simpleName}"
+                    TvStore.isWifiPc(active) -> "wifiPc=${wifiPcStateName(wifiPc.state())} ip=${active.ip}"
+                    TvStore.isBtPc(active) -> "btHid=${btHidStateName(btHid.state())}"
                     TvStore.isSmartHome(active) -> "smartHomeMode=$smartHomeMode"
                     active.ip.isNotBlank() -> {
                         val host = active.ip.substringBefore(':')
@@ -524,6 +526,7 @@ internal fun MainActivity.showDevToolsSheet() {
             WifiPcClient.peekInstance()?.disconnect()
             SamsungClient.resetConnection()
             FireTvClient.resetConnection()
+            AppleTvSessionManager.disconnectShared()
             SmartDriverRegistry.closeAll()
             refreshUi()
         })
@@ -611,4 +614,23 @@ private fun formatCmdResult(res: CommandResult): String = when (res) {
     is CommandResult.Success -> "Success"
     is CommandResult.NeedsPairing -> "NeedsPairing"
     is CommandResult.Error -> "Error(${res.message})"
+}
+
+private fun wifiPcStateName(state: WifiPcClient.State?): String = when (state) {
+    null -> "idle"
+    WifiPcClient.State.Disconnected -> "Disconnected"
+    WifiPcClient.State.Connecting -> "Connecting"
+    WifiPcClient.State.NeedsPairing -> "NeedsPairing"
+    is WifiPcClient.State.Connected -> "Connected"
+}
+
+private fun btHidStateName(state: BluetoothHidClient.State?): String = when (state) {
+    null -> "idle"
+    BluetoothHidClient.State.Unsupported -> "Unsupported"
+    BluetoothHidClient.State.NeedsPermission -> "NeedsPermission"
+    BluetoothHidClient.State.BluetoothOff -> "BluetoothOff"
+    is BluetoothHidClient.State.NotPaired -> "NotPaired"
+    BluetoothHidClient.State.Disconnected -> "Disconnected"
+    BluetoothHidClient.State.Connecting -> "Connecting"
+    is BluetoothHidClient.State.Connected -> "Connected"
 }

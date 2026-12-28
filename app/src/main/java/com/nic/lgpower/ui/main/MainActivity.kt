@@ -215,6 +215,7 @@ class MainActivity : ComponentActivity() {
     internal var lastActiveDeviceId: String? = null
     internal var textInputDialog: android.app.Dialog? = null
     internal var lastAutoOpenedShieldImeKey: String? = null
+    internal var lastAutoOpenedAppleTvRtiKey: String? = null
     internal var wifiRepairDialog: AlertDialog? = null
     internal var wifiPairToastGen: Int = -1
     internal var handingOffToGamepad: Boolean = false
@@ -689,6 +690,15 @@ class MainActivity : ComponentActivity() {
                         .putExtra(SetupActivity.EXTRA_ADD_TV, true)
                 )
                 pcMode && !pcSink().isConnected() -> reconnectActivePc(userTappedBanner = true)
+                appleTvMode && !isDemoActive() &&
+                    com.nic.lgpower.devices.appletv.AppleTvSessionManager.statusFor(TvStore.activeId(appPrefs)) ==
+                    com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status.NEEDS_PAIRING -> {
+                    val activeId = TvStore.activeId(appPrefs) ?: return@setOnClickListener
+                    startActivity(
+                        android.content.Intent(this, SetupActivity::class.java)
+                            .putExtra(SetupActivity.EXTRA_REPAIR_APPLE_TV_ID, activeId)
+                    )
+                }
                 !tvConnected -> {
                     Toast.makeText(this, getString(R.string.main_reconnecting_fmt, TvStore.activeName(appPrefs)), Toast.LENGTH_SHORT).show()
                     startWatching()
@@ -783,12 +793,17 @@ class MainActivity : ComponentActivity() {
         setDualPressButton(
             view = findViewById(R.id.btn_ok),
             shieldHoldKeyCode = ShieldProto.KEYCODE_DPAD_CENTER,
+            hasDistinctLongPress = { appleTvMode },
             onShortPress = { sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.OK) } },
             onLongPress = {
                 if (appleTvMode) {
-                    sendKeyCommand {
-                        val dev = TvStore.active(appPrefs) ?: return@sendKeyCommand CommandResult.Error("No active Apple TV")
-                        com.nic.lgpower.devices.appletv.AppleTvDriver.sendSelectHold(this, appPrefs, dev)
+                    if (isDemoActive()) {
+                        showDemoAction("OK (Hold)")
+                    } else {
+                        sendKeyCommand {
+                            val dev = TvStore.active(appPrefs) ?: return@sendKeyCommand CommandResult.Error("No active Apple TV")
+                            com.nic.lgpower.devices.appletv.AppleTvDriver.sendSelectHold(this, appPrefs, dev)
+                        }
                     }
                 } else {
                     sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.OK) }
@@ -806,12 +821,17 @@ class MainActivity : ComponentActivity() {
         setDualPressButton(
             view = findViewById(R.id.btn_home),
             shieldHoldKeyCode = ShieldProto.KEYCODE_HOME,
+            hasDistinctLongPress = { appleTvMode },
             onShortPress = { sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.HOME) } },
             onLongPress = {
                 if (appleTvMode) {
-                    sendKeyCommand {
-                        val dev = TvStore.active(appPrefs) ?: return@sendKeyCommand CommandResult.Error("No active Apple TV")
-                        com.nic.lgpower.devices.appletv.AppleTvDriver.sendHomeHold(this, appPrefs, dev)
+                    if (isDemoActive()) {
+                        showDemoAction("Control Center")
+                    } else {
+                        sendKeyCommand {
+                            val dev = TvStore.active(appPrefs) ?: return@sendKeyCommand CommandResult.Error("No active Apple TV")
+                            com.nic.lgpower.devices.appletv.AppleTvDriver.sendHomeHold(this, appPrefs, dev)
+                        }
                     }
                 } else {
                     sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.HOME) }
@@ -1136,6 +1156,7 @@ class MainActivity : ComponentActivity() {
         if (!rotating) {
             ShieldClient.disconnectShared()
             ShieldMouseClient.peekInstance()?.disconnect()
+            com.nic.lgpower.devices.appletv.AppleTvSessionManager.disconnectShared()
             SamsungClient.resetConnection()
             com.nic.lgpower.devices.firetv.FireTvClient.resetConnection()
             if (!handingOffToGamepad) {
@@ -1395,6 +1416,7 @@ class MainActivity : ComponentActivity() {
                                 sonyMode -> getString(R.string.err_sony_psk)
                                 vizioMode -> getString(R.string.err_vizio_pin)
                                 fireTvMode -> getString(R.string.err_fire_tv_adb)
+                                appleTvMode -> getString(R.string.quickpad_repair_apple_tv)
                                 rokuMode -> getString(R.string.err_roku_control)
                                 else -> getString(R.string.err_tv_accept_pairing)
                             }

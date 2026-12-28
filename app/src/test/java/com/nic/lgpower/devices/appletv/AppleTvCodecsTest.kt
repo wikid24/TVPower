@@ -1,11 +1,14 @@
 package com.nic.lgpower.devices.appletv
 
+import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.core.crypto.ChaCha20Poly1305
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.InetAddress
 import java.util.UUID
 
 /**
@@ -229,6 +232,153 @@ class AppleTvCodecsTest {
         assertEquals(creds, parsed)
         assertNull(HapCredentials.parse("invalid"))
         assertNull(HapCredentials.parse(""))
+    }
+
+    // ── Regression tests from deep-dive audit ────────────────────────────
+
+    @Test
+    fun `opack nested containers and empty atoms keep objectList pointer indices aligned`() {
+        val payload = linkedMapOf<Any?, Any?>(
+            "nested" to linkedMapOf<Any?, Any?>(
+                "list" to listOf("alpha", "", ByteArray(0), "beta"),
+                "emptyStr" to "",
+                "emptyBytes" to ByteArray(0),
+            ),
+            "after1" to "alpha",
+            "after2" to "beta",
+            "after3" to "nested",
+            "after4" to "list",
+        )
+        val packed = Opack.pack(payload)
+        val (unpacked, trailing) = Opack.unpack(packed)
+        assertEquals(0, trailing.size)
+        @Suppress("UNCHECKED_CAST")
+        val map = unpacked as Map<Any?, Any?>
+        assertEquals("alpha", map["after1"])
+        assertEquals("beta", map["after2"])
+        assertEquals("nested", map["after3"])
+        assertEquals("list", map["after4"])
+        @Suppress("UNCHECKED_CAST")
+        val nested = map["nested"] as Map<Any?, Any?>
+        assertEquals("", nested["emptyStr"])
+        assertArrayEquals(ByteArray(0), nested["emptyBytes"] as ByteArray)
+        @Suppress("UNCHECKED_CAST")
+        val list = nested["list"] as List<Any?>
+        assertEquals("alpha", list[0])
+        assertEquals("", list[1])
+        assertArrayEquals(ByteArray(0), list[2] as ByteArray)
+        assertEquals("beta", list[3])
+    }
+
+    @Test
+    fun `opack encodes unsigned 64-bit OpackUInt64 with bit 63 set and rejects signed negative longs`() {
+        val highBit = -0x7FFF_FFFF_FFFF_FFFFL // 0x8000_0000_0000_0001u
+        val packed = Opack.pack(OpackUInt64(highBit))
+        assertEquals("330100000000000080", packed.toHex())
+        val (unpacked, trailing) = Opack.unpack(packed)
+        assertEquals(0, trailing.size)
+        assertEquals(highBit, unpacked)
+
+        val maxU64 = Opack.pack(OpackUInt64(-1L))
+        assertEquals("33ffffffffffffffff", maxU64.toHex())
+        assertEquals(-1L, Opack.unpack(maxU64).first)
+
+        val negativeFailed = runCatching { Opack.pack(-1L) }.isFailure
+        assertTrue(negativeFailed)
+    }
+
+    @Test
+    fun `binary plist rejects crafted tableOffset overflow and excessive nesting depth`() {
+        // 1. Trailer with tableOffset near Long.MAX_VALUE to test signed overflow check
+        val craftedOverflow = ByteArray(40)
+        "bplist00".toByteArray().copyInto(craftedOverflow, 0)
+        val trailer = 8
+        craftedOverflow[trailer + 6] = 1 // offsetSize = 1
+        craftedOverflow[trailer + 7] = 1 // refSize = 1
+        craftedOverflow[trailer + 15] = 2 // numObjects = 2
+        // tableOffset = Long.MAX_VALUE (0x7fff_ffff_ffff_ffff)
+        craftedOverflow[trailer + 24] = 0x7F
+        for (i in 25..31) craftedOverflow[trailer + i] = 0xFF.toByte()
+        assertTrue(runCatching { BinaryPlist.decode(craftedOverflow) }.exceptionOrNull() is PlistException)
+
+        // 2. Deeply nested non-cyclic arrays (70 levels > 64 max depth)
+        val depth = 70
+        val body = java.io.ByteArrayOutputStream()
+        body.write("bplist00".toByteArray())
+        val offsets = IntArray(depth)
+        for (i in 0 until depth) {
+            offsets[i] = body.size()
+            if (i < depth - 1) {
+                body.write(0xA1) // 1-element array
+                body.write(i + 1) // ref to child
+            } else {
+                body.write(0x00) // null leaf
+            }
+        }
+        val tableOffset = body.size()
+        for (off in offsets) body.write(off)
+        val tr = ByteArray(32)
+        tr[6] = 1 // offsetSize = 1
+        tr[7] = 1 // refSize = 1
+        tr[15] = depth.toByte()
+        tr[31] = tableOffset.toByte()
+        body.write(tr)
+        val err = runCatching { BinaryPlist.decode(body.toByteArray()) }.exceptionOrNull()
+        assertTrue("Expected PlistException for deep nesting, got $err", err is PlistException)
+    }
+
+    @Test
+    fun `x25519 rejects low-order all-zero peer key and constantTimeEquals rejects negative bounds`() {
+        val priv = AppleTvCrypto.randomBytes(32)
+        val lowOrderErr = runCatching {
+            AppleTvCrypto.x25519SharedSecret(priv, ByteArray(32))
+        }.exceptionOrNull()
+        assertTrue("Expected PairingException for all-zero X25519 peer key, got $lowOrderErr", lowOrderErr is PairingException)
+
+        val a = byteArrayOf(1, 2, 3, 4)
+        assertFalse(ChaCha20Poly1305.constantTimeEquals(a, -1, a, 0, 2))
+        assertFalse(ChaCha20Poly1305.constantTimeEquals(a, 0, a, -1, 2))
+        assertFalse(ChaCha20Poly1305.constantTimeEquals(a, 0, a, 0, -1))
+        assertTrue(ChaCha20Poly1305.constantTimeEquals(a, 0, a, 0, 4))
+    }
+
+    @Test
+    fun `discovery handles 32-bit flags, IPv4 preference over IPv6, and bracketed IPv6 hostPort`() {
+        assertEquals(0x80004000L, AppleTvDiscovery.parseHexFlags("0x80004000"))
+        assertTrue(AppleTvDiscovery.isAppleTvTxt(null, "0x80004000"))
+
+        val v6 = InetAddress.getByName("fe80::1")
+        val v4 = InetAddress.getByName("192.168.1.42")
+        assertEquals("192.168.1.42", AppleTvDiscovery.pickBestLanIp(listOf(v6, v4)))
+        assertEquals("fe80:0:0:0:0:0:0:1", AppleTvDiscovery.pickBestLanIp(listOf(v6)))
+
+        val v6Dev = AppleTvDiscovery.FoundAppleTv(
+            ip = "fe80::1",
+            port = 49152,
+            name = "ATV",
+            serviceName = "ATV",
+            model = "AppleTV14,1",
+        )
+        assertEquals("[fe80::1]:49152", v6Dev.hostPort)
+        assertEquals(Pair("fe80::1", 49152), AppleTvCredentialsStore.parseHostPort(v6Dev.hostPort))
+        assertEquals(Pair("192.168.1.42", 49152), AppleTvCredentialsStore.parseHostPort("192.168.1.42:49152"))
+
+        val tv = TvStore.Tv(
+            id = "atv1",
+            name = "ATV",
+            ip = "[fe80::1]:49152",
+            mac = "",
+            clientKey = "",
+            type = TvStore.TYPE_APPLE_TV,
+        )
+        assertEquals("fe80::1", tv.hostAddress)
+    }
+
+    @Test
+    fun `hap readPairingData rejects missing SEQ_NO when expectedState is required`() {
+        val msg = mapOf<Any?, Any?>(PAIRING_DATA_KEY to Tlv8.write(linkedMapOf(TlvTag.PUBLIC_KEY to ByteArray(32))))
+        val err = runCatching { readPairingData(msg, expectedState = 0x02) }.exceptionOrNull()
+        assertTrue("Expected PairingException for missing SEQ_NO, got $err", err is PairingException)
     }
 
     companion object {

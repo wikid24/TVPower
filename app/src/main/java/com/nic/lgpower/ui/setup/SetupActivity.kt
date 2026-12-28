@@ -140,10 +140,14 @@ class SetupActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
         outState.putString("setup_screen", currentScreen.name)
         outState.putBoolean("setup_in_add_session", inAddSession)
+        pendingAppleTvCredentials?.let { outState.putString("setup_pending_atv_creds", it.serialize()) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.getString("setup_pending_atv_creds")?.let {
+            pendingAppleTvCredentials = com.nic.lgpower.devices.appletv.HapCredentials.parse(it)
+        }
         setContentView(R.layout.activity_setup)
         SystemBars.applyTo(
             this,

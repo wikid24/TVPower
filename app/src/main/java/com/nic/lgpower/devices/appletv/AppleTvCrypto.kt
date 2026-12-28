@@ -127,14 +127,20 @@ internal object AppleTvCrypto {
     // X25519 (RFC 7748 direct — avoids BC Agreement/KeyParameter wrappers)
 
     fun x25519PublicKey(privateKey: ByteArray): ByteArray {
+        require(privateKey.size == X25519.SCALAR_SIZE) { "X25519 private key must be 32 bytes" }
         val pub = ByteArray(X25519.POINT_SIZE)
         X25519.scalarMultBase(privateKey, 0, pub, 0)
         return pub
     }
 
     fun x25519SharedSecret(privateKey: ByteArray, peerPublicKey: ByteArray): ByteArray {
+        if (privateKey.size != X25519.SCALAR_SIZE || peerPublicKey.size != X25519.POINT_SIZE) {
+            throw PairingException("Invalid X25519 key length")
+        }
         val secret = ByteArray(X25519.POINT_SIZE)
-        X25519.scalarMult(privateKey, 0, peerPublicKey, 0, secret, 0)
+        if (!X25519.calculateAgreement(privateKey, 0, peerPublicKey, 0, secret, 0)) {
+            throw PairingException("Invalid X25519 peer public key (low-order point)")
+        }
         return secret
     }
 }
@@ -202,10 +208,11 @@ internal class HapSrpClient(
         )
     }
 
-    /** Verifies the server proof M2 = H(A | M1 | K). */
+    /** Verifies the server proof M2 = H(A | M1 | K) in constant time. */
     fun verifyServerProof(serverProof: ByteArray): Boolean {
         val expected = AppleTvCrypto.sha512(minimalBytes(bigA), clientProof, sessionKey)
-        return expected.contentEquals(serverProof)
+        return expected.size == serverProof.size &&
+            ChaCha20Poly1305.constantTimeEquals(expected, 0, serverProof, 0, expected.size)
     }
 
     private fun pad(value: BigInteger): ByteArray {

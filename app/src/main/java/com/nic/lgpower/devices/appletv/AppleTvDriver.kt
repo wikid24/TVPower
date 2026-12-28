@@ -25,25 +25,40 @@ object AppleTvDriver : RemoteDriver {
         target: TvStore.Tv,
         block: (CompanionClient) -> Unit,
     ): CommandResult {
-        val (client, status) = AppleTvSessionManager.getOrConnect(context, prefs, target)
-        if (client == null) {
-            return when (status) {
-                AppleTvSessionManager.Status.NEEDS_PAIRING -> CommandResult.NeedsPairing
-                else -> CommandResult.Error("Could not reach ${target.name}")
+        var attempt = 0
+        while (attempt < 2) {
+            val forceReconnect = attempt > 0
+            val (client, status) = AppleTvSessionManager.getOrConnect(context, prefs, target, forceReconnect)
+            if (client == null) {
+                return when (status) {
+                    AppleTvSessionManager.Status.NEEDS_PAIRING -> CommandResult.NeedsPairing
+                    else -> CommandResult.Error("Could not reach ${target.name}")
+                }
+            }
+            try {
+                block(client)
+                return CommandResult.Success
+            } catch (e: PairingException) {
+                return if (e.errorCode == TlvErrorCode.AUTHENTICATION) {
+                    CommandResult.NeedsPairing
+                } else {
+                    CommandResult.Error(e.message ?: "Apple TV pairing error")
+                }
+            } catch (e: CompanionCommandException) {
+                return CommandResult.Error(e.message ?: "Command rejected by ${target.name}")
+            } catch (e: java.io.IOException) {
+                // Half-open TCP socket or rebooted Apple TV port — tear down and retry once with Bonjour heal
+                client.close()
+                if (attempt == 0) {
+                    attempt++
+                    continue
+                }
+                return CommandResult.Error(e.message ?: "Command failed on ${target.name}")
+            } catch (e: Exception) {
+                return CommandResult.Error(e.message ?: "Command failed on ${target.name}")
             }
         }
-        return try {
-            block(client)
-            CommandResult.Success
-        } catch (e: PairingException) {
-            if (e.errorCode == TlvErrorCode.AUTHENTICATION) {
-                CommandResult.NeedsPairing
-            } else {
-                CommandResult.Error(e.message ?: "Apple TV pairing error")
-            }
-        } catch (e: Exception) {
-            CommandResult.Error(e.message ?: "Command failed on ${target.name}")
-        }
+        return CommandResult.Error("Could not reach ${target.name}")
     }
 
     override fun executeAction(
@@ -144,58 +159,39 @@ object AppleTvDriver : RemoteDriver {
         target: TvStore.Tv,
     ): CommandResult = withClient(context, prefs, target) { it.holdButton(AppleTvHidCommand.HOME) }
 
+    private fun sendTextInternal(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        text: String,
+        clearPrevious: Boolean,
+    ): CommandResult {
+        var sent = false
+        val res = withClient(context, prefs, target) { client ->
+            sent = client.sendText(text, clearPrevious = clearPrevious)
+        }
+        if (res != CommandResult.Success) return res
+        return if (sent) {
+            CommandResult.Success
+        } else {
+            CommandResult.Error("Focus a text box on ${target.name} first")
+        }
+    }
+
     /** Replaces or clears the currently focused tvOS text field via RTI (`clearPrevious = true`). */
     fun replaceText(
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
         text: String,
-    ): CommandResult {
-        val (client, status) = AppleTvSessionManager.getOrConnect(context, prefs, target)
-        if (client == null) {
-            return if (status == AppleTvSessionManager.Status.NEEDS_PAIRING) {
-                CommandResult.NeedsPairing
-            } else {
-                CommandResult.Error("Could not reach ${target.name}")
-            }
-        }
-        return try {
-            val sent = client.sendText(text, clearPrevious = true)
-            if (sent) {
-                CommandResult.Success
-            } else {
-                CommandResult.Error("Focus a text box on ${target.name} first")
-            }
-        } catch (e: Exception) {
-            CommandResult.Error(e.message ?: "Text input failed on ${target.name}")
-        }
-    }
+    ): CommandResult = sendTextInternal(context, prefs, target, text, clearPrevious = true)
 
     override fun sendText(
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
         text: String,
-    ): CommandResult {
-        val (client, status) = AppleTvSessionManager.getOrConnect(context, prefs, target)
-        if (client == null) {
-            return if (status == AppleTvSessionManager.Status.NEEDS_PAIRING) {
-                CommandResult.NeedsPairing
-            } else {
-                CommandResult.Error("Could not reach ${target.name}")
-            }
-        }
-        return try {
-            val sent = client.sendText(text, clearPrevious = false)
-            if (sent) {
-                CommandResult.Success
-            } else {
-                CommandResult.Error("Focus a text box on ${target.name} first")
-            }
-        } catch (e: Exception) {
-            CommandResult.Error(e.message ?: "Text input failed on ${target.name}")
-        }
-    }
+    ): CommandResult = sendTextInternal(context, prefs, target, text, clearPrevious = false)
 
     override fun togglePower(
         context: Context,
@@ -262,7 +258,7 @@ object AppleTvDriver : RemoteDriver {
         if (!forceReconnect && AppleTvSessionManager.currentClientFor(target.id) != null) {
             return RemoteDriver.ProbeStatus.Connected
         }
-        val (_, status) = AppleTvSessionManager.getOrConnect(context, prefs, target)
+        val (_, status) = AppleTvSessionManager.getOrConnect(context, prefs, target, forceReconnect)
         return when (status) {
             AppleTvSessionManager.Status.CONNECTED -> RemoteDriver.ProbeStatus.Connected
             AppleTvSessionManager.Status.NEEDS_PAIRING ->

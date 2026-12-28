@@ -736,15 +736,22 @@ class ShieldMouseClient(context: Context) {
                     }
                     ShieldMouseProto.SERVICE_IME -> {
                         val ev = ShieldMouseProto.parseImeMessage(body)
+                        val evName = when (ev) {
+                            is ShieldMouseProto.ImeEvent.Show -> "Show"
+                            is ShieldMouseProto.ImeEvent.TextUpdate -> "TextUpdate"
+                            is ShieldMouseProto.ImeEvent.Inactive -> "Inactive"
+                            is ShieldMouseProto.ImeEvent.Ack -> "Ack"
+                            is ShieldMouseProto.ImeEvent.Other -> "Other"
+                        }
                         val fieldSummary = ShieldProto.parseFields(body)
                             .joinToString(",") { "${it.number}:${it.wireType}" }
                         android.util.Log.d(
                             "TVPowerIme",
-                            "8987 SERVICE_IME fields=[$fieldSummary] ev=${ev::class.simpleName} active=$imeFieldActive",
+                            "8987 SERVICE_IME fields=[$fieldSummary] ev=$evName active=$imeFieldActive",
                         )
                         DevDiagnostics.log(
                             "Shield8987",
-                            "SERVICE_IME ev=${ev::class.simpleName} fields=[$fieldSummary] active=$imeFieldActive",
+                            "SERVICE_IME ev=$evName fields=[$fieldSummary] active=$imeFieldActive",
                         )
                         when (ev) {
                             is ShieldMouseProto.ImeEvent.Show -> {

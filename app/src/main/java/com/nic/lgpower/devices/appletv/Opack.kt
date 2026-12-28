@@ -6,6 +6,9 @@ import java.util.UUID
 
 internal class OpackException(message: String) : Exception(message)
 
+/** Explicit unsigned 64-bit integer for OPACK (handles IDs like `_sid` where bit 63 may be set). */
+internal data class OpackUInt64(val value: Long)
+
 /**
  * Apple OPACK binary serialization codec matching `pyatv/support/opack.py`.
  *
@@ -37,6 +40,7 @@ internal object Opack {
             is Short -> packLong(data.toLong())
             is Int -> packLong(data.toLong())
             is Long -> packLong(data)
+            is OpackUInt64 -> byteArrayOf(0x33) + leBytes(data.value, 8)
             is Float -> ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN)
                 .put(0x35).putFloat(data).array()
             is Double -> ByteBuffer.allocate(9).order(ByteOrder.LITTLE_ENDIAN)
@@ -58,17 +62,20 @@ internal object Opack {
             else -> throw OpackException("Unsupported OPACK type: ${data::class}")
         }
 
-        val index = objectList.indexOfFirst { it.contentEquals(packed) }
-        if (index >= 0) {
-            packed = when {
-                index < 0x21 -> byteArrayOf((0xA0 + index).toByte())
-                index <= 0xFF -> byteArrayOf(0xC1.toByte()) + leBytes(index.toLong(), 1)
-                index <= 0xFFFF -> byteArrayOf(0xC2.toByte()) + leBytes(index.toLong(), 2)
-                index <= 0xFFFFFFFFL -> byteArrayOf(0xC3.toByte()) + leBytes(index.toLong(), 4)
-                else -> byteArrayOf(0xC4.toByte()) + leBytes(index.toLong(), 8)
+        // Containers are never entered in Apple/pyatv's decoder object table, so skip them here
+        // to prevent shifting subsequent leaf back-reference indices.
+        if (data !is List<*> && data !is Map<*, *>) {
+            val index = objectList.indexOfFirst { it.contentEquals(packed) }
+            if (index >= 0) {
+                packed = when {
+                    index < 0x21 -> byteArrayOf((0xA0 + index).toByte())
+                    index <= 0xFF -> byteArrayOf(0xC1.toByte()) + leBytes(index.toLong(), 1)
+                    index <= 0xFFFF -> byteArrayOf(0xC2.toByte()) + leBytes(index.toLong(), 2)
+                    else -> byteArrayOf(0xC3.toByte()) + leBytes(index.toLong(), 4)
+                }
+            } else if (packed.size > 1) {
+                objectList.add(packed)
             }
-        } else if (packed.size > 1) {
-            objectList.add(packed)
         }
         return packed
     }
@@ -159,6 +166,7 @@ internal object Opack {
                 requireBytes(offset + 1, length)
                 value = String(data, offset + 1, length, Charsets.UTF_8)
                 next = offset + 1 + length
+                if (length == 0) addToObjectList = false
             }
             tag in 0x61..0x64 -> {
                 val sizeBytes = tag and 0xF
@@ -175,6 +183,7 @@ internal object Opack {
                 requireBytes(offset + 1, length)
                 value = data.copyOfRange(offset + 1, offset + 1 + length)
                 next = offset + 1 + length
+                if (length == 0) addToObjectList = false
             }
             tag in 0x91..0x94 -> {
                 val sizeBytes = 1 shl ((tag and 0xF) - 1)
@@ -241,14 +250,18 @@ internal object Opack {
                 if (idx >= objectList.size) throw OpackException("OPACK back-reference out of range: $idx")
                 value = objectList[idx]
                 next = offset + 1
+                addToObjectList = false
             }
             tag in 0xC1..0xC4 -> {
-                val length = tag - 0xC0
+                val length = 1 shl (tag - 0xC1)
                 requireBytes(offset + 1, length)
-                val uid = leLong(data, offset + 1, length).toInt()
-                if (uid < 0 || uid >= objectList.size) throw OpackException("OPACK UID out of range: $uid")
-                value = objectList[uid]
+                val uidLong = leLong(data, offset + 1, length)
+                if (uidLong < 0L || uidLong >= objectList.size.toLong()) {
+                    throw OpackException("OPACK UID out of range: $uidLong")
+                }
+                value = objectList[uidLong.toInt()]
                 next = offset + 1 + length
+                addToObjectList = false
             }
             else -> throw OpackException("Unsupported OPACK tag: 0x${tag.toString(16)}")
         }

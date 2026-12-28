@@ -694,8 +694,8 @@ private fun SetupActivity.fetchQuickSetupApps(ip: String, type: String): Pair<Li
                 apps to pickStreaming(apps, listOf("YouTube", "Netflix", "Apple TV", "Prime Video", "Disney+", "Plex", "Spotify"))
             }
             TvStore.TYPE_VIZIO -> {
-                val defaults = com.nic.lgpower.devices.vizio.VizioProto.DEFAULT_SHORTCUTS
-                defaults to defaults.take(4)
+                com.nic.lgpower.devices.vizio.VizioProto.POPULAR_APPS to
+                    com.nic.lgpower.devices.vizio.VizioProto.DEFAULT_SHORTCUTS
             }
             TvStore.TYPE_SONY -> {
                 val (apps, _) = sonyClient.listApps(ip)
@@ -704,6 +704,16 @@ private fun SetupActivity.fetchQuickSetupApps(ip: String, type: String): Pair<Li
             TvStore.TYPE_KODI -> {
                 val (addons, _) = kodiClient.listAddons(ip)
                 addons to addons.take(4)
+            }
+            TvStore.TYPE_PLEX -> {
+                val defaults = com.nic.lgpower.devices.media.MediaLibraryShortcuts.defaultShortcuts()
+                val options = plexClient.listShortcutOptions(null).first.ifEmpty { defaults }
+                options to defaults
+            }
+            TvStore.TYPE_JELLYFIN -> {
+                val defaults = com.nic.lgpower.devices.media.MediaLibraryShortcuts.defaultShortcuts()
+                val options = jellyfinClient.listShortcutOptions().first.ifEmpty { defaults }
+                options to defaults
             }
             TvStore.TYPE_WIFI_PC -> {
                 val token = prefs.getString(com.nic.lgpower.core.AppPrefs.KEY_CLIENT_KEY, "").orEmpty()
@@ -838,7 +848,7 @@ internal fun SetupActivity.applyQuickConfig(saved: TvStore.Tv, selection: QuickC
         }
         TvStore.updateShortcutStyle(prefs, saved.id, style)
     }
-    if (caps.supportsAppShortcuts && (selection.appsLoaded || selection.userEditedApps)) {
+    if (caps.supportsAppShortcuts && (selection.userEditedApps || selection.selectedApps.isNotEmpty())) {
         val chosen = selection.selectedApps.take(MAX_QUICK_SHORTCUTS)
         DeviceShortcutStore.saveForDevice(prefs, saved.id, chosen)
         if (chosen.isNotEmpty()) {

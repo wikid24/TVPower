@@ -446,6 +446,16 @@ class SettingsActivity : ComponentActivity() {
 
         btnLoadApps.setOnClickListener { loadBtn ->
             val requestDeviceId = TvStore.activeId(prefs)
+            val currentActive = TvStore.active(prefs)
+            if (currentActive != null && com.nic.lgpower.core.DemoMode.isDemoDevice(currentActive)) {
+                val saved = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(currentActive)
+                    ?.loadShortcuts(this, currentActive)
+                    .orEmpty()
+                adapter.setApps(saved, adapter.selectedApps.ifEmpty { saved })
+                appsGrid.visibility = View.VISIBLE
+                updateSummary(adapter.selectedApps)
+                return@setOnClickListener
+            }
             if (TvStore.activeIsAndroidTvFamily(prefs)) {
                 val isGenericAndroidTv = TvStore.activeIsAndroidTv(prefs)
                 if (!isGenericAndroidTv && !shieldClient.isServicePaired()) {

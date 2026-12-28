@@ -176,7 +176,8 @@ internal object BinaryPlist {
         if (numObjectsLong <= 0 || numObjectsLong > 65536) throw PlistException("Invalid bplist object count")
         val numObjects = numObjectsLong.toInt()
         if (topObjectLong < 0 || topObjectLong >= numObjects) throw PlistException("Invalid bplist top object")
-        if (tableOffset < 8 || tableOffset + numObjects.toLong() * offsetSize > trailerStart) {
+        val tableBytes = numObjects.toLong() * offsetSize.toLong()
+        if (tableOffset < 8L || tableOffset > trailerStart.toLong() || tableBytes > trailerStart.toLong() - tableOffset) {
             throw PlistException("Invalid bplist offset table")
         }
 
@@ -187,14 +188,22 @@ internal object BinaryPlist {
         val done = BooleanArray(numObjects)
         val visiting = BooleanArray(numObjects)
 
-        fun readObject(ref: Int): Any? {
+        fun readRefChecked(offset: Int): Int {
+            val raw = readBe(data, offset, refSize)
+            if (raw < 0L || raw >= numObjects.toLong()) throw PlistException("bplist ref out of range: $raw")
+            return raw.toInt()
+        }
+
+        fun readObject(ref: Int, depth: Int): Any? {
+            if (depth > 64) throw PlistException("bplist nesting depth exceeded")
             if (ref < 0 || ref >= numObjects) throw PlistException("bplist ref out of range: $ref")
             if (done[ref]) return memo[ref]
             if (visiting[ref]) throw PlistException("Cyclic bplist object reference: $ref")
             visiting[ref] = true
 
-            var pos = offsets[ref].toInt()
-            if (pos < 8 || pos >= tableOffset) throw PlistException("bplist object offset out of range")
+            val rawPos = offsets[ref]
+            if (rawPos < 8L || rawPos >= tableOffset) throw PlistException("bplist object offset out of range")
+            var pos = rawPos.toInt()
             val marker = data[pos].toInt() and 0xFF
             pos += 1
             val nibble = marker and 0x0F
@@ -262,24 +271,24 @@ internal object BinaryPlist {
                 0xA0, 0xC0 -> {
                     val count = readCount()
                     if (pos + count.toLong() * refSize > tableOffset) throw PlistException("Truncated bplist array")
-                    val refs = IntArray(count) { readBe(data, pos + it * refSize, refSize).toInt() }
+                    val refs = IntArray(count) { readRefChecked(pos + it * refSize) }
                     val list = mutableListOf<Any?>()
                     memo[ref] = list
                     done[ref] = true
                     visiting[ref] = false
-                    for (r in refs) list.add(readObject(r))
+                    for (r in refs) list.add(readObject(r, depth + 1))
                     return list
                 }
                 0xD0 -> {
                     val count = readCount()
                     if (pos + count.toLong() * 2L * refSize > tableOffset) throw PlistException("Truncated bplist dict")
-                    val keyRefs = IntArray(count) { readBe(data, pos + it * refSize, refSize).toInt() }
-                    val valueRefs = IntArray(count) { readBe(data, pos + (count + it) * refSize, refSize).toInt() }
+                    val keyRefs = IntArray(count) { readRefChecked(pos + it * refSize) }
+                    val valueRefs = IntArray(count) { readRefChecked(pos + (count + it) * refSize) }
                     val map = LinkedHashMap<Any?, Any?>()
                     memo[ref] = map
                     done[ref] = true
                     visiting[ref] = false
-                    for (i in 0 until count) map[readObject(keyRefs[i])] = readObject(valueRefs[i])
+                    for (i in 0 until count) map[readObject(keyRefs[i], depth + 1)] = readObject(valueRefs[i], depth + 1)
                     return map
                 }
                 else -> throw PlistException("Unsupported bplist marker 0x${marker.toString(16)}")
@@ -290,7 +299,7 @@ internal object BinaryPlist {
             return value
         }
 
-        return readObject(topObjectLong.toInt())
+        return readObject(topObjectLong.toInt(), 0)
     }
 
     private fun sizeForCount(count: Long): Int = when {
@@ -320,9 +329,9 @@ internal object KeyedArchiver {
                 for (key in path) {
                     element = (element as Map<*, *>)[key] ?: return@map null
                     if (element is PlistUid) {
-                        val idx = element.value.toInt()
-                        if (idx !in objects.indices) return@map null
-                        element = objects[idx]
+                        val rawIdx = element.value
+                        if (rawIdx < 0L || rawIdx >= objects.size.toLong()) return@map null
+                        element = objects[rawIdx.toInt()]
                     }
                 }
                 element

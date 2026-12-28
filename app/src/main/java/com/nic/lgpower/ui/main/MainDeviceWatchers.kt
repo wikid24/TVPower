@@ -331,8 +331,40 @@ internal fun MainActivity.startWatching() {
             return
         }
         val watchAlive = AtomicBoolean(true)
+        var retryCount = 0
+        var reconnectRunnable: Runnable? = null
+
+        fun scheduleReconnect() {
+            if (!watchAlive.get() || retryCount >= 4) return
+            reconnectRunnable?.let { statusHandler.removeCallbacks(it) }
+            val delayMs = (3_000L shl retryCount.coerceAtMost(3)).coerceAtMost(20_000L)
+            retryCount++
+            val task = Runnable {
+                if (!watchAlive.get() || switchGeneration != gen || isFinishing || isDestroyed) return@Runnable
+                AppExecutors.io {
+                    if (!watchAlive.get() || switchGeneration != gen) return@io
+                    val (_, st) = com.nic.lgpower.devices.appletv.AppleTvSessionManager.getOrConnect(this, appPrefs, activeAtv)
+                    runOnUiThread {
+                        if (!watchAlive.get() || switchGeneration != gen) return@runOnUiThread
+                        if (st == com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status.CONNECTED) {
+                            retryCount = 0
+                        } else if (st == com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status.DISCONNECTED) {
+                            scheduleReconnect()
+                        }
+                    }
+                }
+            }
+            reconnectRunnable = task
+            statusHandler.postDelayed(task, delayMs)
+        }
+
         fun applyAtvStatus(st: com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status) {
             if (!watchAlive.get() || isFinishing || isDestroyed || !appleTvMode || switchGeneration != gen) return
+            if (st == com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status.CONNECTED) {
+                retryCount = 0
+                reconnectRunnable?.let { statusHandler.removeCallbacks(it) }
+                reconnectRunnable = null
+            }
             setStatus(
                 when (st) {
                     com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status.CONNECTED -> MainActivity.TvStatus.CONNECTED
@@ -341,21 +373,31 @@ internal fun MainActivity.startWatching() {
                     com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status.DISCONNECTED -> MainActivity.TvStatus.DISCONNECTED
                 },
             )
+            if (st == com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status.DISCONNECTED) {
+                scheduleReconnect()
+            }
         }
-        val statusCb: (com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status) -> Unit = { st ->
-            runOnUiThread { applyAtvStatus(st) }
+        val statusCb: (com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status) -> Unit = { _ ->
+            runOnUiThread {
+                applyAtvStatus(com.nic.lgpower.devices.appletv.AppleTvSessionManager.statusFor(activeAtv.id))
+            }
         }
         val kbdCb: (Boolean) -> Unit = { focused ->
-            if (focused) {
-                runOnUiThread {
-                    if (!watchAlive.get() || !appleTvMode || isDemoActive() || isFinishing || isDestroyed) {
-                        return@runOnUiThread
-                    }
-                    if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
-                        textInputDialog?.isShowing != true
-                    ) {
-                        showTextInputDialog()
-                    }
+            runOnUiThread {
+                if (!watchAlive.get() || !appleTvMode || switchGeneration != gen || isDemoActive() || isFinishing || isDestroyed) {
+                    return@runOnUiThread
+                }
+                if (!focused) {
+                    lastAutoOpenedAppleTvRtiKey = null
+                    return@runOnUiThread
+                }
+                val rtiKey = com.nic.lgpower.devices.appletv.AppleTvSessionManager.currentRtiSessionKey(activeAtv.id)
+                if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                    textInputDialog?.isShowing != true &&
+                    (rtiKey == null || lastAutoOpenedAppleTvRtiKey != rtiKey)
+                ) {
+                    lastAutoOpenedAppleTvRtiKey = rtiKey
+                    showTextInputDialog()
                 }
             }
         }
@@ -363,12 +405,22 @@ internal fun MainActivity.startWatching() {
         com.nic.lgpower.devices.appletv.AppleTvSessionManager.addKeyboardFocusListener(kbdCb)
         stopWatching = {
             watchAlive.set(false)
+            reconnectRunnable?.let { statusHandler.removeCallbacks(it) }
+            reconnectRunnable = null
+            lastAutoOpenedAppleTvRtiKey = null
             com.nic.lgpower.devices.appletv.AppleTvSessionManager.removeStatusListener(statusCb)
             com.nic.lgpower.devices.appletv.AppleTvSessionManager.removeKeyboardFocusListener(kbdCb)
         }
-        applyAtvStatus(com.nic.lgpower.devices.appletv.AppleTvSessionManager.status())
+        val initialStatus = com.nic.lgpower.devices.appletv.AppleTvSessionManager.statusFor(activeAtv.id)
+        setStatus(
+            when (initialStatus) {
+                com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status.CONNECTED -> MainActivity.TvStatus.CONNECTED
+                com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status.NEEDS_PAIRING -> MainActivity.TvStatus.PAIRING
+                else -> MainActivity.TvStatus.CHECKING
+            },
+        )
         AppExecutors.io {
-            if (!watchAlive.get()) return@io
+            if (!watchAlive.get() || switchGeneration != gen) return@io
             val (_, st) = com.nic.lgpower.devices.appletv.AppleTvSessionManager.getOrConnect(this, appPrefs, activeAtv)
             runOnUiThread { applyAtvStatus(st) }
         }

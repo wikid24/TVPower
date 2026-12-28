@@ -12,7 +12,7 @@ object ChaCha20Poly1305 {
     const val TAG_LEN = 16
 
     fun constantTimeEquals(a: ByteArray, aOff: Int, b: ByteArray, bOff: Int, len: Int): Boolean {
-        if (aOff + len > a.size || bOff + len > b.size) return false
+        if (aOff < 0 || bOff < 0 || len < 0 || aOff + len > a.size || bOff + len > b.size) return false
         var diff = 0
         for (i in 0 until len) {
             diff = diff or ((a[aOff + i].toInt() and 0xFF) xor (b[bOff + i].toInt() and 0xFF))

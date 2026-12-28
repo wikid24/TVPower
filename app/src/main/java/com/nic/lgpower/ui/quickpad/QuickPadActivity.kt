@@ -920,10 +920,11 @@ class QuickPadActivity : ComponentActivity() {
                         return@setOnClickListener
                     }
                 } else if (TvStore.isAppleTv(targetDevice)) {
+                    if (DemoMode.isDemoDevice(targetDevice)) return@setOnClickListener
                     val needsPair = !com.nic.lgpower.devices.appletv.AppleTvCredentialsStore.hasCredentials(
                         prefs,
                         targetDevice.id,
-                    ) || com.nic.lgpower.devices.appletv.AppleTvSessionManager.status() ==
+                    ) || com.nic.lgpower.devices.appletv.AppleTvSessionManager.statusFor(targetDevice.id) ==
                         com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status.NEEDS_PAIRING
                     if (needsPair) {
                         openingMainApp = true

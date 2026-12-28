@@ -121,8 +121,11 @@ internal fun SettingsActivity.showAddManualShieldAppDialog() {
             val pkg = pkgField.text.toString().trim()
             if (pkg.isEmpty()) return@setPositiveButton
             val targetDeviceId = TvStore.activeId(prefs)
+            val isDemo = com.nic.lgpower.core.DemoMode.isDemoId(targetDeviceId)
             AppExecutors.io {
-                val installedMatch = if (isAppleTv) {
+                val installedMatch = if (isDemo) {
+                    null
+                } else if (isAppleTv) {
                     val activeAtv = TvStore.active(prefs)
                     if (activeAtv != null) {
                         com.nic.lgpower.devices.appletv.AppleTvDriver.listApps(this, prefs, activeAtv)

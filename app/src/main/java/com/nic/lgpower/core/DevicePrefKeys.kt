@@ -47,6 +47,8 @@ object DevicePrefKeys {
     val EXCLUDED_BACKUP_KEYS: Set<String> = setOf(
         "update_last_check_ms",
         "update_skipped_version",
+        "update_pending_install_version",
+        "update_pending_install_at_ms",
         "tour_pending",
         "tour_settings_pending",
         "skipped_first_run_setup",

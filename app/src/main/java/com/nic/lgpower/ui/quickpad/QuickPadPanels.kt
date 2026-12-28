@@ -1137,6 +1137,10 @@ internal fun QuickPadActivity.renderInputsPanel(theme: ThemeConfig) {
         )
         else -> emptyList()
     }
+    if (com.nic.lgpower.core.DemoMode.isDemoDevice(dev)) {
+        renderList(com.nic.lgpower.core.DemoMode.demoInputsFor(dev.type), loading = false)
+        return
+    }
     renderList(initial, loading = true)
 
     AppExecutors.io {
@@ -1156,10 +1160,10 @@ internal fun QuickPadActivity.renderInputsPanel(theme: ThemeConfig) {
                     }
                 }
             }
-            TvStore.TYPE_ROKU -> RokuClient(this).listInputs(dev.ip).ifEmpty { initial }
-            TvStore.TYPE_VIZIO -> com.nic.lgpower.devices.vizio.VizioClient(this, pinnedTarget = dev).listInputs().ifEmpty { initial }
-            TvStore.TYPE_SONY -> com.nic.lgpower.devices.sony.SonyClient(this, pinnedTarget = dev).listInputs().ifEmpty { initial }
-            else -> emptyList()
+            else -> com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(dev)
+                ?.listInputs(this, prefs, dev)?.first
+                ?.ifEmpty { initial }
+                ?: initial
         }
         runOnUiThread {
             if (!isFinishing && activeMode == QuickPadActivity.PadMode.INPUTS && targetDevice.id == dev.id) {
@@ -1171,6 +1175,11 @@ internal fun QuickPadActivity.renderInputsPanel(theme: ThemeConfig) {
 
 internal fun QuickPadActivity.switchInputOnTarget(inp: DeviceInputSource) {
     val dev = targetDevice
+    if (com.nic.lgpower.core.DemoMode.isDemoDevice(dev)) {
+        Toast.makeText(this, getString(R.string.quickpad_switching_to_fmt, inp.label), Toast.LENGTH_SHORT).show()
+        finishAndRemoveTask()
+        return
+    }
     AppExecutors.io {
         val err: String? = when (dev.type) {
             TvStore.TYPE_WEBOS -> {
@@ -1184,25 +1193,13 @@ internal fun QuickPadActivity.switchInputOnTarget(inp: DeviceInputSource) {
                     HomeNetworkDetector.recordHomeNetwork(this, prefs); null
                 } else (res as? com.nic.lgpower.core.CommandResult.Error)?.message ?: getString(R.string.quickpad_switch_input_err_fmt, inp.label)
             }
-            TvStore.TYPE_ROKU -> {
-                val res = RokuClient(this, pinnedTarget = dev).launchApp(inp.id, dev.ip)
+            else -> {
+                val res = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(dev)
+                    ?.switchInput(this, prefs, dev, inp.id)
                 if (res is com.nic.lgpower.core.CommandResult.Success) {
                     HomeNetworkDetector.recordHomeNetwork(this, prefs); null
                 } else (res as? com.nic.lgpower.core.CommandResult.Error)?.message ?: getString(R.string.quickpad_switch_input_err_fmt, inp.label)
             }
-            TvStore.TYPE_VIZIO -> {
-                val res = com.nic.lgpower.devices.vizio.VizioClient(this, pinnedTarget = dev).switchInput(inp.id)
-                if (res is com.nic.lgpower.core.CommandResult.Success) {
-                    HomeNetworkDetector.recordHomeNetwork(this, prefs); null
-                } else (res as? com.nic.lgpower.core.CommandResult.Error)?.message ?: getString(R.string.quickpad_switch_input_err_fmt, inp.label)
-            }
-            TvStore.TYPE_SONY -> {
-                val res = com.nic.lgpower.devices.sony.SonyClient(this, pinnedTarget = dev).switchInput(inp.id)
-                if (res is com.nic.lgpower.core.CommandResult.Success) {
-                    HomeNetworkDetector.recordHomeNetwork(this, prefs); null
-                } else (res as? com.nic.lgpower.core.CommandResult.Error)?.message ?: getString(R.string.quickpad_switch_input_err_fmt, inp.label)
-            }
-            else -> null
         }
         runOnUiThread {
             if (isFinishing) return@runOnUiThread

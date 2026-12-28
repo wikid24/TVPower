@@ -55,11 +55,13 @@ class DevicePrefKeysTest {
     }
 
     @Test
-    fun `isExcludedFromBackup filters per-phone IDs, widget configs, and demo flags`() {
+    fun `isExcludedFromBackup filters per-phone IDs, widget configs, update state, and demo flags`() {
         assertTrue(DevicePrefKeys.isExcludedFromBackup("plex_client_identifier"))
         assertTrue(DevicePrefKeys.isExcludedFromBackup("vizio_pair_device_id"))
         assertTrue(DevicePrefKeys.isExcludedFromBackup("appletv_creds_tv1"))
         assertTrue(DevicePrefKeys.isExcludedFromBackup("widget_cfg_v2_42"))
+        assertTrue(DevicePrefKeys.isExcludedFromBackup("update_pending_install_version"))
+        assertTrue(DevicePrefKeys.isExcludedFromBackup("update_pending_install_at_ms"))
         assertTrue(DevicePrefKeys.isExcludedFromBackup("dev_demo_mode"))
         assertTrue(DevicePrefKeys.isExcludedFromBackup("shortcuts_demo_webos"))
         assertFalse(DevicePrefKeys.isExcludedFromBackup("lg_sound_tab_tv1"))

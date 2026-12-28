@@ -141,12 +141,21 @@ internal object AppleTvCredentialsStore {
         return if (model.isNotEmpty()) "TV Power ($model)" else "TV Power"
     }
 
-    /** Parses `"host:port"` stored in [TvStore.Tv.ip], returning `(host, port)`. */
+    /** Parses `"host:port"` or `"[ipv6]:port"` stored in [TvStore.Tv.ip], returning `(host, port)`. */
     fun parseHostPort(rawIp: String): Pair<String, Int> {
         val cleaned = rawIp.trim()
             .removePrefix("http://")
             .removePrefix("https://")
             .substringBefore('/')
+        if (cleaned.startsWith('[')) {
+            val close = cleaned.indexOf(']')
+            if (close > 1) {
+                val host = cleaned.substring(1, close).trim()
+                val rest = cleaned.substring(close + 1).trim()
+                val port = if (rest.startsWith(':')) rest.substring(1).toIntOrNull() ?: 0 else 0
+                return host to port
+            }
+        }
         val colon = cleaned.lastIndexOf(':')
         if (colon > 0 && cleaned.indexOf(':') == colon) {
             val host = cleaned.substring(0, colon).trim()
@@ -181,6 +190,7 @@ internal class AppleTvPairingSession private constructor(
     private val closed = AtomicBoolean(false)
 
     fun submitPin(pin: String): PinResult {
+        if (closed.get()) return PinResult.TimedOut
         val normalized = pin.trim()
         if (normalized.length != 4 || !normalized.all { it.isDigit() }) {
             return PinResult.InvalidPin("Enter the 4-digit code shown on your Apple TV")
@@ -195,10 +205,12 @@ internal class AppleTvPairingSession private constructor(
             close()
             PinResult.Success(creds)
         } catch (e: PairingException) {
+            // tvOS aborts the HAP Pair-Setup state machine on any error (including wrong PIN),
+            // so always close this TCP socket; callers request a fresh session to retry.
+            close()
             if (e.errorCode == TlvErrorCode.AUTHENTICATION) {
                 PinResult.InvalidPin(e.message ?: "Incorrect PIN")
             } else {
-                close()
                 PinResult.Error(e.message ?: "Pairing rejected by Apple TV")
             }
         } catch (_: EOFException) {
@@ -278,9 +290,9 @@ internal class CompanionClient(
     var onKeyboardFocusChanged: ((Boolean) -> Unit)? = null
     var onMediaCapabilitiesChanged: ((Long) -> Unit)? = null
 
-    private var socket: Socket? = null
-    private var input: DataInputStream? = null
-    private var output: OutputStream? = null
+    @Volatile private var socket: Socket? = null
+    @Volatile private var input: DataInputStream? = null
+    @Volatile private var output: OutputStream? = null
     private val writeLock = Any()
 
     @Volatile private var sessionKeys: CompanionSessionKeys? = null
@@ -311,12 +323,15 @@ internal class CompanionClient(
 
     /** Connects, runs HAP Pair-Verify, starts reader loop, and initializes Companion sub-sessions. */
     fun connect(connectTimeoutMs: Int = 5_000, requestTimeoutMs: Long = 6_000L) {
+        if (closed.get()) throw IOException("Companion client closed")
         if (port !in 1..65535) throw IOException("Invalid Apple TV port: $port")
         val sock = socketFactory()
+        socket = sock
         try {
             sock.connect(InetSocketAddress(host, port), connectTimeoutMs)
             sock.soTimeout = 10_000
             sock.tcpNoDelay = true
+            sock.keepAlive = true
             val inStream = DataInputStream(sock.getInputStream())
             val outStream = sock.getOutputStream()
 
@@ -327,10 +342,11 @@ internal class CompanionClient(
             val m4 = exchangePlainAuth(outStream, inStream, CompanionFrameType.PV_NEXT, m3)
             val keys = verify.finishM4(m4)
 
-            socket = sock
+            if (closed.get()) throw IOException("Companion client closed during Pair-Verify")
             input = inStream
-            output = outStream
             synchronized(writeLock) {
+                if (closed.get()) throw IOException("Companion client closed")
+                output = outStream
                 sessionKeys = keys
                 outCounter = 0L
             }
@@ -349,10 +365,18 @@ internal class CompanionClient(
             textInputStart(requestTimeoutMs)
             subscribeEvent("_iMC")
 
-            touchPump = TouchPump { sample ->
+            if (closed.get()) throw IOException("Companion client closed during handshake")
+            val pump = TouchPump { sample ->
                 sendTouchEventImmediate(sample.x, sample.y, sample.phase)
             }
+            touchPump = pump
+            if (closed.get()) {
+                pump.close()
+                touchPump = null
+                throw IOException("Companion client closed")
+            }
         } catch (e: Exception) {
+            runCatching { sock.close() }
             close()
             throw e
         }
@@ -651,6 +675,13 @@ internal class CompanionClient(
         return props[0] as? String
     }
 
+    /** Returns a stable hex identifier for the active RTI text-input session (`sessionUUID`). */
+    fun currentRtiSessionKey(): String? {
+        val tiData = latestTiData ?: return null
+        val props = KeyedArchiver.readArchiveProperties(tiData, listOf("sessionUUID"))
+        return (props[0] as? ByteArray)?.takeIf { it.isNotEmpty() }?.toHex()
+    }
+
     /**
      * Inserts [text] into the currently focused tvOS text field via RTI (`_tiC`).
      *
@@ -695,6 +726,10 @@ internal class CompanionClient(
         val xid = nextXid.getAndIncrement().toLong() and 0xFFFF_FFFFL
         val future = CompletableFuture<Map<Any?, Any?>>()
         pendingResponses[xid] = future
+        if (!isConnected) {
+            pendingResponses.remove(xid)
+            throw IOException("Not connected to Apple TV")
+        }
         try {
             sendOpackFrame(
                 CompanionFrameType.E_OPACK,
@@ -807,14 +842,16 @@ internal class CompanionClient(
 
     /** Gracefully stops Companion sub-sessions and closes the socket. */
     fun disconnectGracefully() {
+        touchPump?.close()
+        touchPump = null
         if (isConnected) {
-            runCatching {
-                if (sessionId != 0L) {
-                    sendRequest("_sessionStop", mapOf("_srvT" to SERVICE_TYPE, "_sid" to sessionId), 1_000L)
+            if (sessionId != 0L) {
+                runCatching {
+                    sendRequest("_sessionStop", mapOf("_srvT" to SERVICE_TYPE, "_sid" to OpackUInt64(sessionId)), 1_000L)
                 }
-                sendRequest("_touchStop", mapOf("_i" to 1L), 1_000L)
-                sendRequest("_tiStop", emptyMap(), 1_000L)
             }
+            runCatching { sendRequest("_touchStop", mapOf("_i" to 1L), 1_000L) }
+            runCatching { sendRequest("_tiStop", emptyMap(), 1_000L) }
         }
         close()
     }
@@ -825,10 +862,18 @@ internal class CompanionClient(
             touchPump?.close()
             touchPump = null
             failAllPending(IOException("Companion client closed"))
-            runCatching { socket?.close() }
+            val sockToClose = socket
             socket = null
             input = null
-            output = null
+            synchronized(writeLock) {
+                output = null
+                sessionKeys?.let {
+                    it.outputKey.fill(0)
+                    it.inputKey.fill(0)
+                }
+                sessionKeys = null
+            }
+            runCatching { sockToClose?.close() }
         }
     }
 
@@ -933,14 +978,20 @@ internal object AppleTvSessionManager {
     }
 
     private val lock = Any()
+    private val sessionGen = AtomicLong(0L)
     @Volatile private var activeDeviceId: String? = null
     @Volatile private var activeClient: CompanionClient? = null
     @Volatile private var activeStatus: Status = Status.DISCONNECTED
+    private var inFlightConnect: Pair<String, CompletableFuture<Pair<CompanionClient?, Status>>>? = null
 
     private val statusListeners = CopyOnWriteArrayList<(Status) -> Unit>()
     private val keyboardListeners = CopyOnWriteArrayList<(Boolean) -> Unit>()
 
     fun status(): Status = activeStatus
+
+    fun statusFor(deviceId: String?): Status = synchronized(lock) {
+        if (!deviceId.isNullOrBlank() && activeDeviceId == deviceId) activeStatus else Status.DISCONNECTED
+    }
 
     fun addStatusListener(listener: (Status) -> Unit) {
         statusListeners.addIfAbsent(listener)
@@ -958,9 +1009,20 @@ internal object AppleTvSessionManager {
         keyboardListeners.remove(listener)
     }
 
-    private fun updateStatus(status: Status) {
-        activeStatus = status
+    private fun notifyStatus(status: Status) {
         statusListeners.forEach { runCatching { it(status) } }
+    }
+
+    private fun setStatusIfCurrent(deviceId: String, gen: Long, status: Status) {
+        val shouldNotify = synchronized(lock) {
+            if (sessionGen.get() == gen && activeDeviceId == deviceId) {
+                activeStatus = status
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldNotify) notifyStatus(status)
     }
 
     fun currentClientFor(deviceId: String): CompanionClient? = synchronized(lock) {
@@ -973,42 +1035,98 @@ internal object AppleTvSessionManager {
     fun currentKeyboardText(deviceId: String?): String =
         if (deviceId.isNullOrBlank()) "" else currentClientFor(deviceId)?.currentText().orEmpty()
 
+    fun currentRtiSessionKey(deviceId: String?): String? =
+        if (deviceId.isNullOrBlank()) null else currentClientFor(deviceId)?.currentRtiSessionKey()
+
     /**
      * Returns an open [CompanionClient] for [target], reusing the warm session when already
      * connected or connecting + healing the ephemeral port via Bonjour if needed.
+     *
+     * Deduplicates concurrent callers for the same device and aborts cleanly if the user switches
+     * away or calls [disconnectShared] while connecting.
      */
     fun getOrConnect(
         context: Context,
         prefs: SharedPreferences,
         target: TvStore.Tv,
+        forceReconnect: Boolean = false,
     ): Pair<CompanionClient?, Status> {
+        val existingInFlight: CompletableFuture<Pair<CompanionClient?, Status>>?
+        val myFuture: CompletableFuture<Pair<CompanionClient?, Status>>?
+        val myGen: Long
+        var oldClientToClose: CompanionClient? = null
+        var notifyConnecting = false
+
         synchronized(lock) {
-            if (activeDeviceId == target.id && activeClient?.isConnected == true) {
+            if (!forceReconnect && activeDeviceId == target.id && activeClient?.isConnected == true) {
                 return activeClient to Status.CONNECTED
             }
+            val currentFlight = inFlightConnect
+            if (!forceReconnect && currentFlight != null && currentFlight.first == target.id && !currentFlight.second.isDone) {
+                existingInFlight = currentFlight.second
+                myFuture = null
+                myGen = sessionGen.get()
+            } else {
+                existingInFlight = null
+                myGen = sessionGen.incrementAndGet()
+                if (activeDeviceId != target.id || forceReconnect) {
+                    oldClientToClose = activeClient
+                    activeClient = null
+                    activeDeviceId = target.id
+                }
+                val f = CompletableFuture<Pair<CompanionClient?, Status>>()
+                inFlightConnect = target.id to f
+                myFuture = f
+                activeStatus = Status.CONNECTING
+                notifyConnecting = true
+            }
         }
+
+        oldClientToClose?.let { prev -> AppExecutors.io { prev.disconnectGracefully() } }
+        if (notifyConnecting) notifyStatus(Status.CONNECTING)
+
+        if (existingInFlight != null) {
+            return runCatching { existingInFlight.get(12L, TimeUnit.SECONDS) }
+                .getOrElse { null to Status.DISCONNECTED }
+        }
+
+        val future = myFuture!!
+        val result: Pair<CompanionClient?, Status> = try {
+            connectInternal(context, prefs, target, myGen)
+        } catch (_: Exception) {
+            setStatusIfCurrent(target.id, myGen, Status.DISCONNECTED)
+            null to Status.DISCONNECTED
+        } finally {
+            synchronized(lock) {
+                if (inFlightConnect?.second === future) {
+                    inFlightConnect = null
+                }
+            }
+        }
+        future.complete(result)
+        return result
+    }
+
+    private fun connectInternal(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        myGen: Long,
+    ): Pair<CompanionClient?, Status> {
         val creds = AppleTvCredentialsStore.load(prefs, target.id)
         if (creds == null) {
-            updateStatus(Status.NEEDS_PAIRING)
+            setStatusIfCurrent(target.id, myGen, Status.NEEDS_PAIRING)
             return null to Status.NEEDS_PAIRING
         }
 
         val (savedHost, savedPort) = AppleTvCredentialsStore.parseHostPort(target.ip)
         if (savedHost.isNotEmpty() && !LanHostValidator.isPrivateLanHost(savedHost)) {
-            updateStatus(Status.DISCONNECTED)
+            setStatusIfCurrent(target.id, myGen, Status.DISCONNECTED)
             return null to Status.DISCONNECTED
         }
 
-        synchronized(lock) {
-            if (activeDeviceId != target.id) {
-                activeClient?.close()
-                activeClient = null
-                activeDeviceId = target.id
-            }
-            updateStatus(Status.CONNECTING)
-        }
-
         fun tryConnect(host: String, port: Int): CompanionClient? {
+            if (sessionGen.get() != myGen) return null
             if (host.isBlank() || port !in 1..65535) return null
             if (!LanHostValidator.isPrivateLanHost(host)) return null
             val client = CompanionClient(
@@ -1020,23 +1138,33 @@ internal object AppleTvSessionManager {
                 },
             )
             client.onDisconnected = {
-                synchronized(lock) {
+                val notify = synchronized(lock) {
                     if (activeClient === client) {
                         activeClient = null
-                        updateStatus(Status.DISCONNECTED)
+                        activeStatus = Status.DISCONNECTED
+                        true
+                    } else {
+                        false
                     }
                 }
+                if (notify) notifyStatus(Status.DISCONNECTED)
             }
             client.onKeyboardFocusChanged = { focused ->
-                keyboardListeners.forEach { runCatching { it(focused) } }
+                if (activeClient === client) {
+                    keyboardListeners.forEach { runCatching { it(focused) } }
+                }
             }
             return try {
                 client.connect()
+                if (sessionGen.get() != myGen) {
+                    client.disconnectGracefully()
+                    return null
+                }
                 client
             } catch (e: PairingException) {
                 client.close()
                 if (e.errorCode == TlvErrorCode.AUTHENTICATION) {
-                    updateStatus(Status.NEEDS_PAIRING)
+                    setStatusIfCurrent(target.id, myGen, Status.NEEDS_PAIRING)
                     throw e
                 }
                 null
@@ -1048,7 +1176,7 @@ internal object AppleTvSessionManager {
 
         return try {
             var client = tryConnect(savedHost, savedPort)
-            if (client == null) {
+            if (client == null && sessionGen.get() == myGen) {
                 // Companion port is ephemeral across reboots — re-resolve via Bonjour
                 val resolved = AppleTvDiscovery.resolveEndpoint(
                     context = context,
@@ -1056,7 +1184,7 @@ internal object AppleTvSessionManager {
                     hostHint = savedHost,
                     timeoutMs = 3_000L,
                 )
-                if (resolved != null) {
+                if (resolved != null && sessionGen.get() == myGen) {
                     client = tryConnect(resolved.ip, resolved.port)
                     if (client != null && resolved.hostPort != target.ip) {
                         TvStore.updateEndpoint(prefs, target.id, resolved.hostPort)
@@ -1064,31 +1192,44 @@ internal object AppleTvSessionManager {
                 }
             }
             if (client != null) {
-                synchronized(lock) {
-                    activeClient?.close()
-                    activeClient = client
-                    activeDeviceId = target.id
-                    updateStatus(Status.CONNECTED)
+                val committed = synchronized(lock) {
+                    if (sessionGen.get() == myGen && activeDeviceId == target.id) {
+                        val prev = activeClient
+                        activeClient = client
+                        activeStatus = Status.CONNECTED
+                        prev?.let { p -> AppExecutors.io { p.disconnectGracefully() } }
+                        true
+                    } else {
+                        false
+                    }
                 }
-                client to Status.CONNECTED
+                if (committed) {
+                    notifyStatus(Status.CONNECTED)
+                    client to Status.CONNECTED
+                } else {
+                    AppExecutors.io { client.disconnectGracefully() }
+                    null to Status.DISCONNECTED
+                }
             } else {
-                updateStatus(Status.DISCONNECTED)
+                setStatusIfCurrent(target.id, myGen, Status.DISCONNECTED)
                 null to Status.DISCONNECTED
             }
         } catch (_: PairingException) {
-            updateStatus(Status.NEEDS_PAIRING)
+            setStatusIfCurrent(target.id, myGen, Status.NEEDS_PAIRING)
             null to Status.NEEDS_PAIRING
         }
     }
 
-    /** Disconnects any warm Apple TV session (call when switching remotes or entering Demo Mode). */
+    /** Disconnects any warm Apple TV session (call when switching remotes, pausing, or entering Demo Mode). */
     fun disconnectShared() {
         val toClose: CompanionClient?
         synchronized(lock) {
+            sessionGen.incrementAndGet()
             toClose = activeClient
             activeClient = null
             activeDeviceId = null
             activeStatus = Status.DISCONNECTED
+            inFlightConnect = null
         }
         if (toClose != null) {
             AppExecutors.io { toClose.disconnectGracefully() }

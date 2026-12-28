@@ -603,6 +603,9 @@ internal fun MainActivity.showTextInputDialog() {
     var appleTvHadInitialText = false
     if (appleTvMode && !isDemoActive()) {
         val activeAtvId = com.nic.lgpower.core.TvStore.activeId(appPrefs)
+        com.nic.lgpower.devices.appletv.AppleTvSessionManager.currentRtiSessionKey(activeAtvId)?.let {
+            lastAutoOpenedAppleTvRtiKey = it
+        }
         val initialAtvText = com.nic.lgpower.devices.appletv.AppleTvSessionManager.currentKeyboardText(activeAtvId)
         if (initialAtvText.isNotEmpty()) {
             appleTvHadInitialText = true
@@ -936,13 +939,21 @@ internal fun MainActivity.showTextInputDialog() {
                 runOnUiThread {
                     if (!dialog.isShowing) return@runOnUiThread
                     focus = if (focused) KeyboardFocus.FIELD else KeyboardFocus.NO_FIELD
-                    if (focused && editText.text.isNullOrEmpty()) {
-                        val live = com.nic.lgpower.devices.appletv.AppleTvSessionManager.currentKeyboardText(activeAtvId)
-                        if (live.isNotEmpty()) {
-                            appleTvHadInitialText = true
-                            editText.setText(live)
-                            editText.setSelection(live.length)
+                    if (focused) {
+                        error = null
+                        com.nic.lgpower.devices.appletv.AppleTvSessionManager.currentRtiSessionKey(activeAtvId)?.let {
+                            lastAutoOpenedAppleTvRtiKey = it
                         }
+                        if (editText.text.isNullOrEmpty()) {
+                            val live = com.nic.lgpower.devices.appletv.AppleTvSessionManager.currentKeyboardText(activeAtvId)
+                            if (live.isNotEmpty()) {
+                                appleTvHadInitialText = true
+                                editText.setText(live)
+                                editText.setSelection(live.length)
+                            }
+                        }
+                    } else {
+                        lastAutoOpenedAppleTvRtiKey = null
                     }
                     showStatus()
                 }

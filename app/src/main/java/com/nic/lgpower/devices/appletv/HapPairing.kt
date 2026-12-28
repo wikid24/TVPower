@@ -170,7 +170,8 @@ internal class HapPairSetup(
             throw PairingException("Malformed inner TLV in M6", cause = e)
         }
 
-        val atvId = deviceTlv[TlvTag.IDENTIFIER] ?: throw PairingException("Missing accessory ID in M6")
+        val atvId = deviceTlv[TlvTag.IDENTIFIER]?.takeIf { it.isNotEmpty() }
+            ?: throw PairingException("Missing accessory ID in M6")
         val atvLtpk = deviceTlv[TlvTag.PUBLIC_KEY] ?: throw PairingException("Missing accessory public key in M6")
         val signature = deviceTlv[TlvTag.SIGNATURE] ?: throw PairingException("Missing accessory signature in M6")
 
@@ -302,8 +303,8 @@ internal fun readPairingData(
     }
     if (expectedState != null) {
         val actual = tlv[TlvTag.SEQ_NO]?.firstOrNull()?.toInt()?.and(0xFF)
-        if (actual != null && actual != expectedState) {
-            throw PairingException("Unexpected HAP state 0x${actual.toString(16)} (expected 0x${expectedState.toString(16)})")
+        if (actual != expectedState) {
+            throw PairingException("Unexpected HAP state ${actual?.let { "0x${it.toString(16)}" } ?: "missing"} (expected 0x${expectedState.toString(16)})")
         }
     }
     return tlv

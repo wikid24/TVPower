@@ -3,6 +3,8 @@ package com.nic.lgpower.devices.appletv
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.Closeable
@@ -128,10 +130,52 @@ class CompanionLoopbackTest {
         }
     }
 
+    @Test
+    fun `high-bit remote _sid round-trips through disconnectGracefully and exposes RTI session key`() {
+        // Remote _sid with bit 31 set produces a negative signed 64-bit sessionId (bit 63 set)
+        FakeAppleTvServer(pin = "2468", remoteSid = 0x8000_1234L).use { server ->
+            val session = AppleTvPairingSession.start("127.0.0.1", server.port, "TV Power Test")
+            val creds = (session.submitPin("2468") as AppleTvPairingSession.PinResult.Success).credentials
+            val client = CompanionClient("127.0.0.1", server.port, creds, "TV Power Test")
+            val focusOn = CountDownLatch(1)
+            val focusOff = CountDownLatch(1)
+            client.onKeyboardFocusChanged = { focused ->
+                if (focused) focusOn.countDown() else focusOff.countDown()
+            }
+            client.connect()
+            assertTrue("Expected negative signed 64-bit sessionId (bit 63 set), got ${client.sessionId}", client.sessionId < 0L)
+            assertNull(client.currentRtiSessionKey())
+
+            server.pushEvent("_tiStarted", mapOf("_tiV" to 1L, "_tiD" to AppleTvCodecsTest.TISTART_VECTOR.hexToBytes()))
+            assertTrue(focusOn.await(3, TimeUnit.SECONDS))
+            assertNotNull(client.currentRtiSessionKey())
+
+            server.pushEvent("_tiStopped", emptyMap())
+            assertTrue(focusOff.await(3, TimeUnit.SECONDS))
+            assertNull(client.currentRtiSessionKey())
+
+            // Must encode _sid via OpackUInt64 without throwing IllegalArgumentException
+            client.disconnectGracefully()
+            assertTrue("Expected server to receive _sessionStop", server.receivedSessionStop.get())
+        }
+    }
+
+    @Test
+    fun `pairing session closes cleanly after InvalidPin so subsequent submit returns TimedOut`() {
+        FakeAppleTvServer(pin = "7777").use { server ->
+            val session = AppleTvPairingSession.start("127.0.0.1", server.port, "TV Power Test")
+            val first = session.submitPin("0000")
+            assertTrue("Expected InvalidPin, got $first", first is AppleTvPairingSession.PinResult.InvalidPin)
+            val second = session.submitPin("7777")
+            assertTrue("Expected TimedOut after closed session, got $second", second is AppleTvPairingSession.PinResult.TimedOut)
+        }
+    }
+
     /** Minimal spec-accurate in-memory Apple TV Companion Link server for JVM tests. */
     private class FakeAppleTvServer(
         private val pin: String,
         private val corruptVerifySignature: Boolean = false,
+        private val remoteSid: Long = 0x1234L,
     ) : Closeable {
         private val serverSocket = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         val port: Int get() = serverSocket.localPort
@@ -146,6 +190,7 @@ class CompanionLoopbackTest {
         val receivedTouchPhases = CopyOnWriteArrayList<Long>()
         val launchedBundleIds = CopyOnWriteArrayList<String>()
         val receivedTiPayloads = CopyOnWriteArrayList<ByteArray>()
+        val receivedSessionStop = AtomicBoolean(false)
 
         @Volatile private var activeOutput: OutputStream? = null
         @Volatile private var activeServerEncryptKey: ByteArray? = null
@@ -432,7 +477,11 @@ class CompanionLoopbackTest {
                             }
 
                             val replyContent: Map<String, Any?> = when (id) {
-                                "_sessionStart" -> mapOf("_sid" to 0x1234L)
+                                "_sessionStart" -> mapOf("_sid" to remoteSid)
+                                "_sessionStop" -> {
+                                    receivedSessionStop.set(true)
+                                    emptyMap()
+                                }
                                 "_hidC" -> {
                                     val state = (content["_hBtS"] as Number).toLong()
                                     val cmd = (content["_hidC"] as Number).toLong()

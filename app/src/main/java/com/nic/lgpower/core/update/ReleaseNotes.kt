@@ -11,6 +11,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(135, "1.76.1", "2026-12-28", listOf(
+            "Hardened Apple TV Companion Link stability & compatibility: fixed OPACK back-reference table alignment and unsigned 64-bit session ID (_sid) encoding on disconnect, enforced RFC 7748 X25519 low-order key rejection and constant-time SRP verification, hardened BinaryPlist bounds/recursion checks, added Android 14+ IPv4-preferred Bonjour resolution & bracketed IPv6 host:port support, and added single-flight reconnects with automatic port re-resolution after Apple TV reboots",
+            "Fixed Setup, Main, QuickPad, and Settings edge cases: preserved Apple TV pairing state across rotation, fixed Quick Setup default shortcuts for Plex, Jellyfin, and Vizio, fixed QuickPad Inputs tab for Jellyfin & Demo Mode, isolated Demo Mode from accidental LAN requests, excluded transient app-update keys from .tvpower backups, and prevented touch drag-out misfires on dual-press OK/Home buttons",
+            "Reduced release APK size & improved internal abstractions: extracted shared ChaCha20-Poly1305 AEAD, unified Settings app/shortcut loading through RemoteDriverRegistry, pruned bundled crypto classes & tuned R8 rules with R8-safe diagnostic labels",
+        )),
         Release(134, "1.76.0", "2026-12-28", listOf(
             "Added Apple TV (Beta) support over local Companion Link Wi-Fi (_companion-link._tcp.): Bonjour discovery (filtering out Macs & HomePods) with automatic ephemeral-port re-resolution after reboots, 4-digit PIN HAP SRP-6a pairing with Ed25519 signature verification, and encrypted ChaCha20-Poly1305 OPACK sessions",
             "Full Apple TV remote controls: D-Pad & Swipe Pad (tap OK vs. hold OK for context/edit menu, hold Home for Control Center), media skip, Siri button, wake/sleep, installed app shortcuts + custom bundle ID / URL deep links, live RTI keyboard input with focus detection & pre-fill/clear, TV HDMI Link, Volume Passthrough, QuickPad one-tap re-pair, and Demo Mode preview",
@@ -46,10 +51,6 @@ object ReleaseNotes {
         )),
         Release(126, "1.73.3", "2026-12-26", listOf(
             "Fixed Kodi remote OK, D-Pad (Up/Down/Left/Right), Back, and Play/Pause buttons to match native Android TV remote behavior: routes OK, D-Pad, and Back through Kodi 19+'s Input.ButtonEvent (KB keymap) so OK opens the playback OSD during fullscreen video (and selects buttons when OSD or menus are open), D-Pad seeks/navigates via Kodi's active window keymap, Back closes OSD or exits fullscreen cleanly, and Play/Pause starts the highlighted menu item when idle — with automatic fallbacks for older Kodi (< 19)",
-        )),
-        Release(125, "1.73.2", "2026-12-26", listOf(
-            "Fixed in-app Download & Install failing to open the Android package installer on the first try on low-RAM / Android Go tablets (such as Lenovo TB-7306F): switched to Android's native PackageInstaller.Session API with foreground-aware launch, automatic hardened ACTION_VIEW fallback, cached verified APK reuse, and automatic install resumption after granting 'Install unknown apps'",
-            "Filtered the in-app update dialog's 'What's new' summary to show only Android App changes (hiding PC Server bullets and version headers) and reorganized GitHub Release notes so Android App changes appear above PC Server changes",
         )),
     )
 }

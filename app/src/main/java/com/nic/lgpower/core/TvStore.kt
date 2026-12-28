@@ -90,6 +90,10 @@ object TvStore {
             val trimmed = ip.trim()
             if (capabilities.hasHostPortAddress) {
                 val noScheme = trimmed.removePrefix("http://").removePrefix("https://").substringBefore('/')
+                if (noScheme.startsWith('[')) {
+                    val close = noScheme.indexOf(']')
+                    if (close > 1) return noScheme.substring(1, close).trim()
+                }
                 val colon = noScheme.lastIndexOf(':')
                 if (colon > 0 && noScheme.indexOf(':') == colon) return noScheme.substring(0, colon).trim()
                 return noScheme.trim()

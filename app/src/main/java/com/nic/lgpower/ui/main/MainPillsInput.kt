@@ -521,19 +521,23 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             },
             onOkHoldStart = {
                 pulseSwipeCue(R.id.iv_swipe_center, 0.45f)
-                if (shieldMode) {
+                if (shieldMode && !isDemoActive()) {
                     sendKeyCommand(haptic = false) { shieldClient.sendKey(ShieldProto.KEYCODE_DPAD_CENTER, ShieldProto.DIR_START_LONG) }
                 } else if (appleTvMode) {
-                    sendKeyCommand(haptic = false) {
-                        val active = TvStore.active(appPrefs) ?: return@sendKeyCommand com.nic.lgpower.core.CommandResult.Error("No active Apple TV")
-                        com.nic.lgpower.devices.appletv.AppleTvDriver.sendSelectHold(this, appPrefs, active)
+                    if (isDemoActive()) {
+                        showDemoAction("OK (Hold)")
+                    } else {
+                        sendKeyCommand(haptic = false) {
+                            val active = TvStore.active(appPrefs) ?: return@sendKeyCommand com.nic.lgpower.core.CommandResult.Error("No active Apple TV")
+                            com.nic.lgpower.devices.appletv.AppleTvDriver.sendSelectHold(this, appPrefs, active)
+                        }
                     }
                 } else {
                     sendKeyCommand(haptic = false) { dispatchActiveRemoteKey(RemoteKey.OK) }
                 }
             },
             onOkHoldEnd = {
-                if (shieldMode) {
+                if (shieldMode && !isDemoActive()) {
                     sendShieldKeyRelease(ShieldProto.KEYCODE_DPAD_CENTER)
                 }
             },
@@ -896,14 +900,15 @@ internal fun MainActivity.setShieldHoldButton(
         }
     }
     view.setOnClickListener {
-        if (!shieldMode) onWebOsClick()
+        if (!(shieldMode && !isDemoActive())) onWebOsClick()
     }
     view.setOnTouchListener { v, event ->
+        val shieldActive = shieldMode && !isDemoActive()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (shieldMode) releaseAllActiveHolds()
+                if (shieldActive) releaseAllActiveHolds()
                 animPress(v)
-                if (!shieldMode) return@setOnTouchListener false
+                if (!shieldActive) return@setOnTouchListener false
                 v.isPressed = true
                 v.parent?.requestDisallowInterceptTouchEvent(true)
                 held = true
@@ -917,7 +922,7 @@ internal fun MainActivity.setShieldHoldButton(
                 true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (held || shieldMode) {
+                if (held || shieldActive) {
                     releaseShieldHold()
                     true
                 } else {
@@ -935,8 +940,10 @@ internal fun MainActivity.setDualPressButton(
     onShortPress: () -> Unit,
     onLongPress: () -> Unit,
     shieldHoldKeyCode: Int? = null,
+    hasDistinctLongPress: () -> Boolean = { true },
 ) {
     val handler = Handler(Looper.getMainLooper())
+    val slop = android.view.ViewConfiguration.get(view.context).scaledTouchSlop.toFloat()
     var downActive = false
     var longTriggered = false
     var shieldHeld = false
@@ -963,29 +970,47 @@ internal fun MainActivity.setDualPressButton(
         if (!downActive) onShortPress()
     }
     view.setOnTouchListener { v, event ->
+        val shieldActive = shieldMode && !isDemoActive()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (shieldMode) releaseAllActiveHolds()
+                if (shieldActive) releaseAllActiveHolds()
+                v.drawableHotspotChanged(event.x, event.y)
                 animPress(v)
                 v.isPressed = true
                 v.parent?.requestDisallowInterceptTouchEvent(true)
                 downActive = true
                 longTriggered = false
                 activeHoldReleases[v] = cancelDown
-                if (shieldMode && shieldHoldKeyCode != null) {
+                if (shieldActive && shieldHoldKeyCode != null) {
                     shieldHeld = true
                     sendKeyCommand { shieldClient.sendKey(shieldHoldKeyCode, ShieldProto.DIR_START_LONG) }
                 }
-                handler.postDelayed(
-                    longRunnable,
-                    android.view.ViewConfiguration.getLongPressTimeout().toLong(),
-                )
+                if (shieldHeld || hasDistinctLongPress()) {
+                    handler.postDelayed(
+                        longRunnable,
+                        android.view.ViewConfiguration.getLongPressTimeout().toLong(),
+                    )
+                }
+                true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (downActive) {
+                    v.drawableHotspotChanged(event.x, event.y)
+                    val outside = event.x < -slop || event.y < -slop ||
+                        event.x > v.width + slop || event.y > v.height + slop
+                    if (outside && !shieldHeld) {
+                        cancelDown()
+                    }
+                }
                 true
             }
             MotionEvent.ACTION_UP -> {
                 val fireShort = downActive && !longTriggered && !shieldHeld
                 cancelDown()
-                if (fireShort) onShortPress()
+                if (fireShort) {
+                    v.playSoundEffect(android.view.SoundEffectConstants.CLICK)
+                    onShortPress()
+                }
                 true
             }
             MotionEvent.ACTION_CANCEL -> {

@@ -4,8 +4,10 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.os.Build
 import com.nic.lgpower.core.network.LanHostValidator
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -19,7 +21,8 @@ import java.util.concurrent.atomic.AtomicReference
  * Macs and HomePods also advertise `_companion-link._tcp.`; this scanner filters them out
  * using the `rpMd` TXT attribute (`AppleTV*`) or, if `rpMd` is absent, the PIN-pairable flag
  * bit (`rpFl & 0x4000`). Holds a `MulticastLock` while scanning so Wi-Fi radios receive mDNS
- * responses reliably across Android devices.
+ * responses reliably across Android devices, and uses `registerServiceInfoCallback` on API 34+
+ * to prefer private IPv4 over IPv6 when both A and AAAA records are advertised.
  */
 internal object AppleTvDiscovery {
 
@@ -27,7 +30,7 @@ internal object AppleTvDiscovery {
     private const val TXT_MODEL = "rpMd"
     private const val TXT_FLAGS = "rpFl"
     /** `pyatv` `PAIRING_WITH_PIN_SUPPORTED_MASK` — set on Apple TVs, not on Macs/HomePods. */
-    private const val PAIRABLE_MASK = 0x4000
+    private const val PAIRABLE_MASK = 0x4000L
     private const val DEFAULT_SCAN_MS = 3_500L
 
     data class FoundAppleTv(
@@ -37,7 +40,8 @@ internal object AppleTvDiscovery {
         val serviceName: String,
         val model: String? = null,
     ) {
-        val hostPort: String get() = "$ip:$port"
+        val hostPort: String
+            get() = if (ip.contains(':') && !ip.startsWith('[')) "[$ip]:$port" else "$ip:$port"
     }
 
     /** Pure filter helper (unit-testable without Android NSD). */
@@ -47,20 +51,31 @@ internal object AppleTvDiscovery {
             return trimmedModel.startsWith("AppleTV", ignoreCase = true)
         }
         val flags = parseHexFlags(flagsRaw)
-        return (flags and PAIRABLE_MASK) != 0
+        return (flags and PAIRABLE_MASK) != 0L
     }
 
-    internal fun parseHexFlags(flagsRaw: String?): Int {
+    internal fun parseHexFlags(flagsRaw: String?): Long {
         val cleaned = flagsRaw?.trim()?.removePrefix("0x")?.removePrefix("0X").orEmpty()
-        if (cleaned.isEmpty()) return 0
-        return cleaned.toIntOrNull(16) ?: 0
+        if (cleaned.isEmpty()) return 0L
+        return cleaned.toLongOrNull(16) ?: 0L
+    }
+
+    /** Selects the best private LAN address from [candidates], preferring IPv4 over IPv6. */
+    internal fun pickBestLanIp(candidates: List<InetAddress>): String? {
+        val privateV4 = candidates.filterIsInstance<Inet4Address>()
+            .mapNotNull { it.hostAddress?.trim() }
+            .firstOrNull { ip -> ip.isNotEmpty() && LanHostValidator.isPrivateLanHost(ip) }
+        if (privateV4 != null) return privateV4
+        return candidates
+            .mapNotNull { it.hostAddress?.trim() }
+            .firstOrNull { ip -> ip.isNotEmpty() && LanHostValidator.isPrivateLanHost(ip) }
     }
 
     fun discover(context: Context, scanMs: Long = DEFAULT_SCAN_MS): List<FoundAppleTv> {
         val found = ConcurrentHashMap<String, FoundAppleTv>()
         scan(context, scanMs) { dev ->
             found[dev.serviceName] = dev
-            false // keep scanning until scanMs
+            false
         }
         return found.values.sortedBy { it.name.lowercase() }
     }
@@ -77,19 +92,19 @@ internal object AppleTvDiscovery {
         timeoutMs: Long = 4_000L,
     ): FoundAppleTv? {
         val targetService = serviceName?.trim().orEmpty()
-        val targetHost = hostHint?.trim().orEmpty()
+        val targetHost = hostHint?.trim()?.removePrefix("[")?.removeSuffix("]").orEmpty()
         if (targetService.isEmpty() && targetHost.isEmpty()) return null
 
         val match = AtomicReference<FoundAppleTv?>(null)
         scan(context, timeoutMs) { dev ->
             val matched = when {
                 targetService.isNotEmpty() && dev.serviceName.equals(targetService, ignoreCase = true) -> true
-                targetHost.isNotEmpty() && dev.ip == targetHost -> true
+                targetHost.isNotEmpty() && dev.ip.equals(targetHost, ignoreCase = true) -> true
                 else -> false
             }
             if (matched) {
                 match.set(dev)
-                true // stop early
+                true
             } else {
                 false
             }
@@ -97,7 +112,6 @@ internal object AppleTvDiscovery {
         return match.get()
     }
 
-    @Suppress("DEPRECATION")
     private fun scan(
         context: Context,
         durationMs: Long,
@@ -122,9 +136,23 @@ internal object AppleTvDiscovery {
         val stopped = AtomicBoolean(false)
         val earlyStopLatch = CountDownLatch(1)
         val seenNames = ConcurrentHashMap.newKeySet<String>()
-        val resolveWorker = Executors.newSingleThreadExecutor()
+        val resolveWorker = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "TVPower-AppleTV-Nsd").apply { isDaemon = true }
+        }
+        val activeApi34Callbacks = ConcurrentHashMap<String, NsdManager.ServiceInfoCallback>()
 
-        fun resolveNext(info: NsdServiceInfo) {
+        fun handleResolved(serviceInfo: NsdServiceInfo) {
+            if (stopped.get()) return
+            val dev = parseResolvedService(serviceInfo) ?: return
+            if (stopped.get()) return
+            if (onFound(dev)) {
+                stopped.set(true)
+                earlyStopLatch.countDown()
+            }
+        }
+
+        @Suppress("DEPRECATION")
+        fun resolveLegacy(info: NsdServiceInfo) {
             if (stopped.get()) return
             runCatching {
                 resolveWorker.submit {
@@ -138,19 +166,42 @@ internal object AppleTvDiscovery {
 
                             override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
                                 try {
-                                    val dev = parseResolvedService(serviceInfo)
-                                    if (dev != null && onFound(dev)) {
-                                        stopped.set(true)
-                                        earlyStopLatch.countDown()
-                                    }
+                                    handleResolved(serviceInfo)
                                 } finally {
                                     resolveLatch.countDown()
                                 }
                             }
                         })
                     }.onFailure { resolveLatch.countDown() }
-                    resolveLatch.await(1_500L, TimeUnit.MILLISECONDS)
+                    try {
+                        resolveLatch.await(1_500L, TimeUnit.MILLISECONDS)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                    }
                 }
+            }
+        }
+
+        fun resolveApi34(info: NsdServiceInfo) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || stopped.get()) return
+            val key = info.serviceName.trim()
+            val callback = object : NsdManager.ServiceInfoCallback {
+                override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
+                    activeApi34Callbacks.remove(key)
+                }
+
+                override fun onServiceUpdated(serviceInfo: NsdServiceInfo) {
+                    handleResolved(serviceInfo)
+                }
+
+                override fun onServiceLost() = Unit
+                override fun onServiceInfoCallbackUnregistered() = Unit
+            }
+            activeApi34Callbacks[key] = callback
+            runCatching {
+                nsd.registerServiceInfoCallback(info, resolveWorker, callback)
+            }.onFailure {
+                activeApi34Callbacks.remove(key)
             }
         }
 
@@ -168,7 +219,11 @@ internal object AppleTvDiscovery {
                 if (!svcType.equals(SERVICE_TYPE.trimEnd('.'), ignoreCase = true)) return
                 val name = serviceInfo.serviceName.trim()
                 if (name.isNotEmpty() && seenNames.add(name)) {
-                    resolveNext(serviceInfo)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        resolveApi34(serviceInfo)
+                    } else {
+                        resolveLegacy(serviceInfo)
+                    }
                 }
             }
         }
@@ -176,11 +231,19 @@ internal object AppleTvDiscovery {
         try {
             nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
             earlyStopLatch.await(durationMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
         } catch (_: Exception) {
             // Discovery aborted or NSD unavailable
         } finally {
             stopped.set(true)
             runCatching { nsd.stopServiceDiscovery(listener) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                activeApi34Callbacks.values.forEach { cb ->
+                    runCatching { nsd.unregisterServiceInfoCallback(cb) }
+                }
+                activeApi34Callbacks.clear()
+            }
             resolveWorker.shutdownNow()
             runCatching { multicastLock?.let { if (it.isHeld) it.release() } }
         }
@@ -190,12 +253,12 @@ internal object AppleTvDiscovery {
     private fun parseResolvedService(info: NsdServiceInfo): FoundAppleTv? {
         val port = info.port
         if (port !in 1..65535) return null
-        val hostAddr = info.host
-        val ip = when {
-            hostAddr is Inet4Address -> hostAddr.hostAddress
-            else -> hostAddr?.hostAddress
-        }?.trim().orEmpty()
-        if (ip.isEmpty() || !LanHostValidator.isPrivateLanHost(ip)) return null
+        val candidates: List<InetAddress> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            info.hostAddresses
+        } else {
+            listOfNotNull(info.host)
+        }
+        val ip = pickBestLanIp(candidates) ?: return null
 
         val attrs = info.attributes
         val model = attrs[TXT_MODEL]?.toString(Charsets.UTF_8)?.trim()

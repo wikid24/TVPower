@@ -486,16 +486,18 @@ internal fun SetupActivity.selectAppleTv(ipOrHostPort: String, suggestedName: St
     showPairingScreen(ipOrHostPort, connecting = true, deviceType = TvStore.TYPE_APPLE_TV)
     pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
     val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
-    var activeSession: com.nic.lgpower.devices.appletv.AppleTvPairingSession? = null
+    val activeSession = java.util.concurrent.atomic.AtomicReference<com.nic.lgpower.devices.appletv.AppleTvPairingSession?>(null)
+    fun closeActiveSessionAsync() {
+        val s = activeSession.getAndSet(null) ?: return
+        AppExecutors.io { s.close() }
+    }
     stopPairing = {
         cancelled.set(true)
-        activeSession?.close()
-        activeSession = null
+        closeActiveSessionAsync()
     }
     pairingTimeout = Runnable {
         cancelled.set(true)
-        activeSession?.close()
-        activeSession = null
+        closeActiveSessionAsync()
         stopPairing = null
         showPairingFailed(ipOrHostPort, deviceType = TvStore.TYPE_APPLE_TV, suggestedName = suggestedName)
     }.also { timeoutHandler.postDelayed(it, 15_000) }
@@ -503,44 +505,60 @@ internal fun SetupActivity.selectAppleTv(ipOrHostPort: String, suggestedName: St
     AppExecutors.io {
         try {
             var (host, port) = com.nic.lgpower.devices.appletv.AppleTvCredentialsStore.parseHostPort(ipOrHostPort)
-            var resolvedServiceName = udns[ipOrHostPort] ?: suggestedName
+            var resolvedServiceName = udns[ipOrHostPort]
+                ?: repairAppleTvId?.let { id -> TvStore.list(prefs).firstOrNull { it.id == id }?.udn?.takeIf { it.isNotBlank() } }
+                ?: suggestedName
             var resolvedName = suggestedName
-            if (port !in 1..65535) {
+
+            fun resolveViaBonjour(): Boolean {
                 val found = com.nic.lgpower.devices.appletv.AppleTvDiscovery.resolveEndpoint(
                     context = this,
-                    serviceName = repairAppleTvId?.let { id -> TvStore.list(prefs).firstOrNull { it.id == id }?.udn },
+                    serviceName = resolvedServiceName,
                     hostHint = host,
                     timeoutMs = 4_500L,
-                )
-                if (found != null) {
-                    host = found.ip
-                    port = found.port
-                    resolvedServiceName = found.serviceName
-                    if (resolvedName.isNullOrBlank()) resolvedName = found.name
-                }
+                ) ?: return false
+                host = found.ip
+                port = found.port
+                resolvedServiceName = found.serviceName
+                if (resolvedName.isNullOrBlank()) resolvedName = found.name
+                return true
+            }
+
+            if (port !in 1..65535) {
+                resolveViaBonjour()
             }
             if (cancelled.get() || addCancelled) return@io
             if (host.isBlank() || port !in 1..65535) {
                 throw java.io.IOException("Could not find Apple TV Companion Link port via Bonjour")
             }
-            val resolvedEndpoint = "$host:$port"
-            val session = com.nic.lgpower.devices.appletv.AppleTvPairingSession.start(
-                host = host,
-                port = port,
-                socketFactory = {
-                    com.nic.lgpower.core.network.LanNetwork.networkForTarget(this, host)
-                        ?.socketFactory?.createSocket() ?: java.net.Socket()
-                },
-            )
+
+            fun openPairingSession(h: String, p: Int): com.nic.lgpower.devices.appletv.AppleTvPairingSession =
+                com.nic.lgpower.devices.appletv.AppleTvPairingSession.start(
+                    host = h,
+                    port = p,
+                    socketFactory = {
+                        com.nic.lgpower.core.network.LanNetwork.networkForTarget(this, h)
+                            ?.socketFactory?.createSocket() ?: java.net.Socket()
+                    },
+                )
+
+            val session = try {
+                openPairingSession(host, port)
+            } catch (firstErr: java.io.IOException) {
+                // Saved port may be stale after an Apple TV reboot — re-resolve via Bonjour and retry once
+                if (cancelled.get() || addCancelled || !resolveViaBonjour()) throw firstErr
+                openPairingSession(host, port)
+            }
             if (cancelled.get() || addCancelled) {
                 session.close()
                 return@io
             }
-            activeSession = session
+            activeSession.set(session)
+            val resolvedEndpoint = if (host.contains(':') && !host.startsWith('[')) "[$host]:$port" else "$host:$port"
             pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
             runOnUiThread {
                 if (cancelled.get() || addCancelled || isFinishing || isDestroyed) {
-                    session.close()
+                    closeActiveSessionAsync()
                     return@runOnUiThread
                 }
                 if (!resolvedServiceName.isNullOrBlank()) {
@@ -588,7 +606,11 @@ private fun SetupActivity.showAppleTvPinPrompt(
         submitLabel = getString(R.string.common_pair),
     )
 
-    stopPairing = { session.close() }
+    val pinCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+    stopPairing = {
+        pinCancelled.set(true)
+        AppExecutors.io { session.close() }
+    }
 
     val submit = {
         val pin = pinField.text.toString().trim()
@@ -602,7 +624,7 @@ private fun SetupActivity.showAppleTvPinPrompt(
             AppExecutors.io {
                 val res = session.submitPin(pin)
                 runOnUiThread {
-                    if (addCancelled || isFinishing || isDestroyed) return@runOnUiThread
+                    if (pinCancelled.get() || addCancelled || isFinishing || isDestroyed) return@runOnUiThread
                     when (res) {
                         is com.nic.lgpower.devices.appletv.AppleTvPairingSession.PinResult.Success -> {
                             (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
@@ -640,11 +662,14 @@ private fun SetupActivity.showAppleTvPinPrompt(
                             }
                         }
                         is com.nic.lgpower.devices.appletv.AppleTvPairingSession.PinResult.InvalidPin -> {
-                            pinSubmit.isEnabled = true
-                            pinSubmit.text = getString(R.string.common_pair)
-                            pinError.text = getString(R.string.setup_apple_tv_pin_mismatch)
-                            pinError.visibility = View.VISIBLE
-                            pinField.selectAll()
+                            // tvOS ends the HAP pairing session on wrong PIN — show Retry to request a fresh PIN
+                            pinGroup.visibility = View.GONE
+                            showPairingFailed(
+                                endpoint,
+                                deviceType = TvStore.TYPE_APPLE_TV,
+                                suggestedName = suggestedName,
+                                customError = getString(R.string.setup_apple_tv_pin_mismatch),
+                            )
                         }
                         is com.nic.lgpower.devices.appletv.AppleTvPairingSession.PinResult.TimedOut -> {
                             pinGroup.visibility = View.GONE
