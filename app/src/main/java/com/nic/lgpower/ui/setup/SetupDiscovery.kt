@@ -97,7 +97,7 @@ internal fun SetupActivity.startDiscovery() {
             }
         }
 
-        val latch = java.util.concurrent.CountDownLatch(13)
+        val latch = java.util.concurrent.CountDownLatch(14)
         fun launchProbe(block: () -> Unit) {
             AppExecutors.io {
                 try {
@@ -149,6 +149,13 @@ internal fun SetupActivity.startDiscovery() {
             found.forEach { accumulator.addCandidateHost(it.ip) }
             recordDevices(found.map { f ->
                 DiscoveredDevice(f.ip, f.name.ifBlank { "Fire TV" }, null, TvStore.TYPE_FIRE_TV)
+            })
+        }
+        launchProbe {
+            val found = com.nic.lgpower.devices.appletv.AppleTvDiscovery.discover(this)
+            recordDevices(found.map { a ->
+                udns[a.hostPort] = a.serviceName
+                DiscoveredDevice(a.hostPort, a.name, a.serviceName, TvStore.TYPE_APPLE_TV)
             })
         }
         launchProbe {
@@ -339,6 +346,7 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>, scanning:
                         TvStore.TYPE_SAMSUNG -> selectSamsung(dev.ip, dev.name)
                         TvStore.TYPE_ROKU -> selectRoku(dev.ip, dev.name)
                         TvStore.TYPE_FIRE_TV -> selectFireTv(dev.ip, dev.name)
+                        TvStore.TYPE_APPLE_TV -> selectAppleTv(dev.ip, dev.name)
                         TvStore.TYPE_VIZIO -> selectVizio(dev.ip, dev.name)
                         TvStore.TYPE_SONY -> selectSony(dev.ip, dev.name)
                         TvStore.TYPE_KODI -> selectKodi(dev.ip, dev.name)
@@ -359,6 +367,7 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>, scanning:
             TvStore.TYPE_SAMSUNG -> "Samsung TV"
             TvStore.TYPE_ROKU -> if (rokuInfos[dev.ip]?.isTv == true) "Roku TV" else "Roku"
             TvStore.TYPE_FIRE_TV -> "Amazon Fire TV"
+            TvStore.TYPE_APPLE_TV -> "Apple TV (Beta)"
             TvStore.TYPE_VIZIO -> "Vizio SmartCast TV"
             TvStore.TYPE_SONY -> "Sony Bravia TV"
             TvStore.TYPE_KODI -> "Kodi Media Center"
@@ -472,6 +481,7 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
     val btnPlex = findViewById<android.widget.Button>(R.id.btn_manual_type_plex)
     val btnJellyfin = findViewById<android.widget.Button>(R.id.btn_manual_type_jellyfin)
     val btnShield = findViewById<android.widget.Button>(R.id.btn_manual_type_shield)
+    val btnAppleTv = findViewById<android.widget.Button>(R.id.btn_manual_type_apple_tv)
     val btnWifiPc = findViewById<android.widget.Button>(R.id.btn_manual_type_wifi_pc)
     val btnLights = findViewById<android.widget.Button>(R.id.btn_manual_type_lights)
     val hint = findViewById<TextView>(R.id.manual_ip_hint)
@@ -508,6 +518,7 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
         applyButton(btnPlex, theme, accent = manualType == TvStore.TYPE_PLEX)
         applyButton(btnJellyfin, theme, accent = manualType == TvStore.TYPE_JELLYFIN)
         applyButton(btnShield, theme, accent = manualType == TvStore.TYPE_SHIELD)
+        applyButton(btnAppleTv, theme, accent = manualType == TvStore.TYPE_APPLE_TV)
         applyButton(btnWifiPc, theme, accent = manualType == TvStore.TYPE_WIFI_PC)
         applyButton(btnLights, theme, accent = manualType == TvStore.TYPE_SMART_HOME)
         when (manualType) {
@@ -521,6 +532,10 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
             }
             TvStore.TYPE_JELLYFIN -> {
                 field.hint = "192.168.1.x or 192.168.1.x:8096"
+                field.keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.:")
+            }
+            TvStore.TYPE_APPLE_TV -> {
+                field.hint = "192.168.1.x or 192.168.1.x:49152"
                 field.keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.:")
             }
             TvStore.TYPE_SMART_HOME -> {
@@ -545,6 +560,7 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
             TvStore.TYPE_PLEX -> R.string.setup_manual_hint_plex
             TvStore.TYPE_JELLYFIN -> R.string.setup_manual_hint_jellyfin
             TvStore.TYPE_SHIELD -> R.string.setup_manual_hint_shield
+            TvStore.TYPE_APPLE_TV -> R.string.setup_manual_hint_apple_tv
             TvStore.TYPE_WIFI_PC -> R.string.setup_manual_hint_wifi_pc
             else -> R.string.setup_manual_ip_help
         })
@@ -562,6 +578,7 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
     btnPlex.setOnClickListener { manualType = TvStore.TYPE_PLEX; refreshManualType() }
     btnJellyfin.setOnClickListener { manualType = TvStore.TYPE_JELLYFIN; refreshManualType() }
     btnShield.setOnClickListener { manualType = TvStore.TYPE_SHIELD; refreshManualType() }
+    btnAppleTv.setOnClickListener { manualType = TvStore.TYPE_APPLE_TV; refreshManualType() }
     btnWifiPc.setOnClickListener { manualType = TvStore.TYPE_WIFI_PC; refreshManualType() }
     btnLights.setOnClickListener { manualType = TvStore.TYPE_SMART_HOME; refreshManualType() }
 
@@ -593,6 +610,10 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
             TvStore.TYPE_KODI -> com.nic.lgpower.devices.kodi.KodiProto.parseEndpoint(ip) != null
             TvStore.TYPE_PLEX -> com.nic.lgpower.devices.plex.PlexProto.parseEndpoint(ip) != null
             TvStore.TYPE_JELLYFIN -> com.nic.lgpower.devices.jellyfin.JellyfinProto.parseEndpoint(ip) != null
+            TvStore.TYPE_APPLE_TV -> {
+                val (h, p) = com.nic.lgpower.devices.appletv.AppleTvCredentialsStore.parseHostPort(ip)
+                com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(h) && (p == 0 || p in 1..65535)
+            }
             TvStore.TYPE_SMART_HOME -> HomeAssistantProto.parseEndpoint(ip) != null || com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)
             else -> com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)
         }
@@ -604,6 +625,7 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
                 TvStore.TYPE_SAMSUNG -> selectSamsung(ip, null)
                 TvStore.TYPE_ROKU -> selectRoku(ip, null)
                 TvStore.TYPE_FIRE_TV -> selectFireTv(ip, null)
+                TvStore.TYPE_APPLE_TV -> selectAppleTv(ip, null)
                 TvStore.TYPE_VIZIO -> selectVizio(ip, null)
                 TvStore.TYPE_SONY -> selectSony(ip, null)
                 TvStore.TYPE_KODI -> selectKodi(ip, null)
@@ -618,6 +640,7 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
             val portAllowed = manualType == TvStore.TYPE_KODI ||
                 manualType == TvStore.TYPE_PLEX ||
                 manualType == TvStore.TYPE_JELLYFIN ||
+                manualType == TvStore.TYPE_APPLE_TV ||
                 manualType == TvStore.TYPE_SMART_HOME
             field.error = getString(if (portAllowed) R.string.setup_err_valid_lan_ip_port else R.string.setup_err_valid_ipv4)
         }

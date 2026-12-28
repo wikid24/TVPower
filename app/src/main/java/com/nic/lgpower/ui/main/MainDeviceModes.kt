@@ -84,6 +84,7 @@ internal fun MainActivity.setupTitlePicker() {
                 TvStore.isSamsung(it) -> "${it.name} (Samsung)"
                 TvStore.isRoku(it) -> "${it.name} (Roku)"
                 TvStore.isFireTv(it) -> "${it.name} (Fire TV)"
+                TvStore.isAppleTv(it) -> "${it.name} (Apple TV · Beta)"
                 TvStore.isVizio(it) -> "${it.name} (Vizio)"
                 TvStore.isSony(it) -> "${it.name} (Sony)"
                 TvStore.isKodi(it) -> "${it.name} (Kodi)"

@@ -105,6 +105,9 @@ internal fun MainActivity.startWatching() {
         ShieldClient.disconnectShared()
         com.nic.lgpower.devices.androidtv.ShieldMouseClient.peekInstance()?.disconnect()
     }
+    if (!appleTvMode || isDemoActive()) {
+        com.nic.lgpower.devices.appletv.AppleTvSessionManager.disconnectShared()
+    }
     if (noDeviceMode) {
         setStatus(MainActivity.TvStatus.CHECKING)
         stopWatching = {}
@@ -319,6 +322,56 @@ internal fun MainActivity.startWatching() {
             stopShield()
         }
         updateShieldStatusDot()
+        return
+    }
+    if (appleTvMode) {
+        val activeAtv = TvStore.active(appPrefs)
+        if (activeAtv == null || activeAtv.ip.isBlank()) {
+            setStatus(MainActivity.TvStatus.DISCONNECTED)
+            return
+        }
+        val watchAlive = AtomicBoolean(true)
+        fun applyAtvStatus(st: com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status) {
+            if (!watchAlive.get() || isFinishing || isDestroyed || !appleTvMode || switchGeneration != gen) return
+            setStatus(
+                when (st) {
+                    com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status.CONNECTED -> MainActivity.TvStatus.CONNECTED
+                    com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status.CONNECTING -> MainActivity.TvStatus.CHECKING
+                    com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status.NEEDS_PAIRING -> MainActivity.TvStatus.PAIRING
+                    com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status.DISCONNECTED -> MainActivity.TvStatus.DISCONNECTED
+                },
+            )
+        }
+        val statusCb: (com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status) -> Unit = { st ->
+            runOnUiThread { applyAtvStatus(st) }
+        }
+        val kbdCb: (Boolean) -> Unit = { focused ->
+            if (focused) {
+                runOnUiThread {
+                    if (!watchAlive.get() || !appleTvMode || isDemoActive() || isFinishing || isDestroyed) {
+                        return@runOnUiThread
+                    }
+                    if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                        textInputDialog?.isShowing != true
+                    ) {
+                        showTextInputDialog()
+                    }
+                }
+            }
+        }
+        com.nic.lgpower.devices.appletv.AppleTvSessionManager.addStatusListener(statusCb)
+        com.nic.lgpower.devices.appletv.AppleTvSessionManager.addKeyboardFocusListener(kbdCb)
+        stopWatching = {
+            watchAlive.set(false)
+            com.nic.lgpower.devices.appletv.AppleTvSessionManager.removeStatusListener(statusCb)
+            com.nic.lgpower.devices.appletv.AppleTvSessionManager.removeKeyboardFocusListener(kbdCb)
+        }
+        applyAtvStatus(com.nic.lgpower.devices.appletv.AppleTvSessionManager.status())
+        AppExecutors.io {
+            if (!watchAlive.get()) return@io
+            val (_, st) = com.nic.lgpower.devices.appletv.AppleTvSessionManager.getOrConnect(this, appPrefs, activeAtv)
+            runOnUiThread { applyAtvStatus(st) }
+        }
         return
     }
     // Unified adaptive polling path for all periodic-poll ecosystems

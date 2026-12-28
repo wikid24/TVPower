@@ -16,6 +16,7 @@ import com.nic.lgpower.devices.webos.WakeAction
 @StringRes
 fun RemoteDriver.ProbeReason?.toStringRes(): Int = when (this) {
     RemoteDriver.ProbeReason.ACCEPT_ADB_PROMPT -> R.string.quickpad_accept_adb_fire_tv
+    RemoteDriver.ProbeReason.REPAIR_APPLE_TV -> R.string.quickpad_repair_apple_tv
     RemoteDriver.ProbeReason.CHECK_JELLYFIN_LOGIN -> R.string.quickpad_check_jellyfin_login
     RemoteDriver.ProbeReason.NO_JELLYFIN_PLAYER -> R.string.quickpad_no_jellyfin_player
     RemoteDriver.ProbeReason.CHECK_KODI_LOGIN -> R.string.quickpad_check_kodi_login

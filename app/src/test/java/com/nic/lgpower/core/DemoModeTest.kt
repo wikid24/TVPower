@@ -23,14 +23,15 @@ class DemoModeTest {
         assertEquals(realTv.id, TvStore.activeId(prefs))
         assertFalse(DemoMode.isDemoDevice(realTv))
 
-        // Turn ON Developer Preview Mode -> seeds all 14 ecosystems alongside the real TV
+        // Turn ON Developer Preview Mode -> seeds all 15 ecosystems alongside the real TV
         val seeded = DemoMode.setEnabled(prefs, true)
-        assertEquals(14, seeded)
+        assertEquals(15, seeded)
         assertTrue(DemoMode.isEnabled(prefs))
         val listWithDemos = TvStore.list(prefs)
-        assertEquals(15, listWithDemos.size)
+        assertEquals(16, listWithDemos.size)
         assertTrue(listWithDemos.any { it.id == realTv.id })
         assertTrue(listWithDemos.any { it.type == TvStore.TYPE_FIRE_TV && DemoMode.isDemoDevice(it) })
+        assertTrue(listWithDemos.any { it.type == TvStore.TYPE_APPLE_TV && DemoMode.isDemoDevice(it) })
         assertTrue(listWithDemos.any { it.type == TvStore.TYPE_VIZIO && DemoMode.isDemoDevice(it) })
         assertTrue(listWithDemos.any { it.type == TvStore.TYPE_SONY && DemoMode.isDemoDevice(it) })
         assertTrue(listWithDemos.any { it.type == TvStore.TYPE_KODI && DemoMode.isDemoDevice(it) })
@@ -55,11 +56,11 @@ class DemoModeTest {
         // Switching active device to a demo device and re-enabling is idempotent
         TvStore.switchTo(prefs, DemoMode.demoIdFor(TvStore.TYPE_FIRE_TV))
         assertEquals(0, DemoMode.setEnabled(prefs, true))
-        assertEquals(15, TvStore.list(prefs).size)
+        assertEquals(16, TvStore.list(prefs).size)
 
         // Turn OFF Developer Preview Mode -> removes ONLY demo devices and restores the real active device
         val removed = DemoMode.setEnabled(prefs, false)
-        assertEquals(14, removed)
+        assertEquals(15, removed)
         assertFalse(DemoMode.isEnabled(prefs))
         val remaining = TvStore.list(prefs)
         assertEquals(1, remaining.size)

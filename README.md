@@ -6,7 +6,7 @@
   <a href="docs/PRIVACY.md"><img src="https://img.shields.io/badge/privacy-Policy-16a34a" alt="Privacy Policy"></a>
 </p>
 
-**TV Power** is a free, open-source Android remote for **LG webOS**, **Samsung Tizen**, **Sony Bravia**, **Vizio SmartCast**, **Roku**, **Amazon Fire TV**, **Android TV / Google TV**, **NVIDIA Shield**, **Kodi**, **Plex**, **Jellyfin**, and **PCs (Wi-Fi & Bluetooth)**. Control every screen in your living room from one fast, clean app — no ads, no accounts, nothing tracked.
+**TV Power** is a free, open-source Android remote for **LG webOS**, **Samsung Tizen**, **Sony Bravia**, **Vizio SmartCast**, **Roku**, **Amazon Fire TV**, **Apple TV *(Beta)***, **Android TV / Google TV**, **NVIDIA Shield**, **Kodi**, **Plex**, **Jellyfin**, and **PCs (Wi-Fi & Bluetooth)**. Control every screen in your living room from one fast, clean app — no ads, no accounts, nothing tracked.
 
 📖 **New to TV Power?** Read the full **[User Guide](docs/USER_GUIDE.md)** for a complete walkthrough of Air Mouse, PC Trackpad & Couch Remote, Widgets, QuickPad, Lock Screen Remote, Smart Lights, Themes, and `.tvpower` Backups.
 
@@ -76,6 +76,11 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 ### Amazon Fire TV
 1. On your Fire TV, enable **Settings › My Fire TV › Developer Options › ADB Debugging**.
 2. In TV Power, tap **Add Device**, select your Fire TV, and choose **Always allow** on the TV debugging prompt.
+
+### Apple TV *(Beta)*
+1. Connect your phone and Apple TV to the same Wi-Fi network, and make sure **Settings › AirPlay and Apple Home › Access** allows **Everyone on the Same Network**.
+2. In TV Power, tap **Add Device**, select your discovered **Apple TV (Beta)** (or enter its IP under **Enter IP address manually › Apple TV (Beta)**), and enter the 4-digit PIN displayed on your TV screen.
+3. *(Beta note)* Supports Companion Link navigation, Swipe Pad, OK tap vs long-press, volume (CEC/eARC/AirPlay), media skip, wake/sleep, installed app shortcuts, and live keyboard input. Companion pairing keys stay local to each phone (excluded from `.tvpower` backups) so multiple phones can pair independently. Community testing feedback on tvOS hardware is welcome!
 
 ### Android TV / Google TV & NVIDIA Shield
 1. Connect your phone and TV or streaming box to the same Wi-Fi network.

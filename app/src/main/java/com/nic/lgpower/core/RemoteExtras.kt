@@ -244,6 +244,9 @@ enum class RemoteExtraButton(
             TvStore.TYPE_FIRE_TV -> listOf(
                 REWIND, PLAY_PAUSE, FAST_FORWARD, DEVICE_SETTINGS,
             )
+            TvStore.TYPE_APPLE_TV -> listOf(
+                REWIND, PLAY_PAUSE, FAST_FORWARD, SEARCH, GUIDE, AMBIENT,
+            )
             TvStore.TYPE_SHIELD -> listOf(
                 REWIND, PLAY_PAUSE, FAST_FORWARD,
             )
@@ -264,6 +267,7 @@ enum class RemoteExtraButton(
             TvStore.TYPE_PLEX -> setOf(REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, OSD, CAPTIONS)
             TvStore.TYPE_JELLYFIN -> setOf(REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, OSD, CAPTIONS)
             TvStore.TYPE_FIRE_TV -> setOf(REWIND, PLAY_PAUSE, FAST_FORWARD, DEVICE_SETTINGS)
+            TvStore.TYPE_APPLE_TV -> setOf(REWIND, PLAY_PAUSE, FAST_FORWARD, SEARCH)
             TvStore.TYPE_SHIELD -> setOf(REWIND, PLAY_PAUSE, FAST_FORWARD)
             TvStore.TYPE_ANDROID_TV -> setOf(REWIND, PLAY_PAUSE, FAST_FORWARD, GUIDE)
             else -> emptySet()

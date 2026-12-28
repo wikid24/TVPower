@@ -263,6 +263,38 @@ data class DeviceCapabilities(
             defaultAccentColor = 0xFFFF9900.toInt(),
         )
 
+        val APPLE_TV = DeviceCapabilities(
+            type = TvStore.TYPE_APPLE_TV,
+            displayLabel = "Apple TV (Beta)",
+            shortLabel = "Apple TV",
+            deviceTypeDescription = "Apple TV (Beta · Wi-Fi)",
+            defaultNamePrefix = "Apple TV",
+            category = DeviceCategory.STREAMING_BOX,
+            hasHostPortAddress = true,
+            supportsPower = true,
+            supportsTvNav = true,
+            supportsInputSwitch = false,
+            supportsLiveInputPicker = false,
+            supportsKeyboard = true,
+            supportsColorButtons = false,
+            supportsPictureSound = false,
+            supportsScreenOff = false,
+            supportsMediaSkip = true,
+            supportsPointerTouchpad = false,
+            supportsSwipePad = true,
+            supportsExactVolumeSlider = false,
+            supportsBrightnessPill = false,
+            supportsChannelPill = true,
+            supportsNumpad = false,
+            supportsAppShortcuts = true,
+            supportsAutoHdmiTarget = false,
+            supportsWakeOnLan = false,
+            supportsStop = false,
+            supportsGuide = true,
+            supportsSearch = true,
+            defaultAccentColor = 0xFF8E8E93.toInt(),
+        )
+
         val VIZIO = DeviceCapabilities(
             type = TvStore.TYPE_VIZIO,
             displayLabel = "Vizio TV",
@@ -507,7 +539,7 @@ data class DeviceCapabilities(
 
         val ALL: List<DeviceCapabilities> = listOf(
             WEBOS, SAMSUNG, ROKU, SHIELD, ANDROID_TV,
-            FIRE_TV, VIZIO, SONY, KODI, PLEX, JELLYFIN,
+            FIRE_TV, APPLE_TV, VIZIO, SONY, KODI, PLEX, JELLYFIN,
             PC_WIFI, PC_BLUETOOTH, SMART_HOME,
         )
 

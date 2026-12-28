@@ -76,6 +76,8 @@ class SetupActivity : ComponentActivity() {
     // Re-pairing an existing Bluetooth PC or Shield/Android TV profile in place (keeps shortcuts & settings)
     internal val repairBtId by lazy { intent.getStringExtra(EXTRA_REPAIR_BT_ID)?.takeIf { it.isNotBlank() } }
     internal val repairShieldId by lazy { intent.getStringExtra(EXTRA_REPAIR_SHIELD_ID)?.takeIf { it.isNotBlank() } }
+    internal val repairAppleTvId by lazy { intent.getStringExtra(EXTRA_REPAIR_APPLE_TV_ID)?.takeIf { it.isNotBlank() } }
+    @Volatile internal var pendingAppleTvCredentials: com.nic.lgpower.devices.appletv.HapCredentials? = null
     // Set once the new device is saved; until then backing out must restore the device that was active,
     // even after pairing has already overwritten the live connection prefs
     internal var added = false
@@ -207,7 +209,7 @@ class SetupActivity : ComponentActivity() {
                 startDiscovery()
             }
         }
-        repairModeActive = repairTarget != null || repairShieldTarget != null || repairVizioId != null
+        repairModeActive = repairTarget != null || repairShieldTarget != null || repairVizioId != null || repairAppleTvId != null
         val backCb = object : androidx.activity.OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
                 when (currentScreen) {
@@ -230,6 +232,7 @@ class SetupActivity : ComponentActivity() {
         setupBackCallback = backCb
         onBackPressedDispatcher.addCallback(this, backCb)
         val repairVizioTarget = repairVizioId?.let { id -> TvStore.list(prefs).firstOrNull { it.id == id } }
+        val repairAppleTvTarget = repairAppleTvId?.let { id -> TvStore.list(prefs).firstOrNull { it.id == id } }
         val restoredScreen = savedInstanceState?.getString("setup_screen")
         if (repairTarget != null) {
             openBluetoothPcSetup()
@@ -238,6 +241,9 @@ class SetupActivity : ComponentActivity() {
         } else if (repairVizioTarget != null && repairVizioTarget.ip.isNotBlank()) {
             findViewById<TextView>(R.id.setup_subtitle).text = getString(R.string.setup_repair_device_fmt, repairVizioTarget.name)
             selectVizio(repairVizioTarget.ip, repairVizioTarget.name)
+        } else if (repairAppleTvTarget != null && repairAppleTvTarget.ip.isNotBlank()) {
+            findViewById<TextView>(R.id.setup_subtitle).text = getString(R.string.setup_repair_device_fmt, repairAppleTvTarget.name)
+            selectAppleTv(repairAppleTvTarget.ip, repairAppleTvTarget.name)
         } else if (restoredScreen == Screen.BT_PC.name) {
             openBluetoothPcSetup()
         } else {
@@ -263,7 +269,7 @@ class SetupActivity : ComponentActivity() {
         }
         findViewById<View>(R.id.pin_group).visibility = View.GONE
         findViewById<View>(R.id.kodi_login_group).visibility = View.GONE
-        if (repairShieldId != null || repairVizioId != null) {
+        if (repairShieldId != null || repairVizioId != null || repairAppleTvId != null) {
             finish()
         } else {
             startDiscovery()
@@ -400,6 +406,7 @@ class SetupActivity : ComponentActivity() {
         const val EXTRA_REPAIR_BT_ID = "repair_bt_id"
         const val EXTRA_REPAIR_SHIELD_ID = "repair_shield_id"
         const val EXTRA_REPAIR_VIZIO_ID = "repair_vizio_id"
+        const val EXTRA_REPAIR_APPLE_TV_ID = "repair_apple_tv_id"
         internal const val REQ_BT_PERMS = 401
         internal const val REQ_BT_ENABLE = 402
         internal const val REQ_BT_DISCOVERABLE = 403

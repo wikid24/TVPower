@@ -96,9 +96,16 @@ internal fun SettingsActivity.showAddManualShieldAppDialog() {
         setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
     }
     val isGenericAndroidTv = TvStore.activeIsAndroidTv(prefs)
+    val isAppleTv = TvStore.activeIsAppleTv(prefs)
     val nameField = styledField(getString(R.string.settings_shield_app_name_hint))
     val pkgField = styledField(
-        getString(if (isGenericAndroidTv) R.string.settings_android_tv_app_pkg_hint else R.string.settings_shield_app_pkg_hint)
+        getString(
+            when {
+                isAppleTv -> R.string.settings_apple_tv_app_pkg_hint
+                isGenericAndroidTv -> R.string.settings_android_tv_app_pkg_hint
+                else -> R.string.settings_shield_app_pkg_hint
+            },
+        ),
     )
     wrap.addView(pkgField)
     wrap.addView(nameField, android.widget.LinearLayout.LayoutParams(
@@ -115,7 +122,13 @@ internal fun SettingsActivity.showAddManualShieldAppDialog() {
             if (pkg.isEmpty()) return@setPositiveButton
             val targetDeviceId = TvStore.activeId(prefs)
             AppExecutors.io {
-                val installedMatch = if (!isGenericAndroidTv && shieldClient.isServicePaired()) {
+                val installedMatch = if (isAppleTv) {
+                    val activeAtv = TvStore.active(prefs)
+                    if (activeAtv != null) {
+                        com.nic.lgpower.devices.appletv.AppleTvDriver.listApps(this, prefs, activeAtv)
+                            .first.firstOrNull { it.id == pkg }
+                    } else null
+                } else if (!isGenericAndroidTv && shieldClient.isServicePaired()) {
                     shieldClient.listApps().firstOrNull { it.id == pkg }
                 } else {
                     null
@@ -127,10 +140,17 @@ internal fun SettingsActivity.showAddManualShieldAppDialog() {
                 newApp.iconUrl?.let { AppIconCache.cacheIcon(this, newApp.id, it) }
                 runOnUiThread {
                     if (isFinishing || isDestroyed || TvStore.activeId(prefs) != targetDeviceId) return@runOnUiThread
-                    val current = adapter.selectedApps.ifEmpty { shieldClient.loadShortcuts() }.toMutableList()
+                    val current = adapter.selectedApps.ifEmpty {
+                        if (isAppleTv) com.nic.lgpower.devices.common.DeviceShortcutStore.loadActive(prefs)
+                        else shieldClient.loadShortcuts()
+                    }.toMutableList()
                     if (current.none { it.id == newApp.id }) {
                         current.add(newApp)
-                        shieldClient.saveShortcuts(current)
+                        if (isAppleTv) {
+                            com.nic.lgpower.devices.common.DeviceShortcutStore.saveActive(prefs, current)
+                        } else {
+                            shieldClient.saveShortcuts(current)
+                        }
                         adapter.setApps(current, current)
                         appsGrid.visibility = View.VISIBLE
                         updateSummary(current)
@@ -158,6 +178,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     val isSamsung = TvStore.activeIsSamsung(prefs)
     val isRoku = TvStore.activeIsRoku(prefs)
     val isFireTv = TvStore.activeIsFireTv(prefs)
+    val isAppleTv = TvStore.activeIsAppleTv(prefs)
     val isVizio = TvStore.activeIsVizio(prefs)
     val isSony = TvStore.activeIsSony(prefs)
     val isKodi = TvStore.activeIsKodi(prefs)
@@ -513,7 +534,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         TvStore.isPlex(activeDev) || TvStore.isJellyfin(activeDev) -> getString(R.string.settings_load_library_sections)
         else -> getString(R.string.settings_load_apps)
     }
-    val manualVis = if (isAndroidTvFamily) View.VISIBLE else View.GONE
+    val manualVis = if (isAndroidTvFamily || isAppleTv) View.VISIBLE else View.GONE
     findViewById<View>(R.id.row_add_shield_app).visibility = manualVis
     refreshShortcutStyleToggle()
     syncCardDividers(findViewById(R.id.group_shortcuts))
@@ -533,6 +554,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
             ShieldAdbClient.seedAppColors(prefs, saved)
             saved
         }
+        isAppleTv -> com.nic.lgpower.devices.common.DeviceShortcutStore.loadActive(prefs)
         isVizio -> vizioClient.loadShortcuts()
         isSony -> sonyClient.loadShortcuts()
         isKodi -> kodiClient.loadShortcuts()

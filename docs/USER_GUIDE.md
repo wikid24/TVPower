@@ -29,7 +29,7 @@ Fast, ad-free, open-source Android remote for your TVs, streamers, media centers
 - **Status dot** *(next to the Settings gear)*: **Green** = connected · **Orange** = searching/pairing · **Gray** = checking · **Red** = offline *(tap the dot to reconnect)*.
 
 <details>
-<summary><strong>Supported Devices & Pairing Requirements (14 Ecosystems)</strong></summary>
+<summary><strong>Supported Devices & Pairing Requirements (15 Ecosystems)</strong></summary>
 
 | Device | Discovery | Pairing / Prep | Key Features |
 |---|---|---|---|
@@ -39,6 +39,7 @@ Fast, ad-free, open-source Android remote for your TVs, streamers, media centers
 | **Vizio SmartCast TV** | Port `7345` | Enter 4-digit TV PIN | Exact 0–100 volume slider, live Picture Mode, Sound & Audio Output, live inputs, apps, numpad, captions, info, exit |
 | **Roku TV / Stick** | SSDP | Enable **Mobile App Control** | Live inputs (Roku TV), apps, Replay, Find Remote, Search |
 | **Amazon Fire TV** | ADB `5555` | Enable **ADB Debugging** & allow | D-Pad, media controls, installed apps, Settings |
+| **Apple TV *(Beta)*** | Bonjour (`_companion-link._tcp.`) | 4-digit TV PIN (*AirPlay & Home › Same Network*) | D-Pad, Swipe Pad, OK tap/long-press, media skip, Siri, wake/sleep, installed apps, live RTI keyboard |
 | **NVIDIA Shield** | mDNS | 6-char PIN + optional **Companion** (`8987`) | Voice Search (phone mic), mouse cursor, Air Mouse, live typing, apps |
 | **Android TV / Google TV** | mDNS | 6-char TV PIN | D-Pad, Swipe Pad, live typing, apps & custom deep links |
 | **Kodi** | mDNS / SSDP | Enable **HTTP Remote** (`8080`, optional login) | Library Browser, Now Playing & Expanded Player, Tracks + sync offset, exact volume, add-ons |
@@ -77,7 +78,7 @@ Tap the top-center mode button to cycle pads (set your default per device in **S
 ### Voice Search, Numpad, Keyboard & App Shortcuts
 - **Voice Search *(NVIDIA Shield)*:** Tap the **Voice** mic button (upper-right) to speak directly into Google Assistant and in-app search over LAN. Auto-stops on silence and joins TV-triggered voice prompts automatically.
 - **123 Numpad:** Opens a compact `0–9` dialer with `Ch −`, `Ch +`, `List`, and `Live TV` on supported TVs.
-- **Keyboard:** Live mid-sentence typing on **Shield, Android TV & PC** (auto-pops when a Shield text box focuses without hijacking Gboard); type-and-send on LG, Samsung, Sony, Roku, Fire TV, Kodi & Jellyfin.
+- **Keyboard:** Live mid-sentence typing on **Shield, Android TV & PC** (auto-pops when a Shield or Apple TV text box focuses without hijacking Gboard); type-and-send on LG, Samsung, Sony, Roku, Fire TV, Apple TV (Beta), Kodi & Jellyfin.
 - **App Shortcuts:** Configure under **Settings › App Shortcuts** (drag to reorder, toggle **Large text buttons**). All icons load strictly from your local LAN.
 
 ---

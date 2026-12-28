@@ -1,6 +1,6 @@
 # TVPower — Device Capability & API Comparison Matrix
 
-Developer maintenance reference mapping transport protocols, authentication, live capabilities, UI extra buttons, and hard API limits across all **14 supported ecosystems**.
+Developer maintenance reference mapping transport protocols, authentication, live capabilities, UI extra buttons, and hard API limits across all **15 supported ecosystems**.
 
 > **Single Sources of Truth in Code**
 > - Capability flags: `app/src/main/java/com/nic/lgpower/core/DeviceCapabilities.kt`
@@ -12,7 +12,7 @@ Developer maintenance reference mapping transport protocols, authentication, liv
 
 ---
 
-## 1. Transport, Discovery, Auth & Multi-Phone Identity (All 14 Ecosystems)
+## 1. Transport, Discovery, Auth & Multi-Phone Identity (All 15 Ecosystems)
 
 | Ecosystem (`TvStore` type) | Category | Transport & Ports | Discovery | Pairing / Auth | Multi-Phone Client Identity | Backup-Excluded Keys |
 |---|---|---|---|---|---|---|
@@ -24,6 +24,7 @@ Developer maintenance reference mapping transport protocols, authentication, liv
 | **Android TV / Google TV** (`android_tv`) | TV | TLS `6466` (control) / `6467` (pair) ATV Remote v2 | mDNS | 6-char hex PIN + mutual TLS cert | Per-install TLS cert `CN=tvpower-<8hex>` + unique client name | Cert stored in Android KeyStore / local file (not in prefs) |
 | **NVIDIA Shield** (`shield`) | Streaming | TLS `6466`/`6467` (ATV v2) + optional TCP `8987` (Companion mouse/voice) | mDNS | 6-char hex PIN + optional Companion pair | Unique `CN=tvpower-<8hex>` + unique port-6467 & port-8987 names (auto-rotates legacy `CN=tvpower`) | Cert not in prefs |
 | **Amazon Fire TV** (`fire_tv`) | Streaming | TCP `5555` ADB (RSA key auth) | mDNS / Subnet | On-screen ADB Debugging allow | Per-install RSA keypair | Keypair not in prefs |
+| **Apple TV (Beta)** (`apple_tv`) | Streaming | Ephemeral TCP (`_companion-link._tcp.`, ChaCha20-Poly1305 AEAD + OPACK) | mDNS `_companion-link._tcp.` (`rpMd=AppleTV*` / `rpFl & 0x4000`) | 4-digit TV PIN (HAP SRP-6a Pair-Setup → Pair-Verify) | Per-phone Ed25519 keypair + random `clientId` + `"TV Power (<Model>)"` | `appletv_creds_<id>` (prefix `appletv_creds_`) |
 | **Kodi** (`kodi`) | Media | HTTP `8080` JSON-RPC 2.0 (`/jsonrpc`) | mDNS / SSDP | Optional HTTP Basic Auth | Stateless JSON-RPC (unlimited phones) | — |
 | **Plex Player** (`plex`) | Media | HTTP `32500` (player) / `32400` (PMS) | GDM UDP `32412` / `32414` | Optional `X-Plex-Token` | Per-install `plex_client_identifier` (`X-Plex-Client-Identifier`) | `plex_client_identifier` |
 | **Jellyfin** (`jellyfin`) | Media | HTTP/HTTPS `8096` / `8920` REST | UDP `7359` | Sign-in token or API key | Per-install `DeviceId` (`tvpower-android-<8hex>`) | Generated per-install (not shared) |
@@ -38,26 +39,26 @@ Developer maintenance reference mapping transport protocols, authentication, liv
 
 Legend: **Yes** = implemented & backed by protocol · **Limit** = hard TV/box protocol restriction (intentionally omitted) · **N/A** = not applicable to form factor.
 
-| Capability | LG webOS | Sony Bravia | Vizio SmartCast | Samsung Tizen | Roku TV | Android TV | NVIDIA Shield | Amazon Fire TV |
-|---|---|---|---|---|---|---|---|---|
-| **Power & Wake-on-LAN** | Yes (SSAP + WoL + IR) | Yes (RPC + WoL + IRCC) | Yes (Key + WoL) | Yes (WS + WoL + IR) | Yes (ECP + WoL) | Yes (ATV v2) | Yes (ATV v2) | Yes (ADB) |
-| **Exact Volume Slider (0–100)** | Yes (`LevelWriteQueue`) | Yes (`LevelWriteQueue`) | Yes (`LevelWriteQueue`) | Limit (Vol+/− keys only) | Limit (Vol+/− keys only) | Limit (Vol+/− keys only) | Limit *(steps via ATV v2)* | Limit (Vol+/− keys only) |
-| **Post-Drag Volume Refresh** | Yes | Yes | Yes | N/A | N/A | N/A | N/A | N/A |
-| **OLED / Backlight Pill** | Yes (`LevelWriteQueue`) | Limit | Not wired *(API exists)* | Limit | Limit | Limit | N/A | N/A |
-| **Live Input List & Switch** | Yes (`getExternalInputList`) | Yes (`getCurrentExternalInputsStatus`) | Yes (`devices/name_input`) | Limit (Source key only) | Yes (`query/apps` TV inputs) | Limit (Input key only) | N/A | N/A |
-| **TV HDMI Link Target** | Yes | Yes | Yes | Yes | Yes | Yes | N/A | N/A |
-| **Picture Mode Picker** | Yes *(SDR / HDR10 / Dolby Vision)* | Limit *(no reliable JSON-RPC list)* | Yes *(live TV `ELEMENTS`)* | Limit | Limit | Limit | N/A | N/A |
-| **Sound Mode Picker** | Yes *(inside tabbed Sound sheet)* | Limit | Yes *(EQ inside Sound sheet if exposed)* | Limit | Limit | Limit | N/A | N/A |
-| **Audio Output Switcher** | Yes *(9 outputs + live active check)* | Yes *(`outputTerminal`: Speaker / ARC / HDMI)* | Yes *(`speakers`: Auto / On / Off)* | Limit | Limit | Limit | N/A | N/A |
-| **Screen Off (Audio Only)** | Yes (SSAP + 404 guard + Widget) | Yes (`setPowerSavingMode` + Widget) | Limit | Ambient / Art Mode | Limit | Limit | N/A | N/A |
-| **Keyboard / Text Input** | Type & Send (SSAP + Luna IME) | Type & Send (`setTextForm`) | Limit *(no REST text API)* | Type & Send (Base64 WS) | Type & Send (ECP `Lit_`) | Live mid-sentence IME | Live mid-sentence IME | Type & Send (`adb input text`) |
-| **Voice Search (Phone Mic)** | Limit | Limit | Limit | Limit | Limit | Limit | Yes *(Companion `8987`)* | Limit |
-| **Pointer Touchpad & Air Mouse** | Yes *(native pointer WS)* | Limit | Limit | Limit | Limit | Limit | Yes *(Companion `8987`)* | Limit |
-| **Swipe Pad** | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| **App Shortcuts** | Live LAN apps + icons | Live LAN apps + icons | Curated catalog (`/app/launch`) | Curated + deep launch | Live LAN apps + icons | Curated + custom deep links | Curated + custom deep links | Live installed packages (ADB) |
-| **Numpad (`123`)** | Yes | Yes | Yes | Yes | Yes | Yes | N/A | N/A |
-| **Color Buttons (R/G/Y/B)** | Yes | Yes | Limit | Yes | Limit | Limit | N/A | N/A |
-| **Volume Passthrough Source** | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Capability | LG webOS | Sony Bravia | Vizio SmartCast | Samsung Tizen | Roku TV | Android TV | NVIDIA Shield | Amazon Fire TV | Apple TV (Beta) |
+|---|---|---|---|---|---|---|---|---|---|
+| **Power & Wake-on-LAN** | Yes (SSAP + WoL + IR) | Yes (RPC + WoL + IRCC) | Yes (Key + WoL) | Yes (WS + WoL + IR) | Yes (ECP + WoL) | Yes (ATV v2) | Yes (ATV v2) | Yes (ADB) | Yes *(Companion Wake/Sleep; no WoL)* |
+| **Exact Volume Slider (0–100)** | Yes (`LevelWriteQueue`) | Yes (`LevelWriteQueue`) | Yes (`LevelWriteQueue`) | Limit (Vol+/− keys only) | Limit (Vol+/− keys only) | Limit (Vol+/− keys only) | Limit *(steps via ATV v2)* | Limit (Vol+/− keys only) | Limit *(Vol+/− keys; CEC/eARC)* |
+| **Post-Drag Volume Refresh** | Yes | Yes | Yes | N/A | N/A | N/A | N/A | N/A | N/A |
+| **OLED / Backlight Pill** | Yes (`LevelWriteQueue`) | Limit | Not wired *(API exists)* | Limit | Limit | Limit | N/A | N/A | N/A |
+| **Live Input List & Switch** | Yes (`getExternalInputList`) | Yes (`getCurrentExternalInputsStatus`) | Yes (`devices/name_input`) | Limit (Source key only) | Yes (`query/apps` TV inputs) | Limit (Input key only) | N/A | N/A | N/A |
+| **TV HDMI Link Target** | Yes | Yes | Yes | Yes | Yes | Yes | N/A | N/A | N/A |
+| **Picture Mode Picker** | Yes *(SDR / HDR10 / Dolby Vision)* | Limit *(no reliable JSON-RPC list)* | Yes *(live TV `ELEMENTS`)* | Limit | Limit | Limit | N/A | N/A | N/A |
+| **Sound Mode Picker** | Yes *(inside tabbed Sound sheet)* | Limit | Yes *(EQ inside Sound sheet if exposed)* | Limit | Limit | Limit | N/A | N/A | N/A |
+| **Audio Output Switcher** | Yes *(9 outputs + live active check)* | Yes *(`outputTerminal`: Speaker / ARC / HDMI)* | Yes *(`speakers`: Auto / On / Off)* | Limit | Limit | Limit | N/A | N/A | N/A |
+| **Screen Off (Audio Only)** | Yes (SSAP + 404 guard + Widget) | Yes (`setPowerSavingMode` + Widget) | Limit | Ambient / Art Mode | Limit | Limit | N/A | N/A | Screensaver |
+| **Keyboard / Text Input** | Type & Send (SSAP + Luna IME) | Type & Send (`setTextForm`) | Limit *(no REST text API)* | Type & Send (Base64 WS) | Type & Send (ECP `Lit_`) | Live mid-sentence IME | Live mid-sentence IME | Type & Send (`adb input text`) | Live focus + pre-fill/replace/clear (RTI `bplist00`) |
+| **Voice Search (Phone Mic)** | Limit | Limit | Limit | Limit | Limit | Limit | Yes *(Companion `8987`)* | Limit | Limit *(Siri button only)* |
+| **Pointer Touchpad & Air Mouse** | Yes *(native pointer WS)* | Limit | Limit | Limit | Limit | Limit | Yes *(Companion `8987`)* | Limit | Limit |
+| **Swipe Pad** | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes *(tap OK / hold OK)* |
+| **App Shortcuts** | Live LAN apps + icons | Live LAN apps + icons | Curated catalog (`/app/launch`) | Curated + deep launch | Live LAN apps + icons | Curated + custom deep links | Curated + custom deep links | Live installed packages (ADB) | Live LAN apps + custom bundle ID / URL deep links |
+| **Numpad (`123`)** | Yes | Yes | Yes | Yes | Yes | Yes | N/A | N/A | N/A |
+| **Color Buttons (R/G/Y/B)** | Yes | Yes | Limit | Yes | Limit | Limit | N/A | N/A | N/A |
+| **Volume Passthrough Source** | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 
 ---
 
@@ -135,6 +136,13 @@ Legend: **Yes** = implemented & backed by protocol · **Limit** = hard TV/box pr
 - **Gboard hygiene:** Never send port-8987 IME queries on connect; route D-pad and text input over ATV Remote Protocol v2 (port `6466`) so the Shield never gets stuck on *"Use the keyboard on your mobile device"*.
 - **Multi-phone certs:** `ShieldCert` generates a unique persistent `CN=tvpower-<8hex>` certificate per installation (auto-rotating legacy `CN=tvpower` certs on re-pair) so two phones don't overwrite each other in the Shield's TrustStore.
 
+### Apple TV (Beta) (`devices/appletv/`)
+- **Ephemeral Companion port:** `_companion-link._tcp.` picks a new TCP port after every Apple TV reboot; `AppleTvSessionManager` fast-tries the cached `ip:port` and automatically re-resolves via Bonjour (`AppleTvDiscovery.resolveEndpoint`) and updates `TvStore.updateEndpoint` while preserving `udn` (Bonjour service name).
+- **Discovery filtering:** Macs and HomePods also advertise `_companion-link._tcp.`; `AppleTvDiscovery.isAppleTvTxt` accepts only `rpMd=AppleTV*` (or `rpFl & 0x4000` when `rpMd` is missing) while holding a `WifiManager.MulticastLock`.
+- **Select tap vs. long-press:** A bare `_hidC` Select down+up triggers long-press on tvOS Home (app jiggle). Normal `OK` calls `tapSelect()` (`_hidC` Select down → 20 ms → up → `_hidT` Click at `1000,1000`); holding D-Pad/SwipePad `OK` calls `holdButton(SELECT)`; holding `Home` calls `holdButton(HOME)` (Control Center).
+- **RTI keyboard (`BinaryPlist.kt`):** Real tvOS hardware returns an empty `_tiStart` response and delivers the `NSKeyedArchiver` `_tiD` (`sessionUUID` + `contextBeforeInput`) in pushed `_tiStarted` events; `CompanionClient` caches `_tiD` live and sends `RTIKeyedArchiver` clear/insert `bplist00` payloads.
+- **Per-phone credentials:** HAP keys (`ltpk:ltsk:atvId:clientId`) live in `appletv_creds_<deviceId>`, registered in `DevicePrefKeys` for device-delete cleanup and `.tvpower` backup exclusion.
+
 ### Samsung Tizen / Roku / Fire TV
 - **Samsung Tizen:** Local WebSocket (`8001`/`8002`) is key-code only (no LAN API for exact volume, picture mode, sound mode, or audio output). Frame TV full power-off uses a 3 s hold of `KEY_POWER`.
 - **Roku:** ECP (`8060`) supports keypresses, app launch, live TV inputs, Instant Replay, Find Remote, and Search; no LAN API for exact volume, picture/sound presets, or audio output.
@@ -156,6 +164,7 @@ Default-visible buttons are **bold**; remaining entries are available in **Custo
 | **Android TV** | **Rewind**, **Play/Pause**, **Forward**, **Guide**, 123 |
 | **NVIDIA Shield** | **Rewind**, **Play/Pause**, **Forward** |
 | **Amazon Fire TV** | **Rewind**, **Play/Pause**, **Forward**, **Settings** |
+| **Apple TV (Beta)** | **Rewind**, **Play/Pause**, **Forward**, **Search** *(Siri)*, Guide, Ambient *(Screensaver)* |
 | **Kodi** | **Rewind**, **Play/Pause**, **Stop**, **Forward**, Info, **OSD**, **Tracks** *(Subtitles + Audio + Sync)* |
 | **Plex** | **Rewind**, **Play/Pause**, **Stop**, **Forward**, **OSD**, **Tracks** *(Subtitles + Audio)* |
 | **Jellyfin** | **Rewind**, **Play/Pause**, **Stop**, **Forward**, **OSD**, **Tracks** *(Subtitles + Audio)*, Settings |

@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
     internal val samsungMode: Boolean get() = activeMode.isSamsung
     internal val rokuMode: Boolean get() = activeMode.isRoku
     internal val fireTvMode: Boolean get() = activeMode.isFireTv
+    internal val appleTvMode: Boolean get() = activeMode.isAppleTv
     internal val vizioMode: Boolean get() = activeMode.isVizio
     internal val sonyMode: Boolean get() = activeMode.isSony
     internal val kodiMode: Boolean get() = activeMode.isKodi
@@ -779,9 +780,21 @@ class MainActivity : ComponentActivity() {
         setDpadRepeatListener(findViewById(R.id.btn_right), 1, dpadHl, ShieldProto.KEYCODE_DPAD_RIGHT) { dispatchActiveRemoteKey(RemoteKey.RIGHT) }
         setDpadRepeatListener(findViewById(R.id.btn_down),  2, dpadHl, ShieldProto.KEYCODE_DPAD_DOWN)  { dispatchActiveRemoteKey(RemoteKey.DOWN) }
         setDpadRepeatListener(findViewById(R.id.btn_left),  3, dpadHl, ShieldProto.KEYCODE_DPAD_LEFT)  { dispatchActiveRemoteKey(RemoteKey.LEFT) }
-        setShieldHoldButton(findViewById(R.id.btn_ok), ShieldProto.KEYCODE_DPAD_CENTER) {
-            sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.OK) }
-        }
+        setDualPressButton(
+            view = findViewById(R.id.btn_ok),
+            shieldHoldKeyCode = ShieldProto.KEYCODE_DPAD_CENTER,
+            onShortPress = { sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.OK) } },
+            onLongPress = {
+                if (appleTvMode) {
+                    sendKeyCommand {
+                        val dev = TvStore.active(appPrefs) ?: return@sendKeyCommand CommandResult.Error("No active Apple TV")
+                        com.nic.lgpower.devices.appletv.AppleTvDriver.sendSelectHold(this, appPrefs, dev)
+                    }
+                } else {
+                    sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.OK) }
+                }
+            },
+        )
 
         // Cycles navigation mode (fallback if btn_dpad is ever tapped)
         findViewById<View>(R.id.btn_dpad).setOnClickListener {
@@ -790,9 +803,21 @@ class MainActivity : ComponentActivity() {
         }
 
         // Home / Back / Settings
-        setShieldHoldButton(findViewById(R.id.btn_home), ShieldProto.KEYCODE_HOME) {
-            sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.HOME) }
-        }
+        setDualPressButton(
+            view = findViewById(R.id.btn_home),
+            shieldHoldKeyCode = ShieldProto.KEYCODE_HOME,
+            onShortPress = { sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.HOME) } },
+            onLongPress = {
+                if (appleTvMode) {
+                    sendKeyCommand {
+                        val dev = TvStore.active(appPrefs) ?: return@sendKeyCommand CommandResult.Error("No active Apple TV")
+                        com.nic.lgpower.devices.appletv.AppleTvDriver.sendHomeHold(this, appPrefs, dev)
+                    }
+                } else {
+                    sendKeyCommand { dispatchActiveRemoteKey(RemoteKey.HOME) }
+                }
+            },
+        )
         setDualPressButton(
             view = findViewById(R.id.btn_back),
             shieldHoldKeyCode = ShieldProto.KEYCODE_BACK,

@@ -35,6 +35,7 @@ object DevicePrefKeys {
         "air_mouse_sensitivity",
         "air_mouse_scroll_side",
         "air_mouse_click_size",
+        "appletv_creds",
     )
 
     /** Scoped multi-key prefixes stored as `"<prefix>_<deviceId>_<subKey>"`. */
@@ -62,6 +63,7 @@ object DevicePrefKeys {
         "shortcut_widget_",
         "qs_tile",
         "dev_demo_",
+        "appletv_creds_",
     )
 
     /** True when [key] is phone-specific or ephemeral and should be skipped by `.tvpower` backups. */

@@ -296,6 +296,7 @@ class SettingsActivity : ComponentActivity() {
                 TvStore.activeIsSamsung(prefs) -> samsungClient.saveShortcuts(chosen)
                 TvStore.activeIsRoku(prefs) -> rokuClient.saveShortcuts(chosen)
                 TvStore.activeIsFireTv(prefs) -> fireTvClient.saveShortcuts(chosen)
+                TvStore.activeIsAppleTv(prefs) -> com.nic.lgpower.devices.common.DeviceShortcutStore.saveActive(prefs, chosen)
                 TvStore.activeIsVizio(prefs) -> vizioClient.saveShortcuts(chosen)
                 TvStore.activeIsSony(prefs) -> sonyClient.saveShortcuts(chosen)
                 TvStore.activeIsKodi(prefs) -> kodiClient.saveShortcuts(chosen)
@@ -548,6 +549,32 @@ class SettingsActivity : ComponentActivity() {
                         loadBtn.isEnabled = true
                         if (error != null) Toast.makeText(this, error, Toast.LENGTH_SHORT).show()
                         adapter.setApps(apps, adapter.selectedApps.ifEmpty { fireTvClient.loadShortcuts() })
+                        appsGrid.visibility = View.VISIBLE
+                        updateSummary(adapter.selectedApps)
+                    }
+                }
+                return@setOnClickListener
+            }
+            if (TvStore.activeIsAppleTv(prefs)) {
+                val targetAtv = TvStore.active(prefs) ?: return@setOnClickListener
+                loadAppsSpinner.visibility = View.VISIBLE
+                loadBtn.isEnabled = false
+                AppExecutors.io {
+                    val (apps, error) = com.nic.lgpower.devices.appletv.AppleTvDriver.listApps(this, prefs, targetAtv)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
+                        loadAppsSpinner.visibility = View.GONE
+                        loadBtn.isEnabled = true
+                        if (error != null) {
+                            Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                            return@runOnUiThread
+                        }
+                        if (apps.isEmpty()) {
+                            Toast.makeText(this, getString(R.string.settings_no_apps_device), Toast.LENGTH_SHORT).show()
+                            return@runOnUiThread
+                        }
+                        val saved = com.nic.lgpower.devices.common.DeviceShortcutStore.loadActive(prefs)
+                        adapter.setApps(apps, adapter.selectedApps.ifEmpty { saved })
                         appsGrid.visibility = View.VISIBLE
                         updateSummary(adapter.selectedApps)
                     }

@@ -106,6 +106,7 @@ internal data class ActiveDeviceMode(
     val isSamsung: Boolean get() = TvStore.isSamsung(device)
     val isRoku: Boolean get() = TvStore.isRoku(device)
     val isFireTv: Boolean get() = TvStore.isFireTv(device)
+    val isAppleTv: Boolean get() = TvStore.isAppleTv(device)
     val isVizio: Boolean get() = TvStore.isVizio(device)
     val isSony: Boolean get() = TvStore.isSony(device)
     val isKodi: Boolean get() = TvStore.isKodi(device)

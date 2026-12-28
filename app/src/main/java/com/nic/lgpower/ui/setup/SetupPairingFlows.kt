@@ -482,6 +482,197 @@ internal fun SetupActivity.showWifiPcPinPrompt(
     scrollToReveal(pinSubmit)
 }
 
+internal fun SetupActivity.selectAppleTv(ipOrHostPort: String, suggestedName: String?) {
+    showPairingScreen(ipOrHostPort, connecting = true, deviceType = TvStore.TYPE_APPLE_TV)
+    pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
+    val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+    var activeSession: com.nic.lgpower.devices.appletv.AppleTvPairingSession? = null
+    stopPairing = {
+        cancelled.set(true)
+        activeSession?.close()
+        activeSession = null
+    }
+    pairingTimeout = Runnable {
+        cancelled.set(true)
+        activeSession?.close()
+        activeSession = null
+        stopPairing = null
+        showPairingFailed(ipOrHostPort, deviceType = TvStore.TYPE_APPLE_TV, suggestedName = suggestedName)
+    }.also { timeoutHandler.postDelayed(it, 15_000) }
+
+    AppExecutors.io {
+        try {
+            var (host, port) = com.nic.lgpower.devices.appletv.AppleTvCredentialsStore.parseHostPort(ipOrHostPort)
+            var resolvedServiceName = udns[ipOrHostPort] ?: suggestedName
+            var resolvedName = suggestedName
+            if (port !in 1..65535) {
+                val found = com.nic.lgpower.devices.appletv.AppleTvDiscovery.resolveEndpoint(
+                    context = this,
+                    serviceName = repairAppleTvId?.let { id -> TvStore.list(prefs).firstOrNull { it.id == id }?.udn },
+                    hostHint = host,
+                    timeoutMs = 4_500L,
+                )
+                if (found != null) {
+                    host = found.ip
+                    port = found.port
+                    resolvedServiceName = found.serviceName
+                    if (resolvedName.isNullOrBlank()) resolvedName = found.name
+                }
+            }
+            if (cancelled.get() || addCancelled) return@io
+            if (host.isBlank() || port !in 1..65535) {
+                throw java.io.IOException("Could not find Apple TV Companion Link port via Bonjour")
+            }
+            val resolvedEndpoint = "$host:$port"
+            val session = com.nic.lgpower.devices.appletv.AppleTvPairingSession.start(
+                host = host,
+                port = port,
+                socketFactory = {
+                    com.nic.lgpower.core.network.LanNetwork.networkForTarget(this, host)
+                        ?.socketFactory?.createSocket() ?: java.net.Socket()
+                },
+            )
+            if (cancelled.get() || addCancelled) {
+                session.close()
+                return@io
+            }
+            activeSession = session
+            pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
+            runOnUiThread {
+                if (cancelled.get() || addCancelled || isFinishing || isDestroyed) {
+                    session.close()
+                    return@runOnUiThread
+                }
+                if (!resolvedServiceName.isNullOrBlank()) {
+                    pairedUdn = resolvedServiceName
+                    udns[resolvedEndpoint] = resolvedServiceName
+                }
+                showAppleTvPinPrompt(resolvedEndpoint, session, resolvedName)
+            }
+        } catch (_: Exception) {
+            pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
+            runOnUiThread {
+                if (!cancelled.get() && !addCancelled && !isFinishing && !isDestroyed) {
+                    showPairingFailed(
+                        ipOrHostPort,
+                        deviceType = TvStore.TYPE_APPLE_TV,
+                        suggestedName = suggestedName,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun SetupActivity.showAppleTvPinPrompt(
+    endpoint: String,
+    session: com.nic.lgpower.devices.appletv.AppleTvPairingSession,
+    suggestedName: String?,
+) {
+    val theme = ThemeManager.getActiveTheme(this)
+    findViewById<ProgressBar>(R.id.pairing_spinner).visibility = View.GONE
+    findViewById<TextView>(R.id.pairing_ip).text = endpoint
+    findViewById<TextView>(R.id.pairing_message).apply {
+        text = getString(R.string.setup_apple_tv_pin_prompt)
+        setTextColor(theme.secondaryText)
+    }
+    val pinGroup = findViewById<View>(R.id.pin_group)
+    val (pinField, pinError, pinSubmit) = configurePinGroup(
+        labelText = getString(R.string.setup_apple_tv_pin_label),
+        hintText = "0000",
+        inputType = android.text.InputType.TYPE_CLASS_NUMBER,
+        maxLength = 4,
+        letterSpacing = 0.25f,
+        textSizeSp = 22f,
+        centered = true,
+        submitLabel = getString(R.string.common_pair),
+    )
+
+    stopPairing = { session.close() }
+
+    val submit = {
+        val pin = pinField.text.toString().trim()
+        if (pin.length != 4 || !pin.all { it.isDigit() }) {
+            pinError.text = getString(R.string.setup_apple_tv_pin_4_digits)
+            pinError.visibility = View.VISIBLE
+        } else {
+            pinError.visibility = View.GONE
+            pinSubmit.isEnabled = false
+            pinSubmit.text = getString(R.string.setup_pairing)
+            AppExecutors.io {
+                val res = session.submitPin(pin)
+                runOnUiThread {
+                    if (addCancelled || isFinishing || isDestroyed) return@runOnUiThread
+                    when (res) {
+                        is com.nic.lgpower.devices.appletv.AppleTvPairingSession.PinResult.Success -> {
+                            (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                                .hideSoftInputFromWindow(pinField.windowToken, 0)
+                            pinGroup.visibility = View.GONE
+                            val existingAtv = repairAppleTvId?.let { id ->
+                                TvStore.list(prefs).firstOrNull { it.id == id }
+                            }
+                            if (existingAtv != null) {
+                                added = true
+                                TvStore.switchTo(prefs, existingAtv.id)
+                                TvStore.updateEndpoint(prefs, existingAtv.id, endpoint)
+                                com.nic.lgpower.devices.appletv.AppleTvCredentialsStore.save(
+                                    prefs,
+                                    existingAtv.id,
+                                    res.credentials,
+                                )
+                                com.nic.lgpower.devices.appletv.AppleTvSessionManager.disconnectShared()
+                                com.nic.lgpower.quickaccess.QuickAccessPrefs.notifyActiveDeviceChanged(this, prefs)
+                                Toast.makeText(
+                                    this,
+                                    getString(R.string.setup_repaired_fmt, existingAtv.name),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                                finish()
+                            } else {
+                                pendingAppleTvCredentials = res.credentials
+                                TvStore.writeLiveCredentials(
+                                    prefs,
+                                    ip = endpoint,
+                                    clientKey = "hap",
+                                    type = TvStore.TYPE_APPLE_TV,
+                                )
+                                showSuccess(endpoint, TvStore.TYPE_APPLE_TV, suggestedName)
+                            }
+                        }
+                        is com.nic.lgpower.devices.appletv.AppleTvPairingSession.PinResult.InvalidPin -> {
+                            pinSubmit.isEnabled = true
+                            pinSubmit.text = getString(R.string.common_pair)
+                            pinError.text = getString(R.string.setup_apple_tv_pin_mismatch)
+                            pinError.visibility = View.VISIBLE
+                            pinField.selectAll()
+                        }
+                        is com.nic.lgpower.devices.appletv.AppleTvPairingSession.PinResult.TimedOut -> {
+                            pinGroup.visibility = View.GONE
+                            showPairingFailed(
+                                endpoint,
+                                deviceType = TvStore.TYPE_APPLE_TV,
+                                suggestedName = suggestedName,
+                                customError = getString(R.string.setup_apple_tv_pin_timeout),
+                            )
+                        }
+                        is com.nic.lgpower.devices.appletv.AppleTvPairingSession.PinResult.Error -> {
+                            pinGroup.visibility = View.GONE
+                            showPairingFailed(
+                                endpoint,
+                                deviceType = TvStore.TYPE_APPLE_TV,
+                                suggestedName = suggestedName,
+                                customError = res.message,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    pinSubmit.setOnClickListener { submit() }
+    pinField.setOnEditorActionListener { _, _, _ -> submit(); true }
+}
+
 internal fun SetupActivity.showPairingFailed(
     ip: String,
     isShield: Boolean = false,
@@ -497,6 +688,7 @@ internal fun SetupActivity.showPairingFailed(
             TvStore.TYPE_SAMSUNG -> getString(R.string.setup_fail_samsung_fmt, ip)
             TvStore.TYPE_ROKU -> getString(R.string.setup_fail_roku_fmt, ip)
             TvStore.TYPE_FIRE_TV -> getString(R.string.setup_fail_fire_tv_fmt, ip)
+            TvStore.TYPE_APPLE_TV -> getString(R.string.setup_fail_apple_tv_fmt, ip)
             TvStore.TYPE_VIZIO -> getString(R.string.setup_fail_vizio_fmt, ip)
             TvStore.TYPE_SONY -> getString(R.string.setup_fail_sony_fmt, ip)
             TvStore.TYPE_KODI -> getString(R.string.setup_fail_kodi_fmt, ip)
@@ -521,6 +713,7 @@ internal fun SetupActivity.showPairingFailed(
             TvStore.TYPE_SAMSUNG -> selectSamsung(ip, suggestedName)
             TvStore.TYPE_ROKU -> selectRoku(ip, suggestedName)
             TvStore.TYPE_FIRE_TV -> selectFireTv(ip, suggestedName)
+            TvStore.TYPE_APPLE_TV -> selectAppleTv(ip, suggestedName)
             TvStore.TYPE_VIZIO -> selectVizio(ip, suggestedName)
             TvStore.TYPE_SONY -> selectSony(ip, suggestedName)
             TvStore.TYPE_KODI -> selectKodi(ip, suggestedName)
@@ -532,7 +725,7 @@ internal fun SetupActivity.showPairingFailed(
             else -> selectTv(ip)
         }
     }
-    if (repairShieldId != null) {
+    if (repairShieldId != null || repairAppleTvId != null) {
         search.text = getString(R.string.common_cancel)
         search.setOnClickListener { finish() }
     } else {
@@ -566,6 +759,7 @@ internal fun SetupActivity.showPairingScreen(
             deviceType == TvStore.TYPE_SAMSUNG -> getString(R.string.setup_samsung_allow_prompt)
             deviceType == TvStore.TYPE_ROKU -> getString(R.string.quickpad_connecting_fmt, "Roku")
             deviceType == TvStore.TYPE_FIRE_TV -> getString(R.string.quickpad_connecting_fmt, "Amazon Fire TV")
+            deviceType == TvStore.TYPE_APPLE_TV -> getString(R.string.quickpad_connecting_fmt, "Apple TV (Beta)")
             deviceType == TvStore.TYPE_VIZIO -> getString(R.string.setup_vizio_starting_pin)
             deviceType == TvStore.TYPE_SONY -> getString(R.string.quickpad_connecting_fmt, "Sony Bravia")
             deviceType == TvStore.TYPE_KODI -> getString(R.string.quickpad_connecting_fmt, "Kodi")
@@ -640,6 +834,12 @@ internal fun SetupActivity.showSuccess(
                 alreadySavedDevice.copy(name = finalName)
             } else {
                 TvStore.addFromLive(prefs, enteredName, pairedUdn ?: "", type, id = quickSelection.draftDeviceId)
+            }
+            if (type == TvStore.TYPE_APPLE_TV) {
+                pendingAppleTvCredentials?.let { creds ->
+                    com.nic.lgpower.devices.appletv.AppleTvCredentialsStore.save(prefs, saved.id, creds)
+                    pendingAppleTvCredentials = null
+                }
             }
             applyQuickConfig(saved, quickSelection)
             if (type == TvStore.TYPE_SAMSUNG) {
@@ -720,6 +920,16 @@ internal fun SetupActivity.showSuccess(
                                     apps.firstOrNull { it.title.equals(name, ignoreCase = true) }
                                 }.take(4).ifEmpty { apps.take(4) }
                                 if (picked.isNotEmpty()) fireTvClient.saveShortcuts(picked)
+                            }
+                            TvStore.TYPE_APPLE_TV -> {
+                                val (apps, _) = com.nic.lgpower.devices.appletv.AppleTvDriver.listApps(this, prefs, saved)
+                                val preferred = listOf("YouTube", "Netflix", "Apple TV", "Prime Video", "Disney+", "Plex", "Spotify")
+                                val picked = preferred.mapNotNull { name ->
+                                    apps.firstOrNull { it.title.equals(name, ignoreCase = true) }
+                                }.take(4).ifEmpty { apps.take(4) }
+                                if (picked.isNotEmpty()) {
+                                    com.nic.lgpower.devices.common.DeviceShortcutStore.saveForDevice(prefs, saved.id, picked)
+                                }
                             }
                             TvStore.TYPE_VIZIO -> {
                                 vizioClient.saveShortcuts(com.nic.lgpower.devices.vizio.VizioProto.DEFAULT_SHORTCUTS)

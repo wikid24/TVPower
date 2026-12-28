@@ -919,6 +919,22 @@ class QuickPadActivity : ComponentActivity() {
                         finishAndRemoveTask()
                         return@setOnClickListener
                     }
+                } else if (TvStore.isAppleTv(targetDevice)) {
+                    val needsPair = !com.nic.lgpower.devices.appletv.AppleTvCredentialsStore.hasCredentials(
+                        prefs,
+                        targetDevice.id,
+                    ) || com.nic.lgpower.devices.appletv.AppleTvSessionManager.status() ==
+                        com.nic.lgpower.devices.appletv.AppleTvSessionManager.Status.NEEDS_PAIRING
+                    if (needsPair) {
+                        openingMainApp = true
+                        startActivity(
+                            Intent(this@QuickPadActivity, com.nic.lgpower.ui.setup.SetupActivity::class.java)
+                                .putExtra(com.nic.lgpower.ui.setup.SetupActivity.EXTRA_REPAIR_APPLE_TV_ID, targetDevice.id)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                        finishAndRemoveTask()
+                        return@setOnClickListener
+                    }
                 }
                 warmTargetConnection(forceReconnect = true)
             }

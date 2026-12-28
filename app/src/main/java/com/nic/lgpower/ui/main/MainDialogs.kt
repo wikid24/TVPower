@@ -600,6 +600,17 @@ internal fun MainActivity.showTextInputDialog() {
         }
     }
 
+    var appleTvHadInitialText = false
+    if (appleTvMode && !isDemoActive()) {
+        val activeAtvId = com.nic.lgpower.core.TvStore.activeId(appPrefs)
+        val initialAtvText = com.nic.lgpower.devices.appletv.AppleTvSessionManager.currentKeyboardText(activeAtvId)
+        if (initialAtvText.isNotEmpty()) {
+            appleTvHadInitialText = true
+            editText.setText(initialAtvText)
+            editText.setSelection(initialAtvText.length)
+        }
+    }
+
     fun flushPcDialogEdit(): Boolean {
         cancelPcDialogPendingEdit()
         if (!pcMode) return true
@@ -636,8 +647,16 @@ internal fun MainActivity.showTextInputDialog() {
         return true
     }
     var focus = when {
-        !lgMode && !shieldMode -> KeyboardFocus.FIELD
+        !lgMode && !shieldMode && !appleTvMode -> KeyboardFocus.FIELD
         shieldMode -> if (shieldClient.hasActiveImeField()) KeyboardFocus.FIELD else KeyboardFocus.NO_FIELD
+        appleTvMode -> {
+            val activeAtvId = com.nic.lgpower.core.TvStore.activeId(appPrefs)
+            if (isDemoActive() || com.nic.lgpower.devices.appletv.AppleTvSessionManager.isKeyboardFocused(activeAtvId)) {
+                KeyboardFocus.FIELD
+            } else {
+                KeyboardFocus.NO_FIELD
+            }
+        }
         else -> KeyboardFocus.UNKNOWN
     }
     var searchOnly = lgMode && TypingSupport.isRefused(appPrefs)
@@ -653,10 +672,10 @@ internal fun MainActivity.showTextInputDialog() {
                 status.setTextColor(theme.secondaryText)
             }
             focus == KeyboardFocus.NO_FIELD -> {
-                status.text = if (shieldMode) {
-                    getString(R.string.remote_select_field_shield_fmt, if (androidTvMode) "Android TV" else "Shield")
-                } else {
-                    getString(R.string.remote_select_field_tv)
+                status.text = when {
+                    shieldMode -> getString(R.string.remote_select_field_shield_fmt, if (androidTvMode) "Android TV" else "Shield")
+                    appleTvMode -> getString(R.string.remote_select_field_shield_fmt, "Apple TV")
+                    else -> getString(R.string.remote_select_field_tv)
                 }
                 status.setTextColor(theme.secondaryText)
             }
@@ -664,7 +683,7 @@ internal fun MainActivity.showTextInputDialog() {
         }
         status.visibility = View.VISIBLE
     }
-    if (error != null || searchOnly || (shieldMode && focus == KeyboardFocus.NO_FIELD)) showStatus()
+    if (error != null || searchOnly || ((shieldMode || appleTvMode) && focus == KeyboardFocus.NO_FIELD)) showStatus()
     // A firmware update lifts the refusal; the version is read now, so the sheet leaves search
     // mode on its own when the TV reports a new one
     if (lgMode) {
@@ -735,13 +754,17 @@ internal fun MainActivity.showTextInputDialog() {
             return
         }
         if (!lgMode) {
-            if (text.isEmpty()) { dialog.dismiss(); return }
+            if (text.isEmpty() && !(appleTvMode && appleTvHadInitialText)) { dialog.dismiss(); return }
             val dev = com.nic.lgpower.core.TvStore.active(appPrefs) ?: return
             val driver = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(dev) ?: return
             sendBtn.isEnabled = false
             window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             AppExecutors.io {
-                val res = driver.sendText(this, appPrefs, dev, text)
+                val res = if (appleTvMode && appleTvHadInitialText) {
+                    com.nic.lgpower.devices.appletv.AppleTvDriver.replaceText(this, appPrefs, dev, text)
+                } else {
+                    driver.sendText(this, appPrefs, dev, text)
+                }
                 runOnUiThread {
                     sendBtn.isEnabled = true
                     when (res) {
@@ -906,7 +929,30 @@ internal fun MainActivity.showTextInputDialog() {
     }
 
     val stopFocusWatch: () -> Unit = when {
-        !lgMode && !shieldMode -> { {} }
+        !lgMode && !shieldMode && !appleTvMode -> { {} }
+        appleTvMode -> {
+            val activeAtvId = com.nic.lgpower.core.TvStore.activeId(appPrefs)
+            val onAtvFocus: (Boolean) -> Unit = { focused ->
+                runOnUiThread {
+                    if (!dialog.isShowing) return@runOnUiThread
+                    focus = if (focused) KeyboardFocus.FIELD else KeyboardFocus.NO_FIELD
+                    if (focused && editText.text.isNullOrEmpty()) {
+                        val live = com.nic.lgpower.devices.appletv.AppleTvSessionManager.currentKeyboardText(activeAtvId)
+                        if (live.isNotEmpty()) {
+                            appleTvHadInitialText = true
+                            editText.setText(live)
+                            editText.setSelection(live.length)
+                        }
+                    }
+                    showStatus()
+                }
+            }
+            com.nic.lgpower.devices.appletv.AppleTvSessionManager.addKeyboardFocusListener(onAtvFocus)
+            val cleanup: () -> Unit = {
+                com.nic.lgpower.devices.appletv.AppleTvSessionManager.removeKeyboardFocusListener(onAtvFocus)
+            }
+            cleanup
+        }
         shieldMode -> {
             val onFocusChange: (Boolean) -> Unit = { hasField ->
                 runOnUiThread {

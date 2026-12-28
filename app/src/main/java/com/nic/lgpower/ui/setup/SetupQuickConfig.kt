@@ -667,6 +667,32 @@ private fun SetupActivity.fetchQuickSetupApps(ip: String, type: String): Pair<Li
                 val (apps, _) = fireTvClient.listApps(ip)
                 apps to pickStreaming(apps, listOf("Prime Video", "YouTube", "Netflix", "Disney+", "Plex", "Spotify"))
             }
+            TvStore.TYPE_APPLE_TV -> {
+                val creds = pendingAppleTvCredentials
+                val (host, port) = com.nic.lgpower.devices.appletv.AppleTvCredentialsStore.parseHostPort(ip)
+                val apps = if (creds != null && host.isNotBlank() && port in 1..65535) {
+                    val temp = com.nic.lgpower.devices.appletv.CompanionClient(
+                        host = host,
+                        port = port,
+                        credentials = creds,
+                        socketFactory = {
+                            com.nic.lgpower.core.network.LanNetwork.networkForTarget(this, host)
+                                ?.socketFactory?.createSocket() ?: java.net.Socket()
+                        },
+                    )
+                    try {
+                        temp.connect()
+                        temp.appList().entries
+                            .map { (id, title) -> DeviceApp(id, title) }
+                            .sortedBy { it.title.lowercase() }
+                    } finally {
+                        temp.disconnectGracefully()
+                    }
+                } else {
+                    emptyList()
+                }
+                apps to pickStreaming(apps, listOf("YouTube", "Netflix", "Apple TV", "Prime Video", "Disney+", "Plex", "Spotify"))
+            }
             TvStore.TYPE_VIZIO -> {
                 val defaults = com.nic.lgpower.devices.vizio.VizioProto.DEFAULT_SHORTCUTS
                 defaults to defaults.take(4)

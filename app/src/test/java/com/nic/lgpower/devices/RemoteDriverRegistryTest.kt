@@ -6,6 +6,7 @@ import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.DeviceInputSource
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.AndroidTvDriver
+import com.nic.lgpower.devices.appletv.AppleTvDriver
 import com.nic.lgpower.devices.firetv.FireTvDriver
 import com.nic.lgpower.devices.jellyfin.JellyfinDriver
 import com.nic.lgpower.devices.kodi.KodiDriver
@@ -45,6 +46,7 @@ class RemoteDriverRegistryTest {
         assertSame(AndroidTvDriver, RemoteDriverRegistry.forType(TvStore.TYPE_SHIELD))
         assertSame(AndroidTvDriver, RemoteDriverRegistry.forType(TvStore.TYPE_ANDROID_TV))
         assertSame(FireTvDriver, RemoteDriverRegistry.forType(TvStore.TYPE_FIRE_TV))
+        assertSame(AppleTvDriver, RemoteDriverRegistry.forType(TvStore.TYPE_APPLE_TV))
         assertSame(VizioDriver, RemoteDriverRegistry.forType(TvStore.TYPE_VIZIO))
         assertSame(SonyDriver, RemoteDriverRegistry.forType(TvStore.TYPE_SONY))
         assertSame(KodiDriver, RemoteDriverRegistry.forType(TvStore.TYPE_KODI))
@@ -64,6 +66,7 @@ class RemoteDriverRegistryTest {
             TvStore.TYPE_SHIELD,
             TvStore.TYPE_ANDROID_TV,
             TvStore.TYPE_FIRE_TV,
+            TvStore.TYPE_APPLE_TV,
             TvStore.TYPE_VIZIO,
             TvStore.TYPE_SONY,
             TvStore.TYPE_KODI,
@@ -87,6 +90,8 @@ class RemoteDriverRegistryTest {
         assertArrayEquals(intArrayOf(6466, 8987), AndroidTvDriver.probePorts(device(TvStore.TYPE_SHIELD)))
         assertArrayEquals(intArrayOf(6466), AndroidTvDriver.probePorts(device(TvStore.TYPE_ANDROID_TV)))
         assertArrayEquals(intArrayOf(5555), FireTvDriver.probePorts(device(TvStore.TYPE_FIRE_TV)))
+        assertArrayEquals(intArrayOf(49152), AppleTvDriver.probePorts(device(TvStore.TYPE_APPLE_TV)))
+        assertArrayEquals(intArrayOf(51234), AppleTvDriver.probePorts(device(TvStore.TYPE_APPLE_TV, ip = "192.168.1.40:51234")))
         assertArrayEquals(intArrayOf(7345, 9000), VizioDriver.probePorts(device(TvStore.TYPE_VIZIO)))
         assertArrayEquals(intArrayOf(80), SonyDriver.probePorts(device(TvStore.TYPE_SONY)))
         assertArrayEquals(intArrayOf(8080), KodiDriver.probePorts(device(TvStore.TYPE_KODI, ip = "192.168.1.50")))

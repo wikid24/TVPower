@@ -294,7 +294,18 @@
                         android:layout_width="0dp"
                         android:layout_height="38dp"
                         android:layout_weight="1"
+                        android:layout_marginEnd="6dp"
                         android:text="@string/brand_shield"
+                        android:textAllCaps="false"
+                        android:textSize="11sp"
+                        android:paddingHorizontal="2dp" />
+
+                    <Button
+                        android:id="@+id/btn_manual_type_apple_tv"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:text="@string/brand_apple_tv"
                         android:textAllCaps="false"
                         android:textSize="11sp"
                         android:paddingHorizontal="2dp" />

@@ -523,6 +523,11 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                 pulseSwipeCue(R.id.iv_swipe_center, 0.45f)
                 if (shieldMode) {
                     sendKeyCommand(haptic = false) { shieldClient.sendKey(ShieldProto.KEYCODE_DPAD_CENTER, ShieldProto.DIR_START_LONG) }
+                } else if (appleTvMode) {
+                    sendKeyCommand(haptic = false) {
+                        val active = TvStore.active(appPrefs) ?: return@sendKeyCommand com.nic.lgpower.core.CommandResult.Error("No active Apple TV")
+                        com.nic.lgpower.devices.appletv.AppleTvDriver.sendSelectHold(this, appPrefs, active)
+                    }
                 } else {
                     sendKeyCommand(haptic = false) { dispatchActiveRemoteKey(RemoteKey.OK) }
                 }

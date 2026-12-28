@@ -476,6 +476,10 @@ object HomeNetworkDetector {
                 TvStore.TYPE_SAMSUNG -> { out.add(ip to 8002); out.add(ip to 8001) }
                 TvStore.TYPE_SHIELD, TvStore.TYPE_ANDROID_TV -> out.add(ip to 6466)
                 TvStore.TYPE_FIRE_TV -> out.add(ip to 5555)
+                TvStore.TYPE_APPLE_TV -> {
+                    val (host, port) = com.nic.lgpower.devices.appletv.AppleTvCredentialsStore.parseHostPort(ip)
+                    if (host.isNotBlank() && port in 1..65535) out.add(host to port)
+                }
                 TvStore.TYPE_VIZIO -> out.add(ip to 7345)
                 TvStore.TYPE_SONY -> out.add(ip to 80)
                 TvStore.TYPE_KODI -> {

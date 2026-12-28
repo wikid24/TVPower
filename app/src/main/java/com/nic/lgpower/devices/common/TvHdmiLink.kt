@@ -223,6 +223,7 @@ object TvHdmiLink {
             TvStore.TYPE_SHIELD -> listOf("shield", "nvidia")
             TvStore.TYPE_ANDROID_TV -> listOf("android", "google", "chromecast", "streamer", "onn")
             TvStore.TYPE_FIRE_TV -> listOf("fire", "firetv", "firestick", "amazon")
+            TvStore.TYPE_APPLE_TV -> listOf("apple", "appletv", "atv")
             TvStore.TYPE_ROKU -> listOf("roku")
             TvStore.TYPE_KODI -> listOf("kodi", "htpc", "shield", "pc")
             TvStore.TYPE_PLEX -> listOf("plex", "shield", "pc")

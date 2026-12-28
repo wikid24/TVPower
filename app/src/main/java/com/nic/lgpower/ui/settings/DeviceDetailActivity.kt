@@ -53,6 +53,7 @@ class DeviceDetailActivity : ComponentActivity() {
         val isSamsung = TvStore.isSamsung(tv)
         val isRoku = TvStore.isRoku(tv)
         val isFireTv = TvStore.isFireTv(tv)
+        val isAppleTv = TvStore.isAppleTv(tv)
         val isVizio = TvStore.isVizio(tv)
         val isSony = TvStore.isSony(tv)
         val isKodi = TvStore.isKodi(tv)
@@ -117,6 +118,13 @@ class DeviceDetailActivity : ComponentActivity() {
                 findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
                 findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_fire_tv)
             }
+            isAppleTv -> {
+                findViewById<TextView>(R.id.label_tv_ip).text = getString(R.string.detail_apple_tv_address)
+                findViewById<EditText>(R.id.edit_tv_ip).hint = getString(R.string.detail_ip_hint_port_fmt, 49152)
+                findViewById<View>(R.id.row_tv_mac).visibility = View.GONE
+                findViewById<View>(R.id.divider_tv_mac).visibility = View.GONE
+                findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_apple_tv)
+            }
             isVizio -> {
                 findViewById<TextView>(R.id.tv_mac_hint).text = getString(R.string.detail_hint_vizio)
             }
@@ -149,10 +157,11 @@ class DeviceDetailActivity : ComponentActivity() {
         findViewById<Button>(R.id.btn_use_tv).visibility = if (isActive) View.GONE else View.VISIBLE
         findViewById<Button>(R.id.btn_repair_bt).apply {
             when {
-                isBtPc || isShield || isAndroidTv || isVizio -> {
+                isBtPc || isShield || isAndroidTv || isVizio || isAppleTv -> {
                     val (extraKey, btnLabel) = when {
                         isBtPc -> SetupActivity.EXTRA_REPAIR_BT_ID to getString(R.string.detail_repair)
                         isShield || isAndroidTv -> SetupActivity.EXTRA_REPAIR_SHIELD_ID to getString(R.string.detail_repair_device)
+                        isAppleTv -> SetupActivity.EXTRA_REPAIR_APPLE_TV_ID to getString(R.string.detail_repair_device)
                         else -> SetupActivity.EXTRA_REPAIR_VIZIO_ID to getString(R.string.detail_repair_device)
                     }
                     visibility = View.VISIBLE
@@ -241,6 +250,8 @@ class DeviceDetailActivity : ComponentActivity() {
                     } else if (isWifiPc) {
                         val wifi = com.nic.lgpower.devices.pc.WifiPcClient.getInstance(this)
                         if (wifi.isConnectedTo(tv.ip)) wifi.disconnect()
+                    } else if (isAppleTv) {
+                        com.nic.lgpower.devices.appletv.AppleTvSessionManager.disconnectShared()
                     }
                     TvStore.remove(prefs, tvId)
                     syncQuickAccessAndWidgets()
@@ -272,6 +283,10 @@ class DeviceDetailActivity : ComponentActivity() {
             TvStore.isKodi(current) -> com.nic.lgpower.devices.kodi.KodiProto.parseEndpoint(enteredIp) != null
             TvStore.isPlex(current) -> com.nic.lgpower.devices.plex.PlexProto.parseEndpoint(enteredIp) != null
             TvStore.isJellyfin(current) -> com.nic.lgpower.devices.jellyfin.JellyfinProto.parseEndpoint(enteredIp) != null
+            TvStore.isAppleTv(current) -> {
+                val (h, p) = com.nic.lgpower.devices.appletv.AppleTvCredentialsStore.parseHostPort(enteredIp)
+                com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(h) && (p == 0 || p in 1..65535)
+            }
             else -> com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(enteredIp)
         }
         val safeIp = when {
@@ -280,7 +295,7 @@ class DeviceDetailActivity : ComponentActivity() {
             ipValid -> enteredIp
             else -> {
                 if (enteredIp != current.ip) {
-                    val msg = if (TvStore.isKodi(current) || TvStore.isPlex(current) || TvStore.isJellyfin(current)) {
+                    val msg = if (TvStore.isKodi(current) || TvStore.isPlex(current) || TvStore.isJellyfin(current) || TvStore.isAppleTv(current)) {
                         getString(R.string.detail_invalid_ip_port_kept)
                     } else {
                         getString(R.string.detail_invalid_ip_kept)

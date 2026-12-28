@@ -11,6 +11,14 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(134, "1.76.0", "2026-12-28", listOf(
+            "Added Apple TV (Beta) support over local Companion Link Wi-Fi (_companion-link._tcp.): Bonjour discovery (filtering out Macs & HomePods) with automatic ephemeral-port re-resolution after reboots, 4-digit PIN HAP SRP-6a pairing with Ed25519 signature verification, and encrypted ChaCha20-Poly1305 OPACK sessions",
+            "Full Apple TV remote controls: D-Pad & Swipe Pad (tap OK vs. hold OK for context/edit menu, hold Home for Control Center), media skip, Siri button, wake/sleep, installed app shortcuts + custom bundle ID / URL deep links, live RTI keyboard input with focus detection & pre-fill/clear, TV HDMI Link, Volume Passthrough, QuickPad one-tap re-pair, and Demo Mode preview",
+            "Stored Apple TV pairing keys per-phone (appletv_creds_<id>, excluded from .tvpower backups) so multiple phones pair independently without colliding and private keys stay local to each device",
+        )),
+        Release(133, "1.75.2", "2026-12-28", listOf(
+            "Overhauled Smart Home room groups & lighting UX: dynamic group sliders shown only for device types present in the group (Lights, Blinds, Fans), drag-and-drop grouping with a floating drop dock for long device lists, 1-tap individual device toggle inside group cards, full Kelvin color-temperature spectrum slider, and unified inline lighting presets affecting only lights currently on",
+        )),
         Release(132, "1.75.1", "2026-12-28", listOf(
             "Upgraded Home Assistant Smart Home UI with tailored controls & per-kind icons for every device type: Thermostats (climate.* target temperature stepper, dynamic HVAC mode pills & °C/°F auto-detection), Blinds/Covers (Open / Stop / Close & 0–100% position slider), Fans (0–100% speed slider), Switches & Plugs, and 1-tap Run buttons for stateless Scenes & Scripts",
             "Made mixed Smart Home profiles safer & clearer: Lights On / Lights Off targets only lights when plugs, blinds, thermostats, or scenes are also present, and section labels automatically adapt to DEVICES (+ Add) with a Climate filter in the Home Assistant import dialog",

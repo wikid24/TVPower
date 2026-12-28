@@ -22,6 +22,7 @@ class DevicePrefKeysTest {
                 "air_mouse_sensitivity_tv1" to 1.4f,
                 "air_mouse_scroll_side_tv1" to "left",
                 "air_mouse_click_size_tv1" to "large",
+                "appletv_creds_tv1" to "aa:bb:cc:dd",
                 AppPrefs.muteKeyForDevice("tv1") to true,
                 // Another device's keys must remain untouched
                 "shortcuts_tv2" to "[]",
@@ -44,6 +45,7 @@ class DevicePrefKeysTest {
         assertFalse(prefs.contains("air_mouse_sensitivity_tv1"))
         assertFalse(prefs.contains("air_mouse_scroll_side_tv1"))
         assertFalse(prefs.contains("air_mouse_click_size_tv1"))
+        assertFalse(prefs.contains("appletv_creds_tv1"))
         assertFalse(prefs.contains(AppPrefs.muteKeyForDevice("tv1")))
 
         assertTrue(prefs.contains("shortcuts_tv2"))
@@ -56,6 +58,7 @@ class DevicePrefKeysTest {
     fun `isExcludedFromBackup filters per-phone IDs, widget configs, and demo flags`() {
         assertTrue(DevicePrefKeys.isExcludedFromBackup("plex_client_identifier"))
         assertTrue(DevicePrefKeys.isExcludedFromBackup("vizio_pair_device_id"))
+        assertTrue(DevicePrefKeys.isExcludedFromBackup("appletv_creds_tv1"))
         assertTrue(DevicePrefKeys.isExcludedFromBackup("widget_cfg_v2_42"))
         assertTrue(DevicePrefKeys.isExcludedFromBackup("dev_demo_mode"))
         assertTrue(DevicePrefKeys.isExcludedFromBackup("shortcuts_demo_webos"))

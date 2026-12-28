@@ -63,6 +63,12 @@ object DemoMode {
         DemoSpec(TvStore.TYPE_SHIELD, "Demo · Shield", "192.0.2.13", STREAMING_SHORTCUTS),
         DemoSpec(TvStore.TYPE_ANDROID_TV, "Demo · Android TV", "192.0.2.14", STREAMING_SHORTCUTS),
         DemoSpec(TvStore.TYPE_FIRE_TV, "Demo · Fire TV", "192.0.2.15", STREAMING_SHORTCUTS),
+        DemoSpec(TvStore.TYPE_APPLE_TV, "Demo · Apple TV", "192.0.2.22:49152", listOf(
+            DeviceApp("com.google.ios.youtube", "YouTube"),
+            DeviceApp("com.netflix.Netflix", "Netflix"),
+            DeviceApp("com.apple.TVWatchList", "Apple TV"),
+            DeviceApp("com.disney.disneyplus", "Disney+"),
+        )),
         DemoSpec(TvStore.TYPE_VIZIO, "Demo · Vizio TV", "192.0.2.16", STREAMING_SHORTCUTS),
         DemoSpec(TvStore.TYPE_SONY, "Demo · Sony Bravia", "192.0.2.17", STREAMING_SHORTCUTS),
         DemoSpec(TvStore.TYPE_KODI, "Demo · Kodi", "192.0.2.18:8080", KODI_SHORTCUTS),

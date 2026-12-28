@@ -56,6 +56,7 @@
     <string name="brand_plex" translatable="false">Plex</string>
     <string name="brand_jellyfin" translatable="false">Jellyfin</string>
     <string name="brand_shield" translatable="false">Shield</string>
+    <string name="brand_apple_tv" translatable="false">Apple TV (Beta)</string>
     <string name="default_hdmi_1" translatable="false">HDMI 1</string>
     <string name="pc_key_ctrl" translatable="false">Ctrl</string>
     <string name="pc_key_shift" translatable="false">Shift</string>
@@ -468,6 +469,7 @@
     <string name="quickpad_not_connected_retry">Not connected · Tap to retry</string>
     <string name="quickpad_accept_pairing_tv">Accept pairing on TV</string>
     <string name="quickpad_accept_adb_fire_tv">Accept ADB prompt on Fire TV</string>
+    <string name="quickpad_repair_apple_tv">Re-pair Apple TV in Settings</string>
     <string name="quickpad_check_kodi_login">Check Kodi login in Settings</string>
     <string name="quickpad_open_plex_player">Not connected · Open Plex player</string>
     <string name="quickpad_check_jellyfin_login">Check Jellyfin login in Settings</string>
@@ -1019,6 +1021,8 @@
     <string name="detail_hint_samsung">Samsung Smart TV connects over Wi-Fi or Ethernet on ports 8001 / 8002. The MAC address is used for Wake-on-LAN to wake the TV from standby.</string>
     <string name="detail_hint_roku">Roku connects directly over Wi-Fi or Ethernet on ECP port 8060 with no PIN required. On Roku TVs, enable Settings › System › Power › Fast TV Start (or add the MAC address for Wake-on-LAN).</string>
     <string name="detail_hint_fire_tv">Controls Amazon Fire TV directly over local LAN ADB (port 5555). Keep ADB Debugging enabled under My Fire TV › Developer Options.</string>
+    <string name="detail_hint_apple_tv">Beta · Controls Apple TV over local Companion Link Wi-Fi. Port changes after reboots are re-resolved automatically via Bonjour; pairing keys stay local to this phone.</string>
+    <string name="detail_apple_tv_address">Apple TV IP or IP:port</string>
     <string name="detail_hint_vizio">Controls your Vizio SmartCast TV over local HTTPS (port 7345) using your paired PIN token. MAC address enables Wake-on-LAN.</string>
     <string name="detail_hint_sony">Controls your Sony Bravia TV over local IP Control (JSON-RPC + IRCC on port 80) with your Pre-Shared Key. MAC address enables Wake-on-LAN.</string>
     <string name="detail_hint_kodi">Controls Kodi Media Center over local JSON-RPC 2.0 HTTP (default port 8080).</string>
@@ -1116,6 +1120,7 @@
     <string name="err_no_device_configured">No device configured</string>
     <string name="settings_shield_app_name_hint">App name (optional)</string>
     <string name="settings_android_tv_app_pkg_hint">App URL/link or package (e.g. plex:// or https://…)</string>
+    <string name="settings_apple_tv_app_pkg_hint">Bundle ID or URL (e.g. com.netflix.Netflix or plex://)</string>
     <string name="settings_shield_app_pkg_hint">Package or link (e.g. com.plexapp.android)</string>
     <string name="settings_reset_categories_msg">Restore the default Top Bar, Media, Miscellaneous, Display, and Power categories (their original shortcuts, order, and visibility)?\n\nYour custom categories will be kept.</string>
     <string name="pc_size_label_small">Small</string>
@@ -1255,6 +1260,7 @@
     <string name="setup_manual_hint_plex">Open Plex on your TV, Shield, or PC with \"Advertise as player\" enabled. Enter the player\'s IP or IP:port (default port 32500).</string>
     <string name="setup_manual_hint_jellyfin">Enter your local Jellyfin server\'s IP or IP:port (default port 8096). You\'ll sign in on the next step to control any open Jellyfin player.</string>
     <string name="setup_manual_hint_shield">Find it under Settings › Network &amp; Internet on your NVIDIA Shield. Port 6466 / 6467 must be reachable.</string>
+    <string name="setup_manual_hint_apple_tv">Beta · Enter your Apple TV\'s local IP (or IP:port). TV Power will find its Companion Link port via Bonjour and show a 4-digit PIN on your TV. On Apple TV ensure Settings › AirPlay and Apple Home › Access allows Everyone on the Same Network.</string>
     <string name="setup_manual_hint_wifi_pc">Run TV Power PC Server on your Windows or Linux PC and check its taskbar icon for the IP (TCP 47891 / UDP 47892).</string>
     <string name="setup_err_valid_lan_ip_port">Enter a valid LAN IP or IP:port</string>
     <string name="setup_err_valid_ipv4">Enter a valid IPv4 address</string>
@@ -1264,6 +1270,11 @@
     <string name="setup_fire_tv_declined">Debugging approval was declined on Fire TV.\nTap Retry and choose Always allow on your TV.</string>
     <string name="setup_vizio_pin_prompt">Enter the 4-digit PIN shown on your Vizio TV</string>
     <string name="setup_vizio_pin_label">4-Digit TV PIN</string>
+    <string name="setup_apple_tv_pin_prompt">Enter the 4-digit PIN shown on your Apple TV</string>
+    <string name="setup_apple_tv_pin_label">4-Digit Apple TV PIN</string>
+    <string name="setup_apple_tv_pin_4_digits">Enter the 4-digit code shown on your Apple TV</string>
+    <string name="setup_apple_tv_pin_mismatch">PIN didn\'t match — check your Apple TV and try again</string>
+    <string name="setup_apple_tv_pin_timeout">Apple TV closed the pairing session before the PIN was entered.\nTap Retry to request a new 4-digit PIN.</string>
     <string name="setup_sony_psk_prompt">Enter the Pre-Shared Key (PSK) from\nSettings › Network › IP Control on your Sony TV</string>
     <string name="setup_sony_psk_label">Pre-Shared Key (PSK)</string>
     <string name="setup_sony_psk_hint">e.g. 0000</string>
@@ -1276,6 +1287,7 @@
     <string name="setup_fail_samsung_fmt">Can\'t reach the Samsung TV at %1$s.\nMake sure it\'s powered on, on the same Wi-Fi network, and External Device Manager allows connections.</string>
     <string name="setup_fail_roku_fmt">Can\'t reach the Roku device at %1$s.\nMake sure it\'s powered on, on the same Wi-Fi network, and Settings › System › Advanced system settings › Control by mobile apps is set to Enabled.</string>
     <string name="setup_fail_fire_tv_fmt">Can\'t reach Fire TV at %1$s.\nEnable Settings › My Fire TV › Developer Options › ADB Debugging and accept the prompt on your TV.</string>
+    <string name="setup_fail_apple_tv_fmt">Can\'t reach Apple TV at %1$s.\nMake sure your Apple TV is awake on the same Wi-Fi network, AirPlay &amp; Home access allows Everyone on the Same Network, and try again.</string>
     <string name="setup_fail_vizio_fmt">Can\'t reach the Vizio TV at %1$s.\nMake sure it\'s powered on and on the same Wi-Fi network (port 7345).</string>
     <string name="setup_fail_sony_fmt">Can\'t reach the Sony Bravia TV at %1$s.\nEnable Settings › Network › Home Network › IP Control › Pre-Shared Key on your TV.</string>
     <string name="setup_fail_kodi_fmt">Can\'t reach Kodi at %1$s.\nEnable Settings › Services › Control › Allow remote control via HTTP in Kodi.</string>

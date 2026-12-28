@@ -98,6 +98,7 @@ class MainActivitySmokeTest {
         val targets = listOfNotNull(
             devices.firstOrNull { it.type == TvStore.TYPE_WEBOS },
             devices.firstOrNull { it.type == TvStore.TYPE_SHIELD },
+            devices.firstOrNull { it.type == TvStore.TYPE_APPLE_TV },
             devices.firstOrNull { it.type == TvStore.TYPE_KODI },
             devices.firstOrNull { it.type == TvStore.TYPE_WIFI_PC },
             devices.firstOrNull { it.type == TvStore.TYPE_SMART_HOME },

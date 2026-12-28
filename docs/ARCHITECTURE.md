@@ -51,6 +51,7 @@ Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Prot
 - `devices/roku/` — `RokuDriver.kt`, `RokuClient.kt`, `RokuProto.kt`, `RokuDiscovery.kt`
 - `devices/androidtv/` — `AndroidTvDriver.kt`, `ShieldClient.kt`, `ShieldProto.kt`, `ShieldKeyboardLogic.kt`, `ShieldCert.kt`, `ShieldDiscovery.kt`, `ShieldMouseClient.kt`, `ShieldMouseProto.kt`, `ShieldAdbClient.kt`
 - `devices/firetv/` — `FireTvDriver.kt`, `FireTvClient.kt`, `FireTvProto.kt`, `FireTvDiscovery.kt`
+- `devices/appletv/` — `AppleTvDriver.kt`, `CompanionClient.kt` (`CompanionClient`, `AppleTvPairingSession`, `AppleTvSessionManager`, `AppleTvCredentialsStore`), `AppleTvDiscovery.kt`, `HapPairing.kt`, `AppleTvCrypto.kt`, `Opack.kt`, `Tlv8.kt`, `BinaryPlist.kt`
 - `devices/vizio/` — `VizioDriver.kt`, `VizioClient.kt`, `VizioProto.kt`, `VizioDiscovery.kt`
 - `devices/sony/` — `SonyDriver.kt`, `SonyClient.kt`, `SonyProto.kt`, `SonyDiscovery.kt`
 - `devices/kodi/` — `KodiDriver.kt`, `KodiClient.kt`, `KodiProto.kt`, `KodiDiscovery.kt`
@@ -94,9 +95,9 @@ All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen
 
 ## Extending TVPower
 
-> For the full cross-device API, transport, capability, firmware quirk, and extra-button comparison matrix across all 14 ecosystems, see **[Device Capability & API Matrix](DEVICE_CAPABILITIES.md)**.
+> For the full cross-device API, transport, capability, firmware quirk, and extra-button comparison matrix across all 15 ecosystems, see **[Device Capability & API Matrix](DEVICE_CAPABILITIES.md)**.
 
-### Adding a New TV or Streaming Brand (e.g., Sony Bravia, Fire TV, Apple TV)
+### Adding a New TV or Streaming Brand (e.g., Hisense, TCL, Denon AVR)
 1. **Create `devices/<brand>/`:** Add `<Brand>Proto.kt` (pure Kotlin, unit-tested), `<Brand>Discovery.kt`, `<Brand>Client(context, pinnedTarget = null)` (returning `CommandResult` and `DeviceApp`/`DeviceInputSource`), and `<Brand>Driver : RemoteDriver`.
 2. **Register the type:** Add `TYPE_<BRAND>` + `is<Brand>()` helpers in `core/TvStore.kt`, a `DeviceCapabilities` entry in `core/DeviceCapabilities.kt`, and register `<Brand>Driver` in `RemoteDriverRegistry` (`devices/RemoteDriver.kt`).
    - Once registered, **Widgets (`WidgetConnectionStatus`, `QuickActionExecutor`), Lock Screen Remote, QuickPad app launcher, and the Numpad (`MainNumpad`)** work automatically with zero edits!

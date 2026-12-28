@@ -6,6 +6,7 @@ import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.AndroidTvDriver
+import com.nic.lgpower.devices.appletv.AppleTvDriver
 import com.nic.lgpower.devices.firetv.FireTvDriver
 import com.nic.lgpower.devices.jellyfin.JellyfinDriver
 import com.nic.lgpower.devices.kodi.KodiDriver
@@ -238,6 +239,7 @@ interface RemoteDriver {
     /** Typed reason attached to [ProbeStatus] so UI layers can render localized guidance. */
     enum class ProbeReason {
         ACCEPT_ADB_PROMPT,
+        REPAIR_APPLE_TV,
         CHECK_JELLYFIN_LOGIN,
         NO_JELLYFIN_PLAYER,
         CHECK_KODI_LOGIN,
@@ -383,6 +385,7 @@ object RemoteDriverRegistry {
         register(RokuDriver)
         register(AndroidTvDriver)
         register(FireTvDriver)
+        register(AppleTvDriver)
         register(VizioDriver)
         register(SonyDriver)
         register(KodiDriver)

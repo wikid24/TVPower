@@ -24,6 +24,7 @@ object TvStore {
     const val TYPE_ANDROID_TV = "android_tv"
     const val TYPE_ROKU = "roku"
     const val TYPE_FIRE_TV = "fire_tv"
+    const val TYPE_APPLE_TV = "apple_tv"
     const val TYPE_VIZIO = "vizio"
     const val TYPE_SONY = "sony"
     const val TYPE_KODI = "kodi"
@@ -184,6 +185,10 @@ object TvStore {
 
     fun activeIsFireTv(prefs: SharedPreferences): Boolean = isFireTv(active(prefs))
 
+    fun isAppleTv(tv: Tv?): Boolean = tv?.type == TYPE_APPLE_TV
+
+    fun activeIsAppleTv(prefs: SharedPreferences): Boolean = isAppleTv(active(prefs))
+
     fun isVizio(tv: Tv?): Boolean = tv?.type == TYPE_VIZIO
 
     fun activeIsVizio(prefs: SharedPreferences): Boolean = isVizio(active(prefs))
@@ -240,6 +245,10 @@ object TvStore {
             TYPE_FIRE_TV -> {
                 val n = all.count { it.type == TYPE_FIRE_TV }
                 if (n == 0) "Fire TV" else "Fire TV ${n + 1}"
+            }
+            TYPE_APPLE_TV -> {
+                val n = all.count { it.type == TYPE_APPLE_TV }
+                if (n == 0) "Apple TV" else "Apple TV ${n + 1}"
             }
             TYPE_VIZIO -> {
                 val n = all.count { it.type == TYPE_VIZIO }
@@ -433,6 +442,16 @@ object TvStore {
         write(prefs, read(prefs).map { if (it.id == id) it.copy(clientKey = clientKey) else it })
         if (prefs.getString(ACTIVE, null) == id) {
             prefs.edit().putString(AppPrefs.KEY_CLIENT_KEY, clientKey).apply()
+        }
+    }
+
+    /** Updates the saved `ip` / `host:port` endpoint while preserving the device's Bonjour/UDN fingerprint. */
+    @Synchronized fun updateEndpoint(prefs: SharedPreferences, id: String, ip: String) {
+        val trimmed = ip.trim()
+        if (trimmed.isEmpty()) return
+        write(prefs, read(prefs).map { if (it.id == id) it.copy(ip = trimmed) else it })
+        if (prefs.getString(ACTIVE, null) == id) {
+            prefs.edit().putString(AppPrefs.KEY_TV_IP, trimmed).apply()
         }
     }
 
