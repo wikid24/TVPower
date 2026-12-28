@@ -292,12 +292,136 @@ pub fn consumer_to_evdev(usage: u16) -> Option<u16> {
     }
 }
 
+/// Maps USB HID Usage Page 0x07 keycode to Apple Carbon/HIToolbox virtual keycode (`kVK_*`).
+#[cfg(any(target_os = "macos", test))]
+pub fn hid_to_macos_vk(hid: u8) -> Option<u16> {
+    let code: u16 = match hid {
+        0x04 => 0x00, // kVK_ANSI_A
+        0x05 => 0x0B, // kVK_ANSI_B
+        0x06 => 0x08, // kVK_ANSI_C
+        0x07 => 0x02, // kVK_ANSI_D
+        0x08 => 0x0E, // kVK_ANSI_E
+        0x09 => 0x03, // kVK_ANSI_F
+        0x0A => 0x05, // kVK_ANSI_G
+        0x0B => 0x04, // kVK_ANSI_H
+        0x0C => 0x22, // kVK_ANSI_I
+        0x0D => 0x26, // kVK_ANSI_J
+        0x0E => 0x28, // kVK_ANSI_K
+        0x0F => 0x25, // kVK_ANSI_L
+        0x10 => 0x2E, // kVK_ANSI_M
+        0x11 => 0x2D, // kVK_ANSI_N
+        0x12 => 0x1F, // kVK_ANSI_O
+        0x13 => 0x23, // kVK_ANSI_P
+        0x14 => 0x0C, // kVK_ANSI_Q
+        0x15 => 0x0F, // kVK_ANSI_R
+        0x16 => 0x01, // kVK_ANSI_S
+        0x17 => 0x11, // kVK_ANSI_T
+        0x18 => 0x20, // kVK_ANSI_U
+        0x19 => 0x09, // kVK_ANSI_V
+        0x1A => 0x0D, // kVK_ANSI_W
+        0x1B => 0x07, // kVK_ANSI_X
+        0x1C => 0x10, // kVK_ANSI_Y
+        0x1D => 0x06, // kVK_ANSI_Z
+        0x1E => 0x12, // kVK_ANSI_1
+        0x1F => 0x13, // kVK_ANSI_2
+        0x20 => 0x14, // kVK_ANSI_3
+        0x21 => 0x15, // kVK_ANSI_4
+        0x22 => 0x17, // kVK_ANSI_5
+        0x23 => 0x16, // kVK_ANSI_6
+        0x24 => 0x1A, // kVK_ANSI_7
+        0x25 => 0x1C, // kVK_ANSI_8
+        0x26 => 0x19, // kVK_ANSI_9
+        0x27 => 0x1D, // kVK_ANSI_0
+        0x28 => 0x24, // kVK_Return
+        0x29 => 0x35, // kVK_Escape
+        0x2A => 0x33, // kVK_Delete (Backspace)
+        0x2B => 0x30, // kVK_Tab
+        0x2C => 0x31, // kVK_Space
+        0x2D => 0x1B, // kVK_ANSI_Minus
+        0x2E => 0x18, // kVK_ANSI_Equal
+        0x2F => 0x21, // kVK_ANSI_LeftBracket
+        0x30 => 0x1E, // kVK_ANSI_RightBracket
+        0x31 => 0x2A, // kVK_ANSI_Backslash
+        0x33 => 0x29, // kVK_ANSI_Semicolon
+        0x34 => 0x27, // kVK_ANSI_Quote
+        0x35 => 0x32, // kVK_ANSI_Grave
+        0x36 => 0x2B, // kVK_ANSI_Comma
+        0x37 => 0x2F, // kVK_ANSI_Period
+        0x38 => 0x2C, // kVK_ANSI_Slash
+        0x39 => 0x39, // kVK_CapsLock
+        0x3A => 0x7A, // kVK_F1
+        0x3B => 0x78, // kVK_F2
+        0x3C => 0x63, // kVK_F3
+        0x3D => 0x76, // kVK_F4
+        0x3E => 0x60, // kVK_F5
+        0x3F => 0x61, // kVK_F6
+        0x40 => 0x62, // kVK_F7
+        0x41 => 0x64, // kVK_F8
+        0x42 => 0x65, // kVK_F9
+        0x43 => 0x6D, // kVK_F10
+        0x44 => 0x67, // kVK_F11
+        0x45 => 0x6F, // kVK_F12
+        0x49 => 0x72, // kVK_Help (Insert)
+        0x4A => 0x73, // kVK_Home
+        0x4B => 0x74, // kVK_PageUp
+        0x4C => 0x75, // kVK_ForwardDelete
+        0x4D => 0x77, // kVK_End
+        0x4E => 0x79, // kVK_PageDown
+        0x4F => 0x7C, // kVK_RightArrow
+        0x50 => 0x7B, // kVK_LeftArrow
+        0x51 => 0x7D, // kVK_DownArrow
+        0x52 => 0x7E, // kVK_UpArrow
+        0x53 => 0x47, // kVK_ANSI_KeypadClear
+        0x68 => 0x69, // kVK_F13
+        0x69 => 0x6B, // kVK_F14
+        0x6A => 0x71, // kVK_F15
+        0x6B => 0x6A, // kVK_F16
+        0x6C => 0x40, // kVK_F17
+        0x6D => 0x4F, // kVK_F18
+        0x6E => 0x50, // kVK_F19
+        0x6F => 0x5A, // kVK_F20
+        _ => return None,
+    };
+    Some(code)
+}
+
+/// Maps a single USB HID modifier bit (`MOD_*`) to its macOS `kVK_*` keycode.
+#[cfg(any(target_os = "macos", test))]
+pub fn modifier_bit_to_macos_vk(bit: u8) -> Option<u16> {
+    match bit {
+        MOD_LEFT_CTRL => Some(0x3B),   // kVK_Control
+        MOD_LEFT_SHIFT => Some(0x38),  // kVK_Shift
+        MOD_LEFT_ALT => Some(0x3A),    // kVK_Option
+        MOD_LEFT_GUI => Some(0x37),    // kVK_Command
+        MOD_RIGHT_CTRL => Some(0x3E),  // kVK_RightControl
+        MOD_RIGHT_SHIFT => Some(0x3C), // kVK_RightShift
+        MOD_RIGHT_ALT => Some(0x3D),   // kVK_RightOption
+        MOD_RIGHT_GUI => Some(0x36),   // kVK_RightCommand
+        _ => None,
+    }
+}
+
+/// Maps Consumer Control usage to macOS `NX_KEYTYPE_*` (`IOKit/hidsystem/ev_keymap.h`).
+#[cfg(any(target_os = "macos", test))]
+pub fn consumer_to_macos_nx(usage: u16) -> Option<u32> {
+    match usage {
+        CONSUMER_VOL_UP => Some(0),      // NX_KEYTYPE_SOUND_UP
+        CONSUMER_VOL_DOWN => Some(1),    // NX_KEYTYPE_SOUND_DOWN
+        CONSUMER_MUTE => Some(7),        // NX_KEYTYPE_MUTE
+        CONSUMER_PLAY_PAUSE => Some(16), // NX_KEYTYPE_PLAY
+        CONSUMER_STOP => Some(16),       // NX_KEYTYPE_PLAY (macOS has no distinct stop NX key)
+        CONSUMER_NEXT_TRACK => Some(17), // NX_KEYTYPE_NEXT
+        CONSUMER_PREV_TRACK => Some(18), // NX_KEYTYPE_PREVIOUS
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn maps_letters_fkeys_and_arrows_for_windows_and_linux() {
+    fn maps_letters_fkeys_and_arrows_for_windows_linux_and_macos() {
         assert_eq!(hid_to_vk(0x04), Some((0x41, false))); // A
         assert_eq!(hid_to_vk(0x3D), Some((0x73, false))); // F4
         assert_eq!(hid_to_vk(0x50), Some((0x25, true)));  // Left
@@ -307,7 +431,14 @@ mod tests {
         assert_eq!(hid_to_evdev(0x3D), Some(62));         // KEY_F4
         assert_eq!(hid_to_evdev(0x50), Some(105));        // KEY_LEFT
         assert_eq!(hid_to_evdev(0x53), Some(69));         // KEY_NUMLOCK
+        assert_eq!(hid_to_macos_vk(0x04), Some(0x00));    // kVK_ANSI_A
+        assert_eq!(hid_to_macos_vk(0x28), Some(0x24));    // kVK_Return
+        assert_eq!(hid_to_macos_vk(0x3D), Some(0x76));    // kVK_F4
+        assert_eq!(hid_to_macos_vk(0x50), Some(0x7B));    // kVK_LeftArrow
+        assert_eq!(modifier_bit_to_macos_vk(MOD_LEFT_GUI), Some(0x37)); // kVK_Command
         assert_eq!(consumer_to_vk(CONSUMER_VOL_UP), Some(0xAF));
         assert_eq!(consumer_to_evdev(CONSUMER_PLAY_PAUSE), Some(164));
+        assert_eq!(consumer_to_macos_nx(CONSUMER_PLAY_PAUSE), Some(16));
+        assert_eq!(consumer_to_macos_nx(CONSUMER_VOL_UP), Some(0));
     }
 }

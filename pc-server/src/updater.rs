@@ -161,6 +161,7 @@ fn extract_server_version_from_assets(assets: &[(String, String)]) -> Option<Str
         }
         // Check known versioned asset patterns:
         //   tvpower-server-windows-x86_64-2.0.0.exe
+        //   tvpower-server-macos-universal-2.5.3.dmg
         //   tvpower-server_2.0.0_amd64.deb
         //   TVPower-Server-2.0.0-x86_64.AppImage
         //   tvpower-server-2.0.0-1-x86_64.pkg.tar.zst
@@ -168,6 +169,8 @@ fn extract_server_version_from_assets(assets: &[(String, String)]) -> Option<Str
         let candidate_rest = lower
             .strip_prefix("tvpower-server-windows-x86_64-")
             .or_else(|| lower.strip_prefix("tvpower-server-windows-x86_64_"))
+            .or_else(|| lower.strip_prefix("tvpower-server-macos-universal-"))
+            .or_else(|| lower.strip_prefix("tvpower-server-macos-"))
             .or_else(|| lower.strip_prefix("tvpower-server_"))
             .or_else(|| lower.strip_prefix("tvpower-server-"));
         if let Some(rest) = candidate_rest {
@@ -901,5 +904,22 @@ mod tests {
         assert_eq!(info.version, "2.1.0");
         assert!(is_newer(&info.version, "2.0.0"));
         assert!(!is_newer(&info.version, "2.1.0"));
+    }
+
+    #[test]
+    fn extracts_macos_universal_dmg_asset_version() {
+        let json = r#"{
+          "tag_name": "v2026.12.28.08",
+          "html_url": "https://github.com/wikid24/TVPower/releases/tag/v2026.12.28.08",
+          "assets": [
+            {
+              "name": "TVPower-Server-2.6.0-macos-universal.dmg",
+              "browser_download_url": "https://github.com/wikid24/TVPower/releases/download/v2026.12.28.08/TVPower-Server-2.6.0-macos-universal.dmg"
+            }
+          ]
+        }"#;
+        let info = parse_github_release(json).expect("should parse macos dmg release");
+        assert_eq!(info.version, "2.6.0");
+        assert!(info.find_asset(|n| n.ends_with(".dmg")).is_some());
     }
 }

@@ -1,8 +1,7 @@
-//! TV Power PC Server — Lightweight native Wi-Fi Mouse & Keyboard server for Windows & Linux.
+//! TV Power PC Server — Lightweight native Wi-Fi Mouse & Keyboard server for Windows, Linux & macOS.
 //!
-//! Default mode: runs immediately with ZERO admin rights as a tiny taskbar/tray app.
-//! Optional elevated service mode: installs a background system service so mouse & keyboard
-//! also work on the Windows Login Screen, UAC prompts, and Linux display-manager login screens.
+//! Default mode: runs immediately with ZERO admin rights as a tiny taskbar/tray/menu-bar app.
+//! Optional background mode: installs a Windows Service, Linux systemd service, or macOS LaunchAgent.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 

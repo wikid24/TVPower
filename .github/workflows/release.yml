@@ -56,8 +56,41 @@ jobs:
           name: tvpower-server-linux
           path: pc-server/dist/*
 
+  build-pc-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Rust toolchain (arm64 + x86_64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Test, build & package macOS Universal PC Server (.dmg + .tar.gz)
+        working-directory: pc-server
+        run: |
+          SERVER_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+          echo "Building PC Server v${SERVER_VER} for macOS Universal (arm64 + x86_64)"
+          cargo test
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+          mkdir -p target/release-universal
+          lipo -create \
+            target/aarch64-apple-darwin/release/tvpower-server \
+            target/x86_64-apple-darwin/release/tvpower-server \
+            -output target/release-universal/tvpower-server
+          chmod +x packaging/build-macos-packages.sh packaging/e2e-smoke.py
+          ./packaging/build-macos-packages.sh "${SERVER_VER}" target/release-universal/tvpower-server dist
+          python3 packaging/e2e-smoke.py self-test --bin ./target/release-universal/tvpower-server
+
+      - name: Upload macOS PC Server packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: tvpower-server-macos
+          path: pc-server/dist/*
+
   release:
-    needs: [build-pc-windows, build-pc-linux]
+    needs: [build-pc-windows, build-pc-linux, build-pc-macos]
     runs-on: ubuntu-latest
 
     steps:
@@ -187,6 +220,7 @@ jobs:
               f.write("### Downloads\n")
               f.write(f"- **Android App (v{android_ver}):** `tvpower-android-{android_ver}.apk`\n")
               f.write(f"- **Windows 10/11 PC Server (v{server_ver}):** `tvpower-server-windows-x86_64-{server_ver}.exe`\n")
+              f.write(f"- **macOS 11+ Universal (Apple Silicon & Intel, Beta, v{server_ver}):** `TVPower-Server-{server_ver}-macos-universal.dmg` (or CLI `tvpower-server-macos-universal-{server_ver}.tar.gz`)\n")
               f.write(f"- **Ubuntu / Debian / Mint / Pop!_OS (v{server_ver}):** `tvpower-server_{server_ver}_amd64.deb`\n")
               f.write(f"- **Arch / Manjaro / EndeavourOS (v{server_ver}):** `tvpower-server-{server_ver}-1-x86_64.pkg.tar.zst`\n")
               f.write(f"- **Fedora / openSUSE / RHEL (v{server_ver}):** `tvpower-server-{server_ver}-1.x86_64.rpm`\n")

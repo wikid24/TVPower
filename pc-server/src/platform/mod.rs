@@ -13,10 +13,15 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::*;
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::*;
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn run_cli(_args: &[String]) {
-    eprintln!("TV Power PC Server currently supports Windows and Linux.");
+    eprintln!("TV Power PC Server currently supports Windows, Linux, and macOS.");
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub(crate) fn trim_working_set() {}

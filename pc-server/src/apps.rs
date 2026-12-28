@@ -189,10 +189,37 @@ impl AppCatalog {
             guard.get(id).map(|a| (a.target.clone(), a.icon_path.clone()))
         })?;
 
+        #[cfg(target_os = "macos")]
+        {
+            if target.ends_with(".app") {
+                if let Some(png) = crate::platform::extract_app_icon_png(&target, MAX_ICON_BYTES) {
+                    return Some(png);
+                }
+            }
+            if let Some(ref p) = icon_path {
+                let ext = p
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .map(|s| s.to_ascii_lowercase());
+                if ext.as_deref() == Some("icns") {
+                    return convert_macos_icns_to_png(p, MAX_ICON_BYTES);
+                }
+            }
+        }
+
         if let Some(ref p) = icon_path {
-            if let Ok(bytes) = fs::read(p) {
-                if !bytes.is_empty() && bytes.len() <= MAX_ICON_BYTES {
-                    return Some(bytes);
+            let is_raster = matches!(
+                p.extension()
+                    .and_then(|s| s.to_str())
+                    .map(|s| s.to_ascii_lowercase())
+                    .as_deref(),
+                Some("png") | Some("jpg") | Some("jpeg")
+            );
+            if is_raster {
+                if let Ok(bytes) = fs::read(p) {
+                    if !bytes.is_empty() && bytes.len() <= MAX_ICON_BYTES {
+                        return Some(bytes);
+                    }
                 }
             }
         }
@@ -596,7 +623,7 @@ fn candidate_steam_roots() -> Vec<PathBuf> {
             }
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
         if let Ok(home) = std::env::var("HOME") {
             let h = PathBuf::from(home);
@@ -607,6 +634,13 @@ fn candidate_steam_roots() -> Vec<PathBuf> {
             ] {
                 push_unique(h.join(rel));
             }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            let h = PathBuf::from(home);
+            push_unique(h.join("Library/Application Support/Steam"));
         }
     }
     roots
@@ -695,9 +729,17 @@ fn discover_desktop_apps() -> Vec<PcApp> {
     {
         discover_windows_desktop_and_store_apps()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
         discover_linux_desktop_apps()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        discover_macos_app_bundles()
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        Vec::new()
     }
 }
 
@@ -1118,7 +1160,7 @@ fn collect_lnk_files(dir: &Path, depth: usize, out: &mut Vec<PcApp>, seen_names:
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn resolve_linux_icon_png(icon_spec: &str) -> Option<PathBuf> {
     let spec = icon_spec.trim();
     if spec.is_empty() || spec.contains("..") {
@@ -1167,7 +1209,7 @@ fn resolve_linux_icon_png(icon_spec: &str) -> Option<PathBuf> {
     None
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn discover_linux_desktop_apps() -> Vec<PcApp> {
     let mut dirs = vec![PathBuf::from("/usr/share/applications")];
     if let Ok(home) = std::env::var("HOME") {
@@ -1237,6 +1279,236 @@ fn discover_linux_desktop_apps() -> Vec<PcApp> {
     apps
 }
 
+/// Extracts `(display_name, icon_file)` from the top-level `<dict>` of a macOS XML `Info.plist`.
+/// Tracks `<dict>` nesting depth so keys inside nested blocks (e.g. `CFBundleDocumentTypes` or
+/// `UTExportedTypeDeclarations`) never shadow top-level `CFBundleDisplayName` / `CFBundleIconFile`.
+#[cfg(any(target_os = "macos", test))]
+fn parse_macos_info_plist_xml(xml: &str) -> (Option<String>, Option<String>) {
+    fn unescape_xml(raw: &str) -> String {
+        raw.replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+    }
+
+    let bytes = xml.as_bytes();
+    let mut i = 0usize;
+    let mut dict_depth: i32 = 0;
+    let mut display_name: Option<String> = None;
+    let mut bundle_name: Option<String> = None;
+    let mut icon_file: Option<String> = None;
+    let mut icon_name: Option<String> = None;
+    let mut pending_key: Option<String> = None;
+
+    while i < bytes.len() {
+        let Some(rel_lt) = xml[i..].find('<') else {
+            break;
+        };
+        let tag_start = i + rel_lt;
+        let Some(rel_gt) = xml[tag_start..].find('>') else {
+            break;
+        };
+        let tag_end = tag_start + rel_gt;
+        let tag = xml[tag_start + 1..tag_end].trim();
+        i = tag_end + 1;
+
+        if tag.starts_with('?') || tag.starts_with('!') {
+            continue;
+        }
+        let is_self_closing = tag.ends_with('/');
+        let tag_name = tag
+            .trim_end_matches('/')
+            .split_whitespace()
+            .next()
+            .unwrap_or("");
+
+        match tag_name {
+            "dict" => {
+                if !is_self_closing {
+                    dict_depth += 1;
+                }
+                pending_key = None;
+            }
+            "/dict" => {
+                dict_depth = (dict_depth - 1).max(0);
+                pending_key = None;
+            }
+            "key" if dict_depth == 1 && !is_self_closing => {
+                if let Some(close_rel) = xml[i..].find("</key>") {
+                    let key_val = xml[i..i + close_rel].trim().to_string();
+                    i += close_rel + 6;
+                    pending_key = Some(key_val);
+                }
+            }
+            "string" if dict_depth == 1 && pending_key.is_some() => {
+                let key = pending_key.take().unwrap();
+                if is_self_closing {
+                    continue;
+                }
+                if let Some(close_rel) = xml[i..].find("</string>") {
+                    let val = unescape_xml(xml[i..i + close_rel].trim());
+                    i += close_rel + 9;
+                    if !val.is_empty() {
+                        match key.as_str() {
+                            "CFBundleDisplayName" if display_name.is_none() => display_name = Some(val),
+                            "CFBundleName" if bundle_name.is_none() => bundle_name = Some(val),
+                            "CFBundleIconFile" if icon_file.is_none() => icon_file = Some(val),
+                            "CFBundleIconName" if icon_name.is_none() => icon_name = Some(val),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            _ => {
+                if dict_depth == 1 && !tag_name.starts_with('/') {
+                    // Non-<string> value tag for the pending key — clear so a nested <string> won't match it
+                    pending_key = None;
+                }
+            }
+        }
+    }
+
+    (display_name.or(bundle_name), icon_file.or(icon_name))
+}
+
+#[cfg(target_os = "macos")]
+fn read_macos_plist_xml(plist_path: &Path) -> Option<String> {
+    let raw = fs::read(plist_path).ok()?;
+    if raw.starts_with(b"bplist") {
+        let out = std::process::Command::new("/usr/bin/plutil")
+            .args(["-convert", "xml1", "-o", "-"])
+            .arg(plist_path)
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        String::from_utf8(out.stdout).ok()
+    } else {
+        String::from_utf8(raw).ok()
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn convert_macos_icns_to_png(icns_path: &Path, max_bytes: usize) -> Option<Vec<u8>> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("tvp-icons-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+    let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+    let tmp = dir.join(format!("icon-{}.png", seq));
+    let status = std::process::Command::new("/usr/bin/sips")
+        .args(["-s", "format", "png", "-Z", "64"])
+        .arg(icns_path)
+        .arg("--out")
+        .arg(&tmp)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .ok()?;
+    let bytes = if status.success() {
+        fs::read(&tmp).ok()
+    } else {
+        None
+    };
+    let _ = fs::remove_file(&tmp);
+    bytes.filter(|b| !b.is_empty() && b.len() <= max_bytes)
+}
+
+#[cfg(target_os = "macos")]
+fn discover_macos_app_bundles() -> Vec<PcApp> {
+    let mut dirs = vec![
+        PathBuf::from("/Applications"),
+        PathBuf::from("/System/Applications"),
+    ];
+    if let Ok(home) = std::env::var("HOME") {
+        dirs.push(PathBuf::from(home).join("Applications"));
+    }
+    let mut apps = Vec::new();
+    let mut seen_names = HashSet::new();
+    for dir in dirs {
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("app") || !path.is_dir() {
+                continue;
+            }
+            let fallback_name = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if fallback_name.is_empty() {
+                continue;
+            }
+            let plist_path = path.join("Contents/Info.plist");
+            let (plist_name, plist_icon) = read_macos_plist_xml(&plist_path)
+                .map(|xml| parse_macos_info_plist_xml(&xml))
+                .unwrap_or((None, None));
+            let name = plist_name.unwrap_or(fallback_name);
+            let low = name.to_ascii_lowercase();
+            if low.contains("tvpower") || is_shortcut_noise(&name) {
+                continue;
+            }
+            if !seen_names.insert(low) {
+                continue;
+            }
+            let resources = path.join("Contents/Resources");
+            let icon_path = plist_icon
+                .and_then(|ic| {
+                    if ic.contains("..") || ic.contains('/') {
+                        return None;
+                    }
+                    let direct = resources.join(&ic);
+                    if direct.is_file() {
+                        return Some(direct);
+                    }
+                    let with_icns = resources.join(format!("{}.icns", ic));
+                    if with_icns.is_file() {
+                        return Some(with_icns);
+                    }
+                    let with_png = resources.join(format!("{}.png", ic));
+                    if with_png.is_file() {
+                        return Some(with_png);
+                    }
+                    None
+                })
+                .or_else(|| {
+                    // Fallback for modern CFBundleIconName-only bundles that also ship a `.icns`
+                    fs::read_dir(&resources).ok().and_then(|entries| {
+                        entries
+                            .flatten()
+                            .map(|e| e.path())
+                            .find(|p| {
+                                p.extension()
+                                    .and_then(|s| s.to_str())
+                                    .map(|s| s.eq_ignore_ascii_case("icns"))
+                                    .unwrap_or(false)
+                                    && p.is_file()
+                            })
+                    })
+                });
+            let target = path.to_string_lossy().to_string();
+            let id = format!("app:{}", fnv1a_hex(&target));
+            apps.push(PcApp {
+                id,
+                name,
+                kind: "app".into(),
+                steam_appid: None,
+                target,
+                icon_path,
+            });
+        }
+    }
+    apps
+}
+
 // ── Safe OS-level launching ──────────────────────────────────────────────────
 
 fn launch_target(target: &str) -> Result<(), String> {
@@ -1244,7 +1516,31 @@ fn launch_target(target: &str) -> Result<(), String> {
     {
         crate::platform::launch_target_as_user(target)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        extern "C" {
+            fn geteuid() -> u32;
+        }
+        if unsafe { geteuid() } == 0 {
+            return Err("App launching is disabled while running as root".into());
+        }
+        let mut cmd = std::process::Command::new("/usr/bin/open");
+        if target.ends_with(".app") {
+            cmd.arg("-a").arg(target);
+        } else {
+            cmd.arg("--").arg(target);
+        }
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("Failed to launch: {}", e))?;
+        let _ = std::thread::Builder::new()
+            .name("tvp-reap".into())
+            .spawn(move || {
+                let _ = child.wait();
+            });
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
     {
         extern "C" {
             fn geteuid() -> u32;
@@ -1276,6 +1572,11 @@ fn launch_target(target: &str) -> Result<(), String> {
         let mut cmd = std::process::Command::new("xdg-open");
         cmd.arg(target);
         spawn_and_reap(cmd).map_err(|e| format!("Failed to launch: {}", e))
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        let _ = target;
+        Err("App launching is not supported on this OS".into())
     }
 }
 
@@ -1402,6 +1703,33 @@ mod tests {
         assert_eq!(&png[12..16], b"IHDR");
         assert!(png.windows(4).any(|w| w == b"IDAT"));
         assert!(png.ends_with(&[0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82]));
+    }
+
+    #[test]
+    fn parses_macos_info_plist_xml_name_and_icon() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleName</key>
+            <string>NestedWrongName</string>
+            <key>CFBundleIconFile</key>
+            <string>NestedWrongIcon</string>
+        </dict>
+    </array>
+    <key>CFBundleName</key>
+    <string>Safari</string>
+    <key>CFBundleDisplayName</key>
+    <string>Safari &amp; Web</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+</dict>
+</plist>"#;
+        let (name, icon) = parse_macos_info_plist_xml(xml);
+        assert_eq!(name.as_deref(), Some("Safari & Web"));
+        assert_eq!(icon.as_deref(), Some("AppIcon"));
     }
 
     #[cfg(windows)]

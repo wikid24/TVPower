@@ -352,9 +352,14 @@ pub fn start_server(
         let sessions_u = sessions.clone();
         let backend_u = backend.clone();
         let log_u = log.clone();
-        let h = thread::Builder::new()
+        let motion_stack = if cfg!(target_os = "macos") {
+        512 * 1024
+    } else {
+        128 * 1024
+    };
+    let h = thread::Builder::new()
             .name("tvp-udp-motion".into())
-            .stack_size(128 * 1024)
+            .stack_size(motion_stack)
             .spawn(move || {
                 let mut buf = [0u8; 64];
                 while running_u.load(Ordering::Relaxed) {
@@ -488,9 +493,14 @@ pub fn start_server(
                             let n = notice_t.clone();
                             let cat = catalog_t.clone();
                             let gp_rc = gamepad_refcount.clone();
-                            let spawn_res = thread::Builder::new()
+                            let client_stack = if cfg!(target_os = "macos") {
+                            512 * 1024
+                        } else {
+                            256 * 1024
+                        };
+                        let spawn_res = thread::Builder::new()
                                 .name(format!("tvp-client-{}", addr.port()))
-                                .stack_size(256 * 1024)
+                                .stack_size(client_stack)
                                 .spawn(move || {
                                     let _client_guard = guard;
                                     handle_tcp_client(
@@ -1466,9 +1476,59 @@ pub fn local_lan_mac(lan_ip: &str) -> Option<String> {
         }
         None
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("/sbin/ifconfig").output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        parse_mac_from_ifconfig(&text, lan_ip)
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = lan_ip;
+        None
+    }
+}
+
+/// Parses BSD/macOS `ifconfig` output to find the `ether` MAC address on the interface block
+/// whose `inet <lan_ip>` matches `lan_ip`.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn parse_mac_from_ifconfig(text: &str, lan_ip: &str) -> Option<String> {
+    if lan_ip.is_empty() {
+        return None;
+    }
+    let mut current_mac: Option<String> = None;
+    let mut matched_ip = false;
+    for line in text.lines() {
+        let is_header = !line.starts_with(' ') && !line.starts_with('\t') && line.contains(':');
+        if is_header {
+            if matched_ip {
+                if let Some(mac) = current_mac.take() {
+                    return Some(mac);
+                }
+            }
+            current_mac = None;
+            matched_ip = false;
+            continue;
+        }
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("ether ") {
+            if let Some(tok) = rest.split_whitespace().next() {
+                if let Some(mac) = parse_strict_mac(tok) {
+                    current_mac = Some(mac);
+                }
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("inet ") {
+            if rest.split_whitespace().next() == Some(lan_ip) {
+                matched_ip = true;
+            }
+        }
+    }
+    if matched_ip {
+        current_mac
+    } else {
         None
     }
 }
@@ -1518,5 +1578,28 @@ Drahtlos-LAN-Adapter WLAN:
             Some("AA:BB:CC:DD:EE:FF")
         );
         assert_eq!(parse_mac_from_ipconfig(german, "172.16.0.9"), None);
+    }
+
+    #[test]
+    fn parse_mac_from_ifconfig_matches_interface_block() {
+        let sample = "\
+lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384
+\tinet 127.0.0.1 netmask 0xff000000
+en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+\tether a4:83:e7:11:22:33
+\tinet 192.168.1.55 netmask 0xffffff00 broadcast 192.168.1.255
+en1: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+\tinet 10.0.0.12 netmask 0xffffff00 broadcast 10.0.0.255
+\tether 11:22:33:44:55:66
+";
+        assert_eq!(
+            parse_mac_from_ifconfig(sample, "192.168.1.55").as_deref(),
+            Some("A4:83:E7:11:22:33")
+        );
+        assert_eq!(
+            parse_mac_from_ifconfig(sample, "10.0.0.12").as_deref(),
+            Some("11:22:33:44:55:66")
+        );
+        assert_eq!(parse_mac_from_ifconfig(sample, "127.0.0.1"), None);
     }
 }

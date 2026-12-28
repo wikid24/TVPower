@@ -52,6 +52,32 @@ fn detect_locale() -> Locale {
                 }
             }
         }
+        #[cfg(target_os = "macos")]
+        {
+            // Prefer UI language list (AppleLanguages) before region formatting (AppleLocale)
+            if let Ok(out) = std::process::Command::new("/usr/bin/defaults")
+                .args(["read", "-g", "AppleLanguages"])
+                .output()
+            {
+                if out.status.success() {
+                    let s = String::from_utf8_lossy(&out.stdout);
+                    if let Some(loc) = parse_apple_languages_output(&s) {
+                        return loc;
+                    }
+                }
+            }
+            if let Ok(out) = std::process::Command::new("/usr/bin/defaults")
+                .args(["read", "-g", "AppleLocale"])
+                .output()
+            {
+                if out.status.success() {
+                    let s = String::from_utf8_lossy(&out.stdout);
+                    if let Some(loc) = parse_locale_tag(&s) {
+                        return loc;
+                    }
+                }
+            }
+        }
     }
     Locale::En
 }
@@ -76,6 +102,21 @@ pub fn parse_locale_tag(tag: &str) -> Option<Locale> {
     } else {
         None
     }
+}
+
+/// Parses the first language entry from `defaults read -g AppleLanguages` output, e.g.:
+/// `(\n    "fr-CA",\n    "en-US"\n)`
+#[cfg(any(target_os = "macos", test))]
+pub fn parse_apple_languages_output(output: &str) -> Option<Locale> {
+    for line in output.lines() {
+        let trimmed = line.trim().trim_end_matches(',').trim();
+        let unquoted = trimmed.trim_matches('"').trim();
+        if unquoted.is_empty() || unquoted == "(" || unquoted == ")" {
+            continue;
+        }
+        return parse_locale_tag(unquoted);
+    }
+    None
 }
 
 /// Maps a Windows `LANGID` primary language ID (`lang_id & 0x03FF`) to a supported [`Locale`].
@@ -200,6 +241,15 @@ pub enum Str {
     LinuxNotifUpToDateBody,
     LinuxNotifUpdateAvailTitle,
     LinuxNotifUpdateAvailBody,
+
+    // macOS menu bar & notifications
+    MacTrayAccessibilityMissing,
+    MacTrayOpenAccessibility,
+    MacTrayInstallLoginItem,
+    MacTrayRemoveLoginItem,
+    MacNotifAccessibilityTitle,
+    MacNotifAccessibilityBody,
+    MacNotifUpdateAvailBody,
 }
 
 /// Returns the localized static string for `key` in the active OS locale.
@@ -336,6 +386,14 @@ fn translate_en(key: Str) -> &'static str {
         Str::LinuxNotifUpToDateBody => "TV Power PC Server v{0} is up to date.",
         Str::LinuxNotifUpdateAvailTitle => "TV Power Update Available",
         Str::LinuxNotifUpdateAvailBody => "TV Power PC Server v{0} is available (installed: v{1}). Run `tvpower-server --update` to install.",
+
+        Str::MacTrayAccessibilityMissing => "Accessibility Permission Required!",
+        Str::MacTrayOpenAccessibility => "Open Accessibility Settings…",
+        Str::MacTrayInstallLoginItem => "Start at Login (Install Agent)",
+        Str::MacTrayRemoveLoginItem => "Disable Start at Login",
+        Str::MacNotifAccessibilityTitle => "TV Power — Accessibility Needed",
+        Str::MacNotifAccessibilityBody => "Allow TV Power in System Settings → Privacy & Security → Accessibility to control mouse & keyboard.",
+        Str::MacNotifUpdateAvailBody => "TV Power PC Server v{0} is available (installed: v{1}). Download the latest macOS DMG from GitHub Releases.",
     }
 }
 
@@ -443,6 +501,14 @@ fn translate_fr(key: Str) -> &'static str {
         Str::LinuxNotifUpToDateBody => "TV Power PC Server v{0} est à jour.",
         Str::LinuxNotifUpdateAvailTitle => "Mise à jour TV Power disponible",
         Str::LinuxNotifUpdateAvailBody => "TV Power PC Server v{0} est disponible (installée : v{1}). Lancez `tvpower-server --update` pour l'installer.",
+
+        Str::MacTrayAccessibilityMissing => "Autorisation d'accessibilité requise !",
+        Str::MacTrayOpenAccessibility => "Ouvrir les réglages d'accessibilité…",
+        Str::MacTrayInstallLoginItem => "Démarrer à l'ouverture de session",
+        Str::MacTrayRemoveLoginItem => "Désactiver le démarrage automatique",
+        Str::MacNotifAccessibilityTitle => "TV Power — Accessibilité requise",
+        Str::MacNotifAccessibilityBody => "Autorisez TV Power dans Réglages Système → Confidentialité et sécurité → Accessibilité pour contrôler la souris et le clavier.",
+        Str::MacNotifUpdateAvailBody => "TV Power PC Server v{0} est disponible (installée : v{1}). Téléchargez le dernier DMG macOS sur GitHub Releases.",
     }
 }
 
@@ -460,6 +526,14 @@ mod tests {
         assert_eq!(parse_locale_tag("C"), None);
         assert_eq!(parse_locale_tag(""), None);
         assert_eq!(parse_locale_tag("de_DE.UTF-8"), None);
+        assert_eq!(
+            parse_apple_languages_output("(\n    \"fr-CA\",\n    \"en-US\"\n)\n"),
+            Some(Locale::Fr)
+        );
+        assert_eq!(
+            parse_apple_languages_output("(\n    \"en-US\"\n)\n"),
+            Some(Locale::En)
+        );
     }
 
     #[test]

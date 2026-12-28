@@ -1,0 +1,88 @@
+name: macOS Universal Build & Test
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'pc-server/**'
+      - '.github/workflows/macos-test.yml'
+  pull_request:
+    branches: [master]
+    paths:
+      - 'pc-server/**'
+      - '.github/workflows/macos-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-e2e:
+    name: Build macOS Universal (arm64 + x86_64) & Run Encrypted E2E
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain (arm64 + x86_64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pc-server
+
+      - name: Run Rust unit tests & build universal binary
+        working-directory: pc-server
+        run: |
+          SERVER_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+          echo "Testing & building TV Power PC Server v${SERVER_VER} for macOS Universal"
+          cargo test
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+          mkdir -p target/release-universal
+          lipo -create \
+            target/aarch64-apple-darwin/release/tvpower-server \
+            target/x86_64-apple-darwin/release/tvpower-server \
+            -output target/release-universal/tvpower-server
+          lipo -info target/release-universal/tvpower-server
+          chmod +x packaging/build-macos-packages.sh packaging/e2e-smoke.py
+          ./packaging/build-macos-packages.sh "${SERVER_VER}" target/release-universal/tvpower-server dist
+
+      - name: Verify DMG contents, code signature & CLI flags
+        working-directory: pc-server
+        run: |
+          DMG="$(ls dist/TVPower-Server-*-macos-universal.dmg | head -n1)"
+          MOUNT_DIR="$(mktemp -d /tmp/tvpower-dmg-mnt.XXXXXX)"
+          for attempt in 1 2 3; do
+            hdiutil attach "${DMG}" -mountpoint "${MOUNT_DIR}" -nobrowse -readonly && break
+            [ "${attempt}" -eq 3 ] && exit 1
+            sleep 2
+          done
+          trap 'hdiutil detach "${MOUNT_DIR}" -force -quiet || true; rmdir "${MOUNT_DIR}" 2>/dev/null || true' EXIT
+          test -d "${MOUNT_DIR}/TVPower Server.app"
+          test -f "${MOUNT_DIR}/TVPower Server.app/Contents/Info.plist"
+          test -x "${MOUNT_DIR}/TVPower Server.app/Contents/MacOS/tvpower-server"
+          test -L "${MOUNT_DIR}/Applications"
+          codesign --verify --deep --strict "${MOUNT_DIR}/TVPower Server.app"
+          "${MOUNT_DIR}/TVPower Server.app/Contents/MacOS/tvpower-server" --version
+          "${MOUNT_DIR}/TVPower Server.app/Contents/MacOS/tvpower-server" --help | grep -q -- '--headless'
+          "${MOUNT_DIR}/TVPower Server.app/Contents/MacOS/tvpower-server" --check-update || echo "Live GitHub API check skipped (rate-limited)"
+
+      - name: Run encrypted V2 E2E test (headless macOS)
+        working-directory: pc-server
+        run: |
+          python3 packaging/e2e-smoke.py self-test --bin ./target/release-universal/tvpower-server
+
+      - name: Upload built macOS packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-test-packages
+          path: pc-server/dist/*
+          retention-days: 1

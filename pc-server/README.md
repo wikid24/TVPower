@@ -1,6 +1,6 @@
-# TV Power PC Server (Windows & Linux)
+# TV Power PC Server (Windows, Linux & macOS)
 
-A tiny, zero-dependency native Rust companion server that lets **TV Power** control your Windows or Linux PC's mouse and keyboard over Wi-Fi with sub-millisecond UDP pointer latency.
+A tiny, zero-dependency native Rust companion server that lets **TV Power** control your Windows, Linux, or macOS computer's mouse and keyboard over Wi-Fi with sub-millisecond UDP pointer latency.
 
 > Looking for the full Android + PC feature walkthrough (Trackpad gestures, Air Mouse, Couch Remote, HDMI Link, Widgets)? See the **[TV Power User Guide](../docs/USER_GUIDE.md)**.
 
@@ -23,10 +23,19 @@ Download from the [GitHub Releases](../../releases/latest) page:
 | Platform / Distro | Package | Install Command |
 |---|---|---|
 | **Windows 10/11** | `tvpower-server-windows-x86_64-<ver>.exe` | Double-click to run (no install needed) |
+| **macOS 11+ (Apple Silicon & Intel, Beta)** | `TVPower-Server-<ver>-macos-universal.dmg` | Open `.dmg` and drag **TVPower Server.app** to **Applications** *(see macOS first-run notes below)* |
+| **macOS CLI / Headless (Beta)** | `tvpower-server-macos-universal-<ver>.tar.gz` | Extract and run `./tvpower-server` or `./tvpower-server --headless` |
 | **Ubuntu / Debian / Mint / Pop!_OS** | `tvpower-server_<ver>_amd64.deb` | `sudo apt install ./tvpower-server_*_amd64.deb` |
 | **Arch / Manjaro / EndeavourOS** | `tvpower-server-<ver>-1-x86_64.pkg.tar.zst` | `sudo pacman -U ./tvpower-server-*-x86_64.pkg.tar.zst` *(or `makepkg -si` using [PKGBUILD](packaging/arch/PKGBUILD))* |
 | **Fedora / openSUSE / RHEL** | `tvpower-server-<ver>-1.x86_64.rpm` | `sudo dnf install --nogpgcheck ./tvpower-server-*.rpm` |
 | **Any Linux Distro (Portable)** | `TVPower-Server-<ver>-x86_64.AppImage` | `chmod +x TVPower-Server-*.AppImage && ./TVPower-Server-*.AppImage` |
+
+### macOS First-Run Notes (Beta)
+- **Gatekeeper (unsigned build):** Because the macOS Universal binary is ad-hoc signed rather than Apple-notarized, run `xattr -dr com.apple.quarantine "/Applications/TVPower Server.app"` (or Right-click → **Open** / **System Settings › Privacy & Security › Open Anyway**) the first time you launch it.
+- **Accessibility Permission:** macOS requires explicit Accessibility permission before any app can move the cursor or type keys. On first launch, click the **TV Power** menu bar icon → **Open Accessibility Settings…** and enable **TVPower Server** under **System Settings › Privacy & Security › Accessibility**.
+- **Local Network (macOS 15 Sequoia+):** Allow Local Network access when prompted so TV Power on your phone can discover your Mac over Wi-Fi.
+- **Start at Login:** Click the menu bar icon → **Start at Login (Install Agent)** (or run `tvpower-server --install-service`) to register a user `launchd` LaunchAgent (`~/Library/LaunchAgents/com.nic.tvpower.server.plist`).
+- **Feature notes:** Mouse, keyboard, Unicode text, media keys, system sleep/lock/display-off, CoreAudio volume & output switcher, and `/Applications` + Steam app launcher work natively. Virtual Xbox 360 gamepad emulation is not available on macOS (Apple restricts virtual HID gamepads to DriverKit entitlements); use **Keyboard + Mouse** gamepad mode instead.
 
 **Windows Service location:** If you enable the optional Windows Service, the executable is installed to `C:\ProgramData\TVPowerServer\tvpower-server.exe` (registered as `TVPowerPcService`), and you can delete the downloaded `.exe` afterwards.
 
