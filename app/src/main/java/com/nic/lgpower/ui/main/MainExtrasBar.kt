@@ -235,10 +235,27 @@ internal fun MainActivity.renderRemoteExtrasBar(force: Boolean = false) {
 private fun MainActivity.handleExtraButtonTap(extra: RemoteExtraButton) {
     when (extra) {
         RemoteExtraButton.SCREEN_OFF -> {
-            if (!lgMode) return
+            if (!lgMode && !sonyMode) return
             if (isDemoActive()) {
                 setScreenOffButton(!currentScreenOff)
                 showDemoAction(if (currentScreenOff) "Screen Off" else "Screen On")
+                return
+            }
+            if (sonyMode) {
+                val targetOff = !currentScreenOff
+                setScreenOffButton(targetOff)
+                val gen = switchGeneration
+                sendCommand {
+                    val res = sonyClient.setScreenOff(targetOff)
+                    if (res !is com.nic.lgpower.core.CommandResult.Success) {
+                        runOnUiThread {
+                            if (switchGeneration == gen && sonyMode && !isFinishing && !isDestroyed) {
+                                setScreenOffButton(!targetOff)
+                            }
+                        }
+                    }
+                    res
+                }
                 return
             }
             if (currentScreenOff) return
@@ -262,10 +279,23 @@ private fun MainActivity.handleExtraButtonTap(extra: RemoteExtraButton) {
             }
         }
         RemoteExtraButton.PICTURE -> {
-            if (lgMode) showPicturePicker()
+            when {
+                lgMode -> showPicturePicker()
+                vizioMode -> showVizioPicturePicker()
+            }
         }
         RemoteExtraButton.SOUND -> {
-            if (lgMode) showSoundPicker()
+            when {
+                lgMode -> showSoundPicker()
+                vizioMode -> showVizioSoundPicker()
+            }
+        }
+        RemoteExtraButton.SOUND_OUTPUT -> {
+            when {
+                lgMode -> showSoundPicker(initialTab = SOUND_TAB_OUTPUT)
+                sonyMode -> showSonySoundOutputPicker()
+                vizioMode -> showVizioSoundPicker(initialTab = SOUND_TAB_OUTPUT)
+            }
         }
         RemoteExtraButton.MORE_ACTIONS -> {
             if (!lgMode) return

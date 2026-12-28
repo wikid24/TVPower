@@ -163,6 +163,35 @@ class SonyClient(
         return sendIrcc(SonyProto.IRCC_MUTE, ip, key)
     }
 
+    internal fun getSoundOutputs(ip: String = tvIp, key: String = psk): List<SonyProto.SoundOutputOption> {
+        val (code, text) = postRpc("audio", SonyProto.getSoundSettingsJson(), ip, key, timeoutMs = 2_500L)
+        val parsed = if (code in 200..299 && text != null) SonyProto.parseSoundOutputOptions(text) else emptyList()
+        if (parsed.isNotEmpty()) return parsed
+        return listOf(
+            SonyProto.SoundOutputOption("speaker", SonyProto.defaultOutputLabel("speaker"), false),
+            SonyProto.SoundOutputOption("audioSystem", SonyProto.defaultOutputLabel("audioSystem"), false),
+        )
+    }
+
+    fun setSoundOutput(value: String, ip: String = tvIp, key: String = psk): CommandResult {
+        val (code, text) = postRpc("audio", SonyProto.setSoundSettingsJson(value), ip, key)
+        return mapRpcResult(code, text, "Could not switch audio output")
+    }
+
+    /** Returns `true` when Sony Power Saving is currently in `"pictureOff"` (screen blanked). */
+    fun isScreenOff(ip: String = tvIp, key: String = psk): Boolean? {
+        val (code, text) = postRpc("system", SonyProto.getPowerSavingModeJson(), ip, key, timeoutMs = 1_800L)
+        if (code !in 200..299 || text == null) return null
+        return SonyProto.parsePowerSavingMode(text)?.equals("pictureOff", ignoreCase = true)
+    }
+
+    /** Turns the panel off while keeping audio active (`"pictureOff"`), or restores normal display (`"off"`). */
+    fun setScreenOff(off: Boolean, ip: String = tvIp, key: String = psk): CommandResult {
+        val mode = if (off) "pictureOff" else "off"
+        val (code, text) = postRpc("system", SonyProto.setPowerSavingModeJson(mode), ip, key)
+        return mapRpcResult(code, text, if (off) "Could not turn off screen" else "Could not turn on screen")
+    }
+
     fun listInputs(ip: String = tvIp, key: String = psk): List<DeviceInputSource> {
         val (code, text) = postRpc("avContent", SonyProto.getExternalInputsJson(), ip, key, timeoutMs = 2_500L)
         if (code !in 200..299 || text == null) return emptyList()

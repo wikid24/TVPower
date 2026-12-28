@@ -297,6 +297,7 @@ class SettingsBackupTest {
         val bytes = SettingsBackup.encodeBackup(
             prefsAll = mapOf(
                 "plex_client_identifier" to "tvpower-android-phone1",
+                "vizio_pair_device_id" to "tvpower-vizio1",
                 "active_tv" to "plex1",
             ),
             customThemes = emptyMap(),
@@ -306,10 +307,17 @@ class SettingsBackupTest {
         )
         val parsed = (SettingsBackup.inspect(bytes) as SettingsBackup.InspectResult.Ready).backup
         assertFalse("plex_client_identifier" in parsed.prefs)
+        assertFalse("vizio_pair_device_id" in parsed.prefs)
 
-        val dest = memoryPrefs(mutableMapOf("plex_client_identifier" to "tvpower-android-phone2"))
+        val dest = memoryPrefs(
+            mutableMapOf(
+                "plex_client_identifier" to "tvpower-android-phone2",
+                "vizio_pair_device_id" to "tvpower-vizio2",
+            )
+        )
         assertTrue(SettingsBackup.applyPrefs(dest, parsed.prefs, currentVersionCode = 127))
         assertEquals("tvpower-android-phone2", dest.getString("plex_client_identifier", ""))
+        assertEquals("tvpower-vizio2", dest.getString("vizio_pair_device_id", ""))
     }
 
     private fun memoryPrefs(initial: MutableMap<String, Any?> = LinkedHashMap()): SharedPreferences =

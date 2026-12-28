@@ -63,4 +63,39 @@ class SonyProtoTest {
 
         assertEquals("192.168.1.44", SonyProto.parseSsdpLocationHost("HTTP/1.1 200 OK\r\nLOCATION: http://192.168.1.44:52323/dmr.xml\r\n"))
     }
+
+    @Test
+    fun `sound output and power saving mode builders and parsers work cleanly`() {
+        val getReq = JSONObject(SonyProto.getSoundSettingsJson())
+        assertEquals("getSoundSettings", getReq.getString("method"))
+        assertEquals("1.1", getReq.getString("version"))
+        assertEquals("outputTerminal", getReq.getJSONArray("params").getJSONObject(0).getString("target"))
+
+        val setReq = JSONObject(SonyProto.setSoundSettingsJson("audioSystem"))
+        assertEquals("setSoundSettings", setReq.getString("method"))
+        assertEquals("1.1", setReq.getString("version"))
+        val settingObj = setReq.getJSONArray("params").getJSONObject(0).getJSONArray("settings").getJSONObject(0)
+        assertEquals("outputTerminal", settingObj.getString("target"))
+        assertEquals("audioSystem", settingObj.getString("value"))
+
+        val soundResp = """
+            {"result":[[{"target":"outputTerminal","currentValue":"audioSystem","candidate":[
+                {"title":"TV Speakers","value":"speaker","isAvailable":true},
+                {"title":"Audio System","value":"audioSystem","isAvailable":true},
+                {"title":"Disabled Port","value":"hdmi","isAvailable":false}
+            ]}]],"id":1}
+        """
+        val outputs = SonyProto.parseSoundOutputOptions(soundResp)
+        assertEquals(2, outputs.size)
+        assertEquals("speaker", outputs[0].value)
+        assertFalse(outputs[0].isCurrent)
+        assertEquals("audioSystem", outputs[1].value)
+        assertTrue(outputs[1].isCurrent)
+
+        val psReq = JSONObject(SonyProto.setPowerSavingModeJson("pictureOff"))
+        assertEquals("setPowerSavingMode", psReq.getString("method"))
+        assertEquals("pictureOff", psReq.getJSONArray("params").getJSONObject(0).getString("mode"))
+        assertEquals("pictureOff", SonyProto.parsePowerSavingMode("""{"result":[{"mode":"pictureOff"}],"id":1}"""))
+        assertEquals("off", SonyProto.parsePowerSavingMode("""{"result":[{"mode":"off"}],"id":1}"""))
+    }
 }

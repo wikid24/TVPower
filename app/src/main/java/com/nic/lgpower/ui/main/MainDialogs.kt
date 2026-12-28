@@ -20,6 +20,7 @@ import com.nic.lgpower.devices.webos.toCommandResult
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.roku.RokuProto
 import com.nic.lgpower.devices.webos.LgPictureModes
+import com.nic.lgpower.devices.webos.LgSoundOutputs
 import com.nic.lgpower.devices.webos.TypingSupport
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.devices.webos.KeyboardFocus
@@ -149,7 +150,15 @@ internal fun MainActivity.displayPicturePicker(
     }
 }
 
-internal fun MainActivity.showSoundPicker() {
+internal const val SOUND_TAB_OUTPUT = "output"
+internal const val SOUND_TAB_MODE = "mode"
+
+private fun MainActivity.soundTabPrefKey(): String {
+    val tvId = com.nic.lgpower.core.TvStore.activeId(appPrefs).orEmpty()
+    return "lg_sound_tab_$tvId"
+}
+
+internal fun MainActivity.showSoundPicker(initialTab: String? = null) {
     val modes = listOf(
         "standard"    to getString(R.string.lg_pic_standard),
         "movie"       to getString(R.string.lg_sound_movie),
@@ -159,19 +168,47 @@ internal fun MainActivity.showSoundPicker() {
         "news"        to getString(R.string.lg_sound_news),
         "aiSoundPlus" to getString(R.string.lg_sound_ai_plus),
     )
+    val outputLabels = LgSoundOutputs.Labels(
+        tvSpeaker = getString(R.string.lg_sound_out_tv_speaker),
+        hdmiArc = getString(R.string.lg_sound_out_hdmi_arc),
+        optical = getString(R.string.lg_sound_out_optical),
+        bluetooth = getString(R.string.lg_sound_out_bluetooth),
+        headphones = getString(R.string.lg_sound_out_headphones),
+        lineOut = getString(R.string.lg_sound_out_lineout),
+        tvAndOptical = getString(R.string.lg_sound_out_tv_optical),
+        tvAndHeadphones = getString(R.string.lg_sound_out_tv_headphones),
+        tvAndBluetooth = getString(R.string.lg_sound_out_tv_bluetooth),
+    )
     val gen = switchGeneration
+    val resolvedTab = initialTab
+        ?: appPrefs.getString(soundTabPrefKey(), SOUND_TAB_OUTPUT)
+        ?: SOUND_TAB_OUTPUT
     if (isDemoActive()) {
-        displaySoundPicker(modes, "movie", gen)
+        displaySoundPicker(
+            modes = modes,
+            outputLabels = outputLabels,
+            currentMode = "movie",
+            currentOutput = "external_arc",
+            initialTab = resolvedTab,
+            gen = gen,
+        )
         return
     }
     AppExecutors.io {
-        val current = client.getSoundMode()
+        val ctx = client.getSoundContext()
         runOnUiThread {
             if (!isFinishing && !isDestroyed &&
                 lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
                 switchGeneration == gen
             ) {
-                displaySoundPicker(modes, current, gen)
+                displaySoundPicker(
+                    modes = modes,
+                    outputLabels = outputLabels,
+                    currentMode = ctx.soundMode,
+                    currentOutput = ctx.soundOutput,
+                    initialTab = resolvedTab,
+                    gen = gen,
+                )
             }
         }
     }
@@ -179,16 +216,240 @@ internal fun MainActivity.showSoundPicker() {
 
 internal fun MainActivity.displaySoundPicker(
     modes: List<Pair<String, String>>,
-    current: String?,
+    outputLabels: LgSoundOutputs.Labels,
+    currentMode: String?,
+    currentOutput: String?,
+    initialTab: String = SOUND_TAB_OUTPUT,
     gen: Int = switchGeneration,
 ) {
     if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
-    showPickerSheet(getString(R.string.remote_sound_mode), modes.map { (id, label) -> Triple(id, label, id == current) }) { id ->
-        if (switchGeneration != gen || isFinishing || isDestroyed) return@showPickerSheet
+    val tabs = listOf(
+        PickerTab(
+            id = SOUND_TAB_OUTPUT,
+            label = getString(R.string.lg_sound_tab_output),
+            items = LgSoundOutputs.itemsFor(currentOutput, outputLabels),
+        ),
+        PickerTab(
+            id = SOUND_TAB_MODE,
+            label = getString(R.string.lg_sound_tab_mode),
+            items = modes.map { (id, label) -> Triple(id, label, id == currentMode) },
+        ),
+    )
+    showTabbedPickerSheet(
+        title = getString(R.string.remote_sound_title),
+        tabs = tabs,
+        initialTabId = initialTab,
+    ) { tabId, id ->
+        if (switchGeneration != gen || isFinishing || isDestroyed) return@showTabbedPickerSheet
         if (isDemoActive()) {
-            showDemoAction("Sound → $id")
+            val prefix = if (tabId == SOUND_TAB_OUTPUT) "Audio Output" else "Sound Mode"
+            showDemoAction("$prefix → $id")
         } else {
-            sendCommand { client.setSoundMode(id).toCommandResult() }
+            appPrefs.edit().putString(soundTabPrefKey(), tabId).apply()
+            if (tabId == SOUND_TAB_OUTPUT) {
+                sendCommand {
+                    val res = client.setSoundOutput(id).toCommandResult()
+                    if (res is CommandResult.Success) {
+                        runOnUiThread {
+                            if (switchGeneration == gen && lgMode && !isFinishing && !isDestroyed) {
+                                scheduleVolumeRefresh()
+                            }
+                        }
+                    }
+                    res
+                }
+            } else {
+                sendCommand { client.setSoundMode(id).toCommandResult() }
+            }
+        }
+    }
+}
+
+internal fun MainActivity.showSonySoundOutputPicker() {
+    val gen = switchGeneration
+    if (isDemoActive()) {
+        val demo = listOf(
+            Triple("speaker", "TV Speakers", false),
+            Triple("audioSystem", "Audio System (HDMI ARC)", true),
+        )
+        showPickerSheet(getString(R.string.lg_sound_output_title), demo) { id ->
+            if (switchGeneration == gen && !isFinishing && !isDestroyed) {
+                showDemoAction("Audio Output → $id")
+            }
+        }
+        return
+    }
+    AppExecutors.io {
+        val options = sonyClient.getSoundOutputs()
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                switchGeneration == gen
+            ) {
+                showPickerSheet(
+                    getString(R.string.lg_sound_output_title),
+                    options.map { Triple(it.value, it.label, it.isCurrent) },
+                ) { value ->
+                    if (switchGeneration != gen || isFinishing || isDestroyed) return@showPickerSheet
+                    sendCommand {
+                        val res = sonyClient.setSoundOutput(value)
+                        if (res is CommandResult.Success) {
+                            runOnUiThread {
+                                if (switchGeneration == gen && sonyMode && !isFinishing && !isDestroyed) {
+                                    scheduleVolumeRefresh()
+                                }
+                            }
+                        }
+                        res
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun MainActivity.showVizioPicturePicker() {
+    val gen = switchGeneration
+    if (isDemoActive()) {
+        val demo = listOf(
+            Triple("Vivid", "Vivid", false),
+            Triple("Standard", "Standard", false),
+            Triple("Calibrated", "Calibrated", true),
+            Triple("Calibrated Dark", "Calibrated Dark", false),
+            Triple("Game", "Game", false),
+        )
+        showPickerSheet(getString(R.string.remote_picture_mode), demo) { mode ->
+            if (switchGeneration == gen && !isFinishing && !isDestroyed) {
+                showDemoAction("Picture → $mode")
+            }
+        }
+        return
+    }
+    AppExecutors.io {
+        val list = vizioClient.getPictureModes()
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                switchGeneration == gen
+            ) {
+                if (list == null || list.options.isEmpty()) {
+                    Toast.makeText(this, R.string.tv_picture_modes_unavailable, Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                showPickerSheet(
+                    getString(R.string.remote_picture_mode),
+                    list.options.map { (v, label) ->
+                        Triple(v, label, list.currentValue != null && v.equals(list.currentValue, ignoreCase = true))
+                    },
+                ) { mode ->
+                    if (switchGeneration != gen || isFinishing || isDestroyed) return@showPickerSheet
+                    sendCommand { vizioClient.setPictureMode(mode) }
+                }
+            }
+        }
+    }
+}
+
+internal fun MainActivity.showVizioSoundPicker(initialTab: String? = null) {
+    val gen = switchGeneration
+    val resolvedTab = initialTab
+        ?: appPrefs.getString(soundTabPrefKey(), SOUND_TAB_OUTPUT)
+        ?: SOUND_TAB_OUTPUT
+    if (isDemoActive()) {
+        val tabs = listOf(
+            PickerTab(
+                id = SOUND_TAB_OUTPUT,
+                label = getString(R.string.lg_sound_tab_output),
+                items = listOf(
+                    Triple("Auto", "Auto", true),
+                    Triple("On", "On", false),
+                    Triple("Off", "Off", false),
+                ),
+            ),
+            PickerTab(
+                id = SOUND_TAB_MODE,
+                label = getString(R.string.lg_sound_tab_mode),
+                items = listOf(
+                    Triple("Standard", "Standard", true),
+                    Triple("Movie", "Movie", false),
+                    Triple("Music", "Music", false),
+                ),
+            ),
+        )
+        showTabbedPickerSheet(getString(R.string.remote_sound_title), tabs, resolvedTab) { tabId, id ->
+            if (switchGeneration == gen && !isFinishing && !isDestroyed) {
+                val prefix = if (tabId == SOUND_TAB_OUTPUT) "Audio Output" else "Sound Mode"
+                showDemoAction("$prefix → $id")
+            }
+        }
+        return
+    }
+    AppExecutors.io {
+        val ctx = vizioClient.getSoundContext()
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                switchGeneration == gen
+            ) {
+                val speakerItems = ctx.speakers?.options?.map { (v, label) ->
+                    Triple(v, label, ctx.speakers.currentValue != null && v.equals(ctx.speakers.currentValue, ignoreCase = true))
+                }.orEmpty()
+                val eqItems = ctx.eq?.options?.map { (v, label) ->
+                    Triple(v, label, ctx.eq.currentValue != null && v.equals(ctx.eq.currentValue, ignoreCase = true))
+                }.orEmpty()
+                when {
+                    speakerItems.isNotEmpty() && eqItems.isNotEmpty() -> {
+                        val tabs = listOf(
+                            PickerTab(SOUND_TAB_OUTPUT, getString(R.string.lg_sound_tab_output), speakerItems),
+                            PickerTab(SOUND_TAB_MODE, getString(R.string.lg_sound_tab_mode), eqItems),
+                        )
+                        showTabbedPickerSheet(getString(R.string.remote_sound_title), tabs, resolvedTab) { tabId, id ->
+                            if (switchGeneration != gen || isFinishing || isDestroyed) return@showTabbedPickerSheet
+                            appPrefs.edit().putString(soundTabPrefKey(), tabId).apply()
+                            if (tabId == SOUND_TAB_OUTPUT) {
+                                sendCommand {
+                                    val res = vizioClient.setAudioSpeakers(id)
+                                    if (res is CommandResult.Success) {
+                                        runOnUiThread {
+                                            if (switchGeneration == gen && vizioMode && !isFinishing && !isDestroyed) {
+                                                scheduleVolumeRefresh()
+                                            }
+                                        }
+                                    }
+                                    res
+                                }
+                            } else {
+                                sendCommand { vizioClient.setSoundMode(id) }
+                            }
+                        }
+                    }
+                    speakerItems.isNotEmpty() -> {
+                        showPickerSheet(getString(R.string.lg_sound_output_title), speakerItems) { id ->
+                            if (switchGeneration != gen || isFinishing || isDestroyed) return@showPickerSheet
+                            sendCommand {
+                                val res = vizioClient.setAudioSpeakers(id)
+                                if (res is CommandResult.Success) {
+                                    runOnUiThread {
+                                        if (switchGeneration == gen && vizioMode && !isFinishing && !isDestroyed) {
+                                            scheduleVolumeRefresh()
+                                        }
+                                    }
+                                }
+                                res
+                            }
+                        }
+                    }
+                    eqItems.isNotEmpty() -> {
+                        showPickerSheet(getString(R.string.remote_sound_mode), eqItems) { id ->
+                            if (switchGeneration != gen || isFinishing || isDestroyed) return@showPickerSheet
+                            sendCommand { vizioClient.setSoundMode(id) }
+                        }
+                    }
+                    else -> {
+                        Toast.makeText(this, R.string.tv_sound_options_unavailable, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
         }
     }
 }

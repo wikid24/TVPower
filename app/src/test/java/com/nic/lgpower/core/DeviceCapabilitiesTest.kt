@@ -61,19 +61,24 @@ class DeviceCapabilitiesTest {
         assertFalse(fire.supportsInputSwitch || fire.supportsLiveInputPicker || fire.supportsNumpad ||
             fire.supportsColorButtons || fire.supportsChannelPill || fire.supportsScreenOff || fire.supportsPictureSound)
 
-        // Vizio: no Keyboard, no Colors, no Picture/Sound, no Screen Off; has Input + Live Input Picker + Numpad + Channel
+        // Vizio: exact volume, live picture/sound/audio-output, live inputs, numpad, channel; no keyboard/colors/screen-off
         val vizio = DeviceCapabilities.VIZIO
         assertTrue(vizio.supportsPower && vizio.supportsInputSwitch && vizio.supportsLiveInputPicker &&
-            vizio.supportsNumpad && vizio.supportsChannelPill && vizio.supportsWakeOnLan)
-        assertFalse(vizio.supportsKeyboard || vizio.supportsColorButtons || vizio.supportsPictureSound ||
-            vizio.supportsScreenOff || vizio.supportsExactVolumeSlider)
+            vizio.supportsNumpad && vizio.supportsChannelPill && vizio.supportsWakeOnLan &&
+            vizio.supportsExactVolumeSlider && vizio.supportsPictureSound && vizio.supportsAudioOutput)
+        assertFalse(vizio.supportsKeyboard || vizio.supportsColorButtons || vizio.supportsScreenOff)
 
-        // Sony Bravia: exact volume slider, live inputs, keyboard, colors, numpad, channel; no Screen Off / Picture / Sound
+        // Sony Bravia: exact volume slider, live inputs, keyboard, colors, numpad, channel, screen off, audio output; no picture/sound mode picker or pointer touchpad
         val sony = DeviceCapabilities.SONY
         assertTrue(sony.supportsPower && sony.supportsInputSwitch && sony.supportsLiveInputPicker &&
             sony.supportsKeyboard && sony.supportsColorButtons && sony.supportsNumpad &&
-            sony.supportsChannelPill && sony.supportsExactVolumeSlider && sony.supportsWakeOnLan)
-        assertFalse(sony.supportsScreenOff || sony.supportsPictureSound || sony.supportsPointerTouchpad)
+            sony.supportsChannelPill && sony.supportsExactVolumeSlider && sony.supportsWakeOnLan &&
+            sony.supportsScreenOff && sony.supportsAudioOutput)
+        assertFalse(sony.supportsPictureSound || sony.supportsPointerTouchpad)
+
+        // Samsung & Roku: protocols do not expose picture/sound or audio-output pickers
+        assertFalse(DeviceCapabilities.SAMSUNG.supportsPictureSound || DeviceCapabilities.SAMSUNG.supportsAudioOutput)
+        assertFalse(DeviceCapabilities.ROKU.supportsPictureSound || DeviceCapabilities.ROKU.supportsAudioOutput)
 
         // Kodi: no Power, no Input, no Numpad, no Colors, no Channel pill; has Exact Volume, Keyboard, Media Skip, Add-ons
         val kodi = DeviceCapabilities.KODI

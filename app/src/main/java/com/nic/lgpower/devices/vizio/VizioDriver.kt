@@ -193,6 +193,13 @@ object VizioDriver : RemoteDriver {
     override fun loadShortcuts(context: Context, target: TvStore.Tv): List<DeviceApp> =
         VizioClient(context, pinnedTarget = target).loadShortcuts(target.id)
 
+    override fun setVolume(
+        context: Context,
+        prefs: SharedPreferences,
+        target: TvStore.Tv,
+        level: Int,
+    ): CommandResult = clientFor(context, prefs, target).setVolume(level)
+
     override fun switchLinkedHdmi(
         context: Context,
         prefs: SharedPreferences,

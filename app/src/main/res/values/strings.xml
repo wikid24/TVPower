@@ -909,11 +909,13 @@
 
     <!-- Extra Remote Buttons Registry -->
     <string name="extra_screen_off_title">Screen Off</string>
-    <string name="extra_screen_off_desc">Turn off the OLED panel while audio keeps playing</string>
+    <string name="extra_screen_off_desc">Turn off the TV screen while audio keeps playing</string>
     <string name="extra_picture_short">Picture</string>
-    <string name="extra_picture_desc">Switch LG picture presets (Cinema, Game, Filmmaker…)</string>
+    <string name="extra_picture_desc">Switch TV picture presets (Cinema, Game, Filmmaker…)</string>
     <string name="extra_sound_short">Sound</string>
-    <string name="extra_sound_desc">Switch LG sound presets (Standard, Movie, AI Sound+…)</string>
+    <string name="extra_sound_desc">Switch TV audio output (TV Speaker, ARC, Optical, Bluetooth…) and sound presets</string>
+    <string name="extra_sound_output_short">Audio Out</string>
+    <string name="extra_sound_output_desc">Quick-switch TV audio output (TV Speaker, HDMI ARC, Optical, Bluetooth…)</string>
     <string name="extra_more_actions_title">More Actions (…)</string>
     <string name="extra_more_actions_desc">Open the LG Magic Remote on-screen actions menu</string>
     <string name="extra_ambient_desc">Toggle Samsung Ambient or Frame Art Mode</string>
@@ -1160,6 +1162,21 @@
     <string name="lg_sound_game">Game</string>
     <string name="lg_sound_news">News</string>
     <string name="lg_sound_ai_plus">AI Sound+</string>
+    <string name="remote_sound_title">Sound</string>
+    <string name="lg_sound_output_title">Audio Output</string>
+    <string name="lg_sound_tab_output">Output</string>
+    <string name="lg_sound_tab_mode">Sound Mode</string>
+    <string name="lg_sound_out_tv_speaker">TV Speaker</string>
+    <string name="lg_sound_out_hdmi_arc">HDMI ARC / eARC</string>
+    <string name="lg_sound_out_optical">Optical</string>
+    <string name="lg_sound_out_bluetooth">Bluetooth</string>
+    <string name="lg_sound_out_headphones">Wired Headphones</string>
+    <string name="lg_sound_out_lineout">Audio Out (Line Out)</string>
+    <string name="lg_sound_out_tv_optical">TV Speaker + Optical</string>
+    <string name="lg_sound_out_tv_headphones">TV Speaker + Headphones</string>
+    <string name="lg_sound_out_tv_bluetooth">TV Speaker + Bluetooth</string>
+    <string name="tv_picture_modes_unavailable">Picture modes unavailable on this TV right now</string>
+    <string name="tv_sound_options_unavailable">Sound options unavailable on this TV right now</string>
     <string name="remote_select_field_shield_fmt">Select a text field on your %1$s (keys still send directly)</string>
     <string name="remote_select_field_tv">Select a text field on the TV first</string>
     <string name="remote_auth_required">Device requires authentication — check settings</string>

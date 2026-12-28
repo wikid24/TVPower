@@ -360,8 +360,21 @@ internal fun MainActivity.startWatching() {
         return
     }
     if (vizioMode) {
+        val targetId = TvStore.activeId(appPrefs)
         startPeriodicDeviceProbe(intervalMs = 4000L) {
-            vizioClient.probePowerMode() == true
+            val on = vizioClient.probePowerMode() == true
+            if (on && switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
+                vizioClient.getVolumeState()?.let { vs ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && switchGeneration == gen &&
+                            vizioMode && !volumeDragging && !volumeWriteQueue.isSettling()
+                        ) {
+                            setVolumeState(vs.volume, vs.muted)
+                        }
+                    }
+                }
+            }
+            on
         }
         return
     }
@@ -372,7 +385,9 @@ internal fun MainActivity.startWatching() {
             if (on && switchGeneration == gen && TvStore.activeId(appPrefs) == targetId) {
                 sonyClient.getVolumeState()?.let { vs ->
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed && switchGeneration == gen && sonyMode && !volumeDragging) {
+                        if (!isFinishing && !isDestroyed && switchGeneration == gen &&
+                            sonyMode && !volumeDragging && !volumeWriteQueue.isSettling()
+                        ) {
                             setVolumeState(vs.volume, vs.muted)
                         }
                     }

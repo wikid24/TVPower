@@ -132,6 +132,173 @@ class VizioClient(
         return VizioProto.parsePowerMode(text)
     }
 
+    internal fun getVolumeState(ip: String = tvIp, token: String = authToken): VizioProto.VolumeState? {
+        val (code, text) = executeRequest(
+            ip,
+            "/menu_native/dynamic/tv_settings/audio",
+            "GET",
+            token = token,
+            timeoutMs = 2_000L,
+        )
+        if (code in 200..299 && text != null) {
+            VizioProto.parseVolumeState(text)?.let { return it }
+        }
+        val (vCode, vText) = executeRequest(
+            ip,
+            "/menu_native/dynamic/tv_settings/audio/volume",
+            "GET",
+            token = token,
+            timeoutMs = 2_000L,
+        )
+        if (vCode !in 200..299 || vText == null) return null
+        return VizioProto.parseVolumeState(vText)
+    }
+
+    fun setVolume(level: Int, ip: String = tvIp, token: String = authToken): CommandResult {
+        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) {
+            return CommandResult.Error("No Vizio TV IP configured")
+        }
+        val clamped = level.coerceIn(0, 100)
+        val (hCode, hText) = executeRequest(
+            ip,
+            "/menu_native/dynamic/tv_settings/audio/volume",
+            "GET",
+            token = token,
+            timeoutMs = 2_000L,
+        )
+        if (hCode == 401 || hCode == 403) return CommandResult.NeedsPairing
+        val hashVal = hText?.let { VizioProto.parseHashVal(it) }
+            ?: return CommandResult.Error("Could not read Vizio volume")
+        val (code, text) = executeRequest(
+            ip,
+            "/menu_native/dynamic/tv_settings/audio/volume",
+            "PUT",
+            VizioProto.modifyIntSettingJson(clamped, hashVal),
+            token = token,
+        )
+        return when {
+            code in 200..299 && text != null && VizioProto.isStatusSuccess(text) -> CommandResult.Success
+            code == 401 || code == 403 -> CommandResult.NeedsPairing
+            else -> CommandResult.Error("Could not set Vizio volume")
+        }
+    }
+
+    internal fun getPictureModes(ip: String = tvIp, token: String = authToken): VizioProto.SettingList? {
+        val (code, text) = executeRequest(
+            ip,
+            "/menu_native/dynamic/tv_settings/picture/picture_mode",
+            "GET",
+            token = token,
+            timeoutMs = 2_500L,
+        )
+        if (code in 200..299 && text != null) {
+            VizioProto.parseSettingList(text, targetCname = "picture_mode")?.let { return it }
+            VizioProto.parseSettingList(text)?.let { return it }
+        }
+        return null
+    }
+
+    fun setPictureMode(mode: String, ip: String = tvIp, token: String = authToken): CommandResult =
+        modifyStringSetting(
+            path = "/menu_native/dynamic/tv_settings/picture/picture_mode",
+            value = mode,
+            errorMsg = "Could not set Vizio picture mode",
+            ip = ip,
+            token = token,
+        )
+
+    internal data class SoundContext(
+        val speakers: VizioProto.SettingList?,
+        val eq: VizioProto.SettingList?,
+    )
+
+    internal fun getSoundContext(ip: String = tvIp, token: String = authToken): SoundContext {
+        val (code, text) = executeRequest(
+            ip,
+            "/menu_native/dynamic/tv_settings/audio",
+            "GET",
+            token = token,
+            timeoutMs = 2_500L,
+        )
+        var speakers = if (code in 200..299 && text != null) {
+            VizioProto.parseSettingList(text, targetCname = "speakers")
+        } else null
+        var eq = if (code in 200..299 && text != null) {
+            VizioProto.parseSettingList(text, targetCname = "eq")
+        } else null
+        if (speakers == null) {
+            val (sCode, sText) = executeRequest(
+                ip,
+                "/menu_native/dynamic/tv_settings/audio/speakers",
+                "GET",
+                token = token,
+                timeoutMs = 2_000L,
+            )
+            if (sCode in 200..299 && sText != null) {
+                speakers = VizioProto.parseSettingList(sText)
+            }
+        }
+        if (eq == null) {
+            val (eCode, eText) = executeRequest(
+                ip,
+                "/menu_native/dynamic/tv_settings/audio/eq",
+                "GET",
+                token = token,
+                timeoutMs = 2_000L,
+            )
+            if (eCode in 200..299 && eText != null) {
+                eq = VizioProto.parseSettingList(eText)
+            }
+        }
+        return SoundContext(speakers = speakers, eq = eq)
+    }
+
+    fun setAudioSpeakers(value: String, ip: String = tvIp, token: String = authToken): CommandResult =
+        modifyStringSetting(
+            path = "/menu_native/dynamic/tv_settings/audio/speakers",
+            value = value,
+            errorMsg = "Could not change Vizio audio output",
+            ip = ip,
+            token = token,
+        )
+
+    fun setSoundMode(mode: String, ip: String = tvIp, token: String = authToken): CommandResult =
+        modifyStringSetting(
+            path = "/menu_native/dynamic/tv_settings/audio/eq",
+            value = mode,
+            errorMsg = "Could not change Vizio sound mode",
+            ip = ip,
+            token = token,
+        )
+
+    private fun modifyStringSetting(
+        path: String,
+        value: String,
+        errorMsg: String,
+        ip: String = tvIp,
+        token: String = authToken,
+    ): CommandResult {
+        if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) {
+            return CommandResult.Error("No Vizio TV IP configured")
+        }
+        val (hCode, hText) = executeRequest(ip, path, "GET", token = token, timeoutMs = 2_500L)
+        if (hCode == 401 || hCode == 403) return CommandResult.NeedsPairing
+        val hashVal = hText?.let { VizioProto.parseHashVal(it) }
+            ?: return CommandResult.Error(errorMsg)
+        val (code, text) = executeRequest(
+            ip,
+            path,
+            "PUT",
+            VizioProto.modifyStringSettingJson(value, hashVal),
+            token = token,
+        )
+        return when {
+            code in 200..299 && text != null && VizioProto.isStatusSuccess(text) -> CommandResult.Success
+            code == 401 || code == 403 -> CommandResult.NeedsPairing
+            else -> CommandResult.Error(errorMsg)
+        }
+    }
+
     internal fun sendKey(key: VizioProto.KeyCode, ip: String = tvIp, token: String = authToken): CommandResult {
         if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) {
             return CommandResult.Error("No Vizio TV IP configured")

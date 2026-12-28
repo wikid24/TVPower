@@ -34,9 +34,16 @@ enum class RemoteExtraButton(
     SOUND(
         id = "sound",
         defaultLabelRes = R.string.extra_sound_short,
-        defaultTitleRes = R.string.remote_sound_mode,
+        defaultTitleRes = R.string.remote_sound_title,
         descriptionRes = R.string.extra_sound_desc,
         iconRes = R.drawable.ic_sound,
+    ),
+    SOUND_OUTPUT(
+        id = "sound_output",
+        defaultLabelRes = R.string.extra_sound_output_short,
+        defaultTitleRes = R.string.lg_sound_output_title,
+        descriptionRes = R.string.extra_sound_output_desc,
+        iconRes = R.drawable.ic_headphones,
     ),
     MORE_ACTIONS(
         id = "more_actions",
@@ -211,7 +218,7 @@ enum class RemoteExtraButton(
         /** Ordered list of all extra buttons supported by [deviceType]. */
         fun availableFor(deviceType: String): List<RemoteExtraButton> = when (deviceType) {
             TvStore.TYPE_WEBOS -> listOf(
-                SCREEN_OFF, PICTURE, NUMPAD, COLORS, SOUND, MORE_ACTIONS, CAPTIONS,
+                SCREEN_OFF, PICTURE, NUMPAD, COLORS, SOUND, SOUND_OUTPUT, MORE_ACTIONS, CAPTIONS,
             )
             TvStore.TYPE_SAMSUNG -> listOf(
                 AMBIENT, NUMPAD, COLORS, GUIDE, CAPTIONS, EXIT,
@@ -220,10 +227,10 @@ enum class RemoteExtraButton(
                 REWIND, PLAY_PAUSE, FAST_FORWARD, INSTANT_REPLAY, FIND_REMOTE, SEARCH, NUMPAD,
             )
             TvStore.TYPE_VIZIO -> listOf(
-                NUMPAD, CAPTIONS, INFO, EXIT,
+                PICTURE, NUMPAD, SOUND, SOUND_OUTPUT, CAPTIONS, INFO, EXIT,
             )
             TvStore.TYPE_SONY -> listOf(
-                NUMPAD, COLORS, GUIDE, CAPTIONS, INFO, EXIT,
+                SCREEN_OFF, NUMPAD, COLORS, SOUND_OUTPUT, GUIDE, CAPTIONS, INFO, EXIT,
             )
             TvStore.TYPE_KODI -> listOf(
                 REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, INFO, OSD, CAPTIONS,
@@ -251,7 +258,7 @@ enum class RemoteExtraButton(
             TvStore.TYPE_WEBOS -> setOf(SCREEN_OFF, PICTURE, NUMPAD, COLORS, SOUND, MORE_ACTIONS)
             TvStore.TYPE_SAMSUNG -> setOf(AMBIENT, NUMPAD, COLORS, GUIDE)
             TvStore.TYPE_ROKU -> setOf(REWIND, PLAY_PAUSE, FAST_FORWARD, INSTANT_REPLAY, FIND_REMOTE)
-            TvStore.TYPE_VIZIO -> setOf(NUMPAD, CAPTIONS, INFO, EXIT)
+            TvStore.TYPE_VIZIO -> setOf(PICTURE, NUMPAD, SOUND, CAPTIONS, INFO, EXIT)
             TvStore.TYPE_SONY -> setOf(NUMPAD, COLORS, GUIDE, CAPTIONS, INFO)
             TvStore.TYPE_KODI -> setOf(REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, OSD, CAPTIONS)
             TvStore.TYPE_PLEX -> setOf(REWIND, PLAY_PAUSE, STOP, FAST_FORWARD, OSD, CAPTIONS)

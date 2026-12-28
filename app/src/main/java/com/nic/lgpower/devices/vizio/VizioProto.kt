@@ -83,9 +83,19 @@ internal object VizioProto {
     }
 
     fun switchInputJson(inputName: String, hashVal: Long): String =
+        modifyStringSettingJson(inputName, hashVal)
+
+    fun modifyStringSettingJson(value: String, hashVal: Long): String =
         JSONObject()
             .put("REQUEST", "MODIFY")
-            .put("VALUE", inputName)
+            .put("VALUE", value)
+            .put("HASHVAL", hashVal)
+            .toString()
+
+    fun modifyIntSettingJson(value: Int, hashVal: Long): String =
+        JSONObject()
+            .put("REQUEST", "MODIFY")
+            .put("VALUE", value)
             .put("HASHVAL", hashVal)
             .toString()
 
@@ -107,6 +117,18 @@ internal object VizioProto {
     data class PairingChallenge(
         val challengeType: Int,
         val reqToken: Long,
+    )
+
+    data class VolumeState(
+        val volume: Int,
+        val muted: Boolean,
+        val volumeHashVal: Long? = null,
+    )
+
+    data class SettingList(
+        val currentValue: String?,
+        val hashVal: Long?,
+        val options: List<Pair<String, String>>,
     )
 
     fun isStatusSuccess(json: String): Boolean = runCatching {
@@ -152,6 +174,89 @@ internal object VizioProto {
         if (items.length() == 0) return null
         val obj = items.getJSONObject(0)
         if (obj.has("HASHVAL")) obj.optLong("HASHVAL") else null
+    }.getOrNull()
+
+    /**
+     * Parses volume (0..100), mute state, and the volume `HASHVAL` from either
+     * `/menu_native/dynamic/tv_settings/audio` (multi-item) or `.../audio/volume` (single-item).
+     */
+    fun parseVolumeState(json: String): VolumeState? = runCatching {
+        val items = JSONObject(json).optJSONArray("ITEMS") ?: return@runCatching null
+        var vol: Int? = null
+        var volHash: Long? = null
+        var muted = false
+        for (i in 0 until items.length()) {
+            val item = items.getJSONObject(i)
+            val cname = item.optString("CNAME").lowercase()
+            when {
+                cname == "volume" || (items.length() == 1 && cname.isEmpty()) -> {
+                    val v = item.optInt("VALUE", -1)
+                    if (v in 0..100) {
+                        vol = v
+                        if (item.has("HASHVAL")) volHash = item.optLong("HASHVAL")
+                    }
+                }
+                cname == "mute" -> {
+                    val raw = item.opt("VALUE")
+                    muted = when (raw) {
+                        is Boolean -> raw
+                        is Number -> raw.toInt() != 0
+                        is String -> raw.equals("on", ignoreCase = true) ||
+                            raw.equals("true", ignoreCase = true) ||
+                            raw == "1"
+                        else -> false
+                    }
+                }
+            }
+        }
+        vol?.let { VolumeState(volume = it, muted = muted, volumeHashVal = volHash) }
+    }.getOrNull()
+
+    /**
+     * Parses a `T_LIST_V1` setting (such as `picture_mode`, `speakers`, or `eq`) from either
+     * a direct item endpoint or a parent category response (matched by [targetCname]).
+     * Supports both string `ELEMENTS` (`["Standard","Game"]`) and object `ELEMENTS`
+     * (`[{"NAME":"Game","VALUE":"Game"}]`).
+     */
+    fun parseSettingList(json: String, targetCname: String? = null): SettingList? = runCatching {
+        val items = JSONObject(json).optJSONArray("ITEMS") ?: return@runCatching null
+        var matched: JSONObject? = null
+        for (i in 0 until items.length()) {
+            val item = items.getJSONObject(i)
+            val cname = item.optString("CNAME")
+            if (targetCname == null || cname.equals(targetCname, ignoreCase = true)) {
+                matched = item
+                break
+            }
+        }
+        val obj = matched ?: return@runCatching null
+        val current = obj.optString("VALUE").trim().ifBlank { null }
+        val hashVal = if (obj.has("HASHVAL")) obj.optLong("HASHVAL") else null
+        val elements = obj.optJSONArray("ELEMENTS")
+        val options = ArrayList<Pair<String, String>>()
+        if (elements != null) {
+            for (i in 0 until elements.length()) {
+                val elem = elements.opt(i) ?: continue
+                val pair = when (elem) {
+                    is String -> elem.trim().takeIf { it.isNotEmpty() }?.let { it to it }
+                    is JSONObject -> {
+                        val value = elem.optString("VALUE").trim()
+                            .ifBlank { elem.optString("NAME").trim() }
+                        val label = elem.optString("NAME").trim().ifBlank { value }
+                        if (value.isNotEmpty()) value to label else null
+                    }
+                    else -> null
+                }
+                if (pair != null && options.none { it.first == pair.first }) {
+                    options.add(pair)
+                }
+            }
+        }
+        if (current != null && options.none { it.first.equals(current, ignoreCase = true) }) {
+            options.add(current to current)
+        }
+        if (options.isEmpty() && current == null) return@runCatching null
+        SettingList(currentValue = current, hashVal = hashVal, options = options)
     }.getOrNull()
 
     fun parseInputs(json: String): List<DeviceInputSource> = runCatching {

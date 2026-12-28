@@ -293,7 +293,87 @@ internal fun WebOsClient.getSoundModeImpl(): String? {
         JSONObject().put("category", "sound").put("keys", JSONArray().put("soundMode"))
     )
     return (reply as? WebOsClient.CmdReply.Ok)?.payload
-        ?.optJSONObject("settings")?.optString("soundMode")
+        ?.optJSONObject("settings")?.optString("soundMode")?.takeIf { it.isNotBlank() }
+}
+
+internal fun WebOsClient.getSoundOutputImpl(): String? {
+    if (buildWsRequest() == null) return null
+    val session = commandSession()
+    val apiReply = session.send("ssap://com.webos.service.apiadapter/audio/getSoundOutput", JSONObject())
+    val direct = (apiReply as? WebOsClient.CmdReply.Ok)?.payload?.optString("soundOutput")
+        ?.takeIf { it.isNotBlank() }
+    if (direct != null) return direct
+
+    val volReply = session.send("ssap://audio/getVolume", JSONObject())
+    val payload = (volReply as? WebOsClient.CmdReply.Ok)?.payload ?: return null
+    val nested = payload.optJSONObject("volumeStatus")
+    noteSoundOutput(nested)
+    return nested?.optString("soundOutput")?.takeIf { it.isNotBlank() }
+        ?: payload.optString("soundOutput").takeIf { it.isNotBlank() }
+}
+
+internal fun WebOsClient.setSoundOutputImpl(output: String): WebOsClient.Result {
+    if (buildWsRequest() == null) return WebOsClient.Result.Error("No TV IP configured")
+    // Primary route: standard webOS SSAP changeSoundOutput (no alert flash, reports real errors).
+    val primary = execute(
+        "ssap://com.webos.service.apiadapter/audio/changeSoundOutput",
+        JSONObject().put("output", output)
+    )
+    if (primary is WebOsClient.Result.Success || primary is WebOsClient.Result.NeedsPairing) {
+        if (primary is WebOsClient.Result.Success) {
+            noteSoundOutput(JSONObject().put("soundOutput", output))
+        }
+        return primary
+    }
+
+    // Some firmware builds reject legacy/modern alias names (e.g. external_optical vs optical).
+    for (alt in LgSoundOutputs.fallbackIdsFor(output)) {
+        val retry = execute(
+            "ssap://com.webos.service.apiadapter/audio/changeSoundOutput",
+            JSONObject().put("output", alt)
+        )
+        if (retry is WebOsClient.Result.Success || retry is WebOsClient.Result.NeedsPairing) {
+            if (retry is WebOsClient.Result.Success) {
+                noteSoundOutput(JSONObject().put("soundOutput", alt))
+            }
+            return retry
+        }
+    }
+
+    // Fallback: settingsservice via Luna alert route (works on webOS 22–26 when apiadapter is restricted).
+    val luna = lunaRequest(
+        "com.webos.settingsservice/setSystemSettings",
+        JSONObject()
+            .put("category", "sound")
+            .put("settings", JSONObject().put("soundOutput", output))
+    )
+    if (luna is WebOsClient.Result.Success) {
+        noteSoundOutput(JSONObject().put("soundOutput", output))
+    }
+    return luna
+}
+
+internal fun WebOsClient.getSoundContextImpl(): WebOsClient.SoundContext {
+    if (buildWsRequest() == null) return WebOsClient.SoundContext(null, null)
+    val modeRef = AtomicReference<String?>(null)
+    val outputRef = AtomicReference<String?>(null)
+    val latch = CountDownLatch(2)
+    AppExecutors.io {
+        try {
+            modeRef.set(getSoundModeImpl())
+        } finally {
+            latch.countDown()
+        }
+    }
+    AppExecutors.io {
+        try {
+            outputRef.set(getSoundOutputImpl())
+        } finally {
+            latch.countDown()
+        }
+    }
+    latch.await(4_000, TimeUnit.MILLISECONDS)
+    return WebOsClient.SoundContext(soundMode = modeRef.get(), soundOutput = outputRef.get())
 }
 
 /** Types into the TV's focused field. A permission refusal is retried through the notification route when its effect can be seen. */

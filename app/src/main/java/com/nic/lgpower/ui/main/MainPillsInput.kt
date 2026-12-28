@@ -129,7 +129,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             }
             if (volumeStepping && !volumeDragging && volumeDragLevel == volumeSentLevel) {
                 volumeSendRunnable = null
-                if (activeVolumeTarget()?.let { TvStore.isLgTv(it) } == true) scheduleVolumeRefresh()
+                if (supportsLiveVolumeRefresh(activeVolumeTarget())) scheduleVolumeRefresh()
                 return
             }
             statusHandler.postDelayed(this, if (volumeStepping) 80 else 50)
@@ -145,7 +145,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                       val queuedAt = keyGate.now()
                       keyExecutor.execute {
                           runKey(queuedAt) { dispatchVolumeRemoteKey(RemoteKey.VOL_UP) }
-                          if (activeVolumeTarget()?.let { TvStore.isLgTv(it) } == true) scheduleVolumeRefresh()
+                          if (supportsLiveVolumeRefresh(activeVolumeTarget())) scheduleVolumeRefresh()
                       } },
         onTapDown = {
                       val redirected = isVolumeRedirected()
@@ -153,7 +153,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                       val queuedAt = keyGate.now()
                       keyExecutor.execute {
                           runKey(queuedAt) { dispatchVolumeRemoteKey(RemoteKey.VOL_DOWN) }
-                          if (activeVolumeTarget()?.let { TvStore.isLgTv(it) } == true) scheduleVolumeRefresh()
+                          if (supportsLiveVolumeRefresh(activeVolumeTarget())) scheduleVolumeRefresh()
                       } },
         onDragEnd = { level ->
             volumeDragging = false
@@ -172,7 +172,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             val gen = switchGeneration
             volumeWriteQueue.submit(level, gen) { lvl ->
                 dispatchVolumeSet(lvl)
-                if (activeVolumeTarget()?.let { TvStore.isLgTv(it) } == true) {
+                if (supportsLiveVolumeRefresh(activeVolumeTarget())) {
                     runOnUiThread {
                         if (switchGeneration == gen && !isFinishing && !isDestroyed) {
                             scheduleVolumeRefresh()
@@ -211,7 +211,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             if (activeVolumeSupportsExactSlider()) {
                 currentVolume?.let { setVolumeState(it, currentMuted, persist = false) }
             }
-            if (activeVolumeTarget()?.let { TvStore.isLgTv(it) } == true) {
+            if (supportsLiveVolumeRefresh(activeVolumeTarget())) {
                 scheduleVolumeRefresh()
             }
         },
@@ -226,7 +226,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             if (v != null && activeVolumeSupportsExactSlider()) setVolumeState(v, nextMuted, persist = !redirected) else applyMuteUi(nextMuted)
             sendKeyCommand {
                 val r = dispatchVolumeRemoteKey(RemoteKey.MUTE)
-                if (activeVolumeTarget()?.let { TvStore.isLgTv(it) } == true) {
+                if (supportsLiveVolumeRefresh(activeVolumeTarget())) {
                     statusHandler.removeCallbacks(volumeRefreshRunnable)
                     statusHandler.postDelayed(volumeRefreshRunnable, 1500)
                 }

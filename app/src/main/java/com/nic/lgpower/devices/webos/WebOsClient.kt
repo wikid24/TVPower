@@ -1313,9 +1313,17 @@ class WebOsClient(
     fun setPictureMode(mode: String): Result = setPictureModeImpl(mode)
     fun getCurrentPictureMode(): String? = getCurrentPictureModeImpl()
     internal fun getPictureContext(): PictureContext = getPictureContextImpl()
+    internal data class SoundContext(
+        val soundMode: String?,
+        val soundOutput: String?,
+    )
+
     fun setSoundMode(mode: String): Result = setSoundModeImpl(mode)
     fun lunaRequest(lunaUri: String, params: JSONObject = JSONObject()): Result = lunaRequestImpl(lunaUri, params)
     fun getSoundMode(): String? = getSoundModeImpl()
+    fun getSoundOutput(): String? = getSoundOutputImpl()
+    fun setSoundOutput(output: String): Result = setSoundOutputImpl(output)
+    internal fun getSoundContext(): SoundContext = getSoundContextImpl()
 
     fun launchApp(appId: String) = execute(
         "ssap://system.launcher/launch",

@@ -176,6 +176,18 @@ class WidgetActionReceiver : BroadcastReceiver() {
         }
 
         if (cmd == WidgetCommand.SCREEN_OFF) {
+            if (target.type == TvStore.TYPE_SONY) {
+                val sony = if (isActive) com.nic.lgpower.devices.sony.SonyClient(context)
+                else com.nic.lgpower.devices.sony.SonyClient(context, pinnedTarget = target)
+                val currentlyOff = sony.isScreenOff() == true
+                val res = sony.setScreenOff(!currentlyOff)
+                WidgetConnectionStatus.recordResult(context, target.id, connected = (res is com.nic.lgpower.core.CommandResult.Success))
+                return when (res) {
+                    com.nic.lgpower.core.CommandResult.Success -> null
+                    com.nic.lgpower.core.CommandResult.NeedsPairing -> "Check Pre-Shared Key on ${target.name}"
+                    is com.nic.lgpower.core.CommandResult.Error -> res.message
+                }
+            }
             if (!TvStore.isLgTv(target)) return context.getString(R.string.widget_screen_off_lg_only)
             val client = if (isActive) WebOsClient(context) else WebOsClient(context, pinnedTarget = target)
             val res = QuickActionExecutor.runActiveLgWithRetry(client) { client.turnOffScreen() }

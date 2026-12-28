@@ -72,4 +72,49 @@ class VizioProtoTest {
         assertEquals(12345L, switchJson.getLong("HASHVAL"))
         assertFalse(VizioProto.isStatusSuccess("""{"STATUS":{"RESULT":"BLOCKED"}}"""))
     }
+
+    @Test
+    fun `audio volume and dynamic picture or sound setting lists parse both element formats`() {
+        val audioJson = """
+            {"ITEMS":[
+                {"CNAME":"volume","VALUE":32,"HASHVAL":111222},
+                {"CNAME":"mute","VALUE":"On","HASHVAL":333444},
+                {"CNAME":"speakers","VALUE":"Auto","HASHVAL":555666,"ELEMENTS":["Auto","On","Off"]}
+            ]}
+        """
+        val vol = VizioProto.parseVolumeState(audioJson)
+        assertNotNull(vol)
+        assertEquals(32, vol!!.volume)
+        assertTrue(vol.muted)
+        assertEquals(111222L, vol.volumeHashVal)
+
+        val speakers = VizioProto.parseSettingList(audioJson, targetCname = "speakers")
+        assertNotNull(speakers)
+        assertEquals("Auto", speakers!!.currentValue)
+        assertEquals(555666L, speakers.hashVal)
+        assertEquals(listOf("Auto", "On", "Off"), speakers.options.map { it.first })
+
+        val picJson = """
+            {"ITEMS":[{
+                "CNAME":"picture_mode",
+                "VALUE":"Calibrated Dark",
+                "HASHVAL":777888,
+                "ELEMENTS":[
+                    {"CNAME":"vivid","NAME":"Vivid","VALUE":"Vivid"},
+                    {"CNAME":"calibrated_dark","NAME":"Calibrated Dark","VALUE":"Calibrated Dark"},
+                    {"CNAME":"game","NAME":"Game","VALUE":"Game"}
+                ]
+            }]}
+        """
+        val pic = VizioProto.parseSettingList(picJson, targetCname = "picture_mode")
+        assertNotNull(pic)
+        assertEquals("Calibrated Dark", pic!!.currentValue)
+        assertEquals(777888L, pic.hashVal)
+        assertEquals(listOf("Vivid", "Calibrated Dark", "Game"), pic.options.map { it.first })
+
+        val modInt = JSONObject(VizioProto.modifyIntSettingJson(45, 111222L))
+        assertEquals("MODIFY", modInt.getString("REQUEST"))
+        assertEquals(45, modInt.getInt("VALUE"))
+        assertEquals(111222L, modInt.getLong("HASHVAL"))
+    }
 }

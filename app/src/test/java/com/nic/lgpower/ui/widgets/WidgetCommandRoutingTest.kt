@@ -309,7 +309,7 @@ class WidgetCommandRoutingTest {
         assertEquals(WidgetCommand.INPUT, WidgetCommand.dpadTopRightFor(vizio))
         assertTrue(WidgetCommand.requiresInputOverlay(WidgetCommand.INPUT, vizio))
 
-        // Sony: Input + Live Input overlay + Ch+/- + Captions + TV Guide + Stop + Keyboard; NO Screen Off or Ambient
+        // Sony: Input + Live Input overlay + Ch+/- + Captions + TV Guide + Stop + Keyboard + Screen Off; NO Ambient/Find Remote
         val sonyOpts = WidgetCommand.miniPickerOptionsFor(sony)
         assertTrue(
             WidgetCommand.INPUT in sonyOpts &&
@@ -318,11 +318,11 @@ class WidgetCommandRoutingTest {
                 WidgetCommand.CAPTIONS in sonyOpts &&
                 WidgetCommand.TV_GUIDE in sonyOpts &&
                 WidgetCommand.STOP in sonyOpts &&
-                WidgetCommand.KEYBOARD in sonyOpts
+                WidgetCommand.KEYBOARD in sonyOpts &&
+                WidgetCommand.SCREEN_OFF in sonyOpts
         )
         assertFalse(
-            WidgetCommand.SCREEN_OFF in sonyOpts ||
-                WidgetCommand.PREV_TRACK in sonyOpts ||
+            WidgetCommand.PREV_TRACK in sonyOpts ||
                 WidgetCommand.AMBIENT in sonyOpts ||
                 WidgetCommand.FIND_REMOTE in sonyOpts
         )

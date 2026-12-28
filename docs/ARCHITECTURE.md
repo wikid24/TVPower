@@ -46,7 +46,7 @@ Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Prot
 - `VolumeTargetLink.kt` — per-device Volume Passthrough / Separate Volume Target resolver routing volume/mute across `MainActivity`, hardware volume keys, Home-Screen Widgets, Lock Screen Remote, and `QuickPad`
 - `devices/media/` — unified `MediaLibraryModels.kt` (`MediaLibrarySection`, `MediaLibraryItem`, `MediaLibraryResult`, `MediaNowPlaying`, `MediaTrack`, `MediaTracksResult`, offline demo data) backing in-app Kodi, Plex, and Jellyfin library browsing, live Now Playing + scrubbing, and Subtitles & Audio track selection
 - `devices/common/` — shared driver building blocks (`DeviceShortcutStore.kt`, `LanDiscovery.kt`, `PowerToggleHelper.kt`)
-- `devices/webos/` — `WebOsDriver.kt`, `WebOsClient.kt`, `WebOsCommands.kt`, `WebOsSession.kt`, `WebOsDiscovery.kt`, `WebOsIpHeal.kt`, `WebOsIconCache.kt`, `LgPictureModes.kt`, `LgIrCodes.kt`, `TypingSupport.kt`, `WakeAction.kt`
+- `devices/webos/` — `WebOsDriver.kt`, `WebOsClient.kt`, `WebOsCommands.kt`, `WebOsSession.kt`, `WebOsDiscovery.kt`, `WebOsIpHeal.kt`, `WebOsIconCache.kt`, `LgPictureModes.kt`, `LgSoundOutputs.kt`, `LgIrCodes.kt`, `TypingSupport.kt`, `WakeAction.kt`
 - `devices/samsung/` — `SamsungDriver.kt`, `SamsungClient.kt`, `SamsungProto.kt`, `SamsungDiscovery.kt`
 - `devices/roku/` — `RokuDriver.kt`, `RokuClient.kt`, `RokuProto.kt`, `RokuDiscovery.kt`
 - `devices/androidtv/` — `AndroidTvDriver.kt`, `ShieldClient.kt`, `ShieldProto.kt`, `ShieldKeyboardLogic.kt`, `ShieldCert.kt`, `ShieldDiscovery.kt`, `ShieldMouseClient.kt`, `ShieldMouseProto.kt`, `ShieldAdbClient.kt`
@@ -91,6 +91,8 @@ All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen
 ---
 
 ## Extending TVPower
+
+> For the full cross-device API, transport, capability, firmware quirk, and extra-button comparison matrix across all 14 ecosystems, see **[Device Capability & API Matrix](DEVICE_CAPABILITIES.md)**.
 
 ### Adding a New TV or Streaming Brand (e.g., Sony Bravia, Fire TV, Apple TV)
 1. **Create `devices/<brand>/`:** Add `<Brand>Proto.kt` (pure Kotlin, unit-tested), `<Brand>Discovery.kt`, `<Brand>Client(context, pinnedTarget = null)` (returning `CommandResult` and `DeviceApp`/`DeviceInputSource`), and `<Brand>Driver : RemoteDriver`.

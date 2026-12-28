@@ -1222,19 +1222,42 @@ class MainActivity : ComponentActivity() {
     internal var lastExtrasRenderKey: String? = null
 
 
+    internal fun supportsLiveVolumeRefresh(target: TvStore.Tv?): Boolean =
+        target != null && (
+            TvStore.isLgTv(target) ||
+                target.type == TvStore.TYPE_SONY ||
+                target.type == TvStore.TYPE_VIZIO
+            )
+
     internal val volumeRefreshRunnable = Runnable {
         if (volumeDragging || volumeWriteQueue.isBusy()) return@Runnable
         val target = activeVolumeTarget() ?: return@Runnable
-        if (!TvStore.isLgTv(target)) return@Runnable
+        if (!supportsLiveVolumeRefresh(target)) return@Runnable
         val gen = switchGeneration
-        val isActiveLg = target.id == TvStore.activeId(appPrefs)
+        val isActiveTarget = target.id == TvStore.activeId(appPrefs)
         AppExecutors.io {
-            val state = if (isActiveLg) client.getVolume() else WebOsClient(this, pinnedTarget = target).getVolume()
-            if (state != null) runOnUiThread {
+            val volAndMute: Pair<Int, Boolean>? = when {
+                TvStore.isLgTv(target) -> {
+                    val s = if (isActiveTarget) client.getVolume() else WebOsClient(this, pinnedTarget = target).getVolume()
+                    s?.let { it.volume to it.muted }
+                }
+                target.type == TvStore.TYPE_SONY -> {
+                    val s = if (isActiveTarget) sonyClient.getVolumeState()
+                    else com.nic.lgpower.devices.sony.SonyClient(this, pinnedTarget = target).getVolumeState()
+                    s?.let { it.volume to it.muted }
+                }
+                target.type == TvStore.TYPE_VIZIO -> {
+                    val s = if (isActiveTarget) vizioClient.getVolumeState()
+                    else com.nic.lgpower.devices.vizio.VizioClient(this, pinnedTarget = target).getVolumeState()
+                    s?.let { it.volume to it.muted }
+                }
+                else -> null
+            }
+            if (volAndMute != null) runOnUiThread {
                 if (!isFinishing && switchGeneration == gen && !isDestroyed &&
                     !volumeDragging && !volumeWriteQueue.isBusy()
                 ) {
-                    setVolumeState(state.volume, state.muted, persist = isActiveLg)
+                    setVolumeState(volAndMute.first, volAndMute.second, persist = isActiveTarget)
                 }
             }
         }
@@ -1281,7 +1304,7 @@ class MainActivity : ComponentActivity() {
                     currentVolume?.let { setVolumeState((it + 1).coerceIn(0, 100), currentMuted, persist = !redirected) }
                 }
                 sendKeyCommand { dispatchVolumeRemoteKey(RemoteKey.VOL_UP) }
-                if (volTarget != null && TvStore.isLgTv(volTarget)) scheduleVolumeRefresh()
+                if (supportsLiveVolumeRefresh(volTarget)) scheduleVolumeRefresh()
                 true
             }
             KeyEvent.KEYCODE_VOLUME_DOWN -> {
@@ -1289,7 +1312,7 @@ class MainActivity : ComponentActivity() {
                     currentVolume?.let { setVolumeState((it - 1).coerceIn(0, 100), currentMuted, persist = !redirected) }
                 }
                 sendKeyCommand { dispatchVolumeRemoteKey(RemoteKey.VOL_DOWN) }
-                if (volTarget != null && TvStore.isLgTv(volTarget)) scheduleVolumeRefresh()
+                if (supportsLiveVolumeRefresh(volTarget)) scheduleVolumeRefresh()
                 true
             }
             else -> super.onKeyDown(keyCode, event)

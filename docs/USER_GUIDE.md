@@ -33,10 +33,10 @@ Fast, ad-free, open-source Android remote for your TVs, streamers, media centers
 
 | Device | Discovery | Pairing / Prep | Key Features |
 |---|---|---|---|
-| **LG webOS TV** | SSDP | Accept TV prompt | Pointer cursor, Air Mouse, exact volume & OLED brightness sliders, SDR/HDR/Dolby Vision picture modes, Screen Off, live inputs, apps, WoL |
+| **LG webOS TV** | SSDP | Accept TV prompt | Pointer cursor, Air Mouse, exact volume & OLED brightness sliders, SDR/HDR/Dolby Vision picture modes, Audio Output & sound modes, Screen Off, live inputs, apps, WoL |
 | **Samsung Tizen TV** | SSDP | Tap **Allow** on TV | Ambient/Art Mode, Frame full power-off, Numpad, colors, apps, WoL |
-| **Sony Bravia TV** | SSDP | Set **Pre-Shared Key** in TV IP Control | Exact 0–100 volume slider, live inputs, apps, WoL |
-| **Vizio SmartCast TV** | Port `7345` | Enter 4-digit TV PIN | Live inputs, apps, numpad, captions, info, exit |
+| **Sony Bravia TV** | SSDP | Set **Pre-Shared Key** in TV IP Control | Exact 0–100 volume slider, Audio Output switcher, Screen Off, live inputs, apps, WoL |
+| **Vizio SmartCast TV** | Port `7345` | Enter 4-digit TV PIN | Exact 0–100 volume slider, live Picture Mode, Sound & Audio Output, live inputs, apps, numpad, captions, info, exit |
 | **Roku TV / Stick** | SSDP | Enable **Mobile App Control** | Live inputs (Roku TV), apps, Replay, Find Remote, Search |
 | **Amazon Fire TV** | ADB `5555` | Enable **ADB Debugging** & allow | D-Pad, media controls, installed apps, Settings |
 | **NVIDIA Shield** | mDNS | 6-char PIN + optional **Companion** (`8987`) | Voice Search (phone mic), mouse cursor, Air Mouse, live typing, apps |

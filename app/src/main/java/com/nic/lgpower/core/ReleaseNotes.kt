@@ -11,6 +11,11 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(130, "1.74.0", "2026-12-28", listOf(
+            "Added LG webOS Audio Output Switcher (TV Speaker, HDMI ARC / eARC, Optical, Bluetooth, Wired Headphones, Line Out, and dual outputs) with live active detection inside the upgraded steady-height Output | Sound Mode sheet, plus an optional standalone Audio Out extra button",
+            "Brought Sony Bravia TVs to parity with live Audio Output switching (TV Speakers / Audio System / HDMI), Screen Off (Picture Off) on both the remote and home-screen widgets, and post-drag volume refresh",
+            "Brought Vizio SmartCast TVs to parity with an exact 0–100 volume slider (backed by LevelWriteQueue + live polling), live SDR/HDR Picture Mode picker, Audio Output (Speakers) & EQ sound picker, and per-phone vizio_pair_device_id backup exclusion",
+        )),
         Release(129, "1.73.6", "2026-12-28", listOf(
             "Added SDR, HDR10, and Dolby Vision Picture Mode switching for LG webOS TVs: fixes Standard mode ID ('normal' instead of 'standard'), auto-detects the active dynamic range when exposed by the TV, and provides a steady-height SDR / HDR / Dolby Vision tab selector remembered per HDMI input, webOS app, and Live TV source when firmware blocks reading pictureMode",
             "Serialized LG Volume & Brightness slider writes (LevelWriteQueue) so rapid dragging sends clean latest-value updates without flooding the TV, cancels cleanly on interrupted gestures, refreshes brightness reliably after picture-mode switches, and resumes level polling consistently after returning from background",

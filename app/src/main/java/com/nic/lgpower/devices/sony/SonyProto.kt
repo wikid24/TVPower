@@ -108,6 +108,30 @@ internal object SonyProto {
     fun setAudioMuteJson(muted: Boolean): String =
         rpcBody("setAudioMute", JSONArray().put(JSONObject().put("status", muted)))
 
+    fun getSoundSettingsJson(target: String = "outputTerminal"): String =
+        rpcBody(
+            "getSoundSettings",
+            JSONArray().put(JSONObject().put("target", target)),
+            version = "1.1",
+        )
+
+    fun setSoundSettingsJson(value: String, target: String = "outputTerminal"): String =
+        rpcBody(
+            "setSoundSettings",
+            JSONArray().put(
+                JSONObject().put(
+                    "settings",
+                    JSONArray().put(JSONObject().put("target", target).put("value", value)),
+                ),
+            ),
+            version = "1.1",
+        )
+
+    fun getPowerSavingModeJson(): String = rpcBody("getPowerSavingMode")
+
+    fun setPowerSavingModeJson(mode: String): String =
+        rpcBody("setPowerSavingMode", JSONArray().put(JSONObject().put("mode", mode)))
+
     fun getExternalInputsJson(): String = rpcBody("getCurrentExternalInputsStatus")
 
     fun setPlayContentJson(uri: String): String =
@@ -122,6 +146,8 @@ internal object SonyProto {
         rpcBody("setTextForm", JSONArray().put(text))
 
     data class VolumeState(val volume: Int, val muted: Boolean)
+
+    data class SoundOutputOption(val value: String, val label: String, val isCurrent: Boolean)
 
     data class SystemInfo(val model: String, val mac: String, val name: String)
 
@@ -174,6 +200,52 @@ internal object SonyProto {
             muted = obj.optBoolean("mute", false),
         )
     }.getOrNull()
+
+    fun parsePowerSavingMode(json: String): String? = runCatching {
+        val root = JSONObject(json)
+        if (root.has("error")) return null
+        val res = root.optJSONArray("result") ?: return null
+        if (res.length() == 0) return null
+        res.getJSONObject(0).optString("mode").trim().ifBlank { null }
+    }.getOrNull()
+
+    fun parseSoundOutputOptions(json: String): List<SoundOutputOption> = runCatching {
+        val root = JSONObject(json)
+        if (root.has("error")) return emptyList()
+        val outer = root.optJSONArray("result") ?: return emptyList()
+        if (outer.length() == 0) return emptyList()
+        val list = outer.optJSONArray(0) ?: return emptyList()
+        for (i in 0 until list.length()) {
+            val entry = list.getJSONObject(i)
+            val target = entry.optString("target")
+            if (target.isNotEmpty() && !target.equals("outputTerminal", ignoreCase = true)) continue
+            val current = entry.optString("currentValue").trim()
+            val candidates = entry.optJSONArray("candidate") ?: continue
+            val out = ArrayList<SoundOutputOption>(candidates.length())
+            for (j in 0 until candidates.length()) {
+                val c = candidates.getJSONObject(j)
+                if (!c.optBoolean("isAvailable", true)) continue
+                val value = c.optString("value").trim()
+                if (value.isEmpty()) continue
+                val rawTitle = c.optString("title").trim()
+                val label = rawTitle.ifBlank { defaultOutputLabel(value) }
+                out.add(SoundOutputOption(value = value, label = label, isCurrent = value.equals(current, ignoreCase = true)))
+            }
+            if (out.isNotEmpty()) return@runCatching out
+        }
+        emptyList<SoundOutputOption>()
+    }.getOrDefault(emptyList())
+
+    internal fun defaultOutputLabel(value: String): String = when (value.lowercase()) {
+        "speaker" -> "TV Speakers"
+        "audiosystem" -> "Audio System (HDMI ARC)"
+        "hdmi" -> "HDMI"
+        "speaker_hdmi" -> "TV Speakers + HDMI"
+        "headphone" -> "Headphones"
+        else -> value.split('_', '-').filter { it.isNotBlank() }
+            .joinToString(" ") { it.replaceFirstChar { ch -> ch.uppercase() } }
+            .ifEmpty { value }
+    }
 
     fun parseExternalInputs(json: String): List<DeviceInputSource> = runCatching {
         val root = JSONObject(json)

@@ -39,12 +39,26 @@ class RemoteExtrasTest {
 
         val vizio = RemoteExtraButton.availableFor(TvStore.TYPE_VIZIO)
         assertEquals(
-            listOf(RemoteExtraButton.NUMPAD, RemoteExtraButton.CAPTIONS, RemoteExtraButton.INFO, RemoteExtraButton.EXIT),
+            listOf(
+                RemoteExtraButton.PICTURE,
+                RemoteExtraButton.NUMPAD,
+                RemoteExtraButton.SOUND,
+                RemoteExtraButton.SOUND_OUTPUT,
+                RemoteExtraButton.CAPTIONS,
+                RemoteExtraButton.INFO,
+                RemoteExtraButton.EXIT,
+            ),
             vizio,
         )
 
         val sony = RemoteExtraButton.availableFor(TvStore.TYPE_SONY)
-        assertTrue(RemoteExtraButton.GUIDE in sony && RemoteExtraButton.CAPTIONS in sony && RemoteExtraButton.INFO in sony)
+        assertTrue(
+            RemoteExtraButton.SCREEN_OFF in sony &&
+                RemoteExtraButton.SOUND_OUTPUT in sony &&
+                RemoteExtraButton.GUIDE in sony &&
+                RemoteExtraButton.CAPTIONS in sony &&
+                RemoteExtraButton.INFO in sony
+        )
         assertFalse(RemoteExtraButton.AMBIENT in sony)
 
         val fire = RemoteExtraButton.availableFor(TvStore.TYPE_FIRE_TV)
