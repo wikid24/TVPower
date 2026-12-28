@@ -175,12 +175,10 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     val isShield = TvStore.activeIsShield(prefs)
     val isAndroidTv = TvStore.activeIsAndroidTv(prefs)
     val isAndroidTvFamily = TvStore.activeIsAndroidTvFamily(prefs)
-    val isSamsung = TvStore.activeIsSamsung(prefs)
     val isRoku = TvStore.activeIsRoku(prefs)
     val isFireTv = TvStore.activeIsFireTv(prefs)
     val isAppleTv = TvStore.activeIsAppleTv(prefs)
     val isVizio = TvStore.activeIsVizio(prefs)
-    val isSony = TvStore.activeIsSony(prefs)
     val isKodi = TvStore.activeIsKodi(prefs)
     val isPc = TvStore.activeIsPc(prefs)
     val isSmartHome = TvStore.activeIsSmartHome(prefs)
@@ -541,26 +539,11 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     if (activeId == lastLoadedDeviceId) return
     lastLoadedDeviceId = activeId
 
-    val current = when {
-        isAndroidTvFamily -> {
-            val saved = shieldClient.loadShortcuts()
-            ShieldAdbClient.seedAppColors(prefs, saved)
-            saved
-        }
-        isSamsung -> samsungClient.loadShortcuts()
-        isRoku -> rokuClient.loadShortcuts()
-        isFireTv -> {
-            val saved = fireTvClient.loadShortcuts()
-            ShieldAdbClient.seedAppColors(prefs, saved)
-            saved
-        }
-        isAppleTv -> com.nic.lgpower.devices.common.DeviceShortcutStore.loadActive(prefs)
-        isVizio -> vizioClient.loadShortcuts()
-        isSony -> sonyClient.loadShortcuts()
-        isKodi -> kodiClient.loadShortcuts()
-        TvStore.isPlex(activeDev) -> plexClient.loadShortcuts(activeId)
-        TvStore.isJellyfin(activeDev) -> jellyfinClient.loadShortcuts(activeId)
-        else -> client.loadShortcuts()
+    val current = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(activeDev)
+        ?.loadShortcuts(this, activeDev)
+        ?: emptyList()
+    if (isAndroidTvFamily || isFireTv) {
+        ShieldAdbClient.seedAppColors(prefs, current)
     }
     if (current.isNotEmpty()) {
         adapter.setApps(current, current)

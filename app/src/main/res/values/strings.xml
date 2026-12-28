@@ -1514,12 +1514,8 @@
     <string name="ha_blind_closed">Closed</string>
     <string name="ha_blind_open_pct_fmt">Open · %1$d%%</string>
     <string name="ha_fan_speed_fmt">On · %1$d%%</string>
-    <string name="ha_position_label">Position</string>
-    <string name="ha_fan_speed_label">Fan Speed</string>
     <string name="ha_blinds_short">Blinds</string>
     <string name="ha_fan_short">Fan</string>
-    <string name="ha_climate_mode_label">HVAC Mode</string>
-    <string name="ha_climate_target_label">Target Temperature</string>
     <string name="ha_climate_status_fmt">%1$s · %2$s → %3$s</string>
     <string name="ha_climate_status_cur_fmt">%1$s · %2$s</string>
     <string name="ha_hvac_off">Off</string>

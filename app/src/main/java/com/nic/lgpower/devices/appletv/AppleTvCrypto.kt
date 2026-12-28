@@ -1,50 +1,62 @@
 package com.nic.lgpower.devices.appletv
 
+import com.nic.lgpower.core.crypto.ChaCha20Poly1305
 import java.math.BigInteger
+import java.security.GeneralSecurityException
+import java.security.MessageDigest
 import java.security.SecureRandom
-import org.bouncycastle.crypto.agreement.X25519Agreement
-import org.bouncycastle.crypto.digests.SHA512Digest
-import org.bouncycastle.crypto.generators.HKDFBytesGenerator
-import org.bouncycastle.crypto.modes.ChaCha20Poly1305
-import org.bouncycastle.crypto.params.AEADParameters
-import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
-import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
-import org.bouncycastle.crypto.params.HKDFParameters
-import org.bouncycastle.crypto.params.KeyParameter
-import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
-import org.bouncycastle.crypto.params.X25519PublicKeyParameters
-import org.bouncycastle.crypto.signers.Ed25519Signer
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import org.bouncycastle.math.ec.rfc7748.X25519
+import org.bouncycastle.math.ec.rfc8032.Ed25519
 
 /**
  * Cryptographic primitives for Apple TV Companion Link HAP pairing and session encryption.
  *
- * Uses BouncyCastle's lightweight API (`org.bouncycastle.crypto.*`) directly without registering
- * a JCA provider, keeping behavior identical across API 26+ and letting R8 strip unused classes.
+ * Reuses TV Power's shared zero-dependency [ChaCha20Poly1305] AEAD and Android's built-in JCA
+ * `SHA-512` / `HmacSHA512` (RFC 5869 HKDF), keeping BouncyCastle strictly for audited `Ed25519`
+ * and `X25519` curve math so R8 strips all other BouncyCastle classes.
  */
 internal object AppleTvCrypto {
 
     private val secureRandom = SecureRandom()
+    private val EMPTY_BYTES = ByteArray(0)
 
     fun randomBytes(count: Int): ByteArray = ByteArray(count).also(secureRandom::nextBytes)
 
     fun sha512(vararg parts: ByteArray): ByteArray {
-        val digest = SHA512Digest()
-        for (part in parts) digest.update(part, 0, part.size)
-        val out = ByteArray(digest.digestSize)
-        digest.doFinal(out, 0)
-        return out
+        val digest = MessageDigest.getInstance("SHA-512")
+        for (part in parts) digest.update(part)
+        return digest.digest()
     }
 
+    private fun hmacSha512(key: ByteArray, vararg parts: ByteArray): ByteArray {
+        val effectiveKey = if (key.isEmpty()) ByteArray(64) else key
+        val mac = Mac.getInstance("HmacSHA512")
+        mac.init(SecretKeySpec(effectiveKey, "HmacSHA512"))
+        for (part in parts) mac.update(part)
+        return mac.doFinal()
+    }
+
+    /** RFC 5869 HKDF-SHA512 (Extract + Expand) over built-in JCA `HmacSHA512`. */
     fun hkdfSha512(
         salt: ByteArray,
         info: ByteArray,
         inputKeyMaterial: ByteArray,
         length: Int = 32,
     ): ByteArray {
-        val generator = HKDFBytesGenerator(SHA512Digest())
-        generator.init(HKDFParameters(inputKeyMaterial, salt, info))
+        val prk = hmacSha512(salt, inputKeyMaterial)
         val out = ByteArray(length)
-        generator.generateBytes(out, 0, length)
+        var t = EMPTY_BYTES
+        var offset = 0
+        var counter = 1
+        while (offset < length) {
+            t = hmacSha512(prk, t, info, byteArrayOf(counter.toByte()))
+            val take = minOf(t.size, length - offset)
+            System.arraycopy(t, 0, out, offset, take)
+            offset += take
+            counter++
+        }
         return out
     }
 
@@ -66,7 +78,7 @@ internal object AppleTvCrypto {
         nonce: ByteArray,
         plaintext: ByteArray,
         aad: ByteArray? = null,
-    ): ByteArray = aead(true, key, nonce, plaintext, aad)
+    ): ByteArray = ChaCha20Poly1305.seal(key, padNonce(nonce), aad ?: EMPTY_BYTES, plaintext)
 
     /** ChaCha20-Poly1305 AEAD decrypt of ciphertext + 16-byte tag. */
     fun chaChaDecrypt(
@@ -74,22 +86,8 @@ internal object AppleTvCrypto {
         nonce: ByteArray,
         ciphertext: ByteArray,
         aad: ByteArray? = null,
-    ): ByteArray = aead(false, key, nonce, ciphertext, aad)
-
-    private fun aead(
-        forEncryption: Boolean,
-        key: ByteArray,
-        nonce: ByteArray,
-        input: ByteArray,
-        aad: ByteArray?,
-    ): ByteArray {
-        val cipher = ChaCha20Poly1305()
-        cipher.init(forEncryption, AEADParameters(KeyParameter(key), 128, padNonce(nonce), aad))
-        val out = ByteArray(cipher.getOutputSize(input.size))
-        val n = cipher.processBytes(input, 0, input.size, out, 0)
-        val total = n + cipher.doFinal(out, n)
-        return if (total == out.size) out else out.copyOf(total)
-    }
+    ): ByteArray = ChaCha20Poly1305.open(key, padNonce(nonce), aad ?: EMPTY_BYTES, ciphertext)
+        ?: throw GeneralSecurityException("ChaCha20-Poly1305 authentication tag mismatch")
 
     /** Left-pads short HAP ASCII nonces (e.g. "PS-Msg05") with zeros to 12 bytes. */
     fun padNonce(nonce: ByteArray): ByteArray =
@@ -102,42 +100,42 @@ internal object AppleTvCrypto {
         if (i < 8) ((counter ushr (8 * i)) and 0xFF).toByte() else 0
     }
 
-    // Ed25519 (long-term controller/accessory identity keys)
+    // Ed25519 (RFC 8032 direct — avoids BC CryptoServicesRegistrar & parameter wrappers)
 
-    fun ed25519PublicKey(seed: ByteArray): ByteArray =
-        Ed25519PrivateKeyParameters(seed, 0).generatePublicKey().encoded
+    fun ed25519PublicKey(seed: ByteArray): ByteArray {
+        val pub = ByteArray(Ed25519.PUBLIC_KEY_SIZE)
+        Ed25519.generatePublicKey(seed, 0, pub, 0)
+        return pub
+    }
 
     fun ed25519Sign(seed: ByteArray, message: ByteArray): ByteArray {
-        val signer = Ed25519Signer()
-        signer.init(true, Ed25519PrivateKeyParameters(seed, 0))
-        signer.update(message, 0, message.size)
-        return signer.generateSignature()
+        val sig = ByteArray(Ed25519.SIGNATURE_SIZE)
+        Ed25519.sign(seed, 0, message, 0, message.size, sig, 0)
+        return sig
     }
 
     fun ed25519Verify(publicKey: ByteArray, message: ByteArray, signature: ByteArray): Boolean = try {
-        if (publicKey.size != 32 || signature.size != 64) {
+        if (publicKey.size != Ed25519.PUBLIC_KEY_SIZE || signature.size != Ed25519.SIGNATURE_SIZE) {
             false
         } else {
-            val verifier = Ed25519Signer()
-            verifier.init(false, Ed25519PublicKeyParameters(publicKey, 0))
-            verifier.update(message, 0, message.size)
-            verifier.verifySignature(signature)
+            Ed25519.verify(signature, 0, publicKey, 0, message, 0, message.size)
         }
     } catch (_: Exception) {
         false
     }
 
-    // X25519 (Pair-Verify ephemeral Diffie-Hellman)
+    // X25519 (RFC 7748 direct — avoids BC Agreement/KeyParameter wrappers)
 
-    fun x25519PublicKey(privateKey: ByteArray): ByteArray =
-        X25519PrivateKeyParameters(privateKey, 0).generatePublicKey().encoded
+    fun x25519PublicKey(privateKey: ByteArray): ByteArray {
+        val pub = ByteArray(X25519.POINT_SIZE)
+        X25519.scalarMultBase(privateKey, 0, pub, 0)
+        return pub
+    }
 
     fun x25519SharedSecret(privateKey: ByteArray, peerPublicKey: ByteArray): ByteArray {
-        val agreement = X25519Agreement()
-        agreement.init(X25519PrivateKeyParameters(privateKey, 0))
-        return ByteArray(agreement.agreementSize).also {
-            agreement.calculateAgreement(X25519PublicKeyParameters(peerPublicKey, 0), it, 0)
-        }
+        val secret = ByteArray(X25519.POINT_SIZE)
+        X25519.scalarMult(privateKey, 0, peerPublicKey, 0, secret, 0)
+        return secret
     }
 }
 

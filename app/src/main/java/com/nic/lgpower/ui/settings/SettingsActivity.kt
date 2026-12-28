@@ -493,126 +493,6 @@ class SettingsActivity : ComponentActivity() {
                 }
                 return@setOnClickListener
             }
-            if (TvStore.activeIsSamsung(prefs)) {
-                loadAppsSpinner.visibility = View.VISIBLE
-                loadBtn.isEnabled = false
-                AppExecutors.io {
-                    val apps = samsungClient.fetchInstalledApps()
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
-                        loadAppsSpinner.visibility = View.GONE
-                        loadBtn.isEnabled = true
-                        if (apps.isEmpty()) {
-                            Toast.makeText(this, getString(R.string.settings_no_apps_device), Toast.LENGTH_SHORT).show()
-                            return@runOnUiThread
-                        }
-                        adapter.setApps(apps, adapter.selectedApps.ifEmpty { samsungClient.loadShortcuts() })
-                        appsGrid.visibility = View.VISIBLE
-                        updateSummary(adapter.selectedApps)
-                    }
-                }
-                return@setOnClickListener
-            }
-            if (TvStore.activeIsRoku(prefs)) {
-                loadAppsSpinner.visibility = View.VISIBLE
-                loadBtn.isEnabled = false
-                AppExecutors.io {
-                    val (apps, error) = rokuClient.listApps()
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
-                        loadAppsSpinner.visibility = View.GONE
-                        loadBtn.isEnabled = true
-                        if (error != null) {
-                            Toast.makeText(this, error, Toast.LENGTH_LONG).show()
-                            return@runOnUiThread
-                        }
-                        if (apps.isEmpty()) {
-                            Toast.makeText(this, getString(R.string.settings_no_apps_device), Toast.LENGTH_SHORT).show()
-                            return@runOnUiThread
-                        }
-                        adapter.setApps(apps, adapter.selectedApps.ifEmpty { rokuClient.loadShortcuts() })
-                        appsGrid.visibility = View.VISIBLE
-                        updateSummary(adapter.selectedApps)
-                        downloadMissingIcons(apps, requestDeviceId)
-                    }
-                }
-                return@setOnClickListener
-            }
-            if (TvStore.activeIsFireTv(prefs)) {
-                loadAppsSpinner.visibility = View.VISIBLE
-                loadBtn.isEnabled = false
-                AppExecutors.io {
-                    val (apps, error) = fireTvClient.listApps()
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
-                        loadAppsSpinner.visibility = View.GONE
-                        loadBtn.isEnabled = true
-                        if (error != null) Toast.makeText(this, error, Toast.LENGTH_SHORT).show()
-                        adapter.setApps(apps, adapter.selectedApps.ifEmpty { fireTvClient.loadShortcuts() })
-                        appsGrid.visibility = View.VISIBLE
-                        updateSummary(adapter.selectedApps)
-                    }
-                }
-                return@setOnClickListener
-            }
-            if (TvStore.activeIsAppleTv(prefs)) {
-                val targetAtv = TvStore.active(prefs) ?: return@setOnClickListener
-                loadAppsSpinner.visibility = View.VISIBLE
-                loadBtn.isEnabled = false
-                AppExecutors.io {
-                    val (apps, error) = com.nic.lgpower.devices.appletv.AppleTvDriver.listApps(this, prefs, targetAtv)
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
-                        loadAppsSpinner.visibility = View.GONE
-                        loadBtn.isEnabled = true
-                        if (error != null) {
-                            Toast.makeText(this, error, Toast.LENGTH_LONG).show()
-                            return@runOnUiThread
-                        }
-                        if (apps.isEmpty()) {
-                            Toast.makeText(this, getString(R.string.settings_no_apps_device), Toast.LENGTH_SHORT).show()
-                            return@runOnUiThread
-                        }
-                        val saved = com.nic.lgpower.devices.common.DeviceShortcutStore.loadActive(prefs)
-                        adapter.setApps(apps, adapter.selectedApps.ifEmpty { saved })
-                        appsGrid.visibility = View.VISIBLE
-                        updateSummary(adapter.selectedApps)
-                    }
-                }
-                return@setOnClickListener
-            }
-            if (TvStore.activeIsVizio(prefs)) {
-                val apps = com.nic.lgpower.devices.vizio.VizioProto.POPULAR_APPS
-                adapter.setApps(apps, adapter.selectedApps.ifEmpty { vizioClient.loadShortcuts() })
-                appsGrid.visibility = View.VISIBLE
-                updateSummary(adapter.selectedApps)
-                return@setOnClickListener
-            }
-            if (TvStore.activeIsSony(prefs)) {
-                loadAppsSpinner.visibility = View.VISIBLE
-                loadBtn.isEnabled = false
-                AppExecutors.io {
-                    val (apps, error) = sonyClient.listApps()
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
-                        loadAppsSpinner.visibility = View.GONE
-                        loadBtn.isEnabled = true
-                        if (error != null) {
-                            Toast.makeText(this, error, Toast.LENGTH_LONG).show()
-                            return@runOnUiThread
-                        }
-                        if (apps.isEmpty()) {
-                            Toast.makeText(this, getString(R.string.settings_no_apps_device), Toast.LENGTH_SHORT).show()
-                            return@runOnUiThread
-                        }
-                        adapter.setApps(apps, adapter.selectedApps.ifEmpty { sonyClient.loadShortcuts() })
-                        appsGrid.visibility = View.VISIBLE
-                        updateSummary(adapter.selectedApps)
-                        downloadMissingIcons(apps, requestDeviceId)
-                    }
-                }
-                return@setOnClickListener
-            }
             if (TvStore.activeIsKodi(prefs)) {
                 loadAppsSpinner.visibility = View.VISIBLE
                 loadBtn.isEnabled = false
@@ -663,26 +543,33 @@ class SettingsActivity : ComponentActivity() {
                 }
                 return@setOnClickListener
             }
+            // Unified polymorphic app loader for all TV & streaming drivers
+            // (LG webOS, Samsung, Roku, Fire TV, Apple TV, Vizio, Sony)
+            val activeDev = TvStore.active(prefs) ?: return@setOnClickListener
+            val driver = com.nic.lgpower.devices.RemoteDriverRegistry.forDevice(activeDev) ?: return@setOnClickListener
             loadAppsSpinner.visibility = View.VISIBLE
             loadBtn.isEnabled = false
             AppExecutors.io {
-                val (apps, error) = client.listApps()
+                val (apps, error) = driver.listApps(this, prefs, activeDev)
                 runOnUiThread {
                     if (isFinishing || isDestroyed || TvStore.activeId(prefs) != requestDeviceId) return@runOnUiThread
                     loadAppsSpinner.visibility = View.GONE
                     loadBtn.isEnabled = true
                     if (error != null) {
                         Toast.makeText(this, error, Toast.LENGTH_LONG).show()
-                        return@runOnUiThread
+                        if (apps.isEmpty()) return@runOnUiThread
                     }
                     if (apps.isEmpty()) {
                         Toast.makeText(this, getString(R.string.settings_no_apps_device), Toast.LENGTH_SHORT).show()
                         return@runOnUiThread
                     }
-                    adapter.setApps(apps, adapter.selectedApps.ifEmpty { client.loadShortcuts() })
+                    val saved = driver.loadShortcuts(this, activeDev)
+                    adapter.setApps(apps, adapter.selectedApps.ifEmpty { saved })
                     appsGrid.visibility = View.VISIBLE
                     updateSummary(adapter.selectedApps)
-                    downloadMissingIcons(apps, requestDeviceId)
+                    if (apps.any { !it.iconUrl.isNullOrEmpty() }) {
+                        downloadMissingIcons(apps, requestDeviceId)
+                    }
                 }
             }
         }
