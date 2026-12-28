@@ -58,7 +58,7 @@ import com.nic.lgpower.devices.androidtv.ShieldMouseProto
 import com.nic.lgpower.devices.androidtv.ShieldProto
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.HidProtocol
-import com.nic.lgpower.devices.TvHdmiLink
+import com.nic.lgpower.devices.common.TvHdmiLink
 import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.devices.pc.PcInputSink
 import com.nic.lgpower.devices.pc.WifiPcClient
@@ -313,11 +313,11 @@ class MainActivity : ComponentActivity() {
 
     internal fun activeVolumeTarget(): TvStore.Tv? {
         val active = TvStore.active(appPrefs) ?: return null
-        return com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(appPrefs, active)
+        return com.nic.lgpower.devices.common.VolumeTargetLink.resolveTarget(appPrefs, active)
     }
 
     internal fun isVolumeRedirected(): Boolean =
-        com.nic.lgpower.devices.VolumeTargetLink.isRedirected(appPrefs, TvStore.active(appPrefs))
+        com.nic.lgpower.devices.common.VolumeTargetLink.isRedirected(appPrefs, TvStore.active(appPrefs))
 
     internal fun activeVolumeSupportsExactSlider(): Boolean {
         val target = activeVolumeTarget() ?: return false
@@ -327,7 +327,7 @@ class MainActivity : ComponentActivity() {
 
     internal fun dispatchVolumeRemoteKey(key: RemoteKey): CommandResult {
         val active = TvStore.active(appPrefs) ?: return CommandResult.Error(getString(R.string.err_no_device_configured))
-        val target = com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(appPrefs, active)
+        val target = com.nic.lgpower.devices.common.VolumeTargetLink.resolveTarget(appPrefs, active)
         if (target.id == active.id) {
             return dispatchActiveRemoteKey(key)
         }
@@ -367,7 +367,7 @@ class MainActivity : ComponentActivity() {
 
     internal fun refreshRedirectedVolumeState() {
         val active = TvStore.active(appPrefs) ?: return
-        val target = com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(appPrefs, active)
+        val target = com.nic.lgpower.devices.common.VolumeTargetLink.resolveTarget(appPrefs, active)
         if (target.id == active.id) return
         val gen = switchGeneration
         val supportsExact = com.nic.lgpower.core.DeviceCapabilities.forDevice(target).supportsExactVolumeSlider

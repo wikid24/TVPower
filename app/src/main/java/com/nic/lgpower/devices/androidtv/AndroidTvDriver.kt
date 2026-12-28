@@ -244,7 +244,7 @@ object AndroidTvDriver : RemoteDriver {
             "HDMI_4" -> ShieldProto.KEYCODE_TV_INPUT_HDMI_4
             else -> ShieldProto.KEYCODE_TV_INPUT
         }
-        val label = com.nic.lgpower.devices.TvHdmiLink.hdmiLabel(hdmiId)
+        val label = com.nic.lgpower.devices.common.TvHdmiLink.hdmiLabel(hdmiId)
         val okSend = ShieldClient(context.applicationContext).sendKeyToTarget(target.ip, keyCode)
         return if (okSend) Triple(true, true, "Sent $label to ${target.name}")
         else Triple(false, false, "Could not reach ${target.name}")

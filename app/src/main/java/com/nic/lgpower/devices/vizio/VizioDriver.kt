@@ -281,7 +281,7 @@ object VizioDriver : RemoteDriver {
         target: TvStore.Tv,
         hdmiId: String,
     ): Triple<Boolean, Boolean, String> {
-        val label = com.nic.lgpower.devices.TvHdmiLink.hdmiLabel(hdmiId)
+        val label = com.nic.lgpower.devices.common.TvHdmiLink.hdmiLabel(hdmiId)
         val res = VizioClient(context.applicationContext, pinnedTarget = target)
             .switchInputForLinkedTv(target.ip, target.clientKey, hdmiId)
         return when (res) {

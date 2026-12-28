@@ -179,7 +179,7 @@ object WebOsDriver : RemoteDriver {
     ): Pair<List<com.nic.lgpower.core.DeviceInputSource>, String?> {
         val res = clientFor(context, prefs, target).getExternalInputList()
         if (res.first.isNotEmpty()) {
-            com.nic.lgpower.devices.TvHdmiLink.cacheInputsForTv(prefs, target.id, res.first)
+            com.nic.lgpower.devices.common.TvHdmiLink.cacheInputsForTv(prefs, target.id, res.first)
         }
         return res
     }
@@ -301,7 +301,7 @@ object WebOsDriver : RemoteDriver {
         target: TvStore.Tv,
         hdmiId: String,
     ): Triple<Boolean, Boolean, String> {
-        val label = com.nic.lgpower.devices.TvHdmiLink.hdmiLabel(hdmiId)
+        val label = com.nic.lgpower.devices.common.TvHdmiLink.hdmiLabel(hdmiId)
         val (res, alreadyOn) = WebOsClient(context.applicationContext)
             .switchInputForLinkedTv(target.ip, target.clientKey, hdmiId)
         return when (res) {

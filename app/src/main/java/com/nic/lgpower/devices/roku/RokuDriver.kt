@@ -207,7 +207,7 @@ object RokuDriver : RemoteDriver {
         target: TvStore.Tv,
         hdmiId: String,
     ): Triple<Boolean, Boolean, String> {
-        val label = com.nic.lgpower.devices.TvHdmiLink.hdmiLabel(hdmiId)
+        val label = com.nic.lgpower.devices.common.TvHdmiLink.hdmiLabel(hdmiId)
         val (res, alreadyOn) = RokuClient(context.applicationContext, pinnedTarget = target)
             .switchInputForLinkedTv(target.ip, hdmiId)
         return when (res) {

@@ -35,7 +35,7 @@ import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.devices.RemoteDriver
 import com.nic.lgpower.devices.RemoteDriverRegistry
-import com.nic.lgpower.devices.TvHdmiLink
+import com.nic.lgpower.devices.common.TvHdmiLink
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseClient
 import com.nic.lgpower.devices.pc.BluetoothHidClient

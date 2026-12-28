@@ -227,7 +227,7 @@ object SamsungDriver : RemoteDriver {
             "HDMI_4" -> "KEY_HDMI4"
             else -> "KEY_HDMI"
         }
-        val label = com.nic.lgpower.devices.TvHdmiLink.hdmiLabel(hdmiId)
+        val label = com.nic.lgpower.devices.common.TvHdmiLink.hdmiLabel(hdmiId)
         val okSend = SamsungClient(context.applicationContext).sendKeyToTarget(target.ip, target.clientKey, key)
         return if (okSend) Triple(true, true, "Sent $label to ${target.name}")
         else Triple(false, false, "Could not reach ${target.name}")

@@ -1,4 +1,4 @@
-package com.nic.lgpower.devices
+package com.nic.lgpower.devices.common
 
 import com.nic.lgpower.core.SettingsBackup
 import com.nic.lgpower.core.TvStore

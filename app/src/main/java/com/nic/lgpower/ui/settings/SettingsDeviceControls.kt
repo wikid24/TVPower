@@ -32,7 +32,7 @@ import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.androidtv.ShieldMouseClient
-import com.nic.lgpower.devices.TvHdmiLink
+import com.nic.lgpower.devices.common.TvHdmiLink
 import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.pc.WifiPcClient
@@ -239,13 +239,13 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     findViewById<TextView>(R.id.tv_pc_air_mouse_sensitivity_value).text = airSensLabel
     findViewById<TextView>(R.id.tv_pc_air_mouse_click_size_value).text = airClickSizeLabel
 
-    val pcVolTargets = com.nic.lgpower.devices.VolumeTargetLink.eligibleTargets(prefs, activeDev.id)
+    val pcVolTargets = com.nic.lgpower.devices.common.VolumeTargetLink.eligibleTargets(prefs, activeDev.id)
     val showPcVolTarget = isPc && !isPcCouch && pcVolTargets.isNotEmpty()
     findViewById<View>(R.id.tv_section_pc_volume)?.visibility = if (showPcVolTarget) View.VISIBLE else View.GONE
     findViewById<View>(R.id.group_pc_volume)?.visibility = if (showPcVolTarget) View.VISIBLE else View.GONE
     findViewById<View>(R.id.row_pc_volume_target)?.visibility = if (showPcVolTarget) View.VISIBLE else View.GONE
     if (showPcVolTarget) {
-        val resolvedVol = com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(prefs, activeDev)
+        val resolvedVol = com.nic.lgpower.devices.common.VolumeTargetLink.resolveTarget(prefs, activeDev)
         findViewById<TextView>(R.id.tv_pc_volume_target_value)?.text =
             if (resolvedVol.id == activeDev.id) getString(R.string.settings_volume_target_default) else resolvedVol.name
         syncCardDividers(findViewById(R.id.group_pc_volume))

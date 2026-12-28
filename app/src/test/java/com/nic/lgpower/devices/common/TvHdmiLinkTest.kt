@@ -1,4 +1,4 @@
-package com.nic.lgpower.devices
+package com.nic.lgpower.devices.common
 
 import android.content.Context
 import android.content.SharedPreferences

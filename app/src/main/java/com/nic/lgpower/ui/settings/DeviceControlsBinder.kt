@@ -234,14 +234,14 @@ internal class DeviceControlsBinder(
 
         rowVolumeTarget?.setOnClickListener {
             val dev = getDevice() ?: return@setOnClickListener
-            val targets = com.nic.lgpower.devices.VolumeTargetLink.eligibleTargets(prefs, dev.id)
-            val currentId = com.nic.lgpower.devices.VolumeTargetLink.getTargetId(prefs, dev.id)
+            val targets = com.nic.lgpower.devices.common.VolumeTargetLink.eligibleTargets(prefs, dev.id)
+            val currentId = com.nic.lgpower.devices.common.VolumeTargetLink.getTargetId(prefs, dev.id)
             val items = buildList {
                 add(Triple("", activity.getString(R.string.settings_volume_target_default), currentId == null))
                 targets.forEach { t -> add(Triple(t.id, t.name, t.id == currentId)) }
             }
             activity.showPickerSheet(activity.getString(R.string.settings_volume_target), items) { picked ->
-                com.nic.lgpower.devices.VolumeTargetLink.setTargetId(prefs, dev.id, picked.ifBlank { null })
+                com.nic.lgpower.devices.common.VolumeTargetLink.setTargetId(prefs, dev.id, picked.ifBlank { null })
                 refreshVolumeTargetRow(dev)
                 onChanged()
             }
@@ -410,12 +410,12 @@ internal class DeviceControlsBinder(
 
     private fun refreshVolumeTargetRow(dev: TvStore.Tv) {
         val row = rowVolumeTarget ?: return
-        val targets = com.nic.lgpower.devices.VolumeTargetLink.eligibleTargets(prefs, dev.id)
+        val targets = com.nic.lgpower.devices.common.VolumeTargetLink.eligibleTargets(prefs, dev.id)
         val isPcCouch = TvStore.isPc(dev) && com.nic.lgpower.devices.pc.PcModePrefs.isCouchMode(prefs, dev.id)
         val show = (!TvStore.isPc(dev) || isPcCouch) && targets.isNotEmpty()
         row.visibility = if (show) View.VISIBLE else View.GONE
         if (show) {
-            val resolved = com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(prefs, dev)
+            val resolved = com.nic.lgpower.devices.common.VolumeTargetLink.resolveTarget(prefs, dev)
             tvVolumeTarget?.text = if (resolved.id == dev.id) {
                 activity.getString(R.string.settings_volume_target_default)
             } else {
@@ -448,7 +448,7 @@ internal fun buildControlsSummary(
     device: TvStore.Tv,
 ): String {
     val caps = DeviceCapabilities.forDevice(device)
-    val volTarget = com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(prefs, device)
+    val volTarget = com.nic.lgpower.devices.common.VolumeTargetLink.resolveTarget(prefs, device)
     val volRedirect = if (volTarget.id != device.id) {
         context.getString(R.string.settings_hub_vol_target_fmt, volTarget.name)
     } else null

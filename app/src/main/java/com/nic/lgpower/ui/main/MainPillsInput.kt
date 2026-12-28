@@ -236,10 +236,10 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         }
         setOnLongClickListener { v ->
             val active = TvStore.active(appPrefs) ?: return@setOnLongClickListener false
-            val targets = com.nic.lgpower.devices.VolumeTargetLink.eligibleTargets(appPrefs, active.id)
+            val targets = com.nic.lgpower.devices.common.VolumeTargetLink.eligibleTargets(appPrefs, active.id)
             if (targets.isEmpty()) return@setOnLongClickListener false
             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            val currentTargetId = com.nic.lgpower.devices.VolumeTargetLink.getTargetId(appPrefs, active.id)
+            val currentTargetId = com.nic.lgpower.devices.common.VolumeTargetLink.getTargetId(appPrefs, active.id)
             val items = buildList {
                 add(Triple("", getString(R.string.settings_volume_target_default), currentTargetId == null))
                 targets.forEach { dev ->
@@ -247,7 +247,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                 }
             }
             showPickerSheet(getString(R.string.settings_volume_target), items) { picked ->
-                com.nic.lgpower.devices.VolumeTargetLink.setTargetId(appPrefs, active.id, picked.ifBlank { null })
+                com.nic.lgpower.devices.common.VolumeTargetLink.setTargetId(appPrefs, active.id, picked.ifBlank { null })
                 if (picked.isBlank()) {
                     Toast.makeText(this@setupMainPillsAndTouchpads, getString(R.string.volume_target_reset_toast), Toast.LENGTH_SHORT).show()
                     vOrNull<TextView>(R.id.volume_label)?.text = if (lgMode) (currentVolume?.toString() ?: "") else ""

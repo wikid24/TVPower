@@ -13,7 +13,7 @@ import com.nic.lgpower.core.cache.AppIconCache
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.TvHdmiLink
+import com.nic.lgpower.devices.common.TvHdmiLink
 import com.nic.lgpower.devices.androidtv.ShieldClient
 import com.nic.lgpower.devices.common.DeviceShortcutStore
 import com.nic.lgpower.devices.pc.PcModePrefs

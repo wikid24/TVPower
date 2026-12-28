@@ -10,7 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.TvHdmiLink
+import com.nic.lgpower.devices.common.TvHdmiLink
 import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
 import com.nic.lgpower.quickaccess.QuickAccessPrefs.PadStartMode

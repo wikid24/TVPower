@@ -760,19 +760,19 @@ internal fun SetupActivity.showSuccess(
                     when (type) {
                         TvStore.TYPE_WEBOS -> {
                             val (inputs, _) = client.getExternalInputList()
-                            if (inputs.isNotEmpty()) com.nic.lgpower.devices.TvHdmiLink.cacheInputsForTv(prefs, saved.id, inputs)
+                            if (inputs.isNotEmpty()) com.nic.lgpower.devices.common.TvHdmiLink.cacheInputsForTv(prefs, saved.id, inputs)
                         }
                         TvStore.TYPE_ROKU -> {
                             val inputs = rokuClient.listInputs(ip)
-                            if (inputs.isNotEmpty()) com.nic.lgpower.devices.TvHdmiLink.cacheInputsForTv(prefs, saved.id, inputs)
+                            if (inputs.isNotEmpty()) com.nic.lgpower.devices.common.TvHdmiLink.cacheInputsForTv(prefs, saved.id, inputs)
                         }
                         TvStore.TYPE_VIZIO -> {
                             val inputs = vizioClient.listInputs(ip, saved.clientKey)
-                            if (inputs.isNotEmpty()) com.nic.lgpower.devices.TvHdmiLink.cacheInputsForTv(prefs, saved.id, inputs)
+                            if (inputs.isNotEmpty()) com.nic.lgpower.devices.common.TvHdmiLink.cacheInputsForTv(prefs, saved.id, inputs)
                         }
                         TvStore.TYPE_SONY -> {
                             val inputs = sonyClient.listInputs(ip, saved.clientKey)
-                            if (inputs.isNotEmpty()) com.nic.lgpower.devices.TvHdmiLink.cacheInputsForTv(prefs, saved.id, inputs)
+                            if (inputs.isNotEmpty()) com.nic.lgpower.devices.common.TvHdmiLink.cacheInputsForTv(prefs, saved.id, inputs)
                         }
                     }
                     runOnUiThread {

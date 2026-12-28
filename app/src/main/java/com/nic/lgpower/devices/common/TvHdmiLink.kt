@@ -1,4 +1,4 @@
-package com.nic.lgpower.devices
+package com.nic.lgpower.devices.common
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -6,6 +6,7 @@ import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.DemoMode
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.devices.RemoteDriverRegistry
 import com.nic.lgpower.devices.webos.WebOsClient
 import java.util.Locale
 

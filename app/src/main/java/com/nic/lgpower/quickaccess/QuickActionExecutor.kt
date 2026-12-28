@@ -9,7 +9,7 @@ import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.core.network.WakeOnLan
 import com.nic.lgpower.devices.ActionOutcome
 import com.nic.lgpower.devices.RemoteDriverRegistry
-import com.nic.lgpower.devices.TvHdmiLink
+import com.nic.lgpower.devices.common.TvHdmiLink
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.pc.PcDriverHelpers
@@ -61,7 +61,7 @@ object QuickActionExecutor {
             action == QuickAccessPrefs.MiniAction.VOL_DOWN ||
             action == QuickAccessPrefs.MiniAction.MUTE
         val effectiveTarget = if (isVolumeAction) {
-            com.nic.lgpower.devices.VolumeTargetLink.resolveTarget(prefs, target)
+            com.nic.lgpower.devices.common.VolumeTargetLink.resolveTarget(prefs, target)
         } else {
             target
         }

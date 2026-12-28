@@ -14,7 +14,7 @@ import com.nic.lgpower.R
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.RightPill
 import com.nic.lgpower.core.TvStore
-import com.nic.lgpower.devices.TvHdmiLink
+import com.nic.lgpower.devices.common.TvHdmiLink
 import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.smarthome.SmartHomeStore

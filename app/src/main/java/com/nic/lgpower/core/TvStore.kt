@@ -4,7 +4,7 @@ import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
-import com.nic.lgpower.devices.TvHdmiLink
+import com.nic.lgpower.devices.common.TvHdmiLink
 import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
@@ -521,7 +521,7 @@ object TvStore {
         PcShortcutStore.removeForDevice(prefs, id)
         PcModePrefs.removeForDevice(prefs, id)
         TvHdmiLink.removeForDevice(prefs, id)
-        com.nic.lgpower.devices.VolumeTargetLink.removeForDevice(prefs, id)
+        com.nic.lgpower.devices.common.VolumeTargetLink.removeForDevice(prefs, id)
         com.nic.lgpower.devices.plex.PlexClient.removeForDevice(prefs, id)
         SmartHomeStore.removeForProfile(prefs, id)
         RemoteExtraButton.resetToDefaults(prefs, id)
