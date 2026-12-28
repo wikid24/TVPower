@@ -104,9 +104,10 @@ class TvStoreTest {
         TvStore.setDevBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, true)
         TvStore.setDevBool(prefs, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, false)
 
-        // Configure LG with channel pill and brightness slider hidden
+        // Configure LG with channel pill, channel buttons hidden, and brightness slider hidden
         TvStore.switchTo(prefs, lg.id)
         RightPill.set(prefs, RightPill.CHANNEL)
+        TvStore.setDevBool(prefs, RemotePrefs.PREF_SHOW_CHANNEL_BUTTONS, false)
         TvStore.setDevBool(prefs, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, false)
 
         // Configure PC with Large shortcut buttons
@@ -120,6 +121,7 @@ class TvStoreTest {
         assertEquals(false, TvStore.devBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, false))
         assertEquals(true, TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, true))
         assertEquals(RightPill.CHANNEL, RightPill.get(prefs))
+        assertEquals(false, TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_CHANNEL_BUTTONS, true))
         assertEquals(false, TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, true))
 
         // Verify Shield kept its own settings independently
@@ -128,6 +130,7 @@ class TvStoreTest {
         assertEquals(true, TvStore.devBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, false))
         assertEquals(false, TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, true))
         assertEquals(RightPill.BRIGHTNESS, RightPill.get(prefs))
+        assertEquals(true, TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_CHANNEL_BUTTONS, true))
         assertEquals(true, TvStore.devBool(prefs, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, true))
 
         // Verify PC button size is per-device

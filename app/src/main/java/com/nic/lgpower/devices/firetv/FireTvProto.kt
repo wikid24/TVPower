@@ -30,6 +30,8 @@ internal object FireTvProto {
     const val KEYCODE_MEDIA_REWIND = 89
     const val KEYCODE_MEDIA_FAST_FORWARD = 90
     const val KEYCODE_VOLUME_MUTE = 164
+    const val KEYCODE_CHANNEL_UP = 166
+    const val KEYCODE_CHANNEL_DOWN = 167
     const val KEYCODE_SETTINGS = 176
     const val KEYCODE_SLEEP = 223
     const val KEYCODE_WAKEUP = 224

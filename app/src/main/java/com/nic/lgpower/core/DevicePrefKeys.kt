@@ -25,6 +25,7 @@ object DevicePrefKeys {
         RemotePrefs.PREF_SWIPE_PAD_HAPTIC,
         RemotePrefs.PREF_SHOW_VOLUME_BUTTONS,
         RemotePrefs.PREF_VOLUME_SWIPE,
+        RemotePrefs.PREF_SHOW_CHANNEL_BUTTONS,
         RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER,
         RemotePrefs.PREF_BRIGHTNESS_SWIPE,
         "samsung_frame",

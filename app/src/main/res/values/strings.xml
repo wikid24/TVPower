@@ -265,6 +265,8 @@
     <string name="settings_show_volume_buttons_sub">Show or hide the volume up &amp; down buttons on the remote</string>
     <string name="settings_volume_swipe">Swipe to change volume</string>
     <string name="settings_volume_swipe_sub">Turn off to stop accidental volume jumps</string>
+    <string name="settings_show_channel_buttons">Show channel buttons</string>
+    <string name="settings_show_channel_buttons_sub">Show or hide the channel up &amp; down buttons on the remote</string>
     <string name="settings_show_brightness_slider">Show brightness slider</string>
     <string name="settings_show_brightness_slider_sub">Show or hide the brightness slider on the remote</string>
     <string name="settings_brightness_swipe">Swipe to change brightness</string>
@@ -576,6 +578,7 @@
     <string name="settings_hub_channel_pill">Channel pill</string>
     <string name="settings_hub_brightness_pill">Brightness pill</string>
     <string name="settings_hub_volume_hidden">Volume hidden</string>
+    <string name="settings_hub_channels_hidden">Channels hidden</string>
     <string name="settings_hub_pc_apps_and_keys_fmt">%1$d PC apps · %2$d keys</string>
     <string name="settings_hub_shortcuts_pinned_fmt">%1$s pinned · Style &amp; layout</string>
     <string name="settings_hub_app_shortcuts_sub">Pin favorite apps and choose shortcut style</string>

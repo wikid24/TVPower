@@ -275,6 +275,7 @@ class WidgetCommandRoutingTest {
             WidgetCommand.POWER in fireOpts &&
                 WidgetCommand.APP_SHORTCUTS in fireOpts &&
                 WidgetCommand.DEVICE_SETTINGS in fireOpts &&
+                WidgetCommand.CH_UP in fireOpts &&
                 WidgetCommand.REWIND in fireOpts &&
                 WidgetCommand.FAST_FORWARD in fireOpts &&
                 WidgetCommand.KEYBOARD in fireOpts
@@ -283,7 +284,6 @@ class WidgetCommandRoutingTest {
             WidgetCommand.INPUT in fireOpts ||
                 WidgetCommand.SCREEN_OFF in fireOpts ||
                 WidgetCommand.PREV_TRACK in fireOpts ||
-                WidgetCommand.CH_UP in fireOpts ||
                 WidgetCommand.STOP in fireOpts ||
                 WidgetCommand.SEARCH in fireOpts ||
                 WidgetCommand.AMBIENT in fireOpts ||
@@ -356,12 +356,13 @@ class WidgetCommandRoutingTest {
         assertTrue(WidgetCommand.FIND_REMOTE in WidgetCommand.miniPickerOptionsFor(rokuTv))
         assertTrue(WidgetCommand.SEARCH in WidgetCommand.miniPickerOptionsFor(rokuTv))
         assertFalse(WidgetCommand.FIND_REMOTE in WidgetCommand.miniPickerOptionsFor(samsungTv))
-        // Shield & Android TV exclude voice-only Search, non-stock Stop, and redundant Device Settings
+        // Shield & Android TV exclude voice-only Search, non-stock Stop, and redundant Device Settings,
+        // while allowing optional Ch+/- for Live TV / IPTV apps
         val shieldOpts = WidgetCommand.miniPickerOptionsFor(shield)
+        assertTrue(WidgetCommand.CH_UP in shieldOpts && WidgetCommand.CH_DOWN in shieldOpts)
         assertFalse(
             WidgetCommand.DEVICE_SETTINGS in shieldOpts ||
                 WidgetCommand.SEARCH in shieldOpts ||
-                WidgetCommand.CH_UP in shieldOpts ||
                 WidgetCommand.STOP in shieldOpts
         )
         assertFalse(WidgetCommand.DEVICE_SETTINGS in WidgetCommand.miniPickerOptionsFor(androidTv))

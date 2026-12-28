@@ -247,4 +247,60 @@ class MainActivitySmokeTest {
         wideBanner.recycle()
         assertEquals(wideBanner, com.nic.lgpower.ui.theme.IconRenderer.toCircle(wideBanner))
     }
+
+    @Test
+    fun showChannelButtonsPref_hidesAndShowsRightChannelPillPerDevice() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        ShadowLooper.idleMainLooper()
+
+        val devices = TvStore.list(activity.appPrefs)
+        val samsung = devices.first { TvStore.isSamsung(it) }
+        val roku = devices.first { TvStore.isRoku(it) }
+        val lg = devices.first { TvStore.isLgTv(it) }
+        val shield = devices.first { TvStore.isShield(it) }
+        val appleTv = devices.first { TvStore.isAppleTv(it) }
+
+        // TVs default to channel pill visible, hide when toggled off
+        activity.switchActiveDeviceInPlace(samsung.id)
+        ShadowLooper.idleMainLooper()
+        assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.brightness_pill).visibility)
+
+        TvStore.setDevBoolFor(activity.appPrefs, samsung.id, com.nic.lgpower.core.RemotePrefs.PREF_SHOW_CHANNEL_BUTTONS, false)
+        activity.applyVolumeVisibility()
+        assertEquals(View.INVISIBLE, activity.findViewById<View>(R.id.brightness_pill).visibility)
+
+        // Roku stays visible independently
+        activity.switchActiveDeviceInPlace(roku.id)
+        ShadowLooper.idleMainLooper()
+        assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.brightness_pill).visibility)
+
+        // Streaming boxes (Shield, Apple TV) default to hidden, and show when opted in
+        activity.switchActiveDeviceInPlace(shield.id)
+        ShadowLooper.idleMainLooper()
+        assertEquals(View.INVISIBLE, activity.findViewById<View>(R.id.brightness_pill).visibility)
+        TvStore.setDevBoolFor(activity.appPrefs, shield.id, com.nic.lgpower.core.RemotePrefs.PREF_SHOW_CHANNEL_BUTTONS, true)
+        activity.applyVolumeVisibility()
+        assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.brightness_pill).visibility)
+
+        activity.switchActiveDeviceInPlace(appleTv.id)
+        ShadowLooper.idleMainLooper()
+        assertEquals(View.INVISIBLE, activity.findViewById<View>(R.id.brightness_pill).visibility)
+        TvStore.setDevBoolFor(activity.appPrefs, appleTv.id, com.nic.lgpower.core.RemotePrefs.PREF_SHOW_CHANNEL_BUTTONS, true)
+        activity.applyVolumeVisibility()
+        assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.brightness_pill).visibility)
+
+        // LG in Channel mode also respects PREF_SHOW_CHANNEL_BUTTONS
+        com.nic.lgpower.core.RightPill.set(activity.appPrefs, com.nic.lgpower.core.RightPill.CHANNEL, lg.id)
+        TvStore.setDevBoolFor(activity.appPrefs, lg.id, com.nic.lgpower.core.RemotePrefs.PREF_SHOW_CHANNEL_BUTTONS, false)
+        activity.switchActiveDeviceInPlace(lg.id)
+        ShadowLooper.idleMainLooper()
+        assertEquals(View.INVISIBLE, activity.findViewById<View>(R.id.brightness_pill).visibility)
+
+        TvStore.setDevBoolFor(activity.appPrefs, lg.id, com.nic.lgpower.core.RemotePrefs.PREF_SHOW_CHANNEL_BUTTONS, true)
+        activity.applyVolumeVisibility()
+        assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.brightness_pill).visibility)
+
+        controller.pause().stop().destroy()
+    }
 }

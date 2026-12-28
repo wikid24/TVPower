@@ -89,6 +89,8 @@ internal class DeviceControlsBinder(
     private val switchVolumeSwipe: Switch = root.findViewById(R.id.switch_volume_swipe)
     private val rowVolumeTarget: View? = root.findViewById(R.id.row_volume_target)
     private val tvVolumeTarget: TextView? = root.findViewById(R.id.tv_volume_target_value)
+    private val rowShowChannel: View = root.findViewById(R.id.row_show_channel_buttons)
+    private val switchShowChannel: Switch = root.findViewById(R.id.switch_show_channel_buttons)
     private val rowShowBrightness: View = root.findViewById(R.id.row_show_brightness_slider)
     private val switchShowBrightness: Switch = root.findViewById(R.id.switch_show_brightness_slider)
     private val rowBrightnessSwipe: View = root.findViewById(R.id.row_brightness_swipe)
@@ -109,6 +111,7 @@ internal class DeviceControlsBinder(
             switchSwipePadHaptic,
             switchShowVolume,
             switchVolumeSwipe,
+            switchShowChannel,
             switchShowBrightness,
             switchBrightnessSwipe,
         ).forEach { activity.makeRowToggle(it) }
@@ -247,6 +250,13 @@ internal class DeviceControlsBinder(
             }
         }
 
+        switchShowChannel.setOnCheckedChangeListener { _, checked ->
+            if (binding) return@setOnCheckedChangeListener
+            val dev = getDevice() ?: return@setOnCheckedChangeListener
+            TvStore.setDevBoolFor(prefs, dev.id, RemotePrefs.PREF_SHOW_CHANNEL_BUTTONS, checked)
+            onChanged()
+        }
+
         switchShowBrightness.setOnCheckedChangeListener { _, checked ->
             if (binding) return@setOnCheckedChangeListener
             val dev = getDevice() ?: return@setOnCheckedChangeListener
@@ -318,6 +328,12 @@ internal class DeviceControlsBinder(
             rowWakeAction.visibility = if (isLgTv && onWakeActionClick != null) View.VISIBLE else View.GONE
 
             val showVolume = TvStore.devBoolFor(prefs, dev.id, RemotePrefs.PREF_SHOW_VOLUME_BUTTONS, true)
+            val showChannels = TvStore.devBoolFor(
+                prefs,
+                dev.id,
+                RemotePrefs.PREF_SHOW_CHANNEL_BUTTONS,
+                caps.channelButtonsDefaultShown,
+            )
             val showBrightness = TvStore.devBoolFor(prefs, dev.id, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, true)
             switchChannelPill.isChecked = RightPill.get(prefs, dev.id) == RightPill.CHANNEL
             switchFullscreenTouchpad.isChecked = TvStore.devBoolFor(prefs, dev.id, RemotePrefs.PREF_FULLSCREEN_TOUCHPAD, false)
@@ -325,6 +341,7 @@ internal class DeviceControlsBinder(
             switchSwipePadHaptic.isChecked = TvStore.devBoolFor(prefs, dev.id, RemotePrefs.PREF_SWIPE_PAD_HAPTIC, false)
             switchShowVolume.isChecked = showVolume
             switchVolumeSwipe.isChecked = TvStore.devBoolFor(prefs, dev.id, RemotePrefs.PREF_VOLUME_SWIPE, true)
+            switchShowChannel.isChecked = showChannels
             switchShowBrightness.isChecked = showBrightness
             switchBrightnessSwipe.isChecked = TvStore.devBoolFor(prefs, dev.id, RemotePrefs.PREF_BRIGHTNESS_SWIPE, true)
             refreshWakeActionLabel()
@@ -427,7 +444,10 @@ internal class DeviceControlsBinder(
     private fun refreshBrightnessRows(dev: TvStore.Tv) {
         val caps = DeviceCapabilities.forDevice(dev)
         val isBrightnessMode = TvStore.isLgTv(dev) && RightPill.get(prefs, dev.id) != RightPill.CHANNEL
+        val isChannelMode = caps.supportsChannelPill &&
+            (!caps.supportsBrightnessPill || RightPill.get(prefs, dev.id) == RightPill.CHANNEL)
         val showBrightness = TvStore.devBoolFor(prefs, dev.id, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, true)
+        rowShowChannel.visibility = if (isChannelMode) View.VISIBLE else View.GONE
         rowShowBrightness.visibility = if (isBrightnessMode) View.VISIBLE else View.GONE
         rowBrightnessSwipe.visibility = if (isBrightnessMode && showBrightness) View.VISIBLE else View.GONE
         tvSectionSliders?.text = activity.getString(
@@ -482,13 +502,30 @@ internal fun buildControlsSummary(
     )
     val extras = buildList {
         add(padLabel)
+        val showChannels = TvStore.devBoolFor(
+            prefs,
+            device.id,
+            RemotePrefs.PREF_SHOW_CHANNEL_BUTTONS,
+            caps.channelButtonsDefaultShown,
+        )
         if (TvStore.isLgTv(device)) {
             add(
                 context.getString(
-                    if (RightPill.get(prefs, device.id) == RightPill.CHANNEL) R.string.settings_hub_channel_pill
-                    else R.string.settings_hub_brightness_pill,
+                    when {
+                        RightPill.get(prefs, device.id) == RightPill.CHANNEL && !showChannels ->
+                            R.string.settings_hub_channels_hidden
+                        RightPill.get(prefs, device.id) == RightPill.CHANNEL ->
+                            R.string.settings_hub_channel_pill
+                        else -> R.string.settings_hub_brightness_pill
+                    },
                 ),
             )
+        } else if (caps.supportsChannelPill) {
+            if (caps.channelButtonsDefaultShown && !showChannels) {
+                add(context.getString(R.string.settings_hub_channels_hidden))
+            } else if (!caps.channelButtonsDefaultShown && showChannels) {
+                add(context.getString(R.string.settings_hub_channel_pill))
+            }
         }
         if (volRedirect != null) {
             add(volRedirect)

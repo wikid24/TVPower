@@ -13,6 +13,7 @@ object RemotePrefs {
     const val PREF_SWIPE_PAD_HAPTIC = "swipe_pad_haptic"
     const val PREF_SHOW_VOLUME_BUTTONS = "show_volume_buttons"
     const val PREF_VOLUME_SWIPE = "volume_swipe"
+    const val PREF_SHOW_CHANNEL_BUTTONS = "show_channel_buttons"
     const val PREF_SHOW_BRIGHTNESS_SLIDER = "show_brightness_slider"
     const val PREF_BRIGHTNESS_SWIPE = "brightness_swipe"
     const val PREF_SHORTCUT_STYLE = "shortcut_style"

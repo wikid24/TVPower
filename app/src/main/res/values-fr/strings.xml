@@ -228,6 +228,8 @@
     <string name="settings_show_volume_buttons_sub">Afficher ou masquer les boutons volume + et - sur la télécommande</string>
     <string name="settings_volume_swipe">Glisser pour régler le volume</string>
     <string name="settings_volume_swipe_sub">Désactiver pour éviter les variations accidentelles de volume</string>
+    <string name="settings_show_channel_buttons">Afficher les boutons de chaînes</string>
+    <string name="settings_show_channel_buttons_sub">Afficher ou masquer les boutons chaînes + et - sur la télécommande</string>
     <string name="settings_show_brightness_slider">Afficher le curseur de luminosité</string>
     <string name="settings_show_brightness_slider_sub">Afficher ou masquer le curseur de luminosité sur la télécommande</string>
     <string name="settings_brightness_swipe">Glisser pour régler la luminosité</string>
@@ -540,6 +542,7 @@
     <string name="settings_hub_channel_pill">Pastille chaînes</string>
     <string name="settings_hub_brightness_pill">Pastille luminosité</string>
     <string name="settings_hub_volume_hidden">Volume masqué</string>
+    <string name="settings_hub_channels_hidden">Chaînes masquées</string>
     <string name="settings_hub_pc_apps_and_keys_fmt">%1$d applis PC · %2$d touches</string>
     <string name="settings_hub_shortcuts_pinned_fmt">%1$s épinglés · Style et disposition</string>
     <string name="settings_hub_app_shortcuts_sub">Épinglez vos applis favorites et choisissez le style des raccourcis</string>

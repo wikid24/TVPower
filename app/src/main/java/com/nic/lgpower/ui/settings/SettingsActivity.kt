@@ -689,6 +689,7 @@ class SettingsActivity : ComponentActivity() {
             R.id.switch_swipe_pad_haptic,
             R.id.switch_show_volume_buttons,
             R.id.switch_volume_swipe,
+            R.id.switch_show_channel_buttons,
             R.id.switch_show_brightness_slider,
             R.id.switch_brightness_swipe,
             R.id.switch_keep_screen_on,

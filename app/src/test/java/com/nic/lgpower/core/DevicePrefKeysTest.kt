@@ -22,6 +22,7 @@ class DevicePrefKeysTest {
                 "air_mouse_sensitivity_tv1" to 1.4f,
                 "air_mouse_scroll_side_tv1" to "left",
                 "air_mouse_click_size_tv1" to "large",
+                "show_channel_buttons_tv1" to false,
                 "appletv_creds_tv1" to "aa:bb:cc:dd",
                 AppPrefs.muteKeyForDevice("tv1") to true,
                 // Another device's keys must remain untouched
@@ -29,6 +30,7 @@ class DevicePrefKeysTest {
                 "lg_sound_tab_tv2" to "mode",
                 "lg_pic_range_tv2_com.webos.app.hdmi2" to "HDR",
                 "air_mouse_enabled_tv2" to false,
+                "show_channel_buttons_tv2" to true,
             )
         )
 
@@ -45,6 +47,7 @@ class DevicePrefKeysTest {
         assertFalse(prefs.contains("air_mouse_sensitivity_tv1"))
         assertFalse(prefs.contains("air_mouse_scroll_side_tv1"))
         assertFalse(prefs.contains("air_mouse_click_size_tv1"))
+        assertFalse(prefs.contains("show_channel_buttons_tv1"))
         assertFalse(prefs.contains("appletv_creds_tv1"))
         assertFalse(prefs.contains(AppPrefs.muteKeyForDevice("tv1")))
 
@@ -52,6 +55,7 @@ class DevicePrefKeysTest {
         assertTrue(prefs.contains("lg_sound_tab_tv2"))
         assertTrue(prefs.contains("lg_pic_range_tv2_com.webos.app.hdmi2"))
         assertTrue(prefs.contains("air_mouse_enabled_tv2"))
+        assertTrue(prefs.contains("show_channel_buttons_tv2"))
     }
 
     @Test
@@ -65,6 +69,7 @@ class DevicePrefKeysTest {
         assertTrue(DevicePrefKeys.isExcludedFromBackup("dev_demo_mode"))
         assertTrue(DevicePrefKeys.isExcludedFromBackup("shortcuts_demo_webos"))
         assertFalse(DevicePrefKeys.isExcludedFromBackup("lg_sound_tab_tv1"))
+        assertFalse(DevicePrefKeys.isExcludedFromBackup("show_channel_buttons_tv1"))
         assertFalse(DevicePrefKeys.isExcludedFromBackup("active_tv"))
     }
 }

@@ -497,10 +497,10 @@ internal fun MainActivity.applyBrightnessVisibility() {
     val caps = activeMode.caps
     val show = when {
         pcMode -> false
-        shieldMode && !androidTvMode -> false
         caps.supportsBrightnessPill && RightPill.get(appPrefs) != RightPill.CHANNEL ->
             TvStore.devBool(appPrefs, RemotePrefs.PREF_SHOW_BRIGHTNESS_SLIDER, true)
-        caps.supportsChannelPill -> true
+        caps.supportsChannelPill ->
+            TvStore.devBool(appPrefs, RemotePrefs.PREF_SHOW_CHANNEL_BUTTONS, caps.channelButtonsDefaultShown)
         else -> false
     }
     val vis = if (show) View.VISIBLE else View.INVISIBLE

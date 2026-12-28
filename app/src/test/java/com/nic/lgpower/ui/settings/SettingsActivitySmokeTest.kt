@@ -7,6 +7,7 @@ import com.nic.lgpower.core.DemoMode
 import com.nic.lgpower.core.TvStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -121,9 +122,41 @@ class SettingsActivitySmokeTest {
         assertEquals(View.VISIBLE, activity.findViewById<View>(com.nic.lgpower.R.id.group_controls_buttons).visibility)
         assertEquals(View.GONE, activity.findViewById<View>(com.nic.lgpower.R.id.group_controls_power).visibility)
         assertEquals(
-            activity.getString(com.nic.lgpower.R.string.settings_section_controls_volume),
+            activity.getString(com.nic.lgpower.R.string.settings_section_volume_channels),
             activity.findViewById<android.widget.TextView>(com.nic.lgpower.R.id.tv_section_controls_sliders).text.toString(),
         )
+        assertEquals(View.VISIBLE, activity.findViewById<View>(com.nic.lgpower.R.id.row_show_channel_buttons).visibility)
+        assertEquals(false, activity.findViewById<android.widget.Switch>(com.nic.lgpower.R.id.switch_show_channel_buttons).isChecked)
+
+        // Verify Demo Samsung exposes Show channel buttons toggle and persists per-device state
+        val samsung = TvStore.list(activity.prefs).first { TvStore.isSamsung(it) }
+        TvStore.switchTo(activity.prefs, samsung.id)
+        activity.refreshDeviceSpecificUi()
+        activity.hubController.openPage(SettingsPage.CONTROLS)
+        ShadowLooper.idleMainLooper()
+        assertEquals(View.VISIBLE, activity.findViewById<View>(com.nic.lgpower.R.id.row_show_channel_buttons).visibility)
+        val chSwitch = activity.findViewById<android.widget.Switch>(com.nic.lgpower.R.id.switch_show_channel_buttons)
+        assertEquals(true, chSwitch.isChecked)
+        chSwitch.isChecked = false
+        assertEquals(
+            false,
+            TvStore.devBoolFor(activity.prefs, samsung.id, com.nic.lgpower.core.RemotePrefs.PREF_SHOW_CHANNEL_BUTTONS, true),
+        )
+        assertTrue(
+            buildControlsSummary(activity, activity.prefs, samsung)
+                .contains(activity.getString(com.nic.lgpower.R.string.settings_hub_channels_hidden)),
+        )
+
+        // Verify Demo LG shows channel toggle only when switched to Channel pill mode
+        val lg = TvStore.list(activity.prefs).first { TvStore.isLgTv(it) }
+        TvStore.switchTo(activity.prefs, lg.id)
+        activity.refreshDeviceSpecificUi()
+        activity.hubController.openPage(SettingsPage.CONTROLS)
+        ShadowLooper.idleMainLooper()
+        assertEquals(View.GONE, activity.findViewById<View>(com.nic.lgpower.R.id.row_show_channel_buttons).visibility)
+        activity.findViewById<android.widget.Switch>(com.nic.lgpower.R.id.switch_channel_pill).isChecked = true
+        assertEquals(View.VISIBLE, activity.findViewById<View>(com.nic.lgpower.R.id.row_show_channel_buttons).visibility)
+        assertEquals(View.GONE, activity.findViewById<View>(com.nic.lgpower.R.id.row_show_brightness_slider).visibility)
 
         // Verify Demo Kodi shows "Library & Add-ons" on Hub and Volume-only sliders header
         val kodi = TvStore.list(activity.prefs).first { TvStore.isKodi(it) }
@@ -141,6 +174,7 @@ class SettingsActivitySmokeTest {
             activity.getString(com.nic.lgpower.R.string.settings_section_controls_volume),
             activity.findViewById<android.widget.TextView>(com.nic.lgpower.R.id.tv_section_controls_sliders).text.toString(),
         )
+        assertEquals(View.GONE, activity.findViewById<View>(com.nic.lgpower.R.id.row_show_channel_buttons).visibility)
         assertEquals(View.GONE, activity.findViewById<View>(com.nic.lgpower.R.id.row_scroll_wheel).visibility)
 
         // Verify inline Large text buttons switch inside App Shortcuts updates device preference

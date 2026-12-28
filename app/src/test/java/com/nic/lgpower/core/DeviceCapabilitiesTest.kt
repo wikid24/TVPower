@@ -57,30 +57,38 @@ class DeviceCapabilitiesTest {
 
     @Test
     fun inapplicableButtonsAreDisabledPerNewEcosystem() {
-        // Fire TV: no Input, no Numpad, no Colors, no Channel pill, no Screen Off, no Picture/Sound
+        // Fire TV: no Input, no Numpad, no Colors, no Screen Off, no Picture/Sound; opt-in Channel pill (default OFF)
         val fire = DeviceCapabilities.FIRE_TV
-        assertTrue(fire.supportsPower && fire.supportsKeyboard && fire.supportsSwipePad && fire.supportsAppShortcuts)
+        assertTrue(fire.supportsPower && fire.supportsKeyboard && fire.supportsSwipePad && fire.supportsAppShortcuts &&
+            fire.supportsChannelPill)
+        assertFalse(fire.channelButtonsDefaultShown)
         assertFalse(fire.supportsInputSwitch || fire.supportsLiveInputPicker || fire.supportsNumpad ||
-            fire.supportsColorButtons || fire.supportsChannelPill || fire.supportsScreenOff || fire.supportsPictureSound)
+            fire.supportsColorButtons || fire.supportsScreenOff || fire.supportsPictureSound)
 
         // Vizio: exact volume, live picture/sound/audio-output, live inputs, numpad, channel; no keyboard/colors/screen-off
         val vizio = DeviceCapabilities.VIZIO
         assertTrue(vizio.supportsPower && vizio.supportsInputSwitch && vizio.supportsLiveInputPicker &&
-            vizio.supportsNumpad && vizio.supportsChannelPill && vizio.supportsWakeOnLan &&
-            vizio.supportsExactVolumeSlider && vizio.supportsPictureSound && vizio.supportsAudioOutput)
+            vizio.supportsNumpad && vizio.supportsChannelPill && vizio.channelButtonsDefaultShown &&
+            vizio.supportsWakeOnLan && vizio.supportsExactVolumeSlider && vizio.supportsPictureSound &&
+            vizio.supportsAudioOutput)
         assertFalse(vizio.supportsKeyboard || vizio.supportsColorButtons || vizio.supportsScreenOff)
 
         // Sony Bravia: exact volume slider, live inputs, keyboard, colors, numpad, channel, screen off, audio output; no picture/sound mode picker or pointer touchpad
         val sony = DeviceCapabilities.SONY
         assertTrue(sony.supportsPower && sony.supportsInputSwitch && sony.supportsLiveInputPicker &&
             sony.supportsKeyboard && sony.supportsColorButtons && sony.supportsNumpad &&
-            sony.supportsChannelPill && sony.supportsExactVolumeSlider && sony.supportsWakeOnLan &&
-            sony.supportsScreenOff && sony.supportsAudioOutput)
+            sony.supportsChannelPill && sony.channelButtonsDefaultShown && sony.supportsExactVolumeSlider &&
+            sony.supportsWakeOnLan && sony.supportsScreenOff && sony.supportsAudioOutput)
         assertFalse(sony.supportsPictureSound || sony.supportsPointerTouchpad)
 
         // Samsung & Roku: protocols do not expose picture/sound or audio-output pickers
         assertFalse(DeviceCapabilities.SAMSUNG.supportsPictureSound || DeviceCapabilities.SAMSUNG.supportsAudioOutput)
         assertFalse(DeviceCapabilities.ROKU.supportsPictureSound || DeviceCapabilities.ROKU.supportsAudioOutput)
+
+        // Apple TV: streaming box — opt-in Channel pill (default OFF)
+        val appleTv = DeviceCapabilities.APPLE_TV
+        assertTrue(appleTv.supportsChannelPill)
+        assertFalse(appleTv.channelButtonsDefaultShown)
 
         // Kodi: no Power, no Input, no Numpad, no Colors, no Channel pill; has Exact Volume, Keyboard, Media Skip, Add-ons
         val kodi = DeviceCapabilities.KODI
@@ -89,10 +97,12 @@ class DeviceCapabilitiesTest {
         assertFalse(kodi.supportsPower || kodi.supportsInputSwitch || kodi.supportsLiveInputPicker ||
             kodi.supportsNumpad || kodi.supportsColorButtons || kodi.supportsChannelPill ||
             kodi.supportsScreenOff || kodi.supportsPictureSound)
-        // Shield: streaming box — no Numpad, no Colors, no Channel pill, no voice-only Search, no Stop
+        // Shield: streaming box — opt-in Channel pill (default OFF); no Numpad, no Colors, no voice-only Search, no Stop
         val shield = DeviceCapabilities.SHIELD
-        assertTrue(shield.supportsPower && shield.supportsKeyboard && shield.supportsPointerTouchpad && shield.supportsAppShortcuts)
-        assertFalse(shield.supportsNumpad || shield.supportsColorButtons || shield.supportsChannelPill ||
+        assertTrue(shield.supportsPower && shield.supportsKeyboard && shield.supportsPointerTouchpad &&
+            shield.supportsAppShortcuts && shield.supportsChannelPill)
+        assertFalse(shield.channelButtonsDefaultShown)
+        assertFalse(shield.supportsNumpad || shield.supportsColorButtons ||
             shield.supportsInputSwitch || shield.supportsSearch || shield.supportsStop || shield.supportsDedicatedSettings)
     }
 

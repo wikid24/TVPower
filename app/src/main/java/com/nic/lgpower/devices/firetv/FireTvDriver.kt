@@ -49,8 +49,8 @@ object FireTvDriver : RemoteDriver {
             RemoteAction.RIGHT -> fire.sendKey(FireTvProto.KEYCODE_DPAD_RIGHT)
             RemoteAction.SEARCH -> fire.sendKey(FireTvProto.KEYCODE_SEARCH)
             RemoteAction.DEVICE_SETTINGS -> fire.openSettings()
-            RemoteAction.CH_DOWN,
-            RemoteAction.CH_UP,
+            RemoteAction.CH_UP -> fire.sendKey(FireTvProto.KEYCODE_CHANNEL_UP)
+            RemoteAction.CH_DOWN -> fire.sendKey(FireTvProto.KEYCODE_CHANNEL_DOWN)
             RemoteAction.INPUT,
             RemoteAction.CAPTIONS,
             RemoteAction.AMBIENT,
@@ -94,7 +94,8 @@ object FireTvDriver : RemoteDriver {
             RemoteKey.STOP -> FireTvProto.KEYCODE_MEDIA_STOP
             RemoteKey.FAST_FORWARD -> FireTvProto.KEYCODE_MEDIA_FAST_FORWARD
             RemoteKey.SEARCH -> FireTvProto.KEYCODE_SEARCH
-            RemoteKey.CH_UP, RemoteKey.CH_DOWN,
+            RemoteKey.CH_UP -> FireTvProto.KEYCODE_CHANNEL_UP
+            RemoteKey.CH_DOWN -> FireTvProto.KEYCODE_CHANNEL_DOWN
             RemoteKey.RED, RemoteKey.GREEN, RemoteKey.YELLOW, RemoteKey.BLUE,
             RemoteKey.CAPTIONS, RemoteKey.INFO, RemoteKey.OSD, RemoteKey.AUDIO_TRACK,
             RemoteKey.GUIDE, RemoteKey.AMBIENT, RemoteKey.INSTANT_REPLAY, RemoteKey.FIND_REMOTE,
