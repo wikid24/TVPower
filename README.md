@@ -34,7 +34,7 @@ https://github.com/user-attachments/assets/d669edcf-9562-4189-a24e-74f538547014
 - **Portrait, landscape & tablet layouts** — Zero-scroll 2-column landscape remote and swappable left/right PC landscape view with inline Shortcuts & Apps, built-in Desktop Numpad, full F1–F12/Nav deck, and 2-row non-scrolling modifiers.
 - **Themes, per-device identity & localization** — Eight dark and light themes with custom device accents, hideable extra buttons, and English & French localization with an in-app Language switcher.
 - **Offline encrypted backup** — Move all devices and shortcuts to a new phone via a single `.tvpower` file, no account needed.
-- **Smart Home (Home Assistant & Yeelight LAN)** — Local Wi-Fi control for Home Assistant lights, thermostats (target temp & HVAC modes), fans (speed %), blinds (Open/Stop/Close & position), switches, plugs, and scenes (mDNS discovery + Long-Lived Access Token) as well as Yeelight LAN bulbs, room groups, brightness, color temp, RGB, and presets.
+- **Smart Home (Home Assistant & Yeelight LAN)** — Local Wi-Fi control for Home Assistant lights, thermostats (target temp & HVAC modes), fans (speed %), blinds (Close/Stop/Open & position slider), switches, plugs, and scenes (mDNS discovery + Long-Lived Access Token) as well as Yeelight LAN bulbs, dynamic multi-device room groups with floating drag-and-drop grouping, warm-to-cool Kelvin spectrum color temperature slider, RGB swatches, and unified inline lighting presets.
 
 ## Download
 
@@ -105,8 +105,8 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 3. In TV Power on your phone, tap **Add Device**, select your PC, and enter the 6-digit PIN shown on your PC.
 
 ### Smart Home (Home Assistant & Yeelight LAN)
-- **Home Assistant:** In TV Power, tap **Add Device** and select your discovered **Home Assistant** server (or enter `IP:8123` / `homeassistant.local:8123` manually), paste a **Long-Lived Access Token** from Home Assistant **Profile › Security**, and choose the lights, switches, plugs, blinds, or scenes to import.
-- **Yeelight LAN:** In the **Yeelight** app, open each bulb › **Settings › LAN Control** and turn it on. In TV Power, tap **Add Device** and select **Smart Lights** to discover your bulbs and organize them into room groups.
+- **Home Assistant:** In TV Power, tap **Add Device** and select your discovered **Home Assistant** server (or enter `IP:8123` / `homeassistant.local:8123` manually), paste a **Long-Lived Access Token** from Home Assistant **Profile › Security**, and choose the lights, thermostats, fans, blinds, switches, plugs, or scenes to import.
+- **Yeelight LAN:** In the **Yeelight** app, open each bulb › **Settings › LAN Control** and turn it on. In TV Power, tap **Add Device** and select **Smart Home** to discover your bulbs and organize devices into dynamic room groups.
 
 ## Build from Source
 

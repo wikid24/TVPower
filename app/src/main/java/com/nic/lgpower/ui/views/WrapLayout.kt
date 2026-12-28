@@ -16,9 +16,14 @@ class WrapLayout @JvmOverloads constructor(
     var vGapPx: Int = (6 * resources.displayMetrics.density).toInt()
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val maxWidth = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
-        val childWSpec = MeasureSpec.makeMeasureSpec(maxWidth.coerceAtLeast(0), MeasureSpec.AT_MOST)
-        val childHSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        val isUnspecified = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+        val maxWidth = if (isUnspecified) Int.MAX_VALUE else (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
+        val defaultWSpec = if (isUnspecified) {
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        } else {
+            MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.AT_MOST)
+        }
+        val defaultHSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
 
         var x = 0
         var y = 0
@@ -28,7 +33,20 @@ class WrapLayout @JvmOverloads constructor(
         for (i in 0 until childCount) {
             val child = getChildAt(i)
             if (child.visibility == GONE) continue
-            child.measure(childWSpec, childHSpec)
+            val lp = child.layoutParams
+            val cwSpec = when {
+                lp != null && lp.width > 0 ->
+                    MeasureSpec.makeMeasureSpec(if (isUnspecified) lp.width else lp.width.coerceAtMost(maxWidth), MeasureSpec.EXACTLY)
+                lp != null && lp.width == LayoutParams.MATCH_PARENT && !isUnspecified ->
+                    MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.EXACTLY)
+                else -> defaultWSpec
+            }
+            val chSpec = if (lp != null && lp.height > 0) {
+                MeasureSpec.makeMeasureSpec(lp.height, MeasureSpec.EXACTLY)
+            } else {
+                defaultHSpec
+            }
+            child.measure(cwSpec, chSpec)
             val cw = child.measuredWidth
             val ch = child.measuredHeight
             if (x > 0 && x + hGapPx + cw > maxWidth) {

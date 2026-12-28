@@ -149,7 +149,7 @@ object SmartHomeStore {
     fun upsertGroup(prefs: SharedPreferences, profileId: String, group: SmartGroup): List<SmartGroup> {
         val cleanName = group.name.trim()
         if (cleanName.isEmpty()) return loadGroups(prefs, profileId)
-        val validIds = loadDevices(prefs, profileId).map { it.id }.toSet()
+        val validIds = loadDevices(prefs, profileId).filter { it.kind.supportsGroupToggle }.map { it.id }.toSet()
         val memberIds = group.deviceIds.distinct().filter { it in validIds }
         val normalized = group.copy(
             id = group.id.ifBlank { UUID.randomUUID().toString() },
@@ -180,7 +180,7 @@ object SmartHomeStore {
         initialDeviceIds: List<String> = emptyList(),
     ): SmartGroup {
         val name = nextDefaultGroupName(prefs, profileId)
-        val validIds = loadDevices(prefs, profileId).map { it.id }.toSet()
+        val validIds = loadDevices(prefs, profileId).filter { it.kind.supportsGroupToggle }.map { it.id }.toSet()
         val group = SmartGroup(
             id = UUID.randomUUID().toString(),
             name = name,
@@ -206,7 +206,7 @@ object SmartHomeStore {
 
     @Synchronized
     fun addDeviceToGroup(prefs: SharedPreferences, profileId: String, groupId: String, deviceId: String): Boolean {
-        val validIds = loadDevices(prefs, profileId).map { it.id }.toSet()
+        val validIds = loadDevices(prefs, profileId).filter { it.kind.supportsGroupToggle }.map { it.id }.toSet()
         if (deviceId !in validIds) return false
         var changed = false
         val updated = loadGroups(prefs, profileId).map { g ->
@@ -241,7 +241,7 @@ object SmartHomeStore {
         deviceId: String,
     ): Boolean {
         if (fromGroupId == toGroupId) return false
-        val validIds = loadDevices(prefs, profileId).map { it.id }.toSet()
+        val validIds = loadDevices(prefs, profileId).filter { it.kind.supportsGroupToggle }.map { it.id }.toSet()
         if (deviceId !in validIds) return false
         var changed = false
         val updated = loadGroups(prefs, profileId).map { g ->
@@ -348,21 +348,21 @@ object SmartHomeStore {
     }
 
     /**
-     * Returns an existing Smart Home profile in [TvStore] or creates a new `"Lights"`
+     * Returns an existing Smart Home profile in [TvStore] or creates a new `"Smart Home"`
      * profile and switches to it.
      */
     @Synchronized
-    fun ensureLightsProfile(prefs: SharedPreferences, name: String = "Lights"): TvStore.Tv {
+    fun ensureLightsProfile(prefs: SharedPreferences, name: String = "Smart Home"): TvStore.Tv {
         val existing = TvStore.list(prefs).firstOrNull { TvStore.isSmartHome(it) }
         if (existing != null) {
             TvStore.switchTo(prefs, existing.id)
             return existing
         }
         TvStore.writeLiveCredentials(prefs, ip = "lan", mac = "", clientKey = "", type = TvStore.TYPE_SMART_HOME)
-        return TvStore.addFromLive(prefs, name.ifBlank { "Lights" }, type = TvStore.TYPE_SMART_HOME)
+        return TvStore.addFromLive(prefs, name.ifBlank { "Smart Home" }, type = TvStore.TYPE_SMART_HOME)
     }
 
-    /** Computes live aggregate state for a group of devices (e.g. "2 of 3 on · 75%"). */
+    /** Computes live aggregate state for a group of devices (lights, blinds, fans, switches). */
     fun computeGroupSummary(
         group: SmartGroup,
         devicesById: Map<String, SmartDevice>,
@@ -372,17 +372,55 @@ object SmartHomeStore {
         if (members.isEmpty()) return GroupStateSummary(0, 0, 0, 0, 4000)
         var onlineCount = 0
         var onCount = 0
+        var lightOnCount = 0
         var brightSum = 0
         var brightCount = 0
         var ctSum = 0
         var ctCount = 0
+        var blindCount = 0
+        var blindOnCount = 0
+        var posBlindCount = 0
+        var blindPosSum = 0
+        var fanCount = 0
+        var fanOnCount = 0
+        var fanSpeedSum = 0
+        var fanSpeedCount = 0
         for (dev in members) {
             val st = statesById[dev.id]
             if (st != null && st.online) onlineCount++
-            if (st != null && st.isOn) {
-                onCount++
-                brightSum += st.brightness.coerceIn(1, 100)
-                brightCount++
+            val devOn = st?.isOn == true
+            if (devOn) onCount++
+            when (dev.kind) {
+                SmartDeviceKind.BLIND -> {
+                    blindCount++
+                    if (dev.supports(SmartCapability.POSITION)) {
+                        val pos = (st?.position ?: 0).coerceIn(0, 100)
+                        if (devOn || pos > 0) blindOnCount++
+                        blindPosSum += pos
+                        posBlindCount++
+                    } else {
+                        if (devOn) blindOnCount++
+                    }
+                }
+                SmartDeviceKind.FAN -> {
+                    fanCount++
+                    if (devOn && st != null) {
+                        fanOnCount++
+                        if (dev.supports(SmartCapability.FAN_SPEED)) {
+                            fanSpeedSum += st.position.coerceIn(0, 100)
+                            fanSpeedCount++
+                        }
+                    }
+                }
+                else -> {
+                    if (dev.kind == SmartDeviceKind.LIGHT && devOn) lightOnCount++
+                }
+            }
+            if (devOn && st != null) {
+                if (dev.supports(SmartCapability.BRIGHTNESS)) {
+                    brightSum += st.brightness.coerceIn(1, 100)
+                    brightCount++
+                }
                 if (dev.supports(SmartCapability.COLOR_TEMP)) {
                     ctSum += st.colorTemp.coerceIn(dev.minColorTemp, dev.maxColorTemp)
                     ctCount++
@@ -390,8 +428,9 @@ object SmartHomeStore {
             }
         }
         if (brightCount == 0) {
-            // Preserve last known brightness across members when the group is off instead of jumping to 100%
+            // Preserve last known brightness across dimmable members when the group is off instead of jumping to 100%
             for (dev in members) {
+                if (!dev.supports(SmartCapability.BRIGHTNESS)) continue
                 val st = statesById[dev.id] ?: continue
                 brightSum += st.brightness.coerceIn(1, 100)
                 brightCount++
@@ -407,9 +446,36 @@ object SmartHomeStore {
                 }
             }
         }
+        if (fanSpeedCount == 0 && fanCount > 0) {
+            // Preserve last known speed across fans when all fans are off
+            for (dev in members) {
+                if (dev.kind != SmartDeviceKind.FAN || !dev.supports(SmartCapability.FAN_SPEED)) continue
+                val st = statesById[dev.id] ?: continue
+                fanSpeedSum += st.position.coerceIn(0, 100)
+                fanSpeedCount++
+            }
+        }
         val avgBright = if (brightCount > 0) brightSum / brightCount else 100
         val avgCt = if (ctCount > 0) ctSum / ctCount else 4000
-        return GroupStateSummary(members.size, onlineCount, onCount, avgBright, avgCt)
+        val avgBlindPos = when {
+            posBlindCount > 0 -> blindPosSum / posBlindCount
+            blindCount > 0 && blindOnCount == blindCount -> 100
+            else -> 0
+        }
+        return GroupStateSummary(
+            totalCount = members.size,
+            onlineCount = onlineCount,
+            onCount = onCount,
+            avgBrightness = avgBright,
+            avgColorTemp = avgCt,
+            lightOnCount = lightOnCount,
+            blindCount = blindCount,
+            blindOnCount = blindOnCount,
+            avgBlindPosition = avgBlindPos,
+            fanCount = fanCount,
+            fanOnCount = fanOnCount,
+            avgFanSpeed = if (fanSpeedCount > 0) fanSpeedSum / fanSpeedCount else 0,
+        )
     }
 
     // ── Pure JSON helpers (unit-testable) ────────────────────────────────────
@@ -441,6 +507,8 @@ object SmartHomeStore {
                         extra[k] = extraObj.optString(k)
                     }
                 }
+                val rawMinCt = o.optInt("min_ct", 1700).coerceIn(1000, 10000)
+                val rawMaxCt = o.optInt("max_ct", 6500).coerceIn(rawMinCt, 10000)
                 SmartDevice(
                     id = id,
                     name = o.optString("name").ifBlank { host },
@@ -450,8 +518,8 @@ object SmartHomeStore {
                     port = o.optInt("port", YeelightProto.DEFAULT_TCP_PORT),
                     model = o.optString("model"),
                     capabilities = caps,
-                    minColorTemp = o.optInt("min_ct", 1700),
-                    maxColorTemp = o.optInt("max_ct", 6500),
+                    minColorTemp = rawMinCt,
+                    maxColorTemp = rawMaxCt,
                     extra = extra,
                 )
             }

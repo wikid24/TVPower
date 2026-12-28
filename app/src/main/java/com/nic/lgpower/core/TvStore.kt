@@ -275,7 +275,7 @@ object TvStore {
             }
             TYPE_SMART_HOME -> {
                 val n = all.count { it.type == TYPE_SMART_HOME }
-                if (n == 0) "Lights" else "Lights ${n + 1}"
+                if (n == 0) "Smart Home" else "Smart Home ${n + 1}"
             }
             else -> {
                 val n = all.count { it.type == TYPE_WEBOS }

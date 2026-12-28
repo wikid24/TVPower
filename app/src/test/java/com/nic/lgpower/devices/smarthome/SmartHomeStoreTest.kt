@@ -227,5 +227,114 @@ class SmartHomeStoreTest {
         assertEquals(setOf("ha:light.living_room", "ha:switch.tv_plug"), saved.map { it.id }.toSet())
     }
 
+    @Test
+    fun groups_rejectThermostatsAndScenes() {
+        val prefs = fakePrefs()
+        val profile = SmartHomeStore.ensureLightsProfile(prefs, "Smart Home")
+        val lamp = bulb("yeelight:1", "Lamp", "192.168.1.11")
+        val thermostat = SmartDevice(
+            id = "ha:climate.living",
+            name = "Thermostat",
+            driverId = HomeAssistantProto.DRIVER_ID,
+            kind = SmartDeviceKind.CLIMATE,
+            host = "192.168.1.50",
+            port = 8123,
+            extra = mapOf(HomeAssistantProto.EXTRA_ENTITY_ID to "climate.living"),
+        )
+        val scene = SmartDevice(
+            id = "ha:scene.goodnight",
+            name = "Goodnight",
+            driverId = HomeAssistantProto.DRIVER_ID,
+            kind = SmartDeviceKind.SCENE,
+            host = "192.168.1.50",
+            port = 8123,
+            extra = mapOf(HomeAssistantProto.EXTRA_ENTITY_ID to "scene.goodnight"),
+        )
+        SmartHomeStore.upsertDevices(prefs, profile.id, listOf(lamp, thermostat, scene))
+        val g = SmartHomeStore.createDefaultGroup(prefs, profile.id, listOf(lamp.id, thermostat.id, scene.id))
+        assertEquals(listOf(lamp.id), g.deviceIds)
+        assertFalse(SmartHomeStore.addDeviceToGroup(prefs, profile.id, g.id, thermostat.id))
+        assertFalse(SmartHomeStore.addDeviceToGroup(prefs, profile.id, g.id, scene.id))
+    }
+
+    @Test
+    fun computeGroupSummary_ignoresNonDimmableMembersForBrightness() {
+        val lamp = bulb("yeelight:1", "Lamp", "192.168.1.11")
+        val plug = SmartDevice(
+            id = "ha:switch.plug",
+            name = "Plug",
+            driverId = HomeAssistantProto.DRIVER_ID,
+            kind = SmartDeviceKind.PLUG,
+            host = "192.168.1.50",
+            port = 8123,
+            capabilities = setOf(SmartCapability.POWER),
+        )
+        val g = SmartGroup("g1", "Living Room", listOf(lamp.id, plug.id))
+        val summary = SmartHomeStore.computeGroupSummary(
+            g,
+            mapOf(lamp.id to lamp, plug.id to plug),
+            mapOf(
+                lamp.id to SmartDeviceState(online = true, isOn = true, brightness = 40),
+                plug.id to SmartDeviceState(online = true, isOn = true, brightness = 100),
+            ),
+        )
+        assertEquals(2, summary.onCount)
+        assertEquals(40, summary.avgBrightness)
+    }
+
+    @Test
+    fun computeGroupSummary_tracksBlindsAndFansIndependently() {
+        val lamp = bulb("yeelight:1", "Lamp", "192.168.1.11")
+        val blind1 = SmartDevice(
+            id = "ha:cover.b1",
+            name = "Blind 1",
+            driverId = HomeAssistantProto.DRIVER_ID,
+            kind = SmartDeviceKind.BLIND,
+            host = "192.168.1.50",
+            port = 8123,
+            capabilities = setOf(SmartCapability.POWER, SmartCapability.POSITION),
+        )
+        val blind2 = SmartDevice(
+            id = "ha:cover.b2",
+            name = "Blind 2",
+            driverId = HomeAssistantProto.DRIVER_ID,
+            kind = SmartDeviceKind.BLIND,
+            host = "192.168.1.50",
+            port = 8123,
+            capabilities = setOf(SmartCapability.POWER, SmartCapability.POSITION),
+        )
+        val fan = SmartDevice(
+            id = "ha:fan.ceiling",
+            name = "Ceiling Fan",
+            driverId = HomeAssistantProto.DRIVER_ID,
+            kind = SmartDeviceKind.FAN,
+            host = "192.168.1.50",
+            port = 8123,
+            capabilities = setOf(SmartCapability.POWER, SmartCapability.FAN_SPEED),
+        )
+        val g = SmartGroup("g1", "Mixed", listOf(lamp.id, blind1.id, blind2.id, fan.id))
+        val summary = SmartHomeStore.computeGroupSummary(
+            g,
+            mapOf(lamp.id to lamp, blind1.id to blind1, blind2.id to blind2, fan.id to fan),
+            mapOf(
+                lamp.id to SmartDeviceState(online = true, isOn = true, brightness = 60),
+                blind1.id to SmartDeviceState(online = true, isOn = true, position = 80),
+                blind2.id to SmartDeviceState(online = true, isOn = false, position = 0),
+                fan.id to SmartDeviceState(online = true, isOn = true, position = 50),
+            ),
+        )
+        assertEquals(60, summary.avgBrightness)
+        assertEquals(2, summary.blindCount)
+        assertEquals(1, summary.blindOnCount)
+        assertEquals(40, summary.avgBlindPosition)
+        assertFalse(summary.allBlindsClosed)
+        assertFalse(summary.allBlindsOpen)
+        assertTrue(summary.anyBlindOpen)
+        assertEquals(1, summary.fanCount)
+        assertEquals(1, summary.fanOnCount)
+        assertEquals(50, summary.avgFanSpeed)
+        assertTrue(summary.anyFanOn)
+    }
+
     private fun fakePrefs(): SharedPreferences = com.nic.lgpower.testutil.InMemorySharedPreferences()
 }

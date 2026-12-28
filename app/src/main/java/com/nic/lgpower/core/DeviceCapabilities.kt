@@ -479,10 +479,10 @@ data class DeviceCapabilities(
 
         val SMART_HOME = DeviceCapabilities(
             type = TvStore.TYPE_SMART_HOME,
-            displayLabel = "Smart Lights",
-            shortLabel = "Lights",
-            deviceTypeDescription = "Smart Lights (Wi-Fi)",
-            defaultNamePrefix = "Lights",
+            displayLabel = "Smart Home",
+            shortLabel = "Smart Home",
+            deviceTypeDescription = "Smart Home (Wi-Fi)",
+            defaultNamePrefix = "Smart Home",
             category = DeviceCategory.SMART_HOME,
             supportsPower = false,
             supportsTvNav = false,

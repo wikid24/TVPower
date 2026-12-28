@@ -326,6 +326,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     refreshQuickSwitch()
     updateBackCallback()
 
+    if (!smartHomeMode) smartHomePanel?.dismissFloatingDropDock()
     if (noDeviceMode) {
         applyDeviceMode()
         setStatus(MainActivity.TvStatus.CHECKING)
@@ -414,6 +415,7 @@ internal fun MainActivity.buildSmartHomePanelFor(profileId: String) {
     if (smartHomeProfileId == profileId && smartHomeController != null && smartHomePanel != null) {
         return
     }
+    smartHomePanel?.dismissFloatingDropDock()
     smartHomeController?.close(closeSockets = false)
     val container = v<LinearLayout>(R.id.lights_remote_body)
     val ctrl = SmartHomeController(

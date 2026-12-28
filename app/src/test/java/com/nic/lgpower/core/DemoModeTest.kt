@@ -39,8 +39,18 @@ class DemoModeTest {
         // Sample shortcuts & smart lights seeded
         val kodiDemoId = DemoMode.demoIdFor(TvStore.TYPE_KODI)
         assertTrue(DeviceShortcutCodec.parse(prefs.getString(TvStore.shortcutsKeyFor(kodiDemoId), "").orEmpty()).isNotEmpty())
-        val lightsDemoId = DemoMode.demoIdFor(TvStore.TYPE_SMART_HOME)
-        assertEquals(2, SmartHomeStore.loadDevices(prefs, lightsDemoId).size)
+        val smartDemoId = DemoMode.demoIdFor(TvStore.TYPE_SMART_HOME)
+        val demoSmartDevices = SmartHomeStore.loadDevices(prefs, smartDemoId)
+        assertEquals(7, demoSmartDevices.size)
+        // Demo bulbs must only carry light capabilities (never climate/blind/fan)
+        val demoLamp = demoSmartDevices.first { it.id == "demo_bulb_1" }
+        assertFalse(demoLamp.supports(com.nic.lgpower.devices.smarthome.SmartCapability.CLIMATE))
+        assertFalse(demoLamp.supports(com.nic.lgpower.devices.smarthome.SmartCapability.POSITION))
+        assertTrue(demoSmartDevices.any { it.kind == com.nic.lgpower.devices.smarthome.SmartDeviceKind.CLIMATE })
+        assertTrue(demoSmartDevices.any { it.kind == com.nic.lgpower.devices.smarthome.SmartDeviceKind.BLIND })
+        assertTrue(demoSmartDevices.any { it.kind == com.nic.lgpower.devices.smarthome.SmartDeviceKind.FAN })
+        assertTrue(demoSmartDevices.any { it.kind == com.nic.lgpower.devices.smarthome.SmartDeviceKind.PLUG })
+        assertTrue(demoSmartDevices.any { it.kind == com.nic.lgpower.devices.smarthome.SmartDeviceKind.SCENE })
 
         // Switching active device to a demo device and re-enabling is idempotent
         TvStore.switchTo(prefs, DemoMode.demoIdFor(TvStore.TYPE_FIRE_TV))
@@ -55,6 +65,6 @@ class DemoModeTest {
         assertEquals(1, remaining.size)
         assertEquals(realTv.id, remaining.first().id)
         assertEquals(realTv.id, TvStore.activeId(prefs))
-        assertTrue(SmartHomeStore.loadDevices(prefs, lightsDemoId).isEmpty())
+        assertTrue(SmartHomeStore.loadDevices(prefs, smartDemoId).isEmpty())
     }
 }

@@ -31,10 +31,15 @@ class SmartHomeController(
     private val lastSliderSentAt = ConcurrentHashMap<String, Long>()
     private val refreshGeneration = AtomicInteger(0)
 
+    private val isDemo = com.nic.lgpower.core.DemoMode.isDemoId(profileId)
     @Volatile private var closed = false
 
     init {
         SmartDriverRegistry.bindContext(appContext)
+        if (isDemo) {
+            com.nic.lgpower.core.DemoMode.ensureDemoSmartHomeReady(prefs, profileId)
+            states.putAll(com.nic.lgpower.core.DemoMode.demoSmartHomeStates())
+        }
     }
 
     fun devices(): List<SmartDevice> = SmartHomeStore.loadDevices(prefs, profileId)
@@ -61,6 +66,18 @@ class SmartHomeController(
                 if (!closed) {
                     onStateChanged()
                     onDone?.invoke(0, 0)
+                }
+            }
+            return
+        }
+        if (isDemo) {
+            com.nic.lgpower.core.DemoMode.demoSmartHomeStates().forEach { (id, st) ->
+                states.putIfAbsent(id, st)
+            }
+            mainHandler.post {
+                if (!closed) {
+                    onStateChanged()
+                    onDone?.invoke(list.size, list.size)
                 }
             }
             return
@@ -133,6 +150,7 @@ class SmartHomeController(
             triggerScene(device)
             return
         }
+        if (device.kind == SmartDeviceKind.CLIMATE) return
         val current = states[device.id]
         val nextOn = !(current?.isOn ?: false)
         setDevicePower(device, nextOn)
@@ -165,27 +183,42 @@ class SmartHomeController(
         dispatchToDevices(listOf(device), SmartCommand.SetPower(on))
     }
 
-    /** Throttled cover position (0–100%) or fan speed (0–100%) update. */
-    fun setDevicePosition(device: SmartDevice, percent: Int, key: String, immediate: Boolean) {
-        if (closed) return
+    /** Throttled cover position (0–100%) or fan speed (0–100%) update for one or more devices. */
+    fun setDevicesPosition(targets: List<SmartDevice>, percent: Int, key: String, immediate: Boolean) {
+        val capable = targets.filter { it.supports(SmartCapability.POSITION) || it.supports(SmartCapability.FAN_SPEED) }
+        if (closed || capable.isEmpty()) return
         val clamped = percent.coerceIn(0, 100)
-        val prev = states[device.id] ?: SmartDeviceState(online = true)
-        states[device.id] = prev.copy(
-            online = true,
-            isOn = clamped > 0,
-            position = clamped,
-            updatedAtMs = System.currentTimeMillis(),
-        )
+        val now = System.currentTimeMillis()
+        for (dev in capable) {
+            val prev = states[dev.id] ?: SmartDeviceState(online = true)
+            states[dev.id] = prev.copy(
+                online = true,
+                isOn = clamped > 0,
+                position = clamped,
+                updatedAtMs = now,
+            )
+        }
         notifyUi()
         throttleSlider("pos:$key", immediate) {
-            dispatchToDevices(listOf(device), SmartCommand.SetPosition(clamped))
+            dispatchToDevices(capable, SmartCommand.SetPosition(clamped))
         }
+    }
+
+    /** Throttled cover position (0–100%) or fan speed (0–100%) update. */
+    fun setDevicePosition(device: SmartDevice, percent: Int, key: String, immediate: Boolean) {
+        setDevicesPosition(listOf(device), percent, key, immediate)
+    }
+
+    /** Immediately stops one or more moving blinds/covers. */
+    fun stopCovers(targets: List<SmartDevice>) {
+        val covers = targets.filter { it.kind == SmartDeviceKind.BLIND }
+        if (closed || covers.isEmpty()) return
+        dispatchToDevices(covers, SmartCommand.StopCover)
     }
 
     /** Immediately stops a moving blind/cover. */
     fun stopCover(device: SmartDevice) {
-        if (closed) return
-        dispatchToDevices(listOf(device), SmartCommand.StopCover)
+        stopCovers(listOf(device))
     }
 
     /** Updates target temperature on a `climate.*` thermostat with optimistic feedback. */
@@ -238,7 +271,7 @@ class SmartHomeController(
      */
     fun allPowerTargets(all: List<SmartDevice> = devices()): List<SmartDevice> {
         val lights = all.filter { it.kind == SmartDeviceKind.LIGHT }
-        return if (lights.isNotEmpty()) lights else all.filter { it.kind != SmartDeviceKind.SCENE }
+        return if (lights.isNotEmpty()) lights else all.filter { it.kind.supportsGroupToggle }
     }
 
     fun setAllPower(on: Boolean) {
@@ -246,31 +279,31 @@ class SmartHomeController(
     }
 
     fun setDevicesPower(targets: List<SmartDevice>, on: Boolean) {
-        if (closed || targets.isEmpty()) return
+        val eligible = targets.filter { it.kind.supportsGroupToggle }
+        if (closed || eligible.isEmpty()) return
         val now = System.currentTimeMillis()
-        for (dev in targets) {
-            if (dev.kind == SmartDeviceKind.SCENE) continue
+        for (dev in eligible) {
             val prev = states[dev.id] ?: SmartDeviceState(online = true)
             states[dev.id] = prev.copy(
                 online = true,
                 isOn = on,
                 position = if (dev.kind == SmartDeviceKind.BLIND) (if (on) 100 else 0) else prev.position,
-                hvacMode = if (dev.kind == SmartDeviceKind.CLIMATE && !on) "off" else prev.hvacMode,
                 updatedAtMs = now,
             )
         }
         notifyUi()
-        dispatchToDevices(targets, SmartCommand.SetPower(on))
+        dispatchToDevices(eligible, SmartCommand.SetPower(on))
     }
 
     private val pendingTurnOnIds = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /** Throttled brightness update for smooth dragging (set [immediate] = true on touch release). */
     fun setDevicesBrightness(targets: List<SmartDevice>, percent: Int, key: String, immediate: Boolean) {
-        if (closed) return
+        val capable = targets.filter { it.supports(SmartCapability.BRIGHTNESS) }
+        if (closed || capable.isEmpty()) return
         val clamped = percent.coerceIn(1, 100)
         val now = System.currentTimeMillis()
-        for (dev in targets) {
+        for (dev in capable) {
             val prev = states[dev.id]
             val wasOff = prev == null || !prev.isOn
             if (wasOff) pendingTurnOnIds.add(dev.id)
@@ -280,7 +313,7 @@ class SmartHomeController(
         notifyUi()
 
         val sendNow = {
-            val toTurnOn = targets.filter { pendingTurnOnIds.remove(it.id) }
+            val toTurnOn = capable.filter { pendingTurnOnIds.remove(it.id) }
             if (toTurnOn.isNotEmpty()) {
                 // Ensure off bulbs turn on first so Yeelight accepts set_bright
                 for (dev in toTurnOn) {
@@ -291,12 +324,12 @@ class SmartHomeController(
                         if (!ok2 && !closed) markOffline(dev.id)
                     }
                 }
-                val alreadyOn = targets.filter { it !in toTurnOn }
+                val alreadyOn = capable.filter { it !in toTurnOn }
                 if (alreadyOn.isNotEmpty()) {
                     dispatchToDevices(alreadyOn, SmartCommand.SetBrightness(clamped, 150))
                 }
             } else {
-                dispatchToDevices(targets, SmartCommand.SetBrightness(clamped, 150))
+                dispatchToDevices(capable, SmartCommand.SetBrightness(clamped, 150))
             }
         }
         throttleSlider("bright:$key", immediate, sendNow)
@@ -364,32 +397,39 @@ class SmartHomeController(
         }
     }
 
-    /** Applies a 1-tap scene across [targets] (defaults to all lights in the profile). */
+    /** Applies a 1-tap lighting preset across [targets] (lights only, never toggles blinds/fans/plugs). */
     fun applyScene(scene: SmartScene, targets: List<SmartDevice> = devices()) {
-        if (closed || targets.isEmpty()) return
+        val lights = targets.filter { it.kind == SmartDeviceKind.LIGHT }
+        if (closed || lights.isEmpty()) return
         val now = System.currentTimeMillis()
-        for (dev in targets) {
+        for (dev in lights) {
             val prev = states[dev.id] ?: SmartDeviceState(online = true)
+            val sceneRgb = scene.rgb
+            val sceneCt = scene.colorTemp
+            val sceneBright = scene.brightness
+            val applyRgb = sceneRgb != null && dev.supports(SmartCapability.COLOR_RGB)
+            val applyCt = !applyRgb && sceneCt != null && dev.supports(SmartCapability.COLOR_TEMP)
+            val applyBright = sceneBright != null && dev.supports(SmartCapability.BRIGHTNESS)
             states[dev.id] = prev.copy(
                 online = true,
                 isOn = scene.powerOn,
-                brightness = scene.brightness?.coerceIn(1, 100) ?: prev.brightness,
-                colorTemp = scene.colorTemp?.coerceIn(dev.minColorTemp, dev.maxColorTemp) ?: prev.colorTemp,
-                rgb = scene.rgb?.and(0xFFFFFF) ?: prev.rgb,
+                brightness = if (applyBright) sceneBright.coerceIn(1, 100) else prev.brightness,
+                colorTemp = if (applyCt) sceneCt.coerceIn(dev.minColorTemp, dev.maxColorTemp) else prev.colorTemp,
+                rgb = if (applyRgb) sceneRgb and 0xFFFFFF else prev.rgb,
                 colorMode = when {
-                    scene.rgb != null -> SmartDeviceState.COLOR_MODE_RGB
-                    scene.colorTemp != null -> SmartDeviceState.COLOR_MODE_CT
+                    applyRgb -> SmartDeviceState.COLOR_MODE_RGB
+                    applyCt -> SmartDeviceState.COLOR_MODE_CT
                     else -> prev.colorMode
                 },
                 updatedAtMs = now,
             )
         }
         notifyUi()
-        dispatchToDevices(targets, SmartCommand.ApplyScene(scene, 280))
+        dispatchToDevices(lights, SmartCommand.ApplyScene(scene, 280))
     }
 
     private fun submit(task: () -> Unit) {
-        if (closed || executor.isShutdown) return
+        if (closed || isDemo || executor.isShutdown) return
         runCatching {
             executor.execute {
                 if (!closed) task()

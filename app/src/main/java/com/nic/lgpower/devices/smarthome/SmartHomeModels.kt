@@ -25,6 +25,10 @@ enum class SmartDeviceKind(val id: String, val label: String) {
     SCENE("scene", "Scene"),
     OTHER("other", "Device");
 
+    /** True for device kinds that support On/Off toggling inside a Room Group. */
+    val supportsGroupToggle: Boolean
+        get() = this != CLIMATE && this != SCENE
+
     companion object {
         fun fromId(id: String?): SmartDeviceKind =
             entries.firstOrNull { it.id == id } ?: LIGHT
@@ -153,8 +157,20 @@ data class GroupStateSummary(
     val onCount: Int,
     val avgBrightness: Int,
     val avgColorTemp: Int = 4000,
+    val lightOnCount: Int = 0,
+    val blindCount: Int = 0,
+    val blindOnCount: Int = 0,
+    val avgBlindPosition: Int = 0,
+    val fanCount: Int = 0,
+    val fanOnCount: Int = 0,
+    val avgFanSpeed: Int = 0,
 ) {
     val anyOn: Boolean get() = onCount > 0
+    val anyLightOn: Boolean get() = lightOnCount > 0
+    val anyBlindOpen: Boolean get() = blindOnCount > 0
+    val allBlindsClosed: Boolean get() = blindCount > 0 && blindOnCount == 0
+    val allBlindsOpen: Boolean get() = blindCount > 0 && blindOnCount == blindCount && avgBlindPosition >= 100
+    val anyFanOn: Boolean get() = fanOnCount > 0
 }
 
 /**

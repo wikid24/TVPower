@@ -172,14 +172,22 @@ Download the standalone Rust companion from [GitHub Releases](../../releases/lat
 
 ### Home Assistant
 1. In Home Assistant, open **Profile › Security › Long-lived access tokens** and create a token for TV Power.
-2. In TV Power, tap **Add Device** and select your discovered **Home Assistant** server *(or open **Add Smart Lights › Connect Home Assistant** / enter `IP:8123` manually)*.
+2. In TV Power, tap **Add Device** and select your discovered **Home Assistant** server *(or open **Add Smart Home Devices › Connect Home Assistant** / enter `IP:8123` manually)*.
 3. Paste your token, tap **Connect**, filter or search your entities, and import the lights, thermostats (`climate.*`), fans, blinds/covers, switches, plugs, scenes, or scripts you want to control.
-4. Each device kind renders tailored controls (brightness/color temp/RGB for lights, target temp stepper & HVAC mode pills for thermostats, Open/Stop/Close + position slider for blinds, speed slider for fans, and 1-tap **Run** for scenes/scripts), while **Lights On / Lights Off** safely targets only lights in mixed profiles. Organize devices into **Room Groups** or assign them to **Quick Action widgets** and **Lock Screen Remote**.
+4. Each device kind renders tailored controls:
+   - **Lights:** High-contrast power button, brightness slider, plus White Warmth (warm-to-cool Kelvin spectrum slider with live swatch preview) & RGB color swatches in the device's settings sheet (`⚙`).
+   - **Thermostats:** Live current temperature badge, `− / +` target temperature stepper, and HVAC mode pills (`Off`, `Heat`, `Cool`, `Auto`). Thermostats stay standalone and cannot be dragged into power groups.
+   - **Blinds / Covers:** `Close | Stop | Open` aligned left-to-right above the `0%–100%` position slider.
+   - **Fans:** Power button and `0%–100%` fan speed slider.
+   - **Scenes & Scripts:** 1-tap **Run** button *(configured in Home Assistant; standalone, not groupable)*.
+5. **Dynamic Room Groups & Drag-and-Drop:** Drag `≡` on any groupable device (or group member chip) to reveal the **Floating Group Drop Dock** at the top of the screen — drop onto any group, `+ New Group`, or **Remove from Group** even when scrolled far down a long list. Group cards dynamically expose sliders and controls matching their members (lights brightness/warmth/presets, blinds `Close | Stop | Open` + position, fan speed); brightness, color temp, fan speed, and lighting presets only affect lights and fans that are currently **ON**, and tapping any member chip toggles that individual device on/off.
+6. **Lighting Presets:** Tap any preset chip (`Movie Night`, `Daylight`, etc.) under a light group's controls to apply it to currently-ON lights, or tap **Edit** to manage, create, live-preview, and customize presets in one inline sheet.
+7. **Lights On / Lights Off** at the top safely targets only lights in mixed profiles. You can also try all Smart Home device types offline via **Settings › Demo Mode (`Demo · Smart Home`)**.
 
 ### Yeelight LAN
 1. In the **Yeelight** app, open each bulb › **Settings › LAN Control** → **On**.
-2. In TV Power, tap **Add Device › Smart Lights** and scan for bulbs.
-3. Toggle bulbs, adjust brightness/color temp/RGB, organize **Room Groups**, and save 1-tap **Scenes** *(also triggerable from Quick Action widgets)*.
+2. In TV Power, tap **Add Device › Smart Home** and scan for bulbs.
+3. Toggle bulbs, adjust brightness, warm-to-cool Kelvin color temperature, and RGB color, organize **Room Groups** via drag-and-drop, and save 1-tap **Lighting Presets** *(also triggerable from Quick Action widgets and Lock Screen Remote)*.
 
 ---
 

@@ -33,7 +33,7 @@
     <string name="extras_hidden_hint">Extra buttons hidden — re-enable in Settings › Controls &amp; Gestures</string>
     <string name="device_picker_add_device">Add Device…</string>
     <string name="device_picker_title">Devices</string>
-    <string name="device_picker_lights_fmt">%1$s (Lights)</string>
+    <string name="device_picker_lights_fmt">%1$s (Smart Home)</string>
     <string name="device_picker_hidden_fmt">%1$s · hidden</string>
 
     <!-- Compact Numpad Bottom Sheet -->
@@ -150,7 +150,7 @@
     <string name="setup_none_found">No devices found on this network</string>
     <string name="setup_manual_ip_button">Enter IP address manually</string>
     <string name="setup_type_pc_wifi">PC (Wi-Fi)</string>
-    <string name="setup_type_lights">Lights</string>
+    <string name="setup_type_lights">Smart Home</string>
     <string name="setup_label_device_ip">Device IP Address</string>
     <string name="setup_manual_ip_help">Find it under Settings › General › Network on the TV. The phone must be able to reach the TV on port 3001.</string>
     <string name="setup_connecting">Connecting…</string>
@@ -160,7 +160,7 @@
     <string name="setup_label_password">Password</string>
     <string name="setup_hint_password">Password (leave blank if none)</string>
     <string name="setup_label_name_device">Name this device</string>
-    <string name="setup_label_name_lights">Name These Lights</string>
+    <string name="setup_label_name_lights">Name This Smart Home</string>
     <string name="setup_start_using_remote">Start Using Remote</string>
     <string name="setup_pair_another">+ Pair Another Device</string>
     <string name="setup_quick_nav">Default Navigation</string>
@@ -189,12 +189,12 @@
     <string name="setup_bt_pair_help">Pair from here so Windows installs the Mouse &amp; Keyboard driver. If already paired via phone settings, unpair on both devices first.</string>
     <string name="setup_back_to_network_scan">Back to network scan</string>
     <string name="setup_connect_pc_bt">Connect PC via Bluetooth</string>
-    <string name="setup_add_smart_lights">Add Smart Lights (Wi-Fi)</string>
+    <string name="setup_add_smart_lights">Add Smart Home (Home Assistant &amp; Yeelight)</string>
     <string name="setup_restore_backup">Restore from Backup</string>
     <string name="setup_skip_explore">Skip for now — explore app</string>
     <string name="main_no_device_title">No Device Paired</string>
     <string name="empty_state_title">No devices paired yet</string>
-    <string name="empty_state_subtitle">Explore Settings &amp; Themes anytime, preview all 14 remotes offline, or pair a TV, streamer, PC, or smart light.</string>
+    <string name="empty_state_subtitle">Explore Settings &amp; Themes anytime, preview all 14 remotes offline, or pair a TV, streamer, PC, or smart home.</string>
     <string name="empty_state_add_device">Pair a Device</string>
     <string name="empty_state_try_demo">Preview All 14 Remotes (Demo)</string>
     <string name="empty_state_open_settings">Open Settings &amp; Themes</string>
@@ -215,15 +215,15 @@
     <!-- Settings Hub -->
     <string name="settings_back_desc">Back to Settings</string>
     <string name="settings_hub_manage_devices">Manage Devices</string>
-    <string name="settings_hub_manage_devices_sub">Add, reorder, hide, or edit TVs, PCs, and lights</string>
+    <string name="settings_hub_manage_devices_sub">Add, reorder, hide, or edit TVs, PCs, and smart home</string>
     <string name="settings_hub_controls">Controls &amp; Gestures</string>
     <string name="settings_hub_controls_sub">D-Pad, Touchpad, Swipe Pad, volume &amp; haptics</string>
     <string name="settings_hub_app_shortcuts">App Shortcuts</string>
     <string name="settings_hub_apps_and_shortcuts">Apps &amp; Shortcuts</string>
     <string name="settings_hub_shortcuts_sub">Manage pinned apps and shortcut style</string>
     <string name="settings_hub_tv_hdmi_link_sub">Auto-switch TV input when using this device</string>
-    <string name="settings_hub_smart_home">Lights, Groups &amp; Presets</string>
-    <string name="settings_hub_smart_home_sub">Scan bulbs, organize groups, and edit scenes</string>
+    <string name="settings_hub_smart_home">Devices, Groups &amp; Presets</string>
+    <string name="settings_hub_smart_home_sub">Connect Home Assistant, scan bulbs, organize groups &amp; presets</string>
     <string name="settings_hub_device_appearance">Theme &amp; Accent</string>
     <string name="settings_hub_follow_app_default">Follow app default</string>
     <string name="settings_hub_device_info">Connection &amp; Device Info</string>
@@ -304,14 +304,14 @@
     <string name="settings_pc_reset_defaults">Reset Default Categories</string>
     <string name="settings_add_app_manually">Add App Manually</string>
 
-    <!-- Settings Sub-Pages: Smart Lights, Quick Access, Backup & About -->
-    <string name="settings_lights_scan_add">Scan &amp; Add Lights</string>
-    <string name="settings_lights_count_default">0 lights</string>
-    <string name="settings_lights_create_group">Create Light Group</string>
+    <!-- Settings Sub-Pages: Smart Home, Quick Access, Backup & About -->
+    <string name="settings_lights_scan_add">Add &amp; Scan Devices</string>
+    <string name="settings_lights_count_default">0 devices</string>
+    <string name="settings_lights_create_group">Create Device Group</string>
     <string name="settings_lights_groups_default">0 groups</string>
-    <string name="settings_lights_manage_presets">Manage Light Presets</string>
+    <string name="settings_lights_manage_presets">Manage Lighting Presets</string>
     <string name="settings_lights_presets_default">4 presets</string>
-    <string name="settings_lights_protocols_note">Supported protocols: Yeelight (LAN Control). Built on an extensible local driver architecture for future smart-home devices.</string>
+    <string name="settings_lights_protocols_note">Supported protocols: Home Assistant &amp; Yeelight (LAN Control). Built on an extensible local driver architecture.</string>
     <string name="settings_lock_screen_sub">Appears automatically when your phone locks and hides when unlocked</string>
     <string name="settings_lock_screen_target">Target Device</string>
     <string name="settings_follow_active_device">Follow active device</string>
@@ -591,8 +591,8 @@
     <string name="settings_lock_screen_device_title">Lock Screen Remote Device</string>
     <string name="settings_lock_screen_buttons_title">Lock Screen Remote Buttons (up to 5)</string>
     <string name="settings_lock_screen_pad_default_fmt">Opens %1$s by default (matches in-app)</string>
-    <string name="detail_open_lights">Open Lights</string>
-    <string name="detail_remove_lights">Remove Lights profile</string>
+    <string name="detail_open_lights">Open Smart Home</string>
+    <string name="detail_remove_lights">Remove Smart Home profile</string>
     <string name="detail_bt_address">Bluetooth Address</string>
     <string name="detail_pc_ip_address">PC IP Address</string>
     <string name="detail_kodi_address">Kodi Address</string>
@@ -601,7 +601,7 @@
     <string name="detail_update_kodi_login">Update Kodi login</string>
     <string name="detail_update_jellyfin_key">Update Jellyfin API key</string>
     <string name="detail_update_sony_psk">Update Pre-Shared Key</string>
-    <string name="detail_remove_msg_lights">This Lights profile and its saved smart lights and groups are removed from TV Power. Your bulbs themselves are unaffected.</string>
+    <string name="detail_remove_msg_lights">This Smart Home profile and its saved devices and groups are removed from TV Power. Your actual devices are unaffected.</string>
     <string name="detail_remove_msg_bt_pc">This PC and its custom shortcuts are removed from TV Power. Your phone\'s system Bluetooth pairing is unchanged.</string>
     <string name="detail_remove_msg_paired">This device and its saved shortcuts are removed from TV Power. Adding it again will require pairing.</string>
     <string name="detail_remove_msg_device">This device and its saved shortcuts are removed from TV Power. You can add it again anytime.</string>
@@ -721,67 +721,63 @@
     <string name="lights_turn_on">Turn On</string>
     <string name="lights_turn_off">Turn Off</string>
     <string name="lights_section_color">Color</string>
-    <string name="lights_section_presets_hint">Presets (Long-Press to Edit)</string>
-    <string name="lights_manage">Manage</string>
-    <string name="lights_save_preset">+ Save Preset</string>
-    <string name="lights_section_in_group">Lights in Group</string>
     <string name="lights_delete_group">Delete Group</string>
-    <string name="lights_remove_light">Remove Light</string>
+    <string name="lights_remove_light">Remove Device</string>
     <string name="lights_preset_new_title">New Light Preset</string>
     <string name="lights_preset_edit_title">Edit Light Preset</string>
+    <string name="lights_preset_new_chip">+ New</string>
+    <string name="lights_preset_saved_fmt">Saved %1$s</string>
     <string name="lights_white_temp">White Temp</string>
     <string name="lights_color_rgb">Color (RGB)</string>
-    <string name="lights_presets_title">Light Presets</string>
-    <string name="lights_presets_sub">Tap any preset to edit its name, brightness, color temperature, or color.</string>
-    <string name="lights_presets_empty">No presets yet. Tap + New Preset below to create one.</string>
-    <string name="lights_power_on">Power on</string>
-    <string name="lights_edit_chevron">Edit ›</string>
-    <string name="lights_new_preset_btn">+ New Preset</string>
+    <string name="lights_presets_title">Lighting Presets</string>
     <string name="lights_reset_defaults">Reset Defaults</string>
-    <string name="lights_add_title">Add Smart Lights</string>
-    <string name="lights_scanning_wifi">Scanning Wi-Fi for smart lights…</string>
+    <string name="lights_add_title">Add Smart Home Devices</string>
+    <string name="lights_add_sub">Scan for Yeelight LAN bulbs, add a bulb by IP, or connect your local Home Assistant server for lights, thermostats, blinds, fans, switches, plugs &amp; scenes.</string>
+    <string name="lights_scanning_wifi">Scanning Wi-Fi for smart devices…</string>
     <string name="lights_scan_again">Scan again</string>
-    <string name="lights_add_by_ip_header">Or Add by IP (Yeelight Port 55443)</string>
-    <string name="lights_none_found_auto">No lights found automatically. Ensure LAN Control is enabled or enter IP below.</string>
+    <string name="lights_add_by_ip_header">Or Add Yeelight by IP (Port 55443)</string>
+    <string name="lights_none_found_auto">No Yeelight bulbs found automatically. Enter an IP or connect Home Assistant below.</string>
     <plurals name="lights_found_count">
-        <item quantity="one">Found %1$d light</item>
-        <item quantity="other">Found %1$d lights</item>
+        <item quantity="one">Found %1$d device</item>
+        <item quantity="other">Found %1$d devices</item>
     </plurals>
     <string name="lights_add_all_new_fmt">Add All (%1$d new)</string>
     <plurals name="lights_added_count">
-        <item quantity="one">Added %1$d light</item>
-        <item quantity="other">Added %1$d lights</item>
+        <item quantity="one">Added %1$d device</item>
+        <item quantity="other">Added %1$d devices</item>
     </plurals>
     <string name="lights_added_badge">Added</string>
     <string name="lights_added_name_fmt">Added %1$s</string>
-    <string name="lights_group_new_title">New Light Group</string>
+    <string name="lights_group_new_title">New Device Group</string>
     <string name="lights_group_edit_title">Edit Group</string>
-    <string name="lights_section_in_group_drag">Lights in Group (Or Drag Later)</string>
+    <string name="lights_new_group_btn">+ New Group</string>
     <string name="lights_all_on">All On</string>
     <string name="lights_all_off">All Off</string>
-    <string name="lights_refresh_desc">Refresh light states</string>
-    <string name="lights_group_tip">Tap + Group to create a group, then drag lights straight into it.</string>
-    <string name="lights_drop_remove_group">Drop here to remove from group</string>
+    <string name="lights_refresh_desc">Refresh device states</string>
+    <string name="lights_group_tip">Tap + Group to create a group, then drag devices straight into it.</string>
+    <string name="lights_drop_dock_title_fmt">Drop %1$s into a group</string>
+    <string name="lights_drop_dock_move_fmt">Move or remove %1$s</string>
+    <string name="lights_drop_dock_remove_fmt">Remove from %1$s</string>
+    <string name="lights_added_to_group_fmt">Added %1$s to %2$s</string>
+    <string name="lights_moved_to_group_fmt">Moved %1$s to %2$s</string>
+    <string name="lights_removed_from_group_fmt">Removed %1$s from %2$s</string>
     <string name="lights_header_count_fmt">LIGHTS (%1$d)  %2$s</string>
     <string name="lights_add_light_btn">+ Add Light</string>
-    <string name="lights_drop_pull_out_fmt">Drop here to pull %1$s out of %2$s</string>
-    <string name="lights_empty_title">No Smart Lights Yet</string>
-    <string name="lights_empty_body">Scan your Wi-Fi network for Yeelight bulbs, add one by IP, or connect your local Home Assistant server.</string>
-    <string name="lights_scan_btn">Scan for Lights</string>
-    <string name="lights_drag_to_group_toast_fmt">Drag a light onto %1$s to add it</string>
-    <string name="lights_edit_group_desc_fmt">Edit &amp; adjust %1$s</string>
+    <string name="lights_empty_title">No Smart Home Devices Yet</string>
+    <string name="lights_empty_body">Connect your local Home Assistant server for lights, thermostats, blinds, fans, switches, plugs &amp; scenes, or scan your Wi-Fi for Yeelight bulbs.</string>
+    <string name="lights_scan_btn">Add Smart Home Devices</string>
     <string name="lights_bright_short">Bright</string>
     <string name="lights_temp_short">Temp</string>
-    <string name="lights_create_preset_desc">Create new light preset</string>
-    <string name="lights_drag_drop_here">Drag ≡ on any light below and drop it here</string>
+    <string name="lights_drag_drop_here">Drag ≡ on any device below to add it here</string>
     <string name="lights_drag_into_group_desc_fmt">Drag %1$s into a group</string>
-    <string name="lights_color_settings_desc_fmt">Color &amp; settings for %1$s</string>
-    <string name="lights_group_empty">Empty · drop lights here</string>
+    <string name="lights_group_empty">Empty · drop devices here</string>
     <string name="lights_group_all_on_fmt">All on · %1$d%%</string>
     <string name="lights_group_some_on_fmt">%1$d/%2$d on · %3$d%%</string>
+    <string name="lights_group_all_on_plain">All on</string>
+    <string name="lights_group_some_on_plain_fmt">%1$d/%2$d on</string>
     <plurals name="lights_group_off_count">
-        <item quantity="one">Off · %1$d light</item>
-        <item quantity="other">Off · %1$d lights</item>
+        <item quantity="one">Off · %1$d device</item>
+        <item quantity="other">Off · %1$d devices</item>
     </plurals>
     <string name="lights_status_checking_fmt">Checking · %1$s</string>
     <string name="lights_status_offline_fmt">Offline · %1$s</string>
@@ -801,8 +797,8 @@
     <string name="widget_row_pc_device">PC Device</string>
     <string name="widget_row_key_shortcut">Key Shortcut</string>
     <string name="widget_row_app_shortcut">App Shortcut</string>
-    <string name="widget_row_lights_group">Lights / Group</string>
-    <string name="widget_row_lights_action">Lights Action</string>
+    <string name="widget_row_lights_group">Smart Home / Group</string>
+    <string name="widget_row_lights_action">Smart Home Action</string>
     <string name="widget_row_device_to_open">Device to Open</string>
     <string name="widget_custom_label_hint">Leave blank for automatic label</string>
     <string name="widget_choose_pc_shortcut_first">Choose a PC shortcut first</string>
@@ -818,10 +814,10 @@
     <string name="widget_select_pc_shortcut_title">Select PC Shortcut</string>
     <string name="widget_open_app_shortcuts_first">Open Settings › App Shortcuts on this device first</string>
     <string name="widget_select_app_title">Select App</string>
-    <string name="widget_all_lights_fmt">All lights (%1$s)</string>
-    <string name="widget_select_lights_group_title">Select Lights / Group</string>
+    <string name="widget_all_lights_fmt">All devices (%1$s)</string>
+    <string name="widget_select_lights_group_title">Select Device / Group</string>
     <string name="widget_preset_fmt">Preset: %1$s</string>
-    <string name="widget_select_lights_action_title">Select Lights Action</string>
+    <string name="widget_select_lights_action_title">Select Smart Home Action</string>
     <string name="widget_bottom_bar_header">Bottom Bar · Shown When Resized Taller</string>
     <string name="widget_reset_default_layout">Reset to default layout</string>
     <string name="widget_add_button_chip">+ Add button</string>
@@ -967,11 +963,11 @@
     <string name="widget_no_supported_device">No supported device</string>
     <string name="widget_no_saved_shortcuts">No saved shortcuts on this device</string>
     <string name="widget_choose_app">Choose app…</string>
-    <string name="widget_no_smart_lights">No Smart Lights added</string>
+    <string name="widget_no_smart_lights">No Smart Home devices added</string>
     <string name="widget_preset_label">Preset</string>
-    <string name="widget_err_group_missing">Light group no longer exists</string>
-    <string name="widget_err_no_lights_found">No Smart Lights found</string>
-    <string name="widget_err_no_lights_profile">No Smart Lights profile found</string>
+    <string name="widget_err_group_missing">Device group no longer exists</string>
+    <string name="widget_err_no_lights_found">No Smart Home devices found</string>
+    <string name="widget_err_no_lights_profile">No Smart Home profile found</string>
     <string name="widget_err_scene_missing">Scene no longer exists</string>
     <string name="widget_err_could_not_reach_fmt">Could not reach %1$s</string>
     <string name="qa_err_unsupported_device">Unsupported device type</string>
@@ -989,13 +985,13 @@
     <!-- Settings Hub, Device Detail, Controls & Updates -->
     <string name="settings_hub_air_mouse_fmt">Air Mouse: %1$s</string>
     <string name="settings_hub_air_mouse_off">Air Mouse off</string>
-    <string name="settings_page_smart_home">Smart Lights</string>
+    <string name="settings_page_smart_home">Smart Home</string>
     <string name="settings_sub_devices">Add, reorder, hide, or edit saved devices</string>
     <string name="settings_sub_all_devices">Applies across all devices</string>
     <string name="settings_sub_about_fmt">TV Power v%1$s</string>
     <plurals name="settings_count_lights">
-        <item quantity="one">%1$d light</item>
-        <item quantity="other">%1$d lights</item>
+        <item quantity="one">%1$d device</item>
+        <item quantity="other">%1$d devices</item>
     </plurals>
     <plurals name="settings_count_groups">
         <item quantity="one">%1$d group</item>
@@ -1015,7 +1011,7 @@
     <string name="settings_hub_about_summary_fmt">v%1$s · Updates, release notes &amp; feedback</string>
 
     <!-- Device Detail Descriptions, Hints & Re-pair Actions -->
-    <string name="detail_hint_smart_home">Controls Wi-Fi smart lights (Yeelight LAN Control and future smart home drivers) directly over your local network. Individual bulbs and groups are managed on the Lights screen.</string>
+    <string name="detail_hint_smart_home">Controls local smart-home devices (Home Assistant lights, thermostats, blinds, fans, switches, plugs &amp; scenes, plus Yeelight LAN bulbs) directly over your local network.</string>
     <string name="detail_hint_bt_pc">Connects directly over Bluetooth HID as a wireless mouse &amp; keyboard. No companion software is needed on your PC.</string>
     <string name="detail_hint_wifi_pc">Connects over Wi-Fi to TV Power PC Server (TCP 47891 / UDP 47892). The MAC address is used by the Wake-on-LAN shortcut to wake your PC from sleep or power-off.</string>
     <string name="detail_hint_shield">NVIDIA Shield connects over Wi-Fi or Ethernet on TCP port 6466. Assign a static IP in your router if the address changes. HDMI-CEC can wake the Shield when your TV turns on.</string>
@@ -1082,9 +1078,9 @@
     <string name="settings_pc_shortcuts_moved_summary_fmt">Top Bar in More · %1$d shortcuts (%2$s)</string>
     <string name="device_show_on_pill_bar">Show on pill bar</string>
     <string name="device_hide_from_pill_bar">Hide from pill bar</string>
-    <string name="device_remove_lights_chip">Remove Lights</string>
+    <string name="device_remove_lights_chip">Remove Smart Home</string>
     <string name="device_remove_chip">Remove Device</string>
-    <string name="device_remove_lights_body">This Lights profile and its saved smart lights and groups are removed from TV Power.</string>
+    <string name="device_remove_lights_body">This Smart Home profile and its saved devices and groups are removed from TV Power.</string>
     <string name="device_remove_body">The pairing with this device is forgotten. You can add it again from the device picker.</string>
     <string name="pc_sheet_cat_stays_open_fmt">%1$s · stays open</string>
     <string name="pc_sheet_show_on_top">Show on Top</string>
@@ -1106,8 +1102,8 @@
         <item quantity="other">%1$d devices</item>
     </plurals>
     <plurals name="backup_count_smart_lights">
-        <item quantity="one">%1$d smart light</item>
-        <item quantity="other">%1$d smart lights</item>
+        <item quantity="one">%1$d smart home device</item>
+        <item quantity="other">%1$d smart home devices</item>
     </plurals>
     <plurals name="backup_count_custom_themes">
         <item quantity="one">%1$d custom theme</item>
@@ -1211,11 +1207,11 @@
 
     <!-- Smart Home Control Sheet, Presets & Scan -->
     <string name="lights_group_name_hint">Group name</string>
-    <string name="lights_light_name_hint">Light name</string>
+    <string name="lights_light_name_hint">Device name</string>
     <string name="lights_preset_name_hint">Preset name</string>
     <plurals name="lights_rename_group_sub">
-        <item quantity="one">Tap name above to rename · %1$d light</item>
-        <item quantity="other">Tap name above to rename · %1$d lights</item>
+        <item quantity="one">Tap name above to rename · %1$d device</item>
+        <item quantity="other">Tap name above to rename · %1$d devices</item>
     </plurals>
     <string name="lights_rename_device_sub_fmt">Tap name above to rename · %1$s · %2$s</string>
     <string name="lights_section_warmth">White Warmth (Warm ↔ Cool)</string>
@@ -1223,7 +1219,7 @@
     <string name="lights_section_groups">Groups</string>
     <string name="lights_add_group_btn">+ Group</string>
     <string name="lights_group_fallback">group</string>
-    <string name="lights_smart_light_default">Smart Light</string>
+    <string name="lights_smart_light_default">Smart Device</string>
     <string name="lights_err_local_ipv4">Enter a local IPv4 address</string>
     <string name="lights_err_no_yeelight_fmt">No Yeelight LAN response on %1$s:55443</string>
 
@@ -1243,10 +1239,10 @@
     <string name="setup_bt_pairing_msg">Pairing as Bluetooth Mouse &amp; Keyboard…\nAccept the pairing prompt on your phone and Windows PC.</string>
     <string name="setup_bt_connecting_msg">Connecting via Bluetooth HID…\nMake sure Bluetooth is enabled on your PC.</string>
     <plurals name="setup_lights_found_count">
-        <item quantity="one">%1$d light found</item>
-        <item quantity="other">%1$d lights found</item>
+        <item quantity="one">%1$d device found</item>
+        <item quantity="other">%1$d devices found</item>
     </plurals>
-    <string name="setup_lights_row_title_fmt">Smart Lights (%1$s)</string>
+    <string name="setup_lights_row_title_fmt">Smart Home (%1$s)</string>
     <string name="setup_lights_row_sub_fmt">%1$s · Tap to add &amp; control</string>
     <string name="setup_manual_hint_lights">Enter a Yeelight bulb IP (port 55443) or a local Home Assistant address such as 192.168.1.50:8123 or homeassistant.local:8123.</string>
     <string name="setup_manual_hint_samsung">Find it under Settings › General › Network › Network Status on your Samsung TV (ports 8001 / 8002).</string>
@@ -1343,7 +1339,7 @@
     <string name="voice_mic_unavailable">Could not access phone microphone</string>
     <string name="settings_swap_pills">Swap Volume &amp; Right Pill</string>
     <string name="settings_swap_pills_sub">Move Volume to the right side of the D-Pad for easier right-handed reach</string>
-    <string name="lights_confirm_delete_group_fmt">Delete light group \"%1$s\"? Individual lights stay saved.</string>
+    <string name="lights_confirm_delete_group_fmt">Delete group \"%1$s\"? Individual devices stay saved.</string>
     <string name="lights_confirm_remove_light_fmt">Remove \"%1$s\" from this Smart Home profile?</string>
     <string name="lights_confirm_delete_preset_fmt">Delete light preset \"%1$s\"?</string>
     <string name="lights_confirm_reset_presets">Restore the default light presets and replace your current list?</string>
@@ -1463,7 +1459,7 @@
 
     <!-- Home Assistant Smart Home Integration -->
     <string name="ha_connect_btn">Connect Home Assistant</string>
-    <string name="ha_connect_card_sub">Import lights, switches, plugs, blinds &amp; scenes from your local Home Assistant server</string>
+    <string name="ha_connect_card_sub">Import lights, thermostats, fans, blinds, switches, plugs &amp; scenes from your local Home Assistant server</string>
     <string name="ha_dialog_title">Home Assistant</string>
     <string name="ha_dialog_sub">Enter your local Home Assistant URL (port 8123) and a Long-Lived Access Token from Profile › Security.</string>
     <string name="ha_hubs_scanning">Scanning LAN for Home Assistant…</string>
@@ -1479,7 +1475,7 @@
     <string name="ha_err_unauthorized">Authentication failed — check your Long-Lived Access Token</string>
     <string name="ha_err_connect_fmt">Could not connect: %1$s</string>
     <string name="ha_connected_fmt">Connected to %1$s · %2$d devices found</string>
-    <string name="ha_no_entities_found">Connected, but no supported lights, switches, plugs, blinds, or scenes were found.</string>
+    <string name="ha_no_entities_found">Connected, but no supported lights, thermostats, fans, blinds, switches, plugs, or scenes were found.</string>
     <string name="ha_search_entities_hint">Filter devices…</string>
     <string name="ha_filter_all">All</string>
     <string name="ha_filter_lights">Lights</string>
@@ -1508,6 +1504,8 @@
     <string name="ha_fan_speed_fmt">On · %1$d%%</string>
     <string name="ha_position_label">Position</string>
     <string name="ha_fan_speed_label">Fan Speed</string>
+    <string name="ha_blinds_short">Blinds</string>
+    <string name="ha_fan_short">Fan</string>
     <string name="ha_climate_mode_label">HVAC Mode</string>
     <string name="ha_climate_target_label">Target Temperature</string>
     <string name="ha_climate_status_fmt">%1$s · %2$s → %3$s</string>
@@ -1524,4 +1522,12 @@
     <string name="ha_lights_all_on">Lights On</string>
     <string name="ha_lights_all_off">Lights Off</string>
     <string name="ha_scene_ready">Tap Run to trigger</string>
+    <string name="ha_scene_managed_info">Managed in Home Assistant — configure this scene\'s devices and actions in your Home Assistant app. You can rename, run, or remove it from TV Power here.</string>
+    <string name="lights_presets_edit_btn">Edit</string>
+    <string name="ha_ct_candle">Candle</string>
+    <string name="ha_ct_warm">Warm</string>
+    <string name="ha_ct_soft">Soft</string>
+    <string name="ha_ct_neutral">Neutral</string>
+    <string name="ha_ct_daylight">Daylight</string>
+    <string name="ha_ct_cool">Cool</string>
 </resources>

@@ -628,7 +628,7 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
 
 internal fun SetupActivity.openHomeAssistantSetup(serverUrl: String?) {
     if (addCancelled) return
-    val profile = SmartHomeStore.ensureLightsProfile(prefs, "Lights")
+    val profile = SmartHomeStore.ensureLightsProfile(prefs, "Smart Home")
     SmartHomeUi.showHomeAssistantConnectDialog(
         activity = this,
         prefs = prefs,
@@ -644,7 +644,7 @@ internal fun SetupActivity.openHomeAssistantSetup(serverUrl: String?) {
 
 internal fun SetupActivity.openSmartLightsSetup(found: List<SmartDiscoveredDevice>) {
     if (addCancelled) return
-    val profile = SmartHomeStore.ensureLightsProfile(prefs, "Lights")
+    val profile = SmartHomeStore.ensureLightsProfile(prefs, "Smart Home")
     if (found.isNotEmpty()) {
         SmartHomeStore.upsertDevices(prefs, profile.id, found.map { it.device })
         Toast.makeText(

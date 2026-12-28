@@ -81,7 +81,7 @@ fun SmartHomeUi.showScanAndAddDialog(
         setTextColor(theme.primaryText)
     })
     root.addView(TextView(activity).apply {
-        text = YeelightDriver.setupHint
+        text = activity.getString(R.string.lights_add_sub)
         textSize = 12.5f
         setTextColor(theme.secondaryText)
         setLineSpacing(dp(2f).toFloat(), 1f)
@@ -394,9 +394,10 @@ fun SmartHomeUi.showGroupEditorDialog(
     prefs: SharedPreferences,
     profileId: String,
     existing: SmartGroup?,
+    preselectedDeviceIds: Collection<String> = emptyList(),
     onSaved: () -> Unit,
 ) {
-    val devices = SmartHomeStore.loadDevices(prefs, profileId)
+    val devices = SmartHomeStore.loadDevices(prefs, profileId).filter { it.kind.supportsGroupToggle }
     val theme = ThemeManager.getActiveTheme(activity)
     val accent = ThemeManager.getActiveAccentColor(activity) ?: theme.btnAccentBg
     val accentFg = ColorUtil.contrastText(accent)
@@ -435,34 +436,7 @@ fun SmartHomeUi.showGroupEditorDialog(
     }
     root.addView(nameField)
 
-    val selectedIds = LinkedHashSet<String>(existing?.deviceIds ?: emptyList())
-    if (devices.isNotEmpty()) {
-        root.addView(TextView(activity).apply {
-            text = activity.getString(R.string.lights_section_in_group_drag)
-            isAllCaps = true
-            textSize = 11f
-            letterSpacing = 0.06f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(theme.sectionLabel)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).also { it.bottomMargin = dp(6f) }
-        })
-        devices.forEach { dev ->
-            root.addView(CheckBox(activity).apply {
-                text = dev.name
-                textSize = 14.5f
-                setTextColor(theme.primaryText)
-                buttonTintList = ColorStateList.valueOf(accent)
-                isChecked = dev.id in selectedIds
-                setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
-                setOnCheckedChangeListener { _, checked ->
-                    if (checked) selectedIds.add(dev.id) else selectedIds.remove(dev.id)
-                }
-            })
-        }
-    }
+    val selectedIds = LinkedHashSet<String>(existing?.deviceIds ?: preselectedDeviceIds)
 
     val btnRow = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL

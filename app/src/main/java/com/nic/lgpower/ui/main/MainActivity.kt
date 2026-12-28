@@ -1025,6 +1025,7 @@ class MainActivity : ComponentActivity() {
         stopKeyboardFocus = null
         smartHomeController?.close()
         smartHomeController = null
+        smartHomePanel?.dismissFloatingDropDock()
         smartHomePanel = null
         smartHomeProfileId = null
         statusHandler.removeCallbacksAndMessages(null)
@@ -1080,6 +1081,7 @@ class MainActivity : ComponentActivity() {
         pcCouchPadGesture?.cancelActiveState()
         clearPcKeyboardModifiers()
         releaseAllActiveHolds()
+        smartHomePanel?.dismissFloatingDropDock()
         stopAirMouse()
         stopMediaNowPlayingTicker()
         stopShieldVoiceSearch(cancelOnTv = false)

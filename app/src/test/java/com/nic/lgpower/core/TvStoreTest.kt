@@ -187,7 +187,7 @@ class TvStoreTest {
         val lights = SmartHomeStore.ensureLightsProfile(prefs, "Lights")
 
         assertEquals(TvStore.TYPE_SMART_HOME, lights.type)
-        assertEquals("Smart Lights (Wi-Fi)", TvStore.deviceTypeLabel(TvStore.TYPE_SMART_HOME))
+        assertEquals("Smart Home (Wi-Fi)", TvStore.deviceTypeLabel(TvStore.TYPE_SMART_HOME))
         assertEquals(3, TvStore.visibleInPills(TvStore.list(prefs)).size)
 
         // Hide Shield from the quick-switch pill bar; it remains saved in TvStore.list

@@ -32,7 +32,7 @@
     <string name="extras_hidden_hint">Boutons supplémentaires masqués — réactivez-les dans Paramètres › Commandes et gestes</string>
     <string name="device_picker_add_device">Ajouter un appareil…</string>
     <string name="device_picker_title">Appareils</string>
-    <string name="device_picker_lights_fmt">%1$s (Lumières)</string>
+    <string name="device_picker_lights_fmt">%1$s (Domotique)</string>
     <string name="device_picker_hidden_fmt">%1$s · masqué</string>
 
     <!-- Compact Numpad Bottom Sheet -->
@@ -114,7 +114,7 @@
     <string name="setup_none_found">Aucun appareil trouvé sur ce réseau</string>
     <string name="setup_manual_ip_button">Saisir l\'adresse IP manuellement</string>
     <string name="setup_type_pc_wifi">PC (Wi-Fi)</string>
-    <string name="setup_type_lights">Lumières</string>
+    <string name="setup_type_lights">Domotique</string>
     <string name="setup_label_device_ip">Adresse IP de l\'appareil</string>
     <string name="setup_manual_ip_help">Trouvez-la dans Paramètres › Général › Réseau sur la TV. Le téléphone doit pouvoir joindre la TV sur le port 3001.</string>
     <string name="setup_connecting">Connexion…</string>
@@ -124,7 +124,7 @@
     <string name="setup_label_password">Mot de passe</string>
     <string name="setup_hint_password">Mot de passe (laisser vide si aucun)</string>
     <string name="setup_label_name_device">Nommer cet appareil</string>
-    <string name="setup_label_name_lights">Nommer ces lumières</string>
+    <string name="setup_label_name_lights">Nommer cet espace domotique</string>
     <string name="setup_start_using_remote">Utiliser la télécommande</string>
     <string name="setup_pair_another">+ Associer un autre appareil</string>
     <string name="setup_quick_nav">Navigation par défaut</string>
@@ -153,12 +153,12 @@
     <string name="setup_bt_pair_help">Associez depuis ici pour que Windows installe le pilote Souris et Clavier. Si l\'appareil est déjà associé via les paramètres du téléphone, dissociez-le d\'abord des deux côtés.</string>
     <string name="setup_back_to_network_scan">Retour à la recherche réseau</string>
     <string name="setup_connect_pc_bt">Connecter un PC via Bluetooth</string>
-    <string name="setup_add_smart_lights">Ajouter des lumières connectées (Wi-Fi)</string>
+    <string name="setup_add_smart_lights">Ajouter Domotique (Home Assistant et Yeelight)</string>
     <string name="setup_restore_backup">Restaurer une sauvegarde</string>
     <string name="setup_skip_explore">Ignorer pour l\'instant — explorer l\'appli</string>
     <string name="main_no_device_title">Aucun appareil associé</string>
     <string name="empty_state_title">Aucun appareil associé</string>
-    <string name="empty_state_subtitle">Explorez Paramètres et Thèmes à tout moment, essayez les 14 télécommandes hors ligne ou associez une TV, un lecteur, un PC ou une lumière connectée.</string>
+    <string name="empty_state_subtitle">Explorez Paramètres et Thèmes à tout moment, essayez les 14 télécommandes hors ligne ou associez une TV, un lecteur, un PC ou la domotique.</string>
     <string name="empty_state_add_device">Associer un appareil</string>
     <string name="empty_state_try_demo">Aperçu des 14 télécommandes (Démo)</string>
     <string name="empty_state_open_settings">Ouvrir Paramètres et Thèmes</string>
@@ -179,15 +179,15 @@
     <!-- Settings Hub -->
     <string name="settings_back_desc">Retour aux paramètres</string>
     <string name="settings_hub_manage_devices">Gérer les appareils</string>
-    <string name="settings_hub_manage_devices_sub">Ajouter, réorganiser, masquer ou modifier TV, PC et lumières</string>
+    <string name="settings_hub_manage_devices_sub">Ajouter, réorganiser, masquer ou modifier TV, PC et domotique</string>
     <string name="settings_hub_controls">Commandes et gestes</string>
     <string name="settings_hub_controls_sub">D-Pad, Pavé tactile, Pavé gestuel, volume et vibrations</string>
     <string name="settings_hub_app_shortcuts">Raccourcis d\'applis</string>
     <string name="settings_hub_apps_and_shortcuts">Applis et raccourcis</string>
     <string name="settings_hub_shortcuts_sub">Gérer les applis épinglées et le style des raccourcis</string>
     <string name="settings_hub_tv_hdmi_link_sub">Basculer automatiquement l\'entrée TV lors de l\'utilisation</string>
-    <string name="settings_hub_smart_home">Lumières, groupes et préréglages</string>
-    <string name="settings_hub_smart_home_sub">Rechercher des ampoules, organiser les groupes et éditer les scènes</string>
+    <string name="settings_hub_smart_home">Appareils, groupes et préréglages</string>
+    <string name="settings_hub_smart_home_sub">Connecter Home Assistant, rechercher des ampoules, organiser groupes et préréglages</string>
     <string name="settings_hub_device_appearance">Thème et couleur d\'accent</string>
     <string name="settings_hub_follow_app_default">Suivre le thème par défaut</string>
     <string name="settings_hub_device_info">Connexion et infos appareil</string>
@@ -268,14 +268,14 @@
     <string name="settings_pc_reset_defaults">Réinitialiser les catégories par défaut</string>
     <string name="settings_add_app_manually">Ajouter une appli manuellement</string>
 
-    <!-- Settings Sub-Pages: Smart Lights, Quick Access, Backup & About -->
-    <string name="settings_lights_scan_add">Rechercher et ajouter des lumières</string>
-    <string name="settings_lights_count_default">0 lumière</string>
-    <string name="settings_lights_create_group">Créer un groupe de lumières</string>
+    <!-- Settings Sub-Pages: Smart Home, Quick Access, Backup & About -->
+    <string name="settings_lights_scan_add">Ajouter et rechercher des appareils</string>
+    <string name="settings_lights_count_default">0 appareil</string>
+    <string name="settings_lights_create_group">Créer un groupe d\'appareils</string>
     <string name="settings_lights_groups_default">0 groupe</string>
-    <string name="settings_lights_manage_presets">Gérer les préréglages de lumières</string>
+    <string name="settings_lights_manage_presets">Gérer les préréglages d\'éclairage</string>
     <string name="settings_lights_presets_default">4 préréglages</string>
-    <string name="settings_lights_protocols_note">Protocoles pris en charge : Yeelight (contrôle LAN). Architecture de pilotes locaux extensible conçue pour de futurs appareils domotiques.</string>
+    <string name="settings_lights_protocols_note">Protocoles pris en charge : Home Assistant et Yeelight (contrôle LAN). Architecture de pilotes locaux extensible.</string>
     <string name="settings_lock_screen_sub">S\'affiche automatiquement au verrouillage du téléphone et se masque au déverrouillage</string>
     <string name="settings_lock_screen_target">Appareil cible</string>
     <string name="settings_follow_active_device">Suivre l\'appareil actif</string>
@@ -557,8 +557,8 @@
     <string name="settings_lock_screen_device_title">Appareil de la Télécommande écran verrouillé</string>
     <string name="settings_lock_screen_buttons_title">Boutons de la Télécommande écran verrouillé (5 max.)</string>
     <string name="settings_lock_screen_pad_default_fmt">Ouvre %1$s par défaut (comme dans l\'appli)</string>
-    <string name="detail_open_lights">Ouvrir Lumières</string>
-    <string name="detail_remove_lights">Retirer le profil Lumières</string>
+    <string name="detail_open_lights">Ouvrir Domotique</string>
+    <string name="detail_remove_lights">Retirer le profil Domotique</string>
     <string name="detail_bt_address">Adresse Bluetooth</string>
     <string name="detail_pc_ip_address">Adresse IP du PC</string>
     <string name="detail_kodi_address">Adresse Kodi</string>
@@ -567,7 +567,7 @@
     <string name="detail_update_kodi_login">Modifier les identifiants Kodi</string>
     <string name="detail_update_jellyfin_key">Modifier la clé API Jellyfin</string>
     <string name="detail_update_sony_psk">Modifier la clé prépartagée</string>
-    <string name="detail_remove_msg_lights">Ce profil Lumières ainsi que ses lumières connectées et groupes enregistrés seront retirés de TV Power. Vos ampoules ne sont pas affectées.</string>
+    <string name="detail_remove_msg_lights">Ce profil Domotique ainsi que ses appareils et groupes enregistrés seront retirés de TV Power. Vos appareils ne sont pas affectés.</string>
     <string name="detail_remove_msg_bt_pc">Ce PC et ses raccourcis personnalisés seront retirés de TV Power. L\'association Bluetooth système de votre téléphone reste inchangée.</string>
     <string name="detail_remove_msg_paired">Cet appareil et ses raccourcis enregistrés seront retirés de TV Power. Une nouvelle association sera requise pour le rajouter.</string>
     <string name="detail_remove_msg_device">Cet appareil et ses raccourcis enregistrés seront retirés de TV Power. Vous pourrez le rajouter à tout moment.</string>
@@ -688,70 +688,66 @@
     <string name="lights_turn_on">Allumer</string>
     <string name="lights_turn_off">Éteindre</string>
     <string name="lights_section_color">Couleur</string>
-    <string name="lights_section_presets_hint">Préréglages (appui long pour modifier)</string>
-    <string name="lights_manage">Gérer</string>
-    <string name="lights_save_preset">+ Enregistrer préréglage</string>
-    <string name="lights_section_in_group">Lumières du groupe</string>
     <string name="lights_delete_group">Supprimer le groupe</string>
-    <string name="lights_remove_light">Retirer la lumière</string>
+    <string name="lights_remove_light">Retirer l\'appareil</string>
     <string name="lights_preset_new_title">Nouveau préréglage</string>
     <string name="lights_preset_edit_title">Modifier le préréglage</string>
+    <string name="lights_preset_new_chip">+ Nouveau</string>
+    <string name="lights_preset_saved_fmt">%1$s enregistré</string>
     <string name="lights_white_temp">Temp. blanc</string>
     <string name="lights_color_rgb">Couleur (RGB)</string>
-    <string name="lights_presets_title">Préréglages des lumières</string>
-    <string name="lights_presets_sub">Appuyez sur un préréglage pour modifier son nom, sa luminosité, sa température ou sa couleur.</string>
-    <string name="lights_presets_empty">Aucun préréglage. Appuyez sur + Nouveau préréglage ci-dessous pour en créer un.</string>
-    <string name="lights_power_on">Allumer</string>
-    <string name="lights_edit_chevron">Modifier ›</string>
-    <string name="lights_new_preset_btn">+ Nouveau préréglage</string>
+    <string name="lights_presets_title">Préréglages d\'éclairage</string>
     <string name="lights_reset_defaults">Réinitialiser</string>
-    <string name="lights_add_title">Ajouter des Lumières connectées</string>
-    <string name="lights_scanning_wifi">Recherche de lumières connectées en Wi-Fi…</string>
+    <string name="lights_add_title">Ajouter des appareils domotiques</string>
+    <string name="lights_add_sub">Recherchez des ampoules Yeelight LAN, ajoutez une ampoule par IP ou connectez votre serveur Home Assistant local (lumières, thermostats, volets, ventilateurs, prises et scènes).</string>
+    <string name="lights_scanning_wifi">Recherche d\'appareils en Wi-Fi…</string>
     <string name="lights_scan_again">Relancer la recherche</string>
-    <string name="lights_add_by_ip_header">Ou ajouter par IP (Yeelight port 55443)</string>
-    <string name="lights_none_found_auto">Aucune lumière trouvée automatiquement. Vérifiez que le contrôle LAN est activé ou saisissez l\'IP ci-dessous.</string>
+    <string name="lights_add_by_ip_header">Ou ajouter Yeelight par IP (port 55443)</string>
+    <string name="lights_none_found_auto">Aucune ampoule Yeelight trouvée automatiquement. Saisissez une IP ou connectez Home Assistant ci-dessous.</string>
     <plurals name="lights_found_count">
-        <item quantity="one">%1$d lumière trouvée</item>
-        <item quantity="many">%1$d lumières trouvées</item>
-        <item quantity="other">%1$d lumières trouvées</item>
+        <item quantity="one">%1$d appareil trouvé</item>
+        <item quantity="many">%1$d appareils trouvés</item>
+        <item quantity="other">%1$d appareils trouvés</item>
     </plurals>
     <string name="lights_add_all_new_fmt">Tout ajouter (%1$d nouv.)</string>
     <plurals name="lights_added_count">
-        <item quantity="one">%1$d lumière ajoutée</item>
-        <item quantity="many">%1$d lumières ajoutées</item>
-        <item quantity="other">%1$d lumières ajoutées</item>
+        <item quantity="one">%1$d appareil ajouté</item>
+        <item quantity="many">%1$d appareils ajoutés</item>
+        <item quantity="other">%1$d appareils ajoutés</item>
     </plurals>
-    <string name="lights_added_badge">Ajoutée</string>
-    <string name="lights_added_name_fmt">%1$s ajoutée</string>
-    <string name="lights_group_new_title">Nouveau groupe de lumières</string>
+    <string name="lights_added_badge">Ajouté</string>
+    <string name="lights_added_name_fmt">%1$s ajouté</string>
+    <string name="lights_group_new_title">Nouveau groupe d\'appareils</string>
     <string name="lights_group_edit_title">Modifier le groupe</string>
-    <string name="lights_section_in_group_drag">Lumières du groupe (ou glissez plus tard)</string>
+    <string name="lights_new_group_btn">+ Nouveau groupe</string>
     <string name="lights_all_on">Tout allumer</string>
     <string name="lights_all_off">Tout éteindre</string>
-    <string name="lights_refresh_desc">Actualiser l\'état des lumières</string>
-    <string name="lights_group_tip">Appuyez sur + Groupe pour créer un groupe, puis glissez-y directement des lumières.</string>
-    <string name="lights_drop_remove_group">Déposez ici pour retirer du groupe</string>
+    <string name="lights_refresh_desc">Actualiser l\'état des appareils</string>
+    <string name="lights_group_tip">Appuyez sur + Groupe pour créer un groupe, puis glissez-y directement des appareils.</string>
+    <string name="lights_drop_dock_title_fmt">Déposer %1$s dans un groupe</string>
+    <string name="lights_drop_dock_move_fmt">Déplacer ou retirer %1$s</string>
+    <string name="lights_drop_dock_remove_fmt">Retirer de %1$s</string>
+    <string name="lights_added_to_group_fmt">%1$s ajouté à %2$s</string>
+    <string name="lights_moved_to_group_fmt">%1$s déplacé vers %2$s</string>
+    <string name="lights_removed_from_group_fmt">%1$s retiré de %2$s</string>
     <string name="lights_header_count_fmt">LUMIÈRES (%1$d)  %2$s</string>
     <string name="lights_add_light_btn">+ Ajouter lumière</string>
-    <string name="lights_drop_pull_out_fmt">Déposez ici pour retirer %1$s de %2$s</string>
-    <string name="lights_empty_title">Aucune lumière connectée</string>
-    <string name="lights_empty_body">Recherchez des ampoules Yeelight sur votre réseau Wi-Fi, ajoutez-en une par IP ou connectez votre serveur Home Assistant local.</string>
-    <string name="lights_scan_btn">Rechercher des lumières</string>
-    <string name="lights_drag_to_group_toast_fmt">Glissez une lumière sur %1$s pour l\'ajouter</string>
-    <string name="lights_edit_group_desc_fmt">Modifier et régler %1$s</string>
+    <string name="lights_empty_title">Aucun appareil domotique</string>
+    <string name="lights_empty_body">Connectez votre serveur Home Assistant local (lumières, thermostats, volets, ventilateurs, prises et scènes) ou recherchez des ampoules Yeelight sur votre Wi-Fi.</string>
+    <string name="lights_scan_btn">Ajouter des appareils domotiques</string>
     <string name="lights_bright_short">Lumin.</string>
     <string name="lights_temp_short">Temp.</string>
-    <string name="lights_create_preset_desc">Créer un préréglage de lumière</string>
-    <string name="lights_drag_drop_here">Glissez ≡ sur une lumière ci-dessous et déposez-la ici</string>
+    <string name="lights_drag_drop_here">Glissez ≡ sur un appareil ci-dessous pour l\'ajouter ici</string>
     <string name="lights_drag_into_group_desc_fmt">Glisser %1$s dans un groupe</string>
-    <string name="lights_color_settings_desc_fmt">Couleur et paramètres de %1$s</string>
-    <string name="lights_group_empty">Vide · déposez des lumières ici</string>
+    <string name="lights_group_empty">Vide · déposez des appareils ici</string>
     <string name="lights_group_all_on_fmt">Tout allumé · %1$d%%</string>
-    <string name="lights_group_some_on_fmt">%1$d/%2$d allumées · %3$d%%</string>
+    <string name="lights_group_some_on_fmt">%1$d/%2$d activés · %3$d%%</string>
+    <string name="lights_group_all_on_plain">Tout activé</string>
+    <string name="lights_group_some_on_plain_fmt">%1$d/%2$d activés</string>
     <plurals name="lights_group_off_count">
-        <item quantity="one">Éteint · %1$d lumière</item>
-        <item quantity="many">Éteint · %1$d lumières</item>
-        <item quantity="other">Éteint · %1$d lumières</item>
+        <item quantity="one">Arrêt · %1$d appareil</item>
+        <item quantity="many">Arrêt · %1$d appareils</item>
+        <item quantity="other">Arrêt · %1$d appareils</item>
     </plurals>
     <string name="lights_status_checking_fmt">Vérification · %1$s</string>
     <string name="lights_status_offline_fmt">Hors ligne · %1$s</string>
@@ -771,8 +767,8 @@
     <string name="widget_row_pc_device">Appareil PC</string>
     <string name="widget_row_key_shortcut">Raccourci clavier</string>
     <string name="widget_row_app_shortcut">Raccourci d\'appli</string>
-    <string name="widget_row_lights_group">Lumières / Groupe</string>
-    <string name="widget_row_lights_action">Action lumières</string>
+    <string name="widget_row_lights_group">Domotique / Groupe</string>
+    <string name="widget_row_lights_action">Action domotique</string>
     <string name="widget_row_device_to_open">Appareil à ouvrir</string>
     <string name="widget_custom_label_hint">Laisser vide pour un libellé automatique</string>
     <string name="widget_choose_pc_shortcut_first">Choisissez d\'abord un raccourci PC</string>
@@ -788,10 +784,10 @@
     <string name="widget_select_pc_shortcut_title">Choisir un raccourci PC</string>
     <string name="widget_open_app_shortcuts_first">Ouvrez d\'abord Paramètres › Raccourcis d\'applis sur cet appareil</string>
     <string name="widget_select_app_title">Choisir une appli</string>
-    <string name="widget_all_lights_fmt">Toutes les lumières (%1$s)</string>
-    <string name="widget_select_lights_group_title">Choisir Lumières / Groupe</string>
+    <string name="widget_all_lights_fmt">Tous les appareils (%1$s)</string>
+    <string name="widget_select_lights_group_title">Choisir Appareil / Groupe</string>
     <string name="widget_preset_fmt">Préréglage : %1$s</string>
-    <string name="widget_select_lights_action_title">Choisir l\'action lumières</string>
+    <string name="widget_select_lights_action_title">Choisir l\'action domotique</string>
     <string name="widget_bottom_bar_header">Barre du bas · Affichée si agrandie en hauteur</string>
     <string name="widget_reset_default_layout">Rétablir la disposition par défaut</string>
     <string name="widget_add_button_chip">+ Ajouter un bouton</string>
@@ -936,11 +932,11 @@
     <string name="widget_no_supported_device">Aucun appareil compatible</string>
     <string name="widget_no_saved_shortcuts">Aucun raccourci enregistré sur cet appareil</string>
     <string name="widget_choose_app">Choisir une appli…</string>
-    <string name="widget_no_smart_lights">Aucune lumière connectée ajoutée</string>
+    <string name="widget_no_smart_lights">Aucun appareil domotique ajouté</string>
     <string name="widget_preset_label">Préréglage</string>
-    <string name="widget_err_group_missing">Ce groupe de lumières n\'existe plus</string>
-    <string name="widget_err_no_lights_found">Aucune lumière connectée trouvée</string>
-    <string name="widget_err_no_lights_profile">Aucun profil Lumières connectées trouvé</string>
+    <string name="widget_err_group_missing">Ce groupe d\'appareils n\'existe plus</string>
+    <string name="widget_err_no_lights_found">Aucun appareil domotique trouvé</string>
+    <string name="widget_err_no_lights_profile">Aucun profil Domotique trouvé</string>
     <string name="widget_err_scene_missing">Cette scène n\'existe plus</string>
     <string name="widget_err_could_not_reach_fmt">Impossible de joindre %1$s</string>
     <string name="qa_err_unsupported_device">Type d\'appareil non pris en charge</string>
@@ -958,14 +954,14 @@
     <!-- Settings Hub, Device Detail, Controls & Updates -->
     <string name="settings_hub_air_mouse_fmt">Air Mouse : %1$s</string>
     <string name="settings_hub_air_mouse_off">Air Mouse désactivée</string>
-    <string name="settings_page_smart_home">Lumières connectées</string>
+    <string name="settings_page_smart_home">Domotique</string>
     <string name="settings_sub_devices">Ajouter, réorganiser, masquer ou modifier les appareils</string>
     <string name="settings_sub_all_devices">S\'applique à tous les appareils</string>
     <string name="settings_sub_about_fmt">TV Power v%1$s</string>
     <plurals name="settings_count_lights">
-        <item quantity="one">%1$d lumière</item>
-        <item quantity="many">%1$d lumières</item>
-        <item quantity="other">%1$d lumières</item>
+        <item quantity="one">%1$d appareil</item>
+        <item quantity="many">%1$d appareils</item>
+        <item quantity="other">%1$d appareils</item>
     </plurals>
     <plurals name="settings_count_groups">
         <item quantity="one">%1$d groupe</item>
@@ -987,7 +983,7 @@
     <string name="settings_hub_about_summary_fmt">v%1$s · Mises à jour, notes de version et retours</string>
 
     <!-- Device Detail Descriptions, Hints & Re-pair Actions -->
-    <string name="detail_hint_smart_home">Contrôle les lumières connectées Wi-Fi (Yeelight LAN Control et futurs pilotes domotiques) directement sur votre réseau local. Les ampoules et groupes se gèrent sur l\'écran Lumières.</string>
+    <string name="detail_hint_smart_home">Contrôle vos appareils domotiques locaux (Home Assistant : lumières, thermostats, volets, ventilateurs, interrupteurs, prises et scènes, ainsi que les ampoules Yeelight LAN).</string>
     <string name="detail_hint_bt_pc">Se connecte directement en Bluetooth HID comme souris et clavier sans fil. Aucun logiciel compagnon n\'est nécessaire sur votre PC.</string>
     <string name="detail_hint_wifi_pc">Se connecte en Wi-Fi à TV Power PC Server (TCP 47891 / UDP 47892). L\'adresse MAC sert au raccourci Wake-on-LAN pour réveiller votre PC en veille ou éteint.</string>
     <string name="detail_hint_shield">NVIDIA Shield se connecte en Wi-Fi ou Ethernet sur le port TCP 6466. Attribuez-lui une IP fixe dans votre routeur si son adresse change. HDMI-CEC peut réveiller la Shield à l\'allumage du téléviseur.</string>
@@ -1054,9 +1050,9 @@
     <string name="settings_pc_shortcuts_moved_summary_fmt">Barre du haut dans Plus · %1$d raccourcis (%2$s)</string>
     <string name="device_show_on_pill_bar">Afficher dans la barre</string>
     <string name="device_hide_from_pill_bar">Masquer de la barre</string>
-    <string name="device_remove_lights_chip">Supprimer Lumières</string>
+    <string name="device_remove_lights_chip">Supprimer Domotique</string>
     <string name="device_remove_chip">Supprimer l\'appareil</string>
-    <string name="device_remove_lights_body">Ce profil Lumières ainsi que ses lumières connectées et groupes enregistrés seront supprimés de TV Power.</string>
+    <string name="device_remove_lights_body">Ce profil Domotique ainsi que ses appareils et groupes enregistrés seront supprimés de TV Power.</string>
     <string name="device_remove_body">L\'appairage avec cet appareil est oublié. Vous pourrez l\'ajouter à nouveau depuis le sélecteur d\'appareils.</string>
     <string name="pc_sheet_cat_stays_open_fmt">%1$s · reste ouvert</string>
     <string name="pc_sheet_show_on_top">Afficher en haut</string>
@@ -1079,9 +1075,9 @@
         <item quantity="other">%1$d appareils</item>
     </plurals>
     <plurals name="backup_count_smart_lights">
-        <item quantity="one">%1$d lumière connectée</item>
-        <item quantity="many">%1$d lumières connectées</item>
-        <item quantity="other">%1$d lumières connectées</item>
+        <item quantity="one">%1$d appareil domotique</item>
+        <item quantity="many">%1$d appareils domotiques</item>
+        <item quantity="other">%1$d appareils domotiques</item>
     </plurals>
     <plurals name="backup_count_custom_themes">
         <item quantity="one">%1$d thème personnalisé</item>
@@ -1186,12 +1182,12 @@
 
     <!-- Smart Home Control Sheet, Presets & Scan -->
     <string name="lights_group_name_hint">Nom du groupe</string>
-    <string name="lights_light_name_hint">Nom de la lumière</string>
+    <string name="lights_light_name_hint">Nom de l\'appareil</string>
     <string name="lights_preset_name_hint">Nom du préréglage</string>
     <plurals name="lights_rename_group_sub">
-        <item quantity="one">Appuyer sur le nom pour renommer · %1$d lumière</item>
-        <item quantity="many">Appuyer sur le nom pour renommer · %1$d lumières</item>
-        <item quantity="other">Appuyer sur le nom pour renommer · %1$d lumières</item>
+        <item quantity="one">Appuyer sur le nom pour renommer · %1$d appareil</item>
+        <item quantity="many">Appuyer sur le nom pour renommer · %1$d appareils</item>
+        <item quantity="other">Appuyer sur le nom pour renommer · %1$d appareils</item>
     </plurals>
     <string name="lights_rename_device_sub_fmt">Appuyer sur le nom pour renommer · %1$s · %2$s</string>
     <string name="lights_section_warmth">Teinte de blanc (Chaud ↔ Froid)</string>
@@ -1199,7 +1195,7 @@
     <string name="lights_section_groups">Groupes</string>
     <string name="lights_add_group_btn">+ Groupe</string>
     <string name="lights_group_fallback">groupe</string>
-    <string name="lights_smart_light_default">Lumière connectée</string>
+    <string name="lights_smart_light_default">Appareil domotique</string>
     <string name="lights_err_local_ipv4">Saisissez une adresse IPv4 locale</string>
     <string name="lights_err_no_yeelight_fmt">Aucune réponse Yeelight LAN sur %1$s:55443</string>
 
@@ -1219,11 +1215,11 @@
     <string name="setup_bt_pairing_msg">Appairage comme Souris et clavier Bluetooth…\nAcceptez la demande d\'appairage sur votre téléphone et votre PC Windows.</string>
     <string name="setup_bt_connecting_msg">Connexion en Bluetooth HID…\nVérifiez que le Bluetooth est activé sur votre PC.</string>
     <plurals name="setup_lights_found_count">
-        <item quantity="one">%1$d lumière trouvée</item>
-        <item quantity="many">%1$d lumières trouvées</item>
-        <item quantity="other">%1$d lumières trouvées</item>
+        <item quantity="one">%1$d appareil trouvé</item>
+        <item quantity="many">%1$d appareils trouvés</item>
+        <item quantity="other">%1$d appareils trouvés</item>
     </plurals>
-    <string name="setup_lights_row_title_fmt">Lumières connectées (%1$s)</string>
+    <string name="setup_lights_row_title_fmt">Domotique (%1$s)</string>
     <string name="setup_lights_row_sub_fmt">%1$s · Appuyer pour ajouter et contrôler</string>
     <string name="setup_manual_hint_lights">Saisissez l\'IP d\'une ampoule Yeelight (port 55443) ou une adresse Home Assistant locale comme 192.168.1.50:8123 ou homeassistant.local:8123.</string>
     <string name="setup_manual_hint_samsung">Trouvez-la dans Paramètres › Général › Réseau › État du réseau sur votre téléviseur Samsung (ports 8001 / 8002).</string>
@@ -1320,7 +1316,7 @@
     <string name="voice_mic_unavailable">Impossible d’accéder au microphone du téléphone</string>
     <string name="settings_swap_pills">Inverser Volume et bouton droit</string>
     <string name="settings_swap_pills_sub">Placer le volume à droite du pavé directionnel pour un accès facile d\'une main</string>
-    <string name="lights_confirm_delete_group_fmt">Supprimer le groupe « %1$s » ? Les lampes individuelles restent enregistrées.</string>
+    <string name="lights_confirm_delete_group_fmt">Supprimer le groupe « %1$s » ? Les appareils individuels restent enregistrés.</string>
     <string name="lights_confirm_remove_light_fmt">Retirer « %1$s » de ce profil Maison connectée ?</string>
     <string name="lights_confirm_delete_preset_fmt">Supprimer le préréglage « %1$s » ?</string>
     <string name="lights_confirm_reset_presets">Restaurer les préréglages lumineux par défaut et remplacer votre liste actuelle ?</string>
@@ -1440,7 +1436,7 @@
 
     <!-- Home Assistant Smart Home Integration -->
     <string name="ha_connect_btn">Connecter Home Assistant</string>
-    <string name="ha_connect_card_sub">Importer lumières, interrupteurs, prises, volets et scènes depuis votre serveur Home Assistant local</string>
+    <string name="ha_connect_card_sub">Importer lumières, thermostats, ventilateurs, volets, interrupteurs, prises et scènes depuis votre serveur Home Assistant local</string>
     <string name="ha_dialog_title">Home Assistant</string>
     <string name="ha_dialog_sub">Saisissez l\'URL locale de Home Assistant (port 8123) et un jeton d\'accès longue durée depuis Profil › Sécurité.</string>
     <string name="ha_hubs_scanning">Recherche de Home Assistant sur le réseau…</string>
@@ -1456,7 +1452,7 @@
     <string name="ha_err_unauthorized">Échec d\'authentification — vérifiez votre jeton d\'accès longue durée</string>
     <string name="ha_err_connect_fmt">Connexion impossible : %1$s</string>
     <string name="ha_connected_fmt">Connecté à %1$s · %2$d appareils trouvés</string>
-    <string name="ha_no_entities_found">Connecté, mais aucune lumière, prise, interrupteur, volet ou scène pris en charge n\'a été trouvé.</string>
+    <string name="ha_no_entities_found">Connecté, mais aucune lumière, thermostat, ventilateur, volet, interrupteur, prise ou scène pris en charge n\'a été trouvé.</string>
     <string name="ha_search_entities_hint">Filtrer les appareils…</string>
     <string name="ha_filter_all">Tous</string>
     <string name="ha_filter_lights">Lumières</string>
@@ -1485,6 +1481,8 @@
     <string name="ha_fan_speed_fmt">Activé · %1$d%%</string>
     <string name="ha_position_label">Position</string>
     <string name="ha_fan_speed_label">Vitesse</string>
+    <string name="ha_blinds_short">Volets</string>
+    <string name="ha_fan_short">Ventil.</string>
     <string name="ha_climate_mode_label">Mode CVC</string>
     <string name="ha_climate_target_label">Température cible</string>
     <string name="ha_climate_status_fmt">%1$s · %2$s → %3$s</string>
@@ -1501,4 +1499,12 @@
     <string name="ha_lights_all_on">Lumières ON</string>
     <string name="ha_lights_all_off">Lumières OFF</string>
     <string name="ha_scene_ready">Appuyer sur Lancer</string>
+    <string name="ha_scene_managed_info">Géré dans Home Assistant — configurez les appareils et actions de cette scène dans votre application Home Assistant. Vous pouvez la renommer, la lancer ou la retirer de TV Power ici.</string>
+    <string name="lights_presets_edit_btn">Modifier</string>
+    <string name="ha_ct_candle">Bougie</string>
+    <string name="ha_ct_warm">Chaud</string>
+    <string name="ha_ct_soft">Doux</string>
+    <string name="ha_ct_neutral">Neutre</string>
+    <string name="ha_ct_daylight">Jour</string>
+    <string name="ha_ct_cool">Froid</string>
 </resources>

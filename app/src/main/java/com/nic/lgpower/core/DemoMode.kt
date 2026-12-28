@@ -80,7 +80,7 @@ object DemoMode {
         ),
         DemoSpec(TvStore.TYPE_WIFI_PC, "Demo · Wi-Fi PC", "192.0.2.19", PC_SHORTCUTS),
         DemoSpec(TvStore.TYPE_BT_PC, "Demo · BT PC", "02:00:00:00:00:01"),
-        DemoSpec(TvStore.TYPE_SMART_HOME, "Demo · Lights", "smart:demo"),
+        DemoSpec(TvStore.TYPE_SMART_HOME, "Demo · Smart Home", "smart:demo"),
     )
 
     fun demoIdFor(type: String): String = "$DEMO_ID_PREFIX$type"
@@ -120,7 +120,7 @@ object DemoMode {
                     prefs.edit().putString(TvStore.shortcutsKeyFor(id), DeviceShortcutCodec.serialize(spec.shortcuts)).apply()
                 }
             }
-            seedDemoSmartLights(prefs, demoIdFor(TvStore.TYPE_SMART_HOME))
+            seedDemoSmartHome(prefs, demoIdFor(TvStore.TYPE_SMART_HOME))
             if (!hadAnyDevice) {
                 TvStore.switchTo(prefs, demoIdFor(TvStore.TYPE_FIRE_TV))
             }
@@ -150,34 +150,160 @@ object DemoMode {
         }
     }
 
-    private fun seedDemoSmartLights(prefs: SharedPreferences, profileId: String) {
-        if (SmartHomeStore.loadDevices(prefs, profileId).isNotEmpty()) return
-        val caps = com.nic.lgpower.devices.smarthome.SmartCapability.entries.toSet()
-        val bulbs = listOf(
+    /** Ensures the demo Smart Home profile has the full Home Assistant + Yeelight showcase. */
+    fun ensureDemoSmartHomeReady(prefs: SharedPreferences, profileId: String) {
+        if (!isDemoId(profileId)) return
+        val existing = SmartHomeStore.loadDevices(prefs, profileId)
+        val hasHaShowcase = existing.any { it.id == "ha:climate.demo_thermostat" } &&
+            existing.any { it.id == "ha:scene.demo_goodnight_routine" }
+        val hasLeakedBulbCaps = existing.any {
+            it.kind == com.nic.lgpower.devices.smarthome.SmartDeviceKind.LIGHT &&
+                it.supports(com.nic.lgpower.devices.smarthome.SmartCapability.CLIMATE)
+        }
+        if (existing.isEmpty() || !hasHaShowcase || hasLeakedBulbCaps) {
+            seedDemoSmartHome(prefs, profileId, force = true)
+        }
+        // Also upgrade legacy "Demo · Lights" title if already seeded from an older version
+        val entry = TvStore.list(prefs).firstOrNull { it.id == profileId }
+        if (entry != null && entry.name == "Demo · Lights") {
+            TvStore.rename(prefs, profileId, "Demo · Smart Home")
+        }
+    }
+
+    /** Offline live states for every seeded Demo Smart Home device so all controls work interactively. */
+    fun demoSmartHomeStates(): Map<String, com.nic.lgpower.devices.smarthome.SmartDeviceState> {
+        val now = System.currentTimeMillis()
+        return mapOf(
+            "demo_bulb_1" to com.nic.lgpower.devices.smarthome.SmartDeviceState(
+                online = true, isOn = true, brightness = 80, colorTemp = 3200, rgb = 0xFFD699,
+                colorMode = com.nic.lgpower.devices.smarthome.SmartDeviceState.COLOR_MODE_CT, updatedAtMs = now,
+            ),
+            "ha:light.demo_tv_backlight" to com.nic.lgpower.devices.smarthome.SmartDeviceState(
+                online = true, isOn = true, brightness = 65, colorTemp = 2700, rgb = 0x8B5CF6,
+                colorMode = com.nic.lgpower.devices.smarthome.SmartDeviceState.COLOR_MODE_RGB, updatedAtMs = now,
+            ),
+            "ha:climate.demo_thermostat" to com.nic.lgpower.devices.smarthome.SmartDeviceState(
+                online = true, isOn = true, updatedAtMs = now,
+                currentTemp = 21.5f, targetTemp = 22.0f, hvacMode = "heat",
+                hvacModes = listOf("off", "heat", "cool", "auto"),
+                minTemp = 15f, maxTemp = 30f, tempStep = 0.5f, tempUnit = "°C",
+            ),
+            "ha:cover.demo_bedroom_blinds" to com.nic.lgpower.devices.smarthome.SmartDeviceState(
+                online = true, isOn = true, position = 75, updatedAtMs = now,
+            ),
+            "ha:fan.demo_ceiling_fan" to com.nic.lgpower.devices.smarthome.SmartDeviceState(
+                online = true, isOn = true, position = 50, updatedAtMs = now,
+            ),
+            "ha:switch.demo_tv_plug" to com.nic.lgpower.devices.smarthome.SmartDeviceState(
+                online = true, isOn = true, updatedAtMs = now,
+            ),
+            "ha:scene.demo_goodnight_routine" to com.nic.lgpower.devices.smarthome.SmartDeviceState(
+                online = true, isOn = false, updatedAtMs = now,
+            ),
+        )
+    }
+
+    private fun seedDemoSmartHome(prefs: SharedPreferences, profileId: String, force: Boolean = false) {
+        if (!force && SmartHomeStore.loadDevices(prefs, profileId).isNotEmpty()) return
+        val lightCaps = setOf(
+            com.nic.lgpower.devices.smarthome.SmartCapability.POWER,
+            com.nic.lgpower.devices.smarthome.SmartCapability.BRIGHTNESS,
+            com.nic.lgpower.devices.smarthome.SmartCapability.COLOR_TEMP,
+            com.nic.lgpower.devices.smarthome.SmartCapability.COLOR_RGB,
+        )
+        val ha = com.nic.lgpower.devices.smarthome.HomeAssistantProto.DRIVER_ID
+        val devices = listOf(
             SmartDevice(
                 id = "demo_bulb_1",
                 name = "Living Room Lamp",
                 driverId = "yeelight",
+                kind = com.nic.lgpower.devices.smarthome.SmartDeviceKind.LIGHT,
                 host = "192.0.2.50",
                 port = 55443,
                 model = "color",
-                capabilities = caps,
+                capabilities = lightCaps,
             ),
             SmartDevice(
-                id = "demo_bulb_2",
+                id = "ha:light.demo_tv_backlight",
                 name = "TV Backlight",
-                driverId = "yeelight",
-                host = "192.0.2.51",
-                port = 55443,
-                model = "strip",
-                capabilities = caps,
+                driverId = ha,
+                kind = com.nic.lgpower.devices.smarthome.SmartDeviceKind.LIGHT,
+                host = "192.0.2.55",
+                port = 8123,
+                model = "light",
+                capabilities = lightCaps,
+                extra = mapOf(com.nic.lgpower.devices.smarthome.HomeAssistantProto.EXTRA_ENTITY_ID to "light.demo_tv_backlight"),
+            ),
+            SmartDevice(
+                id = "ha:climate.demo_thermostat",
+                name = "Living Room Thermostat",
+                driverId = ha,
+                kind = com.nic.lgpower.devices.smarthome.SmartDeviceKind.CLIMATE,
+                host = "192.0.2.55",
+                port = 8123,
+                model = "climate",
+                capabilities = setOf(
+                    com.nic.lgpower.devices.smarthome.SmartCapability.POWER,
+                    com.nic.lgpower.devices.smarthome.SmartCapability.CLIMATE,
+                ),
+                extra = mapOf(com.nic.lgpower.devices.smarthome.HomeAssistantProto.EXTRA_ENTITY_ID to "climate.demo_thermostat"),
+            ),
+            SmartDevice(
+                id = "ha:cover.demo_bedroom_blinds",
+                name = "Bedroom Blinds",
+                driverId = ha,
+                kind = com.nic.lgpower.devices.smarthome.SmartDeviceKind.BLIND,
+                host = "192.0.2.55",
+                port = 8123,
+                model = "cover",
+                capabilities = setOf(
+                    com.nic.lgpower.devices.smarthome.SmartCapability.POWER,
+                    com.nic.lgpower.devices.smarthome.SmartCapability.POSITION,
+                ),
+                extra = mapOf(com.nic.lgpower.devices.smarthome.HomeAssistantProto.EXTRA_ENTITY_ID to "cover.demo_bedroom_blinds"),
+            ),
+            SmartDevice(
+                id = "ha:fan.demo_ceiling_fan",
+                name = "Ceiling Fan",
+                driverId = ha,
+                kind = com.nic.lgpower.devices.smarthome.SmartDeviceKind.FAN,
+                host = "192.0.2.55",
+                port = 8123,
+                model = "fan",
+                capabilities = setOf(
+                    com.nic.lgpower.devices.smarthome.SmartCapability.POWER,
+                    com.nic.lgpower.devices.smarthome.SmartCapability.FAN_SPEED,
+                ),
+                extra = mapOf(com.nic.lgpower.devices.smarthome.HomeAssistantProto.EXTRA_ENTITY_ID to "fan.demo_ceiling_fan"),
+            ),
+            SmartDevice(
+                id = "ha:switch.demo_tv_plug",
+                name = "TV Smart Plug",
+                driverId = ha,
+                kind = com.nic.lgpower.devices.smarthome.SmartDeviceKind.PLUG,
+                host = "192.0.2.55",
+                port = 8123,
+                model = "switch",
+                capabilities = setOf(com.nic.lgpower.devices.smarthome.SmartCapability.POWER),
+                extra = mapOf(com.nic.lgpower.devices.smarthome.HomeAssistantProto.EXTRA_ENTITY_ID to "switch.demo_tv_plug"),
+            ),
+            SmartDevice(
+                id = "ha:scene.demo_goodnight_routine",
+                name = "Goodnight Routine",
+                driverId = ha,
+                kind = com.nic.lgpower.devices.smarthome.SmartDeviceKind.SCENE,
+                host = "192.0.2.55",
+                port = 8123,
+                model = "scene",
+                capabilities = setOf(com.nic.lgpower.devices.smarthome.SmartCapability.POWER),
+                extra = mapOf(com.nic.lgpower.devices.smarthome.HomeAssistantProto.EXTRA_ENTITY_ID to "scene.demo_goodnight_routine"),
             ),
         )
-        SmartHomeStore.saveDevices(prefs, profileId, bulbs)
+        SmartHomeStore.saveDevices(prefs, profileId, devices)
         SmartHomeStore.saveGroups(
             prefs,
             profileId,
-            listOf(SmartGroup("demo_group_1", "Living Room", listOf("demo_bulb_1", "demo_bulb_2"))),
+            listOf(SmartGroup("demo_group_1", "Living Room", listOf("demo_bulb_1", "ha:light.demo_tv_backlight"))),
         )
         SmartHomeStore.saveScenes(
             prefs,
