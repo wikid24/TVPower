@@ -59,13 +59,19 @@ jobs:
         working-directory: pc-server
         run: |
           DMG="$(ls dist/TVPower-Server-*-macos-universal.dmg | head -n1)"
-          MOUNT_DIR="$(mktemp -d /tmp/tvpower-dmg-mnt.XXXXXX)"
-          for attempt in 1 2 3; do
-            hdiutil attach "${DMG}" -mountpoint "${MOUNT_DIR}" -nobrowse -readonly && break
-            [ "${attempt}" -eq 3 ] && exit 1
-            sleep 2
+          MOUNT_DIR=""
+          for attempt in 1 2 3 4 5; do
+            ATTACH_OUT="$(hdiutil attach -nobrowse -readonly -noverify "${DMG}" 2>&1)" && {
+              MOUNT_DIR="$(printf '%s\n' "${ATTACH_OUT}" | awk -F'\t' '/\/Volumes\// {print $NF}' | tail -n1)"
+              [ -n "${MOUNT_DIR}" ] && [ -d "${MOUNT_DIR}" ] && break
+            }
+            echo "hdiutil attach attempt ${attempt} failed: ${ATTACH_OUT}"
+            [ "${attempt}" -eq 5 ] && exit 1
+            sleep 3
           done
-          trap 'hdiutil detach "${MOUNT_DIR}" -force -quiet || true; rmdir "${MOUNT_DIR}" 2>/dev/null || true' EXIT
+          trap 'hdiutil detach "${MOUNT_DIR}" -force -quiet || true' EXIT
+          echo "Mounted DMG at: ${MOUNT_DIR}"
+          ls -la "${MOUNT_DIR}"
           test -d "${MOUNT_DIR}/TVPower Server.app"
           test -f "${MOUNT_DIR}/TVPower Server.app/Contents/Info.plist"
           test -x "${MOUNT_DIR}/TVPower Server.app/Contents/MacOS/tvpower-server"

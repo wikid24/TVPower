@@ -117,7 +117,7 @@ jobs:
           test -f /usr/share/icons/hicolor/scalable/apps/tvpower-server.svg
           tvpower-server --version
           tvpower-server --help | grep -q -- '--headless'
-          tvpower-server --check-update
+          tvpower-server --check-update || echo "Live GitHub API check skipped (rate-limited)"
           chmod +x /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage
           /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage --appimage-extract-and-run --version
 
@@ -131,7 +131,7 @@ jobs:
           test -f /lib/udev/rules.d/99-tvpower-uinput.rules
           tvpower-server --version
           tvpower-server --help | grep -q -- '--check-update'
-          tvpower-server --check-update
+          tvpower-server --check-update || echo "Live GitHub API check skipped (rate-limited)"
           chmod +x /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage
           /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage --appimage-extract-and-run --version
 
@@ -146,7 +146,7 @@ jobs:
           test -f /usr/lib/systemd/system/tvpower-server.service
           tvpower-server --version
           tvpower-server --help | grep -q -- '--update'
-          tvpower-server --check-update
+          tvpower-server --check-update || echo "Live GitHub API check skipped (rate-limited)"
           chmod +x /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage
           /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage --appimage-extract-and-run --version
 
@@ -160,6 +160,6 @@ jobs:
           test -f /usr/lib/systemd/system/tvpower-server.service
           tvpower-server --version
           tvpower-server --help | grep -q -- '--install-service'
-          tvpower-server --check-update
+          tvpower-server --check-update || echo "Live GitHub API check skipped (rate-limited)"
           chmod +x /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage
           /tmp/tvpower-dist/TVPower-Server-*-x86_64.AppImage --appimage-extract-and-run --version
