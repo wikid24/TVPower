@@ -5,6 +5,7 @@ import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.ui.gestures.PcTouchpadGesture
+import com.nic.lgpower.ui.main.pc.PC_LAND_TAB_SHORTCUTS
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 

@@ -13,7 +13,7 @@ import android.widget.TextView
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import com.nic.lgpower.R
-import com.nic.lgpower.core.ReleaseNotes
+import com.nic.lgpower.core.update.ReleaseNotes
 import com.nic.lgpower.ui.theme.ThemeManager
 
 /**

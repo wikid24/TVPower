@@ -523,7 +523,6 @@ object TvStore {
         TvHdmiLink.removeForDevice(prefs, id)
         com.nic.lgpower.devices.VolumeTargetLink.removeForDevice(prefs, id)
         com.nic.lgpower.devices.plex.PlexClient.removeForDevice(prefs, id)
-        AirMouseEngine.removeForDevice(prefs, id)
         SmartHomeStore.removeForProfile(prefs, id)
         RemoteExtraButton.resetToDefaults(prefs, id)
         if (prefs.getString(ACTIVE, null) == id) {

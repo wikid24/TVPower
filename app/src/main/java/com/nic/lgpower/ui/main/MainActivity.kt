@@ -1,5 +1,9 @@
 package com.nic.lgpower.ui.main
 
+import com.nic.lgpower.ui.main.pc.*
+
+import com.nic.lgpower.ui.main.media.*
+
 import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.content.Context
@@ -36,12 +40,12 @@ import com.nic.lgpower.R
 import com.nic.lgpower.TestLog
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
-import com.nic.lgpower.core.AppUpdater
+import com.nic.lgpower.core.update.AppUpdater
 import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceInputSource
 import com.nic.lgpower.core.HeadlessIdleReaper
-import com.nic.lgpower.core.ReleaseNotes
+import com.nic.lgpower.core.update.ReleaseNotes
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.core.network.LowLatencyWifi
@@ -860,7 +864,7 @@ class MainActivity : ComponentActivity() {
         refreshQuickSwitch()
         if (airMouseControllerInitialized) {
             airMouseController.setSensitivity(
-                com.nic.lgpower.core.AirMouseEngine.getSensitivity(appPrefs, activeIdNow)
+                com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(appPrefs, activeIdNow)
             )
             airMouseController.setBaseGain(airMouseBaseGainForActiveDevice())
         }

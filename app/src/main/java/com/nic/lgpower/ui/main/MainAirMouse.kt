@@ -1,5 +1,7 @@
 package com.nic.lgpower.ui.main
 
+import com.nic.lgpower.ui.main.pc.*
+
 import android.app.Activity
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
@@ -13,7 +15,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.nic.lgpower.R
-import com.nic.lgpower.core.AirMouseEngine
+import com.nic.lgpower.ui.gestures.AirMouseEngine
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.AirMouseScrollWheelView

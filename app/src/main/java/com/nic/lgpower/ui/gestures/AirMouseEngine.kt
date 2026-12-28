@@ -1,5 +1,6 @@
-package com.nic.lgpower.core
+package com.nic.lgpower.ui.gestures
 
+import com.nic.lgpower.core.TvStore
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt

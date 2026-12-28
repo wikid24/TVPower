@@ -1,6 +1,6 @@
 package com.nic.lgpower.devices.webos
 
-import com.nic.lgpower.core.AppIconCache
+import com.nic.lgpower.core.cache.AppIconCache
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceShortcutCodec
 import com.nic.lgpower.core.TvStore

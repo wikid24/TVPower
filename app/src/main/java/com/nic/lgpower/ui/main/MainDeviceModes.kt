@@ -1,5 +1,9 @@
 package com.nic.lgpower.ui.main
 
+import com.nic.lgpower.ui.main.pc.*
+
+import com.nic.lgpower.ui.main.media.*
+
 import android.app.ActivityManager
 import android.content.Context
 import android.content.res.ColorStateList
@@ -22,7 +26,7 @@ import androidx.core.content.ContextCompat
 import com.nic.lgpower.R
 import com.nic.lgpower.TestLog
 import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.AppUpdater
+import com.nic.lgpower.core.update.AppUpdater
 import com.nic.lgpower.core.RemoteExtraButton
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.HomeNetworkDetector
@@ -262,7 +266,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     refreshActiveMode(activeDev)
     if (airMouseControllerInitialized) {
         airMouseController.setSensitivity(
-            com.nic.lgpower.core.AirMouseEngine.getSensitivity(appPrefs, activeDev?.id)
+            com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(appPrefs, activeDev?.id)
         )
         airMouseController.setBaseGain(airMouseBaseGainForActiveDevice())
     }

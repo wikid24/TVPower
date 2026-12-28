@@ -1,5 +1,7 @@
 package com.nic.lgpower.ui.main
 
+import com.nic.lgpower.ui.main.media.*
+
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
@@ -15,7 +17,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.AppIconCache
+import com.nic.lgpower.core.cache.AppIconCache
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.RemotePrefs
 import com.nic.lgpower.core.TvStore

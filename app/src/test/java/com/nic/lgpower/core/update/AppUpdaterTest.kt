@@ -1,5 +1,6 @@
-package com.nic.lgpower.core
+package com.nic.lgpower.core.update
 
+import com.nic.lgpower.core.cache.AppIconCache
 import com.nic.lgpower.core.network.LanHostValidator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -22,7 +22,7 @@ import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.HomeNetworkDetector
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.PcShortcutStore
-import com.nic.lgpower.core.AppIconCache
+import com.nic.lgpower.core.cache.AppIconCache
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.quickaccess.BluetoothWidgetService

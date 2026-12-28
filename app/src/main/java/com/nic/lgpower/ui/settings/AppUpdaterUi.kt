@@ -21,7 +21,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.nic.lgpower.BuildConfig
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.AppUpdater
+import com.nic.lgpower.core.update.AppUpdater
 import com.nic.lgpower.ui.views.dp
 import com.nic.lgpower.ui.views.isAlive
 import com.nic.lgpower.ui.views.showManagedDialog

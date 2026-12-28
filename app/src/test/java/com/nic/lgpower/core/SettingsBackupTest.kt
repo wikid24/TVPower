@@ -1,6 +1,8 @@
 package com.nic.lgpower.core
 
 import android.content.SharedPreferences
+import com.nic.lgpower.core.update.AppUpdater
+import com.nic.lgpower.ui.gestures.AirMouseEngine
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

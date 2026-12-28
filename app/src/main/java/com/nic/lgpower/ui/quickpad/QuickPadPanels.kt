@@ -874,7 +874,7 @@ internal fun QuickPadActivity.renderAppsPanel(theme: ThemeConfig) {
         val memIcon = if (isWifiPc) {
             wifiPc?.loadCachedAppIconMemoryOnly(app.id)
         } else {
-            com.nic.lgpower.core.AppIconCache.loadCachedIconMemoryOnly(this, app.id)
+            com.nic.lgpower.core.cache.AppIconCache.loadCachedIconMemoryOnly(this, app.id)
         }
         val iconBmp = if (memIcon != null) {
             IconRenderer.toCircle(memIcon, cacheKey = app.id, maxSizePx = 144)
@@ -894,7 +894,7 @@ internal fun QuickPadActivity.renderAppsPanel(theme: ThemeConfig) {
                 val diskIcon = if (isWifiPc) {
                     pcRef?.loadCachedAppIcon(appId)
                 } else {
-                    com.nic.lgpower.core.AppIconCache.loadCachedIcon(appCtx, appId)
+                    com.nic.lgpower.core.cache.AppIconCache.loadCachedIcon(appCtx, appId)
                 } ?: return@io
                 val circle = IconRenderer.toCircle(diskIcon, cacheKey = appId, maxSizePx = 144)
                 runOnUiThread {

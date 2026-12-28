@@ -6,7 +6,7 @@ import android.os.Process
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.DeviceApp
-import com.nic.lgpower.core.IconFileCache
+import com.nic.lgpower.core.cache.IconFileCache
 import com.nic.lgpower.core.network.LanNetwork
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -332,7 +332,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         } ?: return null
 
         if (bytes.isEmpty()) return null
-        val bmp = runCatching { com.nic.lgpower.core.AppIconCache.decodeBoundedBitmap(bytes) }.getOrNull()
+        val bmp = runCatching { com.nic.lgpower.core.cache.AppIconCache.decodeBoundedBitmap(bytes) }.getOrNull()
             ?: return null
         val file = iconCacheFile(appId)
         runCatching {

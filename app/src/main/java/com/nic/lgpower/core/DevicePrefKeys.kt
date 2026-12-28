@@ -31,6 +31,10 @@ object DevicePrefKeys {
         "inputs_cache",
         "lg_sound_tab",
         "lg_pic_range",
+        "air_mouse_enabled",
+        "air_mouse_sensitivity",
+        "air_mouse_scroll_side",
+        "air_mouse_click_size",
     )
 
     /** Scoped multi-key prefixes stored as `"<prefix>_<deviceId>_<subKey>"`. */

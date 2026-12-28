@@ -85,7 +85,7 @@ object WebOsDiscovery {
                 if (this is java.net.HttpURLConnection) instanceFollowRedirects = false
             }
             val bytes = try {
-                conn.getInputStream().use { com.nic.lgpower.core.AppIconCache.readBounded(it, 64 * 1024) }
+                conn.getInputStream().use { com.nic.lgpower.core.cache.AppIconCache.readBounded(it, 64 * 1024) }
             } finally {
                 if (conn is java.net.HttpURLConnection) conn.disconnect()
             } ?: return null

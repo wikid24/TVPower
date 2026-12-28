@@ -15,7 +15,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.nic.lgpower.R
 import com.nic.lgpower.core.DeviceCapabilities
-import com.nic.lgpower.core.AppIconCache
+import com.nic.lgpower.core.cache.AppIconCache
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.quickaccess.QuickAccessPrefs

@@ -20,7 +20,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import com.nic.lgpower.R
-import com.nic.lgpower.core.AirMouseEngine
+import com.nic.lgpower.ui.gestures.AirMouseEngine
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceCapabilities

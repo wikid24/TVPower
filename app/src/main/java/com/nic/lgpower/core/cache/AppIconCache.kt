@@ -1,9 +1,10 @@
-package com.nic.lgpower.core
+package com.nic.lgpower.core.cache
 
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.network.AppHttp
 import com.nic.lgpower.core.network.LanHostValidator
 import java.io.ByteArrayOutputStream

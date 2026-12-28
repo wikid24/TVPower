@@ -165,9 +165,9 @@ class SettingsActivitySmokeTest {
         val updateSwitch = activity.findViewById<android.widget.Switch>(com.nic.lgpower.R.id.switch_auto_check_updates)
         assertNotNull(updateSwitch)
         assertEquals(true, updateSwitch.isChecked)
-        assertEquals(true, com.nic.lgpower.core.AppUpdater.isAutoCheckEnabled(activity.prefs))
+        assertEquals(true, com.nic.lgpower.core.update.AppUpdater.isAutoCheckEnabled(activity.prefs))
         updateSwitch.isChecked = false
-        assertEquals(false, com.nic.lgpower.core.AppUpdater.isAutoCheckEnabled(activity.prefs))
+        assertEquals(false, com.nic.lgpower.core.update.AppUpdater.isAutoCheckEnabled(activity.prefs))
 
         controller.pause().stop().destroy()
     }

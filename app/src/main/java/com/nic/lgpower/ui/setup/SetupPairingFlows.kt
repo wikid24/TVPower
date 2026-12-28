@@ -691,7 +691,7 @@ internal fun SetupActivity.showSuccess(
                                 val picked = ShieldClient.pickDefaultShortcuts(apps)
                                 if (picked.isNotEmpty()) {
                                     shieldClient.saveShortcuts(picked)
-                                    picked.forEach { app -> app.iconUrl?.let { com.nic.lgpower.core.AppIconCache.cacheIcon(this, app.id, it) } }
+                                    picked.forEach { app -> app.iconUrl?.let { com.nic.lgpower.core.cache.AppIconCache.cacheIcon(this, app.id, it) } }
                                 }
                             }
                             TvStore.TYPE_SAMSUNG -> {
@@ -710,7 +710,7 @@ internal fun SetupActivity.showSuccess(
                                 }.take(4).ifEmpty { apps.take(4) }
                                 if (picked.isNotEmpty()) {
                                     rokuClient.saveShortcuts(picked)
-                                    picked.forEach { app -> app.iconUrl?.let { com.nic.lgpower.core.AppIconCache.cacheIcon(this, app.id, it) } }
+                                    picked.forEach { app -> app.iconUrl?.let { com.nic.lgpower.core.cache.AppIconCache.cacheIcon(this, app.id, it) } }
                                 }
                             }
                             TvStore.TYPE_FIRE_TV -> {
@@ -732,7 +732,7 @@ internal fun SetupActivity.showSuccess(
                                 }.take(4).ifEmpty { apps.take(4) }
                                 if (picked.isNotEmpty()) {
                                     sonyClient.saveShortcuts(picked)
-                                    picked.forEach { app -> app.iconUrl?.let { com.nic.lgpower.core.AppIconCache.cacheIcon(this, app.id, it) } }
+                                    picked.forEach { app -> app.iconUrl?.let { com.nic.lgpower.core.cache.AppIconCache.cacheIcon(this, app.id, it) } }
                                 }
                             }
                             TvStore.TYPE_KODI -> {
@@ -742,7 +742,7 @@ internal fun SetupActivity.showSuccess(
                                     kodiClient.saveShortcuts(picked)
                                     val auth = kodiClient.authHeader()
                                     val kodiOrigin = kodiClient.endpointOrigin(ip)
-                                    picked.forEach { app -> app.iconUrl?.let { com.nic.lgpower.core.AppIconCache.cacheIcon(this, app.id, it, auth, kodiOrigin) } }
+                                    picked.forEach { app -> app.iconUrl?.let { com.nic.lgpower.core.cache.AppIconCache.cacheIcon(this, app.id, it, auth, kodiOrigin) } }
                                 }
                             }
                             TvStore.TYPE_PLEX, TvStore.TYPE_JELLYFIN -> Unit
@@ -752,7 +752,7 @@ internal fun SetupActivity.showSuccess(
                                 if (picked.isNotEmpty()) {
                                     client.saveShortcuts(picked)
                                     val lgOrigin = client.tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" }
-                                    picked.forEach { app -> app.iconUrl?.let { com.nic.lgpower.core.AppIconCache.cacheIcon(this, app.id, it, relativeLanOrigin = lgOrigin) } }
+                                    picked.forEach { app -> app.iconUrl?.let { com.nic.lgpower.core.cache.AppIconCache.cacheIcon(this, app.id, it, relativeLanOrigin = lgOrigin) } }
                                 }
                             }
                         }

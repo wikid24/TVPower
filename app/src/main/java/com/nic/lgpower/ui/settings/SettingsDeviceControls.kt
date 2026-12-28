@@ -22,11 +22,11 @@ import androidx.recyclerview.widget.RecyclerView
 import com.nic.lgpower.BuildConfig
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
-import com.nic.lgpower.core.AppUpdater
+import com.nic.lgpower.core.update.AppUpdater
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.HeadlessIdleReaper
-import com.nic.lgpower.core.ReleaseNotes
+import com.nic.lgpower.core.update.ReleaseNotes
 import com.nic.lgpower.core.RemoteExtraButton
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
@@ -39,7 +39,7 @@ import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.roku.RokuClient
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
-import com.nic.lgpower.core.AppIconCache
+import com.nic.lgpower.core.cache.AppIconCache
 import com.nic.lgpower.devices.webos.WakeAction
 import com.nic.lgpower.quickaccess.NotificationMiniRemote
 import com.nic.lgpower.quickaccess.QuickAccessPrefs
@@ -207,14 +207,14 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     controlsBinder.refresh()
 
     val gyroSupported = com.nic.lgpower.ui.gestures.AirMouseController.isSupported(this)
-    val airMouseShown = com.nic.lgpower.core.AirMouseEngine.isEnabled(prefs, activeDev.id)
-    val airSensLabel = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(
+    val airMouseShown = com.nic.lgpower.ui.gestures.AirMouseEngine.isEnabled(prefs, activeDev.id)
+    val airSensLabel = com.nic.lgpower.ui.gestures.AirMouseEngine.sensitivityLabel(
         this,
-        com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, activeDev.id),
+        com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(prefs, activeDev.id),
     )
-    val airClickSizeLabel = com.nic.lgpower.core.AirMouseEngine.clickButtonSizeLabel(
+    val airClickSizeLabel = com.nic.lgpower.ui.gestures.AirMouseEngine.clickButtonSizeLabel(
         this,
-        com.nic.lgpower.core.AirMouseEngine.getClickButtonSize(prefs, activeDev.id),
+        com.nic.lgpower.ui.gestures.AirMouseEngine.getClickButtonSize(prefs, activeDev.id),
     )
     val switchPcShowAir = findViewById<Switch>(R.id.switch_pc_show_air_mouse)
     fun applyPcAirMouseRowVisibility(enabled: Boolean) {
@@ -232,7 +232,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
     switchPcShowAir.setOnCheckedChangeListener(null)
     switchPcShowAir.isChecked = airMouseShown
     switchPcShowAir.setOnCheckedChangeListener { _, checked ->
-        com.nic.lgpower.core.AirMouseEngine.setEnabled(prefs, activeDev.id, checked)
+        com.nic.lgpower.ui.gestures.AirMouseEngine.setEnabled(prefs, activeDev.id, checked)
         controlsBinder.refreshAirMouseFromExternal(checked)
         applyPcAirMouseRowVisibility(checked)
     }
@@ -413,7 +413,7 @@ internal fun SettingsActivity.refreshDeviceSpecificUi() {
         }
 
         // Per-device PC Scroll Wheel & Landscape side swap
-        val pcWheel = com.nic.lgpower.core.AirMouseEngine.getScrollWheelSide(prefs, pcId, activeDev.type)
+        val pcWheel = com.nic.lgpower.ui.gestures.AirMouseEngine.getScrollWheelSide(prefs, pcId, activeDev.type)
         findViewById<TextView>(R.id.tv_pc_scroll_wheel_value)?.text = getString(pcWheel.shortLabelRes)
 
         val landscapeSwapRow = findViewById<View>(R.id.row_pc_landscape_swap)

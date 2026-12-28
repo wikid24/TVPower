@@ -1,5 +1,7 @@
-package com.nic.lgpower.core
+package com.nic.lgpower.ui.gestures
 
+import com.nic.lgpower.core.SettingsBackup
+import com.nic.lgpower.core.TvStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

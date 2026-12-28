@@ -1,4 +1,4 @@
-package com.nic.lgpower.core
+package com.nic.lgpower.core.update
 
 /**
  * Newest first (recent releases kept in-app to avoid bloating DEX strings; full release history

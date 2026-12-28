@@ -1,4 +1,6 @@
-package com.nic.lgpower.ui.main
+package com.nic.lgpower.ui.main.media
+
+import com.nic.lgpower.ui.main.*
 
 import android.content.res.ColorStateList
 import android.graphics.Typeface

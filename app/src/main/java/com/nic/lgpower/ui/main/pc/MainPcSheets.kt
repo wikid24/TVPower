@@ -1,4 +1,6 @@
-package com.nic.lgpower.ui.main
+package com.nic.lgpower.ui.main.pc
+
+import com.nic.lgpower.ui.main.*
 
 import android.animation.ValueAnimator
 import android.app.ActivityManager

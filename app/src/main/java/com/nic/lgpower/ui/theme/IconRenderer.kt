@@ -10,7 +10,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.LruCache
-import com.nic.lgpower.core.IconFileCache
+import com.nic.lgpower.core.cache.IconFileCache
 import java.io.File
 
 /**

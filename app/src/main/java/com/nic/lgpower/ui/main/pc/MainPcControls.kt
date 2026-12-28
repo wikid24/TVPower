@@ -1,4 +1,6 @@
-package com.nic.lgpower.ui.main
+package com.nic.lgpower.ui.main.pc
+
+import com.nic.lgpower.ui.main.*
 
 import com.nic.lgpower.ui.confirmMessage
 import android.animation.ValueAnimator
@@ -153,7 +155,7 @@ internal fun MainActivity.refreshPcMouseButtonsVisibility() {
     val basePx = ((if (isLandscape) 36f else 40f) * d).toInt()
     val surfaceH = findViewById<View>(R.id.pc_touchpad_surface)?.height ?: 0
     val btnHeightPx = if (show && isAirMouseActive && !softKeyboardVisible) {
-        com.nic.lgpower.core.AirMouseEngine.getClickButtonSize(appPrefs, activeId).computeHeightPx(
+        com.nic.lgpower.ui.gestures.AirMouseEngine.getClickButtonSize(appPrefs, activeId).computeHeightPx(
             baseHeightPx = basePx,
             surfaceHeightPx = surfaceH,
             density = d,

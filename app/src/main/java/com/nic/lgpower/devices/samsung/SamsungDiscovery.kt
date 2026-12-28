@@ -1,7 +1,7 @@
 package com.nic.lgpower.devices.samsung
 
 import android.content.Context
-import com.nic.lgpower.core.AppIconCache
+import com.nic.lgpower.core.cache.AppIconCache
 import com.nic.lgpower.core.network.LanHostValidator
 import com.nic.lgpower.core.network.LanNetwork
 import com.nic.lgpower.devices.common.LanDiscovery

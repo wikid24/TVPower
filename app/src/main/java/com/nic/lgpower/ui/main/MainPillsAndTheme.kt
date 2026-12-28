@@ -1,5 +1,9 @@
 package com.nic.lgpower.ui.main
 
+import com.nic.lgpower.ui.main.pc.*
+
+import com.nic.lgpower.ui.main.media.*
+
 import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.CommandResult
 import com.nic.lgpower.devices.RemoteKey

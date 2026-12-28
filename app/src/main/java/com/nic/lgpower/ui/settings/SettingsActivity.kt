@@ -23,12 +23,12 @@ import com.nic.lgpower.BuildConfig
 import com.nic.lgpower.R
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
-import com.nic.lgpower.core.AppUpdater
+import com.nic.lgpower.core.update.AppUpdater
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.DeviceCapabilities
 import com.nic.lgpower.core.DeviceInputSource
 import com.nic.lgpower.core.HeadlessIdleReaper
-import com.nic.lgpower.core.ReleaseNotes
+import com.nic.lgpower.core.update.ReleaseNotes
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.androidtv.ShieldAdbClient
 import com.nic.lgpower.devices.androidtv.ShieldClient
@@ -181,13 +181,13 @@ class SettingsActivity : ComponentActivity() {
             onWakeActionClick = { openWakeActionPicker() },
             onChanged = {
                 val devId = TvStore.activeId(prefs)
-                tvPcAirMouseSens.text = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(
+                tvPcAirMouseSens.text = com.nic.lgpower.ui.gestures.AirMouseEngine.sensitivityLabel(
                     this,
-                    com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, devId),
+                    com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(prefs, devId),
                 )
-                tvPcAirMouseClickSize.text = com.nic.lgpower.core.AirMouseEngine.clickButtonSizeLabel(
+                tvPcAirMouseClickSize.text = com.nic.lgpower.ui.gestures.AirMouseEngine.clickButtonSizeLabel(
                     this,
-                    com.nic.lgpower.core.AirMouseEngine.getClickButtonSize(prefs, devId),
+                    com.nic.lgpower.ui.gestures.AirMouseEngine.getClickButtonSize(prefs, devId),
                 )
                 hubController.refreshSummaries()
             },
@@ -204,40 +204,40 @@ class SettingsActivity : ComponentActivity() {
         )
         findViewById<View>(R.id.row_pc_air_mouse_sensitivity).setOnClickListener {
             val devId = TvStore.activeId(prefs)
-            val cur = com.nic.lgpower.core.AirMouseEngine.getSensitivity(prefs, devId)
-            val items = com.nic.lgpower.core.AirMouseEngine.SENSITIVITY_PRESETS.map { preset ->
+            val cur = com.nic.lgpower.ui.gestures.AirMouseEngine.getSensitivity(prefs, devId)
+            val items = com.nic.lgpower.ui.gestures.AirMouseEngine.SENSITIVITY_PRESETS.map { preset ->
                 Triple(preset.multiplier.toString(), getString(preset.labelRes), kotlin.math.abs(preset.multiplier - cur) < 0.05f)
             }
             showPickerSheet(getString(R.string.settings_air_mouse_sensitivity), items) { picked ->
                 picked.toFloatOrNull()?.let { v ->
-                    com.nic.lgpower.core.AirMouseEngine.setSensitivity(prefs, devId, v)
-                    tvPcAirMouseSens.text = com.nic.lgpower.core.AirMouseEngine.sensitivityLabel(this, v)
-                    controlsBinder.refreshAirMouseFromExternal(com.nic.lgpower.core.AirMouseEngine.isEnabled(prefs, devId))
+                    com.nic.lgpower.ui.gestures.AirMouseEngine.setSensitivity(prefs, devId, v)
+                    tvPcAirMouseSens.text = com.nic.lgpower.ui.gestures.AirMouseEngine.sensitivityLabel(this, v)
+                    controlsBinder.refreshAirMouseFromExternal(com.nic.lgpower.ui.gestures.AirMouseEngine.isEnabled(prefs, devId))
                 }
             }
         }
         findViewById<View>(R.id.row_pc_air_mouse_click_size).setOnClickListener {
             val devId = TvStore.activeId(prefs)
-            val cur = com.nic.lgpower.core.AirMouseEngine.getClickButtonSize(prefs, devId)
-            val items = com.nic.lgpower.core.AirMouseEngine.ClickButtonSize.entries.map { preset ->
+            val cur = com.nic.lgpower.ui.gestures.AirMouseEngine.getClickButtonSize(prefs, devId)
+            val items = com.nic.lgpower.ui.gestures.AirMouseEngine.ClickButtonSize.entries.map { preset ->
                 Triple(preset.key, getString(preset.labelRes), preset == cur)
             }
             showPickerSheet(getString(R.string.settings_air_mouse_click_size), items) { picked ->
-                val chosen = com.nic.lgpower.core.AirMouseEngine.ClickButtonSize.fromKey(picked)
-                com.nic.lgpower.core.AirMouseEngine.setClickButtonSize(prefs, devId, chosen)
-                tvPcAirMouseClickSize.text = com.nic.lgpower.core.AirMouseEngine.clickButtonSizeLabel(this, chosen)
-                controlsBinder.refreshAirMouseFromExternal(com.nic.lgpower.core.AirMouseEngine.isEnabled(prefs, devId))
+                val chosen = com.nic.lgpower.ui.gestures.AirMouseEngine.ClickButtonSize.fromKey(picked)
+                com.nic.lgpower.ui.gestures.AirMouseEngine.setClickButtonSize(prefs, devId, chosen)
+                tvPcAirMouseClickSize.text = com.nic.lgpower.ui.gestures.AirMouseEngine.clickButtonSizeLabel(this, chosen)
+                controlsBinder.refreshAirMouseFromExternal(com.nic.lgpower.ui.gestures.AirMouseEngine.isEnabled(prefs, devId))
             }
         }
         findViewById<View>(R.id.row_pc_scroll_wheel)?.setOnClickListener {
             val dev = TvStore.active(prefs) ?: return@setOnClickListener
-            val cur = com.nic.lgpower.core.AirMouseEngine.getScrollWheelSide(prefs, dev.id, dev.type)
-            val items = com.nic.lgpower.core.AirMouseEngine.ScrollWheelSide.entries.map { side ->
+            val cur = com.nic.lgpower.ui.gestures.AirMouseEngine.getScrollWheelSide(prefs, dev.id, dev.type)
+            val items = com.nic.lgpower.ui.gestures.AirMouseEngine.ScrollWheelSide.entries.map { side ->
                 Triple(side.key, getString(side.shortLabelRes), side == cur)
             }
             showPickerSheet(getString(R.string.settings_scroll_wheel), items) { picked ->
-                val chosen = com.nic.lgpower.core.AirMouseEngine.ScrollWheelSide.fromKey(picked)
-                com.nic.lgpower.core.AirMouseEngine.setScrollWheelSide(prefs, dev.id, chosen)
+                val chosen = com.nic.lgpower.ui.gestures.AirMouseEngine.ScrollWheelSide.fromKey(picked)
+                com.nic.lgpower.ui.gestures.AirMouseEngine.setScrollWheelSide(prefs, dev.id, chosen)
                 findViewById<TextView>(R.id.tv_pc_scroll_wheel_value)?.text = getString(chosen.shortLabelRes)
             }
         }
@@ -313,8 +313,8 @@ class SettingsActivity : ComponentActivity() {
             }
             AppExecutors.io {
                 chosen.forEach { app ->
-                    if (!app.iconUrl.isNullOrEmpty() && com.nic.lgpower.core.AppIconCache.loadCachedIcon(this, app.id) == null)
-                        com.nic.lgpower.core.AppIconCache.cacheIcon(this, app.id, app.iconUrl, authHeader, lanOrigin)
+                    if (!app.iconUrl.isNullOrEmpty() && com.nic.lgpower.core.cache.AppIconCache.loadCachedIcon(this, app.id) == null)
+                        com.nic.lgpower.core.cache.AppIconCache.cacheIcon(this, app.id, app.iconUrl, authHeader, lanOrigin)
                 }
             }
         }

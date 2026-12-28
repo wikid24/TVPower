@@ -36,7 +36,9 @@ TVPower/
 `TvPowerApp.kt` is the single root `Application` class; every other production file lives cleanly inside one of 4 top-level feature domains:
 
 ### 1. `core/` — App-Wide Infrastructure
-- **`core/`** — app-wide primitives & maintenance: `TvStore.kt`, `RemotePrefs.kt` (`RemotePrefs`, `RightPill`), `DevicePrefKeys.kt`, `LevelWriteQueue.kt`, `AirMouseEngine.kt`, `DeviceCapabilities.kt`, `RemoteExtras.kt`, `DemoMode.kt`, `DevDiagnostics.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`, `DeviceShortcutCodec`), `IconFileCache.kt`, `AppIconCache.kt`, `AppLocaleManager.kt`, `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`, `AppUpdater.kt`, `ReleaseNotes.kt`
+- **`core/`** — app-wide primitives & persistence: `TvStore.kt`, `RemotePrefs.kt` (`RemotePrefs`, `RightPill`), `DevicePrefKeys.kt`, `LevelWriteQueue.kt`, `DeviceCapabilities.kt`, `RemoteExtras.kt`, `DemoMode.kt`, `DevDiagnostics.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`, `DeviceShortcutCodec`), `AppLocaleManager.kt`, `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`
+- **`core/cache/`** — device-agnostic icon fetching & in-memory/disk bitmap caching: `AppIconCache.kt`, `IconFileCache.kt`
+- **`core/update/`** — GitHub release checker, APK download/signature verification, and in-app changelog: `AppUpdater.kt`, `ReleaseNotes.kt`
 - **`core/network/`** — all LAN, VPN (Tailscale / WireGuard), HTTP, Wi-Fi, WoL & home-network detection: `AppHttp.kt`, `NoDelaySocketFactory.kt`, `LanNetwork.kt`, `LanHostValidator.kt`, `NetworkIdentifiers.kt` (`macList`, `sameUdn`, `scrubAddresses`), `LowLatencyWifi.kt`, `WakeOnLan.kt`, `HomeNetworkDetector.kt`
 
 ### 2. `devices/` — Pure Device Protocols, Discovery, Clients & Drivers (Zero UI / QuickAccess / `R.*`)
@@ -68,8 +70,10 @@ Shared background execution & services backing home-screen widgets and the Lock 
 
 ### 4. `ui/` — Presentation Layer
 All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen Widgets:
-- `ui/main/` — `MainActivity.kt`, `MainState.kt`, `MainDeviceModes.kt`, `MainDeviceWatchers.kt`, `MainAirMouse.kt`, `MainExtrasBar.kt`, `MainPillsAndTheme.kt`, `MainPillsInput.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainDevTools.kt`, `MainVoice.kt`, `MainMediaLibrary.kt`, `MainMediaNowPlaying.kt`, `MainMediaExpandedPlayer.kt`, `MainMediaTracks.kt`, `MainPcControls.kt`, `MainPcLandscape.kt`, `MainPcMedia.kt`, `MainPcSheets.kt`
-- `ui/gestures/` — touch-surface & gyroscope handlers: `PointerSink.kt` (`PointerSink`, `PointerSinks`, `AirMouseSessionHost`), `LgTouchpadGesture.kt`, `ShieldTouchpadGesture.kt`, `SwipePadGesture.kt`, `PcTouchpadGesture.kt`, `AirMouseController.kt`
+- `ui/main/` — `MainActivity.kt`, `MainState.kt`, `MainDeviceModes.kt`, `MainDeviceWatchers.kt`, `MainAirMouse.kt`, `MainExtrasBar.kt`, `MainPillsAndTheme.kt`, `MainPillsInput.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainDevTools.kt`, `MainVoice.kt`
+  - `ui/main/media/` — Kodi, Plex & Jellyfin sheets and Now Playing UI: `MainMediaLibrary.kt`, `MainMediaNowPlaying.kt`, `MainMediaExpandedPlayer.kt`, `MainMediaTracks.kt`
+  - `ui/main/pc/` — PC Remote portrait/landscape controls, media/audio strip & shortcut sheets: `MainPcControls.kt`, `MainPcLandscape.kt`, `MainPcMedia.kt`, `MainPcSheets.kt`
+- `ui/gestures/` — touch-surface & gyroscope handlers: `AirMouseEngine.kt`, `AirMouseController.kt`, `PointerSink.kt` (`PointerSink`, `PointerSinks`, `AirMouseSessionHost`), `LgTouchpadGesture.kt`, `ShieldTouchpadGesture.kt`, `SwipePadGesture.kt`, `PcTouchpadGesture.kt`
 - `ui/quickpad/` — floating bottom-sheet overlay launched from widgets & Lock Screen Remote: `QuickPadActivity.kt`, `QuickPadPanels.kt`
 - `ui/widgets/` — unified home-screen widgets: `WidgetModels.kt`, `WidgetProviders.kt`, `WidgetRenderer.kt`, `WidgetActionReceiver.kt`, `WidgetConnectionStatus.kt`, `WidgetConfigActivity.kt`, `WidgetConfigPreviews.kt`, `WidgetConfigPickers.kt`
 - `ui/pc/` — PC dialogs, visual shortcut editor & Hybrid Gamepad: `PcAppPickerDialog.kt`, `PcShortcutDialog.kt`, `PcShortcutsVisualEditor.kt`, `WifiPcPairDialog.kt`, `GamepadActivity.kt`, `GamepadView.kt`

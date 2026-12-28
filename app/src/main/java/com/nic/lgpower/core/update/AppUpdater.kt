@@ -1,4 +1,4 @@
-package com.nic.lgpower.core
+package com.nic.lgpower.core.update
 
 import android.content.Context
 import android.os.Build

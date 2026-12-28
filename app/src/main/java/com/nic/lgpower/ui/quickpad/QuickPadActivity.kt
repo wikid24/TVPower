@@ -24,7 +24,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
 import com.nic.lgpower.R
-import com.nic.lgpower.core.AirMouseEngine
+import com.nic.lgpower.ui.gestures.AirMouseEngine
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.DemoMode

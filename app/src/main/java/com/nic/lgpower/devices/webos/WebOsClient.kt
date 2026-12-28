@@ -1507,6 +1507,6 @@ class WebOsClient(
                 lower.contains("no such method")
         }
 
-        fun brandColor(appId: String): Int? = com.nic.lgpower.core.AppIconCache.brandColor(appId)
+        fun brandColor(appId: String): Int? = com.nic.lgpower.core.cache.AppIconCache.brandColor(appId)
     }
 }

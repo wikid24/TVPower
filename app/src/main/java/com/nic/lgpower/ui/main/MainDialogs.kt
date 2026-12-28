@@ -1,5 +1,7 @@
 package com.nic.lgpower.ui.main
 
+import com.nic.lgpower.ui.main.pc.*
+
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
