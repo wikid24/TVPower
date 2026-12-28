@@ -51,7 +51,7 @@ object YeelightDriver : SmartDeviceDriver {
         }
     }
 
-    fun bindContext(context: Context) {
+    override fun bindContext(context: Context) {
         appContext = context.applicationContext
     }
 

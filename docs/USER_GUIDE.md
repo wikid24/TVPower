@@ -1,6 +1,6 @@
 # TV Power — User Guide
 
-Fast, ad-free, open-source Android remote for your TVs, streamers, media centers, PCs, and Yeelight smart lights — 100% local LAN/Bluetooth with zero accounts or tracking.
+Fast, ad-free, open-source Android remote for your TVs, streamers, media centers, PCs, Home Assistant, and Yeelight smart lights — 100% local LAN/Bluetooth with zero accounts or tracking.
 
 ## Table of Contents
 
@@ -11,7 +11,7 @@ Fast, ad-free, open-source Android remote for your TVs, streamers, media centers
 5. [PC Control (Wi-Fi & Bluetooth)](#5-pc-control-wi-fi--bluetooth)
 6. [PC Server (Windows & Linux)](#6-pc-server-windows--linux)
 7. [Widgets, QuickPad & Lock Screen](#7-widgets-quickpad--lock-screen)
-8. [Smart Lights (Yeelight LAN)](#8-smart-lights-yeelight-lan)
+8. [Smart Home (Home Assistant & Yeelight LAN)](#8-smart-home-home-assistant--yeelight-lan)
 9. [Settings, Themes & Backup](#9-settings-themes--backup)
 10. [Troubleshooting & Battery](#10-troubleshooting--battery)
 
@@ -47,6 +47,7 @@ Fast, ad-free, open-source Android remote for your TVs, streamers, media centers
 | **PC over Wi-Fi** | UDP `47890` | Run **PC Server** + 6-digit PIN | Sub-ms trackpad, Air Mouse, keyboard, Audio Switcher, Now Playing, Gamepad, Apps/Steam, WoL, HDMI Link |
 | **PC over Bluetooth** | BT Scan | Pair from inside TV Power | Native Bluetooth HID trackpad, Air Mouse, keyboard, Couch Remote *(works offline)* |
 | **Yeelight Lights** | LAN | Enable **LAN Control** in Yeelight app | Bulbs, room groups, brightness, color temp, RGB & scenes |
+| **Home Assistant** | mDNS `_home-assistant._tcp.` | **Long-Lived Access Token** (`8123`) | Lights (brightness, color temp, RGB), switches, plugs, blinds, scenes & scripts with single-request batch refresh |
 
 </details>
 
@@ -167,8 +168,15 @@ Download the standalone Rust companion from [GitHub Releases](../../releases/lat
 
 ---
 
-## 8. Smart Lights (Yeelight LAN)
+## 8. Smart Home (Home Assistant & Yeelight LAN)
 
+### Home Assistant
+1. In Home Assistant, open **Profile › Security › Long-lived access tokens** and create a token for TV Power.
+2. In TV Power, tap **Add Device** and select your discovered **Home Assistant** server *(or open **Add Smart Lights › Connect Home Assistant** / enter `IP:8123` manually)*.
+3. Paste your token, tap **Connect**, filter or search your entities, and import the lights, switches, plugs, fans, blinds/covers, scenes, or scripts you want to control.
+4. Organize imported devices into **Room Groups**, adjust brightness/color temp/RGB, and trigger devices or scenes from the app, **Quick Action widgets**, or **Lock Screen Remote**.
+
+### Yeelight LAN
 1. In the **Yeelight** app, open each bulb › **Settings › LAN Control** → **On**.
 2. In TV Power, tap **Add Device › Smart Lights** and scan for bulbs.
 3. Toggle bulbs, adjust brightness/color temp/RGB, organize **Room Groups**, and save 1-tap **Scenes** *(also triggerable from Quick Action widgets)*.

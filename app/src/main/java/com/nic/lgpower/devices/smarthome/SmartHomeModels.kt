@@ -145,9 +145,12 @@ interface SmartDeviceDriver {
     val supportedKinds: Set<SmartDeviceKind>
     val setupHint: String
 
+    fun bindContext(context: Context) {}
     fun discover(context: Context, timeoutMs: Long = 2200L): List<SmartDiscoveredDevice>
     fun probeManual(host: String, port: Int = defaultPort): SmartDiscoveredDevice?
     fun fetchState(device: SmartDevice): SmartDeviceState?
+    /** Optional single-request batch refresh for bridge/hub drivers (e.g. Home Assistant). */
+    fun fetchStatesBatch(devices: List<SmartDevice>): Map<String, SmartDeviceState>? = null
     fun sendCommand(device: SmartDevice, command: SmartCommand): Boolean
     fun closeAll() {}
 }
@@ -161,12 +164,18 @@ object SmartDriverRegistry {
 
     init {
         register(YeelightDriver)
+        register(HomeAssistantDriver)
     }
 
     fun register(driver: SmartDeviceDriver) {
         if (drivers.none { it.driverId == driver.driverId }) {
             drivers.add(driver)
         }
+    }
+
+    fun bindContext(context: Context) {
+        val appCtx = context.applicationContext
+        drivers.forEach { runCatching { it.bindContext(appCtx) } }
     }
 
     fun all(): List<SmartDeviceDriver> = drivers.toList()

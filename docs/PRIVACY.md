@@ -1,8 +1,8 @@
 # TV Power — Privacy Policy
 
-*Last updated: 24 December 2026*
+*Last updated: 28 December 2026*
 
-TV Power is a free, open-source Android remote control app for **LG webOS TVs**, **Samsung Smart TVs**, **Sony Bravia TVs**, **Vizio SmartCast TVs**, **Roku TVs & streaming devices**, **Amazon Fire TV**, **Android TV / Google TV**, **NVIDIA Shield**, **Kodi**, **Plex**, **Jellyfin**, **PCs (mouse & keyboard over Wi-Fi or Bluetooth)**, and **Smart Lights (Yeelight LAN)**.
+TV Power is a free, open-source Android remote control app for **LG webOS TVs**, **Samsung Smart TVs**, **Sony Bravia TVs**, **Vizio SmartCast TVs**, **Roku TVs & streaming devices**, **Amazon Fire TV**, **Android TV / Google TV**, **NVIDIA Shield**, **Kodi**, **Plex**, **Jellyfin**, **PCs (mouse & keyboard over Wi-Fi or Bluetooth)**, and **Smart Home (Home Assistant & Yeelight LAN)**.
 
 > **Summary:** TV Power does **not** collect, track, sell, or share any personal data. It has no user accounts, no analytics, no advertising, and no developer-operated servers.
 
@@ -13,8 +13,8 @@ TV Power is a free, open-source Android remote control app for **LG webOS TVs**,
 All app data is stored locally in the app's private storage on your phone. Android's automatic cloud backup and device-to-device credential transfer are explicitly disabled (`android:allowBackup="false"`, `android:dataExtractionRules`) so pairing credentials are never uploaded without your action. Specifically, the app stores:
 
 - **Saved device profiles** — device names, types, local IP addresses, MAC addresses (for Wake-on-LAN and Bluetooth pairing), and discovery identifiers (such as UDN).
-- **Local pairing credentials** — pairing tokens and keys issued by your own devices so you do not have to re-pair every time (LG webOS client key, Samsung Tizen token, Sony PSK, Vizio PIN token, Android TV / Shield mutual-TLS client certificate and private key, Kodi/Jellyfin local credentials, and Wi-Fi PC Server pairing token).
-- **Smart Lights configuration** — local bulb IP addresses and ports, custom light names, room groups, and your saved lighting presets.
+- **Local pairing credentials** — pairing tokens and keys issued by your own devices so you do not have to re-pair every time (LG webOS client key, Samsung Tizen token, Sony PSK, Vizio PIN token, Android TV / Shield mutual-TLS client certificate and private key, Kodi/Jellyfin local credentials, Home Assistant Long-Lived Access Token, and Wi-Fi PC Server pairing token).
+- **Smart Home configuration** — local Home Assistant server URL & imported entity IDs, Yeelight bulb IP addresses and ports, custom names, room groups, and your saved lighting presets.
 - **Shortcuts & cached icons** — configured TV/Shield app shortcuts, custom PC keyboard shortcuts and categories, Hybrid Gamepad mappings, and locally cached app icons.
 - **Appearance & remote preferences** — built-in theme selection, per-device accent colors, default navigation pad, Air Mouse & scroll wheel preferences, landscape layout preferences, home-screen widget layouts, Lock Screen Remote preferences, and app language.
 - **Local home-network fingerprint** — an anonymized local subnet/gateway fingerprint stored only on your phone so the optional Lock Screen Remote and home-screen widgets can automatically pause or hide when you leave home. No Wi-Fi SSID or location data is collected.
@@ -31,7 +31,7 @@ TV Power includes an optional, account-free Backup & Restore feature. Backup fil
 
 ## Local network, VPN, Bluetooth, Microphone & IR communication
 
-- **Local Wi-Fi (LAN) & private VPNs:** Remote control traffic goes directly between your phone and your own devices on your local network (or your own private Tailscale / WireGuard VPN) — LG webOS WebSockets, Samsung Tizen WebSockets/REST, Sony Bravia IP Control, Vizio SmartCast HTTPS, Roku ECP (`8060`), Amazon Fire TV ADB (`5555`), Android TV / NVIDIA Shield mutual-TLS Remote Protocol v2 (`6466`) & Companion control (`8987`), Kodi/Plex/Jellyfin local APIs, encrypted Wi-Fi PC Server (ChaCha20-Poly1305 AEAD TCP & HMAC-SHA256 UDP), Smart Lights (Yeelight UDP/TCP `55443`), and Wake-on-LAN magic packets.
+- **Local Wi-Fi (LAN) & private VPNs:** Remote control traffic goes directly between your phone and your own devices on your local network (or your own private Tailscale / WireGuard VPN) — LG webOS WebSockets, Samsung Tizen WebSockets/REST, Sony Bravia IP Control, Vizio SmartCast HTTPS, Roku ECP (`8060`), Amazon Fire TV ADB (`5555`), Android TV / NVIDIA Shield mutual-TLS Remote Protocol v2 (`6466`) & Companion control (`8987`), Kodi/Plex/Jellyfin local APIs, encrypted Wi-Fi PC Server (ChaCha20-Poly1305 AEAD TCP & HMAC-SHA256 UDP), Smart Home (Home Assistant local REST API port `8123` & Yeelight UDP/TCP `55443`), and Wake-on-LAN magic packets.
 - **Bluetooth HID:** When using Bluetooth PC mode, your phone connects directly to your paired PC as a standard Bluetooth wireless mouse and keyboard. No input leaves your phone and PC.
 - **Voice Search microphone (NVIDIA Shield):** If you grant microphone permission and tap **Voice** on NVIDIA Shield, live 8 kHz PCM audio is streamed directly over mutual-TLS (`port 6466`) to your own Shield while the listening sheet is open, and stops immediately when you finish, dismiss, or leave the app. Audio is never saved to disk or sent to any developer server.
 - **Infrared (IR):** On phones with an IR blaster, optional IR codes (such as power, OK, or service menu codes) are transmitted directly from the phone to your TV.

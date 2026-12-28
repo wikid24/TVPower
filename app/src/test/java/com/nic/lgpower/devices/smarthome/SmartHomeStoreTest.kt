@@ -198,5 +198,34 @@ class SmartHomeStoreTest {
         assertEquals(3000, offSummary.avgColorTemp)
     }
 
+    @Test
+    fun upsertDevices_preservesMultipleBridgeEntitiesSharingSameHostAndPort() {
+        val prefs = fakePrefs()
+        val profile = SmartHomeStore.ensureLightsProfile(prefs, "Lights")
+        val haLamp = SmartDevice(
+            id = "ha:light.living_room",
+            name = "Living Room",
+            driverId = HomeAssistantProto.DRIVER_ID,
+            kind = SmartDeviceKind.LIGHT,
+            host = "192.168.1.50",
+            port = 8123,
+            extra = mapOf(HomeAssistantProto.EXTRA_ENTITY_ID to "light.living_room"),
+        )
+        val haSwitch = SmartDevice(
+            id = "ha:switch.tv_plug",
+            name = "TV Plug",
+            driverId = HomeAssistantProto.DRIVER_ID,
+            kind = SmartDeviceKind.PLUG,
+            host = "192.168.1.50",
+            port = 8123,
+            extra = mapOf(HomeAssistantProto.EXTRA_ENTITY_ID to "switch.tv_plug"),
+        )
+
+        SmartHomeStore.upsertDevices(prefs, profile.id, listOf(haLamp, haSwitch))
+        val saved = SmartHomeStore.loadDevices(prefs, profile.id)
+        assertEquals(2, saved.size)
+        assertEquals(setOf("ha:light.living_room", "ha:switch.tv_plug"), saved.map { it.id }.toSet())
+    }
+
     private fun fakePrefs(): SharedPreferences = com.nic.lgpower.testutil.InMemorySharedPreferences()
 }

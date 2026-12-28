@@ -57,7 +57,7 @@ Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Prot
 - `devices/plex/` — `PlexDriver.kt`, `PlexClient.kt`, `PlexProto.kt`, `PlexDiscovery.kt`
 - `devices/jellyfin/` — `JellyfinDriver.kt`, `JellyfinClient.kt`, `JellyfinProto.kt`, `JellyfinDiscovery.kt`
 - `devices/pc/` — `WifiPcDriver.kt`, `BluetoothPcDriver.kt`, `WifiPcClient.kt`, `WifiPcProto.kt`, `WifiPcCrypto.kt`, `WifiPcDiscovery.kt`, `BluetoothHidClient.kt`, `HidProtocol.kt`, `PcInputSink.kt`, `PcKeyboardLogic.kt`, `PcModePrefs.kt`, `PcShortcutStore.kt`, `GamepadModels.kt`
-- `devices/smarthome/` — `SmartHomeModels.kt`, `SmartHomeStore.kt`, `SmartHomeController.kt`, `YeelightDriver.kt`, `YeelightProto.kt`
+- `devices/smarthome/` — `SmartHomeModels.kt`, `SmartHomeStore.kt`, `SmartHomeController.kt`, `YeelightDriver.kt`, `YeelightProto.kt`, `HomeAssistantDriver.kt`, `HomeAssistantProto.kt`
 
 ### 3. `quickaccess/` — Headless Background Controls & Services
 Shared background execution & services backing home-screen widgets and the Lock Screen Remote:
@@ -75,7 +75,7 @@ All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen
 - `ui/quickpad/` — floating bottom-sheet overlay launched from widgets & Lock Screen Remote: `QuickPadActivity.kt`, `QuickPadPanels.kt`
 - `ui/widgets/` — unified home-screen widgets: `WidgetModels.kt`, `WidgetProviders.kt`, `WidgetRenderer.kt`, `WidgetActionReceiver.kt`, `WidgetConnectionStatus.kt`, `WidgetConfigActivity.kt`, `WidgetConfigPreviews.kt`, `WidgetConfigPickers.kt`
 - `ui/pc/` — PC dialogs, visual shortcut editor & Hybrid Gamepad: `PcAppPickerDialog.kt`, `PcShortcutDialog.kt`, `PcShortcutsVisualEditor.kt`, `WifiPcPairDialog.kt`, `GamepadActivity.kt`, `GamepadView.kt`
-- `ui/smarthome/` — Smart Lights UI & sheets: `SmartHomeUi.kt`, `SmartHomePanel.kt`, `SmartHomeControlSheet.kt`, `SmartHomePresetDialogs.kt`, `SmartHomeScanDialog.kt`
+- `ui/smarthome/` — Smart Lights & Home Assistant UI & sheets: `SmartHomeUi.kt`, `SmartHomePanel.kt`, `SmartHomeControlSheet.kt`, `SmartHomePresetDialogs.kt`, `SmartHomeScanDialog.kt`, `HomeAssistantConnectDialog.kt`
 - `ui/settings/` — `SettingsActivity.kt`, `SettingsHub.kt`, `SettingsAppearance.kt`, `SettingsDeviceControls.kt`, `DeviceControlsBinder.kt`, `SettingsQuickAccess.kt`, `SettingsBackupUi.kt`, `AppUpdaterUi.kt`, `UpdateInstallReceiver.kt`, `DeviceDetailActivity.kt`, `DeviceOrderAdapter.kt`, `AppGridAdapter.kt`, `ReleaseNotesDialog.kt`, `FeedbackLinks.kt`
 - `ui/setup/` — `SetupActivity.kt`, `SetupDiscovery.kt`, `SetupPairingFlows.kt`, `SetupMediaPairingFlows.kt`, `SetupBluetoothPc.kt`, `SetupQuickConfig.kt`
 - `ui/theme/` — `ThemeConfig.kt`, `ThemeManager.kt`, `ColorUtil.kt`, `ColorPickerDialog.kt`, `IconRenderer.kt`, `SystemBars.kt`, plus `ui/DeviceUiLabels.kt` for localized labels of UI-agnostic `devices/` enums

@@ -33,10 +33,14 @@ import com.nic.lgpower.devices.roku.RokuDiscovery
 import com.nic.lgpower.devices.samsung.SamsungDiscovery
 import com.nic.lgpower.devices.samsung.SamsungProto
 import com.nic.lgpower.devices.smarthome.SmartDiscoveredDevice
+import com.nic.lgpower.devices.smarthome.HomeAssistantDriver
+import com.nic.lgpower.devices.smarthome.HomeAssistantProto
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.devices.smarthome.YeelightDriver
 import com.nic.lgpower.devices.smarthome.YeelightProto
+import com.nic.lgpower.ui.smarthome.SmartHomeUi
+import com.nic.lgpower.ui.smarthome.showHomeAssistantConnectDialog
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.devices.webos.WebOsDiscovery
 import com.nic.lgpower.ui.main.MainActivity
@@ -93,7 +97,7 @@ internal fun SetupActivity.startDiscovery() {
             }
         }
 
-        val latch = java.util.concurrent.CountDownLatch(12)
+        val latch = java.util.concurrent.CountDownLatch(13)
         fun launchProbe(block: () -> Unit) {
             AppExecutors.io {
                 try {
@@ -205,6 +209,14 @@ internal fun SetupActivity.startDiscovery() {
             if (foundLights.isNotEmpty()) {
                 val countLabel = resources.getQuantityString(R.plurals.setup_lights_found_count, foundLights.size, foundLights.size)
                 recordDevices(listOf(DiscoveredDevice("lan", getString(R.string.setup_lights_row_title_fmt, countLabel), null, TvStore.TYPE_SMART_HOME)))
+            }
+        }
+        launchProbe {
+            val haHubs = HomeAssistantDriver.discoverHubs(this, timeoutMs = 2200L)
+            if (haHubs.isNotEmpty()) {
+                recordDevices(haHubs.map { hub ->
+                    DiscoveredDevice(hub.endpoint.baseUrl, hub.name, null, TvStore.TYPE_SMART_HOME)
+                })
             }
         }
         latch.await()
@@ -320,8 +332,10 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>, scanning:
                     it.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                     // Freeze the scan immediately on tap so late arrivals can't interfere or double-trigger
                     discoveryGen.incrementAndGet()
+                    val isHaHub = dev.type == TvStore.TYPE_SMART_HOME &&
+                        (dev.ip.startsWith("http://") || dev.ip.startsWith("https://"))
                     when (dev.type) {
-                        TvStore.TYPE_SMART_HOME -> openSmartLightsSetup(discoveredSmartLights)
+                        TvStore.TYPE_SMART_HOME -> if (isHaHub) openHomeAssistantSetup(dev.ip) else openSmartLightsSetup(discoveredSmartLights)
                         TvStore.TYPE_SAMSUNG -> selectSamsung(dev.ip, dev.name)
                         TvStore.TYPE_ROKU -> selectRoku(dev.ip, dev.name)
                         TvStore.TYPE_FIRE_TV -> selectFireTv(dev.ip, dev.name)
@@ -338,8 +352,10 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>, scanning:
                 }
             }
         }
+        val isHaHubRow = dev.type == TvStore.TYPE_SMART_HOME &&
+            (dev.ip.startsWith("http://") || dev.ip.startsWith("https://"))
         val typeTag = when (dev.type) {
-            TvStore.TYPE_SMART_HOME -> "Yeelight LAN"
+            TvStore.TYPE_SMART_HOME -> if (isHaHubRow) "Home Assistant" else "Yeelight LAN"
             TvStore.TYPE_SAMSUNG -> "Samsung TV"
             TvStore.TYPE_ROKU -> if (rokuInfos[dev.ip]?.isTv == true) "Roku TV" else "Roku"
             TvStore.TYPE_FIRE_TV -> "Amazon Fire TV"
@@ -363,7 +379,7 @@ internal fun SetupActivity.showTvList(devices: List<DiscoveredDevice>, scanning:
             })
             addView(TextView(this@showTvList).apply {
                 text = when {
-                    dev.type == TvStore.TYPE_SMART_HOME -> getString(R.string.setup_lights_row_sub_fmt, typeTag)
+                    dev.type == TvStore.TYPE_SMART_HOME && !isHaHubRow -> getString(R.string.setup_lights_row_sub_fmt, typeTag)
                     else -> "$typeTag · ${dev.ip}"
                 }
                 textSize = 13f
@@ -507,6 +523,10 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
                 field.hint = "192.168.1.x or 192.168.1.x:8096"
                 field.keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.:")
             }
+            TvStore.TYPE_SMART_HOME -> {
+                field.hint = "192.168.1.x or 192.168.1.x:8123"
+                field.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            }
             else -> {
                 field.hint = "192.168.1.x"
                 field.keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.")
@@ -573,6 +593,7 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
             TvStore.TYPE_KODI -> com.nic.lgpower.devices.kodi.KodiProto.parseEndpoint(ip) != null
             TvStore.TYPE_PLEX -> com.nic.lgpower.devices.plex.PlexProto.parseEndpoint(ip) != null
             TvStore.TYPE_JELLYFIN -> com.nic.lgpower.devices.jellyfin.JellyfinProto.parseEndpoint(ip) != null
+            TvStore.TYPE_SMART_HOME -> HomeAssistantProto.parseEndpoint(ip) != null || com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)
             else -> com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)
         }
         if (validHost) {
@@ -594,12 +615,31 @@ internal fun SetupActivity.setupManualEntry(theme: ThemeConfig, d: Float) {
                 else -> selectTv(ip)
             }
         } else {
-            val portAllowed = manualType == TvStore.TYPE_KODI || manualType == TvStore.TYPE_PLEX || manualType == TvStore.TYPE_JELLYFIN
+            val portAllowed = manualType == TvStore.TYPE_KODI ||
+                manualType == TvStore.TYPE_PLEX ||
+                manualType == TvStore.TYPE_JELLYFIN ||
+                manualType == TvStore.TYPE_SMART_HOME
             field.error = getString(if (portAllowed) R.string.setup_err_valid_lan_ip_port else R.string.setup_err_valid_ipv4)
         }
     }
     connect.setOnClickListener { go() }
     field.setOnEditorActionListener { _, _, _ -> go(); true }
+}
+
+internal fun SetupActivity.openHomeAssistantSetup(serverUrl: String?) {
+    if (addCancelled) return
+    val profile = SmartHomeStore.ensureLightsProfile(prefs, "Lights")
+    SmartHomeUi.showHomeAssistantConnectDialog(
+        activity = this,
+        prefs = prefs,
+        profileId = profile.id,
+        initialServerUrl = serverUrl,
+        onSaved = {
+            if (addCancelled || isFinishing || isDestroyed) return@showHomeAssistantConnectDialog
+            showPairingScreen("Home Assistant", connecting = false, deviceType = TvStore.TYPE_SMART_HOME)
+            showSuccess("lan", TvStore.TYPE_SMART_HOME, profile.name, alreadySavedDevice = profile)
+        },
+    )
 }
 
 internal fun SetupActivity.openSmartLightsSetup(found: List<SmartDiscoveredDevice>) {
@@ -618,20 +658,26 @@ internal fun SetupActivity.openSmartLightsSetup(found: List<SmartDiscoveredDevic
 }
 
 internal fun SetupActivity.addManualSmartLight(ip: String, field: android.widget.EditText) {
-    if (!YeelightProto.isPrivateIpv4(ip)) {
+    val clean = ip.trim()
+    val looksLikeHa = clean.contains("://") || clean.contains(':') || !YeelightProto.isPrivateIpv4(clean)
+    if (looksLikeHa && HomeAssistantProto.parseEndpoint(clean) != null) {
+        openHomeAssistantSetup(clean)
+        return
+    }
+    if (!YeelightProto.isPrivateIpv4(clean)) {
         field.error = getString(R.string.setup_err_local_lan_ipv4)
         return
     }
-    Toast.makeText(this, getString(R.string.setup_connecting_yeelight_fmt, ip), Toast.LENGTH_SHORT).show()
+    Toast.makeText(this, getString(R.string.setup_connecting_yeelight_fmt, clean), Toast.LENGTH_SHORT).show()
     AppExecutors.io {
         YeelightDriver.bindContext(this)
-        val probed = YeelightDriver.probeManual(ip)
+        val probed = YeelightDriver.probeManual(clean)
         runOnUiThread {
             if (addCancelled || isFinishing || isDestroyed) return@runOnUiThread
             if (probed != null) {
                 openSmartLightsSetup(listOf(probed))
             } else {
-                field.error = getString(R.string.lights_err_no_yeelight_fmt, ip)
+                field.error = getString(R.string.lights_err_no_yeelight_fmt, clean)
             }
         }
     }

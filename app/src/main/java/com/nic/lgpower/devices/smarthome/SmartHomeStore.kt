@@ -57,7 +57,16 @@ object SmartHomeStore {
         if (incoming.isEmpty()) return loadDevices(prefs, profileId)
         val current = loadDevices(prefs, profileId).toMutableList()
         for (dev in incoming) {
-            val idx = current.indexOfFirst { it.id == dev.id || (it.driverId == dev.driverId && it.host == dev.host && it.port == dev.port) }
+            val isBridgeEntity = !dev.extra[HomeAssistantProto.EXTRA_ENTITY_ID].isNullOrBlank()
+            val idx = current.indexOfFirst {
+                it.id == dev.id || (
+                    !isBridgeEntity &&
+                        it.extra[HomeAssistantProto.EXTRA_ENTITY_ID].isNullOrBlank() &&
+                        it.driverId == dev.driverId &&
+                        it.host == dev.host &&
+                        it.port == dev.port
+                    )
+            }
             if (idx >= 0) {
                 val existing = current[idx]
                 current[idx] = existing.copy(

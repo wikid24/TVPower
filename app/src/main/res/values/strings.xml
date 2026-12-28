@@ -766,7 +766,7 @@
     <string name="lights_add_light_btn">+ Add Light</string>
     <string name="lights_drop_pull_out_fmt">Drop here to pull %1$s out of %2$s</string>
     <string name="lights_empty_title">No Smart Lights Yet</string>
-    <string name="lights_empty_body">Scan your Wi-Fi network for Yeelight bulbs, or add one by IP.\n\nTip: Enable LAN Control for each bulb in the Yeelight app first.</string>
+    <string name="lights_empty_body">Scan your Wi-Fi network for Yeelight bulbs, add one by IP, or connect your local Home Assistant server.</string>
     <string name="lights_scan_btn">Scan for Lights</string>
     <string name="lights_drag_to_group_toast_fmt">Drag a light onto %1$s to add it</string>
     <string name="lights_edit_group_desc_fmt">Edit &amp; adjust %1$s</string>
@@ -1248,7 +1248,7 @@
     </plurals>
     <string name="setup_lights_row_title_fmt">Smart Lights (%1$s)</string>
     <string name="setup_lights_row_sub_fmt">%1$s · Tap to add &amp; control</string>
-    <string name="setup_manual_hint_lights">Enter a Yeelight bulb\'s IPv4 address (port 55443). Make sure LAN Control is enabled for that bulb in the Yeelight app.</string>
+    <string name="setup_manual_hint_lights">Enter a Yeelight bulb IP (port 55443) or a local Home Assistant address such as 192.168.1.50:8123 or homeassistant.local:8123.</string>
     <string name="setup_manual_hint_samsung">Find it under Settings › General › Network › Network Status on your Samsung TV (ports 8001 / 8002).</string>
     <string name="setup_manual_hint_roku">Find it under Settings › Network › About on your Roku TV or streaming device (port 8060, no PIN required). Make sure Control by mobile apps is Enabled.</string>
     <string name="setup_manual_hint_android_tv">Find it under Settings › Network &amp; Internet on your Android TV / Google TV (Google TV Streamer, Onn, etc.). Ports 6466 / 6467 must be reachable.</string>
@@ -1460,4 +1460,39 @@
     <string name="detail_update_plex_server">Plex Media Server</string>
     <string name="detail_plex_server_saved">Plex Media Server updated</string>
     <string name="detail_plex_server_cleared">Plex Media Server cleared</string>
+
+    <!-- Home Assistant Smart Home Integration -->
+    <string name="ha_connect_btn">Connect Home Assistant</string>
+    <string name="ha_connect_card_sub">Import lights, switches, plugs, blinds &amp; scenes from your local Home Assistant server</string>
+    <string name="ha_dialog_title">Home Assistant</string>
+    <string name="ha_dialog_sub">Enter your local Home Assistant URL (port 8123) and a Long-Lived Access Token from Profile › Security.</string>
+    <string name="ha_hubs_scanning">Scanning LAN for Home Assistant…</string>
+    <string name="ha_hubs_found_label">DISCOVERED ON LAN</string>
+    <string name="ha_server_url_hint">192.168.1.50:8123 or homeassistant.local:8123</string>
+    <string name="ha_token_hint">Long-Lived Access Token</string>
+    <string name="ha_show_token">Show</string>
+    <string name="ha_hide_token">Hide</string>
+    <string name="ha_connect_action">Connect</string>
+    <string name="ha_connecting">Connecting…</string>
+    <string name="ha_err_invalid_url">Enter a private LAN Home Assistant URL or IP (e.g. 192.168.1.50:8123)</string>
+    <string name="ha_err_token_required">Enter a Long-Lived Access Token</string>
+    <string name="ha_err_unauthorized">Authentication failed — check your Long-Lived Access Token</string>
+    <string name="ha_err_connect_fmt">Could not connect: %1$s</string>
+    <string name="ha_connected_fmt">Connected to %1$s · %2$d devices found</string>
+    <string name="ha_no_entities_found">Connected, but no supported lights, switches, plugs, blinds, or scenes were found.</string>
+    <string name="ha_search_entities_hint">Filter devices…</string>
+    <string name="ha_filter_all">All</string>
+    <string name="ha_filter_lights">Lights</string>
+    <string name="ha_filter_switches">Switches</string>
+    <string name="ha_filter_other">Other</string>
+    <string name="ha_select_all_visible">Select All</string>
+    <string name="ha_clear_selection">Clear</string>
+    <string name="ha_add_selected_fmt">Add Selected (%1$d)</string>
+    <string name="ha_kind_light">Light</string>
+    <string name="ha_kind_switch">Switch</string>
+    <string name="ha_kind_plug">Plug</string>
+    <string name="ha_kind_blind">Blind</string>
+    <string name="ha_kind_scene">Scene</string>
+    <string name="ha_kind_script">Script</string>
+    <string name="ha_kind_other">Device</string>
 </resources>

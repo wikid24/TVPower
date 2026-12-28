@@ -19,7 +19,6 @@ import com.nic.lgpower.devices.smarthome.SmartCommand
 import com.nic.lgpower.devices.smarthome.SmartDevice
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
-import com.nic.lgpower.devices.smarthome.YeelightDriver
 import com.nic.lgpower.core.network.macList
 import com.nic.lgpower.ui.widgets.WidgetConnectionStatus
 import java.util.concurrent.CountDownLatch
@@ -255,20 +254,54 @@ object QuickActionExecutor {
     ): Boolean? {
         if (bulbs.isEmpty()) return null
         val appCtx = context.applicationContext
-        YeelightDriver.bindContext(appCtx)
+        SmartDriverRegistry.bindContext(appCtx)
         val anyOn = AtomicBoolean(false)
         val anyAnswered = AtomicBoolean(false)
+        val byDriver = bulbs.groupBy { it.driverId }
         val latch = CountDownLatch(bulbs.size)
-        bulbs.forEach { bulb ->
-            AppExecutors.io {
-                try {
-                    val st = runCatching { SmartDriverRegistry.byId(bulb.driverId)?.fetchState(bulb) }.getOrNull()
-                    if (st != null && st.online) {
-                        anyAnswered.set(true)
-                        if (st.isOn) anyOn.set(true)
+        for ((driverId, groupBulbs) in byDriver) {
+            val driver = SmartDriverRegistry.byId(driverId)
+            if (driver != null && groupBulbs.size > 1) {
+                AppExecutors.io {
+                    val batch = runCatching { driver.fetchStatesBatch(groupBulbs) }.getOrNull()
+                    if (batch != null) {
+                        for (bulb in groupBulbs) {
+                            val st = batch[bulb.id]
+                            if (st != null && st.online) {
+                                anyAnswered.set(true)
+                                if (st.isOn) anyOn.set(true)
+                            }
+                            latch.countDown()
+                        }
+                    } else {
+                        for (bulb in groupBulbs) {
+                            AppExecutors.io {
+                                try {
+                                    val st = runCatching { driver.fetchState(bulb) }.getOrNull()
+                                    if (st != null && st.online) {
+                                        anyAnswered.set(true)
+                                        if (st.isOn) anyOn.set(true)
+                                    }
+                                } finally {
+                                    latch.countDown()
+                                }
+                            }
+                        }
                     }
-                } finally {
-                    latch.countDown()
+                }
+            } else {
+                for (bulb in groupBulbs) {
+                    AppExecutors.io {
+                        try {
+                            val st = runCatching { driver?.fetchState(bulb) }.getOrNull()
+                            if (st != null && st.online) {
+                                anyAnswered.set(true)
+                                if (st.isOn) anyOn.set(true)
+                            }
+                        } finally {
+                            latch.countDown()
+                        }
+                    }
                 }
             }
         }
@@ -285,7 +318,7 @@ object QuickActionExecutor {
     ): Boolean {
         if (bulbs.isEmpty()) return false
         val appCtx = context.applicationContext
-        YeelightDriver.bindContext(appCtx)
+        SmartDriverRegistry.bindContext(appCtx)
         val okCount = AtomicInteger(0)
         val latch = CountDownLatch(bulbs.size)
         bulbs.forEach { bulb ->

@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(131, "1.75.0", "2026-12-28", listOf(
+            "Added local Home Assistant support: auto-discovers Home Assistant hubs via mDNS (_home-assistant._tcp.), authenticates with a Long-Lived Access Token over local HTTP/HTTPS (port 8123), and imports lights (brightness, Kelvin/mireds color temperature & RGB/HS color), switches, plugs, fans, blinds/covers, scenes, and scripts with searchable multi-select filtering and single-request batch state refresh across rooms, presets, widgets, and Lock Screen Remote",
+            "Refactored internal remote drivers, media player controllers, Air Mouse pointer sink, LAN discovery coordinator, and per-device preference cleanup/backup exclusions for cleaner architecture and reliability across all supported devices",
+        )),
         Release(130, "1.74.0", "2026-12-28", listOf(
             "Added LG webOS Audio Output Switcher (TV Speaker, HDMI ARC / eARC, Optical, Bluetooth, Wired Headphones, Line Out, and dual outputs) with live active detection inside the upgraded steady-height Output | Sound Mode sheet, plus an optional standalone Audio Out extra button",
             "Brought Sony Bravia TVs to parity with live Audio Output switching (TV Speakers / Audio System / HDMI), Screen Off (Picture Off) on both the remote and home-screen widgets, and post-drag volume refresh",

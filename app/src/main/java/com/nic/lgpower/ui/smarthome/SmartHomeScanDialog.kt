@@ -178,6 +178,49 @@ fun SmartHomeUi.showScanAndAddDialog(
     manualRow.addView(addIpBtn)
     root.addView(manualRow)
 
+    // Home Assistant server bridge card
+    val haCard = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+        background = GradientDrawable().apply {
+            cornerRadius = 12f * d
+            setColor(ColorUtil.mix(theme.surfaceBg, accent, 0.12f))
+            setStroke(dp(1f), ColorUtil.mix(theme.surfaceBg, accent, 0.42f))
+        }
+        isClickable = true
+        isFocusable = true
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).also { it.topMargin = dp(14f) }
+        setOnClickListener {
+            dialog.dismiss()
+            SmartHomeUi.showHomeAssistantConnectDialog(
+                activity = activity,
+                prefs = prefs,
+                profileId = profileId,
+                controller = controller,
+                onSaved = onSaved,
+            )
+        }
+    }
+    haCard.addView(TextView(activity).apply {
+        text = activity.getString(R.string.ha_connect_btn)
+        textSize = 14.5f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(accent)
+    })
+    haCard.addView(TextView(activity).apply {
+        text = activity.getString(R.string.ha_connect_card_sub)
+        textSize = 12f
+        setTextColor(theme.secondaryText)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).also { it.topMargin = dp(3f) }
+    })
+    root.addView(haCard)
+
     root.addView(Button(activity).apply {
         text = activity.getString(R.string.common_done)
         isAllCaps = false

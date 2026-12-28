@@ -735,7 +735,7 @@
     <string name="lights_add_light_btn">+ Ajouter lumière</string>
     <string name="lights_drop_pull_out_fmt">Déposez ici pour retirer %1$s de %2$s</string>
     <string name="lights_empty_title">Aucune lumière connectée</string>
-    <string name="lights_empty_body">Recherchez des ampoules Yeelight sur votre réseau Wi-Fi, ou ajoutez-en une par IP.\n\nAstuce : activez d\'abord le contrôle LAN pour chaque ampoule dans l\'appli Yeelight.</string>
+    <string name="lights_empty_body">Recherchez des ampoules Yeelight sur votre réseau Wi-Fi, ajoutez-en une par IP ou connectez votre serveur Home Assistant local.</string>
     <string name="lights_scan_btn">Rechercher des lumières</string>
     <string name="lights_drag_to_group_toast_fmt">Glissez une lumière sur %1$s pour l\'ajouter</string>
     <string name="lights_edit_group_desc_fmt">Modifier et régler %1$s</string>
@@ -1225,7 +1225,7 @@
     </plurals>
     <string name="setup_lights_row_title_fmt">Lumières connectées (%1$s)</string>
     <string name="setup_lights_row_sub_fmt">%1$s · Appuyer pour ajouter et contrôler</string>
-    <string name="setup_manual_hint_lights">Saisissez l\'adresse IPv4 d\'une ampoule Yeelight (port 55443). Vérifiez que LAN Control est activé pour cette ampoule dans l\'appli Yeelight.</string>
+    <string name="setup_manual_hint_lights">Saisissez l\'IP d\'une ampoule Yeelight (port 55443) ou une adresse Home Assistant locale comme 192.168.1.50:8123 ou homeassistant.local:8123.</string>
     <string name="setup_manual_hint_samsung">Trouvez-la dans Paramètres › Général › Réseau › État du réseau sur votre téléviseur Samsung (ports 8001 / 8002).</string>
     <string name="setup_manual_hint_roku">Trouvez-la dans Paramètres › Réseau › À propos sur votre appareil ou TV Roku (port 8060, sans code PIN). Vérifiez que Contrôle par applis mobiles est activé.</string>
     <string name="setup_manual_hint_android_tv">Trouvez-la dans Paramètres › Réseau et Internet sur votre Android TV / Google TV (Google TV Streamer, Onn, etc.). Les ports 6466 / 6467 doivent être accessibles.</string>
@@ -1437,4 +1437,39 @@
     <string name="detail_update_plex_server">Plex Media Server</string>
     <string name="detail_plex_server_saved">Plex Media Server mis à jour</string>
     <string name="detail_plex_server_cleared">Plex Media Server effacé</string>
+
+    <!-- Home Assistant Smart Home Integration -->
+    <string name="ha_connect_btn">Connecter Home Assistant</string>
+    <string name="ha_connect_card_sub">Importer lumières, interrupteurs, prises, volets et scènes depuis votre serveur Home Assistant local</string>
+    <string name="ha_dialog_title">Home Assistant</string>
+    <string name="ha_dialog_sub">Saisissez l\'URL locale de Home Assistant (port 8123) et un jeton d\'accès longue durée depuis Profil › Sécurité.</string>
+    <string name="ha_hubs_scanning">Recherche de Home Assistant sur le réseau…</string>
+    <string name="ha_hubs_found_label">DÉTECTÉ SUR LE RÉSEAU</string>
+    <string name="ha_server_url_hint">192.168.1.50:8123 ou homeassistant.local:8123</string>
+    <string name="ha_token_hint">Jeton d\'accès longue durée</string>
+    <string name="ha_show_token">Afficher</string>
+    <string name="ha_hide_token">Masquer</string>
+    <string name="ha_connect_action">Connecter</string>
+    <string name="ha_connecting">Connexion…</string>
+    <string name="ha_err_invalid_url">Saisissez une URL ou IP LAN Home Assistant valide (ex. 192.168.1.50:8123)</string>
+    <string name="ha_err_token_required">Saisissez un jeton d\'accès longue durée</string>
+    <string name="ha_err_unauthorized">Échec d\'authentification — vérifiez votre jeton d\'accès longue durée</string>
+    <string name="ha_err_connect_fmt">Connexion impossible : %1$s</string>
+    <string name="ha_connected_fmt">Connecté à %1$s · %2$d appareils trouvés</string>
+    <string name="ha_no_entities_found">Connecté, mais aucune lumière, prise, interrupteur, volet ou scène pris en charge n\'a été trouvé.</string>
+    <string name="ha_search_entities_hint">Filtrer les appareils…</string>
+    <string name="ha_filter_all">Tous</string>
+    <string name="ha_filter_lights">Lumières</string>
+    <string name="ha_filter_switches">Prises</string>
+    <string name="ha_filter_other">Autres</string>
+    <string name="ha_select_all_visible">Tout sélect.</string>
+    <string name="ha_clear_selection">Effacer</string>
+    <string name="ha_add_selected_fmt">Ajouter la sélection (%1$d)</string>
+    <string name="ha_kind_light">Lumière</string>
+    <string name="ha_kind_switch">Interrupteur</string>
+    <string name="ha_kind_plug">Prise</string>
+    <string name="ha_kind_blind">Volet</string>
+    <string name="ha_kind_scene">Scène</string>
+    <string name="ha_kind_script">Script</string>
+    <string name="ha_kind_other">Appareil</string>
 </resources>

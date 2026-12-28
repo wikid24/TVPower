@@ -34,7 +34,7 @@ class SmartHomeController(
     @Volatile private var closed = false
 
     init {
-        YeelightDriver.bindContext(appContext)
+        SmartDriverRegistry.bindContext(appContext)
     }
 
     fun devices(): List<SmartDevice> = SmartHomeStore.loadDevices(prefs, profileId)
@@ -67,31 +67,59 @@ class SmartHomeController(
         }
         val remaining = AtomicInteger(list.size)
         val onlineCount = AtomicInteger(0)
-        for (dev in list) {
-            executor.execute {
-                val driver = SmartDriverRegistry.byId(dev.driverId)
-                val startedAtMs = System.currentTimeMillis()
-                val fetched = runCatching { driver?.fetchState(dev) }.getOrNull()
-                if (!closed && gen == refreshGeneration.get()) {
-                    val prev = states[dev.id]
-                    // Never overwrite a newer optimistic user toggle/slider update with a stale poll result
-                    if (prev == null || prev.updatedAtMs <= startedAtMs) {
-                        if (fetched != null) {
-                            states[dev.id] = fetched
-                            onlineCount.incrementAndGet()
-                        } else {
-                            states[dev.id] = prev?.copy(online = false) ?: SmartDeviceState(online = false)
-                        }
-                    } else if (fetched != null) {
-                        onlineCount.incrementAndGet()
+
+        fun recordFetched(dev: SmartDevice, startedAtMs: Long, fetched: SmartDeviceState?) {
+            if (!closed && gen == refreshGeneration.get()) {
+                val prev = states[dev.id]
+                // Never overwrite a newer optimistic user toggle/slider update with a stale poll result
+                if (prev == null || prev.updatedAtMs <= startedAtMs) {
+                    if (fetched != null) {
+                        states[dev.id] = fetched
+                        if (fetched.online) onlineCount.incrementAndGet()
+                    } else {
+                        states[dev.id] = prev?.copy(online = false) ?: SmartDeviceState(online = false)
+                    }
+                } else if (fetched != null && fetched.online) {
+                    onlineCount.incrementAndGet()
+                }
+            }
+            if (remaining.decrementAndGet() == 0 && !closed && gen == refreshGeneration.get()) {
+                mainHandler.post {
+                    if (!closed) {
+                        onStateChanged()
+                        onDone?.invoke(onlineCount.get(), list.size)
                     }
                 }
-                if (remaining.decrementAndGet() == 0 && !closed && gen == refreshGeneration.get()) {
-                    mainHandler.post {
-                        if (!closed) {
-                            onStateChanged()
-                            onDone?.invoke(onlineCount.get(), list.size)
+            }
+        }
+
+        val byDriver = list.groupBy { it.driverId }
+        for ((driverId, groupDevs) in byDriver) {
+            val driver = SmartDriverRegistry.byId(driverId)
+            if (driver != null && groupDevs.size > 1) {
+                executor.execute {
+                    val startedAtMs = System.currentTimeMillis()
+                    val batch = runCatching { driver.fetchStatesBatch(groupDevs) }.getOrNull()
+                    if (batch != null) {
+                        for (dev in groupDevs) {
+                            recordFetched(dev, startedAtMs, batch[dev.id])
                         }
+                    } else {
+                        for (dev in groupDevs) {
+                            executor.execute {
+                                val t0 = System.currentTimeMillis()
+                                val fetched = runCatching { driver.fetchState(dev) }.getOrNull()
+                                recordFetched(dev, t0, fetched)
+                            }
+                        }
+                    }
+                }
+            } else {
+                for (dev in groupDevs) {
+                    executor.execute {
+                        val startedAtMs = System.currentTimeMillis()
+                        val fetched = runCatching { driver?.fetchState(dev) }.getOrNull()
+                        recordFetched(dev, startedAtMs, fetched)
                     }
                 }
             }

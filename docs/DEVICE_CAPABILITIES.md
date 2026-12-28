@@ -30,6 +30,7 @@ Developer maintenance reference mapping transport protocols, authentication, liv
 | **Wi-Fi PC** (`wifi_pc`) | PC | TCP `47890` (ChaCha20-Poly1305 AEAD + HMAC-SHA256) + UDP `47891` (HMAC) | UDP `47890` | 6-digit PIN → 32-byte PSK | Independent per-client sessions on PC Server | — |
 | **Bluetooth PC** (`bt_pc`) | PC | Classic Bluetooth HID Device Profile | Android BT Scan | Standard OS BT pairing | OS Bluetooth HID bond | — |
 | **Yeelight Lights** (`smart_home`) | Smart Home | TCP `55443` JSON-RPC | SSDP UDP `1982` | LAN Control toggle in Yeelight app | Stateless LAN socket | — |
+| **Home Assistant** (`smart_home`) | Smart Home | HTTP/HTTPS `8123` REST (`/api/states`, `/api/services/*`) | mDNS `_home-assistant._tcp.` | Long-Lived Access Token (`Authorization: Bearer`) | Reusable per-hub Bearer token (unlimited phones) | — |
 
 ---
 
