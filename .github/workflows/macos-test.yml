@@ -23,6 +23,9 @@ concurrency:
 jobs:
   build-and-e2e:
     name: Build macOS Universal (arm64 + x86_64) & Run Encrypted E2E
+    # Release commits already build, verify, and package macOS Universal via release.yml;
+    # avoid competing for two hosted macOS arm64 runners simultaneously on tag releases.
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Release ')
     runs-on: macos-latest
     steps:
       - name: Checkout
