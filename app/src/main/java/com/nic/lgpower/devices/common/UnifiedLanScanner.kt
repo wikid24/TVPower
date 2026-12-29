@@ -27,9 +27,10 @@ import java.util.concurrent.ConcurrentHashMap
  * 2. **Targeted multi-port probe on confirmed live hosts only:** checks all brand service ports
  *    (including multi-instance Docker ports `8096–8099` and `8080/8081/80/8090`) on live IPs in
  *    <200 ms total.
- * 3. **Paced fallback sweep on non-live IPs:** checks TCP-only stealth ports (`5555` Fire TV,
- *    `7345` Vizio) sequentially at 48 sockets max so firewalled hosts that drop closed-port SYNs
- *    are still discovered without flooding Wi-Fi.
+ * 3. **Unified paced fallback sweep on non-live IPs:** sweeps stealth-firewalled brand ports
+ *    (`6466` Shield/Android TV, `5555` Fire TV, `7345` Vizio, `3001` LG webOS, `8001` Samsung,
+ *    `8060` Roku, `8080` Kodi, `32500` Plex) under a single shared concurrency cap so hosts that
+ *    silently drop closed-port SYNs are still discovered without flooding Wi-Fi.
  */
 internal object UnifiedLanScanner {
 
@@ -77,6 +78,12 @@ internal object UnifiedLanScanner {
         }
     }
 
+    /** Returns true only if a resolved [InetAddress] is itself a private LAN IP (defends against `.local` DNS rebinding). */
+    internal fun isPrivateResolvedAddress(address: InetAddress): Boolean {
+        val ip = address.hostAddress?.substringBefore('%').orEmpty()
+        return ip.isNotBlank() && LanHostValidator.isPrivateLanHost(ip)
+    }
+
     /** Probes one `(host, port)` over [network] and classifies OPEN vs LIVE_REFUSED vs TIMEOUT. */
     fun probeTcp(
         network: Network?,
@@ -90,16 +97,21 @@ internal object UnifiedLanScanner {
         val resolved = runCatching {
             network?.getByName(host) ?: InetAddress.getByName(host)
         }.getOrNull() ?: return ConnectOutcome.TIMEOUT_OR_UNREACHABLE
+        if (!isPrivateResolvedAddress(resolved)) {
+            return ConnectOutcome.TIMEOUT_OR_UNREACHABLE
+        }
         return probeTcpAddress(network, resolved, port, timeoutMs)
     }
 
-    /** Collects the primary LAN IPv4 subnet plus any distinct tethered hotspot subnets. */
+    /** Collects the primary private-LAN IPv4 subnet plus any distinct private tethered hotspot subnets. */
     fun collectSubnets(context: Context, lanOnly: Boolean = false): List<Pair<Inet4Address, Network?>> {
         val network = LanNetwork.get(context)
         val local = LanNetwork.getLocalIpv4(context, network, lanOnly)
+            ?.takeIf { isPrivateResolvedAddress(it) }
         val subnets = ArrayList<Pair<Inet4Address, Network?>>(2)
         if (local != null) subnets.add(local to network)
         val tethered = LanNetwork.tetheredAddresses(context)
+            .filter { isPrivateResolvedAddress(it) }
             .filter { local == null || !it.address.copyOf(3).contentEquals(local.address.copyOf(3)) }
         for (t in tethered) subnets.add(t to null)
         return subnets
@@ -118,6 +130,7 @@ internal object UnifiedLanScanner {
         isCancelled: () -> Boolean = { false },
     ): LiveSweepResult {
         val subnets = collectSubnets(context, lanOnly = false)
+            .filter { (local, _) -> isPrivateResolvedAddress(local) }
         if (subnets.isEmpty() || isCancelled()) {
             return LiveSweepResult(emptySet(), emptySet(), subnets)
         }
@@ -171,6 +184,15 @@ internal object UnifiedLanScanner {
         )
     }
 
+    /** Reconstructs resolved host entries in the caller's exact priority order. */
+    internal fun orderResolvedHosts(
+        orderedHosts: List<String>,
+        resolvedByHost: Map<String, Pair<InetAddress, Network?>>,
+    ): List<Triple<String, InetAddress, Network?>> =
+        orderedHosts.mapNotNull { host ->
+            resolvedByHost[host]?.let { (addr, net) -> Triple(host, addr, net) }
+        }
+
     /**
      * Probes every `(host, port)` pair in parallel on confirmed [hosts] (typically 5–25 live LAN
      * devices), resolving each unique host once on its proper [LanNetwork.networkForTarget] (so
@@ -190,16 +212,20 @@ internal object UnifiedLanScanner {
         if (cleanHosts.isEmpty() || ports.isEmpty() || isCancelled()) return emptyMap()
 
         // Resolve each host once (numeric literals resolve instantly without DNS; `.local` resolves
-        // once on the target Wi-Fi network instead of repeating across all 15 ports).
-        val resolvedHosts = Collections.synchronizedList(ArrayList<Triple<String, InetAddress, Network?>>(cleanHosts.size))
+        // once on the target Wi-Fi network instead of repeating across all 15 ports), validating the
+        // resolved IP against private-LAN ranges and preserving the caller's `cleanHosts` priority
+        // order so offline saved IPs never starve confirmed live hosts of the scan budget.
+        val resolvedByHost = ConcurrentHashMap<String, Pair<InetAddress, Network?>>()
         AppExecutors.runParallel(cleanHosts, timeoutMs = 800L, maxConcurrency = 16) { host ->
             if (isCancelled()) return@runParallel
             val targetNet = LanNetwork.networkForTarget(context, host)
             val addr = runCatching {
                 targetNet?.getByName(host) ?: InetAddress.getByName(host)
             }.getOrNull() ?: return@runParallel
-            resolvedHosts.add(Triple(host, addr, targetNet))
+            if (!isPrivateResolvedAddress(addr)) return@runParallel
+            resolvedByHost[host] = addr to targetNet
         }
+        val resolvedHosts = orderResolvedHosts(cleanHosts, resolvedByHost)
         if (resolvedHosts.isEmpty() || isCancelled()) return emptyMap()
 
         val openByPort = ConcurrentHashMap<Int, MutableSet<String>>()
@@ -225,52 +251,60 @@ internal object UnifiedLanScanner {
     }
 
     /**
-     * Paced single-port `/24` fallback sweep skipping [excludeHosts] (already checked live hosts),
-     * used for stealth-firewalled hosts that silently drop SYNs on closed ports.
+     * Paced multi-port `/24` fallback sweep skipping [excludeHosts] (already checked live hosts),
+     * used for stealth-firewalled hosts that silently drop SYNs on closed ports. Shares a single
+     * [maxConcurrency] socket cap across all [ports] in priority order and allocates
+     * [perSubnetBudgetMs] per private subnet (up to 2 subnets) so tail ports are never starved on
+     * multi-subnet (Wi-Fi + hotspot) setups or under realistic socket overhead.
      */
-    fun sweepRemainingHostsForPort(
+    fun sweepRemainingHostsForPorts(
         subnets: List<Pair<Inet4Address, Network?>>,
-        port: Int,
+        ports: IntArray,
         excludeHosts: Set<String>,
-        connectTimeoutMs: Int = 240,
-        budgetMs: Long = 1_800L,
-        maxConcurrency: Int = SWEEP_CONCURRENCY,
+        connectTimeoutMs: Int = 200,
+        perSubnetBudgetMs: Long = 8_600L,
+        maxConcurrency: Int = 56,
         isCancelled: () -> Boolean = { false },
-    ): Set<String> {
-        if (subnets.isEmpty() || isCancelled()) return emptySet()
-        val found = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
-        val overallDeadline = System.currentTimeMillis() + budgetMs
-        for ((idx, entry) in subnets.withIndex()) {
-            val (local, network) = entry
-            val remTotal = overallDeadline - System.currentTimeMillis()
-            if (isCancelled() || remTotal <= 0L) break
-            val remainingSubnets = (subnets.size - idx).coerceAtLeast(1)
-            val sliceBudget = (remTotal / remainingSubnets).coerceAtLeast(minOf(remTotal, 1_000L))
+    ): Map<Int, Set<String>> {
+        val validPorts = ports.filter { it in 1..65535 }.distinct()
+        val privateSubnets = subnets.filter { (local, _) -> isPrivateResolvedAddress(local) }.take(2)
+        if (privateSubnets.isEmpty() || validPorts.isEmpty() || isCancelled()) return emptyMap()
+        val foundByPort = ConcurrentHashMap<Int, MutableSet<String>>()
+        for ((local, network) in privateSubnets) {
+            if (isCancelled()) break
             val base = local.address
             val myLast = base[3].toInt() and 0xFF
-            val targets = (1..254).mapNotNull { octet ->
+            val hostTargets = (1..254).mapNotNull { octet ->
                 if (octet == myLast) return@mapNotNull null
                 val bytes = byteArrayOf(base[0], base[1], base[2], octet.toByte())
                 val ip = bytes.joinToString(".") { b -> (b.toInt() and 0xFF).toString() }
                 if (ip in excludeHosts) null else (bytes to ip)
             }
-            if (targets.isEmpty()) continue
-            val sliceDeadline = System.currentTimeMillis() + sliceBudget
+            if (hostTargets.isEmpty()) continue
+            val probes = ArrayList<Triple<ByteArray, String, Int>>(hostTargets.size * validPorts.size)
+            for (port in validPorts) {
+                for ((bytes, ip) in hostTargets) {
+                    probes.add(Triple(bytes, ip, port))
+                }
+            }
+            val sliceDeadline = System.currentTimeMillis() + perSubnetBudgetMs
             AppExecutors.runParallel(
-                items = targets,
-                timeoutMs = sliceBudget,
+                items = probes,
+                timeoutMs = perSubnetBudgetMs,
                 maxConcurrency = maxConcurrency,
-            ) { (bytes, ip) ->
+            ) { (bytes, ip, port) ->
                 if (isCancelled() || System.currentTimeMillis() >= sliceDeadline) return@runParallel
                 runCatching {
                     val sock = network?.socketFactory?.createSocket() ?: Socket()
                     sock.use {
                         it.connect(InetSocketAddress(InetAddress.getByAddress(bytes), port), connectTimeoutMs)
                     }
-                    found.add(ip)
+                    foundByPort.computeIfAbsent(port) {
+                        Collections.newSetFromMap(ConcurrentHashMap())
+                    }.add(ip)
                 }
             }
         }
-        return found.toSet()
+        return foundByPort.mapValues { it.value.toSet() }
     }
 }

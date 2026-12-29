@@ -307,12 +307,12 @@ internal fun SetupActivity.startDiscovery() {
             8096, 8097, 8098, 8099, // Jellyfin (default + multi-instance Docker ports)
             8080, 8081, 80, 8090,   // Kodi
             com.nic.lgpower.devices.plex.PlexProto.DEFAULT_PORT, // Plex (32500)
+            ShieldDiscovery.REMOTE_PORT, // Shield / Android TV (6466) — checked before ADB 5555
             com.nic.lgpower.devices.firetv.FireTvProto.ADB_PORT, // Fire TV (5555)
             com.nic.lgpower.devices.vizio.VizioProto.PORT_PRIMARY, // Vizio (7345)
             3001,                   // LG webOS
             SamsungProto.PORT_WS,   // Samsung (8001)
             com.nic.lgpower.devices.roku.RokuProto.ECP_PORT, // Roku (8060)
-            ShieldDiscovery.REMOTE_PORT, // Shield / Android TV (6466)
         )
         val openByPort = com.nic.lgpower.devices.common.UnifiedLanScanner.probeOpenPortsOnHosts(
             context = this,
@@ -329,11 +329,34 @@ internal fun SetupActivity.startDiscovery() {
         }
         if (isCancelled()) return@discovery
 
-        // Verify all open brand ports in a single flat parallel pass (never nesting runParallel
-        // inside a scan-pool worker, avoiding pool starvation/deadlock).
-        val verifyTasks = ArrayList<() -> Unit>()
+        // Shared ADB-5555 guard: always re-check Shield/Android TV port 6466 before classifying a
+        // 5555-only host as generic Fire TV so an Android TV/Shield with ADB enabled is never mislabeled.
+        fun verifyFireTvOrShield(host: String) {
+            if (host in seenShieldIps) return
+            val net = com.nic.lgpower.core.network.LanNetwork.networkForTarget(this, host)
+            val hasShieldPort = com.nic.lgpower.devices.common.UnifiedLanScanner.probeTcp(
+                network = net,
+                host = host,
+                port = ShieldDiscovery.REMOTE_PORT,
+                timeoutMs = 300,
+            ) == com.nic.lgpower.devices.common.UnifiedLanScanner.ConnectOutcome.OPEN
+            if (hasShieldPort) {
+                if (seenShieldIps.add(host)) {
+                    val s = ShieldDiscovery.probeHost(this, host)
+                    accumulator.markShieldFamilyIp(s.ip)
+                    val type = if (s.isShield) TvStore.TYPE_SHIELD else TvStore.TYPE_ANDROID_TV
+                    val fallbackName = if (s.isShield) "NVIDIA Shield" else "Android TV"
+                    recordDevices(listOf(DiscoveredDevice(s.ip, s.name ?: fallbackName, s.serviceName, type)), replaceFireTvIp = true)
+                }
+            } else if (host !in seenShieldIps && seenFireTvIps.add(host)) {
+                recordDevices(listOf(DiscoveredDevice(host, "Fire TV", null, TvStore.TYPE_FIRE_TV)))
+            }
+        }
 
-        // Jellyfin (verify flat in verifyTasks, then deduplicate deterministically by serverId after)
+        // Verify Jellyfin endpoints in their own fast batch BEFORE the general brand batch so:
+        // 1) dual-NIC servers (e.g. Ethernet .169 + Wi-Fi .170 with identical serverId) are
+        //    deduplicated deterministically together via `deduplicateByServerId`, and
+        // 2) slow Vizio/Roku/Kodi probes cannot delay or time out fast Jellyfin HTTP probes.
         val jfEndpoints = ArrayList<String>()
         for (port in com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.EXTRA_PORTS) {
             for (host in openByPort[port].orEmpty()) {
@@ -341,24 +364,30 @@ internal fun SetupActivity.startDiscovery() {
                 if (!jellyfinFound.containsKey(formatted)) jfEndpoints.add(formatted)
             }
         }
-        val verifiedJellyfin = java.util.Collections.synchronizedList(
-            ArrayList<com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.FoundJellyfin>(),
-        )
-        if (jfEndpoints.isNotEmpty()) {
+        if (jfEndpoints.isNotEmpty() && !isCancelled()) {
             val jfClient = com.nic.lgpower.devices.jellyfin.JellyfinClient(this)
-            for (addr in jfEndpoints) {
-                verifyTasks.add {
-                    val info = jfClient.probePublicInfo(addr) ?: return@add
-                    verifiedJellyfin.add(
-                        com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.FoundJellyfin(
-                            address = addr,
-                            name = info.first,
-                            serverId = info.second,
-                        ),
-                    )
-                }
+            val verifiedJellyfin = java.util.Collections.synchronizedList(
+                ArrayList<com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.FoundJellyfin>(),
+            )
+            AppExecutors.runParallel(jfEndpoints.sorted(), timeoutMs = 1_500L, maxConcurrency = 16) { addr ->
+                if (isCancelled()) return@runParallel
+                val info = jfClient.probePublicInfo(addr) ?: return@runParallel
+                verifiedJellyfin.add(
+                    com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.FoundJellyfin(
+                        address = addr,
+                        name = info.first,
+                        serverId = info.second,
+                    ),
+                )
+            }
+            if (verifiedJellyfin.isNotEmpty() && !isCancelled()) {
+                recordJellyfinItems(synchronized(verifiedJellyfin) { verifiedJellyfin.toList() })
             }
         }
+
+        // Verify remaining open brand ports in a single flat parallel pass (never nesting
+        // runParallel inside a scan-pool worker, avoiding pool starvation/deadlock).
+        val verifyTasks = ArrayList<() -> Unit>()
 
         // Kodi (multi-port per host)
         for (port in intArrayOf(8080, 8081, 80, 8090)) {
@@ -412,10 +441,10 @@ internal fun SetupActivity.startDiscovery() {
             }
         }
 
-        // Fire TV (on live hosts)
+        // Fire TV (on live hosts — re-verify port 6466 before classifying as Fire TV)
         for (host in openByPort[com.nic.lgpower.devices.firetv.FireTvProto.ADB_PORT].orEmpty()) {
-            if (host in seenShieldIps || !seenFireTvIps.add(host)) continue
-            recordDevices(listOf(DiscoveredDevice(host, "Fire TV", null, TvStore.TYPE_FIRE_TV)))
+            if (host in seenShieldIps) continue
+            verifyTasks.add { verifyFireTvOrShield(host) }
         }
 
         // Vizio
@@ -469,62 +498,105 @@ internal fun SetupActivity.startDiscovery() {
                 if (!isCancelled()) task()
             }
         }
-        if (verifiedJellyfin.isNotEmpty() && !isCancelled()) {
-            recordJellyfinItems(synchronized(verifiedJellyfin) { verifiedJellyfin.toList() })
-        }
 
-        // ── Phase 2B: Paced stealth-firewall fallback on non-live IPs (Fire TV 5555, Vizio 7345,
-        // Kodi 8080, Plex 32500) so Windows Defender / stealth-drop hosts are still found while
-        // keeping total Wi-Fi concurrency capped at 48 sockets max.
+        // ── Phase 2B: Unified paced stealth-firewall fallback on non-live IPs ──
+        // Covers every TCP-discoverable brand (Shield/Android TV, Fire TV, Vizio, LG webOS,
+        // Samsung, Roku, Kodi, Plex) in a single socket-capped sweep so hosts that drop SYNs on
+        // closed port 8096 AND sit behind multicast-blocking routers are still found cleanly.
         val subnets = sweep?.scannedSubnets?.takeIf { it.isNotEmpty() }
             ?: com.nic.lgpower.devices.common.UnifiedLanScanner.collectSubnets(this, lanOnly = false)
         if (subnets.isNotEmpty() && !isCancelled()) {
-            val fireFallback = com.nic.lgpower.devices.common.UnifiedLanScanner.sweepRemainingHostsForPort(
+            val fallbackPorts = intArrayOf(
+                ShieldDiscovery.REMOTE_PORT,                             // Shield / Android TV (6466)
+                com.nic.lgpower.devices.firetv.FireTvProto.ADB_PORT,     // Fire TV (5555)
+                com.nic.lgpower.devices.vizio.VizioProto.PORT_PRIMARY,   // Vizio (7345)
+                3001,                                                    // LG webOS
+                SamsungProto.PORT_WS,                                    // Samsung (8001)
+                com.nic.lgpower.devices.roku.RokuProto.ECP_PORT,         // Roku (8060)
+                com.nic.lgpower.devices.kodi.KodiProto.DEFAULT_PORT,     // Kodi (8080)
+                com.nic.lgpower.devices.plex.PlexProto.DEFAULT_PORT,     // Plex (32500)
+            )
+            val fallbackOpen = com.nic.lgpower.devices.common.UnifiedLanScanner.sweepRemainingHostsForPorts(
                 subnets = subnets,
-                port = com.nic.lgpower.devices.firetv.FireTvProto.ADB_PORT,
+                ports = fallbackPorts,
                 excludeHosts = allLiveHosts,
-                connectTimeoutMs = 240,
-                budgetMs = 1_800L,
+                connectTimeoutMs = 200,
+                perSubnetBudgetMs = 8_600L,
+                maxConcurrency = 56,
                 isCancelled = isCancelled,
             )
-            for (host in fireFallback.sorted()) {
-                if (host !in seenShieldIps && seenFireTvIps.add(host)) {
-                    recordDevices(listOf(DiscoveredDevice(host, "Fire TV", null, TvStore.TYPE_FIRE_TV)))
+            val fallbackTasks = ArrayList<() -> Unit>()
+
+            // Shield / Android TV first so it always takes precedence over ADB port 5555.
+            val shieldFallbackHosts = fallbackOpen[ShieldDiscovery.REMOTE_PORT].orEmpty()
+            for (host in shieldFallbackHosts.sorted()) {
+                if (!seenShieldIps.add(host)) continue
+                fallbackTasks.add {
+                    val s = ShieldDiscovery.probeHost(this, host)
+                    accumulator.markShieldFamilyIp(s.ip)
+                    val type = if (s.isShield) TvStore.TYPE_SHIELD else TvStore.TYPE_ANDROID_TV
+                    val fallbackName = if (s.isShield) "NVIDIA Shield" else "Android TV"
+                    recordDevices(listOf(DiscoveredDevice(s.ip, s.name ?: fallbackName, s.serviceName, type)), replaceFireTvIp = true)
                 }
             }
-        }
-        if (subnets.isNotEmpty() && !isCancelled()) {
-            val vizioFallback = com.nic.lgpower.devices.common.UnifiedLanScanner.sweepRemainingHostsForPort(
-                subnets = subnets,
-                port = com.nic.lgpower.devices.vizio.VizioProto.PORT_PRIMARY,
-                excludeHosts = allLiveHosts,
-                connectTimeoutMs = 240,
-                budgetMs = 1_800L,
-                isCancelled = isCancelled,
-            )
-            if (vizioFallback.isNotEmpty() && !isCancelled()) {
-                AppExecutors.runParallel(vizioFallback.sorted(), timeoutMs = 1_800L, maxConcurrency = 8) { host ->
-                    if (isCancelled() || !seenVizioIps.add(host)) return@runParallel
+
+            // Fire TV (5555) — uses shared Shield-6466 re-check guard before labeling as Fire TV.
+            for (host in fallbackOpen[com.nic.lgpower.devices.firetv.FireTvProto.ADB_PORT].orEmpty().sorted()) {
+                if (host in seenShieldIps || host in shieldFallbackHosts) continue
+                fallbackTasks.add { verifyFireTvOrShield(host) }
+            }
+
+            // Vizio
+            for (host in fallbackOpen[com.nic.lgpower.devices.vizio.VizioProto.PORT_PRIMARY].orEmpty().sorted()) {
+                if (!seenVizioIps.add(host)) continue
+                fallbackTasks.add {
                     com.nic.lgpower.devices.vizio.VizioDiscovery.probe(this, host)?.let { v ->
                         recordDevices(listOf(DiscoveredDevice(v.ip, v.name.ifBlank { "Vizio TV" }, null, TvStore.TYPE_VIZIO)))
                     }
                 }
             }
-        }
-        if (subnets.isNotEmpty() && !isCancelled()) {
-            val kodiFallback = com.nic.lgpower.devices.common.UnifiedLanScanner.sweepRemainingHostsForPort(
-                subnets = subnets,
-                port = com.nic.lgpower.devices.kodi.KodiProto.DEFAULT_PORT,
-                excludeHosts = allLiveHosts,
-                connectTimeoutMs = 220,
-                budgetMs = 1_600L,
-                isCancelled = isCancelled,
-            )
-            if (kodiFallback.isNotEmpty() && !isCancelled()) {
-                AppExecutors.runParallel(kodiFallback.sorted(), timeoutMs = 1_600L, maxConcurrency = 8) { host ->
-                    if (isCancelled()) return@runParallel
-                    val addr = com.nic.lgpower.devices.kodi.KodiProto.formatAddress(host, com.nic.lgpower.devices.kodi.KodiProto.DEFAULT_PORT)
-                    if (kodiFound.containsKey(addr)) return@runParallel
+
+            // LG webOS
+            for (host in fallbackOpen[3001].orEmpty().sorted()) {
+                if (!seenWebOsIps.add(host)) continue
+                fallbackTasks.add {
+                    val udn = WebOsDiscovery.fingerprint(this, host)
+                    udn?.let { udns[host] = it }
+                    recordDevices(listOf(DiscoveredDevice(host, "LG TV", udn, TvStore.TYPE_WEBOS)))
+                }
+            }
+
+            // Samsung
+            for (host in fallbackOpen[SamsungProto.PORT_WS].orEmpty().sorted()) {
+                if (!seenSamsungIps.add(host)) continue
+                fallbackTasks.add {
+                    SamsungDiscovery.probe(this, host)?.let { s ->
+                        samsungInfos[s.ip] = s.info
+                        val udn = s.info.udn.ifBlank { null }
+                        udn?.let { udns[s.ip] = it }
+                        recordDevices(listOf(DiscoveredDevice(s.ip, s.info.name.ifBlank { "Samsung TV" }, udn, TvStore.TYPE_SAMSUNG)))
+                    }
+                }
+            }
+
+            // Roku
+            for (host in fallbackOpen[com.nic.lgpower.devices.roku.RokuProto.ECP_PORT].orEmpty().sorted()) {
+                if (!seenRokuIps.add(host)) continue
+                fallbackTasks.add {
+                    RokuDiscovery.probe(this, host)?.let { r ->
+                        rokuInfos[r.ip] = r
+                        val udn = r.udn.ifBlank { null }
+                        udn?.let { udns[r.ip] = it }
+                        recordDevices(listOf(DiscoveredDevice(r.ip, r.name.ifBlank { "Roku" }, udn, TvStore.TYPE_ROKU)))
+                    }
+                }
+            }
+
+            // Kodi
+            for (host in fallbackOpen[com.nic.lgpower.devices.kodi.KodiProto.DEFAULT_PORT].orEmpty().sorted()) {
+                val addr = com.nic.lgpower.devices.kodi.KodiProto.formatAddress(host, com.nic.lgpower.devices.kodi.KodiProto.DEFAULT_PORT)
+                if (kodiFound.containsKey(addr)) continue
+                fallbackTasks.add {
                     com.nic.lgpower.devices.kodi.KodiDiscovery.probe(this, addr)?.let { hit ->
                         if (kodiFound.putIfAbsent(hit.ip, hit) == null) {
                             recordDevices(listOf(DiscoveredDevice(hit.ip, formatMediaAppName("Kodi", hit.name), null, TvStore.TYPE_KODI)))
@@ -532,23 +604,14 @@ internal fun SetupActivity.startDiscovery() {
                     }
                 }
             }
-        }
-        if (subnets.isNotEmpty() && !isCancelled()) {
-            val plexFallback = com.nic.lgpower.devices.common.UnifiedLanScanner.sweepRemainingHostsForPort(
-                subnets = subnets,
-                port = com.nic.lgpower.devices.plex.PlexProto.DEFAULT_PORT,
-                excludeHosts = allLiveHosts,
-                connectTimeoutMs = 220,
-                budgetMs = 1_600L,
-                isCancelled = isCancelled,
-            )
-            if (plexFallback.isNotEmpty() && !isCancelled()) {
-                AppExecutors.runParallel(plexFallback.sorted(), timeoutMs = 1_600L, maxConcurrency = 8) { host ->
-                    if (isCancelled()) return@runParallel
-                    val alreadyPlex = plexFound.keys.any {
-                        com.nic.lgpower.core.network.LanHostValidator.sanitizeHost(it) == host
-                    }
-                    if (alreadyPlex) return@runParallel
+
+            // Plex
+            for (host in fallbackOpen[com.nic.lgpower.devices.plex.PlexProto.DEFAULT_PORT].orEmpty().sorted()) {
+                val alreadyPlex = plexFound.keys.any {
+                    com.nic.lgpower.core.network.LanHostValidator.sanitizeHost(it) == host
+                }
+                if (alreadyPlex) continue
+                fallbackTasks.add {
                     com.nic.lgpower.devices.plex.PlexDiscovery.probeHost(this, host)?.let { hit ->
                         if (plexFound.putIfAbsent(hit.address, hit) == null) {
                             if (hit.resourceId.isNotBlank()) plexResourceIds[hit.address] = hit.resourceId
@@ -564,6 +627,12 @@ internal fun SetupActivity.startDiscovery() {
                             )
                         }
                     }
+                }
+            }
+
+            if (fallbackTasks.isNotEmpty() && !isCancelled()) {
+                AppExecutors.runParallel(fallbackTasks, timeoutMs = 2_400L, maxConcurrency = 16) { task ->
+                    if (!isCancelled()) task()
                 }
             }
         }
