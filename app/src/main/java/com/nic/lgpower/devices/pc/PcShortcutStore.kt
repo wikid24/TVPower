@@ -49,7 +49,9 @@ object PcShortcutStore {
         SLEEP("action:sleep", "Sleep", Category.POWER, WifiPcProto.SYS_SLEEP, true, null),
         MONITOR_OFF("action:monitor_off", "Screen Off", Category.POWER, WifiPcProto.SYS_MONITOR_OFF, false, null),
         REBOOT("action:reboot", "Reboot", Category.POWER, WifiPcProto.SYS_REBOOT, true, null),
-        SHUTDOWN("action:shutdown", "Power Off", Category.POWER, WifiPcProto.SYS_SHUTDOWN, true, null);
+        SHUTDOWN("action:shutdown", "Power Off", Category.POWER, WifiPcProto.SYS_SHUTDOWN, true, null),
+        SHARE("action:share", "Share", Category.CUSTOM, null, false, null),
+        SEND_FILES("action:send_files", "Send Files", Category.MISC, null, false, null);
 
         companion object {
             fun fromSpec(spec: String): SystemAction? =
@@ -144,6 +146,7 @@ object PcShortcutStore {
         PresetItem("Alt+F4", "Alt+F4", Category.MISC),
         PresetItem("Task Mgr", "Ctrl+Shift+Esc", Category.MISC),
         PresetItem("Win+D", "Win+D", Category.MISC),
+        PresetItem("Send Files", SystemAction.SEND_FILES.spec, Category.MISC),
         // Windows / Linux display presets
         PresetItem("PC Only", SystemAction.DISPLAY_INTERNAL.spec, Category.DISPLAY),
         PresetItem("Duplicate", SystemAction.DISPLAY_CLONE.spec, Category.DISPLAY),
@@ -151,6 +154,7 @@ object PcShortcutStore {
         PresetItem("2nd Screen", SystemAction.DISPLAY_EXTERNAL.spec, Category.DISPLAY),
     ) + DEFAULT_POWER_PRESETS + listOf(
         // Common keyboard shortcuts
+        PresetItem("Share", SystemAction.SHARE.spec, Category.CUSTOM),
         PresetItem("Win+Shift+←", "Win+Shift+Left", Category.CUSTOM),
         PresetItem("Win+Shift+→", "Win+Shift+Right", Category.CUSTOM),
         PresetItem("Ctrl+C", "Ctrl+C", Category.CUSTOM),
@@ -168,8 +172,10 @@ object PcShortcutStore {
         PresetItem("Mission Ctrl", "Ctrl+Up", Category.MISC),
         PresetItem("Force Quit", "Cmd+Opt+Esc", Category.MISC),
         PresetItem("Hide App", "Cmd+H", Category.MISC),
+        PresetItem("Send Files", SystemAction.SEND_FILES.spec, Category.MISC),
     ) + DEFAULT_POWER_PRESETS + listOf(
         // Common macOS keyboard shortcuts
+        PresetItem("Share", SystemAction.SHARE.spec, Category.CUSTOM),
         PresetItem("Cmd+C", "Cmd+C", Category.CUSTOM),
         PresetItem("Cmd+V", "Cmd+V", Category.CUSTOM),
         PresetItem("Cmd+Z", "Cmd+Z", Category.CUSTOM),
@@ -182,11 +188,13 @@ object PcShortcutStore {
     private val DEFAULT_CUSTOM = listOf(
         PresetItem("Ctrl+C", "Ctrl+C", Category.CUSTOM),
         PresetItem("Ctrl+V", "Ctrl+V", Category.CUSTOM),
+        PresetItem("Share", SystemAction.SHARE.spec, Category.CUSTOM),
     )
 
     private val MACOS_DEFAULT_CUSTOM = listOf(
         PresetItem("Cmd+C", "Cmd+C", Category.CUSTOM),
         PresetItem("Cmd+V", "Cmd+V", Category.CUSTOM),
+        PresetItem("Share", SystemAction.SHARE.spec, Category.CUSTOM),
     )
 
     private val DEFAULT_MISC = listOf(
@@ -225,10 +233,16 @@ object PcShortcutStore {
     fun presetsFor(hostOs: PcModePrefs.HostOs): List<PresetItem> =
         if (hostOs.isMacOs) MACOS_PRESETS else PRESETS
 
-    /** Returns the initial default shortcuts tailored for [hostOs]. */
-    fun defaultShortcutsFor(hostOs: PcModePrefs.HostOs): List<PresetItem> =
-        if (hostOs.isMacOs) MACOS_DEFAULT_CUSTOM + MACOS_DEFAULT_BUILTINS
+    /** Returns the initial default shortcuts tailored for [hostOs] (omitting Wi-Fi sharing actions on Bluetooth PCs). */
+    fun defaultShortcutsFor(
+        hostOs: PcModePrefs.HostOs,
+        includeWifiSharing: Boolean = true,
+    ): List<PresetItem> {
+        val all = if (hostOs.isMacOs) MACOS_DEFAULT_CUSTOM + MACOS_DEFAULT_BUILTINS
         else DEFAULT_CUSTOM + DEFAULT_BUILTINS
+        return if (includeWifiSharing) all
+        else all.filter { it.spec != SystemAction.SHARE.spec && it.spec != SystemAction.SEND_FILES.spec }
+    }
 
     fun isValidSpec(spec: String): Boolean =
         SystemAction.fromSpec(spec) != null || HidProtocol.parseShortcut(spec) != null
@@ -256,6 +270,8 @@ object PcShortcutStore {
             SystemAction.MONITOR_OFF -> "System · Turn Off Display"
             SystemAction.REBOOT -> "System · Reboot PC"
             SystemAction.SHUTDOWN -> "System · Shut Down PC"
+            SystemAction.SHARE -> "Clipboard & Open Link on PC"
+            SystemAction.SEND_FILES -> "Send Files to PC over Wi-Fi"
         }
     }
 
@@ -265,14 +281,23 @@ object PcShortcutStore {
     private fun key(prefs: SharedPreferences): String = "pc_shortcuts${devSuffix(prefs)}"
     private fun seededBuiltinsKey(prefs: SharedPreferences): String = "pc_cats_seeded_v1${devSuffix(prefs)}"
     private fun seededMiscKey(prefs: SharedPreferences): String = "pc_misc_seeded_v2${devSuffix(prefs)}"
+    private fun seededSharingKey(prefs: SharedPreferences): String = "pc_sharing_seeded_v3${devSuffix(prefs)}"
+    private fun consolidatedSendFilesKey(prefs: SharedPreferences): String = "pc_send_files_in_share_v4${devSuffix(prefs)}"
     private fun hiddenCatsKey(prefs: SharedPreferences): String = "pc_hidden_cats${devSuffix(prefs)}"
     private fun catOrderKey(prefs: SharedPreferences): String = "pc_cat_order${devSuffix(prefs)}"
     private fun customCatsKey(prefs: SharedPreferences): String = "pc_custom_cats${devSuffix(prefs)}"
 
-    @Volatile private var cachedListKey: String? = null
-    @Volatile private var cachedListRaw: String? = null
-    @Volatile private var cachedCustomRaw: String? = null
-    @Volatile private var cachedShortcuts: List<Shortcut>? = null
+    private data class ListCache(
+        val key: String,
+        val raw: String,
+        val customRaw: String,
+        val shortcuts: List<Shortcut>,
+    )
+
+    @Volatile private var listCache: ListCache? = null
+
+    private fun isActiveBluetoothPc(prefs: SharedPreferences): Boolean =
+        TvStore.active(prefs)?.type == TvStore.TYPE_BT_PC
 
     fun builtInCategories(hostOs: PcModePrefs.HostOs = PcModePrefs.HostOs.UNKNOWN): List<CategoryInfo> =
         Category.entries
@@ -425,22 +450,28 @@ object PcShortcutStore {
         val k = key(prefs)
         if (!prefs.contains(k)) {
             val hostOs = PcModePrefs.getHostOs(prefs)
-            val seeded = defaultShortcutsFor(hostOs).map { p ->
+            val includeWifiSharing = !isActiveBluetoothPc(prefs)
+            val seeded = defaultShortcutsFor(hostOs, includeWifiSharing).map { p ->
                 Shortcut(UUID.randomUUID().toString(), p.label, p.spec, p.category.key)
             }
             save(prefs, seeded)
             prefs.edit()
                 .putBoolean(seededBuiltinsKey(prefs), true)
                 .putBoolean(seededMiscKey(prefs), true)
+                .putBoolean(seededSharingKey(prefs), true)
+                .putBoolean(consolidatedSendFilesKey(prefs), true)
                 .apply()
             return seeded
         }
         val raw = prefs.getString(k, "[]") ?: "[]"
         val customRaw = prefs.getString(customCatsKey(prefs), "") ?: ""
         val seededAll = prefs.getBoolean(seededBuiltinsKey(prefs), false) &&
-            prefs.getBoolean(seededMiscKey(prefs), false)
-        if (seededAll && cachedListKey == k && cachedListRaw == raw && cachedCustomRaw == customRaw) {
-            cachedShortcuts?.let { return it }
+            prefs.getBoolean(seededMiscKey(prefs), false) &&
+            prefs.getBoolean(seededSharingKey(prefs), false) &&
+            prefs.getBoolean(consolidatedSendFilesKey(prefs), false)
+        val cached = listCache
+        if (seededAll && cached != null && cached.key == k && cached.raw == raw && cached.customRaw == customRaw) {
+            return cached.shortcuts
         }
         val knownCustomKeys = getCustomCategories(prefs).map { it.key }.toSet()
         val builtInKeys = Category.entries.map { it.key }.toSet()
@@ -509,13 +540,40 @@ object PcShortcutStore {
             prefs.edit().putBoolean(seededMiscKey(prefs), true).apply()
             dirty = true
         }
+        // One-time non-destructive upgrade for existing PCs: add Share (Top Bar)
+        if (!prefs.getBoolean(seededSharingKey(prefs), false)) {
+            val activeDev = TvStore.active(prefs)
+            if (activeDev == null || activeDev.type != TvStore.TYPE_BT_PC) {
+                val presentSpecs = items.map { it.spec.lowercase(Locale.ROOT) }.toSet()
+                if (SystemAction.SHARE.spec !in presentSpecs) {
+                    items = items + Shortcut(
+                        UUID.randomUUID().toString(),
+                        SystemAction.SHARE.label,
+                        SystemAction.SHARE.spec,
+                        Category.CUSTOM.key,
+                    )
+                    dirty = true
+                }
+            }
+            prefs.edit().putBoolean(seededSharingKey(prefs), true).apply()
+        }
+        // One-time cleanup: Send Files now lives inside the unified Share sheet rather than
+        // cluttering Miscellaneous by default (power users can still re-add it via Add Shortcut).
+        if (!prefs.getBoolean(consolidatedSendFilesKey(prefs), false)) {
+            val filtered = items.filterNot {
+                it.categoryKey == Category.MISC.key &&
+                    it.spec.equals(SystemAction.SEND_FILES.spec, ignoreCase = true)
+            }
+            if (filtered.size != items.size) {
+                items = filtered
+                dirty = true
+            }
+            prefs.edit().putBoolean(consolidatedSendFilesKey(prefs), true).apply()
+        }
         if (dirty) {
             save(prefs, items)
         } else {
-            cachedListKey = k
-            cachedListRaw = raw
-            cachedCustomRaw = customRaw
-            cachedShortcuts = items
+            listCache = ListCache(k, raw, customRaw, items)
         }
         return items
     }
@@ -562,9 +620,10 @@ object PcShortcutStore {
         existing: List<Shortcut>,
         customCategoryKeys: Set<String>,
         hostOs: PcModePrefs.HostOs = PcModePrefs.HostOs.UNKNOWN,
+        includeWifiSharing: Boolean = true,
     ): List<Shortcut> {
         val customShortcuts = existing.filter { it.categoryKey in customCategoryKeys }
-        val freshBuiltins = defaultShortcutsFor(hostOs).map { p ->
+        val freshBuiltins = defaultShortcutsFor(hostOs, includeWifiSharing).map { p ->
             Shortcut(UUID.randomUUID().toString(), p.label, p.spec, p.category.key)
         }
         return freshBuiltins + customShortcuts
@@ -577,9 +636,10 @@ object PcShortcutStore {
      */
     fun resetDefaultCategories(prefs: SharedPreferences) {
         val hostOs = PcModePrefs.getHostOs(prefs)
+        val includeWifiSharing = !isActiveBluetoothPc(prefs)
         val customCats = getCustomCategories(prefs)
         val customKeys = customCats.map { it.key }.toSet()
-        val rebuilt = buildResetDefaultShortcuts(list(prefs), customKeys, hostOs)
+        val rebuilt = buildResetDefaultShortcuts(list(prefs), customKeys, hostOs, includeWifiSharing)
         save(prefs, rebuilt)
         // Unhide all built-in categories (including PC Apps & Games) while preserving hidden state of custom categories
         val builtInKeys = Category.entries.map { it.key }.toSet() + PC_APPS_CATEGORY_KEY
@@ -588,6 +648,7 @@ object PcShortcutStore {
             .putString(hiddenCatsKey(prefs), remainingHidden.joinToString(","))
             .putBoolean(seededBuiltinsKey(prefs), true)
             .putBoolean(seededMiscKey(prefs), true)
+            .putBoolean(seededSharingKey(prefs), true)
             .apply()
         // Put built-ins back in default order (with PC Apps & Games right after Top Bar), followed by custom categories
         val defaultOrder = listOf(Category.CUSTOM.key, PC_APPS_CATEGORY_KEY) +
@@ -778,17 +839,21 @@ object PcShortcutStore {
 
     /**
      * Reads saved keyboard shortcuts for a specific PC [deviceId] without mutating active device prefs.
-     * Falls back to default PC presets when that PC has not saved custom shortcuts yet.
+     * Falls back to default PC presets when that PC has not saved custom shortcuts yet (or JSON is corrupt).
      */
     fun listForDevice(prefs: SharedPreferences, deviceId: String): List<Shortcut> {
         if (deviceId.isBlank()) return list(prefs)
-        val raw = prefs.getString("pc_shortcuts_$deviceId", null)
-        if (raw.isNullOrBlank()) {
-            val hostOs = PcModePrefs.getHostOs(prefs, deviceId)
-            return defaultShortcutsFor(hostOs).map { p ->
+        val dev = TvStore.list(prefs).firstOrNull { it.id == deviceId }
+        val includeWifiSharing = dev?.type != TvStore.TYPE_BT_PC
+        val hostOs = PcModePrefs.getHostOs(prefs, deviceId)
+        val defaults = {
+            defaultShortcutsFor(hostOs, includeWifiSharing).map { p ->
                 Shortcut(p.spec, p.label, p.spec, p.category.key)
             }
         }
+        val raw = prefs.getString("pc_shortcuts_$deviceId", null)
+        if (raw.isNullOrBlank()) return defaults()
+        val builtInKeys = Category.entries.map { it.key }.toSet()
         return runCatching {
             val arr = JSONArray(raw)
             (0 until arr.length()).mapNotNull { i ->
@@ -797,22 +862,30 @@ object PcShortcutStore {
                 if (spec.isEmpty()) null
                 else {
                     val rawLabel = o.optString("label").ifBlank { defaultLabelFor(spec) }
+                    val rawCat = o.optString("cat", "").trim()
+                    val catKey = if (rawCat.isNotEmpty() && (rawCat in builtInKeys || rawCat.startsWith("c_"))) {
+                        rawCat
+                    } else {
+                        defaultCategoryFor(spec).key
+                    }
                     Shortcut(
                         id = o.optString("id").ifBlank { spec },
                         label = stripLegacyMediaEmoji(spec, rawLabel),
                         spec = spec,
-                        categoryKey = o.optString("cat", defaultCategoryFor(spec).key),
+                        categoryKey = catKey,
                     )
                 }
             }
-        }.getOrDefault(emptyList())
+        }.getOrElse { defaults() }
     }
 
     fun removeForDevice(prefs: SharedPreferences, deviceId: String) {
+        listCache = null
         prefs.edit()
             .remove("pc_shortcuts_$deviceId")
             .remove("pc_cats_seeded_v1_$deviceId")
             .remove("pc_misc_seeded_v2_$deviceId")
+            .remove("pc_sharing_seeded_v3_$deviceId")
             .remove("pc_hidden_cats_$deviceId")
             .remove("pc_cat_order_$deviceId")
             .remove("pc_custom_cats_$deviceId")

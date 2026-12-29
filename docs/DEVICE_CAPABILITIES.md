@@ -88,8 +88,9 @@ Legend: **Yes** = implemented & backed by protocol · **Limit** = hard TV/box pr
 | **Live Keyboard + Hotkeys + Macros** | Yes | Yes (Native HID Keyboard) | N/A | N/A |
 | **Couch Remote Mode (D-Pad + Media Bar)** | Yes | Yes | N/A | N/A |
 | **Hybrid Gamepad (XInput / uinput)** | Yes (UDP `47891`) | Limit (HID mouse/kbd only) | N/A | N/A |
-| **PC Audio Output Switcher & Volume Slider** | Yes (Windows WASAPI / Linux `pactl` + `wpctl`) | Limit (Consumer Vol+/−/Mute only) | N/A | N/A |
-| **PC Now Playing Media Card** | Yes (Windows SMTC / Linux MPRIS) | Limit | N/A | N/A |
+| **PC Audio Output Switcher & Volume Slider** | Yes (Windows WASAPI / macOS CoreAudio / Linux `pactl` + `wpctl`) | Limit (Consumer Vol+/−/Mute only) | N/A | N/A |
+| **PC Now Playing Media Card** | Yes (Windows SMTC / macOS / Linux MPRIS) | Limit | N/A | N/A |
+| **Encrypted Share (Clipboard, Links & Multi-File Transfer)** | Yes (PC Server v2.7.0+, ChaCha20-Poly1305 + SHA-256) | — | N/A | N/A |
 | **Pinned Apps & Steam Games Launcher** | Yes | Limit | N/A | N/A |
 | **Power / Wake-on-LAN & TV HDMI Auto-Switch** | Yes (Sleep/Lock + WoL + HDMI Link) | HDMI Link only (no WoL) | N/A | N/A |
 | **Lights (Power, Brightness, Kelvin Spectrum CT, RGB, Presets)** | N/A | N/A | Yes (`light.*`) | Yes (TCP `55443`) |

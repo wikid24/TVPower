@@ -996,4 +996,56 @@ impl InputBackend for MacInputBackend {
     fn set_audio_volume(&self, volume_pct: u8, mute_mode: u8) -> bool {
         audio_media::set_audio_volume(volume_pct, mute_mode)
     }
+
+    fn read_clipboard(&self) -> Result<Option<String>, (u8, String)> {
+        use crate::protocol::{MAX_CLIPBOARD_BYTES, SHARING_ERR_IO};
+        use crate::sharing::run_command_bounded_stdout;
+        let mut cmd = std::process::Command::new("/usr/bin/pbpaste");
+        cmd.env("LC_CTYPE", "UTF-8").env_remove("LC_ALL");
+        let (ok, bytes, truncated) = run_command_bounded_stdout(
+            cmd,
+            MAX_CLIPBOARD_BYTES + 1,
+            Duration::from_secs(2),
+        )
+        .map_err(|e| (SHARING_ERR_IO, format!("pbpaste failed: {}", e)))?;
+        if truncated {
+            // Return > MAX_CLIPBOARD_BYTES so server responds with CLIPBOARD_STATUS_TOO_LARGE
+            return Ok(Some(" ".repeat(MAX_CLIPBOARD_BYTES + 1)));
+        }
+        if !ok {
+            return Ok(None);
+        }
+        let s = String::from_utf8_lossy(&bytes).to_string();
+        Ok(if s.is_empty() { None } else { Some(s) })
+    }
+
+    fn write_clipboard(&self, text: &str) -> Result<(), (u8, String)> {
+        use crate::protocol::SHARING_ERR_IO;
+        use crate::sharing::run_command_write_clipboard;
+        let mut cmd = std::process::Command::new("/usr/bin/pbcopy");
+        cmd.env("LC_CTYPE", "UTF-8").env_remove("LC_ALL");
+        match run_command_write_clipboard(cmd, text.as_bytes(), Duration::from_millis(500)) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err((SHARING_ERR_IO, "pbcopy exited with an error".to_string())),
+            Err(e) => Err((SHARING_ERR_IO, format!("pbcopy failed: {}", e))),
+        }
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), (u8, String)> {
+        use crate::protocol::SHARING_ERR_IO;
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg("--")
+            .arg(url)
+            .status()
+            .map_err(|e| (SHARING_ERR_IO, format!("Failed to open URL: {}", e)))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err((SHARING_ERR_IO, "macOS could not open URL".to_string()))
+        }
+    }
+
+    fn notify_transfer_event(&self, title: &str, body: &str) {
+        super::tray::send_desktop_notification(title, body);
+    }
 }

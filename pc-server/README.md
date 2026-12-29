@@ -6,8 +6,9 @@ A tiny, zero-dependency native Rust companion server that lets **TV Power** cont
 
 ## Highlights
 
-- **Tiny & lightweight:** Single standalone native binary (~527 KB on Windows, zero runtime or framework dependencies, minimal RAM across User Mode and Windows Service processes).
+- **Tiny & lightweight:** Single standalone native binary (~621 KB on Windows, zero runtime or framework dependencies, minimal RAM across User Mode and Windows Service processes).
 - **Encrypted LAN transport:** Zero-dependency RFC 8439 **ChaCha20-Poly1305 AEAD** TCP encryption, HMAC-SHA256 challenge-response authentication with V2 downgrade pinning, and HMAC-authenticated UDP motion/gamepad datagrams (zero re-pairing required).
+- **Encrypted Clipboard, Link & File Sharing (v2.7.0+):** Two-way plain-text clipboard sync (60 KB cap, never logs clipboard text), safe `http`/`https` URL opening, and SHA-256-verified multi-file transfers into a user-configurable Share Folder (defaults to `<Downloads>/TVPower`) with atomic `.part` writes, free-space headroom checks, dead-peer stall recovery, desktop notifications, and 1-click **Disable Sharing** (or `--disable-sharing` / `--share-dir <PATH>` CLI overrides).
 - **Zero-admin by default:** Double-click `tvpower-server-windows-x86_64-<ver>.exe` (Windows) or run the `.AppImage` / desktop app (Linux) — sits quietly in the taskbar/system tray with no admin privileges required.
 - **Optional One-Time Service Setup (Full System Control):**
   - **Windows:** Accept the brief first-run prompt or click the tray icon → **Install Windows Service (One-Time Setup)**. This asks for admin permission once and then runs automatically on every boot with no further prompts, allowing your phone to control apps that require administrator rights, UAC admin prompts, and the Windows login screen while automatically keeping the non-elevated taskbar tray icon alive via a built-in watchdog (with 1-click **Uninstall Windows Service**).
@@ -53,5 +54,5 @@ cargo build --release
 
 To build all Linux packages locally on Ubuntu/Debian:
 ```bash
-./packaging/build-linux-packages.sh 2.5.2 target/release/tvpower-server dist
+./packaging/build-linux-packages.sh 2.7.0 target/release/tvpower-server dist
 ```

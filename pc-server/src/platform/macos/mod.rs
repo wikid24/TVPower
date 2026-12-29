@@ -45,5 +45,6 @@ pub fn run_cli(args: &[String]) {
         return;
     }
     let headless = args.iter().any(|a| a == "--headless" || a == "--service");
-    run_app(headless);
+    let sharing_overrides = crate::sharing::parse_sharing_cli_overrides(args);
+    run_app(headless, sharing_overrides);
 }

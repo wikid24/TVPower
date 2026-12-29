@@ -8,8 +8,11 @@ use super::input::WinDirectInjector;
 use super::service::*;
 use super::{hostname, service_tokens_path, user_tokens_path};
 use crate::auth::AuthStore;
-use crate::i18n::{fmt1, fmt2, t, Str};
-use crate::server::{local_lan_ip, start_server, LogBuffer, ServerHandle, ServerNotice};
+use crate::i18n::{fmt1, fmt2, fmt4, t, Str};
+use crate::server::{
+    local_lan_ip, start_server_with_sharing_overrides, LogBuffer, ServerHandle, ServerNotice,
+};
+use crate::sharing::{fallback_default_share_dir, SharingCliOverrides, SharingController};
 use crate::updater;
 use core::ffi::c_void;
 use std::ptr::{null, null_mut};
@@ -46,12 +49,20 @@ pub(super) struct TrayAppState {
     pub(super) icon_blocked: HICON,
     pub(super) auth: Arc<AuthStore>,
     pub(super) log: Arc<LogBuffer>,
+    pub(super) sharing_overrides: SharingCliOverrides,
     pub(super) local_server: Option<ServerHandle>,
     pub(super) service_mode: bool,
     pub(super) user_stopped: bool,
     pub(super) fw_blocked: bool,
     pub(super) fw_has_rules: bool,
     pub(super) pairing_locked: bool,
+    pub(super) sharing_disabled: bool,
+    pub(super) xfer_active: bool,
+    pub(super) xfer_idx: u16,
+    pub(super) xfer_total: u16,
+    pub(super) xfer_pct: u8,
+    pub(super) xfer_filename: String,
+    pub(super) last_svc_notif_seq: u64,
     pub(super) paired_count: usize,
     pub(super) connected_name: String,
     pub(super) active_pin: String,
@@ -77,9 +88,10 @@ fn spawn_local_server(
     hwnd_raw: usize,
     auth: Arc<AuthStore>,
     log: Arc<LogBuffer>,
+    sharing_overrides: SharingCliOverrides,
 ) -> std::io::Result<ServerHandle> {
     let backend = Arc::new(WinDirectInjector::new(false));
-    start_server(
+    start_server_with_sharing_overrides(
         auth,
         backend,
         hostname(),
@@ -109,9 +121,15 @@ fn spawn_local_server(
                             PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0);
                         }
                     }
+                    ServerNotice::TransferStateChanged => {
+                        unsafe {
+                            PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0);
+                        }
+                    }
                 }
             }
         }),
+        sharing_overrides,
     )
 }
 
@@ -162,11 +180,51 @@ pub(super) fn refresh_firewall_status_async(hwnd_raw: usize, log_startup_hints: 
     });
 }
 
+pub(super) fn show_transfer_balloon(title: &str, body: &str) {
+    let snap = {
+        let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().map(|st| {
+            let icon = if st.fw_blocked {
+                st.icon_blocked
+            } else if st.service_mode || st.local_server.is_some() {
+                st.icon_running
+            } else {
+                st.icon_stopped
+            };
+            let tip = if !st.connected_name.is_empty() {
+                fmt1(Str::TrayTipConnected, &st.connected_name)
+            } else if st.service_mode {
+                fmt1(Str::TrayTipService, &st.lan_ip)
+            } else {
+                fmt1(Str::TrayTipRunning, &st.lan_ip)
+            };
+            (st.hwnd, icon, tip)
+        })
+    };
+    if let Some((hwnd, icon, tip)) = snap {
+        add_or_update_tray_icon(hwnd, icon, &tip, Some((title, body)), true);
+    }
+}
+
 pub(super) fn refresh_tray_visuals(modify: bool) {
     // Snapshot state and drop TRAY_STATE lock BEFORE running any TCP IPC check
     let snap = {
         let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         guard.as_ref().map(|st| {
+            let xfer = if st.service_mode {
+                (
+                    st.xfer_active,
+                    st.xfer_idx,
+                    st.xfer_total,
+                    st.xfer_pct,
+                    st.xfer_filename.clone(),
+                )
+            } else if let Some(ref srv) = st.local_server {
+                let s = srv.sharing.snapshot();
+                (s.active, s.batch_index, s.batch_total, s.percent(), s.filename)
+            } else {
+                (false, 0, 0, 0, String::new())
+            };
             (
                 st.hwnd,
                 st.icon_blocked,
@@ -177,10 +235,11 @@ pub(super) fn refresh_tray_visuals(modify: bool) {
                 st.fw_blocked,
                 st.lan_ip.clone(),
                 st.connected_name.clone(),
+                xfer,
             )
         })
     };
-    let Some((hwnd, icon_blocked, icon_running, icon_stopped, service_mode, has_local, fw_blocked, lan_ip, connected_name)) = snap else {
+    let Some((hwnd, icon_blocked, icon_running, icon_stopped, service_mode, has_local, fw_blocked, lan_ip, connected_name, xfer)) = snap else {
         return;
     };
     let running = if service_mode {
@@ -199,6 +258,14 @@ pub(super) fn refresh_tray_visuals(modify: bool) {
         fmt1(Str::TrayTipFirewallBlocked, &lan_ip)
     } else if !running {
         fmt1(Str::TrayTipStopped, &lan_ip)
+    } else if xfer.0 {
+        fmt4(
+            Str::MenuReceivingFile,
+            &xfer.1.to_string(),
+            &xfer.2.to_string(),
+            &xfer.4,
+            &xfer.3.to_string(),
+        )
     } else if !connected_name.is_empty() {
         fmt1(Str::TrayTipConnected, &connected_name)
     } else if service_mode {
@@ -222,15 +289,24 @@ pub(super) fn refresh_tray_visuals(modify: bool) {
     }
 }
 
-pub fn run_tray_app() {
+pub fn run_tray_app(sharing_overrides: SharingCliOverrides) {
     let class_name = to_wide("TVPowerTrayWindow");
-    // Avoid spawning a duplicate tray icon if one is already running — but if an older
-    // Windows Service is installed, offer to upgrade it in-place to this binary's version.
+    // Avoid spawning a duplicate tray icon if one is already running — but if a newer or
+    // updated binary is launched while a Windows Service is active, offer 1-click in-place
+    // upgrade AND cleanly hand off from the old tray process so zero manual quit/reinstall is needed.
     unsafe {
-        if !FindWindowW(class_name.as_ptr(), null()).is_null() {
+        let existing_hwnd = FindWindowW(class_name.as_ptr(), null());
+        if !existing_hwnd.is_null() {
             if is_service_installed() && is_service_running() {
                 let svc_ver = query_service_version();
-                if svc_ver.as_deref() != Some(updater::CURRENT_VERSION) {
+                let ver_changed = svc_ver.as_deref() != Some(updater::CURRENT_VERSION);
+                let exe_differs = std::env::current_exe().ok().is_some_and(|cur| {
+                    let target = service_tokens_path().with_file_name("tvpower-server.exe");
+                    cur != target
+                        && std::fs::metadata(&cur).ok().map(|m| m.len())
+                            != std::fs::metadata(&target).ok().map(|m| m.len())
+                });
+                if ver_changed || exe_differs {
                     let current_desc = svc_ver.as_deref().unwrap_or(t(Str::DialogUpdateServiceOlderLabel));
                     let msg = fmt2(
                         Str::DialogUpdateServiceBodyDuplicate,
@@ -238,16 +314,40 @@ pub fn run_tray_app() {
                         updater::CURRENT_VERSION,
                     );
                     if ask_yes_no_box(t(Str::DialogUpdateServiceTitle), &msg) {
-                        run_elevated_self("--install-service --quiet");
+                        run_elevated_self(&format!(
+                            "--install-service --quiet --user-tokens \"{}\"",
+                            user_tokens_path().display()
+                        ));
+                        // Ask the older tray icon to exit cleanly so this updated binary can
+                        // take over as the active tray companion with all new menu items.
+                        PostMessageW(existing_hwnd, WM_QUIT_FOR_UPDATE, 0, 0);
+                        for _ in 0..30 {
+                            thread::sleep(Duration::from_millis(200));
+                            if FindWindowW(class_name.as_ptr(), null()).is_null() {
+                                break;
+                            }
+                        }
+                        if !FindWindowW(class_name.as_ptr(), null()).is_null() {
+                            return;
+                        }
+                        // Fall through to launch the updated tray icon seamlessly!
+                    } else {
+                        return;
                     }
+                } else {
+                    show_info_box(
+                        t(Str::DialogAlreadyRunningTitle),
+                        &fmt1(Str::DialogAlreadyRunningBody, updater::CURRENT_VERSION),
+                    );
+                    return;
                 }
             } else {
                 show_info_box(
                     t(Str::DialogAlreadyRunningTitle),
                     &fmt1(Str::DialogAlreadyRunningBody, updater::CURRENT_VERSION),
                 );
+                return;
             }
-            return;
         }
     }
 
@@ -297,7 +397,7 @@ pub fn run_tray_app() {
         log.push("Attached to TVPowerPcService (Login Screen & UAC mode).");
         None
     } else {
-        match spawn_local_server(hwnd as usize, auth.clone(), log.clone()) {
+        match spawn_local_server(hwnd as usize, auth.clone(), log.clone(), sharing_overrides.clone()) {
             Ok(handle) => Some(handle),
             Err(e) => {
                 show_info_box(
@@ -319,6 +419,11 @@ pub fn run_tray_app() {
         }
     };
 
+    let initial_sharing_disabled = local_server
+        .as_ref()
+        .map(|s| !s.sharing.is_enabled())
+        .unwrap_or(sharing_overrides.disable_sharing);
+
     *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(TrayAppState {
         hwnd,
         icon_running,
@@ -326,12 +431,20 @@ pub fn run_tray_app() {
         icon_blocked,
         auth,
         log,
+        sharing_overrides,
         local_server,
         service_mode: service_active,
         user_stopped: false,
         fw_blocked: false,
         fw_has_rules: true,
         pairing_locked: false,
+        sharing_disabled: initial_sharing_disabled,
+        xfer_active: false,
+        xfer_idx: 0,
+        xfer_total: 0,
+        xfer_pct: 0,
+        xfer_filename: String::new(),
+        last_svc_notif_seq: 0,
         paired_count: 0,
         connected_name: String::new(),
         active_pin: String::new(),
@@ -503,14 +616,52 @@ pub fn run_tray_app() {
                         let mut notify_pin = false;
                         let mut close_pin = false;
                         let mut notify_connected = false;
+                        let svc_sharing_disabled = parts.get(8).is_some_and(|s| *s == "1");
+                        let svc_xfer_active = parts.get(9).is_some_and(|s| *s == "1");
+                        let svc_xfer_idx = parts.get(10).and_then(|s| s.parse::<u16>().ok()).unwrap_or(0);
+                        let svc_xfer_tot = parts.get(11).and_then(|s| s.parse::<u16>().ok()).unwrap_or(0);
+                        let svc_xfer_pct = parts.get(12).and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
+                        let svc_xfer_name = parts.get(13).copied().unwrap_or("").to_string();
+                        let svc_notif_seq = parts.get(14).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+                        let svc_notif_title = parts.get(15).copied().unwrap_or("").to_string();
+                        let svc_notif_body = parts.get(16).copied().unwrap_or("").to_string();
+                        let mut xfer_visual_changed = false;
+                        let mut balloon_to_show: Option<(String, String)> = None;
                         {
                             let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
                             let Some(ref mut st) = *guard else { break };
+                            if st.xfer_active != svc_xfer_active
+                                || st.xfer_idx != svc_xfer_idx
+                                || st.xfer_total != svc_xfer_tot
+                                || st.xfer_pct != svc_xfer_pct
+                                || st.xfer_filename != svc_xfer_name
+                            {
+                                xfer_visual_changed = true;
+                            }
+                            if st.last_svc_notif_seq == 0 && svc_notif_seq > 0 && !svc_xfer_active {
+                                // Seed from historical service notification seq on tray startup so
+                                // launching/restarting the tray never replays an old balloon.
+                                st.last_svc_notif_seq = svc_notif_seq;
+                            } else if svc_notif_seq > st.last_svc_notif_seq
+                                && !svc_notif_title.is_empty()
+                                && !svc_notif_body.is_empty()
+                            {
+                                st.last_svc_notif_seq = svc_notif_seq;
+                                balloon_to_show = Some((svc_notif_title, svc_notif_body));
+                            } else if svc_notif_seq > st.last_svc_notif_seq {
+                                st.last_svc_notif_seq = svc_notif_seq;
+                            }
                             st.connected_name = conn.clone();
                             st.active_pin = pin.clone();
                             st.active_pin_who = who;
                             st.paired_count = paired_n;
                             st.pairing_locked = locked;
+                            st.sharing_disabled = svc_sharing_disabled;
+                            st.xfer_active = svc_xfer_active;
+                            st.xfer_idx = svc_xfer_idx;
+                            st.xfer_total = svc_xfer_tot;
+                            st.xfer_pct = svc_xfer_pct;
+                            st.xfer_filename = svc_xfer_name;
                             if !pin.is_empty() && pin != last_notified_pin {
                                 last_notified_pin = pin;
                                 notify_pin = true;
@@ -533,6 +684,9 @@ pub fn run_tray_app() {
                                 schedule_tray_trim();
                             }
                         }
+                        if let Some((bt, bb)) = balloon_to_show {
+                            show_transfer_balloon(&bt, &bb);
+                        }
                         if notify_pin {
                             unsafe { PostMessageW(hwnd_raw as HWND, WM_NOTIFY_PIN, 0, 0); }
                         }
@@ -540,6 +694,9 @@ pub fn run_tray_app() {
                             unsafe { PostMessageW(hwnd_raw as HWND, WM_CLIENT_CONNECTED, 0, 0); }
                         } else if close_pin {
                             unsafe { PostMessageW(hwnd_raw as HWND, WM_CLOSE_PIN, 0, 0); }
+                        }
+                        if xfer_visual_changed {
+                            unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
                         }
                         // While a phone is connected to the Session-0 Windows Service, feed live
                         // WinRT GSMTC "Now Playing" metadata from this Session-1 desktop user
@@ -579,6 +736,8 @@ pub fn run_tray_app() {
                         super::audio_media::release_cached_gsmtc_manager();
                         if let Some(ref mut st) = *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
                             st.connected_name.clear();
+                            st.xfer_active = false;
+                            st.xfer_filename.clear();
                         }
                         unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
                     }
@@ -741,6 +900,174 @@ unsafe extern "system" fn tray_wnd_proc(
                         let _ = query_service_ipc(cmd);
                     }
                 }
+                IDM_DISABLE_SHARING => {
+                    let (svc_mode, next_disabled) = {
+                        let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(ref mut st) = *guard {
+                            let cur_disabled = if st.service_mode {
+                                st.sharing_disabled
+                            } else {
+                                st.local_server
+                                    .as_ref()
+                                    .map(|s| !s.sharing.is_enabled())
+                                    .unwrap_or(st.sharing_disabled)
+                            };
+                            let next = !cur_disabled;
+                            st.sharing_disabled = next;
+                            if !st.service_mode {
+                                if let Some(ref srv) = st.local_server {
+                                    srv.sharing.set_enabled(!next);
+                                } else {
+                                    // Persist sharing.conf even while local server is stopped
+                                    let ctrl = SharingController::new(
+                                        st.auth.sibling_path("sharing.conf"),
+                                        super::sharing_win::default_windows_share_dir,
+                                    );
+                                    ctrl.set_enabled(!next);
+                                }
+                                st.log.push(if next {
+                                    "Disabled clipboard & file sharing."
+                                } else {
+                                    "Enabled clipboard & file sharing."
+                                });
+                            }
+                            (st.service_mode, next)
+                        } else {
+                            (false, false)
+                        }
+                    };
+                    if svc_mode {
+                        let _ = query_service_ipc(if next_disabled {
+                            "DISABLE_SHARING"
+                        } else {
+                            "ENABLE_SHARING"
+                        });
+                    }
+                    refresh_tray_visuals(true);
+                }
+                IDM_OPEN_SHARE_FOLDER => {
+                    let (svc_mode, local_dir_info) = {
+                        let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+                        guard
+                            .as_ref()
+                            .map(|st| {
+                                let d = if let Some(ref s) = st.local_server {
+                                    Some((s.sharing.share_dir(), s.sharing.is_custom_dir()))
+                                } else {
+                                    let ctrl = SharingController::new(
+                                        st.auth.sibling_path("sharing.conf"),
+                                        super::sharing_win::default_windows_share_dir,
+                                    );
+                                    Some((ctrl.share_dir(), ctrl.is_custom_dir()))
+                                };
+                                (st.service_mode, d)
+                            })
+                            .unwrap_or((false, None))
+                    };
+                    let (dir, is_custom) = if svc_mode {
+                        query_service_ipc("GET_SHARE_DIR")
+                            .and_then(|r| {
+                                r.strip_prefix("SHARE_DIR|")
+                                    .map(|s| (std::path::PathBuf::from(s.trim()), true))
+                            })
+                            .unwrap_or_else(|| {
+                                (
+                                    super::sharing_win::default_windows_share_dir()
+                                        .unwrap_or_else(fallback_default_share_dir),
+                                    false,
+                                )
+                            })
+                    } else {
+                        local_dir_info.unwrap_or_else(|| {
+                            (
+                                super::sharing_win::default_windows_share_dir()
+                                    .unwrap_or_else(fallback_default_share_dir),
+                                false,
+                            )
+                        })
+                    };
+                    super::sharing_win::open_folder_windows(&dir, is_custom);
+                }
+                IDM_CHOOSE_SHARE_FOLDER => {
+                    let _ = thread::spawn(move || {
+                        if let Some(picked) =
+                            super::sharing_win::pick_folder_windows(t(Str::MenuChooseShareFolder))
+                        {
+                            let svc_mode = {
+                                let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+                                if let Some(ref st) = *guard {
+                                    if !st.service_mode {
+                                        let res = if let Some(ref srv) = st.local_server {
+                                            srv.sharing.set_share_dir(Some(picked.clone()))
+                                        } else {
+                                            let ctrl = SharingController::new(
+                                                st.auth.sibling_path("sharing.conf"),
+                                                super::sharing_win::default_windows_share_dir,
+                                            );
+                                            ctrl.set_share_dir(Some(picked.clone()))
+                                        };
+                                        match res {
+                                            Ok(()) => st.log.push(format!(
+                                                "Updated share folder to {}",
+                                                picked.display()
+                                            )),
+                                            Err(msg) => show_info_box(t(Str::AppName), msg),
+                                        }
+                                    }
+                                    st.service_mode
+                                } else {
+                                    false
+                                }
+                            };
+                            if svc_mode {
+                                if let Some(resp) = query_service_ipc(&format!(
+                                    "SET_SHARE_DIR|{}",
+                                    picked.to_string_lossy()
+                                )) {
+                                    if let Some(err) = resp.strip_prefix("ERR|") {
+                                        show_info_box(t(Str::AppName), err.trim());
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+                IDM_CANCEL_TRANSFER_CUR => {
+                    let svc_mode = {
+                        let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(ref st) = *guard {
+                            if !st.service_mode {
+                                if let Some(ref srv) = st.local_server {
+                                    srv.sharing.cancel_current();
+                                }
+                            }
+                            st.service_mode
+                        } else {
+                            false
+                        }
+                    };
+                    if svc_mode {
+                        let _ = query_service_ipc("CANCEL_TRANSFER");
+                    }
+                }
+                IDM_CANCEL_TRANSFER_ALL => {
+                    let svc_mode = {
+                        let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(ref st) = *guard {
+                            if !st.service_mode {
+                                if let Some(ref srv) = st.local_server {
+                                    srv.sharing.cancel_all();
+                                }
+                            }
+                            st.service_mode
+                        } else {
+                            false
+                        }
+                    };
+                    if svc_mode {
+                        let _ = query_service_ipc("CANCEL_TRANSFER_ALL");
+                    }
+                }
                 IDM_CLEAR_TOKENS => {
                     let svc_mode = {
                         let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -853,7 +1180,12 @@ pub(super) fn install_service_keeping_tray(hwnd_raw: usize) {
             } else if st.local_server.is_none() && !st.user_stopped {
                 // User cancelled UAC or install failed: restore User Mode automatically
                 st.log.push("Service install not completed — resuming User Mode.");
-                if let Ok(handle) = spawn_local_server(hwnd_raw, st.auth.clone(), st.log.clone()) {
+                if let Ok(handle) = spawn_local_server(
+                    hwnd_raw,
+                    st.auth.clone(),
+                    st.log.clone(),
+                    st.sharing_overrides.clone(),
+                ) {
                     st.local_server = Some(handle);
                 }
             }
@@ -868,7 +1200,7 @@ pub(super) fn install_service_keeping_tray(hwnd_raw: usize) {
 /// reloads any tokens copied back by the elevated uninstaller (and merges if readable)
 /// and retries port binding briefly while SCM releases TCP/UDP sockets.
 fn resume_user_mode_after_service_removal(hwnd_raw: usize) {
-    let (auth, log) = {
+    let (auth, log, overrides) = {
         let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(ref mut st) = *guard else { return };
         if !st.service_mode && st.local_server.is_some() {
@@ -880,13 +1212,13 @@ fn resume_user_mode_after_service_removal(hwnd_raw: usize) {
         st.user_stopped = false;
         st.connected_name.clear();
         st.active_pin.clear();
-        (st.auth.clone(), st.log.clone())
+        (st.auth.clone(), st.log.clone(), st.sharing_overrides.clone())
     };
 
     let mut bound = None;
     let mut last_err = String::new();
     for _ in 0..14 {
-        match spawn_local_server(hwnd_raw, auth.clone(), log.clone()) {
+        match spawn_local_server(hwnd_raw, auth.clone(), log.clone(), overrides.clone()) {
             Ok(handle) => {
                 bound = Some(handle);
                 break;
@@ -992,7 +1324,8 @@ fn toggle_server_running() {
             let hwnd_raw = st.hwnd as usize;
             let auth = st.auth.clone();
             let log = st.log.clone();
-            match spawn_local_server(hwnd_raw, auth, log) {
+            let overrides = st.sharing_overrides.clone();
+            match spawn_local_server(hwnd_raw, auth, log, overrides) {
                 Ok(handle) => {
                     st.local_server = Some(handle);
                     st.user_stopped = false;
@@ -1041,7 +1374,7 @@ unsafe fn show_tray_menu(hwnd: HWND) {
         return;
     }
     let live_ip = local_lan_ip();
-    let (svc_mode, local_running, conn, pin, ip, fw_blocked, fw_has_rules, pair_locked, paired_n) = {
+    let (svc_mode, local_running, conn, pin, ip, fw_blocked, fw_has_rules, pair_locked, paired_n, sharing_disabled, xfer) = {
         let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ref mut st) = *guard {
             if !live_ip.is_empty() && live_ip != "127.0.0.1" {
@@ -1049,6 +1382,22 @@ unsafe fn show_tray_menu(hwnd: HWND) {
             }
             let locked = if st.service_mode { st.pairing_locked } else { st.auth.is_pairing_locked() };
             let count = if st.service_mode { st.paired_count } else { st.auth.paired_count() };
+            let dis = if st.service_mode {
+                st.sharing_disabled
+            } else {
+                st.local_server
+                    .as_ref()
+                    .map(|s| !s.sharing.is_enabled())
+                    .unwrap_or(st.sharing_disabled)
+            };
+            let xf = if st.service_mode {
+                (st.xfer_active, st.xfer_idx, st.xfer_total, st.xfer_pct, st.xfer_filename.clone())
+            } else if let Some(ref srv) = st.local_server {
+                let s = srv.sharing.snapshot();
+                (s.active, s.batch_index, s.batch_total, s.percent(), s.filename)
+            } else {
+                (false, 0, 0, 0, String::new())
+            };
             (
                 st.service_mode,
                 st.local_server.is_some(),
@@ -1059,9 +1408,11 @@ unsafe fn show_tray_menu(hwnd: HWND) {
                 st.fw_has_rules,
                 locked,
                 count,
+                dis,
+                xf,
             )
         } else {
-            (false, false, String::new(), String::new(), live_ip, false, true, false, 0)
+            (false, false, String::new(), String::new(), live_ip, false, true, false, 0, false, (false, 0, 0, 0, String::new()))
         }
     };
 
@@ -1094,8 +1445,9 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     } else {
         fmt1(Str::MenuStatusUserMode, updater::CURRENT_VERSION)
     };
-    // 1. Status & read-only info (plus active pairing PIN if waiting)
+    // 1. Compact Status Header (read-only status lines + urgent/active alerts only when needed)
     let vigem_ready = super::gamepad::WinGamepad::is_driver_available();
+    let svc_installed = is_service_installed();
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&status_line).as_ptr());
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&fmt1(Str::MenuWifiIp, &ip)).as_ptr());
     if vigem_ready {
@@ -1114,9 +1466,50 @@ unsafe fn show_tray_menu(hwnd: HWND) {
             to_wide(&fmt1(Str::MenuShowPin, &format_pin_spaced(&pin))).as_ptr(),
         );
     }
+    if svc_installed && svc_outdated {
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_INSTALL_SERVICE,
+            to_wide(&fmt1(Str::MenuUpdateService, updater::CURRENT_VERSION)).as_ptr(),
+        );
+    }
+    if fw_blocked {
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_FIX_FIREWALL,
+            to_wide(t(Str::MenuFixFirewallBlocked)).as_ptr(),
+        );
+    }
+    if xfer.0 {
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        let xfer_lbl = fmt4(
+            Str::MenuReceivingFile,
+            &xfer.1.to_string(),
+            &xfer.2.to_string(),
+            &xfer.4,
+            &xfer.3.to_string(),
+        );
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&xfer_lbl).as_ptr());
+        if xfer.2 > 1 {
+            AppendMenuW(
+                menu,
+                MF_STRING,
+                IDM_CANCEL_TRANSFER_CUR,
+                to_wide(t(Str::MenuCancelCurrentTransfer)).as_ptr(),
+            );
+        }
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_CANCEL_TRANSFER_ALL,
+            to_wide(t(Str::MenuCancelAllTransfers)).as_ptr(),
+        );
+    }
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
 
-    // 2. Server & pairing controls
+    // 2. Server & Pairing
     let toggle_label = if svc_mode {
         if svc_running { t(Str::MenuStopServerService) } else { t(Str::MenuStartServerService) }
     } else if local_running {
@@ -1132,17 +1525,15 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     AppendMenuW(menu, MF_STRING, IDM_CLEAR_TOKENS, to_wide(t(Str::MenuClearPaired)).as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
 
-    // 3. System setup (Windows Service, boot startup, firewall, optional gamepad driver)
-    let svc_installed = is_service_installed();
+    // 3. Sharing
+    AppendMenuW(menu, MF_STRING, IDM_OPEN_SHARE_FOLDER, to_wide(t(Str::MenuOpenShareFolder)).as_ptr());
+    AppendMenuW(menu, MF_STRING, IDM_CHOOSE_SHARE_FOLDER, to_wide(t(Str::MenuChooseShareFolder)).as_ptr());
+    let share_flags = if sharing_disabled { MF_STRING | MF_CHECKED } else { MF_STRING };
+    AppendMenuW(menu, share_flags, IDM_DISABLE_SHARING, to_wide(t(Str::MenuDisableSharing)).as_ptr());
+    AppendMenuW(menu, MF_SEPARATOR, 0, null());
+
+    // 4. System & Setup
     if svc_installed {
-        if svc_outdated {
-            AppendMenuW(
-                menu,
-                MF_STRING,
-                IDM_INSTALL_SERVICE,
-                to_wide(&fmt1(Str::MenuUpdateService, updater::CURRENT_VERSION)).as_ptr(),
-            );
-        }
         AppendMenuW(
             menu,
             MF_STRING,
@@ -1172,17 +1563,14 @@ unsafe fn show_tray_menu(hwnd: HWND) {
             IDM_REMOVE_FIREWALL,
             to_wide(t(Str::MenuRemoveFirewall)).as_ptr(),
         );
-    } else {
-        let fw_label = if fw_blocked {
-            t(Str::MenuFixFirewallBlocked)
-        } else {
-            t(Str::MenuAllowFirewall)
-        };
-        AppendMenuW(menu, MF_STRING, IDM_FIX_FIREWALL, to_wide(fw_label).as_ptr());
+    } else if !fw_blocked {
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_FIX_FIREWALL,
+            to_wide(t(Str::MenuAllowFirewall)).as_ptr(),
+        );
     }
-    // Re-check firewall status in the background so any external change shows on next open
-    refresh_firewall_status_async(hwnd as usize, false);
-
     if !vigem_ready {
         AppendMenuW(
             menu,
@@ -1191,9 +1579,11 @@ unsafe fn show_tray_menu(hwnd: HWND) {
             to_wide(t(Str::MenuGamepadDriverInstall)).as_ptr(),
         );
     }
+    // Re-check firewall status in the background so any external change shows on next open
+    refresh_firewall_status_async(hwnd as usize, false);
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
 
-    // 4. Diagnostics, updates & exit
+    // 5. Diagnostics & App
     AppendMenuW(menu, MF_STRING, IDM_VIEW_LOGS, to_wide(t(Str::MenuViewLogs)).as_ptr());
     AppendMenuW(menu, MF_STRING, IDM_CHECK_UPDATES, to_wide(t(Str::MenuCheckUpdates)).as_ptr());
     if !svc_mode && !svc_installed {

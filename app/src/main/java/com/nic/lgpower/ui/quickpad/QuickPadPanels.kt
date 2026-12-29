@@ -754,8 +754,10 @@ internal fun QuickPadActivity.renderPcShortcutsPanel(theme: ThemeConfig) {
     fun dp(v: Int) = (v * d).toInt()
     val hostOs = com.nic.lgpower.devices.pc.PcModePrefs.getHostOs(prefs, targetDevice.id)
     val shortcuts = PcShortcutStore.listForDevice(prefs, targetDevice.id).filter { item ->
-        hostOs.supportsDisplaySwitching ||
-            PcShortcutStore.SystemAction.fromSpec(item.spec)?.category != PcShortcutStore.Category.DISPLAY
+        val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
+        val displayAllowed = hostOs.supportsDisplaySwitching || sys?.category != PcShortcutStore.Category.DISPLAY
+        val headlessSupported = sys != PcShortcutStore.SystemAction.SHARE && sys != PcShortcutStore.SystemAction.SEND_FILES
+        displayAllowed && headlessSupported
     }
 
     val scroll = ScrollView(this).apply {

@@ -142,6 +142,17 @@ class MainActivity : ComponentActivity() {
     internal var activeExpandedPlayerDialog: android.app.Dialog? = null
     internal var activeMediaTracksDialog: android.app.Dialog? = null
     internal var activeMediaLibraryDialog: android.app.Dialog? = null
+    internal var activePcShareDialog: android.app.Dialog? = null
+    internal var activePcTransferQueueDialog: android.app.Dialog? = null
+    internal var activePcCancelDialog: AlertDialog? = null
+    internal var pendingFileShareDeviceId: String? = null
+    internal var pcTransferListener: ((com.nic.lgpower.devices.pc.PcFileTransferManager.BatchState) -> Unit)? = null
+    internal var lastSeenTransferCompletionSeq: Long = 0L
+    internal val pcFilePickerLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        onPcFilesPicked(uris)
+    }
     internal var activeMode: ActiveDeviceMode = ActiveDeviceMode.EMPTY
     internal val samsungMode: Boolean get() = activeMode.isSamsung
     internal val rokuMode: Boolean get() = activeMode.isRoku
@@ -624,6 +635,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingFileShareDeviceId = savedInstanceState?.getString("pending_file_share_device_id")
+        lastSeenTransferCompletionSeq = com.nic.lgpower.devices.pc.PcFileTransferManager.currentState().completionSeq
         val incomingBackupUri = if (intent?.action == android.content.Intent.ACTION_VIEW) intent.data else null
         // Recover active device live prefs if an earlier add-device SetupActivity was killed while backgrounded
         if (TvStore.list(appPrefs).isNotEmpty() && appPrefs.getString(AppPrefs.KEY_TV_IP, "").isNullOrBlank()) {
@@ -708,6 +721,7 @@ class MainActivity : ComponentActivity() {
         setupSmartHomeMode()
         applyDeviceMode()
         applyVolumeVisibility()
+        attachPcTransferObserver()
 
         setStatus(TvStatus.CHECKING)
         scheduleIdlePrewarm(checkUpdates = shouldCheckUpdatesOnIdle)
@@ -875,6 +889,11 @@ class MainActivity : ComponentActivity() {
         setupMediaNowPlayingControls()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingFileShareDeviceId?.let { outState.putString("pending_file_share_device_id", it) }
+    }
+
     override fun onResume() {
         super.onResume()
         handingOffToGamepad = false
@@ -885,12 +904,15 @@ class MainActivity : ComponentActivity() {
             return
         }
         TestLog.resumed(this)
-        LowLatencyWifi.acquire(this)
         if (TvStore.list(appPrefs).isEmpty() && !appPrefs.getBoolean(PREF_SKIPPED_SETUP, false)) {
+            LowLatencyWifi.releaseAll()
             startActivity(android.content.Intent(this, SetupActivity::class.java))
             finish()
             return
         }
+        // Re-attach the transfer banner observer BEFORE any early returns so returning from
+        // the system file picker or switching modes always shows live progress & toasts.
+        attachPcTransferObserver()
         TvStore.syncFromLive(appPrefs)
         val activeDevNow = TvStore.active(appPrefs)
         val activeIdNow = activeDevNow?.id
@@ -938,6 +960,7 @@ class MainActivity : ComponentActivity() {
             lastAppliedBaseThemeSig = currentBaseSig
             lastAppliedVisualSig = currentVisualSig
             if (baseChanged) {
+                dismissPcSharingDialogs()
                 applyTheme()
                 applyWindowModeForCurrentDevice()
             } else {
@@ -1058,6 +1081,7 @@ class MainActivity : ComponentActivity() {
         activeMediaTracksDialog = null
         activeMediaLibraryDialog?.dismiss()
         activeMediaLibraryDialog = null
+        dismissPcSharingDialogs()
         demoPreviewToast?.cancel()
         demoPreviewToast = null
         wifiRepairDialog?.dismiss()
@@ -1078,8 +1102,9 @@ class MainActivity : ComponentActivity() {
         readoutHandler.removeCallbacksAndMessages(null)
         stopAirMouse()
         stopMediaNowPlayingTicker()
+        detachPcTransferObserver()
         stopShieldVoiceSearch(cancelOnTv = false)
-        LowLatencyWifi.release()
+        LowLatencyWifi.releaseAll()
         keyExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -1129,8 +1154,9 @@ class MainActivity : ComponentActivity() {
         smartHomePanel?.dismissFloatingDropDock()
         stopAirMouse()
         stopMediaNowPlayingTicker()
+        detachPcTransferObserver()
         stopShieldVoiceSearch(cancelOnTv = false)
-        LowLatencyWifi.release()
+        LowLatencyWifi.releaseAll()
         demoReceiver?.let { runCatching { unregisterReceiver(it) }; demoReceiver = null }
         val rotating = isChangingConfigurations
         if (!rotating && pcMode && !wifiPcMode) {
@@ -1294,6 +1320,7 @@ class MainActivity : ComponentActivity() {
 
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (needsLowLatencyWifi()) LowLatencyWifi.touchActivity(this)
         if (!activeMode.hasDevice || smartHomeMode) return super.onKeyDown(keyCode, event)
         val volTarget = activeVolumeTarget()
         val redirected = isVolumeRedirected()
@@ -1349,8 +1376,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    internal fun needsLowLatencyWifi(): Boolean =
+        !noDeviceMode && !isDemoActive() && !smartHomeMode && !(pcMode && !wifiPcMode)
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         TestLog.touch(ev)
+        if ((ev.action == MotionEvent.ACTION_DOWN || ev.action == MotionEvent.ACTION_MOVE) && needsLowLatencyWifi()) {
+            LowLatencyWifi.touchActivity(this)
+        }
         if (ev.action == MotionEvent.ACTION_DOWN) {
             colorRowJustDismissed = false
             if (colorRowOpen) {

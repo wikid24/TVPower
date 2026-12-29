@@ -835,11 +835,18 @@ impl XTestState {
     }
 }
 
-pub(super) fn spawn_and_reap(mut cmd: Command) {
+pub(super) fn spawn_and_reap(mut cmd: Command) -> bool {
+    use std::process::Stdio;
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     if let Ok(mut child) = cmd.spawn() {
         let _ = thread::Builder::new().name("tvp-reap".into()).spawn(move || {
             let _ = child.wait();
         });
+        true
+    } else {
+        false
     }
 }
 
@@ -998,6 +1005,115 @@ impl InputBackend for LinuxInputBackend {
     fn submit_gamepad_report(&self, report: &GamepadReport) {
         self.gamepad.submit_report(report);
     }
+
+    fn read_clipboard(&self) -> Result<Option<String>, (u8, String)> {
+        read_linux_clipboard()
+    }
+
+    fn write_clipboard(&self, text: &str) -> Result<(), (u8, String)> {
+        write_linux_clipboard(text)
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), (u8, String)> {
+        use crate::protocol::SHARING_ERR_IO;
+        let mut cmd = Command::new("xdg-open");
+        cmd.arg("--").arg(url);
+        if spawn_and_reap(cmd) {
+            Ok(())
+        } else {
+            Err((SHARING_ERR_IO, "xdg-open is not available on this Linux PC".to_string()))
+        }
+    }
+
+    fn notify_transfer_event(&self, title: &str, body: &str) {
+        super::tray::send_desktop_notification(title, body);
+    }
+}
+
+fn is_wayland_session() -> bool {
+    std::env::var("WAYLAND_DISPLAY")
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false)
+}
+
+fn read_linux_clipboard() -> Result<Option<String>, (u8, String)> {
+    use crate::protocol::{MAX_CLIPBOARD_BYTES, SHARING_ERR_IO};
+    use crate::sharing::run_command_bounded_stdout;
+    let candidates: &[(&str, &[&str])] = if is_wayland_session() {
+        &[
+            ("wl-paste", &["--no-newline", "--type", "text/plain;charset=utf-8"]),
+            ("wl-paste", &["--no-newline", "--type", "text/plain"]),
+            ("xclip", &["-o", "-selection", "clipboard", "-t", "UTF8_STRING"]),
+            ("xsel", &["-ob"]),
+        ]
+    } else {
+        &[
+            ("xclip", &["-o", "-selection", "clipboard", "-t", "UTF8_STRING"]),
+            ("xsel", &["-ob"]),
+            ("wl-paste", &["--no-newline", "--type", "text/plain;charset=utf-8"]),
+            ("wl-paste", &["--no-newline", "--type", "text/plain"]),
+        ]
+    };
+    let mut any_tool = false;
+    for &(bin, args) in candidates {
+        let mut cmd = Command::new(bin);
+        cmd.args(args);
+        match run_command_bounded_stdout(cmd, MAX_CLIPBOARD_BYTES + 1, Duration::from_secs(2)) {
+            Ok((_, _, true)) => {
+                // Exceeded MAX_CLIPBOARD_BYTES — signal CLIPBOARD_STATUS_TOO_LARGE cleanly
+                return Ok(Some(" ".repeat(MAX_CLIPBOARD_BYTES + 1)));
+            }
+            Ok((true, bytes, false)) => {
+                any_tool = true;
+                let s = String::from_utf8_lossy(&bytes).to_string();
+                return Ok(if s.is_empty() { None } else { Some(s) });
+            }
+            Ok((false, _, false)) => {
+                any_tool = true;
+            }
+            Err(_) => continue,
+        }
+    }
+    if any_tool {
+        Ok(None)
+    } else {
+        Err((
+            SHARING_ERR_IO,
+            "Install wl-clipboard (Wayland) or xclip/xsel (X11) for clipboard sync".to_string(),
+        ))
+    }
+}
+
+fn write_linux_clipboard(text: &str) -> Result<(), (u8, String)> {
+    use crate::protocol::SHARING_ERR_IO;
+    use crate::sharing::run_command_write_clipboard;
+    let candidates: &[(&str, &[&str])] = if is_wayland_session() {
+        &[
+            ("wl-copy", &["--type", "text/plain;charset=utf-8"]),
+            ("xclip", &["-i", "-selection", "clipboard"]),
+            ("xsel", &["-ib"]),
+        ]
+    } else {
+        &[
+            ("xclip", &["-i", "-selection", "clipboard"]),
+            ("xsel", &["-ib"]),
+            ("wl-copy", &["--type", "text/plain;charset=utf-8"]),
+        ]
+    };
+    for &(bin, args) in candidates {
+        let mut cmd = Command::new(bin);
+        cmd.args(args);
+        if matches!(
+            run_command_write_clipboard(cmd, text.as_bytes(), Duration::from_millis(80)),
+            Ok(true)
+        ) {
+            return Ok(());
+        }
+    }
+    Err((
+        SHARING_ERR_IO,
+        "Install wl-clipboard (Wayland) or xclip/xsel (X11) for clipboard sync".to_string(),
+    ))
 }
 
 /// Reads live NumLock / CapsLock / ScrollLock state from kernel `/sys/class/leds/*::*lock/brightness`

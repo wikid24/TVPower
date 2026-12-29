@@ -1080,6 +1080,7 @@ internal fun MainActivity.applyWifiPcState(state: WifiPcClient.State) {
             if (pcMode && !pcCouchMode) {
                 flushPendingPcTextEdit()
             }
+            refreshPcShortcuts()
         }
         WifiPcClient.State.Connecting -> {
             setStatus(MainActivity.TvStatus.CHECKING)
@@ -1100,6 +1101,7 @@ internal fun MainActivity.applyWifiPcState(state: WifiPcClient.State) {
             setStatus(MainActivity.TvStatus.DISCONNECTED)
             banner?.text = getString(R.string.pc_banner_wifi_unreachable)
             banner?.visibility = View.VISIBLE
+            refreshPcShortcuts()
         }
     }
 }
@@ -1222,6 +1224,14 @@ internal fun MainActivity.maybeBackfillWifiPcMac(ip: String) {
 internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
     val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
     if (sys != null) {
+        if (sys == PcShortcutStore.SystemAction.SHARE) {
+            openPcShareSheet()
+            return
+        }
+        if (sys == PcShortcutStore.SystemAction.SEND_FILES) {
+            launchPcFilePicker()
+            return
+        }
         if (sys == PcShortcutStore.SystemAction.WAKE_ON_LAN) {
             val active = TvStore.active(appPrefs)
             val mac = active?.mac.orEmpty()
@@ -1329,6 +1339,7 @@ internal fun MainActivity.buildPcShortcutChip(
     val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
     val isDanger = sys == PcShortcutStore.SystemAction.SHUTDOWN || sys == PcShortcutStore.SystemAction.REBOOT
     val isWol = sys == PcShortcutStore.SystemAction.WAKE_ON_LAN
+    val isDimmed = isPcSharingActionDimmed(item.spec)
     val textColor = when {
         isDanger -> com.nic.lgpower.ui.theme.ColorUtil.dangerText(theme.circleBtnBg)
         isWol -> com.nic.lgpower.ui.theme.ColorUtil.successText(theme.circleBtnBg)
@@ -1340,6 +1351,7 @@ internal fun MainActivity.buildPcShortcutChip(
         gravity = android.view.Gravity.CENTER_VERTICAL
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
+        alpha = if (isDimmed) 0.42f else 1f
         setTextColor(textColor)
         applyPcShortcutMediaIcon(
             spec = item.spec,
@@ -1407,6 +1419,8 @@ internal fun MainActivity.refreshPcShortcuts() {
     val sig = buildString {
         append(baseSig).append('|').append(accentColor).append('|').append(showTopBar)
             .append('|').append(editMode).append('|').append(size.name)
+            .append('|').append(wifiPcMode).append('|').append(isDemoActive())
+            .append('|').append(wifiPc.isConnected()).append('|').append(wifiPc.sharingAvailability().name)
         items.forEach { append('|').append(it.id).append(':').append(it.label).append(':').append(it.spec).append(':').append(it.categoryKey) }
     }
     if (wrap.childCount > 0 && lastPcShortcutsSig == sig) {

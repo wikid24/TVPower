@@ -103,6 +103,11 @@ impl AuthStore {
         self.revocation_gen.load(Ordering::Acquire)
     }
 
+    /// Returns a sibling config file path stored in the same directory as `tokens.txt`.
+    pub fn sibling_path(&self, file_name: &str) -> PathBuf {
+        self.tokens_path.with_file_name(file_name)
+    }
+
     pub fn is_pairing_locked(&self) -> bool {
         self.pairing_locked.load(Ordering::Acquire)
     }

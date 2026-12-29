@@ -178,6 +178,13 @@ object QuickActionExecutor {
                 else ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_invalid_mac_fmt, target.name))
             }
             val isWifi = TvStore.isWifiPc(target)
+            if (sys == PcShortcutStore.SystemAction.SHARE || sys == PcShortcutStore.SystemAction.SEND_FILES) {
+                return ActionOutcome(
+                    false,
+                    target.name,
+                    appCtx.getString(com.nic.lgpower.R.string.qa_err_open_app_for_sharing_fmt, sys.label),
+                )
+            }
             if (isWifi) {
                 val wifi = ensureWifiPcConnected(appCtx, target)
                 if (wifi == null) {

@@ -79,6 +79,14 @@ object WifiPcCrypto {
     ) {
         private var txCounter: Long = 1L
         private var rxCounter: Long = 1L
+        // Pre-allocated per-session crypto helpers (avoid per-packet Mac/KeySpec/nonce GC churn)
+        private val txKeySpec = SecretKeySpec(txKey, "ChaCha20")
+        private val txNonceScratch = ByteArray(12)
+        private val txAadScratch = ByteArray(8)
+        private val udpMac: Mac = Mac.getInstance("HmacSHA256").apply {
+            init(SecretKeySpec(udpMacKey, "HmacSHA256"))
+        }
+        private val udpTagScratch = ByteArray(32)
 
         companion object {
             fun forClient(token: String, clientNonce: ByteArray, serverNonce: ByteArray): SessionCipher {
@@ -108,9 +116,11 @@ object WifiPcCrypto {
 
         /** Writes an 8-byte truncated HMAC-SHA256 tag over `packet[0 until bodyLen]` into `packet[bodyLen..]`. */
         fun appendUdpTag(packet: ByteArray, bodyLen: Int) {
-            val full = hmacSha256(udpMacKey, packet.copyOfRange(0, bodyLen))
-            System.arraycopy(full, 0, packet, bodyLen, WifiPcProto.UDP_TAG_LEN)
-            full.fill(0)
+            synchronized(udpMac) {
+                udpMac.update(packet, 0, bodyLen)
+                udpMac.doFinal(udpTagScratch, 0)
+                System.arraycopy(udpTagScratch, 0, packet, bodyLen, WifiPcProto.UDP_TAG_LEN)
+            }
         }
 
         /** Zeroizes all session key material on disconnect. */
@@ -118,6 +128,47 @@ object WifiPcCrypto {
             txKey.fill(0)
             rxKey.fill(0)
             udpMacKey.fill(0)
+            udpTagScratch.fill(0)
+        }
+
+        /**
+         * Zero-allocation streaming encoder: encrypts `[innerOp][plainWithOp[1..1+payloadLen]]`
+         * and writes the complete outer wire frame `[lenHi][lenLo][OP_ENC_FRAME][ciphertext+tag]`
+         * directly into [dstFrameBuf]. Caller must hold write lock and place `payload` at offset 1.
+         */
+        fun encryptFrameInto(
+            innerOp: Int,
+            plainWithOp: ByteArray,
+            payloadLen: Int,
+            dstFrameBuf: ByteArray,
+        ): Int {
+            val ctr = txCounter
+            if (ctr == Long.MAX_VALUE) error("Session nonce counter exhausted")
+            txCounter = ctr + 1L
+            putBe64(txAadScratch, 0, ctr)
+            txNonceScratch[0] = 0
+            txNonceScratch[1] = 0
+            txNonceScratch[2] = 0
+            txNonceScratch[3] = 0
+            System.arraycopy(txAadScratch, 0, txNonceScratch, 4, 8)
+            plainWithOp[0] = (innerOp and 0xFF).toByte()
+            val sealedLen = com.nic.lgpower.core.crypto.ChaCha20Poly1305.sealInto(
+                key = txKey,
+                nonce = txNonceScratch,
+                aad = txAadScratch,
+                plaintext = plainWithOp,
+                plainOff = 0,
+                plainLen = 1 + payloadLen,
+                dst = dstFrameBuf,
+                dstOff = 3,
+                cachedKeySpec = txKeySpec,
+            )
+            val frameLen = 1 + sealedLen
+            require(frameLen <= WifiPcProto.MAX_AUTH_FRAME_LEN) { "Frame too large: $frameLen" }
+            dstFrameBuf[0] = ((frameLen ushr 8) and 0xFF).toByte()
+            dstFrameBuf[1] = (frameLen and 0xFF).toByte()
+            dstFrameBuf[2] = (WifiPcProto.OP_ENC_FRAME and 0xFF).toByte()
+            return 3 + sealedLen
         }
 
         /** Encrypts `[innerOp][innerPayload]` with the monotonic TX counter. Caller must hold write lock. */

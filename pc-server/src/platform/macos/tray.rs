@@ -15,7 +15,8 @@ use super::service::{
 use crate::apps::encode_rgba_png;
 use crate::auth::AuthStore;
 use crate::i18n::{fmt1, fmt2, t, Str};
-use crate::server::{local_lan_ip, start_server, ServerNotice};
+use crate::server::{local_lan_ip, start_server_with_sharing_overrides, ServerNotice};
+use crate::sharing::{ensure_share_dir, SharingCliOverrides};
 use crate::updater;
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::mem::transmute;
@@ -69,6 +70,13 @@ static SIGNAL_PIPE_WRITE_FD: AtomicI32 = AtomicI32::new(-1);
 static ACCESSIBILITY_SEP_ITEM: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static ACCESSIBILITY_WARN_ITEM: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static ACCESSIBILITY_OPEN_ITEM: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static XFER_SEP_ITEM: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static XFER_STATUS_ITEM: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static XFER_CANCEL_CUR_ITEM: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static XFER_CANCEL_ALL_ITEM: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static DISABLE_SHARING_ITEM: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static MAC_SHARING: Mutex<Option<Arc<crate::sharing::SharingController>>> = Mutex::new(None);
+static MAC_PICKER_OPEN: AtomicBool = AtomicBool::new(false);
 
 #[link(name = "objc", kind = "dylib")]
 extern "C" {
@@ -173,6 +181,12 @@ unsafe fn msg_void_1_id(obj: Id, s: Sel, a: Id) {
 #[inline]
 unsafe fn msg_void_1_bool(obj: Id, s: Sel, a: i8) {
     let f: unsafe extern "C" fn(Id, Sel, i8) = transmute(objc_msgSend as *const c_void);
+    f(obj, s, a)
+}
+
+#[inline]
+unsafe fn msg_void_1_isize(obj: Id, s: Sel, a: isize) {
+    let f: unsafe extern "C" fn(Id, Sel, isize) = transmute(objc_msgSend as *const c_void);
     f(obj, s, a)
 }
 
@@ -463,7 +477,7 @@ extern "C" fn on_open_accessibility(_self: Id, _cmd: Sel, _sender: Id) {
 }
 
 extern "C" fn on_menu_will_open(_self: Id, _cmd: Sel, _menu: Id) {
-    // Live-update Accessibility warning visibility whenever the user clicks the menu bar icon
+    // Live-update Accessibility warning, active file transfer progress/cancel, and Disable Sharing check
     let hidden: i8 = if is_accessibility_trusted() { 1 } else { 0 };
     unsafe {
         for slot in [
@@ -476,6 +490,117 @@ extern "C" fn on_menu_will_open(_self: Id, _cmd: Sel, _menu: Id) {
                 msg_void_1_bool(item, sel(b"setHidden:\0"), hidden);
             }
         }
+        if let Some(ctrl) = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            let dis_item = DISABLE_SHARING_ITEM.load(Ordering::Acquire);
+            if !dis_item.is_null() {
+                let state: isize = if ctrl.is_enabled() { 0 } else { 1 };
+                msg_void_1_isize(dis_item, sel(b"setState:\0"), state);
+            }
+            let snap = ctrl.snapshot();
+            let xfer_hidden: i8 = if snap.active { 0 } else { 1 };
+            let cur_hidden: i8 = if snap.active && snap.batch_total > 1 { 0 } else { 1 };
+            for slot in [&XFER_SEP_ITEM, &XFER_STATUS_ITEM, &XFER_CANCEL_ALL_ITEM] {
+                let item = slot.load(Ordering::Acquire);
+                if !item.is_null() {
+                    msg_void_1_bool(item, sel(b"setHidden:\0"), xfer_hidden);
+                }
+            }
+            let cur_item = XFER_CANCEL_CUR_ITEM.load(Ordering::Acquire);
+            if !cur_item.is_null() {
+                msg_void_1_bool(cur_item, sel(b"setHidden:\0"), cur_hidden);
+            }
+            if snap.active {
+                let status_item = XFER_STATUS_ITEM.load(Ordering::Acquire);
+                if !status_item.is_null() {
+                    let title = snap.progress_label();
+                    msg_void_1_id(status_item, sel(b"setTitle:\0"), nsstring(&title));
+                }
+            }
+        }
+    }
+}
+
+extern "C" fn on_toggle_disable_sharing(_self: Id, _cmd: Sel, sender: Id) {
+    if let Some(ctrl) = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        let next_enabled = !ctrl.is_enabled();
+        ctrl.set_enabled(next_enabled);
+        unsafe {
+            if !sender.is_null() {
+                msg_void_1_isize(sender, sel(b"setState:\0"), if next_enabled { 0 } else { 1 });
+            }
+        }
+    }
+}
+
+extern "C" fn on_open_share_folder(_self: Id, _cmd: Sel, _sender: Id) {
+    if let Some(ctrl) = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        let dir = ctrl.share_dir();
+        let is_custom = ctrl.is_custom_dir();
+        let _ = thread::spawn(move || {
+            if ensure_share_dir(&dir, is_custom).is_ok() {
+                let _ = Command::new("/usr/bin/open").arg("--").arg(dir).status();
+            }
+        });
+    }
+}
+
+extern "C" fn on_choose_share_folder(_self: Id, _cmd: Sel, _sender: Id) {
+    if MAC_PICKER_OPEN
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    if let Some(ctrl) = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        let prompt = t(Str::ChooseShareFolderPrompt).to_string();
+        let _ = thread::spawn(move || {
+            struct PickerReset;
+            impl Drop for PickerReset {
+                fn drop(&mut self) {
+                    MAC_PICKER_OPEN.store(false, Ordering::Release);
+                }
+            }
+            let _reset = PickerReset;
+            if let Ok(out) = Command::new("/usr/bin/osascript")
+                .args([
+                    "-e",
+                    "on run argv",
+                    "-e",
+                    "activate",
+                    "-e",
+                    "POSIX path of (choose folder with prompt (item 1 of argv))",
+                    "-e",
+                    "end run",
+                    "--",
+                    &prompt,
+                ])
+                .output()
+            {
+                if out.status.success() {
+                    let picked = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if !picked.is_empty() {
+                        match ctrl.set_share_dir(Some(std::path::PathBuf::from(&picked))) {
+                            Ok(()) => send_desktop_notification(t(Str::AppName), &picked),
+                            Err(msg) => send_desktop_notification(t(Str::AppName), msg),
+                        }
+                    }
+                }
+            }
+        });
+    } else {
+        MAC_PICKER_OPEN.store(false, Ordering::Release);
+    }
+}
+
+extern "C" fn on_cancel_current_transfer(_self: Id, _cmd: Sel, _sender: Id) {
+    if let Some(ctrl) = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        ctrl.cancel_current();
+    }
+}
+
+extern "C" fn on_cancel_all_transfers(_self: Id, _cmd: Sel, _sender: Id) {
+    if let Some(ctrl) = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        ctrl.cancel_all();
     }
 }
 
@@ -562,6 +687,36 @@ unsafe fn register_menu_target_class() -> Class {
         target_cls,
         sel(b"onOpenAccessibility:\0"),
         on_open_accessibility as *const c_void,
+        sig,
+    );
+    class_addMethod(
+        target_cls,
+        sel(b"onToggleDisableSharing:\0"),
+        on_toggle_disable_sharing as *const c_void,
+        sig,
+    );
+    class_addMethod(
+        target_cls,
+        sel(b"onOpenShareFolder:\0"),
+        on_open_share_folder as *const c_void,
+        sig,
+    );
+    class_addMethod(
+        target_cls,
+        sel(b"onChooseShareFolder:\0"),
+        on_choose_share_folder as *const c_void,
+        sig,
+    );
+    class_addMethod(
+        target_cls,
+        sel(b"onCancelCurrentTransfer:\0"),
+        on_cancel_current_transfer as *const c_void,
+        sig,
+    );
+    class_addMethod(
+        target_cls,
+        sel(b"onCancelAllTransfers:\0"),
+        on_cancel_all_transfers as *const c_void,
         sig,
     );
     class_addMethod(
@@ -721,6 +876,59 @@ unsafe fn run_macos_menu_bar(ip: &str, backend_label: &str) -> bool {
     let sep1 = msg_id_0(cls(b"NSMenuItem\0"), sel(b"separatorItem\0"));
     msg_void_1_id(menu, sel(b"addItem:\0"), sep1);
 
+    // Live active file transfer progress & cancel controls (shown only while receiving files)
+    let xfer_status = add_menu_item(menu, "", target, None, "");
+    let xfer_cancel_cur = add_menu_item(
+        menu,
+        t(Str::MenuCancelCurrentTransfer),
+        target,
+        Some(sel(b"onCancelCurrentTransfer:\0")),
+        "",
+    );
+    let xfer_cancel_all = add_menu_item(
+        menu,
+        t(Str::MenuCancelAllTransfers),
+        target,
+        Some(sel(b"onCancelAllTransfers:\0")),
+        "",
+    );
+    let xfer_sep = msg_id_0(cls(b"NSMenuItem\0"), sel(b"separatorItem\0"));
+    msg_void_1_id(menu, sel(b"addItem:\0"), xfer_sep);
+    XFER_STATUS_ITEM.store(xfer_status, Ordering::Release);
+    XFER_CANCEL_CUR_ITEM.store(xfer_cancel_cur, Ordering::Release);
+    XFER_CANCEL_ALL_ITEM.store(xfer_cancel_all, Ordering::Release);
+    XFER_SEP_ITEM.store(xfer_sep, Ordering::Release);
+    for item in [xfer_status, xfer_cancel_cur, xfer_cancel_all, xfer_sep] {
+        msg_void_1_bool(item, sel(b"setHidden:\0"), 1);
+    }
+
+    // Sharing section (flat with divider lines for 1-click access)
+    add_menu_item(
+        menu,
+        t(Str::MenuOpenShareFolder),
+        target,
+        Some(sel(b"onOpenShareFolder:\0")),
+        "",
+    );
+    add_menu_item(
+        menu,
+        t(Str::MenuChooseShareFolder),
+        target,
+        Some(sel(b"onChooseShareFolder:\0")),
+        "",
+    );
+    let disable_item = add_menu_item(
+        menu,
+        t(Str::MenuDisableSharing),
+        target,
+        Some(sel(b"onToggleDisableSharing:\0")),
+        "",
+    );
+    DISABLE_SHARING_ITEM.store(disable_item, Ordering::Release);
+
+    let sep_share = msg_id_0(cls(b"NSMenuItem\0"), sel(b"separatorItem\0"));
+    msg_void_1_id(menu, sel(b"addItem:\0"), sep_share);
+
     let login_label = if is_launch_agent_installed() {
         t(Str::MacTrayRemoveLoginItem)
     } else {
@@ -798,6 +1006,11 @@ unsafe fn run_macos_menu_bar(ip: &str, backend_label: &str) -> bool {
     ACCESSIBILITY_SEP_ITEM.store(ptr::null_mut(), Ordering::Release);
     ACCESSIBILITY_WARN_ITEM.store(ptr::null_mut(), Ordering::Release);
     ACCESSIBILITY_OPEN_ITEM.store(ptr::null_mut(), Ordering::Release);
+    XFER_SEP_ITEM.store(ptr::null_mut(), Ordering::Release);
+    XFER_STATUS_ITEM.store(ptr::null_mut(), Ordering::Release);
+    XFER_CANCEL_CUR_ITEM.store(ptr::null_mut(), Ordering::Release);
+    XFER_CANCEL_ALL_ITEM.store(ptr::null_mut(), Ordering::Release);
+    DISABLE_SHARING_ITEM.store(ptr::null_mut(), Ordering::Release);
 
     wake_signal_pipe();
     if let Some(j) = sig_watcher {
@@ -814,7 +1027,7 @@ unsafe fn run_macos_menu_bar(ip: &str, backend_label: &str) -> bool {
     true
 }
 
-pub fn run_app(headless: bool) {
+pub fn run_app(headless: bool, sharing_overrides: SharingCliOverrides) {
     SHUTDOWN_REQUESTED.store(false, Ordering::SeqCst);
     unsafe {
         signal(SIGINT, on_unix_signal);
@@ -845,16 +1058,26 @@ pub fn run_app(headless: bool) {
         ServerNotice::ClientDisconnected => {
             println!("[TVPower] Client disconnected");
         }
+        ServerNotice::TransferStateChanged => {}
     });
 
     let log = Arc::new(crate::server::LogBuffer::new());
-    let handle = match start_server(auth, backend, hostname(), "macos", log, notice_cb) {
+    let handle = match start_server_with_sharing_overrides(
+        auth,
+        backend,
+        hostname(),
+        "macos",
+        log,
+        notice_cb,
+        sharing_overrides,
+    ) {
         Ok(h) => h,
         Err(e) => {
             eprintln!("TV Power PC Server failed to bind ports: {}", e);
             std::process::exit(1);
         }
     };
+    *MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle.sharing.clone());
 
     println!(
         "TV Power PC Server listening on {} (TCP 47891 / UDP 47892) via {}",
@@ -875,6 +1098,7 @@ pub fn run_app(headless: bool) {
     if !headless {
         let ran_tray = unsafe { run_macos_menu_bar(&ip, backend_label) };
         if ran_tray {
+            *MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()) = None;
             handle.stop();
             return;
         }
@@ -883,5 +1107,6 @@ pub fn run_app(headless: bool) {
     while !SHUTDOWN_REQUESTED.load(Ordering::Relaxed) {
         thread::sleep(Duration::from_millis(200));
     }
+    *MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()) = None;
     handle.stop();
 }

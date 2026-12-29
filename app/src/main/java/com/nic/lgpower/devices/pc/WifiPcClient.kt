@@ -72,7 +72,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         private const val MOTION_INTERVAL_NS = 4_000_000L
         private const val TCP_CONNECT_TIMEOUT_MS = 3500
         private const val PING_INTERVAL_MS = 2_500L
-        private const val IDLE_PING_INTERVAL_MS = 8_000L
+        private const val IDLE_PING_INTERVAL_MS = 10_000L
         private const val ACTIVE_WINDOW_NS = 10_000_000_000L
         private const val ACTIVE_PING_PROBE_NS = 2_000_000_000L
         private const val MAX_MISSED_PINGS = 1
@@ -118,6 +118,12 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         data class Fence(val latch: java.util.concurrent.CountDownLatch) : Action()
     }
 
+    enum class SharingAvailability {
+        UNSUPPORTED,
+        DISABLED,
+        ENABLED,
+    }
+
     private val appContext = context.applicationContext
     private val connLock = Any()
 
@@ -159,12 +165,22 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     private val audioListeners = java.util.concurrent.CopyOnWriteArraySet<(WifiPcProto.PcAudioState?) -> Unit>()
     private val nowPlayingListeners = java.util.concurrent.CopyOnWriteArraySet<(WifiPcProto.PcNowPlaying?) -> Unit>()
     private val gamepadStatusListeners = java.util.concurrent.CopyOnWriteArraySet<(Int) -> Unit>()
+    private val sharingListeners = java.util.concurrent.CopyOnWriteArraySet<(SharingAvailability) -> Unit>()
     @Volatile var onLedStateChanged: ((Int) -> Unit)? = null
     @Volatile var onLaunchResult: ((Boolean, String) -> Unit)? = null
     @Volatile private var ledMask: Int = 0
     @Volatile private var audioState: WifiPcProto.PcAudioState? = null
     @Volatile private var nowPlayingState: WifiPcProto.PcNowPlaying? = null
     @Volatile private var gamepadStatus: Int = WifiPcProto.GAMEPAD_STATUS_INACTIVE
+    @Volatile private var sharingEnabledOnServer: Boolean = true
+    @Volatile private var lastPublishedSharingAvail: SharingAvailability? = null
+
+    private fun publishSharingAvailability() {
+        val avail = sharingAvailability()
+        if (lastPublishedSharingAvail == avail) return
+        lastPublishedSharingAvail = avail
+        sharingListeners.forEach { it(avail) }
+    }
 
     fun addStateListener(listener: (State) -> Unit) {
         stateListeners.add(listener)
@@ -198,14 +214,39 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         gamepadStatusListeners.remove(listener)
     }
 
+    fun addSharingListener(listener: (SharingAvailability) -> Unit) {
+        sharingListeners.add(listener)
+    }
+
+    fun removeSharingListener(listener: (SharingAvailability) -> Unit) {
+        sharingListeners.remove(listener)
+    }
+
     fun currentAudioState(): WifiPcProto.PcAudioState? = audioState
     fun currentNowPlaying(): WifiPcProto.PcNowPlaying? = nowPlayingState
     fun currentGamepadStatus(): Int = gamepadStatus
+
+    fun sharingAvailability(): SharingAvailability = when {
+        (serverCaps and WifiPcProto.CAP_SHARING) == 0 -> SharingAvailability.UNSUPPORTED
+        !sharingEnabledOnServer -> SharingAvailability.DISABLED
+        else -> SharingAvailability.ENABLED
+    }
 
     fun supportsAudioControl(): Boolean = (serverCaps and WifiPcProto.CAP_AUDIO_CONTROL) != 0
     fun supportsNowPlaying(): Boolean = (serverCaps and WifiPcProto.CAP_NOW_PLAYING) != 0
     fun supportsNativeGamepad(): Boolean = (serverCaps and WifiPcProto.CAP_GAMEPAD_XINPUT) != 0
     fun supportsKeyHold(): Boolean = (serverCaps and WifiPcProto.CAP_KEY_HOLD) != 0
+    fun supportsSharing(): Boolean = (serverCaps and WifiPcProto.CAP_SHARING) != 0
+
+    private val clipboardRequestLock = Any()
+    private val clipboardLock = Any()
+    @Volatile private var clipboardLatch: java.util.concurrent.CountDownLatch? = null
+    @Volatile private var clipboardResult: WifiPcProto.ClipboardResponse? = null
+
+    private val sharingResultRequestLock = Any()
+    private val sharingResultLock = Any()
+    @Volatile private var sharingResultLatch: java.util.concurrent.CountDownLatch? = null
+    @Volatile private var sharingResultValue: WifiPcProto.SharingResult? = null
 
     private val appListLock = Any()
     private var appListBuffer = java.io.ByteArrayOutputStream()
@@ -556,6 +597,195 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         }.getOrDefault(false)
     }
 
+    /** Fetches current plain UTF-8 text from the connected PC's clipboard (blocking; call on IO thread). */
+    fun fetchClipboard(timeoutMs: Long = 4000L): WifiPcProto.ClipboardResponse {
+        return synchronized(clipboardRequestLock) {
+            if (!isConnected()) {
+                return@synchronized WifiPcProto.ClipboardResponse(WifiPcProto.CLIPBOARD_STATUS_ERROR, "Not connected to PC")
+            }
+            if (!supportsSharing()) {
+                return@synchronized WifiPcProto.ClipboardResponse(WifiPcProto.CLIPBOARD_STATUS_ERROR, "Update TV Power PC Server for clipboard sharing")
+            }
+            val latch = java.util.concurrent.CountDownLatch(1)
+            synchronized(clipboardLock) {
+                clipboardResult = null
+                clipboardLatch = latch
+            }
+            val sent = sendTcpSafe(WifiPcProto.OP_GET_CLIPBOARD, WifiPcProto.EMPTY)
+            if (!sent) {
+                synchronized(clipboardLock) { clipboardLatch = null }
+                return@synchronized WifiPcProto.ClipboardResponse(WifiPcProto.CLIPBOARD_STATUS_ERROR, "Not connected to PC")
+            }
+            val ok = runCatching { latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault(false)
+            synchronized(clipboardLock) {
+                clipboardLatch = null
+                if (ok) clipboardResult ?: WifiPcProto.ClipboardResponse(WifiPcProto.CLIPBOARD_STATUS_ERROR, "Not connected to PC")
+                else WifiPcProto.ClipboardResponse(WifiPcProto.CLIPBOARD_STATUS_ERROR, "Timed out reading PC clipboard")
+            }
+        }
+    }
+
+    /** Sends UTF-8 text to the PC clipboard, optionally pasting immediately (`Ctrl+V` / `Cmd+V`). */
+    fun sendClipboard(text: String, pasteNow: Boolean, timeoutMs: Long = 4000L): WifiPcProto.SharingResult {
+        val bytes = text.toByteArray(StandardCharsets.UTF_8)
+        if (bytes.size > WifiPcProto.MAX_CLIPBOARD_BYTES) {
+            return WifiPcProto.SharingResult(WifiPcProto.SHARING_ERR_INVALID, "Clipboard text too large (max 60 KB)")
+        }
+        return synchronized(sharingResultRequestLock) {
+            if (!isConnected()) {
+                return@synchronized WifiPcProto.SharingResult(WifiPcProto.SHARING_ERR_IO, "Not connected to PC")
+            }
+            if (!supportsSharing()) {
+                return@synchronized WifiPcProto.SharingResult(WifiPcProto.SHARING_ERR_DISABLED, "Update TV Power PC Server for clipboard sharing")
+            }
+            val payload = ByteArray(1 + bytes.size)
+            payload[0] = if (pasteNow) WifiPcProto.CLIPBOARD_FLAG_PASTE_NOW.toByte() else 0
+            System.arraycopy(bytes, 0, payload, 1, bytes.size)
+            val latch = java.util.concurrent.CountDownLatch(1)
+            synchronized(sharingResultLock) {
+                sharingResultValue = null
+                sharingResultLatch = latch
+            }
+            val sent = sendTcpSafe(WifiPcProto.OP_SET_CLIPBOARD, payload)
+            if (!sent) {
+                synchronized(sharingResultLock) { sharingResultLatch = null }
+                return@synchronized WifiPcProto.SharingResult(WifiPcProto.SHARING_ERR_IO, "Not connected to PC")
+            }
+            val ok = runCatching { latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault(false)
+            synchronized(sharingResultLock) {
+                sharingResultLatch = null
+                if (ok) sharingResultValue ?: WifiPcProto.SharingResult(WifiPcProto.SHARING_ERR_IO, "Not connected to PC")
+                else WifiPcProto.SharingResult(WifiPcProto.SHARING_ERR_IO, "Timed out sending clipboard")
+            }
+        }
+    }
+
+    /** Opens a validated `http://` or `https://` URL in the PC's default browser. */
+    fun openUrlOnPc(url: String, timeoutMs: Long = 4000L): WifiPcProto.SharingResult {
+        val clean = WifiPcProto.extractHttpUrl(url)
+            ?: return WifiPcProto.SharingResult(WifiPcProto.SHARING_ERR_INVALID, "Only http:// and https:// URLs are supported")
+        return synchronized(sharingResultRequestLock) {
+            if (!isConnected()) {
+                return@synchronized WifiPcProto.SharingResult(WifiPcProto.SHARING_ERR_IO, "Not connected to PC")
+            }
+            if (!supportsSharing()) {
+                return@synchronized WifiPcProto.SharingResult(WifiPcProto.SHARING_ERR_DISABLED, "Update TV Power PC Server to open links")
+            }
+            val latch = java.util.concurrent.CountDownLatch(1)
+            synchronized(sharingResultLock) {
+                sharingResultValue = null
+                sharingResultLatch = latch
+            }
+            val sent = sendTcpSafe(WifiPcProto.OP_OPEN_URL, clean.toByteArray(StandardCharsets.UTF_8))
+            if (!sent) {
+                synchronized(sharingResultLock) { sharingResultLatch = null }
+                return@synchronized WifiPcProto.SharingResult(WifiPcProto.SHARING_ERR_IO, "Not connected to PC")
+            }
+            val ok = runCatching { latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault(false)
+            synchronized(sharingResultLock) {
+                sharingResultLatch = null
+                if (ok) sharingResultValue ?: WifiPcProto.SharingResult(WifiPcProto.SHARING_ERR_IO, "Not connected to PC")
+                else WifiPcProto.SharingResult(WifiPcProto.SHARING_ERR_IO, "Timed out opening URL")
+            }
+        }
+    }
+
+    /**
+     * Opens a dedicated ChaCha20-Poly1305 encrypted TCP stream in `AUTH_MODE_TRANSFER` so file
+     * uploads never contend with mouse/keyboard frames on the control socket. Resolves the latest
+     * endpoint from [com.nic.lgpower.core.TvStore] and automatically heals a changed DHCP IP by MAC.
+     */
+    internal fun openTransferSession(
+        deviceId: String,
+        initialIp: String,
+        mac: String,
+        token: String,
+        onSocketCreated: ((Socket) -> Unit)? = null,
+    ): Triple<Socket, WifiPcCrypto.SessionCipher, Boolean> {
+        val prefs = AppPrefs.get(appContext)
+        val freshDev = if (deviceId.isNotBlank()) {
+            com.nic.lgpower.core.TvStore.list(prefs).firstOrNull { it.id == deviceId }
+        } else null
+        val resolvedIp = freshDev?.ip?.takeIf { it.isNotBlank() } ?: initialIp
+        val resolvedMac = freshDev?.mac?.takeIf { it.isNotBlank() } ?: mac
+        val resolvedToken = freshDev?.clientKey?.takeIf { it.isNotBlank() } ?: token
+
+        fun tryConnect(ip: String): Triple<Socket, WifiPcCrypto.SessionCipher, Boolean> {
+            val sock = openBoundTcpSocket(ip, WifiPcProto.TCP_PORT, TCP_CONNECT_TIMEOUT_MS)
+            onSocketCreated?.invoke(sock)
+            var cipher: WifiPcCrypto.SessionCipher? = null
+            try {
+                sock.soTimeout = 10_000
+                val input = BufferedInputStream(sock.getInputStream())
+                val output = BufferedOutputStream(sock.getOutputStream())
+                val clientNonce = WifiPcCrypto.randomNonce16()
+                val initPayload = ByteArray(17)
+                System.arraycopy(clientNonce, 0, initPayload, 0, 16)
+                initPayload[16] = WifiPcProto.AUTH_MODE_TRANSFER.toByte()
+                WifiPcProto.writeFrame(output, WifiPcProto.OP_AUTH_INIT, initPayload)
+                val ch = WifiPcProto.readFrame(input)
+                    ?: throw java.io.IOException("PC Server does not support file transfers yet — please update TV Power PC Server")
+                if (ch.op == WifiPcProto.OP_AUTH_ERR) {
+                    val rawMsg = String(ch.payload, StandardCharsets.UTF_8)
+                    val friendly = if (rawMsg.contains("Invalid auth challenge", ignoreCase = true) ||
+                        rawMsg.contains("Not authenticated", ignoreCase = true)
+                    ) {
+                        "PC Server does not support file transfers yet — please update TV Power PC Server"
+                    } else {
+                        rawMsg.ifBlank { "Authentication rejected" }
+                    }
+                    throw java.io.IOException(friendly)
+                }
+                if (ch.op != WifiPcProto.OP_AUTH_CHALLENGE || ch.payload.size != 16) {
+                    throw java.io.IOException("Unexpected auth challenge on transfer stream")
+                }
+                val serverNonce = ch.payload
+                val proof = WifiPcCrypto.computeAuthProof(resolvedToken, clientNonce, serverNonce)
+                val c = WifiPcCrypto.SessionCipher.forClient(resolvedToken, clientNonce, serverNonce)
+                cipher = c
+                WifiPcProto.writeFrame(output, WifiPcProto.OP_AUTH_PROOF, proof)
+                val rawOk = WifiPcProto.readFrame(input) ?: throw java.io.IOException("EOF during transfer auth")
+                if (rawOk.op == WifiPcProto.OP_AUTH_ERR) {
+                    throw java.io.IOException(String(rawOk.payload, StandardCharsets.UTF_8).ifBlank { "Re-pairing required" })
+                }
+                if (rawOk.op != WifiPcProto.OP_ENC_FRAME) {
+                    throw java.io.IOException("Expected encrypted auth confirmation")
+                }
+                val authOk = c.decryptFrame(rawOk.payload)
+                    ?: throw java.io.IOException("AEAD verification failed on transfer stream")
+                if (authOk.op != WifiPcProto.OP_AUTH_OK) {
+                    throw java.io.IOException("Unexpected transfer auth reply")
+                }
+                // Server immediately follows OP_AUTH_OK with OP_SHARING_STATE
+                val rawState = WifiPcProto.readFrame(input) ?: throw java.io.IOException("EOF reading sharing state")
+                val stateFrame = if (rawState.op == WifiPcProto.OP_ENC_FRAME) {
+                    c.decryptFrame(rawState.payload)
+                } else null
+                val enabled = stateFrame != null &&
+                    stateFrame.op == WifiPcProto.OP_SHARING_STATE &&
+                    stateFrame.payload.isNotEmpty() &&
+                    (stateFrame.payload[0].toInt() and 0xFF) != 0
+                return Triple(sock, c, enabled)
+            } catch (e: Throwable) {
+                cipher?.zeroize()
+                runCatching { sock.close() }
+                throw e
+            }
+        }
+
+        return try {
+            tryConnect(resolvedIp)
+        } catch (firstErr: Exception) {
+            if (resolvedMac.isBlank()) throw firstErr
+            val healed = findHealedIpCandidateByMac(resolvedIp, resolvedToken, resolvedMac) ?: throw firstErr
+            val result = tryConnect(healed.second)
+            runCatching {
+                com.nic.lgpower.core.TvStore.updateEndpoint(prefs, healed.first.id, healed.second)
+            }
+            result
+        }
+    }
+
     // ── Connection & reader loop ──────────────────────────────────────────────
 
     private fun v2PinPrefKey(token: String): String =
@@ -571,6 +801,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
         val v2PinKey = v2PinPrefKey(token)
         var v2Pinned = prefs.getBoolean(v2PinKey, false)
         var preferLegacyPlainAuth = false
+        var authInitEofs = 0
         while (wantConnected && connectionGen == gen) {
             publishState(State.Connecting)
             var sock: Socket? = null
@@ -591,7 +822,14 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                             // Refuse plaintext downgrade for a PC already verified on V2 encryption!
                             error("V2-pinned PC server rejected OP_AUTH_INIT; refusing plaintext downgrade")
                         }
-                        // Older PC Server (<= v2.4.1) rejects OP_AUTH_INIT with "Not authenticated" or EOF;
+                        if (ch == null) {
+                            authInitEofs++
+                            if (authInitEofs < 2) {
+                                // Single transient EOF shouldn't immediately downgrade to plaintext OP_AUTH
+                                error("Transient EOF during OP_AUTH_INIT; retrying V2 first")
+                            }
+                        }
+                        // Older PC Server (<= v2.4.1) rejects OP_AUTH_INIT with "Not authenticated" or repeated EOF;
                         // transparently retry once with legacy OP_AUTH for zero-friction compatibility.
                         preferLegacyPlainAuth = true
                         runCatching { sock.close() }
@@ -693,6 +931,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 lastPingTxNs = connectedNs
                 lastActivityTxNs = connectedNs
                 publishState(State.Connected(ip, name))
+                publishSharingAvailability()
                 LockSupport.unpark(senderThread)
 
                 // Adaptive keepalive: fast 2.5 s timeout during active typing/input (<=5 s recovery),
@@ -811,6 +1050,26 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                             gamepadStatus = st
                             gamepadStatusListeners.forEach { it(st) }
                         }
+                        WifiPcProto.OP_SHARING_STATE -> if (frame.payload.isNotEmpty()) {
+                            sharingEnabledOnServer = (frame.payload[0].toInt() and 0xFF) != 0
+                            publishSharingAvailability()
+                        }
+                        WifiPcProto.OP_CLIPBOARD_STATE -> {
+                            val parsed = WifiPcProto.parseClipboardState(frame.payload)
+                            val latch = synchronized(clipboardLock) {
+                                clipboardResult = parsed
+                                clipboardLatch
+                            }
+                            latch?.countDown()
+                        }
+                        WifiPcProto.OP_SHARING_RESULT -> {
+                            val parsed = WifiPcProto.parseSharingResult(frame.payload)
+                            val latch = synchronized(sharingResultLock) {
+                                sharingResultValue = parsed
+                                sharingResultLatch
+                            }
+                            latch?.countDown()
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -886,15 +1145,18 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
     private fun findHealedIpCandidateByMac(
         failedIp: String,
         token: String,
+        explicitMac: String = "",
     ): Pair<com.nic.lgpower.core.TvStore.Tv, String>? {
         val prefs = AppPrefs.get(appContext)
         val saved = com.nic.lgpower.core.TvStore.list(prefs).firstOrNull {
             com.nic.lgpower.core.TvStore.isWifiPc(it) &&
-                it.ip.equals(failedIp, ignoreCase = true) &&
                 it.clientKey == token &&
-                it.mac.isNotBlank()
+                (it.mac.isNotBlank() || explicitMac.isNotBlank()) &&
+                (it.ip.equals(failedIp, ignoreCase = true) ||
+                    (explicitMac.isNotBlank() && it.mac.equals(explicitMac, ignoreCase = true)))
         } ?: return null
-        val savedMac = saved.mac.trim()
+        val savedMac = saved.mac.trim().ifBlank { explicitMac.trim() }
+        if (savedMac.isBlank()) return null
         val found = WifiPcDiscovery.discover(appContext, timeoutMs = 1200).firstOrNull { pc ->
             pc.mac.isNotBlank() &&
                 pc.mac.equals(savedMac, ignoreCase = true) &&
@@ -960,6 +1222,8 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
             oldCipher?.zeroize()
             oldUdpKey?.fill(0)
         }
+        serverCaps = 0
+        sharingEnabledOnServer = true
         synchronized(appListLock) {
             appListLatch?.countDown()
             appListLatch = null
@@ -968,6 +1232,15 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
             iconLatch?.countDown()
             iconLatch = null
         }
+        synchronized(clipboardLock) {
+            clipboardLatch?.countDown()
+            clipboardLatch = null
+        }
+        synchronized(sharingResultLock) {
+            sharingResultLatch?.countDown()
+            sharingResultLatch = null
+        }
+        publishSharingAvailability()
         if (oldTcp != null || oldUdp != null) {
             AppExecutors.io {
                 runCatching { oldTcp?.close() }

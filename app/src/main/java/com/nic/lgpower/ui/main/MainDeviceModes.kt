@@ -246,6 +246,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     activeMediaTracksDialog = null
     activeMediaLibraryDialog?.dismiss()
     activeMediaLibraryDialog = null
+    dismissPcSharingDialogs()
     stopAirMouse()
     exitTouchpadFn?.invoke()
     numpadDialog?.dismiss()

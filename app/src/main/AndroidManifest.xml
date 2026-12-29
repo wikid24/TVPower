@@ -18,6 +18,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <uses-feature android:name="android.hardware.consumerir" android:required="false" />
@@ -177,6 +178,12 @@
             android:name=".quickaccess.BluetoothWidgetService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|shortService" />
+
+        <!-- Background-resilient encrypted file transfer service for Wi-Fi PCs -->
+        <service
+            android:name=".devices.pc.PcFileTransferService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- FileProvider for in-app APK update installation -->
         <provider

@@ -161,15 +161,19 @@ fun TextView.applyPcShortcutMediaIcon(
 ) {
     val cleanLabel = PcShortcutStore.stripLegacyMediaEmoji(spec, rawLabel)
     text = cleanLabel
-    val iconRes = when (HidProtocol.parseShortcut(spec)) {
-        HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_PREV_TRACK) -> R.drawable.ic_skip_previous
-        HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_PLAY_PAUSE) -> R.drawable.ic_play_pause
-        HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_NEXT_TRACK) -> R.drawable.ic_skip_next
-        HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_STOP) -> R.drawable.ic_media_stop
-        HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_MUTE) -> R.drawable.ic_android_mute
-        HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_UP) -> R.drawable.ic_volume_up
-        HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_DOWN) -> R.drawable.ic_volume_down
-        else -> null
+    val sys = PcShortcutStore.SystemAction.fromSpec(spec)
+    val iconRes = when {
+        sys == PcShortcutStore.SystemAction.SHARE -> R.drawable.ic_share
+        else -> when (HidProtocol.parseShortcut(spec)) {
+            HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_PREV_TRACK) -> R.drawable.ic_skip_previous
+            HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_PLAY_PAUSE) -> R.drawable.ic_play_pause
+            HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_NEXT_TRACK) -> R.drawable.ic_skip_next
+            HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_STOP) -> R.drawable.ic_media_stop
+            HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_MUTE) -> R.drawable.ic_android_mute
+            HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_UP) -> R.drawable.ic_volume_up
+            HidProtocol.ParsedShortcut.ConsumerKey(HidProtocol.CONSUMER_VOL_DOWN) -> R.drawable.ic_volume_down
+            else -> null
+        }
     }
     if (iconRes != null) {
         val icon = ContextCompat.getDrawable(context, iconRes)?.mutate()

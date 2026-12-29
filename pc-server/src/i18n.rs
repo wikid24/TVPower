@@ -180,7 +180,30 @@ pub enum Str {
     MenuGamepadDriverReady,
     MenuGamepadDriverInstall,
     MenuLockPairings,
+    MenuDisableSharing,
+    MenuOpenShareFolder,
+    MenuChooseShareFolder,
+    MenuReceivingFile,
+    MenuCancelCurrentTransfer,
+    MenuCancelAllTransfers,
     MenuClearPaired,
+
+    // Sharing & transfer notifications
+    NotifTransferStartTitle,
+    NotifTransferStartOne,
+    NotifTransferStartMany,
+    NotifTransferCompleteTitle,
+    NotifTransferCompleteOne,
+    NotifTransferCompleteMany,
+    NotifTransferInterruptedTitle,
+    NotifTransferInterruptedOne,
+    NotifTransferInterruptedPartial,
+    NotifTransferCancelledTitle,
+    NotifTransferCancelledNone,
+    NotifTransferCancelledPartial,
+    NotifSharingEnabled,
+    NotifSharingDisabled,
+    ChooseShareFolderPrompt,
 
     // PIN dialog & Log viewer (Windows)
     PinWindowTitle,
@@ -269,10 +292,33 @@ pub fn fmt2(key: Str, a0: &str, a1: &str) -> String {
 
 /// Formats a localized template string replacing `{0}`, `{1}`, and `{2}`.
 pub fn fmt3(key: Str, a0: &str, a1: &str, a2: &str) -> String {
-    t(key)
-        .replace("{0}", a0)
-        .replace("{1}", a1)
-        .replace("{2}", a2)
+    fmt_single_pass(t(key), &[a0, a1, a2])
+}
+
+/// Single-pass placeholder substitution for `{0}`..`{3}` so user filenames containing
+/// literal `{1}`/`{3}` tokens are never corrupted by chained `.replace()` calls.
+pub fn fmt4(key: Str, a0: &str, a1: &str, a2: &str, a3: &str) -> String {
+    fmt_single_pass(t(key), &[a0, a1, a2, a3])
+}
+
+fn fmt_single_pass(template: &str, args: &[&str]) -> String {
+    let mut out = String::with_capacity(template.len() + 32);
+    let bytes = template.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'{' && i + 2 < bytes.len() && bytes[i + 2] == b'}' && bytes[i + 1].is_ascii_digit() {
+            let idx = (bytes[i + 1] - b'0') as usize;
+            if let Some(val) = args.get(idx) {
+                out.push_str(val);
+                i += 3;
+                continue;
+            }
+        }
+        let ch = template[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
 }
 
 pub fn translate(locale: Locale, key: Str) -> &'static str {
@@ -311,7 +357,7 @@ fn translate_en(key: Str) -> &'static str {
         Str::MenuStatusConnected => "TV Power v{0} · Connected: {1}",
         Str::MenuStatusService => "TV Power v{0} · Service (Full System Access)",
         Str::MenuStatusUserMode => "TV Power v{0} · Running (User Mode)",
-        Str::MenuWifiIp => "Wi-Fi IP: {0} (Port 47891)",
+        Str::MenuWifiIp => "PC IP: {0} (Port 47891)",
         Str::MenuShowPin => "Show Pairing PIN ({0})…",
         Str::MenuStopServerService => "Stop Server (Service)",
         Str::MenuStartServerService => "Start Server (Service)",
@@ -329,7 +375,29 @@ fn translate_en(key: Str) -> &'static str {
         Str::MenuGamepadDriverReady => "Xbox 360 Gamepad Driver (ViGEmBus Ready)",
         Str::MenuGamepadDriverInstall => "Xbox 360 Gamepad Driver (Install ViGEmBus)…",
         Str::MenuLockPairings => "Lock New Pairings",
+        Str::MenuDisableSharing => "Disable Sharing",
+        Str::MenuOpenShareFolder => "Open Share Folder",
+        Str::MenuChooseShareFolder => "Choose Share Folder…",
+        Str::MenuReceivingFile => "Receiving {0}/{1}: {2} ({3}%)",
+        Str::MenuCancelCurrentTransfer => "Cancel Current File",
+        Str::MenuCancelAllTransfers => "Cancel All Transfers",
         Str::MenuClearPaired => "Clear All Paired Devices",
+
+        Str::NotifTransferStartTitle => "TV Power File Transfer",
+        Str::NotifTransferStartOne => "Receiving {0} ({1}) from {2}",
+        Str::NotifTransferStartMany => "Receiving {0} files from {1} ({2} · {3})",
+        Str::NotifTransferCompleteTitle => "TV Power File Transfer Complete",
+        Str::NotifTransferCompleteOne => "Saved 1 file to {0}",
+        Str::NotifTransferCompleteMany => "Saved {0} files to {1}",
+        Str::NotifTransferInterruptedTitle => "TV Power File Transfer Interrupted",
+        Str::NotifTransferInterruptedOne => "Connection lost while receiving {0} — incomplete file removed",
+        Str::NotifTransferInterruptedPartial => "Connection lost — saved {0} file(s); incomplete file removed",
+        Str::NotifTransferCancelledTitle => "TV Power File Transfer Cancelled",
+        Str::NotifTransferCancelledNone => "Transfer cancelled — incomplete file removed",
+        Str::NotifTransferCancelledPartial => "Transfer cancelled — saved {0} file(s); incomplete file removed",
+        Str::NotifSharingEnabled => "Sharing enabled",
+        Str::NotifSharingDisabled => "Sharing disabled",
+        Str::ChooseShareFolderPrompt => "Choose TV Power Share Folder",
 
         Str::PinWindowTitle => "TV Power — Pairing PIN",
         Str::PinHeaderAnon => "Pairing Request",
@@ -426,7 +494,7 @@ fn translate_fr(key: Str) -> &'static str {
         Str::MenuStatusConnected => "TV Power v{0} · Connecté : {1}",
         Str::MenuStatusService => "TV Power v{0} · Service (accès système complet)",
         Str::MenuStatusUserMode => "TV Power v{0} · Actif (mode utilisateur)",
-        Str::MenuWifiIp => "IP Wi-Fi : {0} (Port 47891)",
+        Str::MenuWifiIp => "IP du PC : {0} (Port 47891)",
         Str::MenuShowPin => "Afficher le code PIN ({0})…",
         Str::MenuStopServerService => "Arrêter le serveur (Service)",
         Str::MenuStartServerService => "Démarrer le serveur (Service)",
@@ -444,7 +512,29 @@ fn translate_fr(key: Str) -> &'static str {
         Str::MenuGamepadDriverReady => "Pilote manette Xbox 360 (ViGEmBus prêt)",
         Str::MenuGamepadDriverInstall => "Pilote manette Xbox 360 (Installer ViGEmBus)…",
         Str::MenuLockPairings => "Verrouiller les nouveaux appairages",
+        Str::MenuDisableSharing => "Désactiver le partage",
+        Str::MenuOpenShareFolder => "Ouvrir le dossier partagé",
+        Str::MenuChooseShareFolder => "Choisir le dossier partagé…",
+        Str::MenuReceivingFile => "Réception {0}/{1} : {2} ({3} %)",
+        Str::MenuCancelCurrentTransfer => "Annuler le fichier en cours",
+        Str::MenuCancelAllTransfers => "Annuler tous les transferts",
         Str::MenuClearPaired => "Effacer tous les appareils appairés",
+
+        Str::NotifTransferStartTitle => "Transfert de fichiers TV Power",
+        Str::NotifTransferStartOne => "Réception de {0} ({1}) depuis {2}",
+        Str::NotifTransferStartMany => "Réception de {0} fichiers depuis {1} ({2} · {3})",
+        Str::NotifTransferCompleteTitle => "Transfert de fichiers terminé",
+        Str::NotifTransferCompleteOne => "1 fichier enregistré dans {0}",
+        Str::NotifTransferCompleteMany => "{0} fichiers enregistrés dans {1}",
+        Str::NotifTransferInterruptedTitle => "Transfert de fichiers interrompu",
+        Str::NotifTransferInterruptedOne => "Connexion perdue pendant la réception de {0} — fichier incomplet supprimé",
+        Str::NotifTransferInterruptedPartial => "Connexion perdue — {0} fichier(s) enregistré(s) ; fichier incomplet supprimé",
+        Str::NotifTransferCancelledTitle => "Transfert de fichiers annulé",
+        Str::NotifTransferCancelledNone => "Transfert annulé — fichier incomplet supprimé",
+        Str::NotifTransferCancelledPartial => "Transfert annulé — {0} fichier(s) enregistré(s) ; fichier incomplet supprimé",
+        Str::NotifSharingEnabled => "Partage activé",
+        Str::NotifSharingDisabled => "Partage désactivé",
+        Str::ChooseShareFolderPrompt => "Choisir le dossier partagé TV Power",
 
         Str::PinWindowTitle => "TV Power — Code PIN d'appairage",
         Str::PinHeaderAnon => "Demande d'appairage",

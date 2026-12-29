@@ -523,7 +523,13 @@ class WidgetConfigActivity : ComponentActivity() {
                         }
                         val effectivePc = pcs.firstOrNull { it.id == targetDeviceId }
                             ?: pcs.firstOrNull()
-                        val shortcuts = effectivePc?.let { PcShortcutStore.listForDevice(prefs, it.id) }.orEmpty()
+                        val shortcuts = effectivePc?.let { PcShortcutStore.listForDevice(prefs, it.id) }
+                            .orEmpty()
+                            .filter { item ->
+                                val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
+                                sys != PcShortcutStore.SystemAction.SHARE &&
+                                    sys != PcShortcutStore.SystemAction.SEND_FILES
+                            }
                         if (qaShortcutSpec.isBlank() && shortcuts.isNotEmpty()) {
                             qaShortcutSpec = shortcuts.first().spec
                             qaShortcutLabel = shortcuts.first().label

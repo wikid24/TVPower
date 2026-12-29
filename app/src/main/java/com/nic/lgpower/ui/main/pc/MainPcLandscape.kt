@@ -636,7 +636,8 @@ private fun MainActivity.renderLandscapeAllShortcuts(
     val sig = buildString {
         append("land_all|").append(baseSig).append('|').append(accent)
             .append('|').append(showTopBar).append('|').append(editMode).append('|').append(size.name)
-            .append('|').append(wifiPcMode)
+            .append('|').append(wifiPcMode).append('|').append(isDemoActive())
+            .append('|').append(wifiPc.isConnected()).append('|').append(wifiPc.sharingAvailability().name)
         topItems.forEach { append('|').append(it.id).append(':').append(it.label).append(':').append(it.spec) }
         moreCategories.forEach { cat ->
             append('#').append(cat.key).append(':').append(cat.label)

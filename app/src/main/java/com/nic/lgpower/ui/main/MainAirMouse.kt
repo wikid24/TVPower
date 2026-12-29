@@ -315,6 +315,11 @@ internal fun Activity.showAirMouseOptionsSheet(
 
 internal fun MainActivity.syncAirMouseOrientationLock(active: Boolean) {
     com.nic.lgpower.ui.gestures.PointerSinks.syncOrientationLock(this, active)
+    if (active && needsLowLatencyWifi()) {
+        com.nic.lgpower.core.network.LowLatencyWifi.acquire(this, com.nic.lgpower.core.network.LowLatencyWifi.HOLDER_AIR_MOUSE)
+    } else {
+        com.nic.lgpower.core.network.LowLatencyWifi.release(com.nic.lgpower.core.network.LowLatencyWifi.HOLDER_AIR_MOUSE)
+    }
 }
 
 internal fun MainActivity.stopAirMouse() {

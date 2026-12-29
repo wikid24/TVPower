@@ -166,6 +166,7 @@ class TvStoreTest {
         assertEquals("Mute", mute.label)
 
         // Miscellaneous sits right below Media and owns Alt+Tab, Alt+F4, Task Mgr, and Win+D
+        // (Send Files now lives inside the unified Share sheet).
         assertEquals(
             listOf("media", "misc", "display", "power"),
             PcShortcutStore.moreCategories(prefs).map { it.key },
@@ -175,7 +176,7 @@ class TvStoreTest {
             PcShortcutStore.listForCategory(prefs, PcShortcutStore.Category.MISC).map { it.label },
         )
         assertEquals(
-            listOf("Ctrl+C", "Ctrl+V"),
+            listOf("Ctrl+C", "Ctrl+V", "Share"),
             PcShortcutStore.listForCategory(prefs, PcShortcutStore.Category.CUSTOM).map { it.label },
         )
     }

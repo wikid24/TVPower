@@ -60,13 +60,14 @@ object DevicePrefKeys {
         "vizio_pair_device_id",
     )
 
-    /** Launcher-assigned widget IDs, retired QS tile prefs, and developer demo flags. */
+    /** Launcher-assigned widget IDs, retired QS tile prefs, V2 pins, and developer demo flags. */
     val EXCLUDED_BACKUP_PREFIXES: List<String> = listOf(
         "widget_cfg_v2_",
         "shortcut_widget_",
         "qs_tile",
         "dev_demo_",
         "appletv_creds_",
+        "wifi_pc_v2_pin_",
     )
 
     /** True when [key] is phone-specific or ephemeral and should be skipped by `.tvpower` backups. */

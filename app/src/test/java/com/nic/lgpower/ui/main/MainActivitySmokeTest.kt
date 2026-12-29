@@ -9,8 +9,10 @@ import com.nic.lgpower.core.AppPrefs
 import com.nic.lgpower.core.DemoMode
 import com.nic.lgpower.core.RemoteExtraButton
 import com.nic.lgpower.core.TvStore
+import com.nic.lgpower.ui.main.pc.isPcSharingActionDimmed
 import com.nic.lgpower.ui.views.showExtraButtonsSheet
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -377,5 +379,141 @@ class MainActivitySmokeTest {
         assertNotNull(winModePill)
         assertEquals(View.VISIBLE, winModePill!!.visibility)
         winGpCtrl.pause().stop().destroy()
+    }
+
+    @Test
+    fun pcTransferBanner_staysVisibleAcrossDeviceSwitches_andShowsRetryOnFailure() {
+        com.nic.lgpower.devices.pc.PcFileTransferManager.resetForTest()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        ShadowLooper.idleMainLooper()
+
+        val devices = TvStore.list(activity.appPrefs)
+        val lg = devices.first { TvStore.isLgTv(it) }
+
+        // Start a simulated active transfer batch
+        com.nic.lgpower.devices.pc.PcFileTransferManager.enqueueItems(
+            deviceId = "pc-demo",
+            deviceName = "Gaming PC",
+            ip = "192.168.1.99",
+            mac = "",
+            token = "tok",
+            newItems = listOf(
+                com.nic.lgpower.devices.pc.PcFileTransferManager.FileItem(
+                    id = "f1",
+                    uriString = "content://f1",
+                    displayName = "clip.mp4",
+                    sizeBytes = 10_000_000L,
+                    status = com.nic.lgpower.devices.pc.PcFileTransferManager.FileStatus.SENDING,
+                    bytesSent = 4_000_000L,
+                ),
+            ),
+        )
+        ShadowLooper.idleMainLooper()
+        val root = activity.findViewById<android.widget.FrameLayout>(R.id.main_root)
+        val banner = root.findViewWithTag<View>("pc_transfer_banner")
+        assertNotNull("Transfer banner should be attached while uploading", banner)
+        assertEquals(View.VISIBLE, banner.visibility)
+
+        // Switching to LG TV must keep the transfer progress banner visible
+        activity.switchActiveDeviceInPlace(lg.id)
+        ShadowLooper.idleMainLooper()
+        assertEquals(View.VISIBLE, root.findViewWithTag<View>("pc_transfer_banner").visibility)
+
+        // Simulating Wi-Fi drop keeps error banner visible with retry state until dismissed
+        com.nic.lgpower.devices.pc.PcFileTransferManager.updateState { cur ->
+            cur.copy(
+                running = false,
+                fatalError = "Wi-Fi connection lost",
+                fatalRetryable = true,
+                items = cur.items.map {
+                    it.copy(
+                        status = com.nic.lgpower.devices.pc.PcFileTransferManager.FileStatus.FAILED,
+                        errorMessage = "Wi-Fi connection lost",
+                        retryable = true,
+                    )
+                },
+            )
+        }
+        ShadowLooper.idleMainLooper()
+        assertEquals(View.VISIBLE, root.findViewWithTag<View>("pc_transfer_banner").visibility)
+
+        com.nic.lgpower.devices.pc.PcFileTransferManager.dismiss()
+        ShadowLooper.idleMainLooper()
+        assertEquals(View.GONE, root.findViewWithTag<View>("pc_transfer_banner").visibility)
+
+        controller.pause().stop().destroy()
+        com.nic.lgpower.devices.pc.PcFileTransferManager.resetForTest()
+    }
+
+    @Test
+    fun pcTransferBanner_reattachesAfterPauseResume_reusesViews_andDimsOnBtPc() {
+        com.nic.lgpower.devices.pc.PcFileTransferManager.resetForTest()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        ShadowLooper.idleMainLooper()
+
+        // Simulate launching the system file picker (onPause -> onResume) and then starting an upload
+        controller.pause()
+        controller.resume()
+        ShadowLooper.idleMainLooper()
+
+        com.nic.lgpower.devices.pc.PcFileTransferManager.enqueueItems(
+            deviceId = "pc-demo",
+            deviceName = "Gaming PC",
+            ip = "192.168.1.99",
+            mac = "",
+            token = "tok",
+            newItems = listOf(
+                com.nic.lgpower.devices.pc.PcFileTransferManager.FileItem(
+                    id = "f1",
+                    uriString = "content://f1",
+                    displayName = "movie.mkv",
+                    sizeBytes = 10_000_000L,
+                    status = com.nic.lgpower.devices.pc.PcFileTransferManager.FileStatus.SENDING,
+                    bytesSent = 2_000_000L,
+                ),
+            ),
+        )
+        ShadowLooper.idleMainLooper()
+
+        val inner = activity.findViewById<LinearLayout>(R.id.main_scroll_inner)
+        val banner = inner.findViewWithTag<LinearLayout>("pc_transfer_banner")
+        assertNotNull("Banner observer must stay attached after onPause -> onResume", banner)
+        assertEquals(View.VISIBLE, banner.visibility)
+        val bannerIdx = inner.indexOfChild(banner)
+        val tvBodyIdx = inner.indexOfChild(activity.findViewById(R.id.tv_remote_body))
+        assertTrue("Banner should be docked in-flow above remote body (never floating over controls)", bannerIdx in 1 until tvBodyIdx)
+
+        // Child view stability across progress ticks (prevents dropped Cancel taps)
+        val firstChildBefore = banner.getChildAt(0)
+        com.nic.lgpower.devices.pc.PcFileTransferManager.updateState { cur ->
+            cur.copy(items = cur.items.map { it.copy(bytesSent = 6_000_000L) })
+        }
+        ShadowLooper.idleMainLooper()
+        assertTrue(
+            "Progress ticks should update views in-place instead of calling removeAllViews()",
+            banner.getChildAt(0) === firstChildBefore,
+        )
+
+        // Verify Demo BT PC dims Share & Send Files while Demo Wi-Fi PC keeps them undimmed
+        val devices = TvStore.list(activity.appPrefs)
+        val btPc = devices.firstOrNull { it.type == TvStore.TYPE_BT_PC }
+        val wifiPcDev = devices.firstOrNull { it.type == TvStore.TYPE_WIFI_PC }
+        if (btPc != null) {
+            activity.switchActiveDeviceInPlace(btPc.id)
+            ShadowLooper.idleMainLooper()
+            assertTrue(activity.isPcSharingActionDimmed(com.nic.lgpower.devices.pc.PcShortcutStore.SystemAction.SHARE.spec))
+            assertTrue(activity.isPcSharingActionDimmed(com.nic.lgpower.devices.pc.PcShortcutStore.SystemAction.SEND_FILES.spec))
+        }
+        if (wifiPcDev != null) {
+            activity.switchActiveDeviceInPlace(wifiPcDev.id)
+            ShadowLooper.idleMainLooper()
+            assertFalse(activity.isPcSharingActionDimmed(com.nic.lgpower.devices.pc.PcShortcutStore.SystemAction.SHARE.spec))
+            assertFalse(activity.isPcSharingActionDimmed(com.nic.lgpower.devices.pc.PcShortcutStore.SystemAction.SEND_FILES.spec))
+        }
+
+        controller.pause().stop().destroy()
+        com.nic.lgpower.devices.pc.PcFileTransferManager.resetForTest()
     }
 }

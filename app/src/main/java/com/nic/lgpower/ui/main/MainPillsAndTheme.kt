@@ -253,6 +253,7 @@ internal fun MainActivity.applyTheme() {
     }
     applyPcBodyTheme(theme)
     applyMediaNowPlayingTheme(theme)
+    renderPcTransferBanner(com.nic.lgpower.devices.pc.PcFileTransferManager.currentState(), forceRestyle = true)
     if (noDeviceMode) renderEmptyDeviceBody(theme)
     applyMuteUi(currentMuted, force = true)
     // MainActivity's root paints theme.windowBg; clear default window drawable to avoid full-screen overdraw.
@@ -371,6 +372,7 @@ internal fun MainActivity.applyDeviceAccentViews(theme: ThemeConfig) {
         )
     }
     applyMediaNowPlayingTheme(theme)
+    renderPcTransferBanner(com.nic.lgpower.devices.pc.PcFileTransferManager.currentState(), forceRestyle = true)
     refreshAirMouseUi()
 }
 

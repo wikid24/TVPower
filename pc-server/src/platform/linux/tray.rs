@@ -4,13 +4,30 @@ use super::input::{dlopen, dlsym, geteuid, hostname, spawn_and_reap, token_store
 use super::service::check_for_updates;
 use crate::auth::AuthStore;
 use crate::i18n::{fmt1, fmt2, t, Str};
-use crate::server::{local_lan_ip, start_server, ServerNotice};
+use crate::server::{local_lan_ip, start_server_with_sharing_overrides, ServerNotice};
+use crate::sharing::{ensure_share_dir, SharingCliOverrides, SharingController};
 use crate::updater;
 use std::ffi::{c_char, c_int, c_ulong, c_void, CString};
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
+
+const SIGINT: c_int = 2;
+const SIGTERM: c_int = 15;
+
+extern "C" {
+    fn signal(sig: c_int, handler: extern "C" fn(c_int)) -> usize;
+}
+
+static LINUX_SHARING: Mutex<Option<Arc<SharingController>>> = Mutex::new(None);
+static LINUX_HEADLESS: AtomicBool = AtomicBool::new(false);
+static LINUX_SHUTDOWN: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn on_linux_signal(_sig: c_int) {
+    LINUX_SHUTDOWN.store(true, Ordering::SeqCst);
+}
 
 fn escape_pango_markup(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -26,10 +43,13 @@ fn escape_pango_markup(s: &str) -> String {
 }
 
 pub(super) fn send_desktop_notification(title: &str, body: &str) {
+    if LINUX_HEADLESS.load(Ordering::Relaxed) {
+        return;
+    }
     let safe_body = escape_pango_markup(body);
     let mut cmd = Command::new("notify-send");
     cmd.args(["-a", t(Str::AppName), "--", title, &safe_body]);
-    spawn_and_reap(cmd);
+    let _ = spawn_and_reap(cmd);
 }
 
 unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
@@ -173,6 +193,84 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     gtk_sens(item_backend, 0);
     gtk_append(menu, item_backend);
 
+    extern "C" fn on_tray_open_folder(_widget: *mut c_void, _data: *mut c_void) {
+        if let Some(ctrl) = LINUX_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            let dir = ctrl.share_dir();
+            let is_custom = ctrl.is_custom_dir();
+            if ensure_share_dir(&dir, is_custom).is_ok() {
+                let mut cmd = Command::new("xdg-open");
+                cmd.arg("--").arg(dir);
+                let _ = spawn_and_reap(cmd);
+            }
+        }
+    }
+    extern "C" fn on_tray_toggle_sharing(_widget: *mut c_void, _data: *mut c_void) {
+        if let Some(ctrl) = LINUX_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            let next = !ctrl.is_enabled();
+            ctrl.set_enabled(next);
+            let msg = if next {
+                t(Str::NotifSharingEnabled)
+            } else {
+                t(Str::NotifSharingDisabled)
+            };
+            send_desktop_notification(t(Str::AppName), msg);
+        }
+    }
+    extern "C" fn on_tray_cancel_transfers(_widget: *mut c_void, _data: *mut c_void) {
+        if let Some(ctrl) = LINUX_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            ctrl.cancel_all();
+        }
+    }
+
+    type GtkSepNewFn = unsafe extern "C" fn() -> *mut c_void;
+    let s_sep_new = sym(gtk, b"gtk_separator_menu_item_new\0");
+    let append_sep = |target_menu: *mut c_void| {
+        if !s_sep_new.is_null() {
+            let gtk_sep_new: GtkSepNewFn = std::mem::transmute(s_sep_new);
+            gtk_append(target_menu, gtk_sep_new());
+        }
+    };
+
+    append_sep(menu);
+
+    let lbl_open_share = CString::new(t(Str::MenuOpenShareFolder)).unwrap();
+    let item_open_share = gtk_item(lbl_open_share.as_ptr());
+    g_sig(
+        item_open_share,
+        b"activate\0".as_ptr() as *const c_char,
+        on_tray_open_folder as *const c_void,
+        std::ptr::null_mut(),
+        std::ptr::null(),
+        0,
+    );
+    gtk_append(menu, item_open_share);
+
+    let lbl_disable_share = CString::new(t(Str::MenuDisableSharing)).unwrap();
+    let item_disable_share = gtk_item(lbl_disable_share.as_ptr());
+    g_sig(
+        item_disable_share,
+        b"activate\0".as_ptr() as *const c_char,
+        on_tray_toggle_sharing as *const c_void,
+        std::ptr::null_mut(),
+        std::ptr::null(),
+        0,
+    );
+    gtk_append(menu, item_disable_share);
+
+    let lbl_cancel_all = CString::new(t(Str::MenuCancelAllTransfers)).unwrap();
+    let item_cancel_all = gtk_item(lbl_cancel_all.as_ptr());
+    g_sig(
+        item_cancel_all,
+        b"activate\0".as_ptr() as *const c_char,
+        on_tray_cancel_transfers as *const c_void,
+        std::ptr::null_mut(),
+        std::ptr::null(),
+        0,
+    );
+    gtk_append(menu, item_cancel_all);
+
+    append_sep(menu);
+
     extern "C" fn on_tray_check_update(_widget: *mut c_void, _data: *mut c_void) {
         let _ = thread::spawn(|| {
             if let Err(e) = check_for_updates(false) {
@@ -214,7 +312,14 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
 // 4. Main Linux Entry + Systemd Service Installer
 // ============================================================================
 
-pub fn run_app(headless: bool) {
+pub fn run_app(headless: bool, sharing_overrides: SharingCliOverrides) {
+    LINUX_HEADLESS.store(headless, Ordering::SeqCst);
+    LINUX_SHUTDOWN.store(false, Ordering::SeqCst);
+    unsafe {
+        signal(SIGINT, on_linux_signal);
+        signal(SIGTERM, on_linux_signal);
+    }
+
     let backend = match LinuxInputBackend::open() {
         Ok(b) => Arc::new(b),
         Err(e) => {
@@ -247,16 +352,26 @@ pub fn run_app(headless: bool) {
         ServerNotice::ClientDisconnected => {
             println!("[TVPower] Client disconnected");
         }
+        ServerNotice::TransferStateChanged => {}
     });
 
     let log = Arc::new(crate::server::LogBuffer::new());
-    let handle = match start_server(auth, backend, hostname(), "linux", log, notice_cb) {
+    let handle = match start_server_with_sharing_overrides(
+        auth,
+        backend,
+        hostname(),
+        "linux",
+        log,
+        notice_cb,
+        sharing_overrides,
+    ) {
         Ok(h) => h,
         Err(e) => {
             eprintln!("TV Power PC Server failed to bind ports: {}", e);
             std::process::exit(1);
         }
     };
+    *LINUX_SHARING.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle.sharing.clone());
 
     println!(
         "TV Power PC Server listening on {} (TCP 47891 / UDP 47892) via {}",
@@ -266,14 +381,17 @@ pub fn run_app(headless: bool) {
     if !headless {
         let ran_tray = unsafe { try_run_appindicator_tray(&ip, backend_label) };
         if ran_tray {
+            *LINUX_SHARING.lock().unwrap_or_else(|e| e.into_inner()) = None;
             handle.stop();
             return;
         }
     }
 
-    // Headless / no tray fallback: sleep until terminated by signal
-    loop {
-        thread::sleep(Duration::from_secs(60));
+    // Headless / no tray fallback: sleep until SIGINT/SIGTERM triggers clean shutdown & .part cleanup
+    while !LINUX_SHUTDOWN.load(Ordering::Relaxed) {
+        thread::sleep(Duration::from_millis(200));
     }
+    *LINUX_SHARING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    handle.stop();
 }
 

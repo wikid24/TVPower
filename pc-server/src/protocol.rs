@@ -48,6 +48,13 @@ pub const OP_GET_NOW_PLAYING: u8 = 0x2F; // [] -> OP_NOW_PLAYING_STATE
 pub const OP_PING: u8 = 0x30;
 pub const OP_GAMEPAD_ENABLE: u8 = 0x31;  // [enabled: u8 (0/1)] -> OP_GAMEPAD_STATUS
 pub const OP_GAMEPAD_STATE: u8 = 0x32;   // [12-byte GamepadReport]
+pub const OP_GET_CLIPBOARD: u8 = 0x33;   // [] -> OP_CLIPBOARD_STATE
+pub const OP_SET_CLIPBOARD: u8 = 0x34;   // [flags: u8 (0x01=paste_now)][utf8 text] -> OP_SHARING_RESULT
+pub const OP_OPEN_URL: u8 = 0x35;        // [utf8 http/https url] -> OP_SHARING_RESULT
+pub const OP_FILE_BEGIN: u8 = 0x36;      // [batch_idx: u16][batch_total: u16][size: u64][name_len: u16][utf8 name]
+pub const OP_FILE_CHUNK: u8 = 0x37;      // [raw chunk bytes]
+pub const OP_FILE_FINISH: u8 = 0x38;     // [optional sha256: 32 bytes] -> OP_FILE_ACK
+pub const OP_FILE_CANCEL: u8 = 0x39;     // [cancel_all: u8 (0/1)]
 
 // Optional capability bitmask appended as byte 8 of OP_AUTH_OK
 pub const CAP_KEY_REPEAT: u8 = 0x01;
@@ -57,6 +64,39 @@ pub const CAP_NOW_PLAYING: u8 = 0x08;
 pub const CAP_GAMEPAD_XINPUT: u8 = 0x10;
 pub const CAP_KEY_HOLD: u8 = 0x20;
 pub const CAP_ENCRYPTED: u8 = 0x40;
+pub const CAP_SHARING: u8 = 0x80;
+
+// OP_AUTH_INIT optional 17th byte mode marker
+#[allow(dead_code)]
+pub const AUTH_MODE_CONTROL: u8 = 0x00;
+pub const AUTH_MODE_TRANSFER: u8 = 0x01;
+
+// Clipboard flags / status codes
+pub const CLIPBOARD_FLAG_PASTE_NOW: u8 = 0x01;
+pub const CLIPBOARD_STATUS_OK: u8 = 0;
+pub const CLIPBOARD_STATUS_EMPTY: u8 = 1;
+pub const CLIPBOARD_STATUS_DISABLED: u8 = 2;
+pub const CLIPBOARD_STATUS_TOO_LARGE: u8 = 3;
+pub const CLIPBOARD_STATUS_ERROR: u8 = 4;
+
+// Sharing & file transfer result codes (OP_SHARING_RESULT / OP_FILE_ACK)
+pub const SHARING_OK: u8 = 0;
+pub const SHARING_ERR_DISABLED: u8 = 1;
+pub const SHARING_ERR_NO_SPACE: u8 = 2;
+pub const SHARING_ERR_PERMISSION: u8 = 3;
+pub const SHARING_ERR_DIR_UNAVAILABLE: u8 = 4;
+pub const SHARING_ERR_INVALID: u8 = 5;
+pub const SHARING_ERR_CANCELLED_BY_PC: u8 = 6;
+pub const SHARING_ERR_CANCELLED_ALL_BY_PC: u8 = 7;
+pub const SHARING_ERR_INTEGRITY: u8 = 8;
+pub const SHARING_ERR_IO: u8 = 9;
+pub const SHARING_ERR_BUSY: u8 = 10;
+
+pub const MAX_CLIPBOARD_BYTES: usize = 60 * 1024; // Fits cleanly in one encrypted u16 frame (<65535)
+pub const MAX_URL_BYTES: usize = 2048;
+#[allow(dead_code)]
+pub const FILE_CHUNK_SIZE: usize = 60 * 1024;
+pub const FILE_PROGRESS_ACK_INTERVAL: u64 = 2 * 1024 * 1024; // ACK every 2 MiB written to disk
 
 // Audio volume mute modes for OP_SET_AUDIO_VOLUME
 pub const AUDIO_MUTE_KEEP: u8 = 0;
@@ -93,6 +133,10 @@ pub const OP_APP_ICON_CHUNK: u8 = 0x93; // [flags: u8 (0x01 = final)][png/jpg ic
 pub const OP_AUDIO_STATE: u8 = 0x94;    // [utf8 json: {"v":72,"m":false,"a":"id","d":[...]}]
 pub const OP_NOW_PLAYING_STATE: u8 = 0x95; // [utf8 json: {"p":true,"t":"...","a":"...","s":"..."}]
 pub const OP_GAMEPAD_STATUS: u8 = 0x96; // [status: u8 (0=inactive,1=native,2=driver_missing)]
+pub const OP_SHARING_STATE: u8 = 0x97;  // [enabled: u8 (0=disabled,1=enabled)]
+pub const OP_CLIPBOARD_STATE: u8 = 0x98;// [status: u8][utf8 text or error]
+pub const OP_SHARING_RESULT: u8 = 0x99; // [status: u8][utf8 message]
+pub const OP_FILE_ACK: u8 = 0x9A;       // [status: u8][bytes_received: u64 BE][utf8 optional msg/filename]
 pub const OP_PONG: u8 = 0xB0;
 
 pub const LED_NUM_LOCK: u8 = 0x01;
@@ -100,6 +144,7 @@ pub const LED_CAPS_LOCK: u8 = 0x02;
 pub const LED_SCROLL_LOCK: u8 = 0x04;
 
 pub const MAX_FRAME_LEN: usize = 4096;
+pub const MAX_AUTH_FRAME_LEN: usize = 65_535;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputEvent {
@@ -248,13 +293,23 @@ pub fn read_frame<R: Read>(r: &mut R) -> io::Result<(u8, Vec<u8>)> {
 /// boundaries and returns `Ok(None)` until a full frame is assembled.
 pub struct FrameReader {
     buf: Vec<u8>,
+    pos: usize,
+    read_scratch: Vec<u8>,
+    max_frame_len: usize,
 }
 
 impl FrameReader {
     pub fn new() -> Self {
         Self {
             buf: Vec::with_capacity(512),
+            pos: 0,
+            read_scratch: Vec::new(),
+            max_frame_len: MAX_FRAME_LEN,
         }
+    }
+
+    pub fn set_max_frame_len(&mut self, max_len: usize) {
+        self.max_frame_len = max_len.clamp(MAX_FRAME_LEN, MAX_AUTH_FRAME_LEN);
     }
 
     /// Reads the next complete `(op, payload)` frame.
@@ -264,12 +319,19 @@ impl FrameReader {
     /// - Returns `Err(...)` on EOF (`UnexpectedEof`), invalid frame length (`InvalidData`),
     ///   or fatal socket I/O errors.
     pub fn next_frame<R: Read>(&mut self, r: &mut R) -> io::Result<Option<(u8, Vec<u8>)>> {
-        let mut tmp = [0u8; 1024];
+        let desired_scratch = if self.max_frame_len > MAX_FRAME_LEN {
+            64 * 1024
+        } else {
+            8 * 1024
+        };
+        if self.read_scratch.len() < desired_scratch {
+            self.read_scratch.resize(desired_scratch, 0);
+        }
         loop {
             if let Some(frame) = self.try_pop_frame()? {
                 return Ok(Some(frame));
             }
-            match r.read(&mut tmp) {
+            match r.read(&mut self.read_scratch) {
                 Ok(0) => {
                     return Err(io::Error::new(
                         io::ErrorKind::UnexpectedEof,
@@ -277,7 +339,7 @@ impl FrameReader {
                     ));
                 }
                 Ok(n) => {
-                    self.buf.extend_from_slice(&tmp[..n]);
+                    self.buf.extend_from_slice(&self.read_scratch[..n]);
                 }
                 Err(e)
                     if e.kind() == io::ErrorKind::WouldBlock
@@ -292,25 +354,32 @@ impl FrameReader {
     }
 
     fn try_pop_frame(&mut self) -> io::Result<Option<(u8, Vec<u8>)>> {
-        if self.buf.len() < 2 {
+        let avail = self.buf.len().saturating_sub(self.pos);
+        if avail < 2 {
             return Ok(None);
         }
-        let len = u16::from_be_bytes([self.buf[0], self.buf[1]]) as usize;
-        if len == 0 || len > MAX_FRAME_LEN {
+        let len = u16::from_be_bytes([self.buf[self.pos], self.buf[self.pos + 1]]) as usize;
+        if len == 0 || len > self.max_frame_len {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "invalid frame length",
             ));
         }
         let needed = 2 + len;
-        if self.buf.len() < needed {
+        if avail < needed {
             return Ok(None);
         }
-        let op = self.buf[2];
-        let payload = self.buf[3..needed].to_vec();
-        self.buf.drain(..needed);
-        if self.buf.is_empty() && self.buf.capacity() > 4096 {
-            self.buf.shrink_to(512);
+        let op = self.buf[self.pos + 2];
+        let payload = self.buf[self.pos + 3..self.pos + needed].to_vec();
+        self.pos += needed;
+        if self.pos >= self.buf.len() {
+            self.buf.clear();
+            self.pos = 0;
+        } else if self.pos >= 65_536 {
+            let rem = self.buf.len() - self.pos;
+            self.buf.copy_within(self.pos.., 0);
+            self.buf.truncate(rem);
+            self.pos = 0;
         }
         Ok(Some((op, payload)))
     }
@@ -318,7 +387,7 @@ impl FrameReader {
 
 pub fn write_frame<W: Write>(w: &mut W, op: u8, payload: &[u8]) -> io::Result<()> {
     let total = 1 + payload.len();
-    if total > MAX_FRAME_LEN {
+    if total > MAX_AUTH_FRAME_LEN {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "frame too large"));
     }
     // Zero-allocation fast path for small control/mouse/key/LED frames (<= 128 bytes).

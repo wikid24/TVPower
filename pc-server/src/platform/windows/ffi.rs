@@ -106,6 +106,11 @@ pub(super) const IDM_REMOVE_FIREWALL: usize = 1010;
 pub(super) const IDM_CHECK_UPDATES: usize = 1011;
 pub(super) const IDM_TOGGLE_PAIR_LOCK: usize = 1012;
 pub(super) const IDM_GAMEPAD_DRIVER: usize = 1013;
+pub(super) const IDM_DISABLE_SHARING: usize = 1014;
+pub(super) const IDM_OPEN_SHARE_FOLDER: usize = 1015;
+pub(super) const IDM_CHOOSE_SHARE_FOLDER: usize = 1016;
+pub(super) const IDM_CANCEL_TRANSFER_CUR: usize = 1017;
+pub(super) const IDM_CANCEL_TRANSFER_ALL: usize = 1018;
 
 pub(super) const IDC_PIN_DISMISS: usize = 2001;
 pub(super) const IDC_PIN_DECLINE: usize = 2002;

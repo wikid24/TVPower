@@ -98,6 +98,11 @@ internal fun MainActivity.setStatus(status: MainActivity.TvStatus) {
 internal fun MainActivity.startWatching() {
     stopWatching?.invoke()
     stopWatching = null
+    // LowLatencyWifi is acquired on-demand on touch/key input (10 s idle auto-release);
+    // immediately drop any held lease when switching to Bluetooth PC, Smart Home, Demo, or empty state.
+    if (!needsLowLatencyWifi()) {
+        com.nic.lgpower.core.network.LowLatencyWifi.releaseAll()
+    }
     if (!shieldMode || isDemoActive()) {
         // Release any warm Shield / Android TV IME sessions (ports 6466 & 8987) immediately when
         // controlling another remote or Demo Mode so Shield never keeps showing "Use the keyboard
@@ -169,9 +174,18 @@ internal fun MainActivity.startWatching() {
                     }
                 }
             }
+            val sharingListener: (WifiPcClient.SharingAvailability) -> Unit = { _ ->
+                runOnUiThread {
+                    if (stopWatching != null && switchGeneration == gen && !isFinishing && !isDestroyed) {
+                        refreshPcShortcuts()
+                        refreshPcLandscapePane()
+                    }
+                }
+            }
             wifiPc.addStateListener(wifiListener)
             wifiPc.addAudioListener(audioListener)
             wifiPc.addNowPlayingListener(nowPlayingListener)
+            wifiPc.addSharingListener(sharingListener)
             wifiPc.onLedStateChanged = { mask ->
                 runOnUiThread {
                     if (stopWatching != null && switchGeneration == gen && !isFinishing && !isDestroyed) {
@@ -191,6 +205,7 @@ internal fun MainActivity.startWatching() {
                 wifiPc.removeStateListener(wifiListener)
                 wifiPc.removeAudioListener(audioListener)
                 wifiPc.removeNowPlayingListener(nowPlayingListener)
+                wifiPc.removeSharingListener(sharingListener)
                 wifiPc.onLedStateChanged = null
                 wifiPc.onLaunchResult = null
                 wifiPc.releaseAll()

@@ -11,6 +11,7 @@ mod ffi;
 mod gamepad;
 mod input;
 mod service;
+mod sharing_win;
 mod tray;
 
 use crate::i18n::{fmt1, t, Str};
@@ -48,6 +49,14 @@ pub fn service_tokens_path() -> PathBuf {
 pub fn run_cli(args: &[String]) {
     if args.iter().any(|a| a == "--service") {
         run_windows_service();
+        return;
+    }
+    if args.iter().any(|a| a == "--win-clip-get") {
+        sharing_win::run_win_clipboard_cli(false);
+        return;
+    }
+    if args.iter().any(|a| a == "--win-clip-set") {
+        sharing_win::run_win_clipboard_cli(true);
         return;
     }
     if let Some(pos) = args.iter().position(|a| a == "--input-agent") {
@@ -145,5 +154,6 @@ pub fn run_cli(args: &[String]) {
         run_standalone_update_check();
         return;
     }
-    run_tray_app();
+    let sharing_overrides = crate::sharing::parse_sharing_cli_overrides(args);
+    run_tray_app(sharing_overrides);
 }

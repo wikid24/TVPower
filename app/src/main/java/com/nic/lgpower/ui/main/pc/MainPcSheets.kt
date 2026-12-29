@@ -234,21 +234,33 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
         }
     }
 
-    if (showNpInMore) {
-        val npListener: (com.nic.lgpower.devices.pc.WifiPcProto.PcNowPlaying?) -> Unit = { np ->
+    val npListener: ((com.nic.lgpower.devices.pc.WifiPcProto.PcNowPlaying?) -> Unit)? = if (showNpInMore) {
+        val listener: (com.nic.lgpower.devices.pc.WifiPcProto.PcNowPlaying?) -> Unit = { np ->
             runOnUiThread {
                 if (dialog.isShowing && !isFinishing && !isDestroyed) {
                     bindMoreNowPlaying(np)
                 }
             }
         }
-        wifiPc.addNowPlayingListener(npListener)
-        dialog.setOnDismissListener {
-            wifiPc.removeNowPlayingListener(npListener)
-        }
-    }
+        wifiPc.addNowPlayingListener(listener)
+        listener
+    } else null
 
     lateinit var renderSheet: () -> Unit
+    val sharingListener: ((com.nic.lgpower.devices.pc.WifiPcClient.SharingAvailability) -> Unit)? =
+        if (wifiPcMode && !isDemoActive()) {
+            val listener: (com.nic.lgpower.devices.pc.WifiPcClient.SharingAvailability) -> Unit = {
+                runOnUiThread {
+                    if (dialog.isShowing && !isFinishing && !isDestroyed) renderSheet()
+                }
+            }
+            wifiPc.addSharingListener(listener)
+            listener
+        } else null
+    dialog.setOnDismissListener {
+        npListener?.let { wifiPc.removeNowPlayingListener(it) }
+        sharingListener?.let { wifiPc.removeSharingListener(it) }
+    }
     renderSheet = render@{
         val savedScrollY = scroll.scrollY
         body.removeAllViews()
@@ -372,12 +384,13 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
 
         val topBarKey = PcShortcutStore.Category.CUSTOM.key
         val topBarHidden = !PcShortcutStore.isCategoryVisible(appPrefs, topBarKey)
+        val showTopBarInMore = topBarHidden || pcCouchMode
         val topBarCat = PcShortcutStore.allCategories(appPrefs).firstOrNull { it.key == topBarKey }
-        val topBarItems = if (topBarHidden) PcShortcutStore.listForCategoryKey(appPrefs, topBarKey) else emptyList()
+        val topBarItems = if (showTopBarInMore) PcShortcutStore.listForCategoryKey(appPrefs, topBarKey) else emptyList()
 
         val pinnedPcApps = if (wifiPcMode) wifiPc.loadShortcuts() else emptyList()
         val secondaryCats = buildList {
-            if (topBarHidden && topBarCat != null && topBarItems.isNotEmpty()) {
+            if (showTopBarInMore && topBarCat != null && topBarItems.isNotEmpty()) {
                 add(topBarCat)
             }
             PcShortcutStore.visibleMoreCategories(appPrefs, includePcApps = wifiPcMode).forEach { cat ->
@@ -586,7 +599,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                     setTextColor(theme.sectionLabel)
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 })
-                if (isMovedTopBar) {
+                if (isMovedTopBar && topBarHidden && !pcCouchMode) {
                     catHeader.addView(TextView(this).apply {
                         text = getString(R.string.pc_sheet_show_on_top)
                         textSize = 11.5f
@@ -646,8 +659,16 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                                 size = chipSize,
                                 theme = theme,
                                 onTap = {
-                                    executePcShortcut(item)
-                                    if (!stayOpen) dialog.dismiss()
+                                    val sys = PcShortcutStore.SystemAction.fromSpec(item.spec)
+                                    val opensOwnModal = sys == PcShortcutStore.SystemAction.SHARE ||
+                                        sys == PcShortcutStore.SystemAction.SEND_FILES
+                                    if (opensOwnModal) {
+                                        dialog.dismiss()
+                                        executePcShortcut(item)
+                                    } else {
+                                        executePcShortcut(item)
+                                        if (!stayOpen) dialog.dismiss()
+                                    }
                                 },
                                 onLongPress = {
                                     showPcShortcutQuickActions(

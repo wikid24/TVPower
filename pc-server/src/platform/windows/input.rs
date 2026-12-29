@@ -387,6 +387,26 @@ impl InputBackend for WinDirectInjector {
     fn submit_gamepad_report(&self, report: &GamepadReport) {
         self.gamepad.submit_report(report);
     }
+
+    fn default_share_dir(&self) -> Option<std::path::PathBuf> {
+        super::sharing_win::default_windows_share_dir()
+    }
+
+    fn read_clipboard(&self) -> Result<Option<String>, (u8, String)> {
+        super::sharing_win::read_clipboard_windows()
+    }
+
+    fn write_clipboard(&self, text: &str) -> Result<(), (u8, String)> {
+        super::sharing_win::write_clipboard_windows(text)
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), (u8, String)> {
+        super::sharing_win::open_url_windows(url)
+    }
+
+    fn notify_transfer_event(&self, title: &str, body: &str) {
+        super::tray::show_transfer_balloon(title, body);
+    }
 }
 
 /// Reads the live OS toggle state for Num Lock, Caps Lock, and Scroll Lock (reflects physical
@@ -783,6 +803,27 @@ impl InputBackend for SessionAgentBackend {
 
     fn submit_gamepad_report(&self, report: &GamepadReport) {
         self.gamepad.submit_report(report);
+    }
+
+    fn default_share_dir(&self) -> Option<std::path::PathBuf> {
+        super::sharing_win::default_windows_share_dir()
+    }
+
+    fn enter_share_fs_context(&self) -> Option<Box<dyn std::any::Any>> {
+        super::sharing_win::UserImpersonationGuard::enter_active_console_user()
+            .map(|g| Box::new(g) as Box<dyn std::any::Any>)
+    }
+
+    fn read_clipboard(&self) -> Result<Option<String>, (u8, String)> {
+        super::sharing_win::read_clipboard_windows()
+    }
+
+    fn write_clipboard(&self, text: &str) -> Result<(), (u8, String)> {
+        super::sharing_win::write_clipboard_windows(text)
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), (u8, String)> {
+        super::sharing_win::open_url_windows(url)
     }
 }
 

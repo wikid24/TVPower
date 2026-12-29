@@ -63,6 +63,13 @@ object WifiPcProto {
     const val OP_PING = 0x30
     const val OP_GAMEPAD_ENABLE = 0x31
     const val OP_GAMEPAD_STATE = 0x32
+    const val OP_GET_CLIPBOARD = 0x33
+    const val OP_SET_CLIPBOARD = 0x34
+    const val OP_OPEN_URL = 0x35
+    const val OP_FILE_BEGIN = 0x36
+    const val OP_FILE_CHUNK = 0x37
+    const val OP_FILE_FINISH = 0x38
+    const val OP_FILE_CANCEL = 0x39
 
     // Optional server capability bitmask in OP_AUTH_OK byte 8 (backwards-compatible)
     const val CAP_KEY_REPEAT = 0x01
@@ -72,6 +79,33 @@ object WifiPcProto {
     const val CAP_GAMEPAD_XINPUT = 0x10
     const val CAP_KEY_HOLD = 0x20
     const val CAP_ENCRYPTED = 0x40
+    const val CAP_SHARING = 0x80
+
+    const val AUTH_MODE_CONTROL = 0x00
+    const val AUTH_MODE_TRANSFER = 0x01
+
+    const val CLIPBOARD_FLAG_PASTE_NOW = 0x01
+    const val CLIPBOARD_STATUS_OK = 0
+    const val CLIPBOARD_STATUS_EMPTY = 1
+    const val CLIPBOARD_STATUS_DISABLED = 2
+    const val CLIPBOARD_STATUS_TOO_LARGE = 3
+    const val CLIPBOARD_STATUS_ERROR = 4
+
+    const val SHARING_OK = 0
+    const val SHARING_ERR_DISABLED = 1
+    const val SHARING_ERR_NO_SPACE = 2
+    const val SHARING_ERR_PERMISSION = 3
+    const val SHARING_ERR_DIR_UNAVAILABLE = 4
+    const val SHARING_ERR_INVALID = 5
+    const val SHARING_ERR_CANCELLED_BY_PC = 6
+    const val SHARING_ERR_CANCELLED_ALL_BY_PC = 7
+    const val SHARING_ERR_INTEGRITY = 8
+    const val SHARING_ERR_IO = 9
+    const val SHARING_ERR_BUSY = 10
+
+    const val MAX_CLIPBOARD_BYTES = 60 * 1024
+    const val MAX_URL_BYTES = 2048
+    const val FILE_CHUNK_SIZE = 60 * 1024
 
     // Audio volume mute modes for OP_SET_AUDIO_VOLUME
     const val AUDIO_MUTE_KEEP = 0
@@ -109,9 +143,22 @@ object WifiPcProto {
     const val OP_AUDIO_STATE = 0x94
     const val OP_NOW_PLAYING_STATE = 0x95
     const val OP_GAMEPAD_STATUS = 0x96
+    const val OP_SHARING_STATE = 0x97
+    const val OP_CLIPBOARD_STATE = 0x98
+    const val OP_SHARING_RESULT = 0x99
+    const val OP_FILE_ACK = 0x9A
     const val OP_PONG = 0xB0
 
     const val MAX_FRAME_LEN = 4096
+    const val MAX_AUTH_FRAME_LEN = 65_535
+
+    data class ClipboardResponse(val status: Int, val text: String)
+    data class SharingResult(val status: Int, val message: String) {
+        val ok: Boolean get() = status == SHARING_OK
+    }
+    data class FileAck(val status: Int, val bytesReceived: Long, val message: String) {
+        val ok: Boolean get() = status == SHARING_OK
+    }
 
     data class DiscoveredPc(
         val ip: String,
@@ -219,7 +266,7 @@ object WifiPcProto {
 
     fun encodeFrame(op: Int, payload: ByteArray = EMPTY): ByteArray {
         val frameLen = 1 + payload.size
-        require(frameLen <= MAX_FRAME_LEN) { "Frame too large: $frameLen" }
+        require(frameLen <= MAX_AUTH_FRAME_LEN) { "Frame too large: $frameLen" }
         val out = ByteArray(2 + frameLen)
         out[0] = ((frameLen ushr 8) and 0xFF).toByte()
         out[1] = (frameLen and 0xFF).toByte()
@@ -230,21 +277,105 @@ object WifiPcProto {
         return out
     }
 
-    fun writeFrame(out: OutputStream, op: Int, payload: ByteArray = EMPTY) {
+    fun writeFrame(out: OutputStream, op: Int, payload: ByteArray = EMPTY, flush: Boolean = true) {
         out.write(encodeFrame(op, payload))
-        out.flush()
+        if (flush) out.flush()
     }
 
-    fun readFrame(input: InputStream): Frame? {
+    fun readFrame(input: InputStream, maxFrameLen: Int = MAX_AUTH_FRAME_LEN): Frame? {
         val hdr = ByteArray(2)
         if (!readExact(input, hdr, 2)) return null
         val len = ((hdr[0].toInt() and 0xFF) shl 8) or (hdr[1].toInt() and 0xFF)
-        if (len < 1 || len > MAX_FRAME_LEN) return null
+        if (len < 1 || len > maxFrameLen) return null
         val body = ByteArray(len)
         if (!readExact(input, body, len)) return null
         val op = body[0].toInt() and 0xFF
         val payload = if (len > 1) body.copyOfRange(1, len) else EMPTY
         return Frame(op, payload)
+    }
+
+    fun encodeFileBegin(batchIndex: Int, batchTotal: Int, fileSize: Long, filename: String): ByteArray {
+        val safeIdx = batchIndex.coerceIn(1, 0xFFFF)
+        val safeTotal = batchTotal.coerceIn(safeIdx, 0xFFFF)
+        val safeSize = fileSize.coerceAtLeast(0L)
+        val clampedName = truncateUtf8Bytes(filename, 512)
+        val out = ByteArray(14 + clampedName.size)
+        out[0] = ((safeIdx ushr 8) and 0xFF).toByte()
+        out[1] = (safeIdx and 0xFF).toByte()
+        out[2] = ((safeTotal ushr 8) and 0xFF).toByte()
+        out[3] = (safeTotal and 0xFF).toByte()
+        for (i in 0 until 8) {
+            out[4 + i] = ((safeSize ushr ((7 - i) * 8)) and 0xFF).toByte()
+        }
+        out[12] = ((clampedName.size ushr 8) and 0xFF).toByte()
+        out[13] = (clampedName.size and 0xFF).toByte()
+        System.arraycopy(clampedName, 0, out, 14, clampedName.size)
+        return out
+    }
+
+    /** Truncates [text] to at most [maxBytes] UTF-8 bytes without splitting a multi-byte scalar or surrogate pair. */
+    internal fun truncateUtf8Bytes(text: String, maxBytes: Int): ByteArray {
+        val raw = text.toByteArray(StandardCharsets.UTF_8)
+        if (raw.size <= maxBytes) return raw
+        var end = maxBytes
+        // Back off past UTF-8 continuation bytes (10xxxxxx)
+        while (end > 0 && (raw[end].toInt() and 0xC0) == 0x80) {
+            end--
+        }
+        return raw.copyOf(end)
+    }
+
+    fun parseFileAck(payload: ByteArray): FileAck? {
+        if (payload.size < 9) return null
+        val status = payload[0].toInt() and 0xFF
+        var bytes = 0L
+        for (i in 0 until 8) {
+            bytes = (bytes shl 8) or (payload[1 + i].toLong() and 0xFFL)
+        }
+        val msg = if (payload.size > 9) {
+            String(payload, 9, payload.size - 9, StandardCharsets.UTF_8)
+        } else ""
+        return FileAck(status, bytes, msg)
+    }
+
+    fun parseClipboardState(payload: ByteArray): ClipboardResponse {
+        if (payload.isEmpty()) return ClipboardResponse(CLIPBOARD_STATUS_ERROR, "")
+        val status = payload[0].toInt() and 0xFF
+        val text = if (payload.size > 1) {
+            String(payload, 1, payload.size - 1, StandardCharsets.UTF_8)
+        } else ""
+        return ClipboardResponse(status, text)
+    }
+
+    fun parseSharingResult(payload: ByteArray): SharingResult {
+        if (payload.isEmpty()) return SharingResult(SHARING_ERR_IO, "")
+        val status = payload[0].toInt() and 0xFF
+        val msg = if (payload.size > 1) {
+            String(payload, 1, payload.size - 1, StandardCharsets.UTF_8)
+        } else ""
+        return SharingResult(status, msg)
+    }
+
+    /** Returns trimmed `http://` or `https://` URL when [raw] is a single valid web URL. */
+    fun extractHttpUrl(raw: String?): String? {
+        val s = raw?.trim().orEmpty()
+        if (s.isEmpty() || s.toByteArray(StandardCharsets.UTF_8).size > MAX_URL_BYTES) return null
+        if (s.any { ch ->
+                ch.code < 0x21 || ch.code > 0x7E ||
+                    ch == '"' || ch == '\\' || ch == '<' || ch == '>' ||
+                    ch == '`' || ch == '{' || ch == '}' || ch == '|' || ch == '^'
+            }
+        ) return null
+        val lower = s.lowercase(java.util.Locale.ROOT)
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return null
+        val after = if (lower.startsWith("https://")) s.substring(8) else s.substring(7)
+        val authority = after.substringBefore('/').substringBefore('?').substringBefore('#')
+        if (authority.isEmpty()) return null
+        val first = authority[0]
+        if (first == '@' || first == ':' || first == '.') return null
+        val host = authority.substringAfterLast('@').substringBefore(':')
+        if (host.isEmpty()) return null
+        return s
     }
 
     private fun readExact(input: InputStream, buf: ByteArray, count: Int): Boolean {

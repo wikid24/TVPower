@@ -13,6 +13,7 @@ mod i18n;
 mod platform;
 mod protocol;
 mod server;
+mod sharing;
 mod updater;
 
 fn main() {
@@ -27,6 +28,8 @@ fn main() {
         println!("TV Power PC Server v{}", updater::CURRENT_VERSION);
         println!("Usage: tvpower-server [OPTIONS]");
         println!("  --headless            Run without system tray icon");
+        println!("  --disable-sharing     Disable clipboard, URL, and file sharing for this run");
+        println!("  --share-dir <PATH>    Override destination folder for received files");
         println!("  --check-update        Check GitHub Releases for a newer PC Server version");
         println!("  --update              Download and install the latest PC Server update");
         println!("  --install-service     Install background system service (requires admin/sudo)");

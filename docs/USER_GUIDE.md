@@ -110,7 +110,7 @@ Available on **LG webOS**, **NVIDIA Shield**, **Wi-Fi PC**, and **Bluetooth PC**
 | Capability | Wi-Fi PC *(PC Server)* | Bluetooth PC *(zero software)* |
 |---|---|---|
 | Trackpad, Air Mouse, full keyboard, Couch Remote & custom shortcuts | Yes (UDP) | Yes (BT HID) |
-| Audio Output Switcher, Now Playing strip, Hybrid Gamepad, Apps/Steam & WoL | **Yes** | — |
+| Encrypted Share (Clipboard, Links & Multi-File Transfer), Audio Switcher, Now Playing, Hybrid Gamepad, Apps/Steam & WoL | **Yes** | — |
 | Works at OS Login / UAC / Elevated Apps | With System Service | Yes (native BT) |
 | Works without Wi-Fi (offline/travel) | — | **Yes** |
 
@@ -127,6 +127,7 @@ Available on **LG webOS**, **NVIDIA Shield**, **Wi-Fi PC**, and **Bluetooth PC**
 ### Keyboard, Shortcuts & Media Tools
 - **Inline Keyboard:** Supports swipe typing, autocorrect, and **mid-sentence cursor editing**. Tap `Ctrl`/`Shift`/`Alt`/`Win` *(automatically adapts to `Opt`/`Cmd` on macOS)* for one-shot; **long-press** to lock. Tap **`Fn ▴`** for `F1`–`F12`, `Home/End/PgUp/PgDn`, `PrtSc`, `Caps`, `Menu`.
 - **Shortcuts & Apps:** Frequent keys sit on the Top Bar; categories live under **More** (**More › ≡ Organize** to drag/create custom combos). macOS Wi-Fi PCs automatically seed macOS `Cmd` shortcuts and hide unsupported Display-switching presets. Pin PC apps & Steam games under **Settings › Apps & Shortcuts**.
+- **Share — Clipboard, Links & Files *(Wi-Fi, PC Server v2.7.0+)*:** Tap **Share** on the Top Bar to view both clipboards (with unobtrusive character/line counts when text overflows), **Paste on PC**, **Send to PC Clipboard**, **Send to Phone Clipboard**, **Open Link** on either device, or **Choose Files to Send…** to stream photos, videos, or documents over encrypted Wi-Fi directly to your PC's Share Folder (`Downloads/TVPower` by default). Transfers run in an Android Foreground Service with a compact, non-blocking progress bar so you can keep using other remotes or minimize the app, and can be cancelled from either your phone or the PC tray menu.
 - **Audio Output Switcher *(Wi-Fi)*:** Tap the top-left volume pill (`🔊 72%`) to adjust master volume, mute, or switch Windows/macOS/Linux audio outputs.
 - **Now Playing *(Wi-Fi)*:** Shows active PC media controls; place **Above Trackpad**, **In More Menu**, or **Off** in Settings.
 - **Hybrid Gamepad *(Wi-Fi)*:** Tap the **Gamepad** pill for a full-screen landscape controller supporting **Xbox 360** *(native Linux `/dev/uinput`, optional Windows **ViGEmBus**)* or zero-driver **KB + Mouse** *(FPS/WASD, Platformer, Retro & custom remapping; automatically selected on macOS)*.
@@ -151,7 +152,7 @@ Download the standalone Rust companion from [GitHub Releases](../../releases/lat
 <details>
 <summary><strong>Windows Service, Tray Menu & Linux Systemd Details</strong></summary>
 
-- **Windows Service & Tray Menu:** Right-click the tray icon to **Start/Stop**, **Install / Uninstall Windows Service** *(installs to `C:\ProgramData\TVPowerServer\tvpower-server.exe` with auto-recovery and tray watchdog; you can delete the downloaded `.exe` afterwards)*, **Fix Windows Firewall**, check **ViGEmBus**, **Lock New Pairings**, **Clear Paired Devices**, or **Check for Updates**.
+- **Windows Service & Tray Menu:** Right-click the tray icon for status & **PC IP**, **Start/Stop**, **Lock New Pairings**, **Clear Paired Devices**, **Open / Choose Share Folder**, **Disable Sharing**, live transfer cancellation, **Install / Uninstall Windows Service** *(installs to `C:\ProgramData\TVPowerServer\tvpower-server.exe` with auto-recovery and tray watchdog; you can delete the downloaded `.exe` afterwards)*, **Fix Windows Firewall**, **ViGEmBus** status, **View Connection Logs**, or **Check for Updates**.
 - **Tray icon badges:** Normal = running · Dimmed = paused · Alert = Windows Firewall blocking.
 - **Linux System Service** *(Wayland, X11 & login screen)*:
   ```bash

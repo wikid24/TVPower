@@ -102,6 +102,9 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
             ServerNotice::ClientDisconnected => {
                 wake_tray_poller();
             }
+            ServerNotice::TransferStateChanged => {
+                wake_tray_poller();
+            }
         }),
     ) {
         Ok(h) => h,
@@ -136,8 +139,12 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                         let _ = s.set_write_timeout(Some(Duration::from_millis(500)));
                         let mut line = String::new();
                         if let Ok(cloned) = s.try_clone() {
-                            let mut br = BufReader::new(cloned.take(1280));
+                            let mut br = BufReader::new(cloned.take(4096));
                             let _ = br.read_line(&mut line);
+                        }
+                        if !line.ends_with('\n') {
+                            let _ = writeln!(s, "ERR|LINE_TOO_LONG");
+                            continue;
                         }
                         let raw_cmd = line.trim();
                         // VERSION is intentionally unauthenticated so newer tray binaries can
@@ -166,7 +173,77 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                             let _ = writeln!(s, "OK");
                             continue;
                         }
+                        if let Some(dir_str) = trimmed_cmd.strip_prefix("SET_SHARE_DIR|") {
+                            let clean = dir_str.trim();
+                            let next = if clean.is_empty() {
+                                None
+                            } else {
+                                Some(PathBuf::from(clean))
+                            };
+                            match srv_ipc
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .sharing
+                                .set_share_dir(next)
+                            {
+                                Ok(()) => {
+                                    let resolved = srv_ipc
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .sharing
+                                        .share_dir();
+                                    log_ipc.push(format!("Share folder set to {}", resolved.display()));
+                                    let _ = writeln!(s, "OK");
+                                }
+                                Err(msg) => {
+                                    let _ = writeln!(s, "ERR|{}", msg);
+                                }
+                            }
+                            continue;
+                        }
                         match trimmed_cmd {
+                            "DISABLE_SHARING" => {
+                                srv_ipc
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .sharing
+                                    .set_enabled(false);
+                                log_ipc.push("Disabled clipboard & file sharing.");
+                                let _ = writeln!(s, "OK");
+                            }
+                            "ENABLE_SHARING" => {
+                                srv_ipc
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .sharing
+                                    .set_enabled(true);
+                                log_ipc.push("Enabled clipboard & file sharing.");
+                                let _ = writeln!(s, "OK");
+                            }
+                            "GET_SHARE_DIR" => {
+                                let dir = srv_ipc
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .sharing
+                                    .share_dir();
+                                let _ = writeln!(s, "SHARE_DIR|{}", dir.to_string_lossy());
+                            }
+                            "CANCEL_TRANSFER" => {
+                                srv_ipc
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .sharing
+                                    .cancel_current();
+                                let _ = writeln!(s, "OK");
+                            }
+                            "CANCEL_TRANSFER_ALL" => {
+                                srv_ipc
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .sharing
+                                    .cancel_all();
+                                let _ = writeln!(s, "OK");
+                            }
                             "CLEAR" => {
                                 auth_ipc.clear_tokens();
                                 log_ipc.push("Cleared all paired devices.");
@@ -215,11 +292,15 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                                         );
                                     }
                                 }
-                                let conn = srv_ipc
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .connected_name()
-                                    .unwrap_or_default();
+                                let (conn, sharing_disabled, xfer, notif) = {
+                                    let guard = srv_ipc.lock().unwrap_or_else(|e| e.into_inner());
+                                    (
+                                        guard.connected_name().unwrap_or_default(),
+                                        if guard.sharing.is_enabled() { 0 } else { 1 },
+                                        guard.sharing.snapshot(),
+                                        guard.sharing.latest_notification(),
+                                    )
+                                };
                                 let pin = auth_ipc.active_pin().unwrap_or_default();
                                 let pin_who = pin_ipc
                                     .lock()
@@ -230,15 +311,29 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
                                     .unwrap_or_default();
                                 let locked = if auth_ipc.is_pairing_locked() { 1 } else { 0 };
                                 let media_gen = super::audio_media::media_hint_gen();
+                                let xfer_active = if xfer.active { 1 } else { 0 };
+                                let xfer_name = xfer.filename.replace(['|', '\r', '\n'], " ");
+                                let (notif_seq, raw_title, raw_body) = notif;
+                                let notif_title = raw_title.replace(['|', '\r', '\n'], " ");
+                                let notif_body = raw_body.replace(['|', '\r', '\n'], " ");
                                 let _ = writeln!(
                                     s,
-                                    "STATUS|{}|{}|{}|{}|{}|{}|1",
+                                    "STATUS|{}|{}|{}|{}|{}|{}|1|{}|{}|{}|{}|{}|{}|{}|{}|{}",
                                     conn,
                                     pin,
                                     pin_who,
                                     auth_ipc.paired_count(),
                                     locked,
-                                    media_gen
+                                    media_gen,
+                                    sharing_disabled,
+                                    xfer_active,
+                                    xfer.batch_index,
+                                    xfer.batch_total,
+                                    xfer.percent(),
+                                    xfer_name,
+                                    notif_seq,
+                                    notif_title,
+                                    notif_body
                                 );
                             }
                         }
@@ -325,6 +420,12 @@ pub fn install_windows_service(user_tokens: Option<PathBuf>) -> Result<(), Strin
     if user_tok.exists() {
         let svc_auth = AuthStore::new(svc_tok.clone());
         svc_auth.merge_from_file(&user_tok);
+    }
+    // Preserve user sharing.conf (disabled state / custom folder) when upgrading into Service Mode
+    let user_sharing = user_tok.with_file_name("sharing.conf");
+    let svc_sharing = svc_tok.with_file_name("sharing.conf");
+    if user_sharing.exists() && !svc_sharing.exists() {
+        let _ = std::fs::copy(&user_sharing, &svc_sharing);
     }
 
     // Stop any running instance of service and wait for it to reach SERVICE_STOPPED
@@ -493,8 +594,16 @@ pub fn uninstall_windows_service(user_tokens: Option<PathBuf>) -> Result<(), Str
     let svc_tok = service_tokens_path();
     let user_tok = user_tokens.unwrap_or_else(user_tokens_path);
     if svc_tok.exists() {
-        let user_auth = AuthStore::new(user_tok);
+        let user_auth = AuthStore::new(user_tok.clone());
         user_auth.merge_from_file(&svc_tok);
+    }
+    let svc_sharing = svc_tok.with_file_name("sharing.conf");
+    let user_sharing = user_tok.with_file_name("sharing.conf");
+    if svc_sharing.exists() {
+        if let Some(parent) = user_sharing.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::copy(&svc_sharing, &user_sharing);
     }
     uninstall_windows_service_quiet()?;
     set_run_reg_value(HKEY_LOCAL_MACHINE, "TVPowerServerTray", None);

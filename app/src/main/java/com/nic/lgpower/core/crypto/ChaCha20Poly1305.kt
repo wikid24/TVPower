@@ -287,30 +287,152 @@ object ChaCha20Poly1305 {
         return poly.finish()
     }
 
+    /**
+     * Native JCE/Conscrypt ChaCha20-Poly1305 accelerator (BoringSSL/NEON on Android API 28+ and
+     * JDK 11+), probed once at startup; falls back transparently to pure-Kotlin on API 26–27.
+     */
+    private val nativeCipherSupported: Boolean by lazy {
+        runCatching {
+            val c = javax.crypto.Cipher.getInstance("ChaCha20-Poly1305")
+            val k = javax.crypto.spec.SecretKeySpec(ByteArray(32), "ChaCha20")
+            val iv = javax.crypto.spec.IvParameterSpec(ByteArray(12))
+            c.init(javax.crypto.Cipher.ENCRYPT_MODE, k, iv)
+            c.doFinal(ByteArray(0)).size == TAG_LEN
+        }.getOrDefault(false)
+    }
+
+    private val threadLocalEncryptCipher: ThreadLocal<javax.crypto.Cipher> =
+        ThreadLocal.withInitial { javax.crypto.Cipher.getInstance("ChaCha20-Poly1305") }
+    private val threadLocalDecryptCipher: ThreadLocal<javax.crypto.Cipher> =
+        ThreadLocal.withInitial { javax.crypto.Cipher.getInstance("ChaCha20-Poly1305") }
+
+    private fun initNativeCipher(
+        slot: ThreadLocal<javax.crypto.Cipher>,
+        mode: Int,
+        keySpec: javax.crypto.spec.SecretKeySpec,
+        nonce: ByteArray,
+    ): javax.crypto.Cipher {
+        val ivSpec = javax.crypto.spec.IvParameterSpec(nonce)
+        val cached = slot.get()!!
+        return try {
+            cached.init(mode, keySpec, ivSpec)
+            cached
+        } catch (_: java.security.GeneralSecurityException) {
+            // SunJCE throws InvalidKeyException and Conscrypt throws InvalidAlgorithmParameterException
+            // when re-initializing the same Cipher instance with an identical (key, nonce).
+            javax.crypto.Cipher.getInstance("ChaCha20-Poly1305").also { fresh ->
+                fresh.init(mode, keySpec, ivSpec)
+                slot.set(fresh)
+            }
+        }
+    }
+
     fun seal(key: ByteArray, nonce: ByteArray, aad: ByteArray, plaintext: ByteArray): ByteArray {
         require(key.size == 32) { "ChaCha20-Poly1305 key must be 32 bytes" }
         require(nonce.size == 12) { "ChaCha20-Poly1305 nonce must be 12 bytes" }
+        if (nativeCipherSupported) {
+            val cipher = initNativeCipher(
+                threadLocalEncryptCipher,
+                javax.crypto.Cipher.ENCRYPT_MODE,
+                javax.crypto.spec.SecretKeySpec(key, "ChaCha20"),
+                nonce,
+            )
+            if (aad.isNotEmpty()) cipher.updateAAD(aad)
+            return cipher.doFinal(plaintext)
+        }
+        return sealPureKotlin(key, nonce, aad, plaintext)
+    }
+
+    /**
+     * Zero-allocation streaming AEAD seal directly into `dst[dstOff..dstOff + plainLen + TAG_LEN]`.
+     * Eliminates per-chunk Large Object Space byte-array churn during bulk file transfers.
+     */
+    fun sealInto(
+        key: ByteArray,
+        nonce: ByteArray,
+        aad: ByteArray,
+        plaintext: ByteArray,
+        plainOff: Int,
+        plainLen: Int,
+        dst: ByteArray,
+        dstOff: Int,
+        cachedKeySpec: javax.crypto.spec.SecretKeySpec? = null,
+    ): Int {
+        require(key.size == 32) { "ChaCha20-Poly1305 key must be 32 bytes" }
+        require(nonce.size == 12) { "ChaCha20-Poly1305 nonce must be 12 bytes" }
+        require(dst.size - dstOff >= plainLen + TAG_LEN) { "Destination buffer too small" }
+        if (nativeCipherSupported) {
+            val cipher = initNativeCipher(
+                threadLocalEncryptCipher,
+                javax.crypto.Cipher.ENCRYPT_MODE,
+                cachedKeySpec ?: javax.crypto.spec.SecretKeySpec(key, "ChaCha20"),
+                nonce,
+            )
+            if (aad.isNotEmpty()) cipher.updateAAD(aad)
+            return cipher.doFinal(plaintext, plainOff, plainLen, dst, dstOff)
+        }
+        return sealPureKotlinInto(key, nonce, aad, plaintext, plainOff, plainLen, dst, dstOff)
+    }
+
+    fun open(key: ByteArray, nonce: ByteArray, aad: ByteArray, sealed: ByteArray): ByteArray? {
+        require(key.size == 32) { "ChaCha20-Poly1305 key must be 32 bytes" }
+        require(nonce.size == 12) { "ChaCha20-Poly1305 nonce must be 12 bytes" }
+        if (sealed.size < TAG_LEN) return null
+        if (nativeCipherSupported) {
+            return try {
+                val cipher = initNativeCipher(
+                    threadLocalDecryptCipher,
+                    javax.crypto.Cipher.DECRYPT_MODE,
+                    javax.crypto.spec.SecretKeySpec(key, "ChaCha20"),
+                    nonce,
+                )
+                if (aad.isNotEmpty()) cipher.updateAAD(aad)
+                cipher.doFinal(sealed)
+            } catch (_: javax.crypto.AEADBadTagException) {
+                null
+            } catch (_: javax.crypto.BadPaddingException) {
+                null
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return openPureKotlin(key, nonce, aad, sealed)
+    }
+
+    internal fun sealPureKotlin(key: ByteArray, nonce: ByteArray, aad: ByteArray, plaintext: ByteArray): ByteArray {
+        val out = ByteArray(plaintext.size + TAG_LEN)
+        sealPureKotlinInto(key, nonce, aad, plaintext, 0, plaintext.size, out, 0)
+        return out
+    }
+
+    private fun sealPureKotlinInto(
+        key: ByteArray,
+        nonce: ByteArray,
+        aad: ByteArray,
+        plaintext: ByteArray,
+        plainOff: Int,
+        plainLen: Int,
+        dst: ByteArray,
+        dstOff: Int,
+    ): Int {
         val block0 = ByteArray(64)
         var otk: ByteArray? = null
         try {
             chacha20Block(key, 0, nonce, block0)
             otk = block0.copyOfRange(0, 32)
 
-            val out = ByteArray(plaintext.size + TAG_LEN)
-            System.arraycopy(plaintext, 0, out, 0, plaintext.size)
-            chacha20Xor(key, 1, nonce, out, 0, plaintext.size)
-            val tag = poly1305AeadTag(otk, aad, out, 0, plaintext.size)
-            System.arraycopy(tag, 0, out, plaintext.size, TAG_LEN)
-            return out
+            System.arraycopy(plaintext, plainOff, dst, dstOff, plainLen)
+            chacha20Xor(key, 1, nonce, dst, dstOff, plainLen)
+            val tag = poly1305AeadTag(otk, aad, dst, dstOff, plainLen)
+            System.arraycopy(tag, 0, dst, dstOff + plainLen, TAG_LEN)
+            return plainLen + TAG_LEN
         } finally {
             block0.fill(0)
             otk?.fill(0)
         }
     }
 
-    fun open(key: ByteArray, nonce: ByteArray, aad: ByteArray, sealed: ByteArray): ByteArray? {
-        require(key.size == 32) { "ChaCha20-Poly1305 key must be 32 bytes" }
-        require(nonce.size == 12) { "ChaCha20-Poly1305 nonce must be 12 bytes" }
+    internal fun openPureKotlin(key: ByteArray, nonce: ByteArray, aad: ByteArray, sealed: ByteArray): ByteArray? {
         if (sealed.size < TAG_LEN) return null
         val ctLen = sealed.size - TAG_LEN
         val block0 = ByteArray(64)
