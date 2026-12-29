@@ -26,11 +26,14 @@ object JellyfinProto {
         val host: String,
         val port: Int = DEFAULT_PORT,
     ) {
-        fun baseUrl(): String = "$scheme://$host:$port"
-        fun formatted(): String = when {
-            scheme == "https" -> "https://$host:$port"
-            port == DEFAULT_PORT -> host
-            else -> "$host:$port"
+        fun baseUrl(): String = "$scheme://${LanHostValidator.formatUrlHost(host)}:$port"
+        fun formatted(): String {
+            val h = LanHostValidator.formatUrlHost(host)
+            return when {
+                scheme == "https" -> "https://$h:$port"
+                port == DEFAULT_PORT -> host
+                else -> "$h:$port"
+            }
         }
     }
 
@@ -92,17 +95,30 @@ object JellyfinProto {
                 withoutScheme = trimmed
             }
         }
-        val hostPort = withoutScheme.substringBefore('/')
-        val colon = hostPort.lastIndexOf(':')
+        val hostPort = withoutScheme.substringBefore('/').trim()
         val host: String
         val port: Int
-        if (colon > 0) {
-            host = hostPort.substring(0, colon).trim()
-            port = hostPort.substring(colon + 1).trim().toIntOrNull() ?: return null
-            if (port !in 1..65535) return null
+        if (hostPort.startsWith("[")) {
+            val close = hostPort.indexOf(']')
+            if (close <= 1) return null
+            host = hostPort.substring(1, close).trim()
+            val after = hostPort.substring(close + 1).trim()
+            port = when {
+                after.isEmpty() -> if (scheme == "https") 8920 else DEFAULT_PORT
+                after.startsWith(":") -> after.substring(1).trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+                else -> return null
+            }
         } else {
-            host = hostPort.trim()
-            port = if (scheme == "https") 8920 else DEFAULT_PORT
+            val firstColon = hostPort.indexOf(':')
+            val lastColon = hostPort.lastIndexOf(':')
+            if (firstColon > 0 && firstColon == lastColon) {
+                host = hostPort.substring(0, lastColon).trim()
+                port = hostPort.substring(lastColon + 1).trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            } else {
+                // Unbracketed IPv6 literal (multiple colons) or bare host without port
+                host = hostPort
+                port = if (scheme == "https") 8920 else DEFAULT_PORT
+            }
         }
         if (!LanHostValidator.isPrivateLanHost(host)) return null
         return Endpoint(scheme, host, port)

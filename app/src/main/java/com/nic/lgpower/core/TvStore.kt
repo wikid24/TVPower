@@ -158,7 +158,10 @@ object TvStore {
 
     fun activeId(prefs: SharedPreferences): String? { migrate(prefs); return prefs.getString(ACTIVE, null) }
 
-    fun active(prefs: SharedPreferences): Tv? = list(prefs).firstOrNull { it.id == activeId(prefs) }
+    fun active(prefs: SharedPreferences): Tv? {
+        val id = activeId(prefs) ?: return null
+        return list(prefs).firstOrNull { it.id == id }
+    }
 
     fun isSamsung(tv: Tv?): Boolean = tv?.type == TYPE_SAMSUNG
 
@@ -548,6 +551,7 @@ object TvStore {
         com.nic.lgpower.devices.plex.PlexClient.removeForDevice(prefs, id)
         SmartHomeStore.removeForProfile(prefs, id)
         RemoteExtraButton.resetToDefaults(prefs, id)
+        AppExecutors.evictDeviceQueue(id)
         if (prefs.getString(ACTIVE, null) == id) {
             val next = rest.firstOrNull()
             if (next != null) switchTo(prefs, next.id)
@@ -632,7 +636,7 @@ object TvStore {
             arr.put(obj)
         }
         val json = arr.toString()
-        cachedList = json to tvs
         prefs.edit().putString(LIST, json).apply()
+        cachedList = json to tvs
     }
 }

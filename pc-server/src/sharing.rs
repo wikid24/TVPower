@@ -70,10 +70,9 @@ pub struct TransferSnapshot {
 
 impl TransferSnapshot {
     pub fn percent(&self) -> u8 {
-        if self.total_bytes == 0 {
-            if self.active { 100 } else { 0 }
-        } else {
-            ((self.bytes_received.saturating_mul(100)) / self.total_bytes).min(100) as u8
+        match self.bytes_received.saturating_mul(100).checked_div(self.total_bytes) {
+            Some(pct) => pct.min(100) as u8,
+            None => if self.active { 100 } else { 0 },
         }
     }
 
@@ -233,11 +232,11 @@ impl SharingController {
             "conf.{:02x}{:02x}{:02x}{:02x}.tmp",
             nonce[0], nonce[1], nonce[2], nonce[3]
         ));
-        if fs::write(&tmp, body.as_bytes()).is_ok() {
-            if fs::rename(&tmp, &self.config_path).is_err() {
-                let _ = fs::write(&self.config_path, body.as_bytes());
-                let _ = fs::remove_file(&tmp);
-            }
+        if fs::write(&tmp, body.as_bytes()).is_ok()
+            && fs::rename(&tmp, &self.config_path).is_err()
+        {
+            let _ = fs::write(&self.config_path, body.as_bytes());
+            let _ = fs::remove_file(&tmp);
         }
     }
 
@@ -707,6 +706,11 @@ pub fn ensure_share_dir(dir: &Path, is_custom: bool) -> Result<(), (u8, String)>
         if matches!(comp, std::path::Component::Prefix(_) | std::path::Component::RootDir) {
             continue;
         }
+        // On macOS, `/var`, `/tmp`, and `/etc` are SIP-protected Apple OS root symlinks into `/private/*`
+        #[cfg(target_os = "macos")]
+        if probe == Path::new("/var") || probe == Path::new("/tmp") || probe == Path::new("/etc") {
+            continue;
+        }
         if let Ok(meta) = fs::symlink_metadata(&probe) {
             if is_symlink_or_reparse_point(&meta) {
                 return Err((
@@ -901,10 +905,11 @@ pub fn cleanup_orphan_part_files(dir: &Path) -> usize {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let s = name.to_string_lossy();
-        if s.starts_with(PART_PREFIX) && s.ends_with(PART_SUFFIX) {
-            if fs::remove_file(entry.path()).is_ok() {
-                removed += 1;
-            }
+        if s.starts_with(PART_PREFIX)
+            && s.ends_with(PART_SUFFIX)
+            && fs::remove_file(entry.path()).is_ok()
+        {
+            removed += 1;
         }
     }
     removed

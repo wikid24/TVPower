@@ -18,7 +18,6 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.nic.lgpower.R
@@ -187,20 +186,10 @@ internal fun MainActivity.openPcShareSheet() {
     }
     root.addView(titleView)
 
-    val scroll = object : ScrollView(this) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val mode = View.MeasureSpec.getMode(heightMeasureSpec)
-            val size = View.MeasureSpec.getSize(heightMeasureSpec)
-            val maxH = (resources.displayMetrics.heightPixels * 0.72f).toInt()
-            val constrained = if (mode == View.MeasureSpec.EXACTLY) {
-                heightMeasureSpec
-            } else {
-                val limit = if (mode == View.MeasureSpec.AT_MOST) minOf(size, maxH) else maxH
-                View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST)
-            }
-            super.onMeasure(widthMeasureSpec, constrained)
-        }
-    }.apply {
+    val scroll = UiKit.maxHeightScrollView(
+        this,
+        (resources.displayMetrics.heightPixels * 0.72f).toInt(),
+    ).apply {
         isVerticalScrollBarEnabled = false
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -950,20 +939,10 @@ internal fun MainActivity.showPcTransferQueueSheet() {
     root.addView(titleView)
 
     val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    val scroll = object : ScrollView(this) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val mode = View.MeasureSpec.getMode(heightMeasureSpec)
-            val size = View.MeasureSpec.getSize(heightMeasureSpec)
-            val maxH = (resources.displayMetrics.heightPixels * 0.55f).toInt()
-            val constrained = if (mode == View.MeasureSpec.EXACTLY) {
-                heightMeasureSpec
-            } else {
-                val limit = if (mode == View.MeasureSpec.AT_MOST) minOf(size, maxH) else maxH
-                View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST)
-            }
-            super.onMeasure(widthMeasureSpec, constrained)
-        }
-    }.apply {
+    val scroll = UiKit.maxHeightScrollView(
+        this,
+        (resources.displayMetrics.heightPixels * 0.55f).toInt(),
+    ).apply {
         addView(list)
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,

@@ -40,6 +40,17 @@ pub struct WinDirectInjector {
     gamepad: WinGamepad,
 }
 
+impl Drop for WinDirectInjector {
+    fn drop(&mut self) {
+        let desk = self.active_desk.swap(null_mut(), Ordering::AcqRel);
+        if !desk.is_null() {
+            unsafe {
+                CloseDesktop(desk);
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct HeldState {
     mouse_buttons: u8,

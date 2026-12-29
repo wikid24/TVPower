@@ -37,10 +37,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Install Linux packaging tools (rpm, zstd)
+      - name: Install Linux packaging & E2E tools (rpm, zstd, xvfb)
         run: |
           sudo apt-get update
-          sudo apt-get install -y rpm zstd
+          sudo apt-get install -y rpm zstd xvfb
 
       - name: Test, build & package Linux PC Server (.deb, Arch .pkg.tar.zst, .rpm, .AppImage)
         working-directory: pc-server
@@ -50,7 +50,7 @@ jobs:
           cargo test
           cargo build --release
           chmod +x packaging/build-linux-packages.sh packaging/e2e-smoke.py
-          python3 packaging/e2e-smoke.py self-test --bin ./target/release/tvpower-server
+          xvfb-run -a python3 packaging/e2e-smoke.py self-test --bin ./target/release/tvpower-server
           ./packaging/build-linux-packages.sh "${SERVER_VER}" target/release/tvpower-server dist
 
       - name: Upload Linux PC Server packages

@@ -229,6 +229,25 @@ internal object UiKit {
         dialog.show()
     }
 
+    /**
+     * Reusable [android.widget.ScrollView] capped to [maxHeightPx] when measured with
+     * `AT_MOST`/`UNSPECIFIED`, while still respecting `EXACTLY` during draggable sheet resize.
+     */
+    fun maxHeightScrollView(context: Context, maxHeightPx: Int): android.widget.ScrollView =
+        object : android.widget.ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val mode = View.MeasureSpec.getMode(heightMeasureSpec)
+                val size = View.MeasureSpec.getSize(heightMeasureSpec)
+                val constrained = if (mode == View.MeasureSpec.EXACTLY) {
+                    heightMeasureSpec
+                } else {
+                    val limit = if (mode == View.MeasureSpec.AT_MOST) minOf(size, maxHeightPx) else maxHeightPx
+                    View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST)
+                }
+                super.onMeasure(widthMeasureSpec, constrained)
+            }
+        }
+
     internal fun unwrapActivity(context: Context): Activity? {
         var cur: Context? = context
         while (cur is ContextWrapper) {

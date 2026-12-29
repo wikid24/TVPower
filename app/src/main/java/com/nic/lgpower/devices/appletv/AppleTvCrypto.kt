@@ -176,6 +176,9 @@ internal class HapSrpClient(
         get() = clientProofInternal ?: error("processServerParams must be called first")
 
     fun processServerParams(serverPublicKey: ByteArray, salt: ByteArray) {
+        if (serverPublicKey.isEmpty() || serverPublicKey.size > GROUP_LENGTH) {
+            throw IllegalArgumentException("Invalid SRP server public key length")
+        }
         val b = BigInteger(1, serverPublicKey)
         if (b.mod(N) == BigInteger.ZERO) throw IllegalArgumentException("Invalid SRP server public key")
 
@@ -187,11 +190,13 @@ internal class HapSrpClient(
             ),
         )
         val u = BigInteger(1, AppleTvCrypto.sha512(pad(bigA), pad(b)))
+        if (u == BigInteger.ZERO) throw IllegalArgumentException("Invalid SRP scrambling parameter")
         val k = BigInteger(1, AppleTvCrypto.sha512(minimalBytes(N), pad(G)))
 
         val v = G.modPow(x, N)
         val base = b.subtract(k.multiply(v)).mod(N)
         val s = base.modPow(a.add(u.multiply(x)), N)
+        if (s == BigInteger.ZERO) throw IllegalArgumentException("Invalid SRP shared secret")
         val key = AppleTvCrypto.sha512(minimalBytes(s))
         sessionKeyInternal = key
 

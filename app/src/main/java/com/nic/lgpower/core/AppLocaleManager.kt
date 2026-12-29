@@ -113,13 +113,18 @@ object AppLocaleManager {
         }
     }
 
+    private val systemDefaultLocale: Locale = Locale.getDefault()
+
     /** Wraps an Activity's base context on Android 8–12 when an explicit language override is set. */
     fun wrapContext(base: Context): Context {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return base
         val tag = runCatching {
             normalizeTag(AppPrefs.get(base).getString(PREF_APP_LANGUAGE, TAG_SYSTEM))
         }.getOrDefault(TAG_SYSTEM)
-        if (tag.isEmpty()) return base
+        if (tag.isEmpty()) {
+            Locale.setDefault(systemDefaultLocale)
+            return base
+        }
         val locale = Locale.forLanguageTag(tag)
         Locale.setDefault(locale)
         val config = Configuration(base.resources.configuration)

@@ -371,9 +371,16 @@ object PcFileTransferManager {
                 }
             }
         }
-        val cleanName = name?.takeIf { it.isNotBlank() }
+        val rawName = name?.takeIf { it.isNotBlank() }
             ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
             ?: "shared_file"
+        val cleanName = rawName
+            .replace('/', '_')
+            .replace('\\', '_')
+            .filter { ch -> ch.code >= 0x20 && ch.code != 0x7F }
+            .trim()
+            .trimStart('.')
+            .ifBlank { "shared_file" }
         return cleanName to size
     }
 

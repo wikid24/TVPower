@@ -8,7 +8,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -133,11 +132,7 @@ fun Activity.showReleaseNotesDialog(
 
     // Cap the list so the full history scrolls inside the dialog instead of filling the screen
     val maxHeight = (metrics.heightPixels * 0.62).toInt()
-    val scroll = object : ScrollView(this) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST))
-        }
-    }.apply {
+    val scroll = com.nic.lgpower.ui.views.UiKit.maxHeightScrollView(this, maxHeight).apply {
         isVerticalScrollBarEnabled = false
         addView(content, LinearLayout.LayoutParams(match, wrap))
     }

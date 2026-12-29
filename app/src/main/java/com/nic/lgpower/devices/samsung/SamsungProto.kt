@@ -129,8 +129,9 @@ object SamsungProto {
         val scheme = if (secure) "wss" else "ws"
         val port = if (secure) PORT_WSS else PORT_WS
         val encodedName = base64Encode(clientName)
+        val host = com.nic.lgpower.core.network.LanHostValidator.formatUrlHost(ip)
         return buildString {
-            append(scheme).append("://").append(ip).append(':').append(port)
+            append(scheme).append("://").append(host).append(':').append(port)
             append("/api/v2/channels/samsung.remote.control?name=").append(encodedName)
             if (secure && token.isNotBlank()) {
                 append("&token=").append(token.trim())

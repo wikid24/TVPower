@@ -49,7 +49,9 @@ internal fun WebOsClient.fetchIconImpl(url: String, authHeader: String? = null):
         context = context,
         url = url,
         authHeader = authHeader,
-        relativeLanOrigin = tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" },
+        relativeLanOrigin = tvIp.takeIf { it.isNotBlank() }?.let {
+            "http://${com.nic.lgpower.core.network.LanHostValidator.formatUrlHost(it)}:3000"
+        },
     )
 
 internal fun WebOsClient.cacheIconImpl(appId: String, url: String, authHeader: String? = null): android.graphics.Bitmap? =
@@ -58,7 +60,9 @@ internal fun WebOsClient.cacheIconImpl(appId: String, url: String, authHeader: S
         appId = appId,
         url = url,
         authHeader = authHeader,
-        relativeLanOrigin = tvIp.takeIf { it.isNotBlank() }?.let { "http://$it:3000" },
+        relativeLanOrigin = tvIp.takeIf { it.isNotBlank() }?.let {
+            "http://${com.nic.lgpower.core.network.LanHostValidator.formatUrlHost(it)}:3000"
+        },
     )
 
 internal fun WebOsClient.loadCachedIconMemoryOnlyImpl(appId: String): android.graphics.Bitmap? =

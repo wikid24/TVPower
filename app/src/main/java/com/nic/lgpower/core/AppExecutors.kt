@@ -21,8 +21,8 @@ object AppExecutors {
     private val schedId = AtomicInteger(1)
 
     val io: ExecutorService = ThreadPoolExecutor(
-        48,
-        48,
+        16,
+        16,
         30L,
         TimeUnit.SECONDS,
         LinkedBlockingQueue(),
@@ -40,8 +40,8 @@ object AppExecutors {
      */
     val scan: ExecutorService by lazy {
         ThreadPoolExecutor(
-            96,
-            96,
+            32,
+            32,
             15L,
             TimeUnit.SECONDS,
             LinkedBlockingQueue(),
@@ -97,9 +97,15 @@ object AppExecutors {
         exec.execute(block)
     }
 
+    /** Shuts down and removes a deleted device's FIFO queue so idle executors don't accumulate. */
+    fun evictDeviceQueue(deviceKey: String) {
+        if (deviceKey.isBlank()) return
+        deviceQueues.remove(deviceKey)?.shutdown()
+    }
+
     /**
      * Fans out [items] across the shared bounded [scan] pool and waits up to [timeoutMs]
-     * for all tasks to finish (or until the timeout elapses).
+     * for all tasks to finish, cancelling any tasks still pending/running past the timeout.
      */
     fun <T> runParallel(
         items: Collection<T>,
@@ -108,15 +114,23 @@ object AppExecutors {
     ) {
         if (items.isEmpty()) return
         val latch = CountDownLatch(items.size)
+        val futures = ArrayList<java.util.concurrent.Future<*>>(items.size)
         for (item in items) {
-            scan.execute {
-                try {
-                    task(item)
-                } finally {
-                    latch.countDown()
-                }
+            futures.add(
+                scan.submit {
+                    try {
+                        task(item)
+                    } finally {
+                        latch.countDown()
+                    }
+                },
+            )
+        }
+        val finished = runCatching { latch.await(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+        if (!finished) {
+            for (f in futures) {
+                if (!f.isDone) f.cancel(true)
             }
         }
-        runCatching { latch.await(timeoutMs, TimeUnit.MILLISECONDS) }
     }
 }

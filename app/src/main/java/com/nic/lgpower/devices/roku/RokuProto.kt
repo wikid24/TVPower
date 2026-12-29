@@ -88,29 +88,32 @@ object RokuProto {
         return true
     }
 
+    private fun origin(ip: String, port: Int): String =
+        "http://${com.nic.lgpower.core.network.LanHostValidator.formatUrlHost(ip)}:$port"
+
     fun deviceInfoUrl(ip: String, port: Int = ECP_PORT): String =
-        "http://$ip:$port/query/device-info"
+        "${origin(ip, port)}/query/device-info"
 
     fun appsUrl(ip: String, port: Int = ECP_PORT): String =
-        "http://$ip:$port/query/apps"
+        "${origin(ip, port)}/query/apps"
 
     fun activeAppUrl(ip: String, port: Int = ECP_PORT): String =
-        "http://$ip:$port/query/active-app"
+        "${origin(ip, port)}/query/active-app"
 
     fun iconUrl(ip: String, appId: String, port: Int = ECP_PORT): String? =
-        if (isSafeEcpSegment(appId)) "http://$ip:$port/query/icon/$appId" else null
+        if (isSafeEcpSegment(appId)) "${origin(ip, port)}/query/icon/$appId" else null
 
     fun keypressUrl(ip: String, key: String, port: Int = ECP_PORT): String? =
-        if (isSafeEcpSegment(key)) "http://$ip:$port/keypress/$key" else null
+        if (isSafeEcpSegment(key)) "${origin(ip, port)}/keypress/$key" else null
 
     fun keydownUrl(ip: String, key: String, port: Int = ECP_PORT): String? =
-        if (isSafeEcpSegment(key)) "http://$ip:$port/keydown/$key" else null
+        if (isSafeEcpSegment(key)) "${origin(ip, port)}/keydown/$key" else null
 
     fun keyupUrl(ip: String, key: String, port: Int = ECP_PORT): String? =
-        if (isSafeEcpSegment(key)) "http://$ip:$port/keyup/$key" else null
+        if (isSafeEcpSegment(key)) "${origin(ip, port)}/keyup/$key" else null
 
     fun launchUrl(ip: String, appId: String, port: Int = ECP_PORT): String? =
-        if (isSafeEcpSegment(appId)) "http://$ip:$port/launch/$appId" else null
+        if (isSafeEcpSegment(appId)) "${origin(ip, port)}/launch/$appId" else null
 
     /**
      * Encodes a single character as a Roku ECP `Lit_` path segment (UTF-8 percent-encoded

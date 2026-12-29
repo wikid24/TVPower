@@ -51,7 +51,8 @@ internal object VizioProto {
     fun digitKey(digit: Int): KeyCode? =
         if (digit in 0..9) KeyCode(0, 48 + digit) else null
 
-    fun baseUrl(ip: String, port: Int = PORT_PRIMARY): String = "https://$ip:$port"
+    fun baseUrl(ip: String, port: Int = PORT_PRIMARY): String =
+        "https://${com.nic.lgpower.core.network.LanHostValidator.formatUrlHost(ip)}:$port"
 
     fun pairingStartJson(deviceId: String, deviceName: String = "TV Power"): String =
         JSONObject()

@@ -64,7 +64,8 @@ internal object SonyProto {
 
     fun digitIrcc(digit: Int): String? = DIGIT_IRCC.getOrNull(digit)
 
-    fun serviceUrl(ip: String, service: String): String = "http://$ip/sony/$service"
+    fun serviceUrl(ip: String, service: String): String =
+        "http://${com.nic.lgpower.core.network.LanHostValidator.formatUrlHost(ip)}/sony/$service"
 
     private val IRCC_BASE64_REGEX = Regex("^[A-Za-z0-9+/=]{4,128}$")
 

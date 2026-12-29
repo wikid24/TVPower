@@ -233,19 +233,7 @@ fun Activity.showExtraButtonsSheet(
         listCard.addView(row)
     }
 
-    val scroll = object : ScrollView(this) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val mode = View.MeasureSpec.getMode(heightMeasureSpec)
-            val size = View.MeasureSpec.getSize(heightMeasureSpec)
-            val constrained = if (mode == View.MeasureSpec.EXACTLY) {
-                heightMeasureSpec
-            } else {
-                val limit = if (mode == View.MeasureSpec.AT_MOST) minOf(size, sheet.defaultHeightPx) else sheet.defaultHeightPx
-                View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST)
-            }
-            super.onMeasure(widthMeasureSpec, constrained)
-        }
-    }.apply {
+    val scroll = UiKit.maxHeightScrollView(this, sheet.defaultHeightPx).apply {
         isVerticalScrollBarEnabled = false
         addView(listCard)
         layoutParams = LinearLayout.LayoutParams(

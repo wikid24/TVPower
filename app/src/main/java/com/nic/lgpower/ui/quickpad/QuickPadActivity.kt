@@ -339,7 +339,7 @@ class QuickPadActivity : ComponentActivity() {
             if (activeMode == PadMode.KEYBOARD) hideSoftKeyboard()
             if (activeMode == PadMode.TOUCHPAD) stopQuickPadAirMouse()
             activeMode = desired
-            val theme = ThemeManager.getActiveTheme(this)
+            val theme = ThemeManager.getThemeForDevice(this, targetDevice)
             renderModeTabs(theme)
             renderPadSurface(theme)
         }
@@ -743,7 +743,7 @@ class QuickPadActivity : ComponentActivity() {
                             lastAutoOpenedShieldImeKey = imeKey
                             stopQuickPadAirMouse()
                             activeMode = PadMode.KEYBOARD
-                            val t = ThemeManager.getActiveTheme(this)
+                            val t = ThemeManager.getThemeForDevice(this, targetDevice)
                             renderModeTabs(t)
                             renderPadSurface(t)
                         }
@@ -840,7 +840,7 @@ class QuickPadActivity : ComponentActivity() {
     }
 
     private fun buildUi() {
-        val theme = ThemeManager.getActiveTheme(this)
+        val theme = ThemeManager.getThemeForDevice(this, targetDevice)
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
         val controller = WindowCompat.getInsetsController(window, window.decorView)

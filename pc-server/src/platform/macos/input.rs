@@ -882,10 +882,13 @@ impl MacInputState {
             } => {
                 if let Some(vk) = hid_to_macos_vk(*hid_code) {
                     let flags = self.press_temp_mods(*mods) | extra_flags_for_hid(*hid_code);
-                    let reps = (*count).min(64);
-                    for _ in 0..reps {
+                    let reps = (*count).min(1024);
+                    for i in 0..reps {
                         self.post_key(vk, true, flags);
                         self.post_key(vk, false, flags);
+                        if reps > 16 && (i + 1) % 8 == 0 {
+                            thread::sleep(Duration::from_millis(2));
+                        }
                     }
                     self.release_temp_mods(*mods);
                 }

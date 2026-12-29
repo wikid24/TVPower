@@ -43,6 +43,20 @@ object ThemeManager {
         runCatching { loadTheme(context, getActiveThemeId(context)) }
             .getOrElse { loadTheme(context, "dark") }
 
+    /**
+     * Resolves the effective theme for a specific [device] (e.g. a pinned widget / QuickPad target),
+     * falling back to [getGlobalThemeId] rather than a different active device's override.
+     */
+    fun getThemeForDevice(context: Context, device: TvStore.Tv?): ThemeConfig {
+        val devTheme = device?.themeId
+        val id = when {
+            !devTheme.isNullOrBlank() && themeExists(context, devTheme) -> devTheme
+            themeExists(context, getGlobalThemeId(context)) -> getGlobalThemeId(context)
+            else -> "dark"
+        }
+        return runCatching { loadTheme(context, id) }.getOrElse { loadTheme(context, "dark") }
+    }
+
     fun getThemeById(context: Context, id: String): ThemeConfig? =
         runCatching { loadTheme(context, id) }.getOrNull()
 

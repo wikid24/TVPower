@@ -526,9 +526,10 @@ class SamsungClient(
         val installed = Collections.synchronizedList(mutableListOf<SamsungProto.InstalledApp>())
         val catalog = SamsungProto.POPULAR_TIZEN_APPS
         val lan = LanNetwork.networkForTarget(appContext, ip)
+        val formattedHost = LanHostValidator.formatUrlHost(ip)
         AppExecutors.runParallel(catalog, timeoutMs = 2_500L) { app ->
             runCatching {
-                val url = URL("http://$ip:${SamsungProto.PORT_WS}/api/v2/applications/${app.id}")
+                val url = URL("http://$formattedHost:${SamsungProto.PORT_WS}/api/v2/applications/${app.id}")
                 val conn = (lan?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
                 try {
                     conn.requestMethod = "GET"

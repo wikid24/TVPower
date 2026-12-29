@@ -10,6 +10,7 @@ mod auth;
 mod crypto;
 mod hid_map;
 mod i18n;
+mod json;
 mod platform;
 mod protocol;
 mod server;

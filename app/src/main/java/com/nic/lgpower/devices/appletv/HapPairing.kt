@@ -247,6 +247,17 @@ internal class HapPairVerify(
         }
         val identifier = inner[TlvTag.IDENTIFIER] ?: throw PairingException("Missing identifier in PV M2")
         val signature = inner[TlvTag.SIGNATURE] ?: throw PairingException("Missing signature in PV M2")
+        if (identifier.size != credentials.atvId.size ||
+            !com.nic.lgpower.core.crypto.ChaCha20Poly1305.constantTimeEquals(
+                identifier,
+                0,
+                credentials.atvId,
+                0,
+                identifier.size,
+            )
+        ) {
+            throw PairingException("Apple TV identifier mismatch in PV M2", errorCode = TlvErrorCode.AUTHENTICATION)
+        }
 
         val deviceInfo = serverPub + identifier + ephemeralPublic
         if (!AppleTvCrypto.ed25519Verify(credentials.ltpk, deviceInfo, signature)) {

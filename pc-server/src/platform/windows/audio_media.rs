@@ -1,7 +1,12 @@
 //! Zero-dependency Windows Core Audio (output switching + volume/mute) and
 //! WinRT Global System Media Transport Controls ("Now Playing") backend.
 
-#![allow(non_snake_case, non_camel_case_types)]
+#![allow(
+    non_snake_case,
+    non_camel_case_types,
+    clippy::upper_case_acronyms,
+    clippy::missing_transmute_annotations
+)]
 
 use super::ffi::*;
 use crate::protocol::{AUDIO_MUTE_KEEP, AUDIO_MUTE_SET, AUDIO_MUTE_TOGGLE, AUDIO_MUTE_UNSET};
@@ -420,21 +425,7 @@ pub(crate) fn classify_audio_output_type(name: &str) -> &'static str {
     }
 }
 
-pub(crate) fn escape_json(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {}
-            c => out.push(c),
-        }
-    }
-    out
-}
+pub(crate) use crate::json::escape_json;
 
 pub fn query_audio_state_json() -> Option<String> {
     let _imp = ImpersonationGuard::enter_if_service();

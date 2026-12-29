@@ -112,10 +112,7 @@ object AppIconCache {
             trustAll = true,
             connectTimeoutMs = 6_000L,
             readTimeoutMs = 10_000L,
-        ).newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build()
+        )
         val reqBuilder = Request.Builder().url(resolved)
         if (!authHeader.isNullOrBlank()) {
             // Attach Basic Auth only when the caller explicitly supplied the authenticated device's

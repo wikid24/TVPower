@@ -388,11 +388,7 @@ object ChaCha20Poly1305 {
                 )
                 if (aad.isNotEmpty()) cipher.updateAAD(aad)
                 cipher.doFinal(sealed)
-            } catch (_: javax.crypto.AEADBadTagException) {
-                null
-            } catch (_: javax.crypto.BadPaddingException) {
-                null
-            } catch (_: Exception) {
+            } catch (_: java.security.GeneralSecurityException) {
                 null
             }
         }

@@ -5,7 +5,7 @@
 //! disconnect. When ViGEmBus is not installed, `is_driver_available()` returns `false` and
 //! the Android app seamlessly runs in zero-driver Keyboard + Mouse Gamepad Mode.
 
-#![allow(non_snake_case, non_camel_case_types)]
+#![allow(non_snake_case, non_camel_case_types, clippy::upper_case_acronyms)]
 
 use super::ffi::{
     to_wide, BOOL, CloseHandle, HANDLE, HKEY, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, RegCloseKey,
@@ -198,7 +198,7 @@ fn find_vigem_device_path() -> Option<Vec<u16>> {
             get_detail(dev_info, &mut iface, null_mut(), 0, &mut req_size, null_mut());
             if req_size > 4 && req_size < 4096 {
                 // Allocate as Vec<u32> so SP_DEVICE_INTERFACE_DETAIL_DATA_W is properly 4-byte aligned.
-                let words = (req_size as usize + 3) / 4;
+                let words = (req_size as usize).div_ceil(4);
                 let mut buf_words = vec![0u32; words];
                 // SP_DEVICE_INTERFACE_DETAIL_DATA_W.cbSize is 8 on 64-bit, 6 on 32-bit
                 let cb_size: u32 = if core::mem::size_of::<usize>() == 8 { 8 } else { 6 };
@@ -218,8 +218,8 @@ fn find_vigem_device_path() -> Option<Vec<u16>> {
                         byte_len,
                     );
                     let mut wide = Vec::with_capacity(byte_slice.len() / 2 + 1);
-                    for chunk in byte_slice.chunks_exact(2) {
-                        let u = u16::from_ne_bytes([chunk[0], chunk[1]]);
+                    for chunk in byte_slice.as_chunks::<2>().0 {
+                        let u = u16::from_ne_bytes(*chunk);
                         wide.push(u);
                         if u == 0 {
                             break;

@@ -6,7 +6,7 @@ This document maps the codebase structure, package boundaries, runtime invariant
 
 ```
 TVPower/
-├── .github/workflows/           GitHub Actions CI (`ci.yml`) & Release (`release.yml`)
+├── .github/workflows/           GitHub Actions CI (`ci.yml`, `linux-test.yml`, `macos-test.yml`) & Release (`release.yml`)
 ├── app/                         Android app (Kotlin, minSdk 26, targetSdk 36)
 │   └── src/
 │       ├── main/java/com/nic/lgpower/
@@ -17,17 +17,19 @@ TVPower/
 └── pc-server/                   Rust companion server for Windows, macOS & Linux Wi-Fi PC remote
     └── src/
         ├── main.rs              Thin CLI entrypoint delegating to `platform::run_cli`
-        ├── server.rs            TCP/UDP listener, multi-client session loop, mDNS advertisement
+        ├── server.rs            TCP/UDP listener, multi-client session loop, encrypted transfer session, mDNS advertisement
         ├── protocol.rs          Timeout-safe incremental FrameReader & binary framing (mirrors WifiPcProto.kt)
         ├── crypto.rs            Zero-dependency RFC 8439 ChaCha20-Poly1305 AEAD, SHA-256, HMAC-SHA256 & V2 UDP MAC (mirrors WifiPcCrypto.kt)
         ├── auth.rs              PIN pairing, HMAC challenge-response auth & V2 downgrade pinning
         ├── hid_map.rs           Target-gated USB HID keycode/consumer mapping
         ├── apps.rs              Cached Steam/app discovery, icon cache & streaming PNG encoder
+        ├── sharing.rs           Clipboard/URL/file sharing state, atomic `.part` staging, filename sanitization & disk-space checks
+        ├── json.rs              Shared zero-dependency JSON string escaping
         ├── i18n.rs              Zero-dependency English & French localization (Windows UI lang / macOS AppleLanguages / POSIX locale)
         ├── updater.rs           GitHub release self-updater (redirect-validated + atomic staging)
         └── platform/
             ├── mod.rs           OS abstraction facade (`windows` / `linux` / `macos`)
-            ├── windows/         Windows backend (`mod.rs`, `ffi.rs`, `input.rs`, `audio_media.rs`, `gamepad.rs`, `service.rs`, `tray.rs`, `dialogs.rs`)
+            ├── windows/         Windows backend (`mod.rs`, `ffi.rs`, `input.rs`, `audio_media.rs`, `gamepad.rs`, `service.rs`, `tray.rs`, `dialogs.rs`, `sharing_win.rs`)
             ├── linux/           Linux backend (`mod.rs`, `input.rs`, `audio_media.rs`, `gamepad.rs`, `tray.rs`, `service.rs`)
             └── macos/           macOS backend (`mod.rs`, `input.rs`, `audio_media.rs`, `tray.rs`, `service.rs`)
 ```
@@ -39,6 +41,7 @@ TVPower/
 ### 1. `core/` — App-Wide Infrastructure
 - **`core/`** — app-wide primitives & persistence: `TvStore.kt`, `RemotePrefs.kt` (`RemotePrefs`, `RightPill`), `DevicePrefKeys.kt`, `LevelWriteQueue.kt`, `DeviceCapabilities.kt`, `RemoteExtras.kt`, `DemoMode.kt`, `DevDiagnostics.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`, `DeviceShortcutCodec`), `AppLocaleManager.kt`, `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`
 - **`core/cache/`** — device-agnostic icon fetching & in-memory/disk bitmap caching: `AppIconCache.kt`, `IconFileCache.kt`
+- **`core/crypto/`** — shared RFC 8439 AEAD implementation (Conscrypt native + pure-Kotlin fallback): `ChaCha20Poly1305.kt`
 - **`core/update/`** — GitHub release checker, APK download/signature verification, and in-app changelog: `AppUpdater.kt`, `ReleaseNotes.kt`
 - **`core/network/`** — all LAN, VPN (Tailscale / WireGuard), HTTP, Wi-Fi, WoL & home-network detection: `AppHttp.kt`, `NoDelaySocketFactory.kt`, `LanNetwork.kt`, `LanHostValidator.kt`, `NetworkIdentifiers.kt` (`macList`, `sameUdn`, `scrubAddresses`), `LowLatencyWifi.kt`, `WakeOnLan.kt`, `HomeNetworkDetector.kt`
 
@@ -58,7 +61,7 @@ Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Prot
 - `devices/kodi/` — `KodiDriver.kt`, `KodiClient.kt`, `KodiProto.kt`, `KodiDiscovery.kt`
 - `devices/plex/` — `PlexDriver.kt`, `PlexClient.kt`, `PlexProto.kt`, `PlexDiscovery.kt`
 - `devices/jellyfin/` — `JellyfinDriver.kt`, `JellyfinClient.kt`, `JellyfinProto.kt`, `JellyfinDiscovery.kt`
-- `devices/pc/` — `WifiPcDriver.kt`, `BluetoothPcDriver.kt`, `WifiPcClient.kt`, `WifiPcProto.kt`, `WifiPcCrypto.kt`, `WifiPcDiscovery.kt`, `BluetoothHidClient.kt`, `HidProtocol.kt`, `PcInputSink.kt`, `PcKeyboardLogic.kt`, `PcModePrefs.kt`, `PcShortcutStore.kt`, `GamepadModels.kt`
+- `devices/pc/` — `WifiPcDriver.kt`, `BluetoothPcDriver.kt`, `PcDriverHelpers.kt`, `WifiPcClient.kt`, `WifiPcProto.kt`, `WifiPcCrypto.kt`, `WifiPcDiscovery.kt`, `PcFileTransferManager.kt`, `PcFileTransferService.kt`, `BluetoothHidClient.kt`, `HidProtocol.kt`, `PcInputSink.kt`, `PcKeyboardLogic.kt`, `PcModePrefs.kt`, `PcShortcutStore.kt`, `GamepadModels.kt`
 - `devices/smarthome/` — `SmartHomeModels.kt`, `SmartHomeStore.kt`, `SmartHomeController.kt`, `YeelightDriver.kt`, `YeelightProto.kt`, `HomeAssistantDriver.kt`, `HomeAssistantProto.kt`
 
 ### 3. `quickaccess/` — Headless Background Controls & Services
@@ -72,7 +75,7 @@ Shared background execution & services backing home-screen widgets and the Lock 
 All Activities, Views, Dialogs, Bottom Sheets, Gestures, Themes, and Home-Screen Widgets:
 - `ui/main/` — `MainActivity.kt`, `MainState.kt`, `MainDeviceModes.kt`, `MainDeviceWatchers.kt`, `MainAirMouse.kt`, `MainExtrasBar.kt`, `MainPillsAndTheme.kt`, `MainPillsInput.kt`, `MainShortcuts.kt`, `MainNumpad.kt`, `MainQuickSwitch.kt`, `MainDialogs.kt`, `MainDevTools.kt`, `MainVoice.kt`
   - `ui/main/media/` — Kodi, Plex & Jellyfin sheets and Now Playing UI: `MainMediaLibrary.kt`, `MainMediaNowPlaying.kt`, `MainMediaExpandedPlayer.kt`, `MainMediaTracks.kt`
-  - `ui/main/pc/` — PC Remote portrait/landscape controls, media/audio strip & shortcut sheets: `MainPcControls.kt`, `MainPcLandscape.kt`, `MainPcMedia.kt`, `MainPcSheets.kt`
+  - `ui/main/pc/` — PC Remote portrait/landscape controls, media/audio strip, PC Share & shortcut sheets: `MainPcControls.kt`, `MainPcLandscape.kt`, `MainPcMedia.kt`, `MainPcSharing.kt`, `MainPcSheets.kt`
 - `ui/gestures/` — touch-surface & gyroscope handlers: `AirMouseEngine.kt`, `AirMouseController.kt`, `PointerSink.kt` (`PointerSink`, `PointerSinks`, `AirMouseSessionHost`), `LgTouchpadGesture.kt`, `ShieldTouchpadGesture.kt`, `SwipePadGesture.kt`, `PcTouchpadGesture.kt`
 - `ui/quickpad/` — floating bottom-sheet overlay launched from widgets & Lock Screen Remote: `QuickPadActivity.kt`, `QuickPadPanels.kt`
 - `ui/widgets/` — unified home-screen widgets: `WidgetModels.kt`, `WidgetProviders.kt`, `WidgetRenderer.kt`, `WidgetActionReceiver.kt`, `WidgetConnectionStatus.kt`, `WidgetConfigActivity.kt`, `WidgetConfigPreviews.kt`, `WidgetConfigPickers.kt`

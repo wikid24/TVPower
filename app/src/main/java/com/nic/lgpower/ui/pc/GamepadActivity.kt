@@ -19,7 +19,6 @@ import android.view.WindowManager
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -852,19 +851,7 @@ class GamepadActivity : ComponentActivity() {
         sensRow.addView(sensVal)
         root.addView(sensRow)
 
-        val scroll = object : ScrollView(this) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val mode = View.MeasureSpec.getMode(heightMeasureSpec)
-                val size = View.MeasureSpec.getSize(heightMeasureSpec)
-                val constrained = if (mode == View.MeasureSpec.EXACTLY) {
-                    heightMeasureSpec
-                } else {
-                    val limit = if (mode == View.MeasureSpec.AT_MOST) minOf(size, sheet.defaultHeightPx) else sheet.defaultHeightPx
-                    View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST)
-                }
-                super.onMeasure(widthMeasureSpec, constrained)
-            }
-        }.apply {
+        val scroll = UiKit.maxHeightScrollView(this, sheet.defaultHeightPx).apply {
             isVerticalScrollBarEnabled = false
             addView(listContainer)
             layoutParams = LinearLayout.LayoutParams(

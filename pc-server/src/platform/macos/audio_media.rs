@@ -98,21 +98,7 @@ extern "C" {
     fn CFRelease(cf: *const c_void);
 }
 
-fn escape_json(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {}
-            c => out.push(c),
-        }
-    }
-    out
-}
+use crate::json::escape_json;
 
 unsafe fn cfstring_to_rust(cf: CFStringRef) -> Option<String> {
     if cf.is_null() {

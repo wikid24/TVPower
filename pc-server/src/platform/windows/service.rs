@@ -1298,7 +1298,11 @@ pub(super) fn harden_service_directory_acls(
     let v2_path = dir.join("tokens_v2.txt");
     if is_safe_non_reparse_path(&v2_path) {
         if !v2_path.exists() {
-            let _ = std::fs::OpenOptions::new().write(true).create(true).open(&v2_path);
+            let _ = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(&v2_path);
         }
         if is_safe_non_reparse_path(&v2_path) {
             let _ = Command::new(&icacls)

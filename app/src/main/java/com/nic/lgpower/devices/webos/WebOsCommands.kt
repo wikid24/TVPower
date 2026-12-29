@@ -533,7 +533,7 @@ internal fun WebOsClient.listAppsImpl(): Pair<List<DeviceApp>, String?> {
             val seen = mutableSetOf<String>()
             val list = mutableListOf<DeviceApp>()
             for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
+                val obj = arr.optJSONObject(i) ?: continue
                 if (!obj.optBoolean("visible", true)) continue
                 val id = obj.optString("appId").takeIf { it.isNotEmpty() } ?: obj.optString("id")
                 val title = obj.optString("title")
@@ -659,8 +659,9 @@ internal fun WebOsClient.watchForPairingImpl(
     val currentLatch = AtomicReference<CountDownLatch?>()
 
     Thread({
+        val formattedHost = com.nic.lgpower.core.network.LanHostValidator.formatUrlHost(ip)
         while (running.get()) {
-            val req = runCatching { Request.Builder().url("wss://$ip:${WebOsClient.TV_PORT}").build() }.getOrNull()
+            val req = runCatching { Request.Builder().url("wss://$formattedHost:${WebOsClient.TV_PORT}").build() }.getOrNull()
                 ?: break
             val savedKey = prefs.getString(com.nic.lgpower.core.AppPrefs.KEY_CLIENT_KEY, null)
             val http = buildClient(targetHost = ip)
