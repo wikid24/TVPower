@@ -64,6 +64,12 @@ class DiscoveryCoordinatorTest {
         assertEquals("Plex", DiscoveryFormatting.formatMediaAppName("Plex", ""))
         assertEquals("Plex", DiscoveryFormatting.formatMediaAppName("Plex", "plex"))
         assertEquals("Plex (Shield)", DiscoveryFormatting.formatMediaAppName("Plex", "Shield"))
-        assertEquals("Plex Living Room", DiscoveryFormatting.formatMediaAppName("Plex", "Plex Living Room"))
+        assertEquals("Plex (Plex Living Room)", DiscoveryFormatting.formatMediaAppName("Plex", "Plex Living Room"))
+        assertEquals("Plex (Shield)", DiscoveryFormatting.formatMediaAppName("Plex", "Plex (Shield)"))
+        assertEquals("Jellyfin (beelink)", DiscoveryFormatting.formatMediaAppName("Jellyfin", "beelink"))
+        assertEquals("Jellyfin (jellyfin-onedrive)", DiscoveryFormatting.formatMediaAppName("Jellyfin", "jellyfin-onedrive"))
+        assertEquals("Jellyfin (jellyfin-onedrive)", DiscoveryFormatting.formatMediaAppName("Jellyfin", "Jellyfin (jellyfin-onedrive)"))
+        assertEquals("Kodi (HTPC)", DiscoveryFormatting.formatMediaAppName("Kodi", "HTPC"))
+        assertEquals("Kodi (HTPC)", DiscoveryFormatting.formatMediaAppName("Kodi", "Kodi (HTPC)"))
     }
 }

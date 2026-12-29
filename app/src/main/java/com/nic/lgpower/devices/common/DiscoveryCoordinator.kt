@@ -94,11 +94,18 @@ class DiscoveryAccumulator<T>(
 }
 
 object DiscoveryFormatting {
-    /** Formats media-app names like `"Jellyfin (HomeServer)"` / `"Plex (Shield)"` cleanly without duplication. */
+    /**
+     * Uniformly formats media-app names as `"Brand (ServerName)"` across Jellyfin, Plex, and Kodi
+     * (falling back to `"Brand"` when blank or identical to the brand), while remaining idempotent
+     * if already formatted as `"Brand (...)"`.
+     */
     fun formatMediaAppName(brand: String, rawName: String?): String {
         val clean = rawName?.trim().orEmpty()
         if (clean.isEmpty() || clean.equals(brand, ignoreCase = true)) return brand
-        if (clean.startsWith(brand, ignoreCase = true)) return clean
+        if (clean.startsWith("$brand (", ignoreCase = true) && clean.endsWith(")")) {
+            val inner = clean.substring(brand.length + 2, clean.length - 1).trim()
+            return if (inner.isEmpty() || inner.equals(brand, ignoreCase = true)) brand else "$brand ($inner)"
+        }
         return "$brand ($clean)"
     }
 }

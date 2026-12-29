@@ -25,7 +25,11 @@ internal object RokuDiscovery {
     private const val SCAN_MS = 2200L
 
     /** Blocking — call on a background thread. */
-    fun discover(context: Context, lanOnly: Boolean = false): List<FoundRoku> {
+    fun discover(
+        context: Context,
+        lanOnly: Boolean = false,
+        includeSubnetScan: Boolean = true,
+    ): List<FoundRoku> {
         val candidateIps = LanDiscovery.collectCandidateIps(
             context = context,
             lanOnly = lanOnly,
@@ -40,7 +44,7 @@ internal object RokuDiscovery {
                         ?: if (text.contains("roku", ignoreCase = true)) senderIp else null
                 }
             ),
-            tcpPorts = intArrayOf(RokuProto.ECP_PORT),
+            tcpPorts = if (includeSubnetScan) intArrayOf(RokuProto.ECP_PORT) else intArrayOf(),
         )
         return LanDiscovery.probeCandidates(candidateIps) { ip -> probe(context, ip) }
             .distinctBy { it.udn.ifBlank { it.ip } }

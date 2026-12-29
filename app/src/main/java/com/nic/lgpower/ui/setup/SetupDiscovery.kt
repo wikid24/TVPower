@@ -70,21 +70,33 @@ internal fun SetupActivity.startDiscovery() {
     shownDiscoveryCard = null
     showScreen(Screen.SEARCHING)
     AppExecutors.discovery {
+        val isCancelled: () -> Boolean = {
+            discoveryGen.get() != scanGen || isFinishing || isDestroyed
+        }
         val accumulator = com.nic.lgpower.devices.common.DiscoveryAccumulator<DiscoveredDevice>(
             keyOf = { it.stableKey() },
             ipOf = { it.ip },
             typeOf = { it.type },
         )
-        val kodiFound = LinkedHashMap<String, com.nic.lgpower.devices.kodi.KodiDiscovery.FoundKodi>()
-        val plexFound = LinkedHashMap<String, com.nic.lgpower.devices.plex.PlexDiscovery.FoundPlex>()
-        val jellyfinFound = LinkedHashMap<String, com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.FoundJellyfin>()
+        val kodiFound = java.util.concurrent.ConcurrentHashMap<String, com.nic.lgpower.devices.kodi.KodiDiscovery.FoundKodi>()
+        val plexFound = java.util.concurrent.ConcurrentHashMap<String, com.nic.lgpower.devices.plex.PlexDiscovery.FoundPlex>()
+        val jellyfinFound = java.util.concurrent.ConcurrentHashMap<String, com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.FoundJellyfin>()
+        val jellyfinSeenIds = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+        val seenWebOsIps = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+        val seenSamsungIps = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+        val seenRokuIps = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+        val seenShieldIps = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+        val seenVizioIps = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+        val seenFireTvIps = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+        val phase1Hosts = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+        val scanFinished = java.util.concurrent.atomic.AtomicBoolean(false)
 
         fun publishSnapshot(scanning: Boolean) {
-            if (discoveryGen.get() != scanGen) return
+            if (isCancelled()) return
             val snapshot = accumulator.snapshot()
             if (scanning && snapshot.isEmpty()) return
             runOnUiThread {
-                if (!isFinishing && !isDestroyed && discoveryGen.get() == scanGen &&
+                if (!isCancelled() &&
                     (currentScreen == Screen.SEARCHING || currentScreen == Screen.TV_LIST)
                 ) {
                     showTvList(snapshot, scanning = scanning)
@@ -92,33 +104,64 @@ internal fun SetupActivity.startDiscovery() {
             }
         }
 
-        val scanFinished = java.util.concurrent.atomic.AtomicBoolean(false)
-
         fun recordDevices(items: List<DiscoveredDevice>, replaceFireTvIp: Boolean = false) {
+            if (isCancelled()) return
             if (accumulator.record(items, replaceFireTvIp = replaceFireTvIp)) {
                 publishSnapshot(scanning = !scanFinished.get())
             }
         }
 
-        val latch = java.util.concurrent.CountDownLatch(14)
-        fun launchProbe(block: () -> Unit) {
+        fun noteHost(rawAddr: String) {
+            val h = com.nic.lgpower.core.network.LanHostValidator.sanitizeHost(rawAddr)
+            if (h.isNotBlank() && com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(h)) {
+                phase1Hosts.add(h)
+            }
+        }
+
+        fun recordJellyfinItems(items: List<com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.FoundJellyfin>) {
+            val fresh = ArrayList<DiscoveredDevice>()
+            for (j in com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.deduplicateByServerId(items)) {
+                val sid = j.serverId.trim()
+                if (sid.isNotEmpty() && !jellyfinSeenIds.add(sid)) continue
+                if (jellyfinFound.putIfAbsent(j.address, j) == null) {
+                    noteHost(j.address)
+                    fresh.add(
+                        DiscoveredDevice(
+                            j.address,
+                            formatMediaAppName("Jellyfin", j.name),
+                            sid.ifBlank { null },
+                            TvStore.TYPE_JELLYFIN,
+                        ),
+                    )
+                }
+            }
+            if (fresh.isNotEmpty()) recordDevices(fresh)
+        }
+
+        // ── Phase 1: Zero-storm multicast / SSDP / mDNS / UDP broadcast probes ──
+        // Each brand skips its independent /24 TCP sweep so we never flood the Wi-Fi router with
+        // 9 simultaneous 254-host SYN storms.
+        val phase1Latch = java.util.concurrent.CountDownLatch(12)
+        fun launchPhase1(block: () -> Unit) {
             AppExecutors.discovery {
                 try {
-                    block()
+                    if (!isCancelled()) block()
                 } finally {
-                    latch.countDown()
+                    phase1Latch.countDown()
                 }
             }
         }
-        launchProbe {
-            val found = WebOsDiscovery.discoverDetailed(this)
+        launchPhase1 {
+            val found = WebOsDiscovery.discoverDetailed(this, includeSubnetScan = false)
+            found.forEach { seenWebOsIps.add(it.ip); noteHost(it.ip) }
             recordDevices(found.map { f ->
                 f.udn?.let { udns[f.ip] = it }
                 DiscoveredDevice(f.ip, "LG TV", f.udn, TvStore.TYPE_WEBOS)
             })
         }
-        launchProbe {
-            val found = SamsungDiscovery.discover(this)
+        launchPhase1 {
+            val found = SamsungDiscovery.discover(this, includeSubnetScan = false)
+            found.forEach { seenSamsungIps.add(it.ip); noteHost(it.ip) }
             recordDevices(found.map { s ->
                 samsungInfos[s.ip] = s.info
                 val udn = s.info.udn.ifBlank { null }
@@ -126,8 +169,9 @@ internal fun SetupActivity.startDiscovery() {
                 DiscoveredDevice(s.ip, s.info.name.ifBlank { "Samsung TV" }, udn, TvStore.TYPE_SAMSUNG)
             })
         }
-        launchProbe {
-            val found = RokuDiscovery.discover(this)
+        launchPhase1 {
+            val found = RokuDiscovery.discover(this, includeSubnetScan = false)
+            found.forEach { seenRokuIps.add(it.ip); noteHost(it.ip) }
             recordDevices(found.map { r ->
                 rokuInfos[r.ip] = r
                 val udn = r.udn.ifBlank { null }
@@ -135,9 +179,13 @@ internal fun SetupActivity.startDiscovery() {
                 DiscoveredDevice(r.ip, r.name.ifBlank { "Roku" }, udn, TvStore.TYPE_ROKU)
             })
         }
-        launchProbe {
-            val found = ShieldDiscovery.discover(this)
-            found.forEach { accumulator.markShieldFamilyIp(it.ip) }
+        launchPhase1 {
+            val found = ShieldDiscovery.discover(this, includeSubnetScan = false)
+            found.forEach {
+                seenShieldIps.add(it.ip)
+                accumulator.markShieldFamilyIp(it.ip)
+                noteHost(it.ip)
+            }
             recordDevices(
                 found.map { s ->
                     val type = if (s.isShield) TvStore.TYPE_SHIELD else TvStore.TYPE_ANDROID_TV
@@ -147,42 +195,31 @@ internal fun SetupActivity.startDiscovery() {
                 replaceFireTvIp = true,
             )
         }
-        launchProbe {
-            val found = com.nic.lgpower.devices.firetv.FireTvDiscovery.discover(this)
-            found.forEach { accumulator.addCandidateHost(it.ip) }
-            recordDevices(found.map { f ->
-                DiscoveredDevice(f.ip, f.name.ifBlank { "Fire TV" }, null, TvStore.TYPE_FIRE_TV)
-            })
-        }
-        launchProbe {
+        launchPhase1 {
             val found = com.nic.lgpower.devices.appletv.AppleTvDiscovery.discover(this)
+            found.forEach { noteHost(it.ip) }
             recordDevices(found.map { a ->
                 udns[a.hostPort] = a.serviceName
                 DiscoveredDevice(a.hostPort, a.name, a.serviceName, TvStore.TYPE_APPLE_TV)
             })
         }
-        launchProbe {
-            val found = com.nic.lgpower.devices.vizio.VizioDiscovery.discover(this)
-            recordDevices(found.map { v ->
-                DiscoveredDevice(v.ip, v.name.ifBlank { "Vizio TV" }, null, TvStore.TYPE_VIZIO)
-            })
-        }
-        launchProbe {
+        launchPhase1 {
             val found = com.nic.lgpower.devices.sony.SonyDiscovery.discover(this)
+            found.forEach { noteHost(it.ip) }
             recordDevices(found.map { s ->
                 DiscoveredDevice(s.ip, s.name.ifBlank { "Sony Bravia" }, null, TvStore.TYPE_SONY)
             })
         }
-        launchProbe {
-            val found = com.nic.lgpower.devices.kodi.KodiDiscovery.discover(this)
-            synchronized(kodiFound) { found.forEach { kodiFound[it.ip] = it } }
+        launchPhase1 {
+            val found = com.nic.lgpower.devices.kodi.KodiDiscovery.discover(this, includeSubnetScan = false)
+            found.forEach { kodiFound[it.ip] = it; noteHost(it.ip) }
             recordDevices(found.map { k ->
-                DiscoveredDevice(k.ip, k.name.ifBlank { "Kodi" }, null, TvStore.TYPE_KODI)
+                DiscoveredDevice(k.ip, formatMediaAppName("Kodi", k.name), null, TvStore.TYPE_KODI)
             })
         }
-        launchProbe {
-            val found = com.nic.lgpower.devices.plex.PlexDiscovery.discover(this)
-            synchronized(plexFound) { found.forEach { plexFound[it.address] = it } }
+        launchPhase1 {
+            val found = com.nic.lgpower.devices.plex.PlexDiscovery.discover(this, includeSubnetScan = false)
+            found.forEach { plexFound[it.address] = it; noteHost(it.address) }
             recordDevices(found.map { p ->
                 if (p.resourceId.isNotBlank()) plexResourceIds[p.address] = p.resourceId
                 DiscoveredDevice(
@@ -193,21 +230,13 @@ internal fun SetupActivity.startDiscovery() {
                 )
             })
         }
-        launchProbe {
-            val found = com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.discover(this)
-            synchronized(jellyfinFound) { found.forEach { jellyfinFound[it.address] = it } }
-            recordDevices(found.map { j ->
-                DiscoveredDevice(
-                    j.address,
-                    formatMediaAppName("Jellyfin", j.name),
-                    j.serverId.ifBlank { null },
-                    TvStore.TYPE_JELLYFIN,
-                )
-            })
+        launchPhase1 {
+            val found = com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.discover(this, includeSubnetScan = false)
+            recordJellyfinItems(found)
         }
-        launchProbe {
+        launchPhase1 {
             val found = WifiPcDiscovery.discover(this)
-            found.forEach { accumulator.addCandidateHost(it.ip) }
+            found.forEach { accumulator.addCandidateHost(it.ip); noteHost(it.ip) }
             recordDevices(found.map { p ->
                 val label = p.hostname.ifBlank { "PC" }
                 if (p.mac.isNotBlank()) pcMacs[p.ip] = p.mac
@@ -215,7 +244,7 @@ internal fun SetupActivity.startDiscovery() {
                 DiscoveredDevice(p.ip, label, null, TvStore.TYPE_WIFI_PC)
             })
         }
-        launchProbe {
+        launchPhase1 {
             val foundLights = SmartDriverRegistry.discoverAll(this, timeoutMs = 2200L)
             discoveredSmartLights = foundLights
             if (foundLights.isNotEmpty()) {
@@ -223,113 +252,322 @@ internal fun SetupActivity.startDiscovery() {
                 recordDevices(listOf(DiscoveredDevice("lan", getString(R.string.setup_lights_row_title_fmt, countLabel), null, TvStore.TYPE_SMART_HOME)))
             }
         }
-        launchProbe {
+        launchPhase1 {
             val haHubs = HomeAssistantDriver.discoverHubs(this, timeoutMs = 2200L)
+            haHubs.forEach { noteHost(it.endpoint.host) }
             if (haHubs.isNotEmpty()) {
                 recordDevices(haHubs.map { hub ->
                     DiscoveredDevice(hub.endpoint.baseUrl, hub.name, null, TvStore.TYPE_SMART_HOME)
                 })
             }
         }
-        latch.await(10_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
-        if (discoveryGen.get() != scanGen) return@discovery
 
-        // Also probe any newly discovered Shield / Android TV / Fire TV / PC hosts for running Kodi, Plex, or Jellyfin
-        val uncheckedKodiHosts = synchronized(kodiFound) {
-            accumulator.uncheckedCandidateHosts(kodiFound.keys)
+        // ── Phase 2A: Single paced /24 live-host & Jellyfin-8096 sweep (48 sockets max) ──
+        // Starts after a brief 250 ms stagger so Phase 1 multicast/UDP packets leave cleanly first.
+        val sweepRef = java.util.concurrent.atomic.AtomicReference<com.nic.lgpower.devices.common.UnifiedLanScanner.LiveSweepResult>()
+        val sweepLatch = java.util.concurrent.CountDownLatch(1)
+        AppExecutors.discovery {
+            try {
+                runCatching { Thread.sleep(250L) }
+                if (!isCancelled()) {
+                    sweepRef.set(
+                        com.nic.lgpower.devices.common.UnifiedLanScanner.sweepLiveHosts(
+                            context = this,
+                            primaryPort = com.nic.lgpower.devices.jellyfin.JellyfinProto.DEFAULT_PORT,
+                            connectTimeoutMs = 340,
+                            budgetMs = 3_600L,
+                            isCancelled = isCancelled,
+                        ),
+                    )
+                }
+            } finally {
+                sweepLatch.countDown()
+            }
         }
-        val uncheckedPlexHosts = synchronized(plexFound) {
-            accumulator.uncheckedCandidateHosts(plexFound.keys)
+
+        phase1Latch.await(6_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        sweepLatch.await(4_200L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (isCancelled()) return@discovery
+
+        // ── Phase 3: Targeted multi-port verification on confirmed live hosts only ──
+        val sweep = sweepRef.get()
+        val allLiveHosts = LinkedHashSet<String>()
+        sweep?.liveHosts?.let { allLiveHosts.addAll(it) }
+        allLiveHosts.addAll(phase1Hosts)
+        runCatching {
+            TvStore.list(prefs).forEach { tv ->
+                val h = tv.hostAddress
+                if (h.isNotBlank() && com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(h)) {
+                    allLiveHosts.add(h)
+                }
+            }
         }
-        val uncheckedJellyfinHosts = synchronized(jellyfinFound) {
-            accumulator.uncheckedCandidateHosts(jellyfinFound.keys)
+
+        val multiPorts = intArrayOf(
+            8096, 8097, 8098, 8099, // Jellyfin (default + multi-instance Docker ports)
+            8080, 8081, 80, 8090,   // Kodi
+            com.nic.lgpower.devices.plex.PlexProto.DEFAULT_PORT, // Plex (32500)
+            com.nic.lgpower.devices.firetv.FireTvProto.ADB_PORT, // Fire TV (5555)
+            com.nic.lgpower.devices.vizio.VizioProto.PORT_PRIMARY, // Vizio (7345)
+            3001,                   // LG webOS
+            SamsungProto.PORT_WS,   // Samsung (8001)
+            com.nic.lgpower.devices.roku.RokuProto.ECP_PORT, // Roku (8060)
+            ShieldDiscovery.REMOTE_PORT, // Shield / Android TV (6466)
+        )
+        val openByPort = com.nic.lgpower.devices.common.UnifiedLanScanner.probeOpenPortsOnHosts(
+            context = this,
+            hosts = allLiveHosts,
+            ports = multiPorts,
+            connectTimeoutMs = 350,
+            budgetMs = 2_000L,
+            isCancelled = isCancelled,
+        ).toMutableMap()
+        if (sweep != null && sweep.primaryOpenHosts.isNotEmpty()) {
+            val merged = LinkedHashSet<String>(openByPort[8096].orEmpty())
+            merged.addAll(sweep.primaryOpenHosts)
+            openByPort[8096] = merged
         }
-        if (uncheckedKodiHosts.isNotEmpty() || uncheckedPlexHosts.isNotEmpty() || uncheckedJellyfinHosts.isNotEmpty()) {
-            val extraLatch = java.util.concurrent.CountDownLatch(
-                uncheckedKodiHosts.size + uncheckedPlexHosts.size + uncheckedJellyfinHosts.size,
+        if (isCancelled()) return@discovery
+
+        // Verify all open brand ports in a single flat parallel pass (never nesting runParallel
+        // inside a scan-pool worker, avoiding pool starvation/deadlock).
+        val verifyTasks = ArrayList<() -> Unit>()
+
+        // Jellyfin (verify flat in verifyTasks, then deduplicate deterministically by serverId after)
+        val jfEndpoints = ArrayList<String>()
+        for (port in com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.EXTRA_PORTS) {
+            for (host in openByPort[port].orEmpty()) {
+                val formatted = com.nic.lgpower.devices.jellyfin.JellyfinProto.Endpoint(host = host, port = port).formatted()
+                if (!jellyfinFound.containsKey(formatted)) jfEndpoints.add(formatted)
+            }
+        }
+        val verifiedJellyfin = java.util.Collections.synchronizedList(
+            ArrayList<com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.FoundJellyfin>(),
+        )
+        if (jfEndpoints.isNotEmpty()) {
+            val jfClient = com.nic.lgpower.devices.jellyfin.JellyfinClient(this)
+            for (addr in jfEndpoints) {
+                verifyTasks.add {
+                    val info = jfClient.probePublicInfo(addr) ?: return@add
+                    verifiedJellyfin.add(
+                        com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.FoundJellyfin(
+                            address = addr,
+                            name = info.first,
+                            serverId = info.second,
+                        ),
+                    )
+                }
+            }
+        }
+
+        // Kodi (multi-port per host)
+        for (port in intArrayOf(8080, 8081, 80, 8090)) {
+            for (host in openByPort[port].orEmpty()) {
+                val addr = com.nic.lgpower.devices.kodi.KodiProto.formatAddress(host, port)
+                if (kodiFound.containsKey(addr)) continue
+                verifyTasks.add {
+                    com.nic.lgpower.devices.kodi.KodiDiscovery.probe(this, addr)?.let { hit ->
+                        if (kodiFound.putIfAbsent(hit.ip, hit) == null) {
+                            recordDevices(listOf(DiscoveredDevice(hit.ip, formatMediaAppName("Kodi", hit.name), null, TvStore.TYPE_KODI)))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Plex
+        for (host in openByPort[com.nic.lgpower.devices.plex.PlexProto.DEFAULT_PORT].orEmpty()) {
+            val alreadyPlex = plexFound.keys.any {
+                com.nic.lgpower.core.network.LanHostValidator.sanitizeHost(it) == host
+            }
+            if (alreadyPlex) continue
+            verifyTasks.add {
+                com.nic.lgpower.devices.plex.PlexDiscovery.probeHost(this, host)?.let { hit ->
+                    if (plexFound.putIfAbsent(hit.address, hit) == null) {
+                        if (hit.resourceId.isNotBlank()) plexResourceIds[hit.address] = hit.resourceId
+                        recordDevices(
+                            listOf(
+                                DiscoveredDevice(
+                                    hit.address,
+                                    formatMediaAppName("Plex", hit.name),
+                                    hit.resourceId.ifBlank { null },
+                                    TvStore.TYPE_PLEX,
+                                ),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Shield / Android TV (takes precedence over generic Fire TV on the same IP)
+        for (host in openByPort[ShieldDiscovery.REMOTE_PORT].orEmpty()) {
+            if (!seenShieldIps.add(host)) continue
+            verifyTasks.add {
+                val s = ShieldDiscovery.probeHost(this, host)
+                accumulator.markShieldFamilyIp(s.ip)
+                val type = if (s.isShield) TvStore.TYPE_SHIELD else TvStore.TYPE_ANDROID_TV
+                val fallbackName = if (s.isShield) "NVIDIA Shield" else "Android TV"
+                recordDevices(listOf(DiscoveredDevice(s.ip, s.name ?: fallbackName, s.serviceName, type)), replaceFireTvIp = true)
+            }
+        }
+
+        // Fire TV (on live hosts)
+        for (host in openByPort[com.nic.lgpower.devices.firetv.FireTvProto.ADB_PORT].orEmpty()) {
+            if (host in seenShieldIps || !seenFireTvIps.add(host)) continue
+            recordDevices(listOf(DiscoveredDevice(host, "Fire TV", null, TvStore.TYPE_FIRE_TV)))
+        }
+
+        // Vizio
+        for (host in openByPort[com.nic.lgpower.devices.vizio.VizioProto.PORT_PRIMARY].orEmpty()) {
+            if (!seenVizioIps.add(host)) continue
+            verifyTasks.add {
+                com.nic.lgpower.devices.vizio.VizioDiscovery.probe(this, host)?.let { v ->
+                    recordDevices(listOf(DiscoveredDevice(v.ip, v.name.ifBlank { "Vizio TV" }, null, TvStore.TYPE_VIZIO)))
+                }
+            }
+        }
+
+        // LG webOS fallback (if SSDP was blocked)
+        for (host in openByPort[3001].orEmpty()) {
+            if (!seenWebOsIps.add(host)) continue
+            verifyTasks.add {
+                val udn = WebOsDiscovery.fingerprint(this, host)
+                udn?.let { udns[host] = it }
+                recordDevices(listOf(DiscoveredDevice(host, "LG TV", udn, TvStore.TYPE_WEBOS)))
+            }
+        }
+
+        // Samsung fallback (if SSDP was blocked)
+        for (host in openByPort[SamsungProto.PORT_WS].orEmpty()) {
+            if (!seenSamsungIps.add(host)) continue
+            verifyTasks.add {
+                SamsungDiscovery.probe(this, host)?.let { s ->
+                    samsungInfos[s.ip] = s.info
+                    val udn = s.info.udn.ifBlank { null }
+                    udn?.let { udns[s.ip] = it }
+                    recordDevices(listOf(DiscoveredDevice(s.ip, s.info.name.ifBlank { "Samsung TV" }, udn, TvStore.TYPE_SAMSUNG)))
+                }
+            }
+        }
+
+        // Roku fallback (if SSDP was blocked)
+        for (host in openByPort[com.nic.lgpower.devices.roku.RokuProto.ECP_PORT].orEmpty()) {
+            if (!seenRokuIps.add(host)) continue
+            verifyTasks.add {
+                RokuDiscovery.probe(this, host)?.let { r ->
+                    rokuInfos[r.ip] = r
+                    val udn = r.udn.ifBlank { null }
+                    udn?.let { udns[r.ip] = it }
+                    recordDevices(listOf(DiscoveredDevice(r.ip, r.name.ifBlank { "Roku" }, udn, TvStore.TYPE_ROKU)))
+                }
+            }
+        }
+
+        if (verifyTasks.isNotEmpty() && !isCancelled()) {
+            AppExecutors.runParallel(verifyTasks, timeoutMs = 2_600L, maxConcurrency = 16) { task ->
+                if (!isCancelled()) task()
+            }
+        }
+        if (verifiedJellyfin.isNotEmpty() && !isCancelled()) {
+            recordJellyfinItems(synchronized(verifiedJellyfin) { verifiedJellyfin.toList() })
+        }
+
+        // ── Phase 2B: Paced stealth-firewall fallback on non-live IPs (Fire TV 5555, Vizio 7345,
+        // Kodi 8080, Plex 32500) so Windows Defender / stealth-drop hosts are still found while
+        // keeping total Wi-Fi concurrency capped at 48 sockets max.
+        val subnets = sweep?.scannedSubnets?.takeIf { it.isNotEmpty() }
+            ?: com.nic.lgpower.devices.common.UnifiedLanScanner.collectSubnets(this, lanOnly = false)
+        if (subnets.isNotEmpty() && !isCancelled()) {
+            val fireFallback = com.nic.lgpower.devices.common.UnifiedLanScanner.sweepRemainingHostsForPort(
+                subnets = subnets,
+                port = com.nic.lgpower.devices.firetv.FireTvProto.ADB_PORT,
+                excludeHosts = allLiveHosts,
+                connectTimeoutMs = 240,
+                budgetMs = 1_800L,
+                isCancelled = isCancelled,
             )
-            for (host in uncheckedKodiHosts) {
-                AppExecutors.discovery {
-                    try {
-                        for (port in intArrayOf(8080, 8081, 80)) {
-                            val hit = com.nic.lgpower.devices.kodi.KodiDiscovery.probe(
-                                this,
-                                com.nic.lgpower.devices.kodi.KodiProto.formatAddress(host, port),
-                            )
-                            if (hit != null) {
-                                val added = synchronized(kodiFound) { kodiFound.putIfAbsent(hit.ip, hit) == null }
-                                if (added) {
-                                    recordDevices(listOf(DiscoveredDevice(hit.ip, hit.name.ifBlank { "Kodi" }, null, TvStore.TYPE_KODI)))
-                                }
-                            }
-                        }
-                    } finally {
-                        extraLatch.countDown()
-                    }
+            for (host in fireFallback.sorted()) {
+                if (host !in seenShieldIps && seenFireTvIps.add(host)) {
+                    recordDevices(listOf(DiscoveredDevice(host, "Fire TV", null, TvStore.TYPE_FIRE_TV)))
                 }
             }
-            for (host in uncheckedPlexHosts) {
-                AppExecutors.discovery {
-                    try {
-                        com.nic.lgpower.devices.plex.PlexDiscovery.probeHost(this, host)?.let { hit ->
-                            val added = synchronized(plexFound) { plexFound.putIfAbsent(hit.address, hit) == null }
-                            if (added) {
-                                if (hit.resourceId.isNotBlank()) plexResourceIds[hit.address] = hit.resourceId
-                                recordDevices(
-                                    listOf(
-                                        DiscoveredDevice(
-                                            hit.address,
-                                            formatMediaAppName("Plex", hit.name),
-                                            hit.resourceId.ifBlank { null },
-                                            TvStore.TYPE_PLEX,
-                                        ),
-                                    ),
-                                )
-                            }
-                        }
-                    } finally {
-                        extraLatch.countDown()
-                    }
-                }
-            }
-            for (host in uncheckedJellyfinHosts) {
-                AppExecutors.discovery {
-                    try {
-                        val jfClient = com.nic.lgpower.devices.jellyfin.JellyfinClient(this)
-                        for (port in com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.EXTRA_PORTS) {
-                            val ep = com.nic.lgpower.devices.jellyfin.JellyfinProto.Endpoint(host = host, port = port)
-                            val addr = ep.formatted()
-                            val info = jfClient.probePublicInfo(addr) ?: continue
-                            val hit = com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.FoundJellyfin(
-                                address = addr,
-                                name = info.first,
-                                serverId = info.second,
-                            )
-                            val added = synchronized(jellyfinFound) {
-                                val dupId = hit.serverId.isNotBlank() &&
-                                    jellyfinFound.values.any { it.serverId == hit.serverId }
-                                !dupId && jellyfinFound.putIfAbsent(hit.address, hit) == null
-                            }
-                            if (added) {
-                                recordDevices(
-                                    listOf(
-                                        DiscoveredDevice(
-                                            hit.address,
-                                            formatMediaAppName("Jellyfin", hit.name),
-                                            hit.serverId.ifBlank { null },
-                                            TvStore.TYPE_JELLYFIN,
-                                        ),
-                                    ),
-                                )
-                            }
-                        }
-                    } finally {
-                        extraLatch.countDown()
-                    }
-                }
-            }
-            extraLatch.await(1_400L, java.util.concurrent.TimeUnit.MILLISECONDS)
         }
+        if (subnets.isNotEmpty() && !isCancelled()) {
+            val vizioFallback = com.nic.lgpower.devices.common.UnifiedLanScanner.sweepRemainingHostsForPort(
+                subnets = subnets,
+                port = com.nic.lgpower.devices.vizio.VizioProto.PORT_PRIMARY,
+                excludeHosts = allLiveHosts,
+                connectTimeoutMs = 240,
+                budgetMs = 1_800L,
+                isCancelled = isCancelled,
+            )
+            if (vizioFallback.isNotEmpty() && !isCancelled()) {
+                AppExecutors.runParallel(vizioFallback.sorted(), timeoutMs = 1_800L, maxConcurrency = 8) { host ->
+                    if (isCancelled() || !seenVizioIps.add(host)) return@runParallel
+                    com.nic.lgpower.devices.vizio.VizioDiscovery.probe(this, host)?.let { v ->
+                        recordDevices(listOf(DiscoveredDevice(v.ip, v.name.ifBlank { "Vizio TV" }, null, TvStore.TYPE_VIZIO)))
+                    }
+                }
+            }
+        }
+        if (subnets.isNotEmpty() && !isCancelled()) {
+            val kodiFallback = com.nic.lgpower.devices.common.UnifiedLanScanner.sweepRemainingHostsForPort(
+                subnets = subnets,
+                port = com.nic.lgpower.devices.kodi.KodiProto.DEFAULT_PORT,
+                excludeHosts = allLiveHosts,
+                connectTimeoutMs = 220,
+                budgetMs = 1_600L,
+                isCancelled = isCancelled,
+            )
+            if (kodiFallback.isNotEmpty() && !isCancelled()) {
+                AppExecutors.runParallel(kodiFallback.sorted(), timeoutMs = 1_600L, maxConcurrency = 8) { host ->
+                    if (isCancelled()) return@runParallel
+                    val addr = com.nic.lgpower.devices.kodi.KodiProto.formatAddress(host, com.nic.lgpower.devices.kodi.KodiProto.DEFAULT_PORT)
+                    if (kodiFound.containsKey(addr)) return@runParallel
+                    com.nic.lgpower.devices.kodi.KodiDiscovery.probe(this, addr)?.let { hit ->
+                        if (kodiFound.putIfAbsent(hit.ip, hit) == null) {
+                            recordDevices(listOf(DiscoveredDevice(hit.ip, formatMediaAppName("Kodi", hit.name), null, TvStore.TYPE_KODI)))
+                        }
+                    }
+                }
+            }
+        }
+        if (subnets.isNotEmpty() && !isCancelled()) {
+            val plexFallback = com.nic.lgpower.devices.common.UnifiedLanScanner.sweepRemainingHostsForPort(
+                subnets = subnets,
+                port = com.nic.lgpower.devices.plex.PlexProto.DEFAULT_PORT,
+                excludeHosts = allLiveHosts,
+                connectTimeoutMs = 220,
+                budgetMs = 1_600L,
+                isCancelled = isCancelled,
+            )
+            if (plexFallback.isNotEmpty() && !isCancelled()) {
+                AppExecutors.runParallel(plexFallback.sorted(), timeoutMs = 1_600L, maxConcurrency = 8) { host ->
+                    if (isCancelled()) return@runParallel
+                    val alreadyPlex = plexFound.keys.any {
+                        com.nic.lgpower.core.network.LanHostValidator.sanitizeHost(it) == host
+                    }
+                    if (alreadyPlex) return@runParallel
+                    com.nic.lgpower.devices.plex.PlexDiscovery.probeHost(this, host)?.let { hit ->
+                        if (plexFound.putIfAbsent(hit.address, hit) == null) {
+                            if (hit.resourceId.isNotBlank()) plexResourceIds[hit.address] = hit.resourceId
+                            recordDevices(
+                                listOf(
+                                    DiscoveredDevice(
+                                        hit.address,
+                                        formatMediaAppName("Plex", hit.name),
+                                        hit.resourceId.ifBlank { null },
+                                        TvStore.TYPE_PLEX,
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         scanFinished.set(true)
         publishSnapshot(scanning = false)
     }

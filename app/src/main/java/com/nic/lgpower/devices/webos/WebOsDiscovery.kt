@@ -42,11 +42,15 @@ object WebOsDiscovery {
      * the background search, which must never run over mobile data: without a Wi-Fi/Ethernet
      * network it scans only the phone's own hotspot.
      */
-    fun discoverDetailed(context: Context, lanOnly: Boolean = false): List<Found> {
+    fun discoverDetailed(
+        context: Context,
+        lanOnly: Boolean = false,
+        includeSubnetScan: Boolean = true,
+    ): List<Found> {
         // LOCATION header per responding IP, kept so the description can be fetched afterwards.
         // Per call: the background search and the Add TV scan can run at the same time.
         val locations = java.util.concurrent.ConcurrentHashMap<String, String>()
-        val ips = discoverIps(context, locations, lanOnly)
+        val ips = discoverIps(context, locations, lanOnly, includeSubnetScan)
         return ips.map { ip -> Found(ip, locations[ip]?.let { udnFrom(context, it) }) }
     }
 
@@ -96,7 +100,12 @@ object WebOsDiscovery {
         }
     }
 
-    private fun discoverIps(context: Context, locations: MutableMap<String, String>, lanOnly: Boolean): List<String> {
+    private fun discoverIps(
+        context: Context,
+        locations: MutableMap<String, String>,
+        lanOnly: Boolean,
+        includeSubnetScan: Boolean,
+    ): List<String> {
         val results  = Collections.synchronizedSet(LinkedHashSet<String>())
         val network  = LanNetwork.get(context)
         val local    = getLocalIp(context, network, lanOnly)
@@ -104,14 +113,30 @@ object WebOsDiscovery {
         // same range just competes for the 3 s window
         val tethered = LanNetwork.tetheredAddresses(context)
             .filter { local == null || !it.address.copyOf(3).contentEquals(local.address.copyOf(3)) }
-        val latch    = CountDownLatch(2 + 2 * tethered.size)
-
-        AppExecutors.io { if (network != null || !lanOnly) ssdpScan(context, network, results, locations); latch.countDown() }
-        AppExecutors.io { local?.let { portScan(it, network, results) }; latch.countDown() }
+        val tasks = ArrayList<() -> Unit>()
+        if (network != null || !lanOnly) {
+            tasks.add { ssdpScan(context, network, results, locations) }
+        }
+        if (includeSubnetScan && local != null) {
+            tasks.add { portScan(local, network, results) }
+        }
         // A TV joined to the phone's own hotspot lives on a subnet no Network object covers
-        for (local in tethered) {
-            AppExecutors.io { ssdpScanFrom(context, local, results, locations); latch.countDown() }
-            AppExecutors.io { portScan(local, null, results); latch.countDown() }
+        for (tAddr in tethered) {
+            tasks.add { ssdpScanFrom(context, tAddr, results, locations) }
+            if (includeSubnetScan) {
+                tasks.add { portScan(tAddr, null, results) }
+            }
+        }
+        if (tasks.isEmpty()) return emptyList()
+        val latch = CountDownLatch(tasks.size)
+        for (task in tasks) {
+            AppExecutors.io {
+                try {
+                    task()
+                } finally {
+                    latch.countDown()
+                }
+            }
         }
 
         latch.await(SCAN_MS + 1000, TimeUnit.MILLISECONDS)

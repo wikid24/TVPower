@@ -61,8 +61,8 @@ object AppExecutors {
      */
     val scan: ExecutorService by lazy {
         ThreadPoolExecutor(
-            256,
-            256,
+            64,
+            64,
             15L,
             TimeUnit.SECONDS,
             LinkedBlockingQueue(),

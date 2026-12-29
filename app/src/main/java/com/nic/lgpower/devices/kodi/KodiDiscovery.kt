@@ -59,6 +59,7 @@ internal object KodiDiscovery {
         context: Context,
         lanOnly: Boolean = false,
         hintIps: Collection<String> = emptyList(),
+        includeSubnetScan: Boolean = true,
     ): List<FoundKodi> {
         val candidates = ConcurrentHashMap<String, Candidate>()
         fun addCandidate(c: Candidate) {
@@ -93,14 +94,18 @@ internal object KodiDiscovery {
         }
 
         val network = LanNetwork.get(context)
-        val local = LanNetwork.getLocalIpv4(context, network, lanOnly)
-        val tethered = LanNetwork.tetheredAddresses(context)
-            .filter { local == null || !it.address.copyOf(3).contentEquals(local.address.copyOf(3)) }
+        val local = if (includeSubnetScan) LanNetwork.getLocalIpv4(context, network, lanOnly) else null
+        val tethered = if (includeSubnetScan) {
+            LanNetwork.tetheredAddresses(context)
+                .filter { local == null || !it.address.copyOf(3).contentEquals(local.address.copyOf(3)) }
+        } else {
+            emptyList()
+        }
 
         val subnetIps = Collections.synchronizedSet(LinkedHashSet<String>())
         val ssdpIps = Collections.synchronizedSet(LinkedHashSet<String>())
 
-        val latch = CountDownLatch(3 + tethered.size)
+        val latch = CountDownLatch(2 + (if (local != null) 1 else 0) + tethered.size)
         // 1. mDNS (_xbmc-jsonrpc-h._tcp.)
         AppExecutors.io {
             nsdScan(context) { host, port, name ->
@@ -113,10 +118,12 @@ internal object KodiDiscovery {
             if (network != null || !lanOnly) ssdpScan(context, network, ssdpIps)
             latch.countDown()
         }
-        // 3. /24 subnet port 8080 scan
-        AppExecutors.io {
-            local?.let { portScan(it, network, subnetIps) }
-            latch.countDown()
+        // 3. /24 subnet port 8080 scan (skipped when UnifiedLanScanner handles TCP sweeping)
+        if (local != null) {
+            AppExecutors.io {
+                portScan(local, network, subnetIps)
+                latch.countDown()
+            }
         }
         for (tAddr in tethered) {
             AppExecutors.io {

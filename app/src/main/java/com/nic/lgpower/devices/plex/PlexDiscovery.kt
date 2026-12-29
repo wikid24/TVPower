@@ -32,7 +32,7 @@ internal object PlexDiscovery {
     private const val TCP_BUDGET_MS = 1800L
 
     /** Blocking — call on a background thread. */
-    fun discover(context: Context): List<FoundPlex> {
+    fun discover(context: Context, includeSubnetScan: Boolean = true): List<FoundPlex> {
         val found = ConcurrentHashMap<String, FoundPlex>()
         val tcpOpenHosts = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
         val network = LanNetwork.get(context)
@@ -46,7 +46,8 @@ internal object PlexDiscovery {
         }.getOrNull()
 
         try {
-            val latch = CountDownLatch(2)
+            val runTcp = includeSubnetScan && local != null
+            val latch = CountDownLatch(if (runTcp) 2 else 1)
 
             // Channel 1: Plex GDM UDP port 32412
             AppExecutors.io {
@@ -105,9 +106,9 @@ internal object PlexDiscovery {
             }
 
             // Channel 2: Parallel /24 TCP scan on Plex Companion default port 32500
-            AppExecutors.io {
-                try {
-                    if (local != null) {
+            if (runTcp) {
+                AppExecutors.io {
+                    try {
                         LanNetwork.scanSubnetPort(
                             local = local,
                             network = network,
@@ -116,10 +117,10 @@ internal object PlexDiscovery {
                             budgetMs = TCP_BUDGET_MS,
                             out = tcpOpenHosts,
                         )
+                    } catch (_: Exception) {
+                    } finally {
+                        latch.countDown()
                     }
-                } catch (_: Exception) {
-                } finally {
-                    latch.countDown()
                 }
             }
 

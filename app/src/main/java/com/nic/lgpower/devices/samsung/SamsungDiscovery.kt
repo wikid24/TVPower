@@ -23,7 +23,11 @@ object SamsungDiscovery {
     )
 
     /** Blocking — call on a background thread. */
-    fun discover(context: Context, lanOnly: Boolean = false): List<FoundSamsung> {
+    fun discover(
+        context: Context,
+        lanOnly: Boolean = false,
+        includeSubnetScan: Boolean = true,
+    ): List<FoundSamsung> {
         val extractSamsung: (String, String?) -> String? = { msg, senderIp ->
             if (msg.contains("Samsung", ignoreCase = true) ||
                 msg.contains("RemoteControlReceiver", ignoreCase = true)
@@ -49,7 +53,7 @@ object SamsungDiscovery {
                     extractHost = extractSamsung,
                 ),
             ),
-            tcpPorts = intArrayOf(SamsungProto.PORT_WS),
+            tcpPorts = if (includeSubnetScan) intArrayOf(SamsungProto.PORT_WS) else intArrayOf(),
             connectTimeoutMs = 300,
         )
         return LanDiscovery.probeCandidates(candidateIps, timeoutMs = 2_000L) { ip -> probe(context, ip) }

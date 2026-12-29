@@ -44,20 +44,26 @@ internal object ShieldDiscovery {
         return matches(name) || matches(serviceName)
     }
 
-    fun discover(context: Context, lanOnly: Boolean = false): List<FoundShield> {
+    fun discover(
+        context: Context,
+        lanOnly: Boolean = false,
+        includeSubnetScan: Boolean = true,
+    ): List<FoundShield> {
         val names = ConcurrentHashMap<String, Pair<String?, String?>>()
         val ips = Collections.synchronizedSet(LinkedHashSet<String>())
         val network = LanNetwork.get(context)
-        val local = getLocalIp(context, network, lanOnly)
+        val local = if (includeSubnetScan) getLocalIp(context, network, lanOnly) else null
 
-        val latch = CountDownLatch(2)
+        val latch = CountDownLatch(if (local != null) 2 else 1)
         AppExecutors.io {
             nsdScan(context, ips, names)
             latch.countDown()
         }
-        AppExecutors.io {
-            local?.let { portScan(it, network, ips) }
-            latch.countDown()
+        if (local != null) {
+            AppExecutors.io {
+                portScan(local, network, ips)
+                latch.countDown()
+            }
         }
 
         latch.await(SCAN_MS + 600L, TimeUnit.MILLISECONDS)
@@ -79,6 +85,12 @@ internal object ShieldDiscovery {
             val info = names[ip]
             FoundShield(ip, info?.first, info?.second, isShield = shieldFlags[ip] == true)
         }
+    }
+
+    /** Classifies an IP discovered via TCP port 6466 fallback as NVIDIA Shield vs generic Android TV. */
+    fun probeHost(context: Context, ip: String): FoundShield {
+        val isShield = classifyAsShield(null, null, isCompanionPortOpen(context, ip))
+        return FoundShield(ip = ip, name = null, serviceName = null, isShield = isShield)
     }
 
     private fun isCompanionPortOpen(context: Context, ip: String): Boolean {

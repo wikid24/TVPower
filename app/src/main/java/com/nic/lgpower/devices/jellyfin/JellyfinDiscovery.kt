@@ -35,7 +35,7 @@ internal object JellyfinDiscovery {
     internal val EXTRA_PORTS = intArrayOf(8096, 8097, 8098, 8099)
 
     /** Blocking — call on a background thread. */
-    fun discover(context: Context): List<FoundJellyfin> {
+    fun discover(context: Context, includeSubnetScan: Boolean = true): List<FoundJellyfin> {
         val found = ConcurrentHashMap<String, FoundJellyfin>()
         val tcpOpenHosts = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
         val network = LanNetwork.get(context)
@@ -49,7 +49,8 @@ internal object JellyfinDiscovery {
         }.getOrNull()
 
         try {
-            val latch = CountDownLatch(2)
+            val runTcp = includeSubnetScan && local != null
+            val latch = CountDownLatch(if (runTcp) 2 else 1)
 
             // Channel 1: Official Jellyfin UDP port-7359 broadcast (2 spaced rounds to survive initial scan burst)
             AppExecutors.io {
@@ -102,9 +103,9 @@ internal object JellyfinDiscovery {
             }
 
             // Channel 2: Parallel /24 TCP scan on Jellyfin's default HTTP port 8096
-            AppExecutors.io {
-                try {
-                    if (local != null) {
+            if (runTcp) {
+                AppExecutors.io {
+                    try {
                         LanNetwork.scanSubnetPort(
                             local = local,
                             network = network,
@@ -113,14 +114,14 @@ internal object JellyfinDiscovery {
                             budgetMs = TCP_BUDGET_MS,
                             out = tcpOpenHosts,
                         )
+                    } catch (_: Exception) {
+                    } finally {
+                        latch.countDown()
                     }
-                } catch (_: Exception) {
-                } finally {
-                    latch.countDown()
                 }
             }
 
-            latch.await(4_000L, TimeUnit.MILLISECONDS)
+            latch.await(if (runTcp) 4_000L else UDP_SCAN_MS + 400L, TimeUnit.MILLISECONDS)
         } finally {
             runCatching { if (multicastLock?.isHeld == true) multicastLock.release() }
         }
@@ -160,7 +161,7 @@ internal object JellyfinDiscovery {
         if (unverifiedEndpoints.isNotEmpty()) {
             val client = JellyfinClient(context)
             AppExecutors.runParallel(unverifiedEndpoints, timeoutMs = 2_400L, maxConcurrency = 32) { (host, port, alreadyOpen) ->
-                if (!alreadyOpen && !isTcpPortOpen(network, host, port, timeoutMs = 350)) {
+                if (!alreadyOpen && !isTcpPortOpen(network, host, port)) {
                     return@runParallel
                 }
                 val ep = JellyfinProto.Endpoint(host = host, port = port)
@@ -184,11 +185,10 @@ internal object JellyfinDiscovery {
         network: android.net.Network?,
         host: String,
         port: Int,
-        timeoutMs: Int,
     ): Boolean = runCatching {
         val sock = network?.socketFactory?.createSocket() ?: java.net.Socket()
         sock.use {
-            it.connect(java.net.InetSocketAddress(host, port), timeoutMs)
+            it.connect(java.net.InetSocketAddress(host, port), 350)
         }
         true
     }.getOrDefault(false)
