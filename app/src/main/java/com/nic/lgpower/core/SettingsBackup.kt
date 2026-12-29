@@ -425,40 +425,10 @@ object SettingsBackup {
         key.startsWith("ha_token_") ||
             key.startsWith(com.nic.lgpower.devices.plex.PlexClient.PREF_PLEX_SERVER_TOKEN)
 
-    private fun isPriorityRestoreKey(key: String): Boolean =
-        key == "tvs" || key == "active_tv" || key == AppPrefs.KEY_TV_IP ||
-            key == AppPrefs.KEY_TV_MAC || key == AppPrefs.KEY_CLIENT_KEY ||
-            key == AppPrefs.KEY_DEVICE_TYPE || key.startsWith("smart_devices_") ||
-            isCredentialTokenKey(key)
+    private fun isPriorityRestoreKey(key: String): Boolean = PrefSchema.isPriorityRestoreKey(key)
 
-    internal val CRITICAL_STRING_KEYS = setOf(
-        "tvs", "active_tv", AppPrefs.KEY_TV_IP, AppPrefs.KEY_TV_MAC,
-        AppPrefs.KEY_CLIENT_KEY, AppPrefs.KEY_DEVICE_TYPE,
-        AppLocaleManager.PREF_APP_LANGUAGE,
-        com.nic.lgpower.ui.theme.ThemeManager.PREF_KEY,
-        RemotePrefs.PREF_SHORTCUT_STYLE,
-        QuickAccessPrefs.KEY_MINI_TARGET,
-        QuickAccessPrefs.KEY_MINI_BUTTONS,
-        "pc_gamepad_mode", "pc_gamepad_preset", "pc_gamepad_custom_map",
-        com.nic.lgpower.devices.smarthome.HomeAssistantDriver.PREF_LAST_URL,
-    )
-    internal val CRITICAL_BOOL_KEYS = setOf(
-        "keep_screen_on",
-        RemotePrefs.PREF_SWAP_PILLS,
-        "auto_check_updates",
-        AppPrefs.KEY_LAST_MUTED,
-        QuickAccessPrefs.KEY_MINI_ENABLED,
-        QuickAccessPrefs.KEY_MINI_SHOW_DPAD,
-        QuickAccessPrefs.KEY_AUTO_HIDE_AWAY,
-        QuickAccessPrefs.KEY_KEEP_BT_WIDGET_CONNECTED,
-    )
-    internal val CRITICAL_INT_KEYS = setOf(
-        AppPrefs.KEY_LAST_VOLUME, AppPrefs.KEY_LAST_BRIGHTNESS,
-        "pc_gamepad_look_sens", "wake_hint_after_s",
-    )
-    internal val CRITICAL_STRING_SET_KEYS = setOf(
-        "home_lan_fingerprints",
-    )
+    internal val CRITICAL_STRING_KEYS: Set<String> get() = PrefSchema.criticalKeysOf(PrefSchema.ValueType.STRING)
+    internal val CRITICAL_BOOL_KEYS: Set<String> get() = PrefSchema.criticalKeysOf(PrefSchema.ValueType.BOOLEAN)
 
     private val BT_MAC_RE = Regex("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
     private val SMART_HOME_IP_RE = Regex("^smart:[a-zA-Z0-9_-]{1,64}$")
@@ -491,27 +461,14 @@ object SettingsBackup {
         value: PrefValue,
         restoredDeviceType: String? = null,
     ): PrefValue? {
-        // Check Boolean prefixes BEFORE String prefixes so `shortcuts_cleared_*` and
-        // `remote_extras_configured_*` are never shadowed.
-        if (key in CRITICAL_BOOL_KEYS ||
-            key.startsWith("shortcuts_cleared_") ||
-            key.startsWith("remote_extras_configured_") ||
-            key.startsWith("device_muted_")
-        ) {
-            if (value !is PrefValue.Bool) return null
-        } else if (key in CRITICAL_STRING_KEYS ||
-            key.startsWith("smart_devices_") ||
-            key.startsWith("app_shortcuts_") ||
-            key.startsWith("shortcuts_") ||
-            key.startsWith("remote_extras_hidden_") ||
-            key.startsWith(com.nic.lgpower.devices.plex.PlexClient.PREF_PLEX_SERVER_ADDR) ||
-            isCredentialTokenKey(key)
-        ) {
-            if (value !is PrefValue.Str) return null
-        } else if (key in CRITICAL_INT_KEYS) {
-            if (value !is PrefValue.IntVal) return null
-        } else if (key in CRITICAL_STRING_SET_KEYS) {
-            if (value !is PrefValue.StrSet) return null
+        when (PrefSchema.expectedTypeFor(key)) {
+            PrefSchema.ValueType.STRING -> if (value !is PrefValue.Str) return null
+            PrefSchema.ValueType.BOOLEAN -> if (value !is PrefValue.Bool) return null
+            PrefSchema.ValueType.INT -> if (value !is PrefValue.IntVal) return null
+            PrefSchema.ValueType.LONG -> if (value !is PrefValue.LongVal) return null
+            PrefSchema.ValueType.FLOAT -> if (value !is PrefValue.FloatVal) return null
+            PrefSchema.ValueType.STRING_SET -> if (value !is PrefValue.StrSet) return null
+            null -> Unit
         }
 
         if (key == AppPrefs.KEY_TV_IP && value is PrefValue.Str) {
