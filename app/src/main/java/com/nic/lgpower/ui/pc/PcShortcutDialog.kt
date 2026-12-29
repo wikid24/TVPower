@@ -27,6 +27,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.widget.doAfterTextChanged
 import com.nic.lgpower.R
+import com.nic.lgpower.ui.localizedLabel
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
@@ -43,7 +44,8 @@ fun Activity.showPcCategoryVisibilityDialog(
 ) {
     val cats = PcShortcutStore.allCategories(prefs).toTypedArray()
     val labels = cats.map {
-        if (it.key == PcShortcutStore.Category.CUSTOM.key) getString(R.string.pc_cat_uncheck_more_fmt, it.label) else it.label
+        val locLabel = it.localizedLabel(this)
+        if (it.key == PcShortcutStore.Category.CUSTOM.key) getString(R.string.pc_cat_uncheck_more_fmt, locLabel) else locLabel
     }.toTypedArray()
     val checked = BooleanArray(cats.size) { i -> PcShortcutStore.isCategoryVisible(prefs, cats[i].key) }
 
@@ -335,7 +337,9 @@ fun Activity.showCustomCategoryDialog(
                 return@setOnClickListener
             }
             val duplicate = PcShortcutStore.allCategories(prefs).any {
-                it.label.equals(clean, ignoreCase = true) && it.key != editing?.key
+                (it.label.equals(clean, ignoreCase = true) ||
+                    it.localizedLabel(this).equals(clean, ignoreCase = true)) &&
+                    it.key != editing?.key
             }
             if (duplicate) {
                 errView.text = getString(R.string.pc_category_exists_fmt, clean)
@@ -415,7 +419,7 @@ fun Activity.showPcShortcutDialog(
     }
     allCats.forEach { cat ->
         val tv = TextView(this).apply {
-            text = cat.label
+            text = cat.localizedLabel(this@showPcShortcutDialog)
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(11), dp(6), dp(11), dp(6))
@@ -575,12 +579,15 @@ fun Activity.showPcShortcutDialog(
             vGapPx = dp(6)
         }
         groupItems.forEach { preset ->
+            val localizedPresetLabel = PcShortcutStore.SystemAction.fromSpec(preset.spec)
+                ?.localizedLabel(this)
+                ?: preset.label
             val chip = TextView(this).apply {
                 textSize = 12f
                 setTextColor(theme.primaryText)
                 applyPcShortcutMediaIcon(
                     spec = preset.spec,
-                    rawLabel = preset.label,
+                    rawLabel = localizedPresetLabel,
                     iconSizePx = dp(15),
                     tintColor = theme.primaryText,
                 )
@@ -593,7 +600,7 @@ fun Activity.showPcShortcutDialog(
                 setOnClickListener {
                     specField.setText(preset.spec)
                     specField.setSelection(preset.spec.length)
-                    labelField.setText(preset.label)
+                    labelField.setText(localizedPresetLabel)
                     refreshModChips()
                 }
             }
@@ -641,8 +648,10 @@ fun Activity.showPcShortcutDialog(
                 errorView.visibility = View.VISIBLE
                 return@setOnClickListener
             }
-            val cleanLabel = labelField.text.toString().trim()
-                .ifBlank { PcShortcutStore.defaultLabelFor(rawSpec, hostOs) }
+            val cleanLabel = labelField.text.toString().trim().ifBlank {
+                PcShortcutStore.SystemAction.fromSpec(rawSpec)?.localizedLabel(this)
+                    ?: PcShortcutStore.defaultLabelFor(rawSpec, hostOs)
+            }
             if (editing == null) {
                 PcShortcutStore.add(prefs, cleanLabel, rawSpec, selectedCategoryKey)
             } else {

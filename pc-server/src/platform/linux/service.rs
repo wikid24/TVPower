@@ -115,11 +115,11 @@ pub fn check_for_updates(apply: bool) -> Result<(), String> {
 
     // 1. Portable AppImage (zero-admin in-place replacement)
     if let Ok(appimage_path) = std::env::var("APPIMAGE") {
-        if let Some((_, url)) = info.find_asset(|n| n.ends_with(".AppImage")) {
+        if let Some((name, url)) = info.find_asset(|n| n.ends_with(".AppImage")) {
             use std::os::unix::fs::PermissionsExt;
             let tmp = PathBuf::from(format!("{}.new", appimage_path));
-            println!("Downloading {}...", url);
-            updater::download_to_file(url, &tmp)?;
+            println!("Downloading {}...", name);
+            updater::download_and_verify_asset(&info, name, url, &tmp)?;
             fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))
                 .map_err(|e| format!("Failed setting permissions on AppImage: {}", e))?;
             fs::rename(&tmp, &appimage_path)
@@ -129,7 +129,7 @@ pub fn check_for_updates(apply: bool) -> Result<(), String> {
         }
     }
 
-    let make_private_download_path = |asset_name: &str| -> Result<PathBuf, String> {
+    let make_private_download_path = |asset_name: &str| -> Result<(PathBuf, PathBuf), String> {
         use std::os::unix::fs::PermissionsExt;
         let safe_name = std::path::Path::new(asset_name)
             .file_name()
@@ -144,7 +144,7 @@ pub fn check_for_updates(apply: bool) -> Result<(), String> {
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
             .map_err(|e| e.to_string())?;
-        Ok(dir.join(safe_name))
+        Ok((dir.clone(), dir.join(safe_name)))
     };
 
     // 2. Distro package managers: Debian/Ubuntu (.deb), Arch (.pkg.tar.zst), Fedora/RHEL (.rpm)
@@ -163,14 +163,17 @@ pub fn check_for_updates(apply: bool) -> Result<(), String> {
             continue;
         }
         if let Some((name, url)) = info.find_asset(|n| n.ends_with(ext)) {
-            let dest = make_private_download_path(name)?;
+            let (tmp_dir, dest) = make_private_download_path(name)?;
             println!("Downloading {}...", name);
-            updater::download_to_file(url, &dest)?;
+            if let Err(e) = updater::download_and_verify_asset(&info, name, url, &dest) {
+                let _ = fs::remove_dir_all(&tmp_dir);
+                return Err(e);
+            }
             let mut cmd = Command::new("sudo");
             cmd.args(install_args).arg(&dest);
             let st = cmd.status().map_err(|e| e.to_string())?;
             if st.success() {
-                let _ = fs::remove_file(&dest);
+                let _ = fs::remove_dir_all(&tmp_dir);
                 println!("Updated tvpower-server to v{} via {}.", info.version, mgr_name);
                 return Ok(());
             }

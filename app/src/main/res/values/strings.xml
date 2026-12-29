@@ -1610,4 +1610,14 @@
     <string name="pc_cat_display">Display</string>
     <string name="pc_cat_power">Power</string>
     <string name="pc_action_send_files">Send Files</string>
+    <string name="pc_sys_display_internal">PC Only</string>
+    <string name="pc_sys_display_clone">Duplicate</string>
+    <string name="pc_sys_display_extend">Extend</string>
+    <string name="pc_sys_display_external">2nd Screen</string>
+    <string name="pc_sys_wol">Wake on LAN</string>
+    <string name="pc_sys_lock">Lock</string>
+    <string name="pc_sys_sleep">Sleep</string>
+    <string name="pc_sys_monitor_off">Screen Off</string>
+    <string name="pc_sys_reboot">Reboot</string>
+    <string name="pc_sys_shutdown">Power Off</string>
 </resources>

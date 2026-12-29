@@ -128,6 +128,16 @@ object LanNetwork {
         emptyList()
     }
 
+    private const val TETHERED_CACHE_TTL_MS = 4_000L
+    private val tetheredCacheLock = Any()
+    @Volatile private var cachedTetheredSubnets: List<Pair<Inet4Address, Int>> = emptyList()
+    @Volatile private var cachedTetheredAtMs: Long = Long.MIN_VALUE
+
+    /** Clears the short-lived tethered interface cache (called when connectivity changes). */
+    fun invalidateTetheredCache() {
+        cachedTetheredAtMs = Long.MIN_VALUE
+    }
+
     /**
      * IPv4 addresses of the phone's own hotspot interfaces. A hotspot is not a
      * ConnectivityManager network, so it never shows up in [get]; it is an up interface
@@ -135,23 +145,39 @@ object LanNetwork {
      * subnets for unbound sockets, so traffic to them must NOT be bound to [get].
      */
     @Suppress("DEPRECATION")
-    fun tetheredSubnets(context: Context): List<Pair<Inet4Address, Int>> = try {
-        val cm = context.applicationContext
-            .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val owned = cm.allNetworks
-            .flatMap { n -> cm.getLinkProperties(n)?.linkAddresses?.map { it.address } ?: emptyList() }
-            .toSet()
-        NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-            .filter { it.isUp && !it.isLoopback && !it.isPointToPoint }
-            .flatMap { it.interfaceAddresses }
-            .mapNotNull { ia ->
-                val addr = ia.address as? Inet4Address ?: return@mapNotNull null
-                if (addr.isSiteLocalAddress && addr !in owned) {
-                    addr to ia.networkPrefixLength.toInt().coerceIn(1, 32)
-                } else null
+    fun tetheredSubnets(context: Context): List<Pair<Inet4Address, Int>> {
+        val now = runCatching { android.os.SystemClock.elapsedRealtime() }.getOrElse { System.currentTimeMillis() }
+        val age = now - cachedTetheredAtMs
+        if (cachedTetheredAtMs != Long.MIN_VALUE && age in 0 until TETHERED_CACHE_TTL_MS) {
+            return cachedTetheredSubnets
+        }
+        return synchronized(tetheredCacheLock) {
+            val age2 = now - cachedTetheredAtMs
+            if (cachedTetheredAtMs != Long.MIN_VALUE && age2 in 0 until TETHERED_CACHE_TTL_MS) {
+                return@synchronized cachedTetheredSubnets
             }
-    } catch (_: Exception) {
-        emptyList()
+            val fresh = try {
+                val cm = context.applicationContext
+                    .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                val owned = cm.allNetworks
+                    .flatMap { n -> cm.getLinkProperties(n)?.linkAddresses?.map { it.address } ?: emptyList() }
+                    .toSet()
+                NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+                    .filter { it.isUp && !it.isLoopback && !it.isPointToPoint }
+                    .flatMap { it.interfaceAddresses }
+                    .mapNotNull { ia ->
+                        val addr = ia.address as? Inet4Address ?: return@mapNotNull null
+                        if (addr.isSiteLocalAddress && addr !in owned) {
+                            addr to ia.networkPrefixLength.toInt().coerceIn(1, 32)
+                        } else null
+                    }
+            } catch (_: Exception) {
+                emptyList()
+            }
+            cachedTetheredSubnets = fresh
+            cachedTetheredAtMs = now
+            fresh
+        }
     }
 
     fun tetheredAddresses(context: Context): List<Inet4Address> =

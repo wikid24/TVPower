@@ -34,24 +34,33 @@
         android:paddingTop="16dp"
         android:paddingBottom="48dp">
 
-        <!-- Title: the current TV, opens the saved-TV picker -->
-        <TextView
-            android:id="@+id/tv_main_title"
-            android:tag="title"
-            android:layout_width="wrap_content"
+        <!-- Title: the current TV, opens the saved-TV picker.
+             Symmetric 88dp horizontal padding (+ 12dp main_pad_h = 100dp) keeps the centered title
+             clear of the top-right status/settings buttons and top-left Dev Lab badge on 360dp screens. -->
+        <FrameLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/app_name"
-            android:textColor="#FFFFFF"
-            android:textSize="20sp"
-            android:textStyle="bold"
-            android:gravity="center"
-            android:maxWidth="240dp"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:drawableEnd="@drawable/ic_chevron_down"
-            android:drawablePadding="4dp"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="4dp" />
+            android:paddingHorizontal="88dp">
+
+            <TextView
+                android:id="@+id/tv_main_title"
+                android:tag="title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:text="@string/app_name"
+                android:textColor="#FFFFFF"
+                android:textSize="20sp"
+                android:textStyle="bold"
+                android:gravity="center"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:drawableEnd="@drawable/ic_chevron_down"
+                android:drawablePadding="4dp"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="4dp" />
+
+        </FrameLayout>
 
         <!-- Quick 1-tap switcher shown when 2+ devices (e.g. TV + NVIDIA Shield + PCs) are saved -->
         <HorizontalScrollView
@@ -1260,7 +1269,7 @@
         android:background="@android:color/transparent"
         android:src="@drawable/ic_settings"
         android:scaleType="center"
-        android:alpha="0.35"
+        android:alpha="0.72"
         android:contentDescription="@string/remote_app_settings" />
 
 </LinearLayout>

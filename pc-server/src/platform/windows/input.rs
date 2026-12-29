@@ -936,7 +936,19 @@ pub fn launch_target_as_user(target: &str) -> Result<(), String> {
             let explorer_str = explorer_path.to_string_lossy();
             let mut desktop_w = to_wide("winsta0\\default");
             let explorer_app = to_wide(&explorer_str);
-            let mut cmd_w = to_wide(&format!("\"{}\" \"{}\"", explorer_str, target));
+            // Strip trailing backslashes on non-root paths (or double on drive roots like `C:\`)
+            // so `\"` never escapes the closing quote in Win32 command-line parsing.
+            let safe_target = if target.ends_with('\\') {
+                let stripped = target.trim_end_matches('\\');
+                if stripped.len() == 2 && stripped.as_bytes()[1] == b':' {
+                    format!("{}\\\\", stripped)
+                } else {
+                    stripped.to_string()
+                }
+            } else {
+                target.to_string()
+            };
+            let mut cmd_w = to_wide(&format!("\"{}\" \"{}\"", explorer_str, safe_target));
             let mut si: STARTUPINFOW = core::mem::zeroed();
             si.cb = core::mem::size_of::<STARTUPINFOW>() as u32;
             si.lpDesktop = desktop_w.as_mut_ptr();

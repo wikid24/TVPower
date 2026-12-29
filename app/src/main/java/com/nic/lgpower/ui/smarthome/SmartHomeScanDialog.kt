@@ -376,7 +376,7 @@ fun SmartHomeUi.showScanAndAddDialog(
     dialog.setContentView(scroll)
     dialog.window?.apply {
         setBackgroundDrawable(GradientDrawable().apply { cornerRadius = 18f * d; setColor(theme.surfaceBg) })
-        setLayout((activity.resources.displayMetrics.widthPixels * 0.92f).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
+        setLayout(UiKit.modalDialogWidthPx(activity), WindowManager.LayoutParams.WRAP_CONTENT)
         setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
     if (activity.isAlive()) {
@@ -504,7 +504,7 @@ fun SmartHomeUi.showGroupEditorDialog(
     dialog.setContentView(scroll)
     dialog.window?.apply {
         setBackgroundDrawable(GradientDrawable().apply { cornerRadius = 18f * d; setColor(theme.surfaceBg) })
-        setLayout((activity.resources.displayMetrics.widthPixels * 0.92f).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
+        setLayout(UiKit.modalDialogWidthPx(activity), WindowManager.LayoutParams.WRAP_CONTENT)
         clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }

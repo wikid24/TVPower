@@ -134,7 +134,10 @@ object SamsungProto {
             append(scheme).append("://").append(host).append(':').append(port)
             append("/api/v2/channels/samsung.remote.control?name=").append(encodedName)
             if (secure && token.isNotBlank()) {
-                append("&token=").append(token.trim())
+                val safeTok = token.trim().filter { it.code in 0x21..0x7E }
+                if (safeTok.isNotEmpty()) {
+                    append("&token=").append(java.net.URLEncoder.encode(safeTok, "UTF-8"))
+                }
             }
         }
     }

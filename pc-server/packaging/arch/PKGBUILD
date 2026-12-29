@@ -1,6 +1,6 @@
 # Maintainer: TV Power Contributors
 pkgname=tvpower-server
-pkgver=2.7.1
+pkgver=2.7.2
 pkgrel=1
 pkgdesc="Lightweight native Wi-Fi PC Mouse & Keyboard companion server for the TV Power Android app"
 arch=('x86_64' 'aarch64')
@@ -9,14 +9,17 @@ license=('AGPL-3.0-or-later')
 optdepends=(
   'libayatana-appindicator: system tray icon support'
   'libxtst: zero-admin X11 input fallback when /dev/uinput is unavailable'
-  'libnotify: desktop notification for 6-digit pairing PINs and file transfers'
+  'libnotify: desktop notifications for 6-digit pairing PINs and file transfers'
   'playerctl: PC Now Playing media metadata support'
+  'pipewire-pulse: PC audio output switching and volume control'
   'wl-clipboard: Wayland clipboard sharing support'
   'xclip: X11 clipboard sharing support'
 )
+install=$pkgname.install
 makedepends=('cargo')
-_reltag=v2026.12.28.11
+_reltag=v2026.12.28.12
 source=("$pkgname-$pkgver.tar.gz::https://github.com/wikid24/TVPower/archive/refs/tags/${_reltag}.tar.gz")
+# Run `updpkgsums` when bumping `_reltag` for AUR publication.
 sha256sums=('SKIP')
 
 build() {

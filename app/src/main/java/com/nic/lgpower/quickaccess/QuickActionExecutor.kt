@@ -20,6 +20,7 @@ import com.nic.lgpower.devices.smarthome.SmartDevice
 import com.nic.lgpower.devices.smarthome.SmartDriverRegistry
 import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.core.network.macList
+import com.nic.lgpower.ui.localizedLabel
 import com.nic.lgpower.ui.widgets.WidgetConnectionStatus
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -69,7 +70,7 @@ object QuickActionExecutor {
             WidgetConnectionStatus.recordResult(context.applicationContext, effectiveTarget.id, connected = true)
             return ActionOutcome(true, effectiveTarget.name)
         }
-        val appCtx = context.applicationContext
+        val appCtx = com.nic.lgpower.core.AppLocaleManager.localizedAppContext(context)
         HeadlessIdleReaper.onBackgroundCommandStarted(appCtx)
         try {
             if (!volumeRedirected) {
@@ -125,7 +126,7 @@ object QuickActionExecutor {
             WidgetConnectionStatus.recordResult(context.applicationContext, target.id, connected = true)
             return ActionOutcome(true, target.name)
         }
-        val appCtx = context.applicationContext
+        val appCtx = com.nic.lgpower.core.AppLocaleManager.localizedAppContext(context)
         HeadlessIdleReaper.onBackgroundCommandStarted(appCtx)
         try {
             TvHdmiLink.maybeTriggerAutoSwitch(appCtx, prefs, target.id, fromHeadless = true)
@@ -153,7 +154,7 @@ object QuickActionExecutor {
         spec: String,
         shortcutLabel: String = "",
     ): ActionOutcome {
-        val appCtx = context.applicationContext
+        val appCtx = com.nic.lgpower.core.AppLocaleManager.localizedAppContext(context)
         HeadlessIdleReaper.onBackgroundCommandStarted(appCtx)
         try {
             val target = QuickAccessPrefs.resolveControllableDevice(prefs, configuredTargetId)
@@ -182,7 +183,10 @@ object QuickActionExecutor {
                 return ActionOutcome(
                     false,
                     target.name,
-                    appCtx.getString(com.nic.lgpower.R.string.qa_err_open_app_for_sharing_fmt, sys.label),
+                    appCtx.getString(
+                        com.nic.lgpower.R.string.qa_err_open_app_for_sharing_fmt,
+                        sys.localizedLabel(appCtx),
+                    ),
                 )
             }
             if (isWifi) {
@@ -199,7 +203,14 @@ object QuickActionExecutor {
                         if (fb != null) {
                             wifi.sendShortcut(fb)
                         } else {
-                            return ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_requires_wifi_pc_fmt, sys.label))
+                            return ActionOutcome(
+                                false,
+                                target.name,
+                                appCtx.getString(
+                                    com.nic.lgpower.R.string.qa_err_requires_wifi_pc_fmt,
+                                    sys.localizedLabel(appCtx),
+                                ),
+                            )
                         }
                     }
                     val flushed = wifi.flushPendingActions(600L)
@@ -221,7 +232,14 @@ object QuickActionExecutor {
             // Bluetooth PC path: validate shortcut before connecting and verify HID report delivery
             val btShortcut: HidProtocol.ParsedShortcut = if (sys != null) {
                 sys.btFallbackSpec?.let { HidProtocol.parseShortcut(it) }
-                    ?: return ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_requires_wifi_pc_fmt, sys.label))
+                    ?: return ActionOutcome(
+                        false,
+                        target.name,
+                        appCtx.getString(
+                            com.nic.lgpower.R.string.qa_err_requires_wifi_pc_fmt,
+                            sys.localizedLabel(appCtx),
+                        ),
+                    )
             } else {
                 HidProtocol.parseShortcut(spec)
                     ?: return ActionOutcome(false, target.name, appCtx.getString(com.nic.lgpower.R.string.qa_err_invalid_shortcut_fmt, shortcutLabel.ifBlank { spec }))

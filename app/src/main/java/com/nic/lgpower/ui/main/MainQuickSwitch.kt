@@ -42,7 +42,7 @@ internal fun MainActivity.styleQuickSwitchPill(
             val iconTint = when {
                 selected -> selectedFg
                 devAccent != null -> devAccent
-                else -> 0xFFF59E0B.toInt()
+                else -> ColorUtil.warningText(theme.surfaceBg)
             }
             val existing = pill.compoundDrawablesRelative[0]
             val dr = existing ?: ContextCompat.getDrawable(this, R.drawable.ic_lightbulb)?.mutate()?.also {

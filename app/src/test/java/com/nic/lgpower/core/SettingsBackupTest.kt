@@ -322,6 +322,65 @@ class SettingsBackupTest {
         assertEquals("tvpower-vizio2", dest.getString("vizio_pair_device_id", ""))
     }
 
+    @Test
+    fun backupExcludesShieldMouseKeysAndColorCachesAndBlocksTypeConfusionAndPublicHostSsrf() {
+        val bytes = SettingsBackup.encodeBackup(
+            prefsAll = mapOf(
+                "shield_mouse_key_192.168.1.5" to "secret-rsa",
+                "shield_mouse_cert_192.168.1.5" to "cert",
+                "shield_mouse_fp_192.168.1.5" to "fp",
+                "color_com.netflix.ninja" to -65536,
+                "active_tv" to "lg1",
+            ),
+            customThemes = emptyMap(),
+            passphrase = null,
+            appVersion = "1.77.2",
+            appVersionCode = 140,
+        )
+        val parsed = (SettingsBackup.inspect(bytes) as SettingsBackup.InspectResult.Ready).backup
+        assertFalse("shield_mouse_key_192.168.1.5" in parsed.prefs)
+        assertFalse("shield_mouse_cert_192.168.1.5" in parsed.prefs)
+        assertFalse("shield_mouse_fp_192.168.1.5" in parsed.prefs)
+        assertFalse("color_com.netflix.ninja" in parsed.prefs)
+
+        // Malicious restore with wrong type for `tvs` and public SSRF hosts in `tv_ip`/`smart_devices_*`
+        val crafted = LinkedHashMap<String, SettingsBackup.PrefValue>().apply {
+            put("tvs", SettingsBackup.PrefValue.IntVal(999))
+            put("tv_ip", SettingsBackup.PrefValue.Str("8.8.8.8"))
+            put(
+                "smart_devices_sh1",
+                SettingsBackup.PrefValue.Str(
+                    """[{"id":"l1","host":"192.168.1.50","port":55443},{"id":"evil","host":"1.1.1.1","port":80}]""",
+                ),
+            )
+            put("home_lan_fingerprints", SettingsBackup.PrefValue.Str("wrong-type"))
+        }
+        val dest = memoryPrefs()
+        assertTrue(SettingsBackup.applyPrefs(dest, crafted, currentVersionCode = 140))
+        // TvStore.read() must not throw ClassCastException and returns empty list safely
+        assertTrue(TvStore.list(dest).isEmpty())
+        assertEquals(null, dest.getString("tv_ip", null))
+        val restoredSmart = dest.getString("smart_devices_sh1", "") ?: ""
+        assertTrue(restoredSmart.contains("192.168.1.50"))
+        assertFalse(restoredSmart.contains("1.1.1.1"))
+    }
+
+    @Test
+    fun backupRestorePrioritizesTvsAbove2000EntryCap() {
+        val entries = LinkedHashMap<String, SettingsBackup.PrefValue>()
+        for (i in 0 until 2100) {
+            entries["aaa_dummy_%04d".format(i)] = SettingsBackup.PrefValue.IntVal(i)
+        }
+        entries["tvs"] = SettingsBackup.PrefValue.Str(
+            """[{"id":"lg1","name":"Living Room","ip":"192.168.1.10","type":"webos"}]""",
+        )
+        entries["active_tv"] = SettingsBackup.PrefValue.Str("lg1")
+        val dest = memoryPrefs()
+        assertTrue(SettingsBackup.applyPrefs(dest, entries, currentVersionCode = 140))
+        assertEquals("lg1", dest.getString("active_tv", ""))
+        assertEquals(1, TvStore.list(dest).size)
+    }
+
     private fun memoryPrefs(initial: MutableMap<String, Any?> = LinkedHashMap()): SharedPreferences =
         com.nic.lgpower.testutil.InMemorySharedPreferences(initial)
 }

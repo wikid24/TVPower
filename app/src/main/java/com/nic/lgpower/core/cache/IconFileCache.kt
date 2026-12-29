@@ -3,10 +3,9 @@ package com.nic.lgpower.core.cache
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.os.SystemClock
 import android.util.LruCache
 import java.io.File
-import java.util.Collections
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * UI-agnostic in-memory [LruCache] for decoded icon files and lightweight dominant-color sampling.
@@ -16,14 +15,16 @@ import java.util.concurrent.ConcurrentHashMap
 object IconFileCache {
 
     private const val CACHE_KB = 2 * 1024 // 2 MB cap for raw decoded icon files (paired with 2 MB in IconRenderer)
+    private const val MAX_MISSING_ENTRIES = 256
+    private const val MISSING_TTL_MS = 60_000L
 
     private val cache = object : LruCache<String, Bitmap>(CACHE_KB) {
         override fun sizeOf(key: String, value: Bitmap): Int =
             (value.allocationByteCount / 1024).coerceAtLeast(1)
     }
 
-    // Fast negative cache so missing icon files avoid repeated filesystem syscalls on the UI thread
-    private val missingPaths = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    // Bounded negative cache with TTL so missing icon files avoid repeated syscalls without leaking memory
+    private val missingPaths = LruCache<String, Long>(MAX_MISSING_ENTRIES)
 
     /** Pure in-memory lookup with zero filesystem syscalls (safe on the UI thread hot path). */
     fun loadMemoryOnly(file: File): Bitmap? {
@@ -36,12 +37,21 @@ object IconFileCache {
         val path = file.absolutePath
         val key = "file:$path"
         cache.get(key)?.takeIf { !it.isRecycled }?.let { return it }
-        if (missingPaths.contains(path)) return null
+        val missingAt = missingPaths.get(path)
+        if (missingAt != null) {
+            if ((SystemClock.uptimeMillis() - missingAt) < MISSING_TTL_MS) return null
+            missingPaths.remove(path)
+        }
         if (!file.exists() || file.length() <= 0L) {
-            missingPaths.add(path)
+            missingPaths.put(path, SystemClock.uptimeMillis())
             return null
         }
-        val decoded = runCatching { BitmapFactory.decodeFile(path) }.getOrNull() ?: return null
+        val decoded = runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+        if (decoded == null) {
+            runCatching { file.delete() }
+            missingPaths.put(path, SystemClock.uptimeMillis())
+            return null
+        }
         cache.put(key, decoded)
         return decoded
     }

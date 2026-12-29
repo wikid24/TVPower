@@ -70,7 +70,7 @@ internal fun SetupActivity.selectRoku(ip: String, suggestedName: String?) {
         val info = RokuDiscovery.probe(this, ip)
         runOnUiThread {
             pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
-            if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
+            if (cancelled.get() || addCancelled || isFinishing || isDestroyed) return@runOnUiThread
             if (info != null) {
                 rokuInfos[ip] = info
                 TvStore.writeLiveCredentials(
@@ -103,7 +103,7 @@ internal fun SetupActivity.selectFireTv(ip: String, suggestedName: String?) {
     AppExecutors.io {
         val res = fireTvClient.probe(ip) {
             runOnUiThread {
-                if (!cancelled.get() && !addCancelled && !isFinishing) {
+                if (!cancelled.get() && !addCancelled && !isFinishing && !isDestroyed) {
                     findViewById<TextView>(R.id.pairing_message).text =
                         getString(R.string.setup_fire_tv_allow_prompt)
                 }
@@ -111,7 +111,7 @@ internal fun SetupActivity.selectFireTv(ip: String, suggestedName: String?) {
         }
         runOnUiThread {
             pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
-            if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
+            if (cancelled.get() || addCancelled || isFinishing || isDestroyed) return@runOnUiThread
             when (res) {
                 is com.nic.lgpower.devices.androidtv.ShieldAdbClient.ProbeResult.Connected -> {
                     val info = com.nic.lgpower.devices.firetv.FireTvProto.parseDeviceInfo(res.rawProps)
@@ -191,7 +191,13 @@ internal fun SetupActivity.configurePinGroup(
     pinSubmit.text = submitLabel
     applyButton(pinCancel, theme, accent = false)
     pinCancel.text = cancelLabel
-        ?: getString(if (repairShieldId != null || repairVizioId != null) R.string.common_cancel else R.string.setup_back_to_devices)
+        ?: getString(
+            if (repairShieldId != null || repairVizioId != null || repairAppleTvId != null) {
+                R.string.common_cancel
+            } else {
+                R.string.setup_back_to_devices
+            },
+        )
     pinCancel.setOnClickListener {
         if (onCancel != null) onCancel() else returnFromPairingToList()
     }
@@ -214,7 +220,7 @@ internal fun SetupActivity.selectVizio(ip: String, suggestedName: String?) {
         val (challenge, err) = vizioClient.startPairing(ip)
         runOnUiThread {
             pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
-            if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
+            if (cancelled.get() || addCancelled || isFinishing || isDestroyed) return@runOnUiThread
             if (challenge == null) {
                 showPairingFailed(ip, deviceType = TvStore.TYPE_VIZIO, suggestedName = suggestedName, customError = err)
                 return@runOnUiThread
@@ -245,7 +251,7 @@ internal fun SetupActivity.selectVizio(ip: String, suggestedName: String?) {
                     AppExecutors.io {
                         val (token, pairErr) = vizioClient.completePairing(ip, challenge, pin)
                         runOnUiThread {
-                            if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
+                            if (cancelled.get() || addCancelled || isFinishing || isDestroyed) return@runOnUiThread
                             if (!token.isNullOrBlank()) {
                                 (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                                     .hideSoftInputFromWindow(pinField.windowToken, 0)
@@ -317,7 +323,7 @@ internal fun SetupActivity.selectSony(ip: String, suggestedName: String?) {
             AppExecutors.io {
                 val (info, err) = sonyClient.verifyConnection(ip, psk)
                 runOnUiThread {
-                    if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
+                    if (cancelled.get() || addCancelled || isFinishing || isDestroyed) return@runOnUiThread
                     if (info != null) {
                         (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                             .hideSoftInputFromWindow(pinField.windowToken, 0)
@@ -365,7 +371,7 @@ internal fun SetupActivity.selectKodi(ip: String, suggestedName: String?) {
         }
         runOnUiThread {
             pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
-            if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
+            if (cancelled.get() || addCancelled || isFinishing || isDestroyed) return@runOnUiThread
             when (pingRes) {
                 is com.nic.lgpower.core.CommandResult.Success -> {
                     TvStore.writeLiveCredentials(prefs, ip = ip, clientKey = resolvedCreds, type = TvStore.TYPE_KODI)
@@ -442,7 +448,7 @@ internal fun SetupActivity.selectKodi(ip: String, suggestedName: String?) {
                             AppExecutors.io {
                                 val res = kodiClient.ping(ip, creds)
                                 runOnUiThread {
-                                    if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
+                                    if (cancelled.get() || addCancelled || isFinishing || isDestroyed) return@runOnUiThread
                                     when (res) {
                                         is com.nic.lgpower.core.CommandResult.Success -> {
                                             (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
@@ -502,7 +508,7 @@ internal fun SetupActivity.selectPlex(ip: String, suggestedName: String?) {
         val probed = plexClient.probePlayer(ip, knownId)
         runOnUiThread {
             pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
-            if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
+            if (cancelled.get() || addCancelled || isFinishing || isDestroyed) return@runOnUiThread
             if (probed != null) {
                 val resolvedName = formatMediaAppName(
                     "Plex",
@@ -533,11 +539,12 @@ internal fun SetupActivity.selectJellyfin(ip: String, suggestedName: String?) {
         val publicInfo = jellyfinClient.probePublicInfo(ip)
         runOnUiThread {
             pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
-            if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
+            if (cancelled.get() || addCancelled || isFinishing || isDestroyed) return@runOnUiThread
             if (publicInfo == null) {
                 showPairingFailed(ip, deviceType = TvStore.TYPE_JELLYFIN, suggestedName = suggestedName)
                 return@runOnUiThread
             }
+            pairedUdn = publicInfo.second.ifBlank { null }
             val serverName = formatMediaAppName(
                 "Jellyfin",
                 suggestedName?.takeIf { it.isNotBlank() } ?: publicInfo.first,
@@ -637,7 +644,7 @@ internal fun SetupActivity.selectJellyfin(ip: String, suggestedName: String?) {
                             ).first.firstOrNull()
                         } else null
                         runOnUiThread {
-                            if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
+                            if (cancelled.get() || addCancelled || isFinishing || isDestroyed) return@runOnUiThread
                             when {
                                 token != null && authRes is com.nic.lgpower.core.CommandResult.Success -> {
                                     (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)

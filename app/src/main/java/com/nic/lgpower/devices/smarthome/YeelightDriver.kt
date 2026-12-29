@@ -190,14 +190,18 @@ object YeelightDriver : SmartDeviceDriver {
         return null
     }
 
-    private val openLocks = ConcurrentHashMap<String, Any>()
+    // Fixed-size lock stripe table avoids unbounded per-host map growth
+    private val openLockStripes = Array(16) { Any() }
 
     private fun getOrOpenConnection(key: String, host: String, port: Int): PooledConnection? {
+        if (!com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(host) || port !in 1..65535) {
+            return null
+        }
         val existing = pool[key]
         if (existing != null && !existing.socket.isClosed && existing.socket.isConnected) {
             return existing
         }
-        val keyLock = openLocks.computeIfAbsent(key) { Any() }
+        val keyLock = openLockStripes[(key.hashCode() and 0x7FFF_FFFF) % openLockStripes.size]
         synchronized(keyLock) {
             val again = pool[key]
             if (again != null && !again.socket.isClosed && again.socket.isConnected) {

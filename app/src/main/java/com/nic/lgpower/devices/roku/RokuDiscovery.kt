@@ -3,9 +3,7 @@ package com.nic.lgpower.devices.roku
 import android.content.Context
 import com.nic.lgpower.core.network.AppHttp
 import com.nic.lgpower.core.network.LanHostValidator
-import com.nic.lgpower.core.network.LanNetwork
 import com.nic.lgpower.devices.common.LanDiscovery
-import java.util.concurrent.TimeUnit
 import okhttp3.Request
 
 /**
@@ -25,13 +23,6 @@ internal object RokuDiscovery {
     )
 
     private const val SCAN_MS = 2200L
-
-    private val http by lazy {
-        AppHttp.newBuilder()
-            .connectTimeout(1500, TimeUnit.MILLISECONDS)
-            .readTimeout(1800, TimeUnit.MILLISECONDS)
-            .build()
-    }
 
     /** Blocking — call on a background thread. */
     fun discover(context: Context, lanOnly: Boolean = false): List<FoundRoku> {
@@ -59,8 +50,13 @@ internal object RokuDiscovery {
     /** Probes `GET http://<ip>:8060/query/device-info` to verify a Roku device. */
     fun probe(context: Context, ip: String): FoundRoku? {
         if (!LanHostValidator.isPrivateLanHost(ip)) return null
-        val net = LanNetwork.networkForTarget(context, ip)
-        val client = if (net != null) http.newBuilder().socketFactory(net.socketFactory).build() else http
+        val client = AppHttp.lanClientFor(
+            context = context,
+            targetIp = ip,
+            trustAll = false,
+            connectTimeoutMs = 1_500L,
+            readTimeoutMs = 1_800L,
+        )
         return runCatching {
             val req = Request.Builder().url(RokuProto.deviceInfoUrl(ip)).get().build()
             client.newCall(req).execute().use { resp ->

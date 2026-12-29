@@ -497,7 +497,7 @@ internal fun MainActivity.showTextInputDialog() {
 
     dialog.findViewById<LinearLayout>(R.id.keyboard_card).background = GradientDrawable().apply {
         setColor(theme.circleBtnBg)
-        cornerRadius = 23 * d
+        cornerRadius = 24 * d
     }
 
     val editText = dialog.findViewById<PcKeyEditText>(R.id.keyboard_input)
@@ -511,10 +511,12 @@ internal fun MainActivity.showTextInputDialog() {
 
     val sendBtn = dialog.findViewById<ImageButton>(R.id.keyboard_send)
     val sendAccent = ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg
-    sendBtn.background = GradientDrawable().apply {
+    val sendOval = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(sendAccent)
     }
+    // Keep a concentric 36dp visual circle centered inside the 48dp touch target
+    sendBtn.background = android.graphics.drawable.InsetDrawable(sendOval, (6 * d).toInt())
     sendBtn.imageTintList = ColorStateList.valueOf(com.nic.lgpower.ui.theme.ColorUtil.contrastText(sendAccent))
 
     val status = dialog.findViewById<TextView>(R.id.keyboard_status)

@@ -67,7 +67,7 @@ If you use the optional open-source **TV Power PC Server** for Wi-Fi PC control,
 | `WAKE_LOCK` | Keep Wi-Fi/screen responsive during active remote sessions and support the optional *Keep screen on* setting. |
 | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_CONNECTED_DEVICE` / `FOREGROUND_SERVICE_DATA_SYNC` | Keep the optional Bluetooth PC widget bridge responsive (`connectedDevice`) when enabled in Settings, and keep user-initiated encrypted PC file transfers running reliably (`dataSync`) while the app is minimized or the screen is locked (both stop automatically once finished or disconnected). |
 | `REQUEST_INSTALL_PACKAGES` | Launch Android's package installer when you choose to install a verified in-app update from GitHub Releases. |
-| `POST_NOTIFICATIONS` | Display the optional **Lock Screen Remote** notification when enabled by you in Settings. |
+| `POST_NOTIFICATIONS` | Display the optional **Lock Screen Remote** notification when enabled in Settings, as well as foreground status notifications during user-initiated PC file transfers and optional Bluetooth PC widget sessions. |
 
 ---
 

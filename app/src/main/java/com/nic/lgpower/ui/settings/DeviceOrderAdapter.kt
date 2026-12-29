@@ -91,10 +91,11 @@ internal class DeviceOrderAdapter(
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding((12 * d).toInt(), 0, (12 * d).toInt(), 0)
+            minimumHeight = (56 * d).toInt()
+            setPadding((12 * d).toInt(), (8 * d).toInt(), (12 * d).toInt(), (8 * d).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                (56 * d).toInt(),
+                LinearLayout.LayoutParams.WRAP_CONTENT,
             )
             isClickable = true
             isFocusable = true
@@ -138,14 +139,14 @@ internal class DeviceOrderAdapter(
             setPadding(0, 0, (4 * d).toInt(), 0)
         }
         val pillEye = ImageButton(context).apply {
-            val pad = (7 * d).toInt()
+            val pad = (14 * d).toInt()
             setPadding(pad, pad, pad, pad)
             scaleType = ImageView.ScaleType.FIT_CENTER
             background = null
             layoutParams = LinearLayout.LayoutParams(
-                (34 * d).toInt(),
-                (34 * d).toInt(),
-            ).also { it.marginEnd = (4 * d).toInt() }
+                (48 * d).toInt(),
+                (48 * d).toInt(),
+            )
         }
         val chevron = ImageView(context).apply {
             setImageResource(R.drawable.ic_chevron_right)
@@ -186,11 +187,12 @@ internal class DeviceOrderAdapter(
         val showHandle = items.size > 1
         holder.handle.visibility = if (showHandle) View.VISIBLE else View.GONE
         holder.handle.setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xAA))
+        val vPad = (8 * d).toInt()
         holder.row.setPadding(
             if (showHandle) (8 * d).toInt() else (16 * d).toInt(),
-            0,
+            vPad,
             (12 * d).toInt(),
-            0,
+            vPad,
         )
 
         val devAccent = TvStore.effectiveAccent(tv)
@@ -247,7 +249,7 @@ internal class DeviceOrderAdapter(
         }
 
         holder.chevron.imageTintList = ColorStateList.valueOf(
-            if (theme.statusBarLightIcons) 0xFFAAAAAA.toInt() else 0xFF555555.toInt()
+            if (theme.statusBarLightIcons) 0xFF555555.toInt() else 0xFFAAAAAA.toInt()
         )
         holder.divider.setBackgroundColor(theme.divider)
         holder.row.setOnClickListener { onClick(tv) }

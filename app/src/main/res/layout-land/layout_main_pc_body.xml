@@ -359,9 +359,9 @@
 
                 <ImageButton
                     android:id="@+id/btn_pc_np_prev"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:padding="4dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="11dp"
                     android:background="@android:color/transparent"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_skip_previous"
@@ -369,9 +369,9 @@
 
                 <ImageButton
                     android:id="@+id/btn_pc_np_play_pause"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
-                    android:padding="4dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="10dp"
                     android:background="@android:color/transparent"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_play"
@@ -379,9 +379,9 @@
 
                 <ImageButton
                     android:id="@+id/btn_pc_np_next"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:padding="4dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="11dp"
                     android:background="@android:color/transparent"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_skip_next"

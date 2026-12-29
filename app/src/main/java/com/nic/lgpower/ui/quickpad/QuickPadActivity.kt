@@ -127,11 +127,15 @@ class QuickPadActivity : ComponentActivity() {
             onStateChanged = { onAirMouseUiRefresh?.invoke() },
         )
     }
-    private val airMouseSupported: Boolean get() = airMouseHost.isSupported
+    private val airMouseSupported: Boolean by lazy {
+        val sm = applicationContext.getSystemService(SENSOR_SERVICE) as? android.hardware.SensorManager
+        sm?.getDefaultSensor(android.hardware.Sensor.TYPE_GYROSCOPE) != null
+    }
     private var activeScrollLeft: AirMouseScrollWheelView? = null
     private var activeScrollRight: AirMouseScrollWheelView? = null
     private var onAirMouseUiRefresh: (() -> Unit)? = null
     private var quickPadImeVisible: Boolean = false
+    private var isActivityStarted: Boolean = false
 
     private fun lgWebOsClientFor(dev: TvStore.Tv): WebOsClient {
         val cached = lgClientCache
@@ -151,12 +155,14 @@ class QuickPadActivity : ComponentActivity() {
         return created
     }
 
-    private fun isQuickPadAirMouseActive(): Boolean = airMouseHost.isActive
+    private fun isQuickPadAirMouseActive(): Boolean = airMouseHostInitialized && airMouseHost.isActive
 
     private fun stopQuickPadAirMouse() {
         activeScrollLeft?.cancelInteraction()
         activeScrollRight?.cancelInteraction()
-        airMouseHost.stop()
+        if (airMouseHostInitialized) {
+            airMouseHost.stop()
+        }
     }
 
     private fun quickPadAirMouseBaseGain(): Float =
@@ -331,7 +337,9 @@ class QuickPadActivity : ComponentActivity() {
             }.ifEmpty { listOf(PadMode.DPAD) }
             activeMode = pickInitialMode(requested)
             buildUi()
-            warmTargetConnection()
+            if (isActivityStarted) {
+                warmTargetConnection()
+            }
             return
         }
         val desired = pickInitialMode(requested)
@@ -347,6 +355,7 @@ class QuickPadActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        isActivityStarted = true
         openingMainApp = false
         if (::targetDevice.isInitialized) {
             val latest = TvStore.list(prefs).firstOrNull { it.id == targetDevice.id }
@@ -395,6 +404,7 @@ class QuickPadActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        isActivityStarted = false
         super.onStop()
         stopQuickPadAirMouse()
         detachPcStateListeners()
@@ -667,6 +677,7 @@ class QuickPadActivity : ComponentActivity() {
             }
             TvStore.isLgTv(dev) -> {
                 val lgClient = lgWebOsClientFor(dev)
+                val probeGen = listenerGen
                 if (!forceReconnect && lgClient.commandMaybeUp()) {
                     setHeaderStatus(getString(R.string.quickpad_connected_fmt, "LG TV"), WidgetConnectionStatus.COLOR_CONNECTED)
                 } else {
@@ -679,7 +690,7 @@ class QuickPadActivity : ComponentActivity() {
                     lgClient.warmCommandAndPointer()
                     val probeRes = lgClient.probe()
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
+                        if (!isFinishing && !isDestroyed && listenerGen == probeGen && targetDevice.id == dev.id) {
                             when (probeRes) {
                                 com.nic.lgpower.core.CommandResult.Success -> {
                                     setHeaderStatus(getString(R.string.quickpad_connected_fmt, "LG TV"), WidgetConnectionStatus.COLOR_CONNECTED)
@@ -787,7 +798,7 @@ class QuickPadActivity : ComponentActivity() {
                     mouse?.connectIfPaired(dev.ip)
                     val ready = shield.ensureReady(2_500L) || mouse?.isReadyFor(dev.ip) == true
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
+                        if (!isFinishing && !isDestroyed && listenerGen == reconnectGen && targetDevice.id == dev.id) {
                             if (ready) {
                                 setHeaderStatus(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED)
                                 HomeNetworkDetector.recordHomeNetwork(this, prefs)
@@ -803,6 +814,7 @@ class QuickPadActivity : ComponentActivity() {
             else -> {
                 val brand = caps.displayLabel
                 val driver = RemoteDriverRegistry.forDevice(dev)
+                val probeGen = listenerGen
                 if (!forceReconnect && driver?.hasLiveSession(this, dev) == true) {
                     setHeaderStatus(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED)
                 } else {
@@ -828,7 +840,7 @@ class QuickPadActivity : ComponentActivity() {
                             )
                     }
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed && targetDevice.id == dev.id) {
+                        if (!isFinishing && !isDestroyed && listenerGen == probeGen && targetDevice.id == dev.id) {
                             setHeaderStatus(statusText, statusColor)
                             if (connected) HomeNetworkDetector.recordHomeNetwork(this, prefs)
                             WidgetConnectionStatus.recordResult(this, dev.id, connected = connected)
@@ -877,11 +889,15 @@ class QuickPadActivity : ComponentActivity() {
             )
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime()) || ime.bottom > 0
-            v.setPadding(sys.left, sys.top, sys.right, maxOf(sys.bottom, ime.bottom))
-            sheet.setPadding(dp(16), dp(10), dp(16), if (imeVisible) dp(10) else dp(18))
+            val liftAboveIme = ime.bottom > sys.bottom
+            // Extend sheet surface flush behind the nav bar unless docked IME rises above it.
+            v.setPadding(sys.left, sys.top, sys.right, if (liftAboveIme) ime.bottom else 0)
+            sheet.setPadding(dp(16), dp(10), dp(16), if (liftAboveIme) dp(10) else dp(18) + sys.bottom)
             if (quickPadImeVisible != imeVisible) {
                 quickPadImeVisible = imeVisible
-                airMouseHost.setKeyboardPaused(imeVisible)
+                if (airMouseHostInitialized) {
+                    airMouseHost.setKeyboardPaused(imeVisible)
+                }
                 onAirMouseUiRefresh?.invoke()
             }
             insets
@@ -1039,11 +1055,12 @@ class QuickPadActivity : ComponentActivity() {
 
         val closeBtn = ImageButton(this).apply {
             setImageResource(R.drawable.ic_close)
+            scaleType = ImageView.ScaleType.CENTER
             imageTintList = ColorStateList.valueOf(theme.secondaryText)
             background = null
-            UiKit.applyRipple(this, theme, radiusDp = 18f)
+            UiKit.applyRipple(this, theme, radiusDp = 24f)
             contentDescription = getString(R.string.common_close)
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4) }
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 finishAndRemoveTask()
@@ -1460,7 +1477,7 @@ class QuickPadActivity : ComponentActivity() {
                         AirMouseEngine.isEnabled(prefs, targetDevice.id)
                     val supportsScroll = caps.supportsAirMouse
                     val airActive = eligibleAir && isQuickPadAirMouseActive()
-                    if (airActive) {
+                    if (airActive && airMouseHostInitialized) {
                         airMouseHost.setKeyboardPaused(quickPadImeVisible)
                     }
                     val scrollSide = AirMouseEngine.getScrollWheelSide(prefs, targetDevice.id, caps.type)

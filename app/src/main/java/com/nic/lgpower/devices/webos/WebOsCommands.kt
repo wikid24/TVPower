@@ -722,7 +722,7 @@ internal fun WebOsClient.watchForPairingImpl(
                 runCatching { Thread.sleep(2000) }
             }
         }
-    }, "webos-pair").start()
+    }, "webos-pair").apply { isDaemon = true }.start()
 
     return {
         val toCancel = synchronized(stopLock) {

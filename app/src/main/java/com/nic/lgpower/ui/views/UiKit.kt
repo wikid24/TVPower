@@ -54,6 +54,10 @@ internal fun ComponentActivity.showManagedDialog(dialog: Dialog): Boolean {
  */
 internal object UiKit {
 
+    /** Responsive modal dialog width: 92% of screen width capped at [maxDp] so tablets/landscape stay readable. */
+    fun modalDialogWidthPx(context: Context, maxDp: Int = 480): Int =
+        minOf((context.resources.displayMetrics.widthPixels * 0.92f).toInt(), context.dp(maxDp))
+
     fun roundedBg(
         fillColor: Int,
         radiusPx: Float,

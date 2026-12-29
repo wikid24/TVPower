@@ -34,6 +34,7 @@ import android.widget.Toast
 import android.app.AlertDialog
 import androidx.core.widget.doAfterTextChanged
 import com.nic.lgpower.R
+import com.nic.lgpower.ui.localizedLabel
 import com.nic.lgpower.core.AppExecutors
 import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
@@ -1268,7 +1269,7 @@ internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
                     } else {
                         Toast.makeText(
                             this,
-                            getString(R.string.pc_action_requires_wifi_fmt, sys.label),
+                            getString(R.string.pc_action_requires_wifi_fmt, sys.localizedLabel(this)),
                             Toast.LENGTH_SHORT,
                         ).show()
                     }

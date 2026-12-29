@@ -181,6 +181,7 @@ pub enum Str {
     MenuGamepadDriverInstall,
     MenuLockPairings,
     MenuDisableSharing,
+    MenuEnableSharing,
     MenuOpenShareFolder,
     MenuChooseShareFolder,
     MenuReceivingFile,
@@ -250,6 +251,7 @@ pub enum Str {
     DialogUpdateAvailManualBody,
     DialogUpdateAvailPromptBody,
     DialogUpdateFailTitle,
+    DialogUpdateCancelled,
     DialogUpdateDownloadFailed,
     DialogUpdateInvalidExe,
 
@@ -376,6 +378,7 @@ fn translate_en(key: Str) -> &'static str {
         Str::MenuGamepadDriverInstall => "Xbox 360 Gamepad Driver (Install ViGEmBus)…",
         Str::MenuLockPairings => "Lock New Pairings",
         Str::MenuDisableSharing => "Disable Sharing",
+        Str::MenuEnableSharing => "Enable Sharing",
         Str::MenuOpenShareFolder => "Open Share Folder",
         Str::MenuChooseShareFolder => "Choose Share Folder…",
         Str::MenuReceivingFile => "Receiving {0}/{1}: {2} ({3}%)",
@@ -441,6 +444,7 @@ fn translate_en(key: Str) -> &'static str {
         Str::DialogUpdateAvailManualBody => "TV Power v{0} is available (installed: v{1}).\n\nDownload it from:\n{2}",
         Str::DialogUpdateAvailPromptBody => "A new version of TV Power PC Server is available!\n\nInstalled: v{0}\nAvailable: v{1}\n\nDownload and install the update now?",
         Str::DialogUpdateFailTitle => "TV Power PC Server — Update Failed",
+        Str::DialogUpdateCancelled => "Update cancelled or administrator approval was declined.",
         Str::DialogUpdateDownloadFailed => "Download failed:\n{0}",
         Str::DialogUpdateInvalidExe => "Downloaded file did not verify as a valid Windows executable.",
 
@@ -513,6 +517,7 @@ fn translate_fr(key: Str) -> &'static str {
         Str::MenuGamepadDriverInstall => "Pilote manette Xbox 360 (Installer ViGEmBus)…",
         Str::MenuLockPairings => "Verrouiller les nouveaux appairages",
         Str::MenuDisableSharing => "Désactiver le partage",
+        Str::MenuEnableSharing => "Activer le partage",
         Str::MenuOpenShareFolder => "Ouvrir le dossier partagé",
         Str::MenuChooseShareFolder => "Choisir le dossier partagé…",
         Str::MenuReceivingFile => "Réception {0}/{1} : {2} ({3} %)",
@@ -578,6 +583,7 @@ fn translate_fr(key: Str) -> &'static str {
         Str::DialogUpdateAvailManualBody => "TV Power v{0} est disponible (installée : v{1}).\n\nTéléchargez-la depuis :\n{2}",
         Str::DialogUpdateAvailPromptBody => "Une nouvelle version de TV Power PC Server est disponible !\n\nInstallée : v{0}\nDisponible : v{1}\n\nTélécharger et installer la mise à jour maintenant ?",
         Str::DialogUpdateFailTitle => "TV Power PC Server — Échec de la mise à jour",
+        Str::DialogUpdateCancelled => "Mise à jour annulée ou approbation administrateur refusée.",
         Str::DialogUpdateDownloadFailed => "Échec du téléchargement :\n{0}",
         Str::DialogUpdateInvalidExe => "Le fichier téléchargé n'est pas un exécutable Windows valide.",
 

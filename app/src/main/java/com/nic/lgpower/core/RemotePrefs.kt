@@ -8,6 +8,7 @@ import android.content.SharedPreferences
  */
 object RemotePrefs {
     const val PREF_PAD_INSTEAD_OF_DPAD = "touchpad_instead_of_dpad"
+    const val PREF_DEFAULT_NAV_PAD = "default_nav_pad"
     const val PREF_FULLSCREEN_TOUCHPAD = "fullscreen_touchpad"
     const val PREF_TOUCHPAD_HAPTIC = "touchpad_haptic"
     const val PREF_SWIPE_PAD_HAPTIC = "swipe_pad_haptic"

@@ -20,6 +20,8 @@ class DeviceCapabilitiesTest {
         assertTrue(TvStore.TYPE_VIZIO in types)
         assertTrue(TvStore.TYPE_SONY in types)
         assertTrue(TvStore.TYPE_KODI in types)
+        assertTrue(TvStore.TYPE_PLEX in types)
+        assertTrue(TvStore.TYPE_JELLYFIN in types)
         assertTrue(TvStore.TYPE_BT_PC in types)
         assertTrue(TvStore.TYPE_WIFI_PC in types)
         assertTrue(TvStore.TYPE_SMART_HOME in types)
@@ -37,6 +39,8 @@ class DeviceCapabilitiesTest {
         assertFalse(DeviceCapabilities.forType(TvStore.TYPE_VIZIO).supportsPointerTouchpad)
         assertFalse(DeviceCapabilities.forType(TvStore.TYPE_SONY).supportsPointerTouchpad)
         assertFalse(DeviceCapabilities.forType(TvStore.TYPE_KODI).supportsPointerTouchpad)
+        assertFalse(DeviceCapabilities.forType(TvStore.TYPE_PLEX).supportsPointerTouchpad)
+        assertFalse(DeviceCapabilities.forType(TvStore.TYPE_JELLYFIN).supportsPointerTouchpad)
     }
 
     @Test

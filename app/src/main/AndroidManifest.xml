@@ -84,6 +84,7 @@
         <!-- First-time setup / pairing -->
         <activity
             android:name=".ui.setup.SetupActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false"
             android:label="@string/manifest_label_setup"
             android:windowSoftInputMode="adjustResize|stateHidden" />

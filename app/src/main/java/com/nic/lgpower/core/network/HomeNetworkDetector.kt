@@ -82,10 +82,13 @@ object HomeNetworkDetector {
     private val monitorLock = Any()
     private val monitorRegistered = AtomicBoolean(false)
     @Volatile private var activeCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var activeVpnCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var activeWifiCallback: ConnectivityManager.NetworkCallback? = null
     private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
     @Volatile private var pendingRefreshRunnable: Runnable? = null
     @Volatile private var lastMonitorNetKey: String? = null
     @Volatile private var lastMonitorTransportKey: String? = null
+    @Volatile private var lastDefaultCbKey: String? = null
     @Volatile private var lastMonitorVpn: Boolean = false
 
     internal fun formatTransportKey(handle: Long, onWifi: Boolean, onVpn: Boolean): String =
@@ -347,15 +350,18 @@ object HomeNetworkDetector {
 
         if (!hasVpn) {
             val matchesSubnet = targetIps.isEmpty() || targetIps.any { ip ->
-                snap.subnets.any { (localIp, prefix) -> isSameSubnet(localIp, prefix, ip) }
+                // Non-IPv4 targets (IPv6 literals or mDNS `.local` hostnames) cannot be matched by
+                // IPv4 subnet math alone; let the async probe verify reachability on Wi-Fi.
+                ':' in ip || ip.endsWith(".local", ignoreCase = true) ||
+                    snap.subnets.any { (localIp, prefix) -> isSameSubnet(localIp, prefix, ip) }
             }
             if (!matchesSubnet) return false
         }
 
         val probeFp = if (hasVpn) "vpn:${snap.fingerprint.orEmpty()}" else snap.fingerprint
         synchronized(probeLock) {
-            val fresh = cachedProbeFingerprint == probeFp &&
-                (System.currentTimeMillis() - cachedProbeTimeMs) < PROBE_CACHE_TTL_MS
+            val elapsed = System.currentTimeMillis() - cachedProbeTimeMs
+            val fresh = cachedProbeFingerprint == probeFp && elapsed in 0 until PROBE_CACHE_TTL_MS
             return !fresh
         }
     }
@@ -490,10 +496,8 @@ object HomeNetworkDetector {
                 TvStore.TYPE_VIZIO -> out.add(ip to 7345)
                 TvStore.TYPE_SONY -> out.add(ip to 80)
                 TvStore.TYPE_KODI -> {
-                    val colon = ip.lastIndexOf(':')
-                    val host = if (colon > 0) ip.substring(0, colon) else ip
-                    val port = if (colon > 0) ip.substring(colon + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: 8080 else 8080
-                    out.add(host to port)
+                    val ep = com.nic.lgpower.devices.kodi.KodiProto.parseEndpoint(ip)
+                    if (ep != null) out.add(ep.host to ep.port)
                 }
                 TvStore.TYPE_PLEX -> {
                     val ep = com.nic.lgpower.devices.plex.PlexProto.parseEndpoint(ip)
@@ -516,11 +520,21 @@ object HomeNetworkDetector {
     }
 
     private fun probeTcpPort(network: Network?, ip: String, port: Int, timeoutMs: Int): Boolean {
+        if (!LanHostValidator.isPrivateLanHost(ip) || port !in 1..65535) return false
         return try {
+            val resolvedAddrs = if (network != null) {
+                network.getAllByName(ip)
+            } else {
+                java.net.InetAddress.getAllByName(ip)
+            }
+            val safeAddr = resolvedAddrs.firstOrNull { addr ->
+                val raw = addr.hostAddress?.substringBefore('%')?.trim().orEmpty()
+                raw.isNotEmpty() && LanHostValidator.isPrivateLanHost(raw)
+            } ?: return false
             val socket = Socket()
             try {
                 network?.let { runCatching { it.bindSocket(socket) } }
-                socket.connect(InetSocketAddress(ip, port), timeoutMs)
+                socket.connect(InetSocketAddress(safeAddr, port), timeoutMs)
                 true
             } finally {
                 runCatching { socket.close() }
@@ -564,46 +578,97 @@ object HomeNetworkDetector {
             val initialHandle = initialSnap.network?.networkHandle ?: 0L
             lastMonitorVpn = initialOnVpn
             lastMonitorTransportKey = formatTransportKey(initialHandle, initialOnWifi, initialOnVpn)
+            lastDefaultCbKey = null
             lastMonitorNetKey = formatNetworkKey(initialHandle, initialOnWifi, initialOnVpn, initialSnap.fingerprint)
 
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) = scheduleRefreshIfChanged(appCtx)
-                override fun onLost(network: Network) = scheduleRefreshIfChanged(appCtx, force = true)
+                override fun onLost(network: Network) {
+                    synchronized(monitorLock) { lastDefaultCbKey = null }
+                    scheduleRefreshIfChanged(appCtx, force = true)
+                }
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                    // Zero-IPC fast path: Wi-Fi RSSI / cellular signal ticks fire frequently on the same
-                    // network. Keep the exact same 3-part format as computeMonitorNetworkKey so steady-state
-                    // RSSI ticks never mismatch and trigger Binder IPCs.
+                    // Zero-IPC fast path: track the raw default-network callback key independently
+                    // from the synthesized LAN+VPN key so VPN-over-Wi-Fi RSSI ticks never mismatch
+                    // and churn Binder IPCs.
                     val isVpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
                     val hasLan = !isVpn &&
                         (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
                             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
-                    val effectiveHandle = if (hasLan) network.networkHandle else 0L
-                    val effectiveVpn = if (isVpn) true else lastMonitorVpn
-                    val transportKey = formatTransportKey(effectiveHandle, hasLan, effectiveVpn)
-                    if (transportKey != lastMonitorTransportKey) {
-                        lastMonitorTransportKey = transportKey
+                    val cbKey = "${network.networkHandle}:$hasLan:$isVpn"
+                    val changed = synchronized(monitorLock) {
+                        if (cbKey != lastDefaultCbKey) {
+                            lastDefaultCbKey = cbKey
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    if (changed) {
                         scheduleRefreshIfChanged(appCtx)
                     }
                 }
                 override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-                    // Use the already-provided LinkProperties directly (zero extra Binder IPC)
-                    val onWifi = lastMonitorTransportKey?.startsWith("${network.networkHandle}:true:") == true ||
+                    // Only compute a LAN fingerprint when this callback is for the actual Wi-Fi/Ethernet
+                    // network; never fabricate an offline key from VPN/cellular LinkProperties updates
+                    // while underlying Wi-Fi may still be connected.
+                    val cachedTransport = synchronized(monitorLock) { lastMonitorTransportKey }
+                    val isLanNet = cachedTransport?.startsWith("${network.networkHandle}:true:") == true ||
                         LanNetwork.get(appCtx)?.networkHandle == network.networkHandle
-                    val onVpn = lastMonitorVpn
-                    if (!onWifi) {
-                        val offlineKey = formatNetworkKey(0L, false, onVpn, null)
-                        if (lastMonitorNetKey != offlineKey) {
-                            lastMonitorNetKey = offlineKey
-                            lastMonitorTransportKey = formatTransportKey(0L, false, onVpn)
-                            scheduleRefresh(appCtx)
-                        }
+                    if (!isLanNet) {
+                        scheduleRefreshIfChanged(appCtx)
                         return
                     }
                     val snap = buildSnapshotFromLinkProperties(network, linkProperties)
-                    val key = formatNetworkKey(network.networkHandle, true, onVpn, snap.fingerprint)
-                    if (key != lastMonitorNetKey) {
-                        lastMonitorNetKey = key
-                        lastMonitorTransportKey = formatTransportKey(network.networkHandle, true, onVpn)
+                    val shouldRefresh = synchronized(monitorLock) {
+                        val onVpn = lastMonitorVpn
+                        val key = formatNetworkKey(network.networkHandle, true, onVpn, snap.fingerprint)
+                        if (key != lastMonitorNetKey) {
+                            lastMonitorNetKey = key
+                            lastMonitorTransportKey = formatTransportKey(network.networkHandle, true, onVpn)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    if (shouldRefresh) {
+                        scheduleRefresh(appCtx)
+                    }
+                }
+            }
+            val vpnCallback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    synchronized(monitorLock) { lastDefaultCbKey = null }
+                    scheduleRefreshIfChanged(appCtx)
+                }
+                override fun onLost(network: Network) {
+                    synchronized(monitorLock) { lastDefaultCbKey = null }
+                    scheduleRefreshIfChanged(appCtx, force = true)
+                }
+            }
+            // Dedicated Wi-Fi/Ethernet callback so switching between Wi-Fi and cellular under a
+            // persistent VPN (where the default network stays the VPN interface) still updates state.
+            val wifiCallback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    scheduleRefreshIfChanged(appCtx)
+                }
+                override fun onLost(network: Network) {
+                    scheduleRefreshIfChanged(appCtx, force = true)
+                }
+                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                    val snap = buildSnapshotFromLinkProperties(network, linkProperties)
+                    val shouldRefresh = synchronized(monitorLock) {
+                        val onVpn = lastMonitorVpn
+                        val key = formatNetworkKey(network.networkHandle, true, onVpn, snap.fingerprint)
+                        if (key != lastMonitorNetKey) {
+                            lastMonitorNetKey = key
+                            lastMonitorTransportKey = formatTransportKey(network.networkHandle, true, onVpn)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    if (shouldRefresh) {
                         scheduleRefresh(appCtx)
                     }
                 }
@@ -611,9 +676,26 @@ object HomeNetworkDetector {
             try {
                 cm.registerDefaultNetworkCallback(callback)
                 activeCallback = callback
+                val vpnReq = android.net.NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .build()
+                runCatching {
+                    cm.registerNetworkCallback(vpnReq, vpnCallback)
+                    activeVpnCallback = vpnCallback
+                }
+                val wifiReq = android.net.NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .build()
+                runCatching {
+                    cm.registerNetworkCallback(wifiReq, wifiCallback)
+                    activeWifiCallback = wifiCallback
+                }
                 monitorRegistered.set(true)
             } catch (_: Exception) {
                 activeCallback = null
+                activeVpnCallback = null
+                activeWifiCallback = null
                 monitorRegistered.set(false)
             }
         }
@@ -621,20 +703,27 @@ object HomeNetworkDetector {
 
     fun unregisterNetworkMonitor(context: Context) {
         val cb: ConnectivityManager.NetworkCallback?
+        val vpnCb: ConnectivityManager.NetworkCallback?
+        val wifiCb: ConnectivityManager.NetworkCallback?
         synchronized(monitorLock) {
             if (!monitorRegistered.compareAndSet(true, false)) return
             cb = activeCallback
+            vpnCb = activeVpnCallback
+            wifiCb = activeWifiCallback
             activeCallback = null
+            activeVpnCallback = null
+            activeWifiCallback = null
             lastMonitorNetKey = null
             lastMonitorTransportKey = null
+            lastDefaultCbKey = null
             lastMonitorVpn = false
             pendingRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
             pendingRefreshRunnable = null
         }
-        if (cb != null) {
-            val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            runCatching { cm?.unregisterNetworkCallback(cb) }
-        }
+        val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (cb != null) runCatching { cm?.unregisterNetworkCallback(cb) }
+        if (vpnCb != null) runCatching { cm?.unregisterNetworkCallback(vpnCb) }
+        if (wifiCb != null) runCatching { cm?.unregisterNetworkCallback(wifiCb) }
     }
 
     private fun computeMonitorNetworkKey(appCtx: Context): String {
@@ -642,16 +731,27 @@ object HomeNetworkDetector {
         val onWifi = snap.network != null
         val onVpn = LanNetwork.hasActiveVpn(appCtx)
         val handle = snap.network?.networkHandle ?: 0L
-        lastMonitorVpn = onVpn
-        lastMonitorTransportKey = formatTransportKey(handle, onWifi, onVpn)
+        synchronized(monitorLock) {
+            lastMonitorVpn = onVpn
+            lastMonitorTransportKey = formatTransportKey(handle, onWifi, onVpn)
+        }
         return formatNetworkKey(handle, onWifi, onVpn, snap.fingerprint)
     }
 
     private fun scheduleRefreshIfChanged(appCtx: Context, force: Boolean = false) {
+        LanNetwork.invalidateTetheredCache()
         val key = computeMonitorNetworkKey(appCtx)
-        if (!force && key == lastMonitorNetKey) return
-        lastMonitorNetKey = key
-        scheduleRefresh(appCtx)
+        val shouldSchedule = synchronized(monitorLock) {
+            if (!force && key == lastMonitorNetKey) {
+                false
+            } else {
+                lastMonitorNetKey = key
+                true
+            }
+        }
+        if (shouldSchedule) {
+            scheduleRefresh(appCtx)
+        }
     }
 
     private fun scheduleRefresh(appCtx: Context) {

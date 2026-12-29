@@ -203,6 +203,18 @@ private fun SettingsActivity.openMiniRemoteButtonsSheet() {
         QuickAccessPrefs.padModeFullLabel(this, QuickAccessPrefs.getInAppPreferredPadMode(prefs, it), miniCaps)
     }
 
+    val scrollMaxPx = (resources.displayMetrics.heightPixels * 0.58f).toInt()
+    val scrollView = UiKit.maxHeightScrollView(this, scrollMaxPx)
+    val listContainer = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        )
+    }
+    scrollView.addView(listContainer)
+    root.addView(scrollView)
+
     allowedOptions.forEach { action ->
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -259,7 +271,7 @@ private fun SettingsActivity.openMiniRemoteButtonsSheet() {
         row.addView(labelCol)
         row.addView(sw)
         row.setOnClickListener { sw.toggle() }
-        root.addView(row)
+        listContainer.addView(row)
     }
 
     root.addView(TextView(this).apply {
@@ -278,7 +290,7 @@ private fun SettingsActivity.openMiniRemoteButtonsSheet() {
         setOnClickListener {
             val ordered = QuickAccessPrefs.MiniAction.entries.filter { it in selected }
             QuickAccessPrefs.setMiniRemoteButtons(prefs, ordered)
-            NotificationMiniRemote.sync(this@openMiniRemoteButtonsSheet, prefs)
+            QuickAccessPrefs.notifyActiveDeviceChanged(this@openMiniRemoteButtonsSheet, prefs)
             refreshQuickAccessUi()
             sheet.dismiss()
         }

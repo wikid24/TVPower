@@ -69,21 +69,28 @@ pub struct AuthStore {
 impl AuthStore {
     pub fn new(tokens_path: PathBuf) -> Self {
         let mut set = HashSet::new();
-        if let Ok(contents) = fs::read_to_string(&tokens_path) {
-            for line in contents.lines() {
-                let t = line.trim();
-                if t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()) && set.len() < MAX_PAIRED_TOKENS {
-                    set.insert(t.to_string());
+        if Self::is_safe_path(&tokens_path) {
+            if let Ok(contents) = fs::read_to_string(&tokens_path) {
+                for line in contents.lines() {
+                    let t = line.trim();
+                    if t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()) && set.len() < MAX_PAIRED_TOKENS {
+                        set.insert(t.to_string());
+                    }
                 }
             }
         }
         let v2_pins_path = tokens_path.with_file_name("tokens_v2.txt");
         let mut v2_set = HashSet::new();
-        if let Ok(contents) = fs::read_to_string(&v2_pins_path) {
-            for line in contents.lines() {
-                let h = line.trim();
-                if h.len() == 32 && h.bytes().all(|b| b.is_ascii_hexdigit()) {
-                    v2_set.insert(h.to_string());
+        if Self::is_safe_path(&v2_pins_path) {
+            if let Ok(contents) = fs::read_to_string(&v2_pins_path) {
+                for line in contents.lines() {
+                    let h = line.trim();
+                    if h.len() == 32
+                        && h.bytes().all(|b| b.is_ascii_hexdigit())
+                        && v2_set.len() < MAX_PAIRED_TOKENS
+                    {
+                        v2_set.insert(h.to_string());
+                    }
                 }
             }
         }
@@ -122,30 +129,30 @@ impl AuthStore {
 
     /// Issues (or reuses an unexpired) 6-digit pairing PIN unless pairing is locked, the requester
     /// IP was declined, or a cooldown is active. Returns `Ok((pin, is_new_pin))`.
+    /// Lock ordering invariant: always lock `pin_state` before `ip_limits`.
     pub fn try_issue_pin_for_ip(&self, ip: IpAddr) -> Result<(String, bool), PairDenied> {
         if self.pairing_locked.load(Ordering::Acquire) && self.paired_count() > 0 {
             return Err(PairDenied::Locked);
         }
         let now = Instant::now();
-        {
-            let mut limits = self.ip_limits.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(entry) = limits.get(&ip) {
-                if let Some(until) = entry.blocked_until {
-                    if now < until {
-                        return Err(PairDenied::Blocked(until.saturating_duration_since(now)));
-                    }
+        let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut limits = self.ip_limits.lock().unwrap_or_else(|e| e.into_inner());
+
+        if let Some(entry) = limits.get(&ip) {
+            if let Some(until) = entry.blocked_until {
+                if now < until {
+                    return Err(PairDenied::Blocked(until.saturating_duration_since(now)));
                 }
             }
-            if limits.len() >= MAX_TRACKED_IPS {
-                limits.retain(|_, v| {
-                    v.blocked_until.is_some_and(|u| now < u)
-                        || v.last_new_pin_at
-                            .is_some_and(|t| now.saturating_duration_since(t) < PER_IP_NEW_PIN_COOLDOWN)
-                });
-            }
+        }
+        if limits.len() >= MAX_TRACKED_IPS {
+            limits.retain(|_, v| {
+                v.blocked_until.is_some_and(|u| now < u)
+                    || v.last_new_pin_at
+                        .is_some_and(|t| now.saturating_duration_since(t) < PER_IP_NEW_PIN_COOLDOWN)
+            });
         }
 
-        let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(until) = guard.locked_until {
             if now < until {
                 return Err(PairDenied::Cooldown(until.saturating_duration_since(now)));
@@ -165,24 +172,21 @@ impl AuthStore {
         }
 
         // Enforce per-IP cooldown before minting a brand-new PIN (prevents expiry-loop spam)
-        {
-            let mut limits = self.ip_limits.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(entry) = limits.get(&ip) {
-                if let Some(last) = entry.last_new_pin_at {
-                    let elapsed = now.saturating_duration_since(last);
-                    if elapsed < PER_IP_NEW_PIN_COOLDOWN {
-                        return Err(PairDenied::Cooldown(PER_IP_NEW_PIN_COOLDOWN - elapsed));
-                    }
+        if let Some(entry) = limits.get(&ip) {
+            if let Some(last) = entry.last_new_pin_at {
+                let elapsed = now.saturating_duration_since(last);
+                if elapsed < PER_IP_NEW_PIN_COOLDOWN {
+                    return Err(PairDenied::Cooldown(PER_IP_NEW_PIN_COOLDOWN - elapsed));
                 }
             }
-            limits.insert(
-                ip,
-                IpPairLimit {
-                    last_new_pin_at: Some(now),
-                    blocked_until: None,
-                },
-            );
         }
+        limits.insert(
+            ip,
+            IpPairLimit {
+                last_new_pin_at: Some(now),
+                blocked_until: None,
+            },
+        );
 
         // Rejection sampling avoids modulo bias across 000000..=999999
         let n = random_u32_uniform(1_000_000);
@@ -197,11 +201,10 @@ impl AuthStore {
     }
 
     /// Cancels the active PIN and blocks the requesting IP for 15 minutes.
+    /// Lock ordering invariant: `pin_state` before `ip_limits`.
     pub fn decline_active_pin(&self) -> Option<IpAddr> {
-        let requester = {
-            let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
-            guard.pending.take().and_then(|p| p.requester_ip)
-        };
+        let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
+        let requester = guard.pending.take().and_then(|p| p.requester_ip);
         if let Some(ip) = requester {
             let now = Instant::now();
             let mut limits = self.ip_limits.lock().unwrap_or_else(|e| e.into_inner());
@@ -273,6 +276,7 @@ impl AuthStore {
 
     fn verify_pin_inner(&self, caller_ip: Option<IpAddr>, pin: &str) -> Option<String> {
         let now = Instant::now();
+        let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ip) = caller_ip {
             let limits = self.ip_limits.lock().unwrap_or_else(|e| e.into_inner());
             if limits
@@ -283,7 +287,6 @@ impl AuthStore {
                 return None;
             }
         }
-        let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(until) = guard.locked_until {
             if now < until {
                 return None;
@@ -412,27 +415,31 @@ impl AuthStore {
     /// Windows Service uninstaller copies paired tokens back into the user's token file).
     #[allow(dead_code)]
     pub fn reload_from_disk(&self) {
-        if let Ok(contents) = fs::read_to_string(&self.tokens_path) {
-            let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
-            for line in contents.lines() {
-                let t = line.trim();
-                if t.len() == 64
-                    && t.bytes().all(|b| b.is_ascii_hexdigit())
-                    && tokens.len() < MAX_PAIRED_TOKENS
-                {
-                    tokens.insert(t.to_string());
+        if Self::is_safe_path(&self.tokens_path) {
+            if let Ok(contents) = fs::read_to_string(&self.tokens_path) {
+                let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
+                for line in contents.lines() {
+                    let t = line.trim();
+                    if t.len() == 64
+                        && t.bytes().all(|b| b.is_ascii_hexdigit())
+                        && tokens.len() < MAX_PAIRED_TOKENS
+                    {
+                        tokens.insert(t.to_string());
+                    }
                 }
             }
         }
-        if let Ok(v2_contents) = fs::read_to_string(&self.v2_pins_path) {
-            let mut pins = self.v2_tokens.lock().unwrap_or_else(|e| e.into_inner());
-            for line in v2_contents.lines() {
-                let id = line.trim();
-                if id.len() == 32
-                    && id.bytes().all(|b| b.is_ascii_hexdigit())
-                    && pins.len() < MAX_PAIRED_TOKENS
-                {
-                    pins.insert(id.to_string());
+        if Self::is_safe_path(&self.v2_pins_path) {
+            if let Ok(v2_contents) = fs::read_to_string(&self.v2_pins_path) {
+                let mut pins = self.v2_tokens.lock().unwrap_or_else(|e| e.into_inner());
+                for line in v2_contents.lines() {
+                    let id = line.trim();
+                    if id.len() == 32
+                        && id.bytes().all(|b| b.is_ascii_hexdigit())
+                        && pins.len() < MAX_PAIRED_TOKENS
+                    {
+                        pins.insert(id.to_string());
+                    }
                 }
             }
         }
@@ -443,6 +450,9 @@ impl AuthStore {
     /// and V2-pinned without re-pairing.
     #[allow(dead_code)]
     pub fn merge_from_file(&self, other_path: &std::path::Path) {
+        if !Self::is_safe_path(other_path) {
+            return;
+        }
         if let Ok(contents) = fs::read_to_string(other_path) {
             let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
             let mut added = false;
@@ -461,23 +471,44 @@ impl AuthStore {
             }
         }
         let other_v2 = other_path.with_file_name("tokens_v2.txt");
-        if let Ok(v2_contents) = fs::read_to_string(&other_v2) {
-            let mut pins = self.v2_tokens.lock().unwrap_or_else(|e| e.into_inner());
-            let mut added_v2 = false;
-            for line in v2_contents.lines() {
-                let id = line.trim();
-                if id.len() == 32
-                    && id.bytes().all(|b| b.is_ascii_hexdigit())
-                    && (pins.contains(id) || pins.len() < MAX_PAIRED_TOKENS)
-                    && pins.insert(id.to_string())
-                {
-                    added_v2 = true;
+        if Self::is_safe_path(&other_v2) {
+            if let Ok(v2_contents) = fs::read_to_string(&other_v2) {
+                let mut pins = self.v2_tokens.lock().unwrap_or_else(|e| e.into_inner());
+                let mut added_v2 = false;
+                for line in v2_contents.lines() {
+                    let id = line.trim();
+                    if id.len() == 32
+                        && id.bytes().all(|b| b.is_ascii_hexdigit())
+                        && (pins.contains(id) || pins.len() < MAX_PAIRED_TOKENS)
+                        && pins.insert(id.to_string())
+                    {
+                        added_v2 = true;
+                    }
+                }
+                if added_v2 {
+                    self.save_v2_pins_locked(&pins);
                 }
             }
-            if added_v2 {
-                self.save_v2_pins_locked(&pins);
+        }
+    }
+
+    fn is_safe_path(path: &std::path::Path) -> bool {
+        let mut probe = PathBuf::new();
+        for comp in path.components() {
+            probe.push(comp);
+            if matches!(comp, std::path::Component::Prefix(_) | std::path::Component::RootDir) {
+                continue;
+            }
+            if let Ok(meta) = fs::symlink_metadata(&probe) {
+                if crate::sharing::is_trusted_os_root_symlink(&probe, &meta) {
+                    continue;
+                }
+                if crate::sharing::is_unsafe_reparse_or_symlink(&probe, &meta) {
+                    return false;
+                }
             }
         }
+        true
     }
 
     pub fn paired_count(&self) -> usize {
@@ -493,13 +524,23 @@ impl AuthStore {
     }
 
     fn write_lines_safely(&self, path: &PathBuf, lines: &HashSet<String>) {
+        // Verify existing path ancestors BEFORE creating directories or mutating permissions.
+        if !Self::is_safe_path(path) {
+            return;
+        }
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
+            if !Self::is_safe_path(path) {
+                return;
+            }
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
             }
+        }
+        if !Self::is_safe_path(path) {
+            return;
         }
         let mut body = String::new();
         for t in lines {
@@ -510,35 +551,46 @@ impl AuthStore {
         {
             use std::io::Write;
             use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-            if let Ok(meta) = fs::symlink_metadata(path) {
-                if meta.file_type().is_symlink() {
-                    return;
-                }
-            }
-            if let Ok(mut f) = fs::OpenOptions::new()
-                .create(true)
+            let nonce = &generate_secret_hex()[..12];
+            let stem = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("tokens.txt");
+            let tmp = path.with_file_name(format!(".{}.{}.tmp", stem, nonce));
+            let wrote = fs::OpenOptions::new()
+                .create_new(true)
                 .write(true)
-                .truncate(true)
                 .mode(0o600)
-                .open(path)
-            {
-                let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
-                let _ = f.write_all(body.as_bytes());
+                .open(&tmp)
+                .and_then(|mut f| {
+                    f.write_all(body.as_bytes())?;
+                    f.sync_all()
+                });
+            if wrote.is_ok() {
+                let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+                if fs::rename(&tmp, path).is_err() {
+                    let _ = fs::remove_file(&tmp);
+                }
+            } else {
+                let _ = fs::remove_file(&tmp);
             }
             return;
         }
         #[cfg(windows)]
         {
-            use std::os::windows::fs::MetadataExt;
-            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-            if let Ok(meta) = fs::symlink_metadata(path) {
-                if meta.file_type().is_symlink()
-                    || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
-                {
-                    return;
+            use std::io::Write;
+            // Write in-place + fsync to preserve explicit SYSTEM-only Windows Service DACLs
+            // on %ProgramData%\TVPowerServer\tokens.txt across saves.
+            if let Ok(mut f) = fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .open(path)
+            {
+                if f.write_all(body.as_bytes()).is_ok() {
+                    let _ = f.sync_all();
                 }
             }
-            let _ = fs::write(path, body);
         }
         #[cfg(not(any(unix, windows)))]
         {

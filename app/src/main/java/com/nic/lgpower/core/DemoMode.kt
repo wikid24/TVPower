@@ -9,7 +9,7 @@ import com.nic.lgpower.devices.smarthome.SmartHomeStore
 import com.nic.lgpower.devices.smarthome.SmartScene
 
 /**
- * Developer Preview / Demo Mode: seeds realistic offline sample devices for all 12 supported
+ * Developer Preview / Demo Mode: seeds realistic offline sample devices for all 15 supported
  * ecosystems so layouts, extra buttons, pickers, numpads, Settings pages, and home-screen widgets
  * can be previewed without owning every physical device.
  *

@@ -390,60 +390,78 @@ def self_test(binary: str, expect_uinput: bool):
             token_file = os.path.join(token_dir, "tokens.txt")
 
         os.makedirs(token_dir, mode=0o700, exist_ok=True)
+        v2_pins_file = os.path.join(token_dir, "tokens_v2.txt")
         prev_tokens = None
+        prev_v2_pins = None
         if is_root and os.path.exists(token_file):
             with open(token_file, "r", encoding="utf-8") as f:
                 prev_tokens = f.read()
-        with open(token_file, "w", encoding="utf-8") as f:
-            f.write(test_token + "\n")
-        os.chmod(token_file, 0o600)
+        if is_root and os.path.exists(v2_pins_file):
+            with open(v2_pins_file, "r", encoding="utf-8") as f:
+                prev_v2_pins = f.read()
 
-        env = os.environ.copy()
-        env["HOME"] = tmp_home
-        env["XDG_CONFIG_HOME"] = os.path.join(tmp_home, ".config")
-        proc = subprocess.Popen(
-            [binary, "--headless"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
-            env=env,
-        )
-        lines = []
-        host_box = []
-        ready_ev = threading.Event()
-
-        def reader():
-            assert proc.stdout is not None
-            for line in proc.stdout:
-                lines.append(line.rstrip())
-                print(f"[server] {line.rstrip()}", flush=True)
-                if "listening on" in line.lower():
-                    hm = re.search(r"listening on\s+(\d+\.\d+\.\d+\.\d+)", line, re.IGNORECASE)
-                    if hm:
-                        host_box.append(hm.group(1))
-                    ready_ev.set()
-
-        t = threading.Thread(target=reader, daemon=True)
-        t.start()
+        proc = None
         try:
+            with open(token_file, "w", encoding="utf-8") as f:
+                f.write(test_token + "\n")
+            os.chmod(token_file, 0o600)
+
+            env = os.environ.copy()
+            env["HOME"] = tmp_home
+            env["XDG_CONFIG_HOME"] = os.path.join(tmp_home, ".config")
+            proc = subprocess.Popen(
+                [binary, "--headless"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                env=env,
+            )
+            lines = []
+            host_box = []
+            ready_ev = threading.Event()
+
+            def reader():
+                assert proc is not None and proc.stdout is not None
+                for line in proc.stdout:
+                    lines.append(line.rstrip())
+                    print(f"[server] {line.rstrip()}", flush=True)
+                    if "listening on" in line.lower():
+                        hm = re.search(r"listening on\s+(\d+\.\d+\.\d+\.\d+)", line, re.IGNORECASE)
+                        if hm:
+                            host_box.append(hm.group(1))
+                        ready_ev.set()
+
+            t = threading.Thread(target=reader, daemon=True)
+            t.start()
             if not ready_ev.wait(timeout=8.0):
                 raise RuntimeError("Server did not start listening. Output:\n" + "\n".join(lines))
             target_host = host_box[0] if host_box else "127.0.0.1"
             verify_discovery_and_local_pair_blocked(target_host)
             run_full(target_host, test_token, expect_uinput=expect_uinput, check_apps=True)
         finally:
-            proc.terminate()
-            try:
-                proc.wait(timeout=5.0)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+            if proc is not None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5.0)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
             if is_root:
                 if prev_tokens is not None:
                     with open(token_file, "w", encoding="utf-8") as f:
                         f.write(prev_tokens)
+                    os.chmod(token_file, 0o600)
                 elif os.path.exists(token_file):
                     os.remove(token_file)
+                if prev_v2_pins is not None:
+                    with open(v2_pins_file, "w", encoding="utf-8") as f:
+                        f.write(prev_v2_pins)
+                    os.chmod(v2_pins_file, 0o600)
+                elif os.path.exists(v2_pins_file):
+                    try:
+                        os.remove(v2_pins_file)
+                    except OSError:
+                        pass
 
 
 if __name__ == "__main__":

@@ -67,9 +67,18 @@ fun PcShortcutStore.CategoryInfo.localizedLabel(context: Context): String {
 }
 
 fun PcShortcutStore.SystemAction.localizedLabel(context: Context): String = when (this) {
+    PcShortcutStore.SystemAction.DISPLAY_INTERNAL -> context.getString(R.string.pc_sys_display_internal)
+    PcShortcutStore.SystemAction.DISPLAY_CLONE -> context.getString(R.string.pc_sys_display_clone)
+    PcShortcutStore.SystemAction.DISPLAY_EXTEND -> context.getString(R.string.pc_sys_display_extend)
+    PcShortcutStore.SystemAction.DISPLAY_EXTERNAL -> context.getString(R.string.pc_sys_display_external)
+    PcShortcutStore.SystemAction.WAKE_ON_LAN -> context.getString(R.string.pc_sys_wol)
+    PcShortcutStore.SystemAction.LOCK -> context.getString(R.string.pc_sys_lock)
+    PcShortcutStore.SystemAction.SLEEP -> context.getString(R.string.pc_sys_sleep)
+    PcShortcutStore.SystemAction.MONITOR_OFF -> context.getString(R.string.pc_sys_monitor_off)
+    PcShortcutStore.SystemAction.REBOOT -> context.getString(R.string.pc_sys_reboot)
+    PcShortcutStore.SystemAction.SHUTDOWN -> context.getString(R.string.pc_sys_shutdown)
     PcShortcutStore.SystemAction.SEND_FILES -> context.getString(R.string.pc_action_send_files)
     PcShortcutStore.SystemAction.SHARE -> context.getString(R.string.common_share)
-    else -> label
 }
 
 fun WakeAction.Action.display(context: Context): String = when (kind) {

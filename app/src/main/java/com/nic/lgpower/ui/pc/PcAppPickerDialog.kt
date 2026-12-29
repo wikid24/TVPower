@@ -203,7 +203,7 @@ fun showPcAppPickerDialog(
         setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = 18f * d; setColor(theme.surfaceBg)
         })
-        setLayout((activity.resources.displayMetrics.widthPixels * 0.92f).toInt(), android.view.WindowManager.LayoutParams.WRAP_CONTENT)
+        setLayout(com.nic.lgpower.ui.views.UiKit.modalDialogWidthPx(activity), android.view.WindowManager.LayoutParams.WRAP_CONTENT)
         setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
     val retryBtn = android.widget.Button(activity).apply {
@@ -256,6 +256,7 @@ fun showPcAppPickerDialog(
 
     retryBtn.setOnClickListener { loadFromPc(forceReconnect = true) }
 
+    if (activity.isFinishing || activity.isDestroyed) return
     com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
     subtitleTv.text = activity.getString(R.string.pc_apps_pinned_hint_fmt, chosen.size)

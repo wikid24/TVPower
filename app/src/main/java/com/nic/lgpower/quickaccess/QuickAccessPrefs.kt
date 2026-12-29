@@ -254,7 +254,7 @@ object QuickAccessPrefs {
     const val KEY_KEEP_BT_WIDGET_CONNECTED = "bt_widget_keep_connected"
 
     // Per-device default in-app navigation pad ("dpad", "touchpad", "swipe") synced across app + widgets
-    const val PREF_DEFAULT_NAV_PAD = "default_nav_pad"
+    const val PREF_DEFAULT_NAV_PAD = com.nic.lgpower.core.RemotePrefs.PREF_DEFAULT_NAV_PAD
     private const val LEGACY_PREF_PAD_INSTEAD_OF_DPAD = "touchpad_instead_of_dpad"
 
     fun isAutoHideWhenAway(prefs: SharedPreferences): Boolean =
@@ -486,7 +486,7 @@ object QuickAccessPrefs {
      * refreshes Lock Screen Remote and all home-screen widgets off the UI thread.
      */
     fun notifyActiveDeviceChanged(context: Context, prefs: SharedPreferences) {
-        val appCtx = context.applicationContext
+        val appCtx = com.nic.lgpower.core.AppLocaleManager.localizedAppContext(context)
         AppExecutors.io { NotificationMiniRemote.sync(appCtx, prefs) }
         WidgetRenderer.refreshAllAsync(appCtx)
     }

@@ -165,22 +165,37 @@ object SettingsBackup {
             runCatching {
                 val arr = JSONArray(rawTvs)
                 val realArr = JSONArray()
-                var firstRealId: String? = null
+                var firstRealObj: JSONObject? = null
+                val realById = LinkedHashMap<String, JSONObject>()
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val id = obj.optString("id", "")
                     if (DemoMode.isDemoId(id)) continue
-                    if (firstRealId == null && id.isNotBlank()) firstRealId = id
+                    if (id.isNotBlank()) {
+                        if (firstRealObj == null) firstRealObj = obj
+                        realById[id] = obj
+                    }
                     realArr.put(obj)
                 }
                 sanitized["tvs"] = realArr.toString()
                 val activeId = sanitized["active_tv"] as? String
                 if (DemoMode.isDemoId(activeId)) {
-                    val prevReal = (prefsAll["dev_demo_prev_active_id"] as? String)
+                    val prevRealId = (prefsAll["dev_demo_prev_active_id"] as? String)
                         ?.takeIf { it.isNotBlank() && !DemoMode.isDemoId(it) }
-                    val fallback = prevReal ?: firstRealId
-                    if (fallback != null) sanitized["active_tv"] = fallback
-                    else sanitized.remove("active_tv")
+                    val fallbackObj = prevRealId?.let { realById[it] } ?: firstRealObj
+                    if (fallbackObj != null) {
+                        sanitized["active_tv"] = fallbackObj.optString("id", "")
+                        sanitized[AppPrefs.KEY_TV_IP] = fallbackObj.optString("ip", "")
+                        sanitized[AppPrefs.KEY_TV_MAC] = fallbackObj.optString("mac", "")
+                        sanitized[AppPrefs.KEY_CLIENT_KEY] = fallbackObj.optString("key", "")
+                        sanitized[AppPrefs.KEY_DEVICE_TYPE] = fallbackObj.optString("type", TvStore.TYPE_WEBOS)
+                    } else {
+                        sanitized.remove("active_tv")
+                        sanitized.remove(AppPrefs.KEY_TV_IP)
+                        sanitized.remove(AppPrefs.KEY_TV_MAC)
+                        sanitized.remove(AppPrefs.KEY_CLIENT_KEY)
+                        sanitized.remove(AppPrefs.KEY_DEVICE_TYPE)
+                    }
                 }
             }
         }
@@ -378,10 +393,13 @@ object SettingsBackup {
             val applied = applyPrefs(prefs, backup.prefs, currentVersionCode)
             if (applied) {
                 TvStore.invalidateCache()
-                // Repair active_tv <-> live prefs consistency immediately after bulk restore
+                // Repair active_tv <-> live prefs consistency strictly from sanitized `tvs`
+                // (never calling syncFromLive, which would push live keys back into `tvs`).
                 val active = TvStore.active(prefs) ?: TvStore.list(prefs).firstOrNull()
                 if (active != null) {
-                    TvStore.switchTo(prefs, active.id)
+                    TvStore.loadActiveToLive(prefs, active)
+                } else {
+                    TvStore.clearLiveCredentials(prefs, clearActive = true)
                 }
             }
             applied
@@ -389,17 +407,174 @@ object SettingsBackup {
         if (ok) {
             val restoredLang = prefs.getString(AppLocaleManager.PREF_APP_LANGUAGE, AppLocaleManager.TAG_SYSTEM)
             runCatching { AppLocaleManager.applyRestoredTag(appCtx, restoredLang) }
+            val localizedCtx = AppLocaleManager.localizedAppContext(appCtx, explicitTag = restoredLang)
             runCatching { WidgetConnectionStatus.clearCache() }
             runCatching { HomeNetworkDetector.clearProbeCache() }
-            runCatching { HomeNetworkDetector.syncNetworkMonitor(appCtx, prefs) }
-            runCatching { NotificationMiniRemote.syncLockScreenMonitor(appCtx, prefs) }
-            runCatching { NotificationMiniRemote.sync(appCtx, prefs) }
-            runCatching { WidgetRenderer.refreshAll(appCtx) }
+            runCatching { HomeNetworkDetector.syncNetworkMonitor(localizedCtx, prefs) }
+            runCatching { NotificationMiniRemote.syncLockScreenMonitor(localizedCtx, prefs) }
+            runCatching { NotificationMiniRemote.sync(localizedCtx, prefs) }
+            runCatching { WidgetRenderer.refreshAll(localizedCtx) }
         }
         return ok
     }
 
     private const val MAX_RESTORE_PREF_ENTRIES = 2_000
+    private const val MAX_PARSE_SCAN_ENTRIES = 20_000
+
+    private fun isCredentialTokenKey(key: String): Boolean =
+        key.startsWith("ha_token_") ||
+            key.startsWith(com.nic.lgpower.devices.plex.PlexClient.PREF_PLEX_SERVER_TOKEN)
+
+    private fun isPriorityRestoreKey(key: String): Boolean =
+        key == "tvs" || key == "active_tv" || key == AppPrefs.KEY_TV_IP ||
+            key == AppPrefs.KEY_TV_MAC || key == AppPrefs.KEY_CLIENT_KEY ||
+            key == AppPrefs.KEY_DEVICE_TYPE || key.startsWith("smart_devices_") ||
+            isCredentialTokenKey(key)
+
+    internal val CRITICAL_STRING_KEYS = setOf(
+        "tvs", "active_tv", AppPrefs.KEY_TV_IP, AppPrefs.KEY_TV_MAC,
+        AppPrefs.KEY_CLIENT_KEY, AppPrefs.KEY_DEVICE_TYPE,
+        AppLocaleManager.PREF_APP_LANGUAGE,
+        com.nic.lgpower.ui.theme.ThemeManager.PREF_KEY,
+        RemotePrefs.PREF_SHORTCUT_STYLE,
+        QuickAccessPrefs.KEY_MINI_TARGET,
+        QuickAccessPrefs.KEY_MINI_BUTTONS,
+        "pc_gamepad_mode", "pc_gamepad_preset", "pc_gamepad_custom_map",
+        com.nic.lgpower.devices.smarthome.HomeAssistantDriver.PREF_LAST_URL,
+    )
+    internal val CRITICAL_BOOL_KEYS = setOf(
+        "keep_screen_on",
+        RemotePrefs.PREF_SWAP_PILLS,
+        "auto_check_updates",
+        AppPrefs.KEY_LAST_MUTED,
+        QuickAccessPrefs.KEY_MINI_ENABLED,
+        QuickAccessPrefs.KEY_MINI_SHOW_DPAD,
+        QuickAccessPrefs.KEY_AUTO_HIDE_AWAY,
+        QuickAccessPrefs.KEY_KEEP_BT_WIDGET_CONNECTED,
+    )
+    internal val CRITICAL_INT_KEYS = setOf(
+        AppPrefs.KEY_LAST_VOLUME, AppPrefs.KEY_LAST_BRIGHTNESS,
+        "pc_gamepad_look_sens", "wake_hint_after_s",
+    )
+    internal val CRITICAL_STRING_SET_KEYS = setOf(
+        "home_lan_fingerprints",
+    )
+
+    private val BT_MAC_RE = Regex("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
+    private val SMART_HOME_IP_RE = Regex("^smart:[a-zA-Z0-9_-]{1,64}$")
+
+    private fun isValidRestoredDeviceIp(type: String, rawIp: String): Boolean {
+        val ip = rawIp.trim()
+        if (ip.isEmpty()) return true
+        return when (type) {
+            TvStore.TYPE_BT_PC -> BT_MAC_RE.matches(ip)
+            TvStore.TYPE_SMART_HOME -> ip.equals("lan", ignoreCase = true) || SMART_HOME_IP_RE.matches(ip)
+            TvStore.TYPE_KODI -> com.nic.lgpower.devices.kodi.KodiProto.parseEndpoint(ip) != null
+            TvStore.TYPE_PLEX -> com.nic.lgpower.devices.plex.PlexProto.parseEndpoint(ip) != null
+            TvStore.TYPE_JELLYFIN -> com.nic.lgpower.devices.jellyfin.JellyfinProto.parseEndpoint(ip) != null
+            TvStore.TYPE_APPLE_TV -> {
+                val (h, p) = com.nic.lgpower.devices.appletv.AppleTvCredentialsStore.parseHostPort(ip)
+                com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(h) && (p == 0 || p in 1..65535)
+            }
+            else -> com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip)
+        }
+    }
+
+    /**
+     * Validates restored preference types on critical keys (preventing ClassCastException crashes)
+     * and strips any non-private-LAN endpoints from `tvs`, `tv_ip`, `smart_devices_*`,
+     * `ha_last_server_url`, and `plex_server_addr_*` to prevent `.tvpower` files from inducing
+     * outbound SSRF to public hosts.
+     */
+    private fun sanitizeRestoredPref(
+        key: String,
+        value: PrefValue,
+        restoredDeviceType: String? = null,
+    ): PrefValue? {
+        // Check Boolean prefixes BEFORE String prefixes so `shortcuts_cleared_*` and
+        // `remote_extras_configured_*` are never shadowed.
+        if (key in CRITICAL_BOOL_KEYS ||
+            key.startsWith("shortcuts_cleared_") ||
+            key.startsWith("remote_extras_configured_") ||
+            key.startsWith("device_muted_")
+        ) {
+            if (value !is PrefValue.Bool) return null
+        } else if (key in CRITICAL_STRING_KEYS ||
+            key.startsWith("smart_devices_") ||
+            key.startsWith("app_shortcuts_") ||
+            key.startsWith("shortcuts_") ||
+            key.startsWith("remote_extras_hidden_") ||
+            key.startsWith(com.nic.lgpower.devices.plex.PlexClient.PREF_PLEX_SERVER_ADDR) ||
+            isCredentialTokenKey(key)
+        ) {
+            if (value !is PrefValue.Str) return null
+        } else if (key in CRITICAL_INT_KEYS) {
+            if (value !is PrefValue.IntVal) return null
+        } else if (key in CRITICAL_STRING_SET_KEYS) {
+            if (value !is PrefValue.StrSet) return null
+        }
+
+        if (key == AppPrefs.KEY_TV_IP && value is PrefValue.Str) {
+            val ip = value.value.trim()
+            if (ip.isNotEmpty()) {
+                val valid = if (restoredDeviceType != null) {
+                    isValidRestoredDeviceIp(restoredDeviceType, ip)
+                } else {
+                    com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(ip) ||
+                        com.nic.lgpower.devices.kodi.KodiProto.parseEndpoint(ip) != null ||
+                        com.nic.lgpower.devices.plex.PlexProto.parseEndpoint(ip) != null ||
+                        com.nic.lgpower.devices.jellyfin.JellyfinProto.parseEndpoint(ip) != null ||
+                        isValidRestoredDeviceIp(TvStore.TYPE_APPLE_TV, ip)
+                }
+                if (!valid) return null
+            }
+        }
+        if (key == com.nic.lgpower.devices.smarthome.HomeAssistantDriver.PREF_LAST_URL && value is PrefValue.Str) {
+            val url = value.value.trim()
+            if (url.isNotEmpty() && com.nic.lgpower.devices.smarthome.HomeAssistantProto.parseEndpoint(url) == null) {
+                return null
+            }
+        }
+        if (key.startsWith(com.nic.lgpower.devices.plex.PlexClient.PREF_PLEX_SERVER_ADDR) && value is PrefValue.Str) {
+            val addr = value.value.trim()
+            if (addr.isNotEmpty() && com.nic.lgpower.devices.plex.PlexProto.parseEndpoint(addr) == null) {
+                return null
+            }
+        }
+        if (isCredentialTokenKey(key) && value is PrefValue.Str) {
+            val clean = value.value.trim().takeIf { it.isNotEmpty() } ?: return null
+            return PrefValue.Str(clean)
+        }
+        if (key == "tvs" && value is PrefValue.Str) {
+            val arr = runCatching { JSONArray(value.value) }.getOrNull() ?: return null
+            val filtered = JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id", "").trim()
+                val type = o.optString("type", TvStore.TYPE_WEBOS)
+                val ip = o.optString("ip", "")
+                if (id.isEmpty() || !isValidRestoredDeviceIp(type, ip)) continue
+                filtered.put(o)
+            }
+            return PrefValue.Str(filtered.toString())
+        }
+        if (key.startsWith("smart_devices_") && value is PrefValue.Str) {
+            val arr = runCatching { JSONArray(value.value) }.getOrNull() ?: return null
+            val filtered = JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val host = o.optString("host", "").trim()
+                val port = o.optInt("port", 0)
+                if (host.isNotEmpty() && !com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(host)) {
+                    continue
+                }
+                if (port < 0 || port > 65535) continue
+                filtered.put(o)
+            }
+            return PrefValue.Str(filtered.toString())
+        }
+        return value
+    }
 
     /** Pure-JVM preference replacement helper (unit-testable with any SharedPreferences impl). */
     internal fun applyPrefs(
@@ -423,13 +598,27 @@ object SettingsBackup {
                 }
             }
         }
+        // Apply critical device/profile keys first so MAX_RESTORE_PREF_ENTRIES can never truncate `tvs`
+        val orderedEntries = entries.entries.sortedBy { (k, _) ->
+            when {
+                k == "tvs" || k == "active_tv" || k == AppPrefs.KEY_TV_IP ||
+                    k == AppPrefs.KEY_TV_MAC || k == AppPrefs.KEY_CLIENT_KEY ||
+                    k == AppPrefs.KEY_DEVICE_TYPE -> 0
+                k.startsWith("smart_devices_") || isCredentialTokenKey(k) -> 1
+                else -> 2
+            }
+        }
+        val restoredDeviceType = (entries[AppPrefs.KEY_DEVICE_TYPE] as? PrefValue.Str)?.value
         var appliedCount = 0
-        for ((key, value) in entries) {
+        for ((key, rawValue) in orderedEntries) {
             if (appliedCount >= MAX_RESTORE_PREF_ENTRIES) break
             if (isExcludedKey(key) || !isSafePrefKey(key)) continue
+            val value = sanitizeRestoredPref(key, rawValue, restoredDeviceType) ?: continue
             appliedCount++
             when (value) {
-                is PrefValue.Str -> if (value.value.length <= MAX_PREF_STRING_LEN) ed.putString(key, value.value)
+                is PrefValue.Str -> if (value.value.length <= MAX_PREF_STRING_LEN) {
+                    ed.putString(key, value.value)
+                }
                 is PrefValue.Bool -> ed.putBoolean(key, value.value)
                 is PrefValue.IntVal -> ed.putInt(key, value.value)
                 is PrefValue.LongVal -> ed.putLong(key, value.value)
@@ -501,11 +690,14 @@ object SettingsBackup {
     ): ParsedBackup? {
         val prefsArr = payload.optJSONArray("prefs") ?: return null
         val prefsMap = LinkedHashMap<String, PrefValue>()
-        for (i in 0 until prefsArr.length()) {
+        val maxParseEntries = MAX_RESTORE_PREF_ENTRIES * 2
+        val maxScan = minOf(prefsArr.length(), MAX_PARSE_SCAN_ENTRIES)
+        for (i in 0 until maxScan) {
             val item = prefsArr.optJSONObject(i) ?: continue
             val key = item.optString("k", "")
             val type = item.optString("t", "")
             if (key.isBlank() || isExcludedKey(key)) continue
+            if (prefsMap.size >= maxParseEntries && !isPriorityRestoreKey(key)) continue
             val parsed: PrefValue? = when (type) {
                 "s" -> if (item.isNull("v")) null else PrefValue.Str(item.optString("v", ""))
                 "b" -> PrefValue.Bool(item.optBoolean("v", false))

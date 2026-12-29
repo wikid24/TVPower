@@ -1586,4 +1586,14 @@
     <string name="pc_cat_display">Affichage</string>
     <string name="pc_cat_power">Alimentation</string>
     <string name="pc_action_send_files">Envoyer des fichiers</string>
+    <string name="pc_sys_display_internal">Écran PC</string>
+    <string name="pc_sys_display_clone">Dupliquer</string>
+    <string name="pc_sys_display_extend">Étendre</string>
+    <string name="pc_sys_display_external">2e écran</string>
+    <string name="pc_sys_wol">Wake on LAN</string>
+    <string name="pc_sys_lock">Verrouiller</string>
+    <string name="pc_sys_sleep">Veille</string>
+    <string name="pc_sys_monitor_off">Écran éteint</string>
+    <string name="pc_sys_reboot">Redémarrer</string>
+    <string name="pc_sys_shutdown">Éteindre</string>
 </resources>

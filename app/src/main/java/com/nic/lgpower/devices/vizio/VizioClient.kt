@@ -81,7 +81,8 @@ class VizioClient(
         for (port in ports) {
             try {
                 val rb = Request.Builder().url("${VizioProto.baseUrl(ip, port)}$path")
-                if (token.isNotBlank()) rb.header("AUTH", token)
+                val safeToken = token.trim().filter { it.code in 0x21..0x7E }
+                if (safeToken.isNotEmpty()) rb.header("AUTH", safeToken)
                 if (method == "PUT") {
                     rb.put((jsonBody ?: "{}").toRequestBody(JSON_MEDIA))
                 } else {

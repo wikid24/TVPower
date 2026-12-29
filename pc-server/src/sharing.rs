@@ -605,9 +605,20 @@ pub fn run_command_write_clipboard(
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     let mut child = cmd.spawn()?;
+    // Write stdin on a detached thread so a hung compositor/X11 selection cannot stall the
+    // caller's TCP thread beyond `grace` when `stdin_data` exceeds the OS pipe buffer (16-64 KiB).
+    let writer_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(stdin_data);
-        let _ = stdin.flush();
+        let payload = stdin_data.to_vec();
+        let done_flag = writer_done.clone();
+        let _ = thread::Builder::new().name("tvp-clip-write".into()).spawn(move || {
+            let _ = stdin.write_all(&payload);
+            let _ = stdin.flush();
+            drop(stdin);
+            done_flag.store(true, std::sync::atomic::Ordering::Release);
+        });
+    } else {
+        writer_done.store(true, std::sync::atomic::Ordering::Release);
     }
     let deadline = Instant::now() + grace;
     loop {
@@ -615,7 +626,13 @@ pub fn run_command_write_clipboard(
             Ok(Some(st)) => return Ok(st.success()),
             Ok(None) => {
                 if Instant::now() >= deadline {
-                    // Process stayed alive (e.g. clipboard owner daemon) — reap in background
+                    if !writer_done.load(std::sync::atomic::Ordering::Acquire) {
+                        // Child stalled without draining stdin — kill & reap to fail fast.
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Ok(false);
+                    }
+                    // Process drained stdin and stayed alive (e.g. clipboard owner daemon) — reap in background.
                     let _ = thread::spawn(move || {
                         let _ = child.wait();
                     });
@@ -681,19 +698,110 @@ fn read_xdg_download_dir() -> Option<PathBuf> {
 
 // ── Directory Validation, Disk Space & Orphan Cleanup ───────────────────────
 
-fn is_symlink_or_reparse_point(meta: &fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
+#[cfg(windows)]
+fn windows_reparse_tag(path: &Path) -> Option<u32> {
+    use std::os::windows::ffi::OsStrExt;
+    #[repr(C)]
+    #[allow(non_snake_case, clippy::upper_case_acronyms)]
+    struct FILETIME {
+        dwLowDateTime: u32,
+        dwHighDateTime: u32,
     }
+    #[repr(C)]
+    #[allow(non_snake_case, clippy::upper_case_acronyms)]
+    struct WIN32_FIND_DATAW {
+        dwFileAttributes: u32,
+        ftCreationTime: FILETIME,
+        ftLastAccessTime: FILETIME,
+        ftLastWriteTime: FILETIME,
+        nFileSizeHigh: u32,
+        nFileSizeLow: u32,
+        dwReserved0: u32,
+        dwReserved1: u32,
+        cFileName: [u16; 260],
+        cAlternateFileName: [u16; 14],
+    }
+    extern "system" {
+        fn FindFirstFileW(lp_file_name: *const u16, lp_find_file_data: *mut WIN32_FIND_DATAW) -> isize;
+        fn FindClose(h_find_file: isize) -> i32;
+    }
+    const INVALID_HANDLE_VALUE: isize = -1;
+    // FindFirstFileW fails on drive roots (`C:\`) and paths ending with a trailing separator.
+    let raw = path.as_os_str().to_string_lossy();
+    let trimmed = raw.trim_end_matches(['\\', '/']);
+    if trimmed.is_empty() || (trimmed.len() == 2 && trimmed.as_bytes()[1] == b':') {
+        return None;
+    }
+    let wide: Vec<u16> = std::ffi::OsStr::new(trimmed)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        let mut data: WIN32_FIND_DATAW = core::mem::zeroed();
+        let h = FindFirstFileW(wide.as_ptr(), &mut data);
+        if h == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let tag = data.dwReserved0;
+        FindClose(h);
+        Some(tag)
+    }
+}
+
+#[cfg(windows)]
+fn is_windows_cloud_files_tag(tag: u32) -> bool {
+    // Microsoft Cloud Files (OneDrive / iCloud / Dropbox Files On-Demand) placeholder tags:
+    // IO_REPARSE_TAG_CLOUD (0x9000_001A) through IO_REPARSE_TAG_CLOUD_F (0x9000_F01A).
+    const IO_REPARSE_TAG_CLOUD_BASE: u32 = 0x9000_001A;
+    const IO_REPARSE_TAG_CLOUD_MASK: u32 = 0x0000_F000;
+    (tag & !IO_REPARSE_TAG_CLOUD_MASK) == IO_REPARSE_TAG_CLOUD_BASE
+}
+
+/// Returns true for OS-managed root-level symlinks that must be traversed on macOS (`/var`,
+/// `/tmp`, `/etc` -> `/private/*`) and immutable Linux distros (Fedora Silverblue, Bazzite,
+/// SteamOS where root-owned `/home`, `/var`, `/tmp` are OS-managed symlinks).
+pub fn is_trusted_os_root_symlink(probe: &Path, meta: &fs::Metadata) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = meta;
+        if probe == Path::new("/var") || probe == Path::new("/tmp") || probe == Path::new("/etc") {
+            return true;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.file_type().is_symlink()
+            && meta.uid() == 0
+            && (probe == Path::new("/home")
+                || probe == Path::new("/var")
+                || probe == Path::new("/tmp"))
+        {
+            return true;
+        }
+    }
+    let _ = (probe, meta);
+    false
+}
+
+/// Returns true if `path` is a symlink or unsafe NTFS reparse point (junction/symlink/unknown),
+/// while permitting Windows Cloud Files (OneDrive Known Folder Move) placeholder directories.
+pub fn is_unsafe_reparse_or_symlink(path: &Path, meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
         if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            if let Some(tag) = windows_reparse_tag(path) {
+                if is_windows_cloud_files_tag(tag) {
+                    return false;
+                }
+            }
             return true;
         }
     }
-    false
+    let _ = path;
+    meta.file_type().is_symlink()
 }
 
 pub fn ensure_share_dir(dir: &Path, is_custom: bool) -> Result<(), (u8, String)> {
@@ -706,13 +814,11 @@ pub fn ensure_share_dir(dir: &Path, is_custom: bool) -> Result<(), (u8, String)>
         if matches!(comp, std::path::Component::Prefix(_) | std::path::Component::RootDir) {
             continue;
         }
-        // On macOS, `/var`, `/tmp`, and `/etc` are SIP-protected Apple OS root symlinks into `/private/*`
-        #[cfg(target_os = "macos")]
-        if probe == Path::new("/var") || probe == Path::new("/tmp") || probe == Path::new("/etc") {
-            continue;
-        }
         if let Ok(meta) = fs::symlink_metadata(&probe) {
-            if is_symlink_or_reparse_point(&meta) {
+            if is_trusted_os_root_symlink(&probe, &meta) {
+                continue;
+            }
+            if is_unsafe_reparse_or_symlink(&probe, &meta) {
                 return Err((
                     SHARING_ERR_PERMISSION,
                     "Share folder path cannot traverse a symbolic link or NTFS junction".to_string(),
@@ -734,7 +840,7 @@ pub fn ensure_share_dir(dir: &Path, is_custom: bool) -> Result<(), (u8, String)>
     }
     // Re-check final leaf folder against symlink / NTFS junction
     let sym_meta = fs::symlink_metadata(dir).map_err(map_dir_io_error)?;
-    if is_symlink_or_reparse_point(&sym_meta) {
+    if is_unsafe_reparse_or_symlink(dir, &sym_meta) {
         return Err((
             SHARING_ERR_PERMISSION,
             "Share folder cannot be a symbolic link or NTFS junction".to_string(),
@@ -895,7 +1001,7 @@ pub fn cleanup_orphan_part_files(dir: &Path) -> usize {
     let Ok(sym) = fs::symlink_metadata(dir) else {
         return 0;
     };
-    if is_symlink_or_reparse_point(&sym) || !sym.is_dir() {
+    if is_unsafe_reparse_or_symlink(dir, &sym) || !sym.is_dir() {
         return 0;
     }
     let Ok(entries) = fs::read_dir(dir) else {
@@ -1014,6 +1120,14 @@ impl TempPartFile {
             )),
             Err(MoveError::Io(e)) => Err(map_file_io_error(&e)),
         }
+    }
+
+    /// Closes the file handle and disables RAII `fs::remove_file` deletion.
+    /// Used when Session-0 Service Mode cannot impersonate the desktop user so cleanup never
+    /// deletes files as `LocalSystem` (orphan sweep removes stale `.part` files under user context).
+    pub fn disarm_cleanup(&mut self) {
+        self.writer.take();
+        self.committed = true;
     }
 }
 
@@ -1269,5 +1383,32 @@ mod tests {
         assert_eq!(reloaded.share_dir(), custom);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn temp_part_file_disarm_cleanup_skips_delete_on_drop() {
+        let dir = temp_test_dir("disarm");
+        let kept_path = {
+            let mut p = TempPartFile::create(&dir).unwrap();
+            p.write_all(b"partial").unwrap();
+            let path = p.part_path.clone();
+            p.disarm_cleanup();
+            path
+        };
+        assert!(kept_path.exists());
+        assert_eq!(cleanup_orphan_part_files(&dir), 1);
+        assert!(!kept_path.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_cloud_files_reparse_tags_allowed_while_junctions_and_symlinks_rejected() {
+        assert!(is_windows_cloud_files_tag(0x9000_001A)); // IO_REPARSE_TAG_CLOUD
+        assert!(is_windows_cloud_files_tag(0x9000_101A)); // IO_REPARSE_TAG_CLOUD_1
+        assert!(is_windows_cloud_files_tag(0x9000_F01A)); // IO_REPARSE_TAG_CLOUD_F
+        assert!(!is_windows_cloud_files_tag(0xA000_0003)); // IO_REPARSE_TAG_MOUNT_POINT (junction)
+        assert!(!is_windows_cloud_files_tag(0xA000_000C)); // IO_REPARSE_TAG_SYMLINK
+        assert!(!is_windows_cloud_files_tag(0));
     }
 }

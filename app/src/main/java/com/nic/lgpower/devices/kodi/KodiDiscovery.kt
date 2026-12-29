@@ -132,7 +132,9 @@ internal object KodiDiscovery {
             }
         }
         for (ip in subnetIps) {
-            addCandidate(Candidate(host = ip, port = KodiProto.DEFAULT_PORT))
+            for (port in EXTRA_PORTS) {
+                addCandidate(Candidate(host = ip, port = port))
+            }
         }
 
         val toProbe = candidates.values.toList()

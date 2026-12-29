@@ -240,64 +240,19 @@ object TvStore {
 
     fun nextDefaultName(prefs: SharedPreferences, type: String = TYPE_WEBOS): String {
         val all = list(prefs)
-        return when (type) {
-            TYPE_SAMSUNG -> {
-                val n = all.count { it.type == TYPE_SAMSUNG }
-                if (n == 0) "Samsung TV" else "Samsung TV ${n + 1}"
-            }
-            TYPE_ROKU -> {
-                val n = all.count { it.type == TYPE_ROKU }
-                if (n == 0) "Roku" else "Roku ${n + 1}"
-            }
-            TYPE_FIRE_TV -> {
-                val n = all.count { it.type == TYPE_FIRE_TV }
-                if (n == 0) "Fire TV" else "Fire TV ${n + 1}"
-            }
-            TYPE_APPLE_TV -> {
-                val n = all.count { it.type == TYPE_APPLE_TV }
-                if (n == 0) "Apple TV" else "Apple TV ${n + 1}"
-            }
-            TYPE_VIZIO -> {
-                val n = all.count { it.type == TYPE_VIZIO }
-                if (n == 0) "Vizio TV" else "Vizio TV ${n + 1}"
-            }
-            TYPE_SONY -> {
-                val n = all.count { it.type == TYPE_SONY }
-                if (n == 0) "Sony TV" else "Sony TV ${n + 1}"
-            }
-            TYPE_KODI -> {
-                val n = all.count { it.type == TYPE_KODI }
-                if (n == 0) "Kodi" else "Kodi ${n + 1}"
-            }
-            TYPE_PLEX -> {
-                val n = all.count { it.type == TYPE_PLEX }
-                if (n == 0) "Plex" else "Plex ${n + 1}"
-            }
-            TYPE_JELLYFIN -> {
-                val n = all.count { it.type == TYPE_JELLYFIN }
-                if (n == 0) "Jellyfin" else "Jellyfin ${n + 1}"
-            }
-            TYPE_SHIELD -> {
-                val n = all.count { it.type == TYPE_SHIELD }
-                if (n == 0) "NVIDIA Shield" else "NVIDIA Shield ${n + 1}"
-            }
-            TYPE_ANDROID_TV -> {
-                val n = all.count { it.type == TYPE_ANDROID_TV }
-                if (n == 0) "Android TV" else "Android TV ${n + 1}"
-            }
-            TYPE_BT_PC, TYPE_WIFI_PC -> {
-                val n = all.count { it.type == TYPE_BT_PC || it.type == TYPE_WIFI_PC }
-                if (n == 0) "PC" else "PC ${n + 1}"
-            }
-            TYPE_SMART_HOME -> {
-                val n = all.count { it.type == TYPE_SMART_HOME }
-                if (n == 0) "Smart Home" else "Smart Home ${n + 1}"
-            }
-            else -> {
-                val n = all.count { it.type == TYPE_WEBOS }
-                if (n == 0) "LG TV" else "LG TV ${n + 1}"
-            }
+        val normalized = if (type in setOf(
+                TYPE_WEBOS, TYPE_SAMSUNG, TYPE_ROKU, TYPE_FIRE_TV, TYPE_APPLE_TV,
+                TYPE_VIZIO, TYPE_SONY, TYPE_KODI, TYPE_PLEX, TYPE_JELLYFIN,
+                TYPE_SHIELD, TYPE_ANDROID_TV, TYPE_BT_PC, TYPE_WIFI_PC, TYPE_SMART_HOME,
+            )
+        ) type else TYPE_WEBOS
+        val prefix = DeviceCapabilities.forType(normalized).defaultNamePrefix
+        val n = if (normalized == TYPE_BT_PC || normalized == TYPE_WIFI_PC) {
+            all.count { it.type == TYPE_BT_PC || it.type == TYPE_WIFI_PC }
+        } else {
+            all.count { it.type == normalized }
         }
+        return if (n == 0) prefix else "$prefix ${n + 1}"
     }
 
     /** Writes live connection credentials atomically using canonical [AppPrefs] keys. */
@@ -375,9 +330,12 @@ object TvStore {
         write(prefs, updated)
     }
 
-    @Synchronized fun switchTo(prefs: SharedPreferences, id: String) {
-        syncFromLive(prefs)
-        val tv = read(prefs).firstOrNull { it.id == id } ?: return
+    /**
+     * Loads [tv] directly into live active-device prefs WITHOUT syncing stale live prefs back
+     * into `tvs` first (required after bulk `.tvpower` restore so stale/untrusted live keys
+     * never overwrite a restored device record).
+     */
+    @Synchronized fun loadActiveToLive(prefs: SharedPreferences, tv: Tv) {
         prefs.edit()
             .putString(ACTIVE, tv.id)
             .putString(AppPrefs.KEY_TV_IP, tv.ip)
@@ -386,6 +344,12 @@ object TvStore {
             .putString(AppPrefs.KEY_DEVICE_TYPE, tv.type)
             .remove(AppPrefs.KEY_LAST_VOLUME).remove(AppPrefs.KEY_LAST_MUTED).remove(AppPrefs.KEY_LAST_BRIGHTNESS)
             .apply()
+    }
+
+    @Synchronized fun switchTo(prefs: SharedPreferences, id: String) {
+        syncFromLive(prefs)
+        val tv = read(prefs).firstOrNull { it.id == id } ?: return
+        loadActiveToLive(prefs, tv)
     }
 
     /** Clears the live prefs so a new pairing starts clean; the active entry keeps its copy. */
@@ -465,7 +429,7 @@ object TvStore {
     /** Which saved device a discovered one is, if any: by fingerprint when both sides have one, else by address. */
     fun match(prefs: SharedPreferences, ip: String, udn: String?, type: String = TYPE_WEBOS): Tv? =
         list(prefs).filter { it.type == type }.firstOrNull { tv ->
-            if (!udn.isNullOrBlank() && tv.udn.isNotBlank()) tv.udn == udn else tv.ip == ip
+            if (!udn.isNullOrBlank() && tv.udn.isNotBlank()) sameUdn(tv.udn, udn) else tv.ip == ip
         }
 
     /**
@@ -552,6 +516,7 @@ object TvStore {
         SmartHomeStore.removeForProfile(prefs, id)
         RemoteExtraButton.resetToDefaults(prefs, id)
         AppExecutors.evictDeviceQueue(id)
+        AppExecutors.evictDeviceQueue("lights:$id")
         if (prefs.getString(ACTIVE, null) == id) {
             val next = rest.firstOrNull()
             if (next != null) switchTo(prefs, next.id)
@@ -584,33 +549,35 @@ object TvStore {
     }
 
     private fun read(prefs: SharedPreferences): List<Tv> {
-        val raw = prefs.getString(LIST, "[]") ?: "[]"
+        val raw = runCatching { prefs.getString(LIST, "[]") }.getOrNull() ?: "[]"
         val snap = cachedList
         if (snap != null && snap.first == raw) return snap.second
         val parsed = runCatching {
             val arr = JSONArray(raw)
-            (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                val accent = if (o.has("accent") && !o.isNull("accent")) o.getInt("accent") else null
-                val themeId = if (o.has("theme") && !o.isNull("theme")) o.optString("theme").ifBlank { null } else null
-                val accentOk = o.optBoolean("accent_ok", false)
-                val shortcutStyle = if (o.has("shortcut_style") && !o.isNull("shortcut_style"))
-                    o.optString("shortcut_style").ifBlank { null } else null
-                val hiddenPills = o.optBoolean("hidden_pills", false)
-                Tv(
-                    o.getString("id"),
-                    o.getString("name"),
-                    o.optString("ip"),
-                    o.optString("mac"),
-                    o.optString("key"),
-                    o.optString("udn"),
-                    o.optString("type").ifBlank { TYPE_WEBOS },
-                    accent,
-                    themeId,
-                    accentOk,
-                    shortcutStyle,
-                    hiddenPills,
-                )
+            (0 until arr.length()).mapNotNull { i ->
+                runCatching {
+                    val o = arr.getJSONObject(i)
+                    val accent = if (o.has("accent") && !o.isNull("accent")) o.getInt("accent") else null
+                    val themeId = if (o.has("theme") && !o.isNull("theme")) o.optString("theme").ifBlank { null } else null
+                    val accentOk = o.optBoolean("accent_ok", false)
+                    val shortcutStyle = if (o.has("shortcut_style") && !o.isNull("shortcut_style"))
+                        o.optString("shortcut_style").ifBlank { null } else null
+                    val hiddenPills = o.optBoolean("hidden_pills", false)
+                    Tv(
+                        o.getString("id"),
+                        o.getString("name"),
+                        o.optString("ip"),
+                        o.optString("mac"),
+                        o.optString("key"),
+                        o.optString("udn"),
+                        o.optString("type").ifBlank { TYPE_WEBOS },
+                        accent,
+                        themeId,
+                        accentOk,
+                        shortcutStyle,
+                        hiddenPills,
+                    )
+                }.getOrNull()
             }
         }.getOrDefault(emptyList())
         cachedList = raw to parsed

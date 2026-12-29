@@ -60,7 +60,7 @@ object SamsungDiscovery {
     fun probe(context: Context, ip: String, timeoutMs: Int = 1200): FoundSamsung? {
         if (!LanHostValidator.isPrivateLanHost(ip)) return null
         return try {
-            val url = URL("http://$ip:${SamsungProto.PORT_WS}/api/v2/")
+            val url = URL("http://${LanHostValidator.formatUrlHost(ip)}:${SamsungProto.PORT_WS}/api/v2/")
             val lan = LanNetwork.networkForTarget(context, ip)
             val conn = (lan?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
             conn.connectTimeout = timeoutMs

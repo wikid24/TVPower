@@ -283,12 +283,32 @@ object WifiPcProto {
     }
 
     fun readFrame(input: InputStream, maxFrameLen: Int = MAX_AUTH_FRAME_LEN): Frame? {
-        val hdr = ByteArray(2)
-        if (!readExact(input, hdr, 2)) return null
-        val len = ((hdr[0].toInt() and 0xFF) shl 8) or (hdr[1].toInt() and 0xFF)
+        // Only a SocketTimeoutException BEFORE byte 0 of the 2-byte length header is a clean
+        // idle keepalive trigger. Once byte 0 has been read, any subsequent timeout means the
+        // TCP stream stalled mid-frame and must fail closed with IOException to avoid framing desync.
+        val b0 = try {
+            input.read()
+        } catch (_: EOFException) {
+            return null
+        }
+        if (b0 < 0) return null
+        val b1 = try {
+            input.read()
+        } catch (e: java.net.SocketTimeoutException) {
+            throw java.io.IOException("Wi-Fi PC stream timed out mid-header", e)
+        } catch (_: EOFException) {
+            return null
+        }
+        if (b1 < 0) return null
+        val len = ((b0 and 0xFF) shl 8) or (b1 and 0xFF)
         if (len < 1 || len > maxFrameLen) return null
         val body = ByteArray(len)
-        if (!readExact(input, body, len)) return null
+        val ok = try {
+            readExact(input, body, len)
+        } catch (e: java.net.SocketTimeoutException) {
+            throw java.io.IOException("Wi-Fi PC stream timed out mid-frame ($len bytes)", e)
+        }
+        if (!ok) return null
         val op = body[0].toInt() and 0xFF
         val payload = if (len > 1) body.copyOfRange(1, len) else EMPTY
         return Frame(op, payload)

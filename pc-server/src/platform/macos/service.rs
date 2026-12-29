@@ -151,7 +151,10 @@ pub fn uninstall_launch_agent(bootout_now: bool) -> Result<(), String> {
 /// into `~/Downloads` and opens it in Finder so the user can drag `TVPower Server.app` into `/Applications`.
 pub fn check_for_updates(apply: bool) -> Result<(), String> {
     let info = updater::fetch_latest_release()?;
-    if !updater::is_newer(&info.version, updater::CURRENT_VERSION) {
+    // Because macOS Universal packages attach asynchronously after Android/Windows/Linux publish,
+    // wait until the `.dmg` asset is actually present on the release before advertising an update.
+    let dmg_asset = info.find_asset(|n| n.ends_with(".dmg"));
+    if !updater::is_newer(&info.version, updater::CURRENT_VERSION) || dmg_asset.is_none() {
         let msg = fmt1(Str::LinuxNotifUpToDateBody, updater::CURRENT_VERSION);
         println!("{}", msg);
         send_desktop_notification(t(Str::AppName), &msg);
@@ -169,7 +172,7 @@ pub fn check_for_updates(apply: bool) -> Result<(), String> {
         return Ok(());
     }
 
-    if let Some((name, url)) = info.find_asset(|n| n.ends_with(".dmg")) {
+    if let Some((name, url)) = dmg_asset {
         let safe_name = std::path::Path::new(name)
             .file_name()
             .and_then(|s| s.to_str())
@@ -180,7 +183,7 @@ pub fn check_for_updates(apply: bool) -> Result<(), String> {
         let _ = fs::create_dir_all(&downloads);
         let dest = downloads.join(safe_name);
         println!("Downloading {}...", safe_name);
-        updater::download_to_file(url, &dest)?;
+        updater::download_and_verify_asset(&info, name, url, &dest)?;
         println!("Downloaded {} — opening DMG...", dest.display());
         let mut cmd = Command::new("/usr/bin/open");
         cmd.arg("--").arg(&dest);

@@ -314,10 +314,12 @@ pub fn run_tray_app(sharing_overrides: SharingCliOverrides) {
                         updater::CURRENT_VERSION,
                     );
                     if ask_yes_no_box(t(Str::DialogUpdateServiceTitle), &msg) {
-                        run_elevated_self(&format!(
+                        if !run_elevated_self(&format!(
                             "--install-service --quiet --user-tokens \"{}\"",
                             user_tokens_path().display()
-                        ));
+                        )) {
+                            return;
+                        }
                         // Ask the older tray icon to exit cleanly so this updated binary can
                         // take over as the active tray companion with all new menu items.
                         PostMessageW(existing_hwnd, WM_QUIT_FOR_UPDATE, 0, 0);
@@ -766,7 +768,10 @@ pub fn run_tray_app(sharing_overrides: SharingCliOverrides) {
         }
     }
 
-    if let Some(st) = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()).take() {
+    // Drop TRAY_STATE's MutexGuard BEFORE DestroyWindow / srv.stop() so re-entrant window procs
+    // and server disconnect notices can never deadlock trying to lock TRAY_STATE.
+    let taken_state = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(st) = taken_state {
         if !st.pin_hwnd.is_null() {
             unsafe { DestroyWindow(st.pin_hwnd); }
         }
@@ -965,10 +970,14 @@ unsafe extern "system" fn tray_wnd_proc(
                             .unwrap_or((false, None))
                     };
                     let (dir, is_custom) = if svc_mode {
+                        let def_dir = super::sharing_win::default_windows_share_dir();
                         query_service_ipc("GET_SHARE_DIR")
                             .and_then(|r| {
-                                r.strip_prefix("SHARE_DIR|")
-                                    .map(|s| (std::path::PathBuf::from(s.trim()), true))
+                                r.strip_prefix("SHARE_DIR|").map(|s| {
+                                    let p = std::path::PathBuf::from(s.trim());
+                                    let custom = def_dir.as_deref() != Some(p.as_path());
+                                    (p, custom)
+                                })
                             })
                             .unwrap_or_else(|| {
                                 (
@@ -993,9 +1002,10 @@ unsafe extern "system" fn tray_wnd_proc(
                         if let Some(picked) =
                             super::sharing_win::pick_folder_windows(t(Str::MenuChooseShareFolder))
                         {
-                            let svc_mode = {
+                            let (svc_mode, err_msg) = {
                                 let guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
                                 if let Some(ref st) = *guard {
+                                    let mut err_out = None;
                                     if !st.service_mode {
                                         let res = if let Some(ref srv) = st.local_server {
                                             srv.sharing.set_share_dir(Some(picked.clone()))
@@ -1011,14 +1021,17 @@ unsafe extern "system" fn tray_wnd_proc(
                                                 "Updated share folder to {}",
                                                 picked.display()
                                             )),
-                                            Err(msg) => show_info_box(t(Str::AppName), msg),
+                                            Err(msg) => err_out = Some(msg),
                                         }
                                     }
-                                    st.service_mode
+                                    (st.service_mode, err_out)
                                 } else {
-                                    false
+                                    (false, None)
                                 }
                             };
+                            if let Some(msg) = err_msg {
+                                show_info_box(t(Str::AppName), msg);
+                            }
                             if svc_mode {
                                 if let Some(resp) = query_service_ipc(&format!(
                                     "SET_SHARE_DIR|{}",
@@ -1091,7 +1104,9 @@ unsafe extern "system" fn tray_wnd_proc(
                     }
                 }
                 IDM_FIX_FIREWALL => {
-                    run_elevated_self("--fix-firewall --quiet");
+                    if !run_elevated_self("--fix-firewall --quiet") {
+                        return 0;
+                    }
                     let hwnd_raw = hwnd as usize;
                     let _ = thread::spawn(move || {
                         for _ in 0..20 {
@@ -1110,14 +1125,17 @@ unsafe extern "system" fn tray_wnd_proc(
                     });
                 }
                 IDM_REMOVE_FIREWALL => {
-                    run_elevated_self("--remove-firewall --quiet");
+                    if !run_elevated_self("--remove-firewall --quiet") {
+                        return 0;
+                    }
                     let hwnd_raw = hwnd as usize;
                     let _ = thread::spawn(move || {
                         for _ in 0..20 {
                             thread::sleep(Duration::from_millis(500));
                             if !has_tvpower_firewall_rules() {
+                                let blocked = is_firewall_blocking_exe();
                                 if let Some(ref mut st) = *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
-                                    st.fw_blocked = is_firewall_blocking_exe();
+                                    st.fw_blocked = blocked;
                                     st.fw_has_rules = false;
                                 }
                                 unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
@@ -1155,16 +1173,18 @@ pub(super) fn install_service_keeping_tray(hwnd_raw: usize) {
     }
     refresh_tray_visuals(true);
     let user_tok_arg = format!("--install-service --quiet --user-tokens \"{}\"", user_tokens_path().display());
-    run_elevated_self(&user_tok_arg);
+    let launched = run_elevated_self(&user_tok_arg);
 
     let _ = thread::spawn(move || {
-        // Wait up to 25s for user to accept UAC and service to bind IPC
+        // Wait up to 25s only if UAC was approved; otherwise restore User Mode immediately.
         let mut installed = false;
-        for _ in 0..50 {
-            thread::sleep(Duration::from_millis(500));
-            if is_service_installed() && query_service_ipc("STATUS").is_some() {
-                installed = true;
-                break;
+        if launched {
+            for _ in 0..50 {
+                thread::sleep(Duration::from_millis(500));
+                if is_service_installed() && query_service_ipc("STATUS").is_some() {
+                    installed = true;
+                    break;
+                }
             }
         }
         {
@@ -1200,6 +1220,27 @@ pub(super) fn install_service_keeping_tray(hwnd_raw: usize) {
 /// reloads any tokens copied back by the elevated uninstaller (and merges if readable)
 /// and retries port binding briefly while SCM releases TCP/UDP sockets.
 fn resume_user_mode_after_service_removal(hwnd_raw: usize) {
+    static RESUMING_USER_MODE: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+    if RESUMING_USER_MODE
+        .compare_exchange(
+            false,
+            true,
+            std::sync::atomic::Ordering::AcqRel,
+            std::sync::atomic::Ordering::Acquire,
+        )
+        .is_err()
+    {
+        return;
+    }
+    struct ResumeGuard;
+    impl Drop for ResumeGuard {
+        fn drop(&mut self) {
+            RESUMING_USER_MODE.store(false, std::sync::atomic::Ordering::Release);
+        }
+    }
+    let _resume_guard = ResumeGuard;
+
     let (auth, log, overrides) = {
         let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(ref mut st) = *guard else { return };
@@ -1230,13 +1271,21 @@ fn resume_user_mode_after_service_removal(hwnd_raw: usize) {
         }
     }
 
+    let mut discard_handle = None;
     if let Some(ref mut st) = *TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
         if let Some(handle) = bound {
-            st.local_server = Some(handle);
-            st.log.push("Windows Service removed — resumed User Mode seamlessly.");
+            if st.local_server.is_none() && !st.service_mode && !st.user_stopped {
+                st.local_server = Some(handle);
+                st.log.push("Windows Service removed — resumed User Mode seamlessly.");
+            } else {
+                discard_handle = Some(handle);
+            }
         } else {
             st.log.push(format!("Service removed, User Mode bind error: {}", last_err));
         }
+    }
+    if let Some(extra) = discard_handle {
+        extra.stop();
     }
     unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
     trim_working_set();
@@ -1261,7 +1310,12 @@ fn uninstall_service_keeping_tray(hwnd_raw: usize) {
             st.log.push("Uninstalling Windows Service...");
         }
         let user_tok_arg = format!("--uninstall-service --quiet --user-tokens \"{}\"", user_tokens_path().display());
-        run_elevated_self(&user_tok_arg);
+        if !run_elevated_self(&user_tok_arg) {
+            unsafe { PostMessageW(hwnd_raw as HWND, WM_REFRESH_TRAY, 0, 0); }
+            trim_working_set();
+            schedule_tray_trim();
+            return;
+        }
 
         let mut removed = false;
         for _ in 0..50 {
@@ -1300,7 +1354,9 @@ fn toggle_server_running() {
             });
         }
         let _ = thread::spawn(move || {
-            run_elevated_self(arg);
+            if !run_elevated_self(arg) {
+                return;
+            }
             for _ in 0..16 {
                 thread::sleep(Duration::from_millis(350));
                 unsafe {

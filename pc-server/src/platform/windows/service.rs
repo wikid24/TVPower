@@ -138,213 +138,243 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
         if !ipc_key_ok {
             return;
         }
+        const MAX_IPC_WORKERS: usize = 4;
+        let active_workers = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         if let Ok(l) = TcpListener::bind(("127.0.0.1", STATUS_IPC_PORT)) {
             let _ = l.set_nonblocking(true);
             while running_ipc.load(Ordering::Relaxed) {
                 match l.accept() {
-                    Ok((mut s, _)) => {
-                        let _ = s.set_nonblocking(false);
-                        let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
-                        let _ = s.set_write_timeout(Some(Duration::from_millis(500)));
-                        let mut line = String::new();
-                        if let Ok(cloned) = s.try_clone() {
-                            let mut br = BufReader::new(cloned.take(4096));
-                            let _ = br.read_line(&mut line);
-                        }
-                        if !line.ends_with('\n') {
-                            let _ = writeln!(s, "ERR|LINE_TOO_LONG");
+                    Ok((s, _)) => {
+                        let prev = active_workers.fetch_add(1, Ordering::AcqRel);
+                        if prev >= MAX_IPC_WORKERS {
+                            active_workers.fetch_sub(1, Ordering::AcqRel);
+                            drop(s);
                             continue;
                         }
-                        let raw_cmd = line.trim();
-                        // VERSION is intentionally unauthenticated so newer tray binaries can
-                        // detect older service versions and offer the 1-click upgrade prompt.
-                        if raw_cmd == "VERSION" {
-                            let _ = writeln!(s, "VERSION|{}", updater::CURRENT_VERSION);
-                            continue;
-                        }
-                        let Some(rest) = raw_cmd.strip_prefix("AUTH|") else {
-                            let _ = writeln!(s, "ERR|UNAUTHORIZED");
-                            continue;
-                        };
-                        let Some((provided_secret, trimmed_cmd)) = rest.split_once('|') else {
-                            let _ = writeln!(s, "ERR|UNAUTHORIZED");
-                            continue;
-                        };
-                        if !crate::auth::constant_time_eq(
-                            provided_secret.as_bytes(),
-                            ipc_secret.as_bytes(),
-                        ) {
-                            let _ = writeln!(s, "ERR|UNAUTHORIZED");
-                            continue;
-                        }
-                        if let Some(np_json) = trimmed_cmd.strip_prefix("NP|") {
-                            super::audio_media::update_service_now_playing(np_json);
-                            let _ = writeln!(s, "OK");
-                            continue;
-                        }
-                        if let Some(dir_str) = trimmed_cmd.strip_prefix("SET_SHARE_DIR|") {
-                            let clean = dir_str.trim();
-                            let next = if clean.is_empty() {
-                                None
-                            } else {
-                                Some(PathBuf::from(clean))
-                            };
-                            match srv_ipc
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner())
-                                .sharing
-                                .set_share_dir(next)
-                            {
-                                Ok(()) => {
-                                    let resolved = srv_ipc
+                        let workers_ref = active_workers.clone();
+                        let auth_w = auth_ipc.clone();
+                        let log_w = log_ipc.clone();
+                        let pin_w = pin_ipc.clone();
+                        let srv_w = srv_ipc.clone();
+                        let secret_w = ipc_secret.clone();
+                        let spawn_res = thread::Builder::new()
+                            .name("tvp-ipc-req".into())
+                            .stack_size(128 * 1024)
+                            .spawn(move || {
+                                struct WorkerGuard(Arc<std::sync::atomic::AtomicUsize>);
+                                impl Drop for WorkerGuard {
+                                    fn drop(&mut self) {
+                                        self.0.fetch_sub(1, Ordering::AcqRel);
+                                    }
+                                }
+                                let _wg = WorkerGuard(workers_ref);
+                                let mut s = s;
+                                let _ = s.set_nonblocking(false);
+                                let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+                                let _ = s.set_write_timeout(Some(Duration::from_millis(500)));
+                                let mut line = String::new();
+                                if let Ok(cloned) = s.try_clone() {
+                                    let mut br = BufReader::new(cloned.take(4096));
+                                    let _ = br.read_line(&mut line);
+                                }
+                                if !line.ends_with('\n') {
+                                    let _ = writeln!(s, "ERR|LINE_TOO_LONG");
+                                    return;
+                                }
+                                let raw_cmd = line.trim();
+                                // VERSION is intentionally unauthenticated so newer tray binaries can
+                                // detect older service versions and offer the 1-click upgrade prompt.
+                                if raw_cmd == "VERSION" {
+                                    let _ = writeln!(s, "VERSION|{}", updater::CURRENT_VERSION);
+                                    return;
+                                }
+                                let Some(rest) = raw_cmd.strip_prefix("AUTH|") else {
+                                    let _ = writeln!(s, "ERR|UNAUTHORIZED");
+                                    return;
+                                };
+                                let Some((provided_secret, trimmed_cmd)) = rest.split_once('|') else {
+                                    let _ = writeln!(s, "ERR|UNAUTHORIZED");
+                                    return;
+                                };
+                                if !crate::auth::constant_time_eq(
+                                    provided_secret.as_bytes(),
+                                    secret_w.as_bytes(),
+                                ) {
+                                    let _ = writeln!(s, "ERR|UNAUTHORIZED");
+                                    return;
+                                }
+                                if let Some(np_json) = trimmed_cmd.strip_prefix("NP|") {
+                                    super::audio_media::update_service_now_playing(np_json);
+                                    let _ = writeln!(s, "OK");
+                                    return;
+                                }
+                                if let Some(dir_str) = trimmed_cmd.strip_prefix("SET_SHARE_DIR|") {
+                                    let clean = dir_str.trim();
+                                    let next = if clean.is_empty() {
+                                        None
+                                    } else {
+                                        Some(PathBuf::from(clean))
+                                    };
+                                    match srv_w
                                         .lock()
                                         .unwrap_or_else(|e| e.into_inner())
                                         .sharing
-                                        .share_dir();
-                                    log_ipc.push(format!("Share folder set to {}", resolved.display()));
-                                    let _ = writeln!(s, "OK");
-                                }
-                                Err(msg) => {
-                                    let _ = writeln!(s, "ERR|{}", msg);
-                                }
-                            }
-                            continue;
-                        }
-                        match trimmed_cmd {
-                            "DISABLE_SHARING" => {
-                                srv_ipc
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .sharing
-                                    .set_enabled(false);
-                                log_ipc.push("Disabled clipboard & file sharing.");
-                                let _ = writeln!(s, "OK");
-                            }
-                            "ENABLE_SHARING" => {
-                                srv_ipc
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .sharing
-                                    .set_enabled(true);
-                                log_ipc.push("Enabled clipboard & file sharing.");
-                                let _ = writeln!(s, "OK");
-                            }
-                            "GET_SHARE_DIR" => {
-                                let dir = srv_ipc
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .sharing
-                                    .share_dir();
-                                let _ = writeln!(s, "SHARE_DIR|{}", dir.to_string_lossy());
-                            }
-                            "CANCEL_TRANSFER" => {
-                                srv_ipc
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .sharing
-                                    .cancel_current();
-                                let _ = writeln!(s, "OK");
-                            }
-                            "CANCEL_TRANSFER_ALL" => {
-                                srv_ipc
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .sharing
-                                    .cancel_all();
-                                let _ = writeln!(s, "OK");
-                            }
-                            "CLEAR" => {
-                                auth_ipc.clear_tokens();
-                                log_ipc.push("Cleared all paired devices.");
-                                let _ = writeln!(s, "OK");
-                            }
-                            "DECLINE_PIN" => {
-                                if let Some(ip) = auth_ipc.decline_active_pin() {
-                                    log_ipc.push(format!("Declined pairing request from {} (blocked 15m).", ip));
-                                }
-                                *pin_ipc.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                                let _ = writeln!(s, "OK");
-                            }
-                            "LOCK_PAIR" => {
-                                auth_ipc.set_pairing_locked(true);
-                                *pin_ipc.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                                log_ipc.push("Locked new pairing requests.");
-                                let _ = writeln!(s, "OK");
-                            }
-                            "UNLOCK_PAIR" => {
-                                auth_ipc.set_pairing_locked(false);
-                                log_ipc.push("Unlocked new pairing requests.");
-                                let _ = writeln!(s, "OK");
-                            }
-                            "CLEAR_LOGS" => {
-                                log_ipc.clear();
-                                let _ = writeln!(s, "OK");
-                            }
-                            "VERSION" => {
-                                let _ = writeln!(s, "VERSION|{}", updater::CURRENT_VERSION);
-                            }
-                            "LOGS" => {
-                                for entry in log_ipc.lines() {
-                                    if writeln!(s, "{}", entry).is_err() {
-                                        break;
+                                        .set_share_dir(next)
+                                    {
+                                        Ok(()) => {
+                                            let resolved = srv_w
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner())
+                                                .sharing
+                                                .share_dir();
+                                            log_w.push(format!("Share folder set to {}", resolved.display()));
+                                            let _ = writeln!(s, "OK");
+                                        }
+                                        Err(msg) => {
+                                            let _ = writeln!(s, "ERR|{}", msg);
+                                        }
                                     }
+                                    return;
                                 }
-                                let _ = writeln!(s, "__END_LOGS__");
-                            }
-                            _ => {
-                                if let Some(port_str) = trimmed_cmd.strip_prefix("STATUS|") {
-                                    if let Ok(port) = port_str.parse::<u16>() {
-                                        TRAY_WAKE_PORT.store(port, Ordering::Relaxed);
-                                        LAST_TRAY_HEARTBEAT_SECS.store(
-                                            uptime_secs(service_started_at),
-                                            Ordering::Relaxed,
+                                match trimmed_cmd {
+                                    "DISABLE_SHARING" => {
+                                        srv_w
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner())
+                                            .sharing
+                                            .set_enabled(false);
+                                        log_w.push("Disabled clipboard & file sharing.");
+                                        let _ = writeln!(s, "OK");
+                                    }
+                                    "ENABLE_SHARING" => {
+                                        srv_w
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner())
+                                            .sharing
+                                            .set_enabled(true);
+                                        log_w.push("Enabled clipboard & file sharing.");
+                                        let _ = writeln!(s, "OK");
+                                    }
+                                    "GET_SHARE_DIR" => {
+                                        let dir = srv_w
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner())
+                                            .sharing
+                                            .share_dir();
+                                        let _ = writeln!(s, "SHARE_DIR|{}", dir.to_string_lossy());
+                                    }
+                                    "CANCEL_TRANSFER" => {
+                                        srv_w
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner())
+                                            .sharing
+                                            .cancel_current();
+                                        let _ = writeln!(s, "OK");
+                                    }
+                                    "CANCEL_TRANSFER_ALL" => {
+                                        srv_w
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner())
+                                            .sharing
+                                            .cancel_all();
+                                        let _ = writeln!(s, "OK");
+                                    }
+                                    "CLEAR" => {
+                                        auth_w.clear_tokens();
+                                        log_w.push("Cleared all paired devices.");
+                                        let _ = writeln!(s, "OK");
+                                    }
+                                    "DECLINE_PIN" => {
+                                        if let Some(ip) = auth_w.decline_active_pin() {
+                                            log_w.push(format!("Declined pairing request from {} (blocked 15m).", ip));
+                                        }
+                                        *pin_w.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                                        let _ = writeln!(s, "OK");
+                                    }
+                                    "LOCK_PAIR" => {
+                                        auth_w.set_pairing_locked(true);
+                                        *pin_w.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                                        log_w.push("Locked new pairing requests.");
+                                        let _ = writeln!(s, "OK");
+                                    }
+                                    "UNLOCK_PAIR" => {
+                                        auth_w.set_pairing_locked(false);
+                                        log_w.push("Unlocked new pairing requests.");
+                                        let _ = writeln!(s, "OK");
+                                    }
+                                    "CLEAR_LOGS" => {
+                                        log_w.clear();
+                                        let _ = writeln!(s, "OK");
+                                    }
+                                    "VERSION" => {
+                                        let _ = writeln!(s, "VERSION|{}", updater::CURRENT_VERSION);
+                                    }
+                                    "LOGS" => {
+                                        for entry in log_w.lines() {
+                                            if writeln!(s, "{}", entry).is_err() {
+                                                break;
+                                            }
+                                        }
+                                        let _ = writeln!(s, "__END_LOGS__");
+                                    }
+                                    _ => {
+                                        if let Some(port_str) = trimmed_cmd.strip_prefix("STATUS|") {
+                                            if let Ok(port) = port_str.parse::<u16>() {
+                                                TRAY_WAKE_PORT.store(port, Ordering::Relaxed);
+                                                LAST_TRAY_HEARTBEAT_SECS.store(
+                                                    uptime_secs(service_started_at),
+                                                    Ordering::Relaxed,
+                                                );
+                                            }
+                                        }
+                                        let (conn, sharing_disabled, xfer, notif) = {
+                                            let guard = srv_w.lock().unwrap_or_else(|e| e.into_inner());
+                                            (
+                                                guard.connected_name().unwrap_or_default(),
+                                                if guard.sharing.is_enabled() { 0 } else { 1 },
+                                                guard.sharing.snapshot(),
+                                                guard.sharing.latest_notification(),
+                                            )
+                                        };
+                                        let pin = auth_w.active_pin().unwrap_or_default();
+                                        let pin_who = pin_w
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner())
+                                            .as_ref()
+                                            .filter(|(p, _)| *p == pin && !pin.is_empty())
+                                            .map(|(_, c)| c.clone())
+                                            .unwrap_or_default();
+                                        let locked = if auth_w.is_pairing_locked() { 1 } else { 0 };
+                                        let media_gen = super::audio_media::media_hint_gen();
+                                        let xfer_active = if xfer.active { 1 } else { 0 };
+                                        let xfer_name = xfer.filename.replace(['|', '\r', '\n'], " ");
+                                        let (notif_seq, raw_title, raw_body) = notif;
+                                        let notif_title = raw_title.replace(['|', '\r', '\n'], " ");
+                                        let notif_body = raw_body.replace(['|', '\r', '\n'], " ");
+                                        let _ = writeln!(
+                                            s,
+                                            "STATUS|{}|{}|{}|{}|{}|{}|1|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+                                            conn,
+                                            pin,
+                                            pin_who,
+                                            auth_w.paired_count(),
+                                            locked,
+                                            media_gen,
+                                            sharing_disabled,
+                                            xfer_active,
+                                            xfer.batch_index,
+                                            xfer.batch_total,
+                                            xfer.percent(),
+                                            xfer_name,
+                                            notif_seq,
+                                            notif_title,
+                                            notif_body
                                         );
                                     }
                                 }
-                                let (conn, sharing_disabled, xfer, notif) = {
-                                    let guard = srv_ipc.lock().unwrap_or_else(|e| e.into_inner());
-                                    (
-                                        guard.connected_name().unwrap_or_default(),
-                                        if guard.sharing.is_enabled() { 0 } else { 1 },
-                                        guard.sharing.snapshot(),
-                                        guard.sharing.latest_notification(),
-                                    )
-                                };
-                                let pin = auth_ipc.active_pin().unwrap_or_default();
-                                let pin_who = pin_ipc
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .as_ref()
-                                    .filter(|(p, _)| *p == pin && !pin.is_empty())
-                                    .map(|(_, c)| c.clone())
-                                    .unwrap_or_default();
-                                let locked = if auth_ipc.is_pairing_locked() { 1 } else { 0 };
-                                let media_gen = super::audio_media::media_hint_gen();
-                                let xfer_active = if xfer.active { 1 } else { 0 };
-                                let xfer_name = xfer.filename.replace(['|', '\r', '\n'], " ");
-                                let (notif_seq, raw_title, raw_body) = notif;
-                                let notif_title = raw_title.replace(['|', '\r', '\n'], " ");
-                                let notif_body = raw_body.replace(['|', '\r', '\n'], " ");
-                                let _ = writeln!(
-                                    s,
-                                    "STATUS|{}|{}|{}|{}|{}|{}|1|{}|{}|{}|{}|{}|{}|{}|{}|{}",
-                                    conn,
-                                    pin,
-                                    pin_who,
-                                    auth_ipc.paired_count(),
-                                    locked,
-                                    media_gen,
-                                    sharing_disabled,
-                                    xfer_active,
-                                    xfer.batch_index,
-                                    xfer.batch_total,
-                                    xfer.percent(),
-                                    xfer_name,
-                                    notif_seq,
-                                    notif_title,
-                                    notif_body
-                                );
-                            }
+                            });
+                        if spawn_res.is_err() {
+                            active_workers.fetch_sub(1, Ordering::AcqRel);
                         }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -695,8 +725,17 @@ pub fn remove_windows_firewall() -> Result<(), String> {
             let txt = String::from_utf8_lossy(&o.stdout);
             if o.status.success() {
                 any_ok = true;
-            } else if txt.contains("elevation") || txt.contains("Administrator") || txt.contains("Access is denied") {
-                any_access_denied = true;
+            } else {
+                let lower = txt.to_ascii_lowercase();
+                if lower.contains("elevation")
+                    || lower.contains("administrator")
+                    || lower.contains("access is denied")
+                    || lower.contains("administrateur")
+                    || lower.contains("accès refusé")
+                    || lower.contains("élévation")
+                {
+                    any_access_denied = true;
+                }
             }
         }
     }
@@ -721,7 +760,14 @@ pub(super) fn is_firewall_blocking_exe() -> bool {
     let has_block = |out: &std::process::Output| {
         String::from_utf8_lossy(&out.stdout).lines().any(|l| {
             let trimmed = l.trim();
-            trimmed.starts_with("Action:") && trimmed.contains("Block")
+            if let Some((lhs, rhs)) = trimmed.split_once(':') {
+                let key = lhs.trim();
+                let val = rhs.trim();
+                (key.eq_ignore_ascii_case("Action") || key.eq_ignore_ascii_case("Aktion") || key.eq_ignore_ascii_case("Acción"))
+                    && (val.contains("Block") || val.contains("Bloquer") || val.contains("Bloquear") || val.contains("Blockieren"))
+            } else {
+                false
+            }
         })
     };
     if let Ok(out) = run_netsh(&["advfirewall", "firewall", "show", "rule", "name=tvpower-server.exe"]) {
@@ -1184,15 +1230,17 @@ pub fn read_store_app_capability_name(pkg_full_name: &str, app_id: &str) -> Opti
     None
 }
 
-pub(super) fn run_elevated_self(arg: &str) {
-    if let Ok(exe) = std::env::current_exe() {
-        let verb = to_wide("runas");
-        let file = to_wide(&exe.display().to_string());
-        let params = to_wide(arg);
-        unsafe {
-            ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), params.as_ptr(), null(), SW_HIDE);
-        }
-    }
+pub(super) fn run_elevated_self(arg: &str) -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let verb = to_wide("runas");
+    let file = to_wide(&exe.display().to_string());
+    let params = to_wide(arg);
+    let rc = unsafe {
+        ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), params.as_ptr(), null(), SW_HIDE)
+    };
+    (rc as isize) > 32
 }
 
 
@@ -1296,27 +1344,33 @@ pub(super) fn harden_service_directory_acls(
 
     // Proactively create and lock down V2 token pin sidecar so future V2 writes never inherit Users:RX
     let v2_path = dir.join("tokens_v2.txt");
-    if is_safe_non_reparse_path(&v2_path) {
-        if !v2_path.exists() {
-            let _ = std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .open(&v2_path);
-        }
-        if is_safe_non_reparse_path(&v2_path) {
-            let _ = Command::new(&icacls)
-                .creation_flags(CREATE_NO_WINDOW)
-                .args([
-                    &v2_path.to_string_lossy(),
-                    "/inheritance:r",
-                    "/grant:r",
-                    "*S-1-5-18:F",
-                    "/grant:r",
-                    "*S-1-5-32-544:F",
-                ])
-                .status();
-        }
+    if !is_safe_non_reparse_path(&v2_path) {
+        return Err("Refusing to harden reparse-point tokens_v2.txt in service directory".into());
+    }
+    if !v2_path.exists() {
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&v2_path);
+    }
+    if !is_safe_non_reparse_path(&v2_path) {
+        return Err("Refusing to harden reparse-point tokens_v2.txt in service directory".into());
+    }
+    let st_v2 = Command::new(&icacls)
+        .creation_flags(CREATE_NO_WINDOW)
+        .args([
+            &v2_path.to_string_lossy(),
+            "/inheritance:r",
+            "/grant:r",
+            "*S-1-5-18:F",
+            "/grant:r",
+            "*S-1-5-32-544:F",
+        ])
+        .status()
+        .map_err(|e| format!("Failed to run icacls on tokens_v2.txt: {}", e))?;
+    if !st_v2.success() {
+        return Err("Failed to harden tokens_v2.txt ACLs".into());
     }
     Ok(())
 }

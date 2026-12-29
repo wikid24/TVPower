@@ -168,7 +168,7 @@ class SamsungClient(
             val latch = CountDownLatch(1)
             val okRef = AtomicBoolean(false)
             val url = SamsungProto.remoteUrl(ip, clientName = clientNameFor(ip), token = savedToken, secure = secure)
-            val req = Request.Builder().url(url).build()
+            val req = runCatching { Request.Builder().url(url).build() }.getOrNull() ?: return false
             val ws = lanClientFor(ip).newWebSocket(req, object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     if (SamsungProto.parseIncomingEvent(text) is SamsungProto.IncomingEvent.Connected) {
@@ -287,7 +287,8 @@ class SamsungClient(
         val resultRef = AtomicReference<PairResult?>(null)
         val name = clientNameOverride ?: clientNameFor(ip)
         val url = SamsungProto.remoteUrl(ip, clientName = name, token = existingToken, secure = secure)
-        val req = Request.Builder().url(url).build()
+        val req = runCatching { Request.Builder().url(url).build() }.getOrNull()
+            ?: return PairResult.Error("Invalid Samsung TV URL")
 
         val ws = lanClientFor(ip).newWebSocket(req, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -358,7 +359,9 @@ class SamsungClient(
 
         val prevPending = synchronized(lock) {
             val prev = pendingWs
-            pendingWs = ws
+            if (activeWs !== ws && resultRef.get() == null) {
+                pendingWs = ws
+            }
             prev
         }
         if (prevPending != null && prevPending !== ws) {
@@ -367,9 +370,14 @@ class SamsungClient(
 
         val done = latch.await(timeoutMs, TimeUnit.MILLISECONDS)
         if (!done) {
-            synchronized(lock) { if (pendingWs === ws) pendingWs = null }
-            runCatching { ws.cancel() }
-            return PairResult.Error("Timed out waiting for TV to accept pairing")
+            val shouldCancel = synchronized(lock) {
+                if (pendingWs === ws) pendingWs = null
+                activeWs !== ws && resultRef.get() == null
+            }
+            if (shouldCancel) {
+                runCatching { ws.cancel() }
+                return PairResult.Error("Timed out waiting for TV to accept pairing")
+            }
         }
         return resultRef.get() ?: PairResult.Error("Connection closed")
     }
@@ -391,19 +399,27 @@ class SamsungClient(
             val res = openAndWaitForConnect(ip, existingToken = token, secure = secure, timeoutMs = 5_000L)
             when (res) {
                 is PairResult.Paired -> CommandResult.Success
-                is PairResult.Denied -> CommandResult.Error(res.message)
+                is PairResult.Denied -> CommandResult.NeedsPairing
                 is PairResult.Error -> {
                     if (secure && token.isBlank()) {
                         val fallback = openAndWaitForConnect(ip, existingToken = "", secure = false, timeoutMs = 4_000L)
-                        if (fallback is PairResult.Paired) {
-                            tokenAuthSupportByIp[ip] = false
-                            return@synchronized CommandResult.Success
+                        when (fallback) {
+                            is PairResult.Paired -> {
+                                tokenAuthSupportByIp[ip] = false
+                                return@synchronized CommandResult.Success
+                            }
+                            is PairResult.Denied -> return@synchronized CommandResult.NeedsPairing
+                            is PairResult.Error -> Unit
                         }
                     } else if (!secure) {
                         val fallback = openAndWaitForConnect(ip, existingToken = token, secure = true, timeoutMs = 4_000L)
-                        if (fallback is PairResult.Paired) {
-                            tokenAuthSupportByIp[ip] = true
-                            return@synchronized CommandResult.Success
+                        when (fallback) {
+                            is PairResult.Paired -> {
+                                tokenAuthSupportByIp[ip] = true
+                                return@synchronized CommandResult.Success
+                            }
+                            is PairResult.Denied -> return@synchronized CommandResult.NeedsPairing
+                            is PairResult.Error -> Unit
                         }
                     }
                     CommandResult.Error(res.message)
@@ -414,12 +430,12 @@ class SamsungClient(
 
     private fun sendRaw(json: String): CommandResult {
         val conn = ensureConnected()
-        if (conn is CommandResult.Error) return conn
+        if (conn !is CommandResult.Success) return conn
         val ws = synchronized(lock) { activeWs } ?: return CommandResult.Error("Disconnected")
         return if (ws.send(json)) CommandResult.Success else {
             resetConnection()
             val retry = ensureConnected()
-            if (retry is CommandResult.Error) return retry
+            if (retry !is CommandResult.Success) return retry
             val ws2 = synchronized(lock) { activeWs } ?: return CommandResult.Error("Disconnected")
             if (ws2.send(json)) CommandResult.Success else CommandResult.Error("Failed to send command")
         }
@@ -437,7 +453,7 @@ class SamsungClient(
     /** Sends text to an active Tizen IME text field using Base64 `SendInputString`. */
     fun sendText(text: String, finishInput: Boolean = true): CommandResult {
         val r = sendRaw(SamsungProto.sendInputStringJson(text))
-        if (r is CommandResult.Error) return r
+        if (r !is CommandResult.Success) return r
         if (finishInput) sendRaw(SamsungProto.sendInputEndJson())
         return CommandResult.Success
     }
@@ -477,7 +493,7 @@ class SamsungClient(
         }
         return if (fullPowerOff && info.frameTvSupport) {
             val down = sendKeyDown(SamsungProto.KEY_POWER)
-            if (down is CommandResult.Error) return down
+            if (down !is CommandResult.Success) return down
             runCatching { Thread.sleep(3000) }
             sendKeyUp(SamsungProto.KEY_POWER)
         } else {
@@ -511,7 +527,7 @@ class SamsungClient(
         val latch = CountDownLatch(1)
         pendingAppsRef.set(null)
         pendingAppsLatch = latch
-        if (sendRaw(SamsungProto.getInstalledAppsJson()) is CommandResult.Error) {
+        if (sendRaw(SamsungProto.getInstalledAppsJson()) !is CommandResult.Success) {
             pendingAppsLatch = null
             return emptyList()
         }

@@ -43,14 +43,22 @@ class TvPowerApp : Application() {
         })
 
         val appCtx = applicationContext
-        // Purge stale backup export/share temp files and postponed/cancelled update APKs
+        val startupPrefs = AppPrefs.get(appCtx)
+        // Purge stale backup export/share temp files and postponed/cancelled update APKs,
+        // preserving any APK actively awaiting REQUEST_INSTALL_PACKAGES across process restart.
+        val pendingUpdateApkName = com.nic.lgpower.core.update.AppUpdater
+            .getPendingInstallVersion(startupPrefs)
+            ?.let { com.nic.lgpower.core.update.AppUpdater.apkFileNameForVersion(it) }
         AppExecutors.io {
             com.nic.lgpower.core.SettingsBackup.purgeShareTempFiles(appCtx)
             runCatching {
-                java.io.File(appCtx.cacheDir, "updates").listFiles()?.forEach { it.delete() }
+                java.io.File(appCtx.cacheDir, "updates").listFiles()?.forEach { file ->
+                    if (pendingUpdateApkName == null || file.name != pendingUpdateApkName) {
+                        file.delete()
+                    }
+                }
             }
         }
-        val startupPrefs = AppPrefs.get(appCtx)
         BluetoothPcDriver.isExternalSessionHeld = { BluetoothWidgetService.isHoldingConnection() }
         // Re-register lightweight lock-screen & home-network monitors after OS process restarts
         NotificationMiniRemote.syncLockScreenMonitor(appCtx, startupPrefs)

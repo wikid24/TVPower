@@ -58,9 +58,6 @@ android {
     buildTypes {
         debug {
             pseudoLocalesEnabled true
-            if (hasReleaseKeystore && System.getenv("CI") == null) {
-                signingConfig signingConfigs.release
-            }
         }
         release {
             if (hasReleaseKeystore) {
@@ -113,8 +110,8 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'androidx.profileinstaller:profileinstaller:1.4.1'
-    // Lightweight API only (org.bouncycastle.crypto.*) for Apple TV Companion Link HAP
-    // (Ed25519, X25519, HKDF-SHA512, ChaCha20-Poly1305) on minSdk 26; R8 strips the rest.
+    // Curve primitives only (X25519 RFC 7748 + Ed25519 RFC 8032) for Apple TV Companion Link HAP
+    // on minSdk 26–32; R8 strips the rest of the JAR in release builds.
     implementation 'org.bouncycastle:bcprov-jdk18on:1.80'
 
     testImplementation 'junit:junit:4.13.2'

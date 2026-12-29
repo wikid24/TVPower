@@ -656,7 +656,7 @@ pub fn set_audio_volume(volume_pct: u8, mute_mode: u8) -> bool {
 
 type HSTRING = *mut c_void;
 
-#[repr(C)]
+#[repr(C, align(8))]
 struct HSTRING_HEADER {
     reserved: [u8; 24],
 }

@@ -243,9 +243,9 @@ internal fun MainActivity.showPcAudioOutputSheet() {
             setColor(theme.surfaceBg)
             setStroke(dp(1), theme.btnGhostBorder)
         }
-        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        scaleType = ImageView.ScaleType.CENTER
         contentDescription = getString(R.string.pc_audio_refresh_desc)
-        layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
         setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             if (demo) {
@@ -280,9 +280,9 @@ internal fun MainActivity.showPcAudioOutputSheet() {
             shape = GradientDrawable.OVAL
             setColor(theme.circleBtnBg)
         }
-        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        scaleType = ImageView.ScaleType.CENTER
         contentDescription = getString(R.string.pc_audio_mute_toggle)
-        layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
         setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             if (demo) {

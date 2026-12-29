@@ -81,10 +81,14 @@ class DiscoveryAccumulator<T>(
     /** Returns an immutable arrival-ordered snapshot of all discovered items so far. */
     fun snapshot(): List<T> = synchronized(lock) { ordered.values.toList() }
 
-    /** Returns candidate hosts not yet covered by [alreadyFoundAddresses] (exact host or `host:port`). */
+    /** Returns candidate hosts not yet covered by [alreadyFoundAddresses] (`host`, `host:port`, or `scheme://host:port`). */
     fun uncheckedCandidateHosts(alreadyFoundAddresses: Collection<String>): List<String> = synchronized(lock) {
         candidateHosts.filter { host ->
-            alreadyFoundAddresses.none { it == host || it.startsWith("$host:") }
+            alreadyFoundAddresses.none { addr ->
+                addr == host ||
+                    addr.startsWith("$host:") ||
+                    com.nic.lgpower.core.network.LanHostValidator.sanitizeHost(addr) == host
+            }
         }
     }
 }

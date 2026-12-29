@@ -10,6 +10,7 @@ Restart=always
 RestartSec=2
 NoNewPrivileges=yes
 PrivateTmp=yes
+ProtectKernelTunables=yes
 
 [Install]
 WantedBy=multi-user.target

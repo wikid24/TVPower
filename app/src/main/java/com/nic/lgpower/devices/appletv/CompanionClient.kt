@@ -248,6 +248,9 @@ internal class AppleTvPairingSession private constructor(
             connectTimeoutMs: Int = 5_000,
         ): AppleTvPairingSession {
             if (port !in 1..65535) throw IOException("Invalid Apple TV port: $port")
+            if (!LanHostValidator.isPrivateLanHost(host)) {
+                throw IOException("Refused non-LAN Apple TV host: $host")
+            }
             val socket = socketFactory()
             try {
                 socket.connect(InetSocketAddress(host, port), connectTimeoutMs)
@@ -325,6 +328,9 @@ internal class CompanionClient(
     fun connect(connectTimeoutMs: Int = 5_000, requestTimeoutMs: Long = 6_000L) {
         if (closed.get()) throw IOException("Companion client closed")
         if (port !in 1..65535) throw IOException("Invalid Apple TV port: $port")
+        if (!LanHostValidator.isPrivateLanHost(host)) {
+            throw IOException("Refused non-LAN Apple TV host: $host")
+        }
         val sock = socketFactory()
         socket = sock
         try {
@@ -351,8 +357,10 @@ internal class CompanionClient(
                 outCounter = 0L
             }
             inCounter = 0L
-            // Long-lived connection: reader blocks indefinitely waiting for frames
-            sock.soTimeout = 0
+            // Enable TCP keepalive and a 30 s read timeout paired with NO_OP keepalive probes so
+            // silent router/Wi-Fi drops are detected promptly instead of hanging for 15+ minutes.
+            runCatching { sock.keepAlive = true }
+            sock.soTimeout = 30_000
             connected.set(true)
 
             startReaderThread(inStream)
@@ -387,7 +395,14 @@ internal class CompanionClient(
             var failure: Throwable? = null
             try {
                 while (!closed.get()) {
-                    val (frameType, payload) = readFrame(inStream)
+                    val (frameType, payload) = try {
+                        readFrame(inStream)
+                    } catch (_: SocketTimeoutException) {
+                        if (closed.get()) break
+                        // Send a Companion NO_OP keepalive frame; write failure surfaces dead links quickly
+                        writeFrame(CompanionFrameType.NO_OP, ByteArray(0))
+                        continue
+                    }
                     if (frameType == CompanionFrameType.NO_OP || payload.isEmpty()) continue
                     if (frameType == CompanionFrameType.E_OPACK || frameType == CompanionFrameType.U_OPACK) {
                         val decoded = runCatching { Opack.unpack(payload).first }.getOrNull() as? Map<*, *>
@@ -805,9 +820,21 @@ internal class CompanionClient(
         }
     }
 
+    private val rxLock = Any()
+
     private fun readFrame(inStream: DataInputStream): Pair<Int, ByteArray> {
+        // Only a timeout BEFORE byte 0 of the next frame is a clean idle keepalive trigger.
+        // Any SocketTimeoutException after byte 0 means the TCP stream is mid-frame and must
+        // fail closed so we never desynchronize frame framing.
+        val first = inStream.read()
+        if (first < 0) throw EOFException("Companion stream closed")
         val header = ByteArray(4)
-        inStream.readFully(header)
+        header[0] = first.toByte()
+        try {
+            inStream.readFully(header, 1, 3)
+        } catch (e: SocketTimeoutException) {
+            throw IOException("Companion stream timed out mid-header", e)
+        }
         val frameType = header[0].toInt() and 0xFF
         val length = ((header[1].toInt() and 0xFF) shl 16) or
             ((header[2].toInt() and 0xFF) shl 8) or
@@ -816,13 +843,19 @@ internal class CompanionClient(
         if (length == 0) return frameType to ByteArray(0)
 
         val body = ByteArray(length)
-        inStream.readFully(body)
-        val keys = sessionKeys ?: return frameType to body
-        val nonce = AppleTvCrypto.counterNonce(inCounter++)
-        val decrypted = try {
-            AppleTvCrypto.chaChaDecrypt(keys.inputKey, nonce, body, aad = header)
-        } catch (e: Exception) {
-            throw IOException("Failed to decrypt Companion frame (type=0x${frameType.toString(16)})", e)
+        try {
+            inStream.readFully(body)
+        } catch (e: SocketTimeoutException) {
+            throw IOException("Companion stream timed out mid-body ($length bytes)", e)
+        }
+        val decrypted = synchronized(rxLock) {
+            val keys = sessionKeys ?: return frameType to body
+            val nonce = AppleTvCrypto.counterNonce(inCounter++)
+            try {
+                AppleTvCrypto.chaChaDecrypt(keys.inputKey, nonce, body, aad = header)
+            } catch (e: Exception) {
+                throw IOException("Failed to decrypt Companion frame (type=0x${frameType.toString(16)})", e)
+            }
         }
         return frameType to decrypted
     }
@@ -865,15 +898,17 @@ internal class CompanionClient(
             val sockToClose = socket
             socket = null
             input = null
-            synchronized(writeLock) {
-                output = null
-                sessionKeys?.let {
-                    it.outputKey.fill(0)
-                    it.inputKey.fill(0)
-                }
-                sessionKeys = null
-            }
+            // Close the socket before zeroing keys so the reader thread unblocks cleanly
+            // without racing against an in-place zeroized inputKey.
             runCatching { sockToClose?.close() }
+            val keysToZero = synchronized(writeLock) {
+                output = null
+                sessionKeys?.also { it.outputKey.fill(0) }
+            }
+            synchronized(rxLock) {
+                sessionKeys = null
+                keysToZero?.inputKey?.fill(0)
+            }
         }
     }
 

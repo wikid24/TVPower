@@ -48,12 +48,13 @@ object WakeOnLan {
         }
         if (macs.isEmpty()) return false
 
+        val trimmedIp = ip.trim()
         val targets = buildList {
             runCatching { add(InetAddress.getByName("255.255.255.255")) }
-            val parts = ip.trim().split('.')
-            if (parts.size == 4) {
+            if (LanHostValidator.isPrivateIpv4(trimmedIp)) {
+                val parts = trimmedIp.split('.')
                 runCatching { add(InetAddress.getByName("${parts[0]}.${parts[1]}.${parts[2]}.255")) }
-                runCatching { add(InetAddress.getByName(ip.trim())) }
+                runCatching { add(InetAddress.getByName(trimmedIp)) }
             }
         }
         if (targets.isEmpty()) return false

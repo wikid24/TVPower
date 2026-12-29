@@ -305,10 +305,10 @@ class GamepadActivity : ComponentActivity() {
                 setColor(theme.circleBtnBg)
                 setStroke(dp(1), theme.btnGhostBorder)
             }
-            UiKit.applyRipple(this, theme, radiusDp = 17f)
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            UiKit.applyRipple(this, theme, radiusDp = 24f)
+            scaleType = ImageView.ScaleType.CENTER
             contentDescription = getString(R.string.common_back)
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 finish()

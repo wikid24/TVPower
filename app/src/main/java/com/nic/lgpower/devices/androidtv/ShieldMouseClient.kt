@@ -216,7 +216,7 @@ class ShieldMouseClient(context: Context) {
                 synchronized(readyWaiters) { readyWaiters.add(waiter) }
             }
         }
-        Thread({ runLiveSession(ip, gen) }, "shield-mouse-$gen").start()
+        Thread({ runLiveSession(ip, gen) }, "shield-mouse-$gen").apply { isDaemon = true }.start()
     }
 
     fun ensureConnectedBlocking(ip: String, timeoutMs: Long = 5_000L): Boolean {
@@ -477,7 +477,7 @@ class ShieldMouseClient(context: Context) {
                 runCatching { sock?.close() }
                 onFailed(e.message ?: "Could not connect to Shield mouse service (port ${ShieldMouseProto.DEFAULT_PORT})")
             }
-        }, "shield-mouse-pair").start()
+        }, "shield-mouse-pair").apply { isDaemon = true }.start()
     }
 
     fun submitPin(
@@ -527,7 +527,7 @@ class ShieldMouseClient(context: Context) {
                 pinInp = null
                 onFailed(e.message ?: "Pairing failed")
             }
-        }, "shield-mouse-pin").start()
+        }, "shield-mouse-pin").apply { isDaemon = true }.start()
     }
 
     fun move(dx: Int, dy: Int) {

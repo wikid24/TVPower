@@ -260,6 +260,7 @@ unsafe fn msg_perform_on_main(obj: Id, s: Sel, action: Sel, arg: Id, wait_until_
 }
 
 #[inline]
+#[allow(clippy::too_many_arguments)]
 unsafe fn msg_other_event(
     cls_obj: Id,
     s: Sel,
@@ -506,7 +507,8 @@ extern "C" fn on_menu_will_open(_self: Id, _cmd: Sel, _menu: Id) {
                 msg_void_1_bool(item, sel(b"setHidden:\0"), hidden);
             }
         }
-        if let Some(ctrl) = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        let ctrl = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(ctrl) = ctrl {
             let dis_item = DISABLE_SHARING_ITEM.load(Ordering::Acquire);
             if !dis_item.is_null() {
                 let state: isize = if ctrl.is_enabled() { 0 } else { 1 };
@@ -537,7 +539,8 @@ extern "C" fn on_menu_will_open(_self: Id, _cmd: Sel, _menu: Id) {
 }
 
 extern "C" fn on_toggle_disable_sharing(_self: Id, _cmd: Sel, sender: Id) {
-    if let Some(ctrl) = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+    let ctrl = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(ctrl) = ctrl {
         let next_enabled = !ctrl.is_enabled();
         ctrl.set_enabled(next_enabled);
         unsafe {
@@ -549,7 +552,8 @@ extern "C" fn on_toggle_disable_sharing(_self: Id, _cmd: Sel, sender: Id) {
 }
 
 extern "C" fn on_open_share_folder(_self: Id, _cmd: Sel, _sender: Id) {
-    if let Some(ctrl) = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+    let ctrl = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(ctrl) = ctrl {
         let dir = ctrl.share_dir();
         let is_custom = ctrl.is_custom_dir();
         let _ = thread::spawn(move || {
@@ -567,7 +571,8 @@ extern "C" fn on_choose_share_folder(_self: Id, _cmd: Sel, _sender: Id) {
     {
         return;
     }
-    if let Some(ctrl) = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+    let ctrl = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(ctrl) = ctrl {
         let prompt = t(Str::ChooseShareFolderPrompt).to_string();
         let _ = thread::spawn(move || {
             struct PickerReset;
@@ -609,13 +614,15 @@ extern "C" fn on_choose_share_folder(_self: Id, _cmd: Sel, _sender: Id) {
 }
 
 extern "C" fn on_cancel_current_transfer(_self: Id, _cmd: Sel, _sender: Id) {
-    if let Some(ctrl) = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+    let ctrl = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(ctrl) = ctrl {
         ctrl.cancel_current();
     }
 }
 
 extern "C" fn on_cancel_all_transfers(_self: Id, _cmd: Sel, _sender: Id) {
-    if let Some(ctrl) = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+    let ctrl = MAC_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(ctrl) = ctrl {
         ctrl.cancel_all();
     }
 }
@@ -995,7 +1002,16 @@ unsafe fn run_macos_menu_bar(ip: &str, backend_label: &str) -> bool {
             .name("tvp-sigwait".into())
             .spawn(move || {
                 let mut byte: u8 = 0;
-                let _ = read(rfd, &mut byte as *mut u8 as *mut c_void, 1);
+                loop {
+                    let n = read(rfd, &mut byte as *mut u8 as *mut c_void, 1);
+                    if n < 0
+                        && std::io::Error::last_os_error().kind()
+                            == std::io::ErrorKind::Interrupted
+                    {
+                        continue;
+                    }
+                    break;
+                }
                 if SHUTDOWN_REQUESTED.load(Ordering::Acquire) {
                     let sig_pool = msg_id_0(
                         msg_id_0(cls(b"NSAutoreleasePool\0"), sel(b"alloc\0")),

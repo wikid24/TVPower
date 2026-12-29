@@ -62,18 +62,31 @@ fun android.app.Activity.showWarningSheet(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(9) }
     })
-    content.addView(TextView(this).apply {
-        text = title
-        textSize = 18f
-        typeface = Typeface.DEFAULT_BOLD
-        setTextColor(theme.primaryText)
-    })
-    content.addView(TextView(this).apply {
-        text = body
-        textSize = 13f
-        setTextColor(theme.secondaryText)
-        setPadding(0, dp(8), 0, dp(16))
-    })
+    val scrollBody = android.widget.ScrollView(this).apply {
+        isVerticalScrollBarEnabled = false
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1f,
+        )
+    }
+    val innerText = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(TextView(this@showWarningSheet).apply {
+            text = title
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(theme.primaryText)
+        })
+        addView(TextView(this@showWarningSheet).apply {
+            text = body
+            textSize = 13f
+            setTextColor(theme.secondaryText)
+            setPadding(0, dp(8), 0, dp(16))
+        })
+    }
+    scrollBody.addView(innerText)
+    content.addView(scrollBody)
     content.addView(TextView(this).apply {
         text = buttonText
         textSize = 14f
@@ -81,7 +94,7 @@ fun android.app.Activity.showWarningSheet(
         gravity = Gravity.CENTER
         setTextColor(theme.btnAccentText)
         background = GradientDrawable().apply { cornerRadius = 11 * d; setColor(theme.btnAccentBg) }
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46))
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
         isClickable = true; isFocusable = true
         setOnClickListener {
             dialog.dismiss()

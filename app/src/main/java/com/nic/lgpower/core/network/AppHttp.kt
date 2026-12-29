@@ -21,15 +21,18 @@ import javax.net.ssl.X509TrustManager
  */
 internal object AppHttp {
 
+    private val blockNonLanCleartext = okhttp3.Interceptor { chain ->
+        val url = chain.request().url
+        if (!url.isHttps && !LanHostValidator.isPrivateLanHost(url.host)) {
+            throw java.io.IOException("Blocked cleartext HTTP request to non-LAN host: ${url.host}")
+        }
+        chain.proceed(chain.request())
+    }
+
     val base: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .addInterceptor { chain ->
-                val url = chain.request().url
-                if (!url.isHttps && !LanHostValidator.isPrivateLanHost(url.host)) {
-                    throw java.io.IOException("Blocked cleartext HTTP request to non-LAN host: ${url.host}")
-                }
-                chain.proceed(chain.request())
-            }
+            .addInterceptor(blockNonLanCleartext)
+            .addNetworkInterceptor(blockNonLanCleartext)
             .build()
     }
 
@@ -37,14 +40,21 @@ internal object AppHttp {
     fun newBuilder(): OkHttpClient.Builder = base.newBuilder()
 
     /**
-     * DNS wrapper for LAN clients that verifies every resolved IP address is private/local,
-     * preventing `.local` mDNS hostnames from being rebound to public internet IPs via rogue DNS.
+     * DNS wrapper for LAN clients that resolves through [network] when bound (so `.local` mDNS
+     * works even when cellular/VPN is default) and verifies every resolved IP is private/local.
      */
-    private val privateLanDns = object : okhttp3.Dns {
+    private fun privateLanDnsFor(network: Network?): okhttp3.Dns = object : okhttp3.Dns {
         override fun lookup(hostname: String): List<java.net.InetAddress> {
-            val resolved = okhttp3.Dns.SYSTEM.lookup(hostname)
+            val resolved = if (network != null) {
+                runCatching { network.getAllByName(hostname).toList() }
+                    .getOrElse { okhttp3.Dns.SYSTEM.lookup(hostname) }
+            } else {
+                okhttp3.Dns.SYSTEM.lookup(hostname)
+            }
             val privateOnly = resolved.filter { addr ->
                 val raw = addr.hostAddress?.substringBefore('%') ?: return@filter false
+                // Delegate directly to LanHostValidator so deprecated IPv6 site-local fec0::/10
+                // (which InetAddress.isSiteLocalAddress permits) is consistently rejected.
                 LanHostValidator.isPrivateLanHost(raw)
             }
             if (privateOnly.isEmpty()) {
@@ -53,6 +63,8 @@ internal object AppHttp {
             return privateOnly
         }
     }
+
+    private val defaultPrivateLanDns = privateLanDnsFor(null)
 
     private data class LanClientKey(
         val networkHandle: Long,
@@ -89,6 +101,7 @@ internal object AppHttp {
             val builder = newLanBuilder(trustAll)
             val sf = NoDelaySocketFactory(net?.socketFactory ?: SocketFactory.getDefault())
             val built = builder
+                .dns(if (net != null) privateLanDnsFor(net) else defaultPrivateLanDns)
                 .socketFactory(sf)
                 .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
                 .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
@@ -156,7 +169,7 @@ internal object AppHttp {
         base.newBuilder()
             .followRedirects(false)
             .followSslRedirects(false)
-            .dns(privateLanDns)
+            .dns(defaultPrivateLanDns)
             .addInterceptor { chain ->
                 val host = chain.request().url.host
                 if (!LanHostValidator.isPrivateLanHost(host)) {
@@ -170,12 +183,4 @@ internal object AppHttp {
                     hostnameVerifier { _, _ -> true }
                 }
             }
-
-    /**
-     * Builder for strictly private-LAN TV endpoints (LG webOS port 3001, Samsung Tizen port 8002,
-     * Vizio, Jellyfin LAN) that serve local self-signed certificates. Disables HTTP/SSL redirects
-     * and enforces [LanHostValidator.isPrivateLanHost] + private DNS resolution so trust-all TLS
-     * can never be abused against public internet hosts.
-     */
-    fun newLanTrustAllBuilder(): OkHttpClient.Builder = newLanBuilder(trustAll = true)
 }

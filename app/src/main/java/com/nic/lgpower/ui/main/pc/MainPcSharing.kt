@@ -154,7 +154,7 @@ internal fun MainActivity.onPcFilesPicked(uris: List<Uri>) {
  * Opens the compact Clipboard & Link Sharing bottom sheet for the active Wi-Fi PC.
  */
 internal fun MainActivity.openPcShareSheet() {
-    val active = ensureWifiSharingReady(PcShortcutStore.SystemAction.SHARE.label) ?: return
+    val active = ensureWifiSharingReady(PcShortcutStore.SystemAction.SHARE.localizedLabel(this)) ?: return
     runCatching { activePcShareDialog?.dismiss() }
     val theme = ThemeManager.getActiveTheme(this)
     val accent = ThemeManager.getActiveAccentColor(this) ?: theme.btnAccentBg

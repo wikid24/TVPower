@@ -84,6 +84,7 @@ class PcFileTransferService : Service() {
     }
 
     private val serviceStateLock = Any()
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val workerRunning = AtomicBoolean(false)
     private val wifiLost = AtomicBoolean(false)
     private val timedOut = AtomicBoolean(false)
@@ -162,6 +163,7 @@ class PcFileTransferService : Service() {
     private fun spawnWorkerIfIdle() {
         synchronized(serviceStateLock) {
             if (workerRunning.compareAndSet(false, true)) {
+                PcFileTransferManager.workerActive.set(true)
                 Thread({ runTransferWorker() }, "tvp-file-xfer").apply {
                     isDaemon = true
                     start()
@@ -245,7 +247,7 @@ class PcFileTransferService : Service() {
                     token = initialSnap.token,
                     onSocketCreated = { created ->
                         PcFileTransferManager.activeSocket = created
-                        if (PcFileTransferManager.cancelAllRequested.get()) {
+                        if (PcFileTransferManager.cancelAllRequested.get() || wifiLost.get() || timedOut.get()) {
                             runCatching { created.close() }
                         }
                     },
@@ -388,6 +390,7 @@ class PcFileTransferService : Service() {
             var stopId = -1
             synchronized(serviceStateLock) {
                 workerRunning.set(false)
+                PcFileTransferManager.workerActive.set(false)
                 val latest = PcFileTransferManager.currentState()
                 if (!timedOut.get() && latest.running && latest.items.any { it.status == PcFileTransferManager.FileStatus.QUEUED }) {
                     respawn = true
@@ -397,17 +400,20 @@ class PcFileTransferService : Service() {
             }
             HeadlessIdleReaper.onBackgroundCommandFinished(applicationContext)
 
-            // Guard worker-exit vs new-enqueue race atomically via serviceStateLock
+            // Guard worker-exit vs new-enqueue race atomically on the main thread so
+            // stopForegroundCompat() can never interleave with a fresh onStartCommand() startForeground().
             if (respawn) {
                 spawnWorkerIfIdle()
             } else {
-                val stillIdle = synchronized(serviceStateLock) { !workerRunning.get() && lastStartId == stopId }
-                if (stillIdle) {
-                    stopForegroundCompat()
-                    if (stopId >= 0) {
-                        stopSelfResult(stopId)
-                    } else {
-                        stopSelf()
+                mainHandler.post {
+                    val stillIdle = synchronized(serviceStateLock) { !workerRunning.get() && lastStartId == stopId }
+                    if (stillIdle) {
+                        stopForegroundCompat()
+                        if (stopId >= 0) {
+                            stopSelfResult(stopId)
+                        } else {
+                            stopSelf()
+                        }
                     }
                 }
             }

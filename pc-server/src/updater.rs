@@ -375,13 +375,99 @@ pub fn fetch_latest_release() -> Result<ReleaseInfo, String> {
         .ok_or_else(|| "Unexpected response from GitHub Releases API".into())
 }
 
+#[allow(dead_code)]
 pub fn download_to_file(url: &str, dest: &Path) -> Result<usize, String> {
+    download_to_file_verified(url, dest, None)
+}
+
+/// Parses a `SHA256SUMS` manifest (`<64-hex>  <filename>`) and returns the expected lowercase
+/// hex digest for `asset_name`, if listed.
+pub fn find_expected_sha256(manifest: &str, asset_name: &str) -> Option<String> {
+    for line in manifest.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some((hash, rest)) = trimmed.split_once(char::is_whitespace) else {
+            continue;
+        };
+        let name = rest.trim_start();
+        if name.is_empty() {
+            continue;
+        }
+        let clean_name = name.trim_start_matches('*');
+        let base_name = std::path::Path::new(clean_name)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(clean_name);
+        if base_name == asset_name
+            && hash.len() == 64
+            && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    let digest = crate::crypto::sha256(data);
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(64);
+    for b in digest {
+        s.push(HEX[(b >> 4) as usize] as char);
+        s.push(HEX[(b & 0x0F) as usize] as char);
+    }
+    s
+}
+
+/// Downloads a GitHub Release asset and verifies its SHA-256 digest against the release's
+/// `SHA256SUMS.txt` (or `SHA256SUMS-macos.txt` for macOS assets) whenever a checksum manifest
+/// is published on that release. Fails closed if a manifest exists but omits or disagrees with
+/// `asset_name`.
+pub fn download_and_verify_asset(
+    info: &ReleaseInfo,
+    asset_name: &str,
+    url: &str,
+    dest: &Path,
+) -> Result<usize, String> {
+    let manifest_asset = if asset_name.ends_with(".dmg") || asset_name.ends_with(".tar.gz") {
+        info.find_asset(|n| n == "SHA256SUMS-macos.txt")
+            .or_else(|| info.find_asset(|n| n == "SHA256SUMS.txt"))
+    } else {
+        info.find_asset(|n| n == "SHA256SUMS.txt")
+    };
+    let expected_sha = if let Some((_, sums_url)) = manifest_asset {
+        let raw = https_get_bytes(sums_url, false, 64 * 1024)?;
+        let text = String::from_utf8(raw)
+            .map_err(|_| "Release SHA256SUMS manifest is not valid UTF-8".to_string())?;
+        let expected = find_expected_sha256(&text, asset_name).ok_or_else(|| {
+            format!("Release SHA256SUMS manifest does not list {}", asset_name)
+        })?;
+        Some(expected)
+    } else {
+        None
+    };
+    download_to_file_verified(url, dest, expected_sha.as_deref())
+}
+
+fn download_to_file_verified(
+    url: &str,
+    dest: &Path,
+    expected_sha256_hex: Option<&str>,
+) -> Result<usize, String> {
     if !is_trusted_github_url(url) {
         return Err("Refusing to download update from untrusted URL".into());
     }
     let bytes = https_get_bytes(url, false, MAX_DOWNLOAD_BYTES)?;
     if bytes.len() < 16 * 1024 {
         return Err("Downloaded file looks unexpectedly small".into());
+    }
+    if let Some(expected) = expected_sha256_hex {
+        let actual = sha256_hex(&bytes);
+        if !crate::auth::constant_time_eq(actual.as_bytes(), expected.as_bytes()) {
+            return Err("Downloaded update failed SHA-256 integrity verification".into());
+        }
     }
     let nonce = &crate::auth::generate_secret_hex()[..12];
     let file_stem = dest
@@ -697,7 +783,8 @@ fn verify_wget_redirects(stderr: &str) -> Result<(), String> {
 
 #[cfg(not(windows))]
 fn https_get_bytes_wget(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<u8>, String> {
-    use std::process::Command;
+    use std::io::Read;
+    use std::process::{Command, Stdio};
     let mut cmd = Command::new("wget");
     // Force English stderr messages so `Location:` redirect lines are never localized away.
     cmd.env("LC_ALL", "C");
@@ -713,18 +800,56 @@ fn https_get_bytes_wget(url: &str, github_api: bool, max_bytes: usize) -> Result
         cmd.arg("--header=Accept: application/vnd.github+json");
     }
     cmd.args(["-O", "-", "--", url]);
-    let out = cmd
-        .output()
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
         .map_err(|e| format!("Could not run curl or wget to check updates: {}", e))?;
-    let stderr_text = String::from_utf8_lossy(&out.stderr);
-    if !out.status.success() {
+    let mut stdout = child.stdout.take().ok_or_else(|| "Missing wget stdout".to_string())?;
+    let mut stderr = child.stderr.take().ok_or_else(|| "Missing wget stderr".to_string())?;
+
+    let stderr_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = (&mut stderr).take(64 * 1024).read_to_end(&mut buf);
+        buf
+    });
+
+    // Stream stdout with a strict `max_bytes + 1` cap so unbounded responses never exhaust RAM.
+    let mut data = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    let mut exceeded = false;
+    loop {
+        match stdout.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if data.len().saturating_add(n) > max_bytes {
+                    exceeded = true;
+                    let _ = child.kill();
+                    break;
+                }
+                data.extend_from_slice(&chunk[..n]);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => {
+                let _ = child.kill();
+                break;
+            }
+        }
+    }
+    drop(stdout);
+    let status = child.wait().map_err(|e| format!("wget wait failed: {}", e))?;
+    let stderr_bytes = stderr_handle.join().unwrap_or_default();
+    let stderr_text = String::from_utf8_lossy(&stderr_bytes);
+
+    if exceeded {
+        return Err("Downloaded payload exceeded maximum allowed size".into());
+    }
+    if !status.success() {
         return Err(format!("Download failed: {}", stderr_text.trim()));
     }
     verify_wget_redirects(&stderr_text)?;
-    if out.stdout.len() > max_bytes {
-        return Err("Downloaded payload exceeded maximum allowed size".into());
-    }
-    Ok(out.stdout)
+    Ok(data)
 }
 
 #[cfg(not(windows))]
@@ -937,5 +1062,25 @@ mod tests {
         assert_eq!(find_top_json_array_key("{\"a\\", "assets"), None);
         let parsed = parse_github_release("{\"tag_name\":\"v2.7.1\",\"assets\\");
         assert!(parsed.map(|r| r.assets.is_empty()).unwrap_or(true));
+    }
+
+    #[test]
+    fn parses_sha256_manifest_entries_strictly() {
+        let manifest = "\
+# release checksums
+0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  tvpower-server-windows-x86_64-2.7.2.exe
+ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789 *dist/TVPower-Server-2.7.2-macos-universal.dmg
+deadbeef  bad-short-hash.exe
+";
+        assert_eq!(
+            find_expected_sha256(manifest, "tvpower-server-windows-x86_64-2.7.2.exe").as_deref(),
+            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+        );
+        assert_eq!(
+            find_expected_sha256(manifest, "TVPower-Server-2.7.2-macos-universal.dmg").as_deref(),
+            Some("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")
+        );
+        assert_eq!(find_expected_sha256(manifest, "bad-short-hash.exe"), None);
+        assert_eq!(find_expected_sha256(manifest, "missing.deb"), None);
     }
 }

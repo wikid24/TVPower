@@ -88,6 +88,15 @@ fi
 EOF
 chmod 755 "${DEB_ROOT}/DEBIAN/prerm"
 
+cat > "${DEB_ROOT}/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+EOF
+chmod 755 "${DEB_ROOT}/DEBIAN/postrm"
+
 DEB_OUT="${OUT_DIR}/tvpower-server_${VERSION}_amd64.deb"
 dpkg-deb --root-owner-group --build "${DEB_ROOT}" "${DEB_OUT}"
 echo "  -> Built ${DEB_OUT}"
@@ -127,9 +136,11 @@ arch = x86_64
 license = AGPL-3.0-or-later
 optdepend = libayatana-appindicator: system tray icon support
 optdepend = libxtst: zero-admin X11 input fallback when /dev/uinput is unavailable
-optdepend = libnotify: desktop notifications for 6-digit pairing PINs
+optdepend = libnotify: desktop notifications for 6-digit pairing PINs and file transfers
 optdepend = playerctl: PC Now Playing media metadata support
 optdepend = pipewire-pulse: PC audio output switching and volume control
+optdepend = wl-clipboard: Wayland clipboard sharing support
+optdepend = xclip: X11 clipboard sharing support
 EOF
 
 cat > "${ARCH_ROOT}/.INSTALL" <<'EOF'
@@ -180,6 +191,7 @@ Summary:        TV Power Wi-Fi PC Mouse & Keyboard Server
 License:        AGPL-3.0-or-later
 URL:            https://github.com/wikid24/TVPower
 BuildArch:      x86_64
+Recommends:     libayatana-appindicator-gtk3, libXtst, libnotify, playerctl, pulseaudio-utils, wl-clipboard, xclip
 
 %description
 Lightweight native companion server that lets the TV Power Android app control
@@ -206,6 +218,9 @@ if [ \$1 -eq 0 ]; then
   systemctl disable --now tvpower-server.service >/dev/null 2>&1 || true
 fi
 
+%postun
+systemctl daemon-reload >/dev/null 2>&1 || true
+
 %files
 /usr/bin/tvpower-server
 /usr/share/applications/tvpower-server.desktop
@@ -221,6 +236,10 @@ EOF
   cp "${RPM_BUILT}" "${RPM_OUT}"
   echo "  -> Built ${RPM_OUT}"
 else
+  if [ "${CI:-}" = "true" ] || [ "${STRICT_PACKAGES:-}" = "1" ]; then
+    echo "ERROR: rpmbuild not installed in CI/strict mode" >&2
+    exit 1
+  fi
   echo "  !! Skipping .rpm (rpmbuild not installed)"
 fi
 
@@ -252,19 +271,31 @@ EOF
 chmod 755 "${APPDIR}/AppRun"
 
 APPIMAGETOOL="${WORK_DIR}/appimagetool"
+APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
+APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+APPIMAGETOOL_EXTRACT_FLAG=""
 if command -v appimagetool >/dev/null 2>&1; then
   APPIMAGETOOL="$(command -v appimagetool)"
 elif command -v curl >/dev/null 2>&1; then
-  curl -fsSL -o "${APPIMAGETOOL}" \
-    "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+  curl -fsSL -o "${APPIMAGETOOL}" "${APPIMAGETOOL_URL}"
+  echo "${APPIMAGETOOL_SHA256}  ${APPIMAGETOOL}" | sha256sum -c -
   chmod +x "${APPIMAGETOOL}"
+  APPIMAGETOOL_EXTRACT_FLAG="--appimage-extract-and-run"
 fi
 
 if [ -x "${APPIMAGETOOL}" ]; then
   APPIMAGE_OUT="${OUT_DIR}/TVPower-Server-${VERSION}-x86_64.AppImage"
-  ARCH=x86_64 "${APPIMAGETOOL}" --appimage-extract-and-run "${APPDIR}" "${APPIMAGE_OUT}"
+  if [ -n "${APPIMAGETOOL_EXTRACT_FLAG}" ]; then
+    ARCH=x86_64 "${APPIMAGETOOL}" "${APPIMAGETOOL_EXTRACT_FLAG}" "${APPDIR}" "${APPIMAGE_OUT}"
+  else
+    ARCH=x86_64 "${APPIMAGETOOL}" "${APPDIR}" "${APPIMAGE_OUT}"
+  fi
   echo "  -> Built ${APPIMAGE_OUT}"
 else
+  if [ "${CI:-}" = "true" ] || [ "${STRICT_PACKAGES:-}" = "1" ]; then
+    echo "ERROR: appimagetool unavailable in CI/strict mode" >&2
+    exit 1
+  fi
   echo "  !! Skipping .AppImage (appimagetool unavailable)"
 fi
 

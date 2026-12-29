@@ -193,7 +193,7 @@ fn device_has_output_streams(dev_id: AudioObjectID) -> bool {
         return false;
     }
     // Allocate 8-byte aligned storage for AudioBufferList on 64-bit macOS (arm64 & x86_64)
-    let words = (size as usize + 7) / 8;
+    let words = (size as usize).div_ceil(8);
     let mut aligned = vec![0u64; words];
     let st = unsafe {
         AudioObjectGetPropertyData(

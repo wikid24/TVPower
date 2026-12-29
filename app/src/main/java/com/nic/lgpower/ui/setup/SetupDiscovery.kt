@@ -69,7 +69,7 @@ internal fun SetupActivity.startDiscovery() {
     shownDiscoveryKeys.clear()
     shownDiscoveryCard = null
     showScreen(Screen.SEARCHING)
-    AppExecutors.io {
+    AppExecutors.discovery {
         val accumulator = com.nic.lgpower.devices.common.DiscoveryAccumulator<DiscoveredDevice>(
             keyOf = { it.stableKey() },
             ipOf = { it.ip },
@@ -77,6 +77,7 @@ internal fun SetupActivity.startDiscovery() {
         )
         val kodiFound = LinkedHashMap<String, com.nic.lgpower.devices.kodi.KodiDiscovery.FoundKodi>()
         val plexFound = LinkedHashMap<String, com.nic.lgpower.devices.plex.PlexDiscovery.FoundPlex>()
+        val jellyfinFound = LinkedHashMap<String, com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.FoundJellyfin>()
 
         fun publishSnapshot(scanning: Boolean) {
             if (discoveryGen.get() != scanGen) return
@@ -91,15 +92,17 @@ internal fun SetupActivity.startDiscovery() {
             }
         }
 
+        val scanFinished = java.util.concurrent.atomic.AtomicBoolean(false)
+
         fun recordDevices(items: List<DiscoveredDevice>, replaceFireTvIp: Boolean = false) {
             if (accumulator.record(items, replaceFireTvIp = replaceFireTvIp)) {
-                publishSnapshot(scanning = true)
+                publishSnapshot(scanning = !scanFinished.get())
             }
         }
 
         val latch = java.util.concurrent.CountDownLatch(14)
         fun launchProbe(block: () -> Unit) {
-            AppExecutors.io {
+            AppExecutors.discovery {
                 try {
                     block()
                 } finally {
@@ -192,6 +195,7 @@ internal fun SetupActivity.startDiscovery() {
         }
         launchProbe {
             val found = com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.discover(this)
+            synchronized(jellyfinFound) { found.forEach { jellyfinFound[it.address] = it } }
             recordDevices(found.map { j ->
                 DiscoveredDevice(
                     j.address,
@@ -227,20 +231,25 @@ internal fun SetupActivity.startDiscovery() {
                 })
             }
         }
-        latch.await()
-        if (discoveryGen.get() != scanGen) return@io
+        latch.await(10_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (discoveryGen.get() != scanGen) return@discovery
 
-        // Also probe any newly discovered Shield / Android TV / Fire TV / PC hosts for a running Kodi or Plex app
+        // Also probe any newly discovered Shield / Android TV / Fire TV / PC hosts for running Kodi, Plex, or Jellyfin
         val uncheckedKodiHosts = synchronized(kodiFound) {
             accumulator.uncheckedCandidateHosts(kodiFound.keys)
         }
         val uncheckedPlexHosts = synchronized(plexFound) {
             accumulator.uncheckedCandidateHosts(plexFound.keys)
         }
-        if (uncheckedKodiHosts.isNotEmpty() || uncheckedPlexHosts.isNotEmpty()) {
-            val extraLatch = java.util.concurrent.CountDownLatch(uncheckedKodiHosts.size + uncheckedPlexHosts.size)
+        val uncheckedJellyfinHosts = synchronized(jellyfinFound) {
+            accumulator.uncheckedCandidateHosts(jellyfinFound.keys)
+        }
+        if (uncheckedKodiHosts.isNotEmpty() || uncheckedPlexHosts.isNotEmpty() || uncheckedJellyfinHosts.isNotEmpty()) {
+            val extraLatch = java.util.concurrent.CountDownLatch(
+                uncheckedKodiHosts.size + uncheckedPlexHosts.size + uncheckedJellyfinHosts.size,
+            )
             for (host in uncheckedKodiHosts) {
-                AppExecutors.io {
+                AppExecutors.discovery {
                     try {
                         for (port in intArrayOf(8080, 8081, 80)) {
                             val hit = com.nic.lgpower.devices.kodi.KodiDiscovery.probe(
@@ -252,7 +261,6 @@ internal fun SetupActivity.startDiscovery() {
                                 if (added) {
                                     recordDevices(listOf(DiscoveredDevice(hit.ip, hit.name.ifBlank { "Kodi" }, null, TvStore.TYPE_KODI)))
                                 }
-                                break
                             }
                         }
                     } finally {
@@ -261,7 +269,7 @@ internal fun SetupActivity.startDiscovery() {
                 }
             }
             for (host in uncheckedPlexHosts) {
-                AppExecutors.io {
+                AppExecutors.discovery {
                     try {
                         com.nic.lgpower.devices.plex.PlexDiscovery.probeHost(this, host)?.let { hit ->
                             val added = synchronized(plexFound) { plexFound.putIfAbsent(hit.address, hit) == null }
@@ -284,8 +292,45 @@ internal fun SetupActivity.startDiscovery() {
                     }
                 }
             }
+            for (host in uncheckedJellyfinHosts) {
+                AppExecutors.discovery {
+                    try {
+                        val jfClient = com.nic.lgpower.devices.jellyfin.JellyfinClient(this)
+                        for (port in com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.EXTRA_PORTS) {
+                            val ep = com.nic.lgpower.devices.jellyfin.JellyfinProto.Endpoint(host = host, port = port)
+                            val addr = ep.formatted()
+                            val info = jfClient.probePublicInfo(addr) ?: continue
+                            val hit = com.nic.lgpower.devices.jellyfin.JellyfinDiscovery.FoundJellyfin(
+                                address = addr,
+                                name = info.first,
+                                serverId = info.second,
+                            )
+                            val added = synchronized(jellyfinFound) {
+                                val dupId = hit.serverId.isNotBlank() &&
+                                    jellyfinFound.values.any { it.serverId == hit.serverId }
+                                !dupId && jellyfinFound.putIfAbsent(hit.address, hit) == null
+                            }
+                            if (added) {
+                                recordDevices(
+                                    listOf(
+                                        DiscoveredDevice(
+                                            hit.address,
+                                            formatMediaAppName("Jellyfin", hit.name),
+                                            hit.serverId.ifBlank { null },
+                                            TvStore.TYPE_JELLYFIN,
+                                        ),
+                                    ),
+                                )
+                            }
+                        }
+                    } finally {
+                        extraLatch.countDown()
+                    }
+                }
+            }
             extraLatch.await(1_400L, java.util.concurrent.TimeUnit.MILLISECONDS)
         }
+        scanFinished.set(true)
         publishSnapshot(scanning = false)
     }
 }

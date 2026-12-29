@@ -43,7 +43,7 @@ object HomeAssistantDriver : SmartDeviceDriver {
     override val setupHint: String =
         "Connect your local Home Assistant server (port 8123) using a Long-Lived Access Token."
 
-    private const val PREF_LAST_URL = "ha_last_server_url"
+    internal const val PREF_LAST_URL = "ha_last_server_url"
     private const val CONNECT_TIMEOUT_MS = 2500L
     private const val READ_TIMEOUT_MS = 4500L
     private const val MAX_STATES_BYTES = 2 * 1024 * 1024 // 2 MB cap for large HA instances
@@ -142,6 +142,9 @@ object HomeAssistantDriver : SmartDeviceDriver {
 
     // ── REST API Operations ──────────────────────────────────────────────────
 
+    private fun sanitizeBearerToken(raw: String?): String? =
+        raw?.trim()?.takeIf { it.isNotEmpty() && it.all { ch -> ch.code in 0x21..0x7E } }
+
     /** Fetches all supported entities and their live initial states from a Home Assistant server. */
     fun fetchEntities(
         context: Context,
@@ -149,8 +152,7 @@ object HomeAssistantDriver : SmartDeviceDriver {
         token: String,
     ): HomeAssistantProto.FetchResult {
         bindContext(context)
-        val cleanToken = token.trim()
-        if (cleanToken.isEmpty()) return HomeAssistantProto.FetchResult.Unauthorized
+        val cleanToken = sanitizeBearerToken(token) ?: return HomeAssistantProto.FetchResult.Unauthorized
         val client = httpClientFor(context, endpoint)
         val req = Request.Builder()
             .url("${endpoint.baseUrl}/api/states")
@@ -183,8 +185,7 @@ object HomeAssistantDriver : SmartDeviceDriver {
         token: String,
     ): HomeAssistantProto.HubInfo? {
         bindContext(context)
-        val cleanToken = token.trim()
-        if (cleanToken.isEmpty()) return null
+        val cleanToken = sanitizeBearerToken(token) ?: return null
         val client = httpClientFor(context, endpoint)
         val req = Request.Builder()
             .url("${endpoint.baseUrl}/api/config")
@@ -226,8 +227,7 @@ object HomeAssistantDriver : SmartDeviceDriver {
         val ctx = appContext ?: return null
         val ep = HomeAssistantProto.endpointForDevice(device) ?: return null
         val entityId = HomeAssistantProto.entityIdForDevice(device) ?: return null
-        val token = resolveToken(ep)?.trim()?.takeIf { it.isNotEmpty() && it.all { ch -> ch.code in 0x21..0x7E } }
-            ?: return null
+        val token = sanitizeBearerToken(resolveToken(ep)) ?: return null
         val client = httpClientFor(ctx, ep)
         val req = Request.Builder()
             .url("${ep.baseUrl}/api/states/$entityId")
@@ -277,7 +277,7 @@ object HomeAssistantDriver : SmartDeviceDriver {
     override fun sendCommand(device: SmartDevice, command: SmartCommand): Boolean {
         val ctx = appContext ?: return false
         val ep = HomeAssistantProto.endpointForDevice(device) ?: return false
-        val token = resolveToken(ep) ?: return false
+        val token = sanitizeBearerToken(resolveToken(ep)) ?: return false
         val call = HomeAssistantProto.buildServiceCall(device, command)
             ?: return true // Intentional no-op (e.g. SetPower(false) on a stateless scene)
         val client = httpClientFor(ctx, ep)

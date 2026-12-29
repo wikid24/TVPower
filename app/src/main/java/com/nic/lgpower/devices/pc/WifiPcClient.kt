@@ -156,6 +156,7 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
 
     // Pre-allocated UDP buffers + packets used exclusively on senderThread
     private val udpLock = Any()
+    private val rxCipherLock = Any()
     private val udpBuf = ByteArray(WifiPcProto.UDP_AUTH_PACKET_LEN)
     private val udpPacket = DatagramPacket(udpBuf, WifiPcProto.UDP_AUTH_PACKET_LEN)
     private val udpGamepadBuf = ByteArray(WifiPcProto.UDP_AUTH_GAMEPAD_PACKET_LEN)
@@ -970,7 +971,9 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                             android.util.Log.w("WifiPcClient", "Rejected unencrypted frame 0x${rawFrame.op.toString(16)} on encrypted session")
                             break
                         }
-                        activeCipher.decryptFrame(rawFrame.payload) ?: run {
+                        synchronized(rxCipherLock) {
+                            activeCipher.decryptFrame(rawFrame.payload)
+                        } ?: run {
                             android.util.Log.w("WifiPcClient", "AEAD verification failed on server frame — reconnecting")
                             break
                         }
@@ -1219,7 +1222,6 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
             udpTargetAddr = null
             oldUdpKey = udpKey
             udpKey = null
-            oldCipher?.zeroize()
             oldUdpKey?.fill(0)
         }
         serverCaps = 0
@@ -1241,10 +1243,15 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
             sharingResultLatch = null
         }
         publishSharingAvailability()
-        if (oldTcp != null || oldUdp != null) {
+        if (oldTcp != null || oldUdp != null || oldCipher != null) {
             AppExecutors.io {
                 runCatching { oldTcp?.close() }
                 runCatching { oldUdp?.close() }
+                if (oldCipher != null) {
+                    synchronized(rxCipherLock) {
+                        oldCipher.zeroize()
+                    }
+                }
             }
         }
     }

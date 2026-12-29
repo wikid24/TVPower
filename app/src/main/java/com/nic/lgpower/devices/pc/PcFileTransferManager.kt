@@ -99,6 +99,7 @@ object PcFileTransferManager {
 
     internal val cancelCurrentRequested = AtomicBoolean(false)
     internal val cancelAllRequested = AtomicBoolean(false)
+    internal val workerActive = AtomicBoolean(false)
     @Volatile internal var activeSocket: Socket? = null
 
     fun currentState(): BatchState = state
@@ -268,11 +269,26 @@ object PcFileTransferManager {
     }
 
     private fun startServiceSafely(appCtx: Context, uris: List<Uri>) {
+        val expectedGen = currentState().batchGen
         try {
             PcFileTransferService.start(appCtx, uris)
         } catch (_: Throwable) {
             val reason = appCtx.getString(R.string.pc_xfer_err_service_start_failed)
             updateState { cur ->
+                // Never clobber an active batch if another start succeeded concurrently or the
+                // transfer service is already preparing/connecting/sending items.
+                if (cur.batchGen != expectedGen ||
+                    cur.sentCount > 0 ||
+                    workerActive.get() ||
+                    activeSocket != null ||
+                    cur.items.any {
+                        it.status == FileStatus.PREPARING ||
+                            it.status == FileStatus.SENDING ||
+                            it.status == FileStatus.SENT
+                    }
+                ) {
+                    return@updateState cur
+                }
                 cur.copy(
                     running = false,
                     bytesPerSec = 0L,

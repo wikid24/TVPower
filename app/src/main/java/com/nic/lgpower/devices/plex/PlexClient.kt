@@ -29,8 +29,8 @@ class PlexClient(
 
     companion object {
         private const val MAX_BODY_BYTES = 1024 * 1024
-        private const val PREF_PLEX_SERVER_ADDR = "plex_server_addr_"
-        private const val PREF_PLEX_SERVER_TOKEN = "plex_server_token_"
+        internal const val PREF_PLEX_SERVER_ADDR = "plex_server_addr_"
+        internal const val PREF_PLEX_SERVER_TOKEN = "plex_server_token_"
         private val lastKnownVolumeByHost = ConcurrentHashMap<String, Int>()
         private val lastUnmutedVolumeByHost = ConcurrentHashMap<String, Int>()
         private val serverMachineIdCache = ConcurrentHashMap<String, String>()
@@ -87,11 +87,11 @@ class PlexClient(
         }
     }
 
-    private fun lanClientFor(host: String, timeoutMs: Long = 2_200L): OkHttpClient =
+    private fun lanClientFor(host: String, timeoutMs: Long = 2_200L, trustAll: Boolean = false): OkHttpClient =
         AppHttp.lanClientFor(
             context = appContext,
             targetIp = host,
-            trustAll = false,
+            trustAll = trustAll,
             connectTimeoutMs = timeoutMs,
             readTimeoutMs = timeoutMs + 1_000L,
         )
@@ -115,6 +115,7 @@ class PlexClient(
         host: String,
         targetId: String = targetClientId,
         timeoutMs: Long = 2_200L,
+        token: String = "",
     ): Pair<Int, String?> = runCatching {
         val rb = Request.Builder()
             .url(url)
@@ -127,9 +128,14 @@ class PlexClient(
         if (safeTargetId.isNotBlank()) {
             rb.header("X-Plex-Target-Client-Identifier", safeTargetId)
         }
-        lanClientFor(host, timeoutMs).newCall(rb.build()).execute().use { resp ->
-            resp.code to AppHttp.readBoundedUtf8(resp.body, MAX_BODY_BYTES)
+        val safeToken = token.filter { it.code in 0x21..0x7E }
+        if (safeToken.isNotBlank()) {
+            rb.header("X-Plex-Token", safeToken)
         }
+        lanClientFor(host, timeoutMs, trustAll = url.startsWith("https://", ignoreCase = true))
+            .newCall(rb.build()).execute().use { resp ->
+                resp.code to AppHttp.readBoundedUtf8(resp.body, MAX_BODY_BYTES)
+            }
     }.getOrDefault(-1 to null)
 
     fun pollTimeline(
@@ -276,14 +282,8 @@ class PlexClient(
 
         if (rKey.isNotEmpty()) {
             val savedToken = getServerToken(prefs, deviceId)
-            val serverEp = state.serverAddress?.let { addr ->
-                PlexProto.parseServerEndpoint(
-                    if (state.serverPort != null) {
-                        val fmtHost = if (':' in addr && !addr.startsWith("[")) "[$addr]" else addr
-                        "$fmtHost:${state.serverPort}"
-                    } else addr,
-                )
-            } ?: PlexProto.parseServerEndpoint(getServerAddress(prefs, deviceId))
+            val serverEp = resolveTimelineServerEndpoint(state, deviceId)
+                ?: PlexProto.parseServerEndpoint(getServerAddress(prefs, deviceId))
             val cacheKey = "${deviceId.orEmpty()}|${serverEp?.formatted().orEmpty()}|$rKey"
             val cached = nowPlayingMetaCache[cacheKey]
             if (cached != null) {
@@ -374,9 +374,10 @@ class PlexClient(
             .header("X-Plex-Version", PlexProto.CLIENT_VERSION)
         val safeToken = token.filter { it.code in 0x21..0x7E }
         if (safeToken.isNotBlank()) rb.header("X-Plex-Token", safeToken)
-        lanClientFor(host, timeoutMs).newCall(rb.build()).execute().use { resp ->
-            resp.code to AppHttp.readBoundedUtf8(resp.body, MAX_BODY_BYTES)
-        }
+        lanClientFor(host, timeoutMs, trustAll = url.startsWith("https://", ignoreCase = true))
+            .newCall(rb.build()).execute().use { resp ->
+                resp.code to AppHttp.readBoundedUtf8(resp.body, MAX_BODY_BYTES)
+            }
     }.getOrDefault(-1 to null)
 
     private fun putToServer(
@@ -395,7 +396,8 @@ class PlexClient(
             .header("X-Plex-Version", PlexProto.CLIENT_VERSION)
         val safeToken = token.filter { it.code in 0x21..0x7E }
         if (safeToken.isNotBlank()) rb.header("X-Plex-Token", safeToken)
-        lanClientFor(host, timeoutMs).newCall(rb.build()).execute().use { resp -> resp.code }
+        lanClientFor(host, timeoutMs, trustAll = url.startsWith("https://", ignoreCase = true))
+            .newCall(rb.build()).execute().use { resp -> resp.code }
     }.getOrDefault(-1)
 
     fun getTracks(
@@ -416,12 +418,7 @@ class PlexClient(
                 error = "Plex did not report a media ID for the current stream",
             )
         }
-        val timelineServerEp = timeline.serverAddress?.let { addr ->
-            val fmtHost = if (':' in addr && !addr.startsWith("[")) "[$addr]" else addr
-            PlexProto.parseServerEndpoint(
-                if (timeline.serverPort != null) "$fmtHost:${timeline.serverPort}" else fmtHost,
-            )
-        }
+        val timelineServerEp = resolveTimelineServerEndpoint(timeline, deviceId)
         val (serverEp, token) = if (timelineServerEp != null) {
             timelineServerEp to getServerToken(prefs, deviceId)
         } else {
@@ -543,38 +540,54 @@ class PlexClient(
         timeoutMs: Long = 1_400L,
     ): List<PlexProto.GdmServer> {
         val found = LinkedHashMap<String, PlexProto.GdmServer>()
-        runCatching {
-            java.net.DatagramSocket().use { sock ->
-                sock.broadcast = true
-                sock.soTimeout = 350
-                val bytes = PlexProto.GDM_QUERY.toByteArray(Charsets.UTF_8)
-                listOf(PlexProto.GDM_MULTICAST_ADDR, "255.255.255.255").forEach { addr ->
-                    runCatching {
-                        val dp = java.net.DatagramPacket(
-                            bytes,
-                            bytes.size,
-                            java.net.InetAddress.getByName(addr),
-                            PlexProto.GDM_SERVER_PORT,
-                        )
-                        sock.send(dp)
+        val wifi = runCatching {
+            appContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+        }.getOrNull()
+        val multicastLock = runCatching {
+            wifi?.createMulticastLock("tvp_plex_gdm")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }.getOrNull()
+        try {
+            runCatching {
+                java.net.DatagramSocket().use { sock ->
+                    com.nic.lgpower.core.network.LanNetwork.get(appContext)?.let { net ->
+                        runCatching { net.bindSocket(sock) }
                     }
-                }
-                val buf = ByteArray(2048)
-                val deadline = System.currentTimeMillis() + timeoutMs
-                while (System.currentTimeMillis() < deadline) {
-                    val pkt = java.net.DatagramPacket(buf, buf.size)
-                    try {
-                        sock.receive(pkt)
-                        val sender = pkt.address?.hostAddress ?: continue
-                        val text = String(pkt.data, 0, pkt.length, Charsets.UTF_8)
-                        PlexProto.parseGdmServerResponse(text, sender)?.let { srv ->
-                            found.putIfAbsent(srv.address, srv)
+                    sock.broadcast = true
+                    sock.soTimeout = 350
+                    val bytes = PlexProto.GDM_QUERY.toByteArray(Charsets.UTF_8)
+                    listOf(PlexProto.GDM_MULTICAST_ADDR, "255.255.255.255").forEach { addr ->
+                        runCatching {
+                            val dp = java.net.DatagramPacket(
+                                bytes,
+                                bytes.size,
+                                java.net.InetAddress.getByName(addr),
+                                PlexProto.GDM_SERVER_PORT,
+                            )
+                            sock.send(dp)
                         }
-                    } catch (_: java.net.SocketTimeoutException) {
-                        break
+                    }
+                    val buf = ByteArray(2048)
+                    val deadline = System.currentTimeMillis() + timeoutMs
+                    while (System.currentTimeMillis() < deadline) {
+                        val pkt = java.net.DatagramPacket(buf, buf.size)
+                        try {
+                            sock.receive(pkt)
+                            val sender = pkt.address?.hostAddress ?: continue
+                            val text = String(pkt.data, 0, pkt.length, Charsets.UTF_8)
+                            PlexProto.parseGdmServerResponse(text, sender)?.let { srv ->
+                                found.putIfAbsent(srv.address, srv)
+                            }
+                        } catch (_: java.net.SocketTimeoutException) {
+                            continue
+                        }
                     }
                 }
             }
+        } finally {
+            runCatching { if (multicastLock?.isHeld == true) multicastLock.release() }
         }
         // Also probe player host on port 32400 (common on Shield / HTPC running both server & player)
         PlexProto.parseEndpoint(playerAddress)?.let { playerEp ->
@@ -710,16 +723,60 @@ class PlexClient(
             com.nic.lgpower.devices.media.MediaItemKind.TRACK -> "music"
             else -> "video"
         }
+        val playToken = fetchDelegationToken(serverEp, token)
         val url = PlexProto.playMediaUrl(
             playerEp = playerEp,
             serverEp = serverEp,
             serverMachineId = machineId,
             ratingKey = item.playKey,
             mediaType = mediaType,
-            token = token,
+            token = playToken,
         )
-        val (code, _) = get(url, playerEp.host, targetId, timeoutMs = 3_000L)
+        val (code, _) = get(url, playerEp.host, targetId, timeoutMs = 3_000L, token = playToken)
         return mapHttpResult(code)
+    }
+
+    /**
+     * Resolves a server endpoint from a polled [PlexProto.TimelineState], preserving the saved
+     * `https://` scheme when the timeline reports the same server host without a scheme.
+     */
+    private fun resolveTimelineServerEndpoint(
+        timeline: PlexProto.TimelineState,
+        deviceId: String?,
+    ): PlexProto.Endpoint? {
+        val addr = timeline.serverAddress?.trim().orEmpty()
+        if (addr.isEmpty()) return null
+        val fmtHost = if (':' in addr && !addr.startsWith("[")) "[$addr]" else addr
+        val parsed = PlexProto.parseServerEndpoint(
+            if (timeline.serverPort != null) "$fmtHost:${timeline.serverPort}" else fmtHost,
+        ) ?: return null
+        val savedEp = PlexProto.parseServerEndpoint(getServerAddress(prefs, deviceId))
+        return if (savedEp != null &&
+            savedEp.scheme.equals("https", ignoreCase = true) &&
+            savedEp.host.equals(parsed.host, ignoreCase = true)
+        ) {
+            parsed.copy(scheme = "https")
+        } else {
+            parsed
+        }
+    }
+
+    /**
+     * Requests a short-lived transient delegation token from PMS so `playMedia` doesn't expose
+     * the user's long-lived `X-Plex-Token` in player query URLs when PMS supports delegation.
+     */
+    private fun fetchDelegationToken(serverEp: PlexProto.Endpoint, longLivedToken: String): String {
+        if (longLivedToken.isBlank()) return ""
+        val (code, body) = getFromServer(
+            PlexProto.serverDelegationTokenUrl(serverEp),
+            serverEp.host,
+            longLivedToken,
+            timeoutMs = 1_500L,
+        )
+        if (code in 200..299 && body != null) {
+            PlexProto.parseDelegationToken(body)?.let { return it }
+        }
+        return longLivedToken
     }
 
     fun loadShortcuts(deviceId: String? = pinnedTarget?.id): List<com.nic.lgpower.core.DeviceApp> {

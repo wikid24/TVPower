@@ -245,8 +245,13 @@ pub fn open_url_windows(url: &str) -> Result<(), (u8, String)> {
 
 /// Opens the received-files folder in Windows Explorer (creating it safely first if missing).
 pub fn open_folder_windows(dir: &Path, is_custom: bool) {
-    if ensure_share_dir(dir, is_custom).is_err() {
-        return;
+    {
+        let Ok(_impersonate) = UserImpersonationGuard::enter_active_console_user() else {
+            return;
+        };
+        if ensure_share_dir(dir, is_custom).is_err() {
+            return;
+        }
     }
     let path_str = dir.to_string_lossy().to_string();
     if SERVICE_RUNNING_FLAG.load(Ordering::Relaxed) {
@@ -444,7 +449,18 @@ pub fn run_win_clipboard_cli(is_set: bool) {
     } else {
         match read_clipboard_direct() {
             Ok(Some(text)) => {
-                if std::io::stdout().write_all(text.as_bytes()).is_err() {
+                // Cap emitted bytes to MAX_CLIPBOARD_BYTES + 1 so large UTF-8 clipboards never
+                // overflow the 64 KiB pipe and trigger BrokenPipe / exit(1) (masking TOO_LARGE).
+                let out_bytes: &[u8] = if text.len() > MAX_CLIPBOARD_BYTES {
+                    let mut end = MAX_CLIPBOARD_BYTES + 1;
+                    while end < text.len() && !text.is_char_boundary(end) {
+                        end += 1;
+                    }
+                    &text.as_bytes()[..end.min(MAX_CLIPBOARD_BYTES + 4)]
+                } else {
+                    text.as_bytes()
+                };
+                if std::io::stdout().write_all(out_bytes).is_err() {
                     std::process::exit(1);
                 }
                 let _ = std::io::stdout().flush();

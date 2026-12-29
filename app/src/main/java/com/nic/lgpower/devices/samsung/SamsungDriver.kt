@@ -205,7 +205,11 @@ object SamsungDriver : RemoteDriver {
         } else {
             samsung.launchAppOnTarget(target.ip, target.clientKey, appId, useActiveSession = false)
         }
-        val err = if (res is CommandResult.Error) "Error launching $label: ${res.message}" else null
+        val err = when (res) {
+            is CommandResult.NeedsPairing -> "Pairing denied or required — tap Allow on ${target.name}"
+            is CommandResult.Error -> "Error launching $label: ${res.message}"
+            else -> null
+        }
         return ActionOutcome(err == null, target.name, err)
     }
 

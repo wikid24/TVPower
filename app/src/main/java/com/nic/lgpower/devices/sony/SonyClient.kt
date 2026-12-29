@@ -47,6 +47,9 @@ class SonyClient(
             readTimeoutMs = timeoutMs + 1_000L,
         )
 
+    private fun sanitizeHeader(raw: String): String =
+        raw.trim().filter { it.code in 0x21..0x7E }
+
     private fun postRpc(
         service: String,
         body: String,
@@ -59,7 +62,8 @@ class SonyClient(
             val rb = Request.Builder()
                 .url(SonyProto.serviceUrl(ip, service))
                 .post(body.toRequestBody(JSON_MEDIA))
-            if (key.isNotBlank()) rb.header("X-Auth-PSK", key)
+            val safeKey = sanitizeHeader(key)
+            if (safeKey.isNotEmpty()) rb.header("X-Auth-PSK", safeKey)
             lanClientFor(ip, timeoutMs).newCall(rb.build()).execute().use { resp ->
                 resp.code to AppHttp.readBoundedUtf8(resp.body, MAX_BODY_BYTES)
             }
@@ -75,7 +79,8 @@ class SonyClient(
                 .url(SonyProto.serviceUrl(ip, "IRCC"))
                 .header("SOAPACTION", SonyProto.SOAP_ACTION_IRCC)
                 .post(SonyProto.buildIrccEnvelope(irccCode).toRequestBody(XML_MEDIA))
-            if (key.isNotBlank()) rb.header("X-Auth-PSK", key)
+            val safeKey = sanitizeHeader(key)
+            if (safeKey.isNotEmpty()) rb.header("X-Auth-PSK", safeKey)
             lanClientFor(ip).newCall(rb.build()).execute().use { resp ->
                 when {
                     resp.isSuccessful -> CommandResult.Success

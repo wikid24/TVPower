@@ -30,7 +30,6 @@ import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
 import com.nic.lgpower.ui.views.UiKit
-import com.nic.lgpower.ui.views.attachSheetDragToDismiss
 import com.nic.lgpower.ui.views.createSheetHandleZone
 
 /**
@@ -619,22 +618,16 @@ object SettingsBackupUi {
     }
 
     private fun showBottomDialog(dialog: Dialog, content: View, softInputAdjust: Boolean) {
-        val handle = content.findViewWithTag<View>("sheet_drag_handle")
-        if (handle != null) {
-            attachSheetDragToDismiss(dialog, content, handle)
-        }
+        // UiKit.showBottomSheetDialog already attaches drag-to-dismiss via TAG_SHEET_DRAG_HANDLE.
         UiKit.showBottomSheetDialog(dialog, content, softInputAdjust = softInputAdjust)
     }
 
     private fun buildCountsLine(context: Activity, summary: SettingsBackup.BackupSummary): String {
         val res = context.resources
-        val parts = ArrayList<String>(3)
+        val parts = ArrayList<String>(2)
         parts.add(res.getQuantityString(R.plurals.backup_count_devices, summary.deviceCount, summary.deviceCount))
         if (summary.smartLightCount > 0) {
             parts.add(res.getQuantityString(R.plurals.backup_count_smart_lights, summary.smartLightCount, summary.smartLightCount))
-        }
-        if (summary.customThemeCount > 0) {
-            parts.add(res.getQuantityString(R.plurals.backup_count_custom_themes, summary.customThemeCount, summary.customThemeCount))
         }
         return parts.joinToString(" · ")
     }

@@ -86,14 +86,18 @@ object NotificationMiniRemote {
         return pm != null && !pm.isInteractive
     }
 
-    internal fun syncLockScreenMonitor(appCtx: Context, prefs: SharedPreferences) {
-        val want = QuickAccessPrefs.isMiniRemoteEnabled(prefs) && hasNotificationPermission(appCtx)
+    internal fun syncLockScreenMonitor(context: Context, prefs: SharedPreferences) {
+        // Always register/unregister dynamic receivers on the singleton Application context so
+        // ReceiverRestrictedContext (API 33+) or ephemeral ConfigurationContext instances never
+        // throw or mismatch LoadedApk receiver identity.
+        val regCtx = context.applicationContext ?: context
+        val want = QuickAccessPrefs.isMiniRemoteEnabled(prefs) && hasNotificationPermission(regCtx)
         synchronized(receiverLock) {
             if (!want) {
                 if (lockReceiverRegistered.compareAndSet(true, false)) {
                     val r = lockScreenReceiver
                     lockScreenReceiver = null
-                    if (r != null) runCatching { appCtx.unregisterReceiver(r) }
+                    if (r != null) runCatching { regCtx.unregisterReceiver(r) }
                 }
                 return
             }
@@ -130,7 +134,7 @@ object NotificationMiniRemote {
             }
             try {
                 ContextCompat.registerReceiver(
-                    appCtx,
+                    regCtx,
                     receiver,
                     filter,
                     ContextCompat.RECEIVER_NOT_EXPORTED,
@@ -160,7 +164,7 @@ object NotificationMiniRemote {
         expectedGen: Long = cancelGen.get(),
     ) {
         val startGen = expectedGen
-        val appCtx = context.applicationContext
+        val appCtx = com.nic.lgpower.core.AppLocaleManager.localizedAppContext(context)
         if (cancelGen.get() != startGen) return
         syncLockScreenMonitor(appCtx, prefs)
         if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs) || !hasNotificationPermission(appCtx)) {
@@ -451,7 +455,7 @@ class MiniRemoteActionReceiver : BroadcastReceiver() {
         if (intent?.action != NotificationMiniRemote.ACTION_MINI_COMMAND) return
         val actionId = intent.getStringExtra(NotificationMiniRemote.EXTRA_ACTION_ID)
         val miniAction = QuickAccessPrefs.MiniAction.fromId(actionId) ?: return
-        val appCtx = context.applicationContext
+        val appCtx = com.nic.lgpower.core.AppLocaleManager.localizedAppContext(context)
         val prefs = AppPrefs.get(appCtx)
         if (!QuickAccessPrefs.isMiniRemoteEnabled(prefs)) return
         // Re-register lock/unlock receiver if the app process was restarted while locked

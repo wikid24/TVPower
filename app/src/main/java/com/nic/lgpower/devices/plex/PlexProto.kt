@@ -29,9 +29,16 @@ object PlexProto {
     private fun formatAuthorityHost(host: String): String =
         if (':' in host && !host.startsWith("[")) "[$host]" else host
 
-    data class Endpoint(val host: String, val port: Int = DEFAULT_PORT) {
-        fun origin(): String = "http://${formatAuthorityHost(host)}:$port"
-        fun formatted(): String = if (port == DEFAULT_PORT) host else "${formatAuthorityHost(host)}:$port"
+    data class Endpoint(
+        val host: String,
+        val port: Int = DEFAULT_PORT,
+        val scheme: String = "http",
+    ) {
+        fun origin(): String = "$scheme://${formatAuthorityHost(host)}:$port"
+        fun formatted(): String {
+            val base = if (port == DEFAULT_PORT) host else "${formatAuthorityHost(host)}:$port"
+            return if (scheme.equals("https", ignoreCase = true)) "https://$base" else base
+        }
     }
 
     data class GdmPlayer(
@@ -67,6 +74,7 @@ object PlexProto {
     private fun parseHostPort(raw: String?, defaultPort: Int): Endpoint? {
         val trimmed = raw?.trim().orEmpty()
         if (trimmed.isEmpty()) return null
+        val scheme = if (trimmed.startsWith("https://", ignoreCase = true)) "https" else "http"
         val noScheme = trimmed
             .replaceFirst(Regex("^https?://", RegexOption.IGNORE_CASE), "")
             .substringBefore('/')
@@ -97,7 +105,7 @@ object PlexProto {
             }
         }
         if (!LanHostValidator.isPrivateLanHost(host)) return null
-        return Endpoint(host, port)
+        return Endpoint(host, port, scheme)
     }
 
     /**
@@ -338,6 +346,22 @@ object PlexProto {
         return "${ep.origin()}/photo/:/transcode?width=300&height=450&minSize=1&upscale=1&url=$enc"
     }
 
+    fun serverDelegationTokenUrl(ep: Endpoint): String =
+        "${ep.origin()}/security/token?type=delegation&scope=all"
+
+    fun parseDelegationToken(body: String): String? = runCatching {
+        val trimmed = body.trim()
+        if (trimmed.startsWith("{")) {
+            org.json.JSONObject(trimmed)
+                .optJSONObject("MediaContainer")
+                ?.optString("token", "")
+                ?.takeIf { it.isNotBlank() }
+        } else {
+            val m = Regex("""token\s*=\s*"([^"]+)"""", RegexOption.IGNORE_CASE).find(trimmed)
+            m?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+        }
+    }.getOrNull()
+
     fun playMediaUrl(
         playerEp: Endpoint,
         serverEp: Endpoint,
@@ -350,19 +374,25 @@ object PlexProto {
         val safeKey = ratingKey.filter { it.isDigit() }
         val keyPath = java.net.URLEncoder.encode("/library/metadata/$safeKey", "UTF-8")
         val safeMachine = java.net.URLEncoder.encode(serverMachineId.trim(), "UTF-8")
-        val tokenPart = token.trim().takeIf { it.isNotEmpty() }
-            ?.let { "&token=${java.net.URLEncoder.encode(it, "UTF-8")}" }
-            .orEmpty()
+        val safeHost = java.net.URLEncoder.encode(serverEp.host.trim(), "UTF-8")
+        val safeToken = token.trim().filter { it.code in 0x21..0x7E }
+        // Callers pass a short-lived PMS delegation token (from /security/token?type=delegation)
+        // because the Plex player requires `&token=` to fetch media metadata from authenticated PMS.
+        val tokenParam = if (safeToken.isNotEmpty()) {
+            "&token=${java.net.URLEncoder.encode(safeToken, "UTF-8")}"
+        } else {
+            ""
+        }
         return "${playerEp.origin()}/player/playback/playMedia" +
             "?key=$keyPath" +
             "&containerKey=$keyPath" +
             "&machineIdentifier=$safeMachine" +
-            "&address=${serverEp.host}" +
+            "&address=$safeHost" +
             "&port=${serverEp.port}" +
-            "&protocol=http" +
+            "&protocol=${serverEp.scheme}" +
             "&offset=0" +
             "&type=$mediaType" +
-            tokenPart +
+            tokenParam +
             "&commandID=$commandId"
     }
 

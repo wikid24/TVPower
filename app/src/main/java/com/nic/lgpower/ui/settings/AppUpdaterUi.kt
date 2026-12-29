@@ -104,7 +104,7 @@ object AppUpdaterUi {
         if (!AppUpdater.isAutoCheckEnabled(prefs)) return
         val now = System.currentTimeMillis()
         val last = prefs.getLong(AppUpdater.PREF_LAST_CHECK_MS, 0L)
-        if (now - last < AppUpdater.AUTO_CHECK_INTERVAL_MS) return
+        if (AppUpdater.isWithinAutoCheckCooldown(now, last)) return
         if (!checkInFlight.compareAndSet(false, true)) return
 
         AppExecutors.io {

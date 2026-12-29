@@ -523,6 +523,7 @@ struct XTestState {
 unsafe impl Send for XTestState {}
 
 impl XTestState {
+    #[allow(clippy::missing_transmute_annotations)]
     fn open() -> Option<Self> {
         unsafe {
             let x11 = dlopen(b"libX11.so.6\0".as_ptr() as *const c_char, RTLD_LAZY);
@@ -1043,7 +1044,9 @@ impl InputBackend for LinuxInputBackend {
             ));
         }
         let mut cmd = Command::new("xdg-open");
-        cmd.arg("--").arg(url);
+        // `validate_http_url` already enforces an `http://` or `https://` prefix, so `--` is
+        // unnecessary and breaks older/minimal `xdg-open` wrappers that treat `--` as a filename.
+        cmd.arg(url);
         if spawn_and_reap(cmd) {
             Ok(())
         } else {

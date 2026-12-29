@@ -116,8 +116,36 @@ internal class ShieldAdbClient(context: Context? = null) {
 
     fun sendText(ip: String, escapedAdbText: String): CommandResult {
         if (escapedAdbText.isEmpty()) return CommandResult.Success
+        if (!isSafeEscapedAdbText(escapedAdbText)) {
+            return CommandResult.Error("Unsafe characters in ADB input text")
+        }
         return runQuickCommand(ip, "input text $escapedAdbText", reuseSession = true)
     }
+
+    /**
+     * Defense-in-depth validator ensuring [s] contains no control characters, unescaped whitespace,
+     * or unescaped POSIX shell metacharacters even if a caller forgets to pre-escape.
+     */
+    private fun isSafeEscapedAdbText(s: String): Boolean {
+        var escaped = false
+        for (ch in s) {
+            if (ch.code !in 0x21..0x7E) return false
+            if (escaped) {
+                escaped = false
+                continue
+            }
+            if (ch == '\\') {
+                escaped = true
+                continue
+            }
+            if (ch in UNESCAPED_SHELL_FORBIDDEN) return false
+        }
+        return !escaped
+    }
+
+    private val UNESCAPED_SHELL_FORBIDDEN = setOf(
+        '"', '\'', '`', '$', '&', '|', ';', '(', ')', '<', '>', '*', '?', '[', ']', '~', '#', '!', '{', '}',
+    )
 
     fun openSettings(ip: String): CommandResult {
         val cmd = "am start -a android.settings.SETTINGS >/dev/null 2>&1 || " +

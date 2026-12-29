@@ -179,11 +179,14 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     }
     ind_status(ind, 1);
 
+    let to_cstr = |s: &str| -> CString {
+        CString::new(s.replace('\0', "")).unwrap_or_else(|_| CString::new(" ").unwrap_or_default())
+    };
     let menu = gtk_menu_new();
-    let lbl_title = CString::new(fmt2(Str::LinuxTrayTitle, updater::CURRENT_VERSION, ip)).unwrap();
-    let lbl_backend = CString::new(fmt1(Str::LinuxTrayBackend, backend_label)).unwrap();
-    let lbl_update = CString::new(t(Str::LinuxTrayCheckUpdates)).unwrap();
-    let lbl_quit = CString::new(t(Str::LinuxTrayQuit)).unwrap();
+    let lbl_title = to_cstr(&fmt2(Str::LinuxTrayTitle, updater::CURRENT_VERSION, ip));
+    let lbl_backend = to_cstr(&fmt1(Str::LinuxTrayBackend, backend_label));
+    let lbl_update = to_cstr(t(Str::LinuxTrayCheckUpdates));
+    let lbl_quit = to_cstr(t(Str::LinuxTrayQuit));
 
     let item_title = gtk_item(lbl_title.as_ptr());
     gtk_sens(item_title, 0);
@@ -194,20 +197,37 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     gtk_append(menu, item_backend);
 
     extern "C" fn on_tray_open_folder(_widget: *mut c_void, _data: *mut c_void) {
-        if let Some(ctrl) = LINUX_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        let ctrl = LINUX_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(ctrl) = ctrl {
             let dir = ctrl.share_dir();
             let is_custom = ctrl.is_custom_dir();
             if ensure_share_dir(&dir, is_custom).is_ok() {
+                // Standard Linux `xdg-open` rejects `--`; canonical/absolute paths never start with `-`.
                 let mut cmd = Command::new("xdg-open");
-                cmd.arg("--").arg(dir);
+                cmd.arg(dir);
                 let _ = spawn_and_reap(cmd);
             }
         }
     }
-    extern "C" fn on_tray_toggle_sharing(_widget: *mut c_void, _data: *mut c_void) {
-        if let Some(ctrl) = LINUX_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+    extern "C" fn on_tray_toggle_sharing(widget: *mut c_void, set_label_ptr: *mut c_void) {
+        let ctrl = LINUX_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(ctrl) = ctrl {
             let next = !ctrl.is_enabled();
             ctrl.set_enabled(next);
+            if !widget.is_null() && !set_label_ptr.is_null() {
+                let label_text = if next {
+                    t(Str::MenuDisableSharing)
+                } else {
+                    t(Str::MenuEnableSharing)
+                };
+                if let Ok(cs) = CString::new(label_text.replace('\0', "")) {
+                    unsafe {
+                        type GtkSetLabelFn = unsafe extern "C" fn(*mut c_void, *const c_char);
+                        let set_label: GtkSetLabelFn = std::mem::transmute(set_label_ptr);
+                        set_label(widget, cs.as_ptr());
+                    }
+                }
+            }
             let msg = if next {
                 t(Str::NotifSharingEnabled)
             } else {
@@ -217,13 +237,15 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
         }
     }
     extern "C" fn on_tray_cancel_transfers(_widget: *mut c_void, _data: *mut c_void) {
-        if let Some(ctrl) = LINUX_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        let ctrl = LINUX_SHARING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(ctrl) = ctrl {
             ctrl.cancel_all();
         }
     }
 
     type GtkSepNewFn = unsafe extern "C" fn() -> *mut c_void;
     let s_sep_new = sym(gtk, b"gtk_separator_menu_item_new\0");
+    let s_set_label = sym(gtk, b"gtk_menu_item_set_label\0");
     let append_sep = |target_menu: *mut c_void| {
         if !s_sep_new.is_null() {
             let gtk_sep_new: GtkSepNewFn = std::mem::transmute(s_sep_new);
@@ -233,7 +255,7 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
 
     append_sep(menu);
 
-    let lbl_open_share = CString::new(t(Str::MenuOpenShareFolder)).unwrap();
+    let lbl_open_share = to_cstr(t(Str::MenuOpenShareFolder));
     let item_open_share = gtk_item(lbl_open_share.as_ptr());
     g_sig(
         item_open_share,
@@ -245,19 +267,29 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     );
     gtk_append(menu, item_open_share);
 
-    let lbl_disable_share = CString::new(t(Str::MenuDisableSharing)).unwrap();
+    let initial_share_enabled = LINUX_SHARING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|c| c.is_enabled())
+        .unwrap_or(true);
+    let lbl_disable_share = to_cstr(if initial_share_enabled {
+        t(Str::MenuDisableSharing)
+    } else {
+        t(Str::MenuEnableSharing)
+    });
     let item_disable_share = gtk_item(lbl_disable_share.as_ptr());
     g_sig(
         item_disable_share,
         b"activate\0".as_ptr() as *const c_char,
         on_tray_toggle_sharing as *const c_void,
-        std::ptr::null_mut(),
+        s_set_label,
         std::ptr::null(),
         0,
     );
     gtk_append(menu, item_disable_share);
 
-    let lbl_cancel_all = CString::new(t(Str::MenuCancelAllTransfers)).unwrap();
+    let lbl_cancel_all = to_cstr(t(Str::MenuCancelAllTransfers));
     let item_cancel_all = gtk_item(lbl_cancel_all.as_ptr());
     g_sig(
         item_cancel_all,

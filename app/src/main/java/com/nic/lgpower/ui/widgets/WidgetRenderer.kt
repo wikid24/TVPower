@@ -107,7 +107,7 @@ object WidgetRenderer {
      * toggles) and executes them off the main thread so UI responsiveness stays instant.
      */
     fun refreshAllAsync(context: Context) {
-        val appCtx = context.applicationContext
+        val appCtx = com.nic.lgpower.core.AppLocaleManager.localizedAppContext(context)
         synchronized(refreshLock) {
             pendingRefresh?.let { mainHandler.removeCallbacks(it) }
             val task = Runnable {
@@ -121,7 +121,7 @@ object WidgetRenderer {
 
     /** Refreshes every placed Quick Action, Mini Remote, and D-Pad widget. */
     fun refreshAll(context: Context) {
-        val appCtx = context.applicationContext
+        val appCtx = com.nic.lgpower.core.AppLocaleManager.localizedAppContext(context)
         val mgr = runCatching { AppWidgetManager.getInstance(appCtx) }.getOrNull() ?: return
         val wifiSnap = HomeNetworkDetector.readWifiSnapshot(appCtx)
         runCatching {
@@ -152,7 +152,7 @@ object WidgetRenderer {
         options: Bundle? = null,
         wifiSnapshot: HomeNetworkDetector.WifiSnapshot? = null,
     ) {
-        val appCtx = context.applicationContext
+        val appCtx = com.nic.lgpower.core.AppLocaleManager.localizedAppContext(context)
         val prefs = AppPrefs.get(appCtx)
         val cfg = WidgetConfigStore.load(prefs, widgetId, WidgetKind.QUICK_ACTION)
         val opts = options ?: runCatching { mgr.getAppWidgetOptions(widgetId) }.getOrNull()
@@ -259,7 +259,7 @@ object WidgetRenderer {
         options: Bundle? = null,
         wifiSnapshot: HomeNetworkDetector.WifiSnapshot? = null,
     ) {
-        val appCtx = context.applicationContext
+        val appCtx = com.nic.lgpower.core.AppLocaleManager.localizedAppContext(context)
         val prefs = AppPrefs.get(appCtx)
         val cfg = WidgetConfigStore.load(prefs, widgetId, WidgetKind.MINI_REMOTE)
         val opts = options ?: runCatching { mgr.getAppWidgetOptions(widgetId) }.getOrNull()
@@ -272,7 +272,7 @@ object WidgetRenderer {
         val statusDotColor = WidgetConnectionStatus.resolveWidgetDotColor(appCtx, prefs, target, reachability)
         val headerTitle = cfg.customLabel.ifBlank { target?.name ?: appCtx.getString(R.string.app_name) }
         val rightBadge = when {
-            target == null -> context.getString(R.string.widget_tap_to_setup)
+            target == null -> appCtx.getString(R.string.widget_tap_to_setup)
             !reachability.isAvailable -> reachability.shortStatus(appCtx)
             else -> DeviceCapabilities.forDevice(target).shortLabel
         }
@@ -346,7 +346,7 @@ object WidgetRenderer {
         options: Bundle? = null,
         wifiSnapshot: HomeNetworkDetector.WifiSnapshot? = null,
     ) {
-        val appCtx = context.applicationContext
+        val appCtx = com.nic.lgpower.core.AppLocaleManager.localizedAppContext(context)
         val prefs = AppPrefs.get(appCtx)
         val cfg = WidgetConfigStore.load(prefs, widgetId, WidgetKind.DPAD_REMOTE)
         val opts = options ?: runCatching { mgr.getAppWidgetOptions(widgetId) }.getOrNull()
@@ -362,7 +362,7 @@ object WidgetRenderer {
         val headerTitle = when {
             cfg.customLabel.isNotBlank() ->
                 if (!reachability.isAvailable && target != null) "${cfg.customLabel} · ${reachability.shortStatus(appCtx)}" else cfg.customLabel
-            target == null -> context.getString(R.string.app_name)
+            target == null -> appCtx.getString(R.string.app_name)
             !reachability.isAvailable -> "${target.name} · ${reachability.shortStatus(appCtx)}"
             else -> DeviceCapabilities.compactDeviceTag(target)
         }

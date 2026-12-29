@@ -75,6 +75,7 @@ internal fun MainActivity.setStatus(status: MainActivity.TvStatus) {
         )
     }
     val dot = v<View>(R.id.status_dot)
+    val dotHit = vOrNull<View>(R.id.status_dot_hit) ?: dot
     val color = when (status) {
         MainActivity.TvStatus.CHECKING     -> 0xFF888888.toInt()
         MainActivity.TvStatus.CONNECTED    -> 0xFF4CAF50.toInt()
@@ -82,7 +83,7 @@ internal fun MainActivity.setStatus(status: MainActivity.TvStatus) {
         MainActivity.TvStatus.PAIRING      -> 0xFFFF9800.toInt()
         MainActivity.TvStatus.DISCONNECTED -> 0xFFF44336.toInt()
     }
-    dot.contentDescription = when (status) {
+    dotHit.contentDescription = when (status) {
         MainActivity.TvStatus.CHECKING     -> getString(R.string.status_checking)
         MainActivity.TvStatus.CONNECTED    -> getString(R.string.status_connected)
         MainActivity.TvStatus.SEARCHING    -> getString(R.string.status_searching)

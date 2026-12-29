@@ -80,10 +80,19 @@ object LanHostValidator {
             val groups = addr.split(':').filter { it.isNotEmpty() }
             if (groups.isEmpty() || groups.size > 8) return false
             if (doubleColon < 0 && groups.size != 8) return false
+            // `::` always elides at least one 16-bit group, so 8 explicit groups + `::` is invalid.
+            if (doubleColon >= 0 && groups.size >= 8) return false
             if (groups.any { it.length > 4 }) return false
-            val firstGroup = addr.substringBefore(':')
-            return firstGroup.equals("fe80", ignoreCase = true) ||
-                (firstGroup.length == 4 && (firstGroup.startsWith("fc") || firstGroup.startsWith("fd")))
+            // Accept expanded or compressed IPv6 loopback (e.g. 0:0:0:0:0:0:0:1, 0::1)
+            if (groups.last().toIntOrNull(16) == 1 &&
+                groups.dropLast(1).all { it.toIntOrNull(16) == 0 } &&
+                !addr.endsWith("::")
+            ) {
+                return true
+            }
+            val firstVal = addr.substringBefore(':').takeIf { it.isNotEmpty() }?.toIntOrNull(16) ?: return false
+            // RFC 4291 link-local fe80::/10 (0xFE80..0xFEBF) and RFC 4193 ULA fc00::/7 (0xFC00..0xFDFF)
+            return (firstVal and 0xFFC0) == 0xFE80 || (firstVal and 0xFE00) == 0xFC00
         }
         return isPrivateIpv4(h)
     }
@@ -97,9 +106,13 @@ object LanHostValidator {
     /** Strips whitespace, scheme prefixes, and path/port suffixes from user-entered host input. */
     fun sanitizeHost(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
-        val authority = raw.trim()
-            .removePrefix("http://")
-            .removePrefix("https://")
+        val trimmed = raw.trim()
+        val withoutScheme = when {
+            trimmed.startsWith("https://", ignoreCase = true) -> trimmed.substring(8)
+            trimmed.startsWith("http://", ignoreCase = true) -> trimmed.substring(7)
+            else -> trimmed
+        }
+        val authority = withoutScheme
             .substringBefore('/')
             .substringBefore('?')
             .substringBefore('#')

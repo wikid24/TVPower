@@ -16,7 +16,7 @@ import java.util.Locale
  */
 object ThemeManager {
 
-    private const val PREF_KEY = "theme_id"
+    internal const val PREF_KEY = "theme_id"
     private val cache = java.util.concurrent.ConcurrentHashMap<String, ThemeConfig>()
     @Volatile private var availableThemeIds: Set<String>? = null
 

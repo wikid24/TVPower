@@ -152,7 +152,13 @@ class MediaLibraryProtoTest {
         assertTrue(playUrl.contains("machineIdentifier=machine-abc-123"))
         assertTrue(playUrl.contains("address=192.168.1.70"))
         assertTrue(playUrl.contains("port=32400"))
-        assertTrue(playUrl.contains("token=tok1"))
+        assertTrue("Transient delegation token must be forwarded to Plex player", playUrl.contains("&token=tok1"))
+
+        val httpsSrv = PlexProto.parseEndpoint("https://192.168.1.70:32400")!!
+        assertEquals("https://192.168.1.70:32400", httpsSrv.origin())
+        val httpsPlay = PlexProto.playMediaUrl(playerEp, httpsSrv, "machine-abc-123", "555", "video", commandId = 10)
+        assertTrue(httpsPlay.contains("protocol=https"))
+        assertFalse("Blank token should omit &token= query parameter", httpsPlay.contains("&token="))
 
         assertFalse(
             "plex_server_addr_ pref should be included in .tvpower backups",

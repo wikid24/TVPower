@@ -256,10 +256,10 @@ internal fun SettingsActivity.openDeviceAccentDialog() {
             setColor(theme.surfaceBg)
             cornerRadius = 22f * d
         }
-        layoutParams = android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).also { it.setMargins(dp(20f), 0, dp(20f), 0) }
+        layoutParams = android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+        )
     }
 
     root.addView(TextView(this).apply {
@@ -378,6 +378,7 @@ internal fun SettingsActivity.openDeviceAccentDialog() {
             refreshTvRows()
             refreshDeviceAccentSummary()
             renderContent()
+            com.nic.lgpower.quickaccess.QuickAccessPrefs.notifyActiveDeviceChanged(this, prefs)
         }
 
         modesRow.removeAllViews()
@@ -528,7 +529,11 @@ internal fun SettingsActivity.openDeviceAccentDialog() {
     }
     root.addView(btnDone)
 
-    dialog.setContentView(root)
+    val scroll = android.widget.ScrollView(this).apply {
+        isVerticalScrollBarEnabled = false
+        addView(root)
+    }
+    dialog.setContentView(scroll)
     val modalW = (resources.displayMetrics.widthPixels - dp(40f)).coerceAtMost(dp(420f))
     dialog.window?.apply {
         setBackgroundDrawableResource(android.R.color.transparent)
@@ -555,6 +560,7 @@ internal fun SettingsActivity.openThemePicker() {
     ) { id ->
         ThemeManager.setActiveThemeId(this, id)
         refreshSettingsInPlace()
+        com.nic.lgpower.quickaccess.QuickAccessPrefs.notifyActiveDeviceChanged(this, prefs)
     }
 }
 

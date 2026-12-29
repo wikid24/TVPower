@@ -730,7 +730,7 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
         return;
     }
 
-    let Some((_, exe_url)) = info.find_asset(|name| {
+    let Some((exe_name, exe_url)) = info.find_asset(|name| {
         let lower = name.to_ascii_lowercase();
         lower.ends_with(".exe") && lower.contains("tvpower-server")
     }) else {
@@ -768,7 +768,8 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
     }
     let tmp_exe = staging_dir.join("tvpower-server-update.exe");
     log_tray_msg(&format!("Downloading v{} from GitHub...", info.version));
-    if let Err(e) = updater::download_to_file(exe_url, &tmp_exe) {
+    if let Err(e) = updater::download_and_verify_asset(&info, exe_name, exe_url, &tmp_exe) {
+        let _ = std::fs::remove_dir_all(&staging_dir);
         log_tray_msg(&format!("Update download failed: {}", e));
         show_info_box(
             t(Str::DialogUpdateFailTitle),
@@ -783,7 +784,7 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
         .map(|b| b.len() > 50_000 && b[0] == b'M' && b[1] == b'Z')
         .unwrap_or(false);
     if !valid_pe {
-        let _ = std::fs::remove_file(&tmp_exe);
+        let _ = std::fs::remove_dir_all(&staging_dir);
         show_info_box(
             t(Str::DialogUpdateFailTitle),
             t(Str::DialogUpdateInvalidExe),
@@ -794,28 +795,19 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
     let cur_exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(e) => {
+            let _ = std::fs::remove_dir_all(&staging_dir);
             show_info_box(t(Str::DialogUpdateFailTitle), &e.to_string());
             return;
         }
     };
 
-    // Stop user-mode local server first so ports are released immediately (drop lock BEFORE stop!)
-    let stop_srv = if let Ok(mut guard) = TRAY_STATE.lock() {
-        guard.as_mut().and_then(|st| st.local_server.take())
-    } else {
-        None
-    };
-    if let Some(srv) = stop_srv {
-        srv.stop();
-    }
-
     if is_service_installed() {
-        // Run the NEW downloaded binary elevated with --install-service so it replaces
-        // C:\ProgramData\TVPowerServer\tvpower-server.exe and restarts TVPowerPcService.
+        // Trigger UAC elevation BEFORE stopping any running local server so declining UAC
+        // leaves the server & tray completely uninterrupted.
         let verb = to_wide("runas");
         let file = to_wide(&tmp_exe.display().to_string());
         let params = to_wide("--install-service --quiet");
-        unsafe {
+        let exec_res = unsafe {
             ShellExecuteW(
                 null_mut(),
                 verb.as_ptr(),
@@ -823,7 +815,24 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
                 params.as_ptr(),
                 null(),
                 SW_HIDE,
+            )
+        };
+        if (exec_res as isize) <= 32 {
+            let _ = std::fs::remove_dir_all(&staging_dir);
+            show_info_box(
+                t(Str::DialogUpdateFailTitle),
+                t(Str::DialogUpdateCancelled),
             );
+            return;
+        }
+        // Stop user-mode local server now that UAC was approved (drop lock BEFORE stop!)
+        let stop_srv = if let Ok(mut guard) = TRAY_STATE.lock() {
+            guard.as_mut().and_then(|st| st.local_server.take())
+        } else {
+            None
+        };
+        if let Some(srv) = stop_srv {
+            srv.stop();
         }
         let svc_exe = service_tokens_path().with_file_name("tvpower-server.exe");
         // Spawn the new binary directly (no cmd.exe shell interpolation) to replace/relaunch tray
@@ -839,6 +848,15 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
                 .spawn();
         }
     } else {
+        // Stop user-mode local server so ports are released before replacement
+        let stop_srv = if let Ok(mut guard) = TRAY_STATE.lock() {
+            guard.as_mut().and_then(|st| st.local_server.take())
+        } else {
+            None
+        };
+        if let Some(srv) = stop_srv {
+            srv.stop();
+        }
         // User Mode: spawn the new binary directly (no cmd.exe) to wait, replace exe, and relaunch
         let _ = Command::new(&tmp_exe)
             .creation_flags(CREATE_NO_WINDOW)

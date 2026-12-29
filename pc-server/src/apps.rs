@@ -216,10 +216,8 @@ impl AppCatalog {
                 Some("png") | Some("jpg") | Some("jpeg")
             );
             if is_raster {
-                if let Ok(bytes) = fs::read(p) {
-                    if !bytes.is_empty() && bytes.len() <= MAX_ICON_BYTES {
-                        return Some(bytes);
-                    }
+                if let Some(bytes) = read_file_bounded(p, MAX_ICON_BYTES) {
+                    return Some(bytes);
                 }
             }
         }
@@ -240,6 +238,21 @@ impl AppCatalog {
     }
 }
 
+fn read_file_bounded(path: &Path, max_bytes: usize) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > max_bytes as u64 {
+        return None;
+    }
+    let file = fs::File::open(path).ok()?;
+    let mut buf = Vec::with_capacity(meta.len() as usize);
+    let n = file.take((max_bytes as u64) + 1).read_to_end(&mut buf).ok()?;
+    if n == 0 || n > max_bytes {
+        return None;
+    }
+    Some(buf)
+}
+
 fn find_steam_icon_bytes(appid: &str, steam_roots: &[PathBuf], max_bytes: usize) -> Option<Vec<u8>> {
     for root in steam_roots {
         let cache = root.join("appcache").join("librarycache");
@@ -253,10 +266,8 @@ fn find_steam_icon_bytes(appid: &str, steam_roots: &[PathBuf], max_bytes: usize)
             fname.push_str(appid);
             fname.push_str(suffix);
             let p = cache.join(&fname);
-            if let Ok(bytes) = fs::read(&p) {
-                if !bytes.is_empty() && bytes.len() <= max_bytes {
-                    return Some(bytes);
-                }
+            if let Some(bytes) = read_file_bounded(&p, max_bytes) {
+                return Some(bytes);
             }
         }
         // Newer Steam cache layout: appcache/librarycache/<appid>/<hash>.jpg (prefer smallest icon-like image)
@@ -285,10 +296,8 @@ fn find_steam_icon_bytes(appid: &str, steam_roots: &[PathBuf], max_bytes: usize)
                 }
             }
             if let Some((_, p)) = best {
-                if let Ok(bytes) = fs::read(&p) {
-                    if !bytes.is_empty() && bytes.len() <= max_bytes {
-                        return Some(bytes);
-                    }
+                if let Some(bytes) = read_file_bounded(&p, max_bytes) {
+                    return Some(bytes);
                 }
             }
         }
@@ -1563,10 +1572,12 @@ fn launch_target(target: &str) -> Result<(), String> {
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or(target);
-            let mut cmd = std::process::Command::new("gtk-launch");
-            cmd.arg(desktop_id);
-            if spawn_and_reap(cmd).is_ok() {
-                return Ok(());
+            if !desktop_id.starts_with('-') {
+                let mut cmd = std::process::Command::new("gtk-launch");
+                cmd.arg("--").arg(desktop_id);
+                if spawn_and_reap(cmd).is_ok() {
+                    return Ok(());
+                }
             }
         }
         let mut cmd = std::process::Command::new("xdg-open");

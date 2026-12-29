@@ -116,7 +116,7 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 
 ## Build from Source
 
-- **Android app** (JDK 17+): `./gradlew assembleDebug`
+- **Android app** (JDK 21): `./gradlew assembleDebug`
 - **PC Server** (Rust): `cd pc-server && cargo build --release` *(see [pc-server/README.md](pc-server/README.md) for advanced options)*
 
 ## Credits & License

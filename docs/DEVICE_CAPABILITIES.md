@@ -22,13 +22,13 @@ Developer maintenance reference mapping transport protocols, authentication, liv
 | **Vizio SmartCast** (`vizio`) | TV | HTTPS `7345` (fallback `9000`) REST | SSDP | 4-digit TV PIN → `AUTH` token | Per-install `vizio_pair_device_id` (`tvpower-<8hex>`) | `vizio_pair_device_id` |
 | **Roku TV / Stick** (`roku`) | TV | HTTP `8060` ECP REST | SSDP | None (Mobile App Control enabled) | Stateless ECP (unlimited phones) | — |
 | **Android TV / Google TV** (`android_tv`) | TV | TLS `6466` (control) / `6467` (pair) ATV Remote v2 | mDNS | 6-char hex PIN + mutual TLS cert | Per-install TLS cert `CN=tvpower-<8hex>` + unique client name | `shield_client_priv_b64`, `shield_client_cert_b64`, `shield_client_install_id` |
-| **NVIDIA Shield** (`shield`) | Streaming | TLS `6466`/`6467` (ATV v2) + optional TCP `8987` (Companion mouse/voice) | mDNS | 6-char hex PIN + optional Companion pair | Unique `CN=tvpower-<8hex>` + unique port-6467 & port-8987 names (auto-rotates legacy `CN=tvpower`) | `shield_client_priv_b64`, `shield_client_cert_b64`, `shield_client_install_id` |
+| **NVIDIA Shield** (`shield`) | Streaming | TLS `6466`/`6467` (ATV v2 control & voice) + optional TCP `8987` (Companion mouse cursor) | mDNS | 6-char hex PIN + optional Companion pair | Unique `CN=tvpower-<8hex>` + unique port-6467 & port-8987 names (auto-rotates legacy `CN=tvpower`) | `shield_client_priv_b64`, `shield_client_cert_b64`, `shield_client_install_id`, `shield_mouse_key_*`, `shield_mouse_cert_*`, `shield_mouse_fp_*` |
 | **Amazon Fire TV** (`fire_tv`) | Streaming | TCP `5555` ADB (RSA key auth) | mDNS / Subnet | On-screen ADB Debugging allow | Per-install RSA keypair | `shield_client_priv_b64`, `shield_client_cert_b64` |
 | **Apple TV (Beta)** (`apple_tv`) | Streaming | Ephemeral TCP (`_companion-link._tcp.`, ChaCha20-Poly1305 AEAD + OPACK) | mDNS `_companion-link._tcp.` (`rpMd=AppleTV*` / `rpFl & 0x4000`) | 4-digit TV PIN (HAP SRP-6a Pair-Setup → Pair-Verify) | Per-phone Ed25519 keypair + random `clientId` + `"TV Power (<Model>)"` | `appletv_creds_<id>` (prefix `appletv_creds_`) |
 | **Kodi** (`kodi`) | Media | HTTP `8080` JSON-RPC 2.0 (`/jsonrpc`) | mDNS / SSDP | Optional HTTP Basic Auth | Stateless JSON-RPC (unlimited phones) | — |
 | **Plex Player** (`plex`) | Media | HTTP `32500` (player) / `32400` (PMS) | GDM UDP `32412` / `32414` | Optional `X-Plex-Token` | Per-install `plex_client_identifier` (`X-Plex-Client-Identifier`) | `plex_client_identifier` |
 | **Jellyfin** (`jellyfin`) | Media | HTTP/HTTPS `8096` / `8920` REST | UDP `7359` | Sign-in token or API key | Per-install `DeviceId` (`tvpower-android-<8hex>`) | `jellyfin_client_device_id` |
-| **Wi-Fi PC** (`wifi_pc`) | PC | TCP `47890` (ChaCha20-Poly1305 AEAD + HMAC-SHA256) + UDP `47891` (HMAC) | UDP `47890` | 6-digit PIN → 32-byte PSK | Independent per-client sessions on PC Server | `wifi_pc_v2_pin_*` |
+| **Wi-Fi PC** (`wifi_pc`) | PC | TCP `47891` (ChaCha20-Poly1305 AEAD control) + UDP `47892` (AEAD/HMAC motion & gamepad) | UDP `47890` | 6-digit PIN → 32-byte PSK | Independent per-client sessions on PC Server | `wifi_pc_v2_pin_*` |
 | **Bluetooth PC** (`bt_pc`) | PC | Classic Bluetooth HID Device Profile | Android BT Scan | Standard OS BT pairing | OS Bluetooth HID bond | — |
 | **Yeelight Lights** (`smart_home`) | Smart Home | TCP `55443` JSON-RPC | SSDP UDP `1982` | LAN Control toggle in Yeelight app | Stateless LAN socket | — |
 | **Home Assistant** (`smart_home`) | Smart Home | HTTP/HTTPS `8123` REST (`/api/states`, `/api/services/*`) | mDNS `_home-assistant._tcp.` | Long-Lived Access Token (`Authorization: Bearer`) | Reusable per-hub Bearer token (unlimited phones) | — |
@@ -52,7 +52,7 @@ Legend: **Yes** = implemented & backed by protocol · **Limit** = hard TV/box pr
 | **Audio Output Switcher** | Yes *(9 outputs + live active check)* | Yes *(`outputTerminal`: Speaker / ARC / HDMI)* | Yes *(`speakers`: Auto / On / Off)* | Limit | Limit | Limit | N/A | N/A | N/A |
 | **Screen Off (Audio Only)** | Yes (SSAP + 404 guard + Widget) | Yes (`setPowerSavingMode` + Widget) | Limit | Ambient / Art Mode | Limit | Limit | N/A | N/A | Screensaver |
 | **Keyboard / Text Input** | Type & Send (SSAP + Luna IME) | Type & Send (`setTextForm`) | Limit *(no REST text API)* | Type & Send (Base64 WS) | Type & Send (ECP `Lit_`) | Live mid-sentence IME | Live mid-sentence IME | Type & Send (`adb input text`) | Live focus + pre-fill/replace/clear (RTI `bplist00`) |
-| **Voice Search (Phone Mic)** | Limit | Limit | Limit | Limit | Limit | Limit | Yes *(Companion `8987`)* | Limit | Limit *(Siri button only)* |
+| **Voice Search (Phone Mic)** | Limit | Limit | Limit | Limit | Limit | Limit | Yes *(ATV v2 TLS `6466`)* | Limit | Limit *(Siri button only)* |
 | **Pointer Touchpad & Air Mouse** | Yes *(native pointer WS)* | Limit | Limit | Limit | Limit | Limit | Yes *(Companion `8987`)* | Limit | Limit |
 | **Swipe Pad** | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes *(tap OK / hold OK)* |
 | **App Shortcuts** | Live LAN apps + icons | Live LAN apps + icons | Curated catalog (`/app/launch`) | Curated + deep launch | Live LAN apps + icons | Curated + custom deep links | Curated + custom deep links | Live installed packages (ADB) | Live LAN apps + custom bundle ID / URL deep links |
@@ -83,13 +83,13 @@ Legend: **Yes** = implemented & backed by protocol · **Limit** = hard TV/box pr
 
 | Capability | Wi-Fi PC (`wifi_pc`) | Bluetooth PC (`bt_pc`) | Home Assistant (`smart_home`) | Yeelight (`smart_home`) |
 |---|---|---|---|---|
-| **Trackpad + Scroll Wheel + Integrated L/R Click Zone** | Yes (UDP `47891` + TCP `47890`) | Yes (Native HID Mouse) | N/A | N/A |
+| **Trackpad + Scroll Wheel + Integrated L/R Click Zone** | Yes (UDP `47892` + TCP `47891`) | Yes (Native HID Mouse) | N/A | N/A |
 | **Air Mouse (Gyro)** | Yes | Yes | N/A | N/A |
 | **Live Keyboard + Hotkeys + Macros** | Yes | Yes (Native HID Keyboard) | N/A | N/A |
 | **Couch Remote Mode (D-Pad + Media Bar)** | Yes | Yes | N/A | N/A |
-| **Hybrid Gamepad (XInput / uinput)** | Yes (UDP `47891`) | Limit (HID mouse/kbd only) | N/A | N/A |
+| **Hybrid Gamepad (XInput / uinput)** | Yes (UDP `47892`) | Limit (HID mouse/kbd only) | N/A | N/A |
 | **PC Audio Output Switcher & Volume Slider** | Yes (Windows WASAPI / macOS CoreAudio / Linux `pactl` + `wpctl`) | Limit (Consumer Vol+/−/Mute only) | N/A | N/A |
-| **PC Now Playing Media Card** | Yes (Windows SMTC / macOS / Linux MPRIS) | Limit | N/A | N/A |
+| **PC Now Playing Media Card** | Yes (Windows SMTC / Linux MPRIS) | Limit | N/A | N/A |
 | **Encrypted Share (Clipboard, Links & Multi-File Transfer)** | Yes (PC Server v2.7.0+, ChaCha20-Poly1305 + SHA-256) | — | N/A | N/A |
 | **Pinned Apps & Steam Games Launcher** | Yes | Limit | N/A | N/A |
 | **Power / Wake-on-LAN & TV HDMI Auto-Switch** | Yes (Sleep/Lock + WoL + HDMI Link) | HDMI Link only (no WoL) | N/A | N/A |

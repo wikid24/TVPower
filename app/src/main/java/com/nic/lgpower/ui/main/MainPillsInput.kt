@@ -719,6 +719,10 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         btnClick?.let { bindMouseButton(it, ShieldMouseProto.BTN_LEFT) { webOsClient.pointerClick() } }
         btnRightClick?.let { bindMouseButton(it, ShieldMouseProto.BTN_RIGHT) }
         btnExit?.setOnClickListener { exitTouchpad() }
+
+        // `touchpad_overlay` is a child of `main_root`, which already applies system-bar &
+        // display-cutout padding via SystemBars.applyTo on API 35+. Keep XML margins directly
+        // so insets are never doubled.
         return ov
     }
 

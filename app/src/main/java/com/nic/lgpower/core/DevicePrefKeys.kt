@@ -1,7 +1,6 @@
 package com.nic.lgpower.core
 
 import android.content.SharedPreferences
-import com.nic.lgpower.quickaccess.QuickAccessPrefs
 
 /**
  * Single source of truth for per-device preference key naming, device-deletion cleanup,
@@ -20,7 +19,7 @@ object DevicePrefKeys {
         "wake_action",
         "right_pill",
         RemotePrefs.PREF_PAD_INSTEAD_OF_DPAD,
-        QuickAccessPrefs.PREF_DEFAULT_NAV_PAD,
+        RemotePrefs.PREF_DEFAULT_NAV_PAD,
         RemotePrefs.PREF_FULLSCREEN_TOUCHPAD,
         RemotePrefs.PREF_TOUCHPAD_HAPTIC,
         RemotePrefs.PREF_SWIPE_PAD_HAPTIC,
@@ -38,6 +37,8 @@ object DevicePrefKeys {
         "air_mouse_scroll_side",
         "air_mouse_click_size",
         "appletv_creds",
+        "kbd_refused",
+        "tv_sw",
     )
 
     /** Scoped multi-key prefixes stored as `"<prefix>_<deviceId>_<subKey>"`. */
@@ -66,13 +67,17 @@ object DevicePrefKeys {
         "samsung_client_install_id",
     )
 
-    /** Launcher-assigned widget IDs, retired QS tile prefs, V2 pins, and developer demo flags. */
+    /** Launcher-assigned widget IDs, retired QS tile prefs, per-phone keys, and derived caches. */
     val EXCLUDED_BACKUP_PREFIXES: List<String> = listOf(
         "widget_cfg_v2_",
         "shortcut_widget_",
         "qs_tile",
         "dev_demo_",
         "appletv_creds_",
+        "shield_mouse_key_",
+        "shield_mouse_cert_",
+        "shield_mouse_fp_",
+        "color_",
         "wifi_pc_v2_pin_",
         "samsung_client_name_",
     )

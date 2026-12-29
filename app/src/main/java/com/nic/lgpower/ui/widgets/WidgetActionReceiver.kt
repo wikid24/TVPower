@@ -42,7 +42,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
-        val appCtx = context.applicationContext
+        val appCtx = com.nic.lgpower.core.AppLocaleManager.localizedAppContext(context)
         val prefs = AppPrefs.get(appCtx)
 
         runCatching {

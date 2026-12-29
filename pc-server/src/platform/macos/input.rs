@@ -158,6 +158,7 @@ const NX_SUBTYPE_AUX_CONTROL_BUTTONS: i16 = 8;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+#[allow(clippy::upper_case_acronyms)]
 struct IOGPoint {
     x: i16,
     y: i16,
@@ -1001,8 +1002,11 @@ impl InputBackend for MacInputBackend {
     }
 
     fn read_clipboard(&self) -> Result<Option<String>, (u8, String)> {
-        use crate::protocol::{MAX_CLIPBOARD_BYTES, SHARING_ERR_IO};
+        use crate::protocol::{MAX_CLIPBOARD_BYTES, SHARING_ERR_DISABLED, SHARING_ERR_IO};
         use crate::sharing::run_command_bounded_stdout;
+        if is_running_as_root() {
+            return Err((SHARING_ERR_DISABLED, "Clipboard sharing is disabled when running as root".to_string()));
+        }
         let mut cmd = std::process::Command::new("/usr/bin/pbpaste");
         cmd.env("LC_CTYPE", "UTF-8").env_remove("LC_ALL");
         let (ok, bytes, truncated) = run_command_bounded_stdout(
@@ -1023,8 +1027,11 @@ impl InputBackend for MacInputBackend {
     }
 
     fn write_clipboard(&self, text: &str) -> Result<(), (u8, String)> {
-        use crate::protocol::SHARING_ERR_IO;
+        use crate::protocol::{SHARING_ERR_DISABLED, SHARING_ERR_IO};
         use crate::sharing::run_command_write_clipboard;
+        if is_running_as_root() {
+            return Err((SHARING_ERR_DISABLED, "Clipboard sharing is disabled when running as root".to_string()));
+        }
         let mut cmd = std::process::Command::new("/usr/bin/pbcopy");
         cmd.env("LC_CTYPE", "UTF-8").env_remove("LC_ALL");
         match run_command_write_clipboard(cmd, text.as_bytes(), Duration::from_millis(500)) {
@@ -1035,7 +1042,10 @@ impl InputBackend for MacInputBackend {
     }
 
     fn open_url(&self, url: &str) -> Result<(), (u8, String)> {
-        use crate::protocol::SHARING_ERR_IO;
+        use crate::protocol::{SHARING_ERR_DISABLED, SHARING_ERR_IO};
+        if is_running_as_root() {
+            return Err((SHARING_ERR_DISABLED, "Opening URLs is disabled when running as root".to_string()));
+        }
         let status = std::process::Command::new("/usr/bin/open")
             .arg("--")
             .arg(url)
@@ -1051,4 +1061,11 @@ impl InputBackend for MacInputBackend {
     fn notify_transfer_event(&self, title: &str, body: &str) {
         super::tray::send_desktop_notification(title, body);
     }
+}
+
+fn is_running_as_root() -> bool {
+    extern "C" {
+        fn geteuid() -> u32;
+    }
+    unsafe { geteuid() == 0 }
 }

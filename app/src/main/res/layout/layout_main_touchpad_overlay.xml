@@ -22,111 +22,136 @@
         android:clickable="true"
         android:focusable="false" />
 
-    <TextView
-        android:id="@+id/touchpad_hint"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="108dp"
-        android:gravity="center"
-        android:text="@string/remote_touchpad_drag_hint"
-        android:textColor="#66FFFFFF"
-        android:textSize="15sp"
-        android:visibility="gone" />
-
     <LinearLayout
-        android:layout_width="wrap_content"
+        android:id="@+id/touchpad_top_stack"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="top|start"
-        android:layout_marginTop="48dp"
-        android:layout_marginStart="24dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_gravity="top"
+        android:layout_marginTop="16dp"
+        android:paddingHorizontal="16dp"
+        android:orientation="vertical">
 
         <LinearLayout
-            android:id="@+id/btn_touchpad_air_mouse"
-            android:layout_width="wrap_content"
+            android:id="@+id/touchpad_top_bar"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="18dp"
-            android:paddingVertical="12dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="@string/remote_toggle_air_mouse"
-            android:visibility="gone">
+            android:orientation="horizontal">
 
-            <ImageView
-                android:id="@+id/iv_touchpad_air_mouse"
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:src="@drawable/ic_air_mouse"
-                android:scaleType="fitCenter"
-                android:importantForAccessibility="no" />
+            <LinearLayout
+                android:id="@+id/touchpad_top_controls"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="8dp"
+                android:gravity="center_vertical|start"
+                android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/tv_touchpad_air_mouse"
+                <LinearLayout
+                    android:id="@+id/btn_touchpad_air_mouse"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/remote_toggle_air_mouse"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:id="@+id/iv_touchpad_air_mouse"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:src="@drawable/ic_air_mouse"
+                        android:scaleType="fitCenter"
+                        android:importantForAccessibility="no" />
+
+                    <TextView
+                        android:id="@+id/tv_touchpad_air_mouse"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:text="@string/remote_air_mouse"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/btn_touchpad_scroll_toggle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:layout_marginStart="6dp"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/air_mouse_scroll_right"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:id="@+id/iv_touchpad_scroll_toggle"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:src="@drawable/ic_scroll_right"
+                        android:scaleType="fitCenter"
+                        android:importantForAccessibility="no" />
+
+                    <TextView
+                        android:id="@+id/tv_touchpad_scroll_toggle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="5dp"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:text="@string/air_mouse_scroll_short_right"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                </LinearLayout>
+
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btn_touchpad_exit"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:text="@string/remote_air_mouse"
-                android:textColor="#FFFFFF"
+                android:minHeight="48dp"
+                android:background="@drawable/bg_exit_button"
+                android:paddingHorizontal="18dp"
+                android:paddingVertical="10dp"
+                android:maxLines="1"
+                android:text="@string/common_exit"
+                android:textColor="#E53935"
                 android:textSize="15sp"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                android:visibility="gone" />
 
         </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/btn_touchpad_scroll_toggle"
+        <TextView
+            android:id="@+id/touchpad_hint"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="12dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="@string/air_mouse_scroll_right"
-            android:visibility="gone">
-
-            <ImageView
-                android:id="@+id/iv_touchpad_scroll_toggle"
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:src="@drawable/ic_scroll_right"
-                android:scaleType="fitCenter"
-                android:importantForAccessibility="no" />
-
-            <TextView
-                android:id="@+id/tv_touchpad_scroll_toggle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:text="@string/air_mouse_scroll_short_right"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-        </LinearLayout>
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:text="@string/remote_touchpad_drag_hint"
+            android:textColor="#66FFFFFF"
+            android:textSize="15sp"
+            android:visibility="gone" />
 
     </LinearLayout>
-
-    <Button
-        android:id="@+id/btn_touchpad_exit"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|end"
-        android:layout_marginTop="48dp"
-        android:layout_marginEnd="24dp"
-        android:background="@drawable/bg_exit_button"
-        android:paddingHorizontal="24dp"
-        android:paddingVertical="12dp"
-        android:text="@string/common_exit"
-        android:textColor="#E53935"
-        android:textSize="16sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
 
     <com.nic.lgpower.ui.views.AirMouseScrollWheelView
         android:id="@+id/touchpad_air_mouse_scroll_left"
@@ -155,7 +180,7 @@
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginStart="36dp"
         android:layout_marginEnd="36dp"
-        android:layout_marginBottom="72dp"
+        android:layout_marginBottom="28dp"
         android:layoutDirection="ltr"
         android:splitMotionEvents="true"
         android:orientation="horizontal">

@@ -8,6 +8,7 @@
 set -euo pipefail
 
 VERSION="${1:?Usage: $0 <version> <universal-binary> <out-dir>}"
+VERSION="${VERSION#v}"
 BIN_PATH="${2:?Usage: $0 <version> <universal-binary> <out-dir>}"
 OUT_DIR="${3:?Usage: $0 <version> <universal-binary> <out-dir>}"
 

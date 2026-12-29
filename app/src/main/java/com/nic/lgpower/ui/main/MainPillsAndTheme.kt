@@ -231,6 +231,16 @@ internal fun MainActivity.applyTheme() {
     // App settings gear: tint with primaryText so it's visible in both modes
     findViewById<android.widget.ImageButton>(R.id.btn_app_settings)?.imageTintList =
         ColorStateList.valueOf(theme.primaryText)
+    // Refresh title dropdown chevron & press ripple on in-place Dark <-> Light switches
+    findViewById<TextView>(R.id.tv_main_title)?.apply {
+        val d = resources.displayMetrics.density
+        compoundDrawableTintList = ColorStateList.valueOf(theme.secondaryText)
+        background = android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(ColorUtil.withAlpha(theme.primaryText, 0x22)),
+            null,
+            GradientDrawable().apply { cornerRadius = 12 * d; setColor(android.graphics.Color.WHITE) },
+        )
+    }
     refreshDevToolsButton(theme)
     applyDeviceAccentViews(theme)
     val padCueTint = ColorStateList.valueOf(theme.secondaryText)

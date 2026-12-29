@@ -206,10 +206,11 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
 
     val clearBtn = ImageButton(this).apply {
         setImageResource(R.drawable.ic_close)
+        scaleType = ImageView.ScaleType.CENTER
         imageTintList = ColorStateList.valueOf(theme.secondaryText)
         background = null
         contentDescription = getString(R.string.common_clear)
-        layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
         setOnClickListener { clearBuffer() }
     }
     inputRow.addView(clearBtn)

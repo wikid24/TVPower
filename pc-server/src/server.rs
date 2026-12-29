@@ -327,7 +327,7 @@ pub fn start_server_with_sharing_overrides(
     let running = Arc::new(AtomicBool::new(true));
     let active_clients = Arc::new(AtomicUsize::new(0));
     let next_client_id = Arc::new(AtomicU64::new(1));
-    let gamepad_refcount = Arc::new(AtomicUsize::new(0));
+    let gamepad_refcount = Arc::new(Mutex::new(0usize));
     let sessions: Arc<Mutex<HashMap<[u8; 8], UdpSession>>> = Arc::new(Mutex::new(HashMap::new()));
     let connected_clients: Arc<Mutex<ConnectedClients>> =
         Arc::new(Mutex::new(ConnectedClients::default()));
@@ -653,7 +653,7 @@ fn handle_tcp_client(
     log: Arc<LogBuffer>,
     on_notice: NoticeCallback,
     app_catalog: Arc<AppCatalog>,
-    gamepad_refcount: Arc<AtomicUsize>,
+    gamepad_refcount: Arc<Mutex<usize>>,
     sharing: Arc<SharingController>,
 ) {
     // On Windows Winsock, accepted TcpStreams inherit non-blocking mode from a non-blocking
@@ -1387,17 +1387,21 @@ fn handle_tcp_client(
 
         if op == OP_GAMEPAD_ENABLE {
             let enable = payload.first().copied().unwrap_or(0) != 0;
-            let status = if enable {
-                let st = backend.set_gamepad_enabled(true);
-                if st == GAMEPAD_STATUS_NATIVE_ACTIVE && !client_gamepad_enabled {
-                    client_gamepad_enabled = true;
-                    gamepad_refcount.fetch_add(1, Ordering::AcqRel);
-                }
-                st
-            } else {
-                if client_gamepad_enabled {
+            // Serialize refcount + virtual gamepad plug/unplug atomically to eliminate TOCTOU races
+            // when multiple phones toggle gamepad mode concurrently.
+            let status = {
+                let mut rc = gamepad_refcount.lock().unwrap_or_else(|e| e.into_inner());
+                if enable {
+                    let st = backend.set_gamepad_enabled(true);
+                    if st == GAMEPAD_STATUS_NATIVE_ACTIVE && !client_gamepad_enabled {
+                        client_gamepad_enabled = true;
+                        *rc = rc.saturating_add(1);
+                    }
+                    st
+                } else if client_gamepad_enabled {
                     client_gamepad_enabled = false;
-                    if gamepad_refcount.fetch_sub(1, Ordering::AcqRel) == 1 {
+                    *rc = rc.saturating_sub(1);
+                    if *rc == 0 {
                         backend.set_gamepad_enabled(false)
                     } else {
                         crate::protocol::GAMEPAD_STATUS_INACTIVE
@@ -1636,8 +1640,12 @@ fn handle_tcp_client(
         }
     }
 
-    if client_gamepad_enabled && gamepad_refcount.fetch_sub(1, Ordering::AcqRel) == 1 {
-        let _ = backend.set_gamepad_enabled(false);
+    if client_gamepad_enabled {
+        let mut rc = gamepad_refcount.lock().unwrap_or_else(|e| e.into_inner());
+        *rc = rc.saturating_sub(1);
+        if *rc == 0 {
+            let _ = backend.set_gamepad_enabled(false);
+        }
     }
 
     if let Some(key) = active_udp_key {
@@ -1718,6 +1726,19 @@ struct ActiveIncomingFile {
     hasher: Sha256,
 }
 
+/// Drops an uncommitted `.part` file strictly inside the active user's filesystem context.
+/// If impersonation fails (e.g. desktop user signed out mid-transfer), disarms RAII deletion so
+/// `fs::remove_file` never executes as `LocalSystem`.
+fn drop_part_safely(mut part: TempPartFile, backend: &Arc<dyn InputBackend>) {
+    match backend.enter_share_fs_context() {
+        Ok(_fs_guard) => drop(part),
+        Err(_) => {
+            part.disarm_cleanup();
+            drop(part);
+        }
+    }
+}
+
 fn abort_code_message(code: u8) -> &'static str {
     match code {
         SHARING_ERR_DISABLED => "Sharing was disabled on this PC",
@@ -1779,6 +1800,7 @@ fn handle_transfer_session(
     let mut last_activity = Instant::now();
     let mut last_probe_at = Instant::now();
     let mut completed_count: u32 = 0;
+    let mut cancelled_files_count: u32 = 0;
     let mut last_batch_total: u16 = 0;
     let mut files_started_in_session: u32 = 0;
     let mut notified_start = false;
@@ -1797,10 +1819,7 @@ fn handle_transfer_session(
         if let Some(abort_code) = sharing.check_abort_code() {
             if let Some(in_flight) = active_file.take() {
                 let bytes = in_flight.bytes_received;
-                {
-                    let _fs_guard = backend.enter_share_fs_context();
-                    drop(in_flight.part); // RAII deletes incomplete .part immediately
-                }
+                drop_part_safely(in_flight.part, backend);
                 sharing.clear_active_file();
                 on_notice(ServerNotice::TransferStateChanged);
                 let msg = abort_code_message(abort_code);
@@ -1808,6 +1827,7 @@ fn handle_transfer_session(
                 let _ = write_file_ack(stream, &mut cipher, abort_code, bytes, msg);
                 if abort_code == SHARING_ERR_CANCELLED_BY_PC {
                     sharing.reset_file_cancel_flag();
+                    cancelled_files_count = cancelled_files_count.saturating_add(1);
                     aborted_current_file = true;
                     last_activity = Instant::now();
                     last_probe_at = Instant::now();
@@ -1874,8 +1894,7 @@ fn handle_transfer_session(
                 aborted_current_file = false;
                 // Drop any previous unfinished file cleanly before starting the next
                 if let Some(prev) = active_file.take() {
-                    let _fs_guard = backend.enter_share_fs_context();
-                    drop(prev.part);
+                    drop_part_safely(prev.part, backend);
                     sharing.clear_active_file();
                 }
                 if !sharing.is_enabled() {
@@ -2017,8 +2036,7 @@ fn handle_transfer_session(
                 if let Some(abort_code) = sharing.check_abort_code() {
                     let bytes = cur.bytes_received;
                     if let Some(in_flight) = active_file.take() {
-                        let _fs_guard = backend.enter_share_fs_context();
-                        drop(in_flight.part);
+                        drop_part_safely(in_flight.part, backend);
                     }
                     sharing.clear_active_file();
                     on_notice(ServerNotice::TransferStateChanged);
@@ -2026,6 +2044,7 @@ fn handle_transfer_session(
                     let _ = write_file_ack(stream, &mut cipher, abort_code, bytes, msg);
                     if abort_code == SHARING_ERR_CANCELLED_BY_PC {
                         sharing.reset_file_cancel_flag();
+                        cancelled_files_count = cancelled_files_count.saturating_add(1);
                         aborted_current_file = true;
                         continue;
                     }
@@ -2036,8 +2055,7 @@ fn handle_transfer_session(
                 if next_total > cur.expected_size {
                     let bytes = cur.bytes_received;
                     if let Some(in_flight) = active_file.take() {
-                        let _fs_guard = backend.enter_share_fs_context();
-                        drop(in_flight.part);
+                        drop_part_safely(in_flight.part, backend);
                     }
                     aborted_current_file = true;
                     sharing.clear_active_file();
@@ -2051,8 +2069,7 @@ fn handle_transfer_session(
                     let bytes = cur.bytes_received;
                     log.push(format!("Disk write failed for {}: {}", cur.sanitized_name, msg));
                     if let Some(in_flight) = active_file.take() {
-                        let _fs_guard = backend.enter_share_fs_context();
-                        drop(in_flight.part);
+                        drop_part_safely(in_flight.part, backend);
                     }
                     aborted_current_file = true;
                     sharing.clear_active_file();
@@ -2069,16 +2086,19 @@ fn handle_transfer_session(
                 if cur.bytes_since_disk_check >= PERIODIC_DISK_CHECK_BYTES {
                     cur.bytes_since_disk_check = 0;
                     let remaining = cur.expected_size.saturating_sub(cur.bytes_received);
-                    let space_res = {
-                        let _fs_guard = backend.enter_share_fs_context();
-                        check_disk_space(free_disk_space_bytes(&cur.dir), remaining, DISK_HEADROOM_BYTES)
+                    let space_res = match backend.enter_share_fs_context() {
+                        Ok(_fs_guard) => check_disk_space(
+                            free_disk_space_bytes(&cur.dir),
+                            remaining,
+                            DISK_HEADROOM_BYTES,
+                        ),
+                        Err(err) => Err(err),
                     };
                     if let Err((code, msg)) = space_res {
                         let bytes = cur.bytes_received;
                         log.push(format!("Disk space exhausted during {}: {}", cur.sanitized_name, msg));
                         if let Some(in_flight) = active_file.take() {
-                            let _fs_guard = backend.enter_share_fs_context();
-                            drop(in_flight.part);
+                            drop_part_safely(in_flight.part, backend);
                         }
                         aborted_current_file = true;
                         sharing.clear_active_file();
@@ -2116,25 +2136,21 @@ fn handle_transfer_session(
                 };
                 if let Some(abort_code) = sharing.check_abort_code() {
                     let bytes = cur.bytes_received;
-                    {
-                        let _fs_guard = backend.enter_share_fs_context();
-                        drop(cur.part);
-                    }
+                    drop_part_safely(cur.part, backend);
                     sharing.clear_active_file();
                     on_notice(ServerNotice::TransferStateChanged);
                     let _ = write_file_ack(stream, &mut cipher, abort_code, bytes, abort_code_message(abort_code));
                     if abort_code == SHARING_ERR_CANCELLED_BY_PC {
                         sharing.reset_file_cancel_flag();
+                        cancelled_files_count = cancelled_files_count.saturating_add(1);
                         continue;
                     }
+                    pc_cancelled_all = true;
                     break;
                 }
                 if cur.bytes_received != cur.expected_size {
                     let bytes = cur.bytes_received;
-                    {
-                        let _fs_guard = backend.enter_share_fs_context();
-                        drop(cur.part);
-                    }
+                    drop_part_safely(cur.part, backend);
                     sharing.clear_active_file();
                     on_notice(ServerNotice::TransferStateChanged);
                     let _ = write_file_ack(
@@ -2148,10 +2164,7 @@ fn handle_transfer_session(
                 }
                 if !payload.is_empty() && payload.len() != 32 {
                     let bytes = cur.bytes_received;
-                    {
-                        let _fs_guard = backend.enter_share_fs_context();
-                        drop(cur.part);
-                    }
+                    drop_part_safely(cur.part, backend);
                     sharing.clear_active_file();
                     on_notice(ServerNotice::TransferStateChanged);
                     let _ = write_file_ack(
@@ -2167,10 +2180,7 @@ fn handle_transfer_session(
                     let actual_hash = cur.hasher.finalize();
                     if !constant_time_eq(&actual_hash, &payload) {
                         let bytes = cur.bytes_received;
-                        {
-                            let _fs_guard = backend.enter_share_fs_context();
-                            drop(cur.part);
-                        }
+                        drop_part_safely(cur.part, backend);
                         sharing.clear_active_file();
                         on_notice(ServerNotice::TransferStateChanged);
                         log.push(format!("SHA-256 mismatch for {}", cur.sanitized_name));
@@ -2191,7 +2201,9 @@ fn handle_transfer_session(
                 let commit_res = match backend.enter_share_fs_context() {
                     Ok(_fs_guard) => cur.part.commit(&cur.sanitized_name),
                     Err((code, msg)) => {
-                        drop(cur.part);
+                        let mut part = cur.part;
+                        part.disarm_cleanup();
+                        drop(part);
                         Err((code, msg))
                     }
                 };
@@ -2228,6 +2240,7 @@ fn handle_transfer_session(
             OP_FILE_CANCEL => {
                 aborted_current_file = false;
                 let cancel_all = payload.first().copied().unwrap_or(0) != 0;
+                let had_active = active_file.is_some();
                 let bytes = if let Some(cur) = active_file.take() {
                     let b = cur.bytes_received;
                     log.push(format!(
@@ -2235,8 +2248,7 @@ fn handle_transfer_session(
                         cur.sanitized_name,
                         addr.ip()
                     ));
-                    let _fs_guard = backend.enter_share_fs_context();
-                    drop(cur.part);
+                    drop_part_safely(cur.part, backend);
                     b
                 } else {
                     0
@@ -2246,6 +2258,9 @@ fn handle_transfer_session(
                 if cancel_all {
                     sender_cancelled_all = true;
                     break;
+                }
+                if had_active {
+                    cancelled_files_count = cancelled_files_count.saturating_add(1);
                 }
                 // Deterministic fence ACK so the sender can drain any stale progress ACKs cleanly
                 if write_file_ack(stream, &mut cipher, SHARING_ERR_CANCELLED_BY_PC, bytes, "cancelled").is_err() {
@@ -2268,16 +2283,19 @@ fn handle_transfer_session(
     }
 
     let interrupted_name = active_file.as_ref().map(|f| f.sanitized_name.clone());
-    // Drop any incomplete file before exiting (deletes .part via RAII)
-    {
-        let _fs_guard = backend.enter_share_fs_context();
-        drop(active_file);
+    // Drop any incomplete file before exiting (deletes .part under user context only)
+    if let Some(in_flight) = active_file.take() {
+        drop_part_safely(in_flight.part, backend);
     }
     sharing.clear_active_file();
 
-    let batch_incomplete =
-        notified_start && (interrupted_name.is_some() || completed_count < last_batch_total as u32);
-    if pc_cancelled_all || sender_cancelled_all {
+    let batch_incomplete = notified_start
+        && (interrupted_name.is_some()
+            || completed_count.saturating_add(cancelled_files_count) < last_batch_total as u32);
+    if pc_cancelled_all
+        || sender_cancelled_all
+        || (notified_start && !batch_incomplete && completed_count == 0 && cancelled_files_count > 0)
+    {
         if notified_start {
             let title = t(Str::NotifTransferCancelledTitle);
             let body = if completed_count > 0 {
@@ -2388,13 +2406,41 @@ pub(crate) fn parse_mac_from_ipconfig(text: &str, lan_ip: &str) -> Option<String
                 continue;
             }
         }
-        if !lan_ip.is_empty() && trimmed.contains(lan_ip) {
+        if contains_ip_token(trimmed, lan_ip) {
             if let Some(ref m) = current_mac {
                 return Some(m.clone());
             }
         }
     }
     None
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn contains_ip_token(haystack: &str, ip: &str) -> bool {
+    if ip.is_empty() {
+        return false;
+    }
+    let bytes = haystack.as_bytes();
+    let mut start = 0;
+    while let Some(pos) = haystack[start..].find(ip) {
+        let abs = start + pos;
+        let before_ok = abs == 0
+            || !matches!(
+                bytes[abs - 1],
+                b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F' | b'.' | b':'
+            );
+        let after = abs + ip.len();
+        let after_ok = after == bytes.len()
+            || !matches!(
+                bytes[after],
+                b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F' | b'.' | b':'
+            );
+        if before_ok && after_ok {
+            return true;
+        }
+        start = abs + 1;
+    }
+    false
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -2561,6 +2607,8 @@ Drahtlos-LAN-Adapter WLAN:
             Some("AA:BB:CC:DD:EE:FF")
         );
         assert_eq!(parse_mac_from_ipconfig(german, "172.16.0.9"), None);
+        // Ensure prefix substrings (e.g. 192.168.1.4 vs 192.168.1.42) do not falsely collide
+        assert_eq!(parse_mac_from_ipconfig(german, "192.168.1.4"), None);
     }
 
     #[test]

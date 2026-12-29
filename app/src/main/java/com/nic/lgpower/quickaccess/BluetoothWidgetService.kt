@@ -96,9 +96,13 @@ class BluetoothWidgetService : Service() {
         stopGracefully(disconnectHost = false)
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(com.nic.lgpower.core.AppLocaleManager.wrapContext(newBase))
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        val appCtx = applicationContext
+        val appCtx = com.nic.lgpower.core.AppLocaleManager.localizedAppContext(this)
         val prefs = AppPrefs.get(appCtx)
         val action = intent?.action
 
@@ -284,8 +288,9 @@ class BluetoothWidgetService : Service() {
         connected: Boolean,
     ): Boolean {
         if (!BluetoothHidClient.isSupported() || !BluetoothHidClient.hasConnectPermission(this)) return false
-        ensureChannel(this)
-        val notification = buildNotification(this, persistent, deviceName, connected)
+        val locCtx = com.nic.lgpower.core.AppLocaleManager.localizedAppContext(this)
+        ensureChannel(locCtx)
+        val notification = buildNotification(locCtx, persistent, deviceName, connected)
         val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         } else {
@@ -319,7 +324,8 @@ class BluetoothWidgetService : Service() {
         mainHandler.post {
             if (!serviceRunning.get() || !foregroundActive || !keepConnectedMode) return@post
             try {
-                val notif = buildNotification(this, persistent = true, deviceName = deviceName, connected = connected)
+                val locCtx = com.nic.lgpower.core.AppLocaleManager.localizedAppContext(this)
+                val notif = buildNotification(locCtx, persistent = true, deviceName = deviceName, connected = connected)
                 getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notif)
             } catch (_: SecurityException) {
                 // Notification permission revoked

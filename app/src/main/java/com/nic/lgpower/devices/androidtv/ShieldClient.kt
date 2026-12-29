@@ -377,7 +377,7 @@ class ShieldClient(
                 runCatching { sock?.close() }
                 if (!cancelled.get()) onError(e.message ?: "Could not connect to Shield")
             }
-        }, "shield-pair").start()
+        }, "shield-pair").apply { isDaemon = true }.start()
 
         return {
             cancelled.set(true)
@@ -528,7 +528,9 @@ class ShieldClient(
             sessionActive = true
             connectedIp = targetIp
             val gen = ++readerGeneration
-            val t = Thread({ runSessionLoop(gen, targetIp) }, "shield-session-$gen")
+            val t = Thread({ runSessionLoop(gen, targetIp) }, "shield-session-$gen").apply {
+                isDaemon = true
+            }
             sessionThread = t
             t.start()
         }

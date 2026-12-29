@@ -86,9 +86,12 @@ object AppLocaleManager {
             activity.recreate()
         }
 
-        // Keep lock-screen notification & home-screen widgets aligned with the new language
+        // Keep lock-screen notification & home-screen widgets aligned with the new language.
+        // Capture applicationContext before switching threads and pass `normalized` explicitly
+        // so API 33+ doesn't race with async LocaleManager propagation.
+        val appCtx = activity.applicationContext
         AppExecutors.io {
-            val localizedCtx = wrapContext(activity.applicationContext)
+            val localizedCtx = localizedAppContext(appCtx, explicitTag = normalized)
             runCatching { QuickAccessPrefs.notifyActiveDeviceChanged(localizedCtx, prefs) }
         }
     }
@@ -113,16 +116,47 @@ object AppLocaleManager {
         }
     }
 
-    private val systemDefaultLocale: Locale = Locale.getDefault()
+    private fun currentSystemDefaultLocale(): Locale =
+        runCatching { android.content.res.Resources.getSystem().configuration.locales[0] }
+            .getOrNull() ?: Locale.getDefault()
 
-    /** Wraps an Activity's base context on Android 8–12 when an explicit language override is set. */
+    /** Marker wrapper distinguishing our localized configuration contexts from arbitrary wrappers / ReceiverRestrictedContext. */
+    private class LocalizedAppContext(base: Context) : android.content.ContextWrapper(base)
+
+    /**
+     * Returns an application-scoped Context configured with the user's selected in-app locale.
+     * Essential for widgets, BroadcastReceivers, Notifications, and Services on API 26–32 (where
+     * `context.applicationContext` strips the Activity locale override) and immediately after a
+     * language change on API 33+ (avoiding async [LocaleManager] propagation races).
+     *
+     * Note: Never use this context directly for dynamic `registerReceiver`/`unregisterReceiver`;
+     * always register receivers on `context.applicationContext`.
+     */
+    fun localizedAppContext(context: Context, explicitTag: String? = null): Context {
+        val appCtx = context.applicationContext ?: context
+        if (explicitTag != null) {
+            val normalized = normalizeTag(explicitTag)
+            val locale = if (normalized.isEmpty()) currentSystemDefaultLocale() else Locale.forLanguageTag(normalized)
+            val config = Configuration(appCtx.resources.configuration)
+            config.setLocales(LocaleList(locale))
+            return LocalizedAppContext(appCtx.createConfigurationContext(config))
+        }
+        if (context is LocalizedAppContext) return context
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return appCtx
+        }
+        val wrapped = wrapContext(appCtx)
+        return if (wrapped === appCtx) appCtx else LocalizedAppContext(wrapped)
+    }
+
+    /** Wraps a base Context on Android 8–12 when an explicit language override is set. */
     fun wrapContext(base: Context): Context {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return base
         val tag = runCatching {
             normalizeTag(AppPrefs.get(base).getString(PREF_APP_LANGUAGE, TAG_SYSTEM))
         }.getOrDefault(TAG_SYSTEM)
         if (tag.isEmpty()) {
-            Locale.setDefault(systemDefaultLocale)
+            Locale.setDefault(currentSystemDefaultLocale())
             return base
         }
         val locale = Locale.forLanguageTag(tag)

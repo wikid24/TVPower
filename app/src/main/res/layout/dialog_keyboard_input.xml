@@ -21,17 +21,20 @@
     <LinearLayout
         android:id="@+id/keyboard_card"
         android:layout_width="match_parent"
-        android:layout_height="46dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:paddingStart="16dp"
-        android:paddingEnd="5dp">
+        android:paddingEnd="0dp">
 
         <com.nic.lgpower.ui.views.PcKeyEditText
             android:id="@+id/keyboard_input"
             android:layout_width="0dp"
             android:layout_weight="1"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:paddingVertical="10dp"
             android:background="@null"
             android:textSize="15sp"
             android:inputType="text"
@@ -41,8 +44,8 @@
 
         <ImageButton
             android:id="@+id/keyboard_send"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:src="@drawable/ic_send"
             android:scaleType="center"
             android:stateListAnimator="@null"

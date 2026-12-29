@@ -16,22 +16,30 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+
       - name: Cache Cargo build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: pc-server
 
       - name: Test & build Windows PC Server
         working-directory: pc-server
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if ([string]::IsNullOrWhiteSpace($ver)) { throw "Failed to parse PC Server version from Cargo.toml" }
           Write-Host "Building PC Server v$ver for Windows x86_64"
-          cargo test
-          cargo build --release
+          cargo test --locked
+          cargo build --release --locked
           Copy-Item target\release\tvpower-server.exe "target\release\tvpower-server-windows-x86_64-$ver.exe"
 
       - name: Upload Windows PC Server artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: tvpower-server-windows
           path: pc-server/target/release/tvpower-server-windows-x86_64-*.exe
@@ -42,29 +50,35 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+
       - name: Cache Cargo build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: pc-server
 
-      - name: Install Linux packaging & E2E tools (rpm, zstd, xvfb)
+      - name: Install Linux packaging & E2E tools (rpm, zstd, xvfb, xauth, libxtst6)
         run: |
           sudo apt-get update
-          sudo apt-get install -y rpm zstd xvfb
+          sudo apt-get install -y rpm zstd xvfb xauth libxtst6
 
       - name: Test, build & package Linux PC Server (.deb, Arch .pkg.tar.zst, .rpm, .AppImage)
         working-directory: pc-server
         run: |
           SERVER_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+          if [ -z "${SERVER_VER}" ]; then echo "::error::Failed to parse PC Server version from Cargo.toml"; exit 1; fi
           echo "Building PC Server v${SERVER_VER} for Linux x86_64"
-          cargo test
-          cargo build --release
+          cargo test --locked
+          cargo build --release --locked
           chmod +x packaging/build-linux-packages.sh packaging/e2e-smoke.py
           xvfb-run -a python3 packaging/e2e-smoke.py self-test --bin ./target/release/tvpower-server
           ./packaging/build-linux-packages.sh "${SERVER_VER}" target/release/tvpower-server dist
 
       - name: Upload Linux PC Server packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: tvpower-server-linux
           path: pc-server/dist/*
@@ -78,12 +92,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up Rust toolchain (arm64 + x86_64)
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: stable
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Cache Cargo build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: pc-server
 
@@ -91,10 +106,11 @@ jobs:
         working-directory: pc-server
         run: |
           SERVER_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+          if [ -z "${SERVER_VER}" ]; then echo "::error::Failed to parse PC Server version from Cargo.toml"; exit 1; fi
           echo "Building PC Server v${SERVER_VER} for macOS Universal (arm64 + x86_64)"
-          cargo test
-          cargo build --release --target aarch64-apple-darwin
-          cargo build --release --target x86_64-apple-darwin
+          cargo test --locked
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
           mkdir -p target/release-universal
           lipo -create \
             target/aarch64-apple-darwin/release/tvpower-server \
@@ -105,7 +121,7 @@ jobs:
           python3 packaging/e2e-smoke.py self-test --bin ./target/release-universal/tvpower-server
 
       - name: Upload macOS PC Server packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: tvpower-server-macos
           path: pc-server/dist/*
@@ -116,6 +132,8 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: write
+    outputs:
+      server: ${{ steps.versions.outputs.server }}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -125,18 +143,22 @@ jobs:
         run: |
           ANDROID_VER="$(sed -n 's/.*versionName "\([^"]*\)".*/\1/p' app/build.gradle | head -n1)"
           SERVER_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' pc-server/Cargo.toml | head -n1)"
+          if [ -z "${ANDROID_VER}" ] || [ -z "${SERVER_VER}" ]; then
+            echo "::error::Failed to extract version strings (ANDROID_VER='${ANDROID_VER}', SERVER_VER='${SERVER_VER}')"
+            exit 1
+          fi
           echo "android=${ANDROID_VER}" >> "$GITHUB_OUTPUT"
           echo "server=${SERVER_VER}" >> "$GITHUB_OUTPUT"
           echo "Android App: v${ANDROID_VER} | PC Server: v${SERVER_VER}"
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           java-version: '21'
           distribution: 'temurin'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
       - name: Prepare release signing keystore (fail closed if missing)
         env:
@@ -180,24 +202,42 @@ jobs:
         run: rm -f "$RUNNER_TEMP/lgpower.keystore"
 
       - name: Download Windows PC Server artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: tvpower-server-windows
           path: release-artifacts
 
       - name: Download Linux PC Server artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: tvpower-server-linux
           path: release-artifacts
 
-      - name: Stage named Android release artifacts
+      - name: Stage named Android release artifacts & verify complete bundle
         env:
           ANDROID_VER: ${{ steps.versions.outputs.android }}
+          SERVER_VER: ${{ steps.versions.outputs.server }}
         run: |
           mkdir -p release-artifacts
           cp app/build/outputs/apk/release/app-release.apk "release-artifacts/tvpower-android-${ANDROID_VER}.apk"
           cp app/build/outputs/bundle/release/app-release.aab "release-artifacts/tvpower-android-${ANDROID_VER}.aab"
+          rm -f release-artifacts/SHA256SUMS.txt
+          for req in \
+            "tvpower-android-${ANDROID_VER}.apk" \
+            "tvpower-android-${ANDROID_VER}.aab" \
+            "tvpower-server-windows-x86_64-${SERVER_VER}.exe" \
+            "tvpower-server_${SERVER_VER}_amd64.deb" \
+            "tvpower-server-${SERVER_VER}-1-x86_64.pkg.tar.zst" \
+            "tvpower-server-${SERVER_VER}-1.x86_64.rpm" \
+            "TVPower-Server-${SERVER_VER}-x86_64.AppImage"; do
+            if [ ! -f "release-artifacts/${req}" ]; then
+              echo "::error::Missing required release artifact: ${req}"
+              ls -la release-artifacts
+              exit 1
+            fi
+          done
+          (cd release-artifacts && sha256sum * > /tmp/SHA256SUMS.txt)
+          mv /tmp/SHA256SUMS.txt release-artifacts/SHA256SUMS.txt
 
       - name: Build unified release notes
         env:
@@ -210,13 +250,13 @@ jobs:
           server_ver = os.environ["SERVER_VER"]
           src = open("app/src/main/java/com/nic/lgpower/core/update/ReleaseNotes.kt", encoding="utf-8").read()
           m = re.search(
-              rf'Release\(\s*\d+,\s*"({re.escape(android_ver)})",\s*"([^"]+)",\s*listOf\((.*?)\)\)',
+              rf'Release\(\s*\d+,\s*"({re.escape(android_ver)})",\s*"([^"]+)",\s*listOf\((.*?)\n\s*\),?\s*\),?',
               src,
               re.S,
           )
           if not m:
               print(f"::warning::ReleaseNotes.kt has no entry for Android v{android_ver}; falling back to latest entry.")
-              m = re.search(r'Release\(\s*\d+,\s*"([^"]+)",\s*"([^"]+)",\s*listOf\((.*?)\)\)', src, re.S)
+              m = re.search(r'Release\(\s*\d+,\s*"([^"]+)",\s*"([^"]+)",\s*listOf\((.*?)\n\s*\),?\s*\),?', src, re.S)
           srv_notes = []
           srv_date = ""
           if os.path.exists("pc-server/CHANGELOG.md"):
@@ -262,7 +302,16 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           name: TV Power (Android v${{ steps.versions.outputs.android }} · PC Server v${{ steps.versions.outputs.server }})
-          files: release-artifacts/*
+          files: |
+            release-artifacts/tvpower-android-${{ steps.versions.outputs.android }}.apk
+            release-artifacts/tvpower-android-${{ steps.versions.outputs.android }}.aab
+            release-artifacts/tvpower-server-windows-x86_64-${{ steps.versions.outputs.server }}.exe
+            release-artifacts/tvpower-server_${{ steps.versions.outputs.server }}_amd64.deb
+            release-artifacts/tvpower-server-${{ steps.versions.outputs.server }}-1-x86_64.pkg.tar.zst
+            release-artifacts/tvpower-server-${{ steps.versions.outputs.server }}-1.x86_64.rpm
+            release-artifacts/TVPower-Server-${{ steps.versions.outputs.server }}-x86_64.AppImage
+            release-artifacts/SHA256SUMS.txt
+          fail_on_unmatched_files: true
           body_path: release_notes.md
           generate_release_notes: true
 
@@ -274,12 +323,27 @@ jobs:
       contents: write
     steps:
       - name: Download macOS PC Server artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: tvpower-server-macos
           path: macos-artifacts
 
+      - name: Verify macOS artifacts & generate SHA-256 checksums
+        env:
+          SERVER_VER: ${{ needs.release.outputs.server }}
+        run: |
+          rm -f macos-artifacts/SHA256SUMS-macos.txt
+          ls -la macos-artifacts
+          test -f "macos-artifacts/TVPower-Server-${SERVER_VER}-macos-universal.dmg"
+          test -f "macos-artifacts/tvpower-server-macos-universal-${SERVER_VER}.tar.gz"
+          (cd macos-artifacts && sha256sum "TVPower-Server-${SERVER_VER}-macos-universal.dmg" "tvpower-server-macos-universal-${SERVER_VER}.tar.gz" > /tmp/SHA256SUMS-macos.txt)
+          mv /tmp/SHA256SUMS-macos.txt macos-artifacts/SHA256SUMS-macos.txt
+
       - name: Attach macOS Universal packages to existing GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          files: macos-artifacts/*
+          files: |
+            macos-artifacts/TVPower-Server-${{ needs.release.outputs.server }}-macos-universal.dmg
+            macos-artifacts/tvpower-server-macos-universal-${{ needs.release.outputs.server }}.tar.gz
+            macos-artifacts/SHA256SUMS-macos.txt
+          fail_on_unmatched_files: true

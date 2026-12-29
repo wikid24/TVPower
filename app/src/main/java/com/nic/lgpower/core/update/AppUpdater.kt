@@ -154,10 +154,12 @@ object AppUpdater {
             host = authority
         }
         val lower = host.lowercase(java.util.Locale.US)
-        if (!VALID_HOST_RE.matches(lower) || lower.contains("..")) return false
+        if (!VALID_HOST_RE.matches(lower) || lower.contains("..") || lower.startsWith('.') || lower.endsWith('.')) {
+            return false
+        }
         return lower == "github.com" ||
             lower == "api.github.com" ||
-            lower.endsWith(".githubusercontent.com")
+            (lower.endsWith(".githubusercontent.com") && lower.length > ".githubusercontent.com".length)
     }
 
     /** Returns true if [remoteVersion] (e.g. "v1.46.4") is strictly newer than [currentVersion]. */
@@ -295,6 +297,12 @@ object AppUpdater {
         }
     }
 
+    internal fun isWithinAutoCheckCooldown(nowMs: Long, lastCheckMs: Long): Boolean {
+        val elapsed = nowMs - lastCheckMs
+        // If wall-clock jumped backward (`elapsed < 0`), do not stall auto-update checks indefinitely.
+        return elapsed in 0 until AUTO_CHECK_INTERVAL_MS
+    }
+
     internal fun shouldAutoCheck(
         nowMs: Long,
         lastCheckMs: Long,
@@ -302,7 +310,7 @@ object AppUpdater {
         remoteVersion: String,
         installedVersion: String,
     ): Boolean {
-        if (nowMs - lastCheckMs < AUTO_CHECK_INTERVAL_MS) return false
+        if (isWithinAutoCheckCooldown(nowMs, lastCheckMs)) return false
         if (!isNewer(remoteVersion, installedVersion)) return false
         return skippedVersion != remoteVersion
     }
@@ -313,10 +321,9 @@ object AppUpdater {
         onProgress: (downloaded: Long, total: Long) -> Unit,
         isCancelled: () -> Boolean,
         activeCallRef: java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>? = null,
-        allowLoopbackForTest: Boolean = false,
         version: String? = null,
     ): Result<File> = runCatching {
-        if (!allowLoopbackForTest && !isTrustedGitHubUrl(url)) error("Untrusted update download URL")
+        if (!isTrustedGitHubUrl(url)) error("Untrusted update download URL")
         val dir = updatesDir(context).apply { mkdirs() }
         // Remove any stale cached APK artifacts before downloading a fresh release
         dir.listFiles()?.forEach { it.delete() }
@@ -333,7 +340,7 @@ object AppUpdater {
             call.execute().use { resp ->
                 if (!resp.isSuccessful) error("Download failed (HTTP ${resp.code})")
                 val finalUrl = resp.request.url.toString()
-                if (!allowLoopbackForTest && !isTrustedGitHubUrl(finalUrl)) error("Redirected to untrusted host")
+                if (!isTrustedGitHubUrl(finalUrl)) error("Redirected to untrusted host")
                 val body = resp.body ?: error("Empty APK response")
                 val total = body.contentLength()
                 if (total > MAX_APK_BYTES) error("APK exceeds maximum allowed size")
@@ -491,7 +498,7 @@ object AppUpdater {
         }
         if (archiveVersionCode <= BuildConfig.VERSION_CODE.toLong()) return false
         if (!BuildConfig.DEBUG) {
-            val appFlags = archiveInfo.applicationInfo?.flags ?: 0
+            val appFlags = archiveInfo.applicationInfo?.flags ?: return false
             if ((appFlags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) return false
         }
 
