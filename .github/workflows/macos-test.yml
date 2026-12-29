@@ -1,11 +1,6 @@
 name: macOS Universal Build & Test
 
 on:
-  push:
-    branches: [master]
-    paths:
-      - 'pc-server/**'
-      - '.github/workflows/macos-test.yml'
   pull_request:
     branches: [master]
     paths:
@@ -23,10 +18,8 @@ concurrency:
 jobs:
   build-and-e2e:
     name: Build macOS Universal (arm64 + x86_64) & Run Encrypted E2E
-    # Release commits already build, verify, and package macOS Universal via release.yml;
-    # avoid competing for two hosted macOS arm64 runners simultaneously on tag releases.
-    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Release ')
-    runs-on: macos-latest
+    runs-on: macos-15
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4

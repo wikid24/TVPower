@@ -16,6 +16,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pc-server
+
       - name: Test & build Windows PC Server
         working-directory: pc-server
         run: |
@@ -36,6 +41,11 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pc-server
 
       - name: Install Linux packaging & E2E tools (rpm, zstd, xvfb)
         run: |
@@ -60,7 +70,9 @@ jobs:
           path: pc-server/dist/*
 
   build-pc-macos:
-    runs-on: macos-latest
+    # Pin to macos-15 (Sequoia, supported through Nov 2027) to avoid macos-latest (macos-26) queue congestion.
+    # Runs in parallel with `release` so macOS runner queues never delay Android/Windows/Linux publishing.
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -69,6 +81,11 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pc-server
 
       - name: Test, build & package macOS Universal PC Server (.dmg + .tar.gz)
         working-directory: pc-server
@@ -94,7 +111,7 @@ jobs:
           path: pc-server/dist/*
 
   release:
-    needs: [build-pc-windows, build-pc-linux, build-pc-macos]
+    needs: [build-pc-windows, build-pc-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -162,11 +179,17 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/lgpower.keystore"
 
-      - name: Download PC Server artifacts
+      - name: Download Windows PC Server artifacts
         uses: actions/download-artifact@v4
         with:
+          name: tvpower-server-windows
           path: release-artifacts
-          merge-multiple: true
+
+      - name: Download Linux PC Server artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: tvpower-server-linux
+          path: release-artifacts
 
       - name: Stage named Android release artifacts
         env:
@@ -242,3 +265,21 @@ jobs:
           files: release-artifacts/*
           body_path: release_notes.md
           generate_release_notes: true
+
+  attach-macos-release:
+    needs: [build-pc-macos, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download macOS PC Server artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: tvpower-server-macos
+          path: macos-artifacts
+
+      - name: Attach macOS Universal packages to existing GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: macos-artifacts/*
