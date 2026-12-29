@@ -79,21 +79,20 @@ object WebOsDiscovery {
             val url = URL(location)
             val scheme = url.protocol?.lowercase(java.util.Locale.US)
             if (scheme != "http" && scheme != "https") return null
-            if (!com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(url.host.orEmpty())) return null
-            // Unbound, this goes over mobile data whenever Android prefers it to a Wi-Fi without internet;
-            // a hotspot subnet is not a Network and is routed fine unbound
-            val lan = LanNetwork.networkForTarget(context, url.host)
-            val conn = (lan?.openConnection(url) ?: url.openConnection()).apply {
-                connectTimeout = 800
-                readTimeout = 800
-                if (this is java.net.HttpURLConnection) instanceFollowRedirects = false
-            }
-            val bytes = try {
-                conn.getInputStream().use { com.nic.lgpower.core.cache.AppIconCache.readBounded(it, 64 * 1024) }
-            } finally {
-                if (conn is java.net.HttpURLConnection) conn.disconnect()
+            val host = url.host.orEmpty()
+            if (!com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(host)) return null
+            val client = com.nic.lgpower.core.network.AppHttp.lanClientFor(
+                context = context,
+                targetIp = host,
+                trustAll = scheme == "https",
+                connectTimeoutMs = 800L,
+                readTimeoutMs = 800L,
+            )
+            val req = okhttp3.Request.Builder().url(location).get().build()
+            val xml = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                com.nic.lgpower.core.network.AppHttp.readBoundedUtf8(resp.body, 64 * 1024)
             } ?: return null
-            val xml = String(bytes, Charsets.UTF_8)
             Regex("<UDN>\\s*(?:uuid:)?([^<]+?)\\s*</UDN>", RegexOption.IGNORE_CASE).find(xml)?.groupValues?.get(1)?.trim()
         } catch (_: Exception) {
             null

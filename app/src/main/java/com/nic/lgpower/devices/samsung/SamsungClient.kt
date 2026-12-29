@@ -8,12 +8,9 @@ import com.nic.lgpower.core.DeviceApp
 import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.core.network.AppHttp
 import com.nic.lgpower.core.network.LanHostValidator
-import com.nic.lgpower.core.network.LanNetwork
 import com.nic.lgpower.core.network.WakeOnLan
 import com.nic.lgpower.core.network.macList
 import com.nic.lgpower.devices.common.DeviceShortcutStore
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -541,21 +538,22 @@ class SamsungClient(
         if (ip.isBlank() || !LanHostValidator.isPrivateLanHost(ip)) return emptyList()
         val installed = Collections.synchronizedList(mutableListOf<SamsungProto.InstalledApp>())
         val catalog = SamsungProto.POPULAR_TIZEN_APPS
-        val lan = LanNetwork.networkForTarget(appContext, ip)
+        val client = AppHttp.lanClientFor(
+            context = appContext,
+            targetIp = ip,
+            trustAll = false,
+            connectTimeoutMs = 450L,
+            readTimeoutMs = 450L,
+        )
         val formattedHost = LanHostValidator.formatUrlHost(ip)
         AppExecutors.runParallel(catalog, timeoutMs = 2_500L) { app ->
             runCatching {
-                val url = URL("http://$formattedHost:${SamsungProto.PORT_WS}/api/v2/applications/${app.id}")
-                val conn = (lan?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
-                try {
-                    conn.requestMethod = "GET"
-                    conn.connectTimeout = 450
-                    conn.readTimeout = 450
-                    conn.instanceFollowRedirects = false
-                    val code = conn.responseCode
-                    if (code in 200..299) installed.add(app)
-                } finally {
-                    conn.disconnect()
+                val req = Request.Builder()
+                    .url("http://$formattedHost:${SamsungProto.PORT_WS}/api/v2/applications/${app.id}")
+                    .get()
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) installed.add(app)
                 }
             }
         }
