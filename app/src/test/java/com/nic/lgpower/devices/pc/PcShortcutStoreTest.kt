@@ -124,4 +124,89 @@ class PcShortcutStoreTest {
         assertFalse(PcModePrefs.isLandscapeSwapped(prefs, pc1))
         assertEquals(PcShortcutStore.Category.CUSTOM.key, PcModePrefs.getLandscapeTab(prefs, pc1))
     }
+
+    @Test
+    fun `PcModePrefs HostOs parses wire strings, persists per device, survives backup, and cleans up`() {
+        val prefs = InMemorySharedPreferences()
+        val macId = "pc-mac"
+        val winId = "pc-win"
+        val linuxId = "pc-linux"
+
+        assertEquals(PcModePrefs.HostOs.UNKNOWN, PcModePrefs.getHostOs(prefs, macId))
+        assertEquals(PcModePrefs.HostOs.MACOS, PcModePrefs.HostOs.fromKey("macOS"))
+        assertEquals(PcModePrefs.HostOs.MACOS, PcModePrefs.HostOs.fromKey("darwin"))
+        assertEquals(PcModePrefs.HostOs.WINDOWS, PcModePrefs.HostOs.fromKey("windows"))
+        assertEquals(PcModePrefs.HostOs.LINUX, PcModePrefs.HostOs.fromKey("Linux"))
+        assertEquals(PcModePrefs.HostOs.UNKNOWN, PcModePrefs.HostOs.fromKey(""))
+
+        PcModePrefs.setHostOsFromWire(prefs, macId, "macos")
+        PcModePrefs.setHostOsFromWire(prefs, winId, "windows")
+        PcModePrefs.setHostOsFromWire(prefs, linuxId, "linux")
+        // Unknown wire strings must not overwrite a known OS
+        PcModePrefs.setHostOsFromWire(prefs, macId, "")
+
+        assertEquals(PcModePrefs.HostOs.MACOS, PcModePrefs.getHostOs(prefs, macId))
+        assertTrue(PcModePrefs.getHostOs(prefs, macId).isMacOs)
+        assertFalse(PcModePrefs.getHostOs(prefs, macId).supportsDisplaySwitching)
+        assertFalse(PcModePrefs.getHostOs(prefs, macId).supportsNativeGamepad)
+
+        assertEquals(PcModePrefs.HostOs.WINDOWS, PcModePrefs.getHostOs(prefs, winId))
+        assertTrue(PcModePrefs.getHostOs(prefs, winId).supportsDisplaySwitching)
+        assertTrue(PcModePrefs.getHostOs(prefs, winId).supportsNativeGamepad)
+
+        assertEquals(PcModePrefs.HostOs.LINUX, PcModePrefs.getHostOs(prefs, linuxId))
+        assertTrue(PcModePrefs.getHostOs(prefs, linuxId).supportsDisplaySwitching)
+        assertTrue(PcModePrefs.getHostOs(prefs, linuxId).supportsNativeGamepad)
+
+        assertFalse(com.nic.lgpower.core.SettingsBackup.isExcludedKey("pc_host_os_$macId"))
+
+        PcModePrefs.removeForDevice(prefs, macId)
+        assertEquals(PcModePrefs.HostOs.UNKNOWN, PcModePrefs.getHostOs(prefs, macId))
+    }
+
+    @Test
+    fun `macOS HostOs omits Display category and seeds valid Cmd shortcuts while Windows keeps Display`() {
+        val prefs = InMemorySharedPreferences()
+        val macId = "pc-mac"
+        prefs.edit().putString("active_tv", macId).apply()
+        PcModePrefs.setHostOs(prefs, macId, PcModePrefs.HostOs.MACOS)
+
+        // All macOS presets & defaults must parse cleanly
+        PcShortcutStore.presetsFor(PcModePrefs.HostOs.MACOS).forEach { p ->
+            assertTrue("macOS preset '${p.spec}' should be valid", PcShortcutStore.isValidSpec(p.spec))
+            assertFalse("macOS presets must omit Display category", p.category == PcShortcutStore.Category.DISPLAY)
+        }
+        PcShortcutStore.defaultShortcutsFor(PcModePrefs.HostOs.MACOS).forEach { p ->
+            assertTrue("macOS default '${p.spec}' should be valid", PcShortcutStore.isValidSpec(p.spec))
+            assertFalse("macOS defaults must omit Display category", p.category == PcShortcutStore.Category.DISPLAY)
+        }
+
+        // Seeded categories & shortcuts on macOS omit Display and include Cmd+C / Cmd+Q
+        val macCats = PcShortcutStore.allCategories(prefs)
+        assertFalse(macCats.any { it.key == PcShortcutStore.Category.DISPLAY.key })
+        val macItems = PcShortcutStore.list(prefs)
+        assertFalse(macItems.any { it.category == PcShortcutStore.Category.DISPLAY })
+        assertTrue(macItems.any { it.spec == "Cmd+C" })
+        assertTrue(macItems.any { it.spec == "Cmd+Q" })
+        assertTrue(macItems.any { it.spec == "Cmd+Space" })
+
+        // Reset defaults on macOS keeps macOS shortcuts and omits Display
+        PcShortcutStore.resetDefaultCategories(prefs)
+        val resetMacItems = PcShortcutStore.list(prefs)
+        assertFalse(resetMacItems.any { it.category == PcShortcutStore.Category.DISPLAY })
+        assertTrue(resetMacItems.any { it.spec == "Cmd+Tab" })
+
+        // Compact labels format Opt/Cmd on macOS and Alt/Win on Windows
+        assertEquals("Cmd+Opt+Esc", PcShortcutStore.defaultLabelFor("Cmd+Opt+Esc", PcModePrefs.HostOs.MACOS))
+        assertEquals("Win+Alt+Esc", PcShortcutStore.defaultLabelFor("Cmd+Opt+Esc", PcModePrefs.HostOs.WINDOWS))
+
+        // Windows PC keeps Display category and Alt+Tab / Win+D defaults
+        val winId = "pc-win"
+        prefs.edit().putString("active_tv", winId).apply()
+        PcModePrefs.setHostOs(prefs, winId, PcModePrefs.HostOs.WINDOWS)
+        assertTrue(PcShortcutStore.allCategories(prefs).any { it.key == PcShortcutStore.Category.DISPLAY.key })
+        val winItems = PcShortcutStore.list(prefs)
+        assertTrue(winItems.any { it.category == PcShortcutStore.Category.DISPLAY })
+        assertTrue(winItems.any { it.spec == "Alt+Tab" })
+    }
 }

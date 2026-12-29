@@ -303,4 +303,79 @@ class MainActivitySmokeTest {
 
         controller.pause().stop().destroy()
     }
+
+    @Test
+    fun wifiPcHostOs_adaptsModifierLabelsAndGamepadModePillForMacOsVsWindows() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val prefs = AppPrefs.get(ctx)
+        DemoMode.setEnabled(prefs, false)
+        prefs.edit().clear().commit()
+        TvStore.writeLiveCredentials(prefs, ip = "192.168.1.50", mac = "", clientKey = "tok-mac", type = TvStore.TYPE_WIFI_PC)
+        val macDev = TvStore.addFromLive(prefs, "MacBook Pro", "", TvStore.TYPE_WIFI_PC, id = "mac-1")
+        TvStore.writeLiveCredentials(prefs, ip = "192.168.1.51", mac = "", clientKey = "tok-win", type = TvStore.TYPE_WIFI_PC)
+        val winDev = TvStore.addFromLive(prefs, "Gaming PC", "", TvStore.TYPE_WIFI_PC, id = "win-1")
+        com.nic.lgpower.devices.pc.PcModePrefs.setHostOs(prefs, macDev.id, com.nic.lgpower.devices.pc.PcModePrefs.HostOs.MACOS)
+        com.nic.lgpower.devices.pc.PcModePrefs.setHostOs(prefs, winDev.id, com.nic.lgpower.devices.pc.PcModePrefs.HostOs.WINDOWS)
+        TvStore.switchTo(prefs, macDev.id)
+
+        // MainActivity renders Opt / Cmd on macOS and Alt / Win on Windows
+        val mainCtrl = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val main = mainCtrl.get()
+        ShadowLooper.idleMainLooper()
+        assertEquals("Opt", main.findViewById<TextView>(R.id.btn_pc_mod_alt).text.toString())
+        assertEquals("Cmd", main.findViewById<TextView>(R.id.btn_pc_mod_win).text.toString())
+
+        main.switchActiveDeviceInPlace(winDev.id)
+        ShadowLooper.idleMainLooper()
+        assertEquals("Alt", main.findViewById<TextView>(R.id.btn_pc_mod_alt).text.toString())
+        assertEquals("Win", main.findViewById<TextView>(R.id.btn_pc_mod_win).text.toString())
+        mainCtrl.pause().stop().destroy()
+
+        // Helper to collect all TextViews in an activity decor view
+        fun findTextView(root: View, predicate: (TextView) -> Boolean): TextView? {
+            if (root is TextView && predicate(root)) return root
+            if (root is android.view.ViewGroup) {
+                for (i in 0 until root.childCount) {
+                    findTextView(root.getChildAt(i), predicate)?.let { return it }
+                }
+            }
+            return null
+        }
+
+        // Save XBOX_360 mode globally — macOS GamepadActivity must still hide the Xbox 360 toggle and stay in KB+Mouse
+        com.nic.lgpower.devices.pc.GamepadPrefs.setMode(prefs, com.nic.lgpower.devices.pc.GamepadControlMode.XBOX_360)
+        val macGamepadIntent = android.content.Intent(ctx, com.nic.lgpower.ui.pc.GamepadActivity::class.java).apply {
+            putExtra(com.nic.lgpower.ui.pc.GamepadActivity.EXTRA_DEVICE_ID, macDev.id)
+            putExtra(com.nic.lgpower.ui.pc.GamepadActivity.EXTRA_DEVICE_NAME, macDev.name)
+        }
+        val macGpCtrl = Robolectric.buildActivity(com.nic.lgpower.ui.pc.GamepadActivity::class.java, macGamepadIntent).setup()
+        ShadowLooper.idleMainLooper()
+        val macModePill = findTextView(macGpCtrl.get().window.decorView) {
+            it.text.toString() == ctx.getString(R.string.pc_gamepad_mode_kbm) ||
+                it.text.toString() == ctx.getString(R.string.pc_gamepad_mode_xbox)
+        }
+        assertNotNull(macModePill)
+        assertEquals(View.GONE, macModePill!!.visibility)
+        val macMapBtn = findTextView(macGpCtrl.get().window.decorView) {
+            it.text.toString() == ctx.getString(R.string.pc_gamepad_remap_button)
+        }
+        assertNotNull(macMapBtn)
+        assertEquals(View.VISIBLE, macMapBtn!!.visibility)
+        macGpCtrl.pause().stop().destroy()
+
+        // Windows GamepadActivity keeps the mode toggle visible
+        val winGamepadIntent = android.content.Intent(ctx, com.nic.lgpower.ui.pc.GamepadActivity::class.java).apply {
+            putExtra(com.nic.lgpower.ui.pc.GamepadActivity.EXTRA_DEVICE_ID, winDev.id)
+            putExtra(com.nic.lgpower.ui.pc.GamepadActivity.EXTRA_DEVICE_NAME, winDev.name)
+        }
+        val winGpCtrl = Robolectric.buildActivity(com.nic.lgpower.ui.pc.GamepadActivity::class.java, winGamepadIntent).setup()
+        ShadowLooper.idleMainLooper()
+        val winModePill = findTextView(winGpCtrl.get().window.decorView) {
+            it.text.toString() == ctx.getString(R.string.pc_gamepad_mode_kbm) ||
+                it.text.toString() == ctx.getString(R.string.pc_gamepad_mode_xbox)
+        }
+        assertNotNull(winModePill)
+        assertEquals(View.VISIBLE, winModePill!!.visibility)
+        winGpCtrl.pause().stop().destroy()
+    }
 }

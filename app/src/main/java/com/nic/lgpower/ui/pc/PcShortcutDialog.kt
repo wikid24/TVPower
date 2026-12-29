@@ -1,6 +1,7 @@
 package com.nic.lgpower.ui.pc
 
 import com.nic.lgpower.devices.pc.HidProtocol
+import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.devices.pc.PcShortcutStore
 
 import android.annotation.SuppressLint
@@ -342,9 +343,17 @@ fun Activity.showPcShortcutDialog(
         setPadding(0, dp(10), 0, dp(6))
     }
 
-    var selectedCategoryKey = initialCategoryKey
+    val hostOs = PcModePrefs.getHostOs(prefs)
+    val isMac = hostOs.isMacOs
+    val allCats = PcShortcutStore.allCategories(prefs)
+    var selectedCategoryKey = if (allCats.any { it.key == initialCategoryKey }) {
+        initialCategoryKey
+    } else {
+        PcShortcutStore.Category.CUSTOM.key
+    }
 
-    val specField = styledDialogInput(theme, getString(R.string.pc_shortcut_spec_hint), editing?.spec ?: "")
+    val specHintRes = if (isMac) R.string.pc_shortcut_spec_hint_macos else R.string.pc_shortcut_spec_hint
+    val specField = styledDialogInput(theme, getString(specHintRes), editing?.spec ?: "")
     val labelField = styledDialogInput(theme, getString(R.string.pc_shortcut_label_hint), editing?.label ?: "")
     val errorView = TextView(this).apply {
         textSize = 12f
@@ -359,7 +368,6 @@ fun Activity.showPcShortcutDialog(
         hGapPx = dp(6)
         vGapPx = dp(6)
     }
-    val allCats = PcShortcutStore.allCategories(prefs)
     val catViews = LinkedHashMap<String, TextView>()
     fun refreshCatChips() {
         catViews.forEach { (catKey, tv) -> tv.styleToggleChip(theme, d, catKey == selectedCategoryKey) }
@@ -381,7 +389,7 @@ fun Activity.showPcShortcutDialog(
     refreshCatChips()
     root.addView(catRow)
 
-    // Quick modifier toggles (Ctrl, Shift, Alt, Win)
+    // Quick modifier toggles (Ctrl, Shift, Alt/⌥ Opt, Win/⌘ Cmd)
     root.addView(sectionLabel(getString(R.string.pc_shortcut_sec_modifiers)))
     val modRow = WrapLayout(this).apply {
         hGapPx = dp(6)
@@ -400,8 +408,18 @@ fun Activity.showPcShortcutDialog(
     }
 
     PC_MOD_ALIASES.forEach { (name, aliases) ->
+        val displayLabel = when {
+            isMac && name == "Alt" -> "⌥ Opt"
+            isMac && name == "Win" -> "⌘ Cmd"
+            else -> name
+        }
+        val insertToken = when {
+            isMac && name == "Alt" -> "Opt"
+            isMac && name == "Win" -> "Cmd"
+            else -> name
+        }
         val chip = TextView(this).apply {
-            text = name
+            text = displayLabel
             textSize = 12f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -412,7 +430,7 @@ fun Activity.showPcShortcutDialog(
                 if (!had) {
                     val insertAt = toks.indexOfFirst { it.lowercase(Locale.ROOT) !in PC_ALL_MOD_ALIASES }
                         .let { if (it < 0) toks.size else it }
-                    toks.add(insertAt, name)
+                    toks.add(insertAt, insertToken)
                 }
                 val onlyModifiers = toks.isNotEmpty() && toks.all { it.lowercase(Locale.ROOT) in PC_ALL_MOD_ALIASES }
                 val next = if (onlyModifiers) toks.joinToString("+") + "+" else toks.joinToString("+")
@@ -501,8 +519,9 @@ fun Activity.showPcShortcutDialog(
         PcShortcutStore.Category.POWER to getString(R.string.pc_preset_cat_power),
         PcShortcutStore.Category.CUSTOM to getString(R.string.remote_keyboard),
     )
+    val activePresets = PcShortcutStore.presetsFor(hostOs)
     presetGroups.forEach { (cat, heading) ->
-        val groupItems = PcShortcutStore.PRESETS.filter { it.category == cat }
+        val groupItems = activePresets.filter { it.category == cat }
         if (groupItems.isEmpty()) return@forEach
         root.addView(TextView(this).apply {
             text = heading
@@ -582,7 +601,7 @@ fun Activity.showPcShortcutDialog(
                 return@setOnClickListener
             }
             val cleanLabel = labelField.text.toString().trim()
-                .ifBlank { PcShortcutStore.defaultLabelFor(rawSpec) }
+                .ifBlank { PcShortcutStore.defaultLabelFor(rawSpec, hostOs) }
             if (editing == null) {
                 PcShortcutStore.add(prefs, cleanLabel, rawSpec, selectedCategoryKey)
             } else {

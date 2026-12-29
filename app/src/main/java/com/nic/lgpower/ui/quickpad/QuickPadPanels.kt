@@ -215,7 +215,8 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
     inputRow.addView(clearBtn)
     panel.addView(inputRow)
 
-    // Compact PC Special Key Row: Esc, Tab, Win, Backspace, Enter
+    // Compact PC Special Key Row: Esc, Tab, Win / ⌘ Cmd, Backspace, Enter
+    val isMac = com.nic.lgpower.devices.pc.PcModePrefs.getHostOs(prefs, targetDevice.id).isMacOs
     val keysRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         layoutParams = LinearLayout.LayoutParams(
@@ -226,7 +227,7 @@ internal fun QuickPadActivity.renderPcKeyboardPanel(theme: ThemeConfig) {
     val specialKeys = listOf(
         "Esc" to HidProtocol.KEY_ESC,
         "Tab" to HidProtocol.KEY_TAB,
-        "Win" to -1,
+        (if (isMac) "⌘ Cmd" else "Win") to -1,
         "⌫" to HidProtocol.KEY_BACKSPACE,
         "↵ Enter" to HidProtocol.KEY_ENTER,
     )
@@ -751,7 +752,11 @@ internal fun QuickPadActivity.renderTvKeyboardPanel(theme: ThemeConfig) {
 internal fun QuickPadActivity.renderPcShortcutsPanel(theme: ThemeConfig) {
     val d = resources.displayMetrics.density
     fun dp(v: Int) = (v * d).toInt()
-    val shortcuts = PcShortcutStore.listForDevice(prefs, targetDevice.id)
+    val hostOs = com.nic.lgpower.devices.pc.PcModePrefs.getHostOs(prefs, targetDevice.id)
+    val shortcuts = PcShortcutStore.listForDevice(prefs, targetDevice.id).filter { item ->
+        hostOs.supportsDisplaySwitching ||
+            PcShortcutStore.SystemAction.fromSpec(item.spec)?.category != PcShortcutStore.Category.DISPLAY
+    }
 
     val scroll = ScrollView(this).apply {
         isVerticalScrollBarEnabled = false

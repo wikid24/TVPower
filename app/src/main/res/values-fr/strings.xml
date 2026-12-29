@@ -1177,6 +1177,7 @@
         <item quantity="other">Supprimer \"%1$s\" et ses %2$d raccourcis ?</item>
     </plurals>
     <string name="pc_shortcut_spec_hint">ex. Alt+F4, Next, Prev, ou choisir un préréglage ci-dessous</string>
+    <string name="pc_shortcut_spec_hint_macos">ex. Cmd+Q, Next, Prev, ou choisir un préréglage ci-dessous</string>
     <string name="pc_shortcut_label_hint">Libellé court facultatif (auto selon l\'action)</string>
     <string name="pc_shortcut_sec_location">Emplacement (Barre du haut ou Plus ▾)</string>
     <string name="pc_shortcut_sec_modifiers">Modificateurs</string>
@@ -1304,6 +1305,8 @@
     <string name="pc_gamepad_remap_button">Touches</string>
     <string name="pc_gamepad_driver_title">Pilote Xbox 360 virtuel requis</string>
     <string name="pc_gamepad_driver_body">Pour émuler une manette Xbox 360 native sur Windows, installez le pilote libre et gratuit ViGEmBus sur votre PC puis reconnectez-vous.\n\nSous Linux, autorisez l\'accès à /dev/uinput (configuré automatiquement par l\'installateur de service Linux).\n\nLe mode Manette Clavier + Souris fonctionne dès maintenant sans pilote supplémentaire.</string>
+    <string name="pc_gamepad_driver_linux_title">Accès uinput Linux requis</string>
+    <string name="pc_gamepad_driver_linux_body">Pour émuler une manette Xbox 360 native sous Linux, autorisez votre utilisateur à accéder à /dev/uinput (configuré automatiquement par l\'installateur de service Linux) puis reconnectez-vous.\n\nLe mode Manette Clavier + Souris fonctionne dès maintenant sans configuration supplémentaire.</string>
     <string name="pc_gamepad_mapping_title">Touches de manette et profils</string>
     <string name="pc_gamepad_look_sensitivity">Sensibilité caméra</string>
     <string name="pc_gamepad_pick_key_fmt">Assigner %1$s à…</string>

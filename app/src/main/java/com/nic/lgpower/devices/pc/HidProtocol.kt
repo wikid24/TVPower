@@ -300,17 +300,17 @@ object HidProtocol {
     }
 
     /** Formats a shortcut spec into a compact display label if the user leaves label blank. */
-    fun compactLabel(spec: String): String =
+    fun compactLabel(spec: String, macOs: Boolean = false): String =
         splitTokens(spec.trim()).joinToString("+") { tok ->
             when (tok.lowercase(Locale.ROOT)) {
                 "ctrl", "control", "lctrl" -> "Ctrl"
                 "rctrl" -> "RCtrl"
                 "shift", "lshift" -> "Shift"
                 "rshift" -> "RShift"
-                "alt", "opt", "option", "lalt" -> "Alt"
-                "ralt", "altgr" -> "AltGr"
-                "win", "windows", "super", "meta", "cmd", "command", "gui", "lwin", "lgui" -> "Win"
-                "rwin", "rgui" -> "RWin"
+                "alt", "opt", "option", "lalt" -> if (macOs) "Opt" else "Alt"
+                "ralt", "altgr" -> if (macOs) "ROpt" else "AltGr"
+                "win", "windows", "super", "meta", "cmd", "command", "gui", "lwin", "lgui" -> if (macOs) "Cmd" else "Win"
+                "rwin", "rgui" -> if (macOs) "RCmd" else "RWin"
                 "left", "arrowleft" -> "←"
                 "right", "arrowright" -> "→"
                 "up", "arrowup" -> "↑"

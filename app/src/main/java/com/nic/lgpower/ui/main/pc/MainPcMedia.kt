@@ -176,6 +176,7 @@ internal fun MainActivity.openPcGamepadMode() {
     val active = TvStore.active(appPrefs)
     handingOffToGamepad = true
     val intent = Intent(this, GamepadActivity::class.java).apply {
+        putExtra(GamepadActivity.EXTRA_DEVICE_ID, active?.id.orEmpty())
         putExtra(GamepadActivity.EXTRA_DEVICE_NAME, active?.name ?: getString(R.string.pc_default_name))
         putExtra(GamepadActivity.EXTRA_DEVICE_IP, active?.ip.orEmpty())
         putExtra(GamepadActivity.EXTRA_DEVICE_TOKEN, active?.clientKey.orEmpty())

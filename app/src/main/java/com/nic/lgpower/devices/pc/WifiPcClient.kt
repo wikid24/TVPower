@@ -901,6 +901,9 @@ class WifiPcClient private constructor(context: Context) : PcInputSink {
                 !pc.ip.equals(failedIp, ignoreCase = true) &&
                 com.nic.lgpower.core.network.LanHostValidator.isPrivateLanHost(pc.ip)
         } ?: return null
+        if (found.os.isNotBlank()) {
+            PcModePrefs.setHostOsFromWire(prefs, saved.id, found.os)
+        }
         return saved to found.ip
     }
 

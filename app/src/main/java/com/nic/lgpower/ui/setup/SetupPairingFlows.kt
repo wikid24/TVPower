@@ -866,6 +866,9 @@ internal fun SetupActivity.showSuccess(
                     pendingAppleTvCredentials = null
                 }
             }
+            if (type == TvStore.TYPE_WIFI_PC) {
+                com.nic.lgpower.devices.pc.PcModePrefs.setHostOsFromWire(prefs, saved.id, pcOses[ip])
+            }
             applyQuickConfig(saved, quickSelection)
             if (type == TvStore.TYPE_SAMSUNG) {
                 samsungClient.isFrameTv = samsungInfos[ip]?.frameTvSupport == true

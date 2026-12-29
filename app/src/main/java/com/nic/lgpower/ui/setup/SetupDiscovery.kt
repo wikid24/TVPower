@@ -207,6 +207,7 @@ internal fun SetupActivity.startDiscovery() {
             recordDevices(found.map { p ->
                 val label = p.hostname.ifBlank { "PC" }
                 if (p.mac.isNotBlank()) pcMacs[p.ip] = p.mac
+                if (p.os.isNotBlank()) pcOses[p.ip] = p.os
                 DiscoveredDevice(p.ip, label, null, TvStore.TYPE_WIFI_PC)
             })
         }

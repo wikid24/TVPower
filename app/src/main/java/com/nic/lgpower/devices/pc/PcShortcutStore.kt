@@ -119,8 +119,7 @@ object PcShortcutStore {
         val category: Category,
     )
 
-    val PRESETS: List<PresetItem> = listOf(
-        // Media controls (monochrome vector icons applied automatically)
+    private val DEFAULT_MEDIA_PRESETS: List<PresetItem> = listOf(
         PresetItem("Prev", "Prev", Category.MEDIA),
         PresetItem("Play/Pause", "Play/Pause", Category.MEDIA),
         PresetItem("Next", "Next", Category.MEDIA),
@@ -128,7 +127,19 @@ object PcShortcutStore {
         PresetItem("Mute", "Mute", Category.MEDIA),
         PresetItem("Vol+", "Vol+", Category.MEDIA),
         PresetItem("Vol-", "Vol-", Category.MEDIA),
-        // Miscellaneous window / system shortcuts
+    )
+
+    private val DEFAULT_POWER_PRESETS: List<PresetItem> = listOf(
+        PresetItem("Wake on LAN", SystemAction.WAKE_ON_LAN.spec, Category.POWER),
+        PresetItem("Lock", SystemAction.LOCK.spec, Category.POWER),
+        PresetItem("Sleep", SystemAction.SLEEP.spec, Category.POWER),
+        PresetItem("Screen Off", SystemAction.MONITOR_OFF.spec, Category.POWER),
+        PresetItem("Reboot", SystemAction.REBOOT.spec, Category.POWER),
+        PresetItem("Power Off", SystemAction.SHUTDOWN.spec, Category.POWER),
+    )
+
+    val PRESETS: List<PresetItem> = DEFAULT_MEDIA_PRESETS + listOf(
+        // Miscellaneous window / system shortcuts (Windows / Linux)
         PresetItem("Alt+Tab", "Alt+Tab", Category.MISC),
         PresetItem("Alt+F4", "Alt+F4", Category.MISC),
         PresetItem("Task Mgr", "Ctrl+Shift+Esc", Category.MISC),
@@ -138,13 +149,7 @@ object PcShortcutStore {
         PresetItem("Duplicate", SystemAction.DISPLAY_CLONE.spec, Category.DISPLAY),
         PresetItem("Extend", SystemAction.DISPLAY_EXTEND.spec, Category.DISPLAY),
         PresetItem("2nd Screen", SystemAction.DISPLAY_EXTERNAL.spec, Category.DISPLAY),
-        // Power & System actions
-        PresetItem("Wake on LAN", SystemAction.WAKE_ON_LAN.spec, Category.POWER),
-        PresetItem("Lock", SystemAction.LOCK.spec, Category.POWER),
-        PresetItem("Sleep", SystemAction.SLEEP.spec, Category.POWER),
-        PresetItem("Screen Off", SystemAction.MONITOR_OFF.spec, Category.POWER),
-        PresetItem("Reboot", SystemAction.REBOOT.spec, Category.POWER),
-        PresetItem("Power Off", SystemAction.SHUTDOWN.spec, Category.POWER),
+    ) + DEFAULT_POWER_PRESETS + listOf(
         // Common keyboard shortcuts
         PresetItem("Win+Shift+←", "Win+Shift+Left", Category.CUSTOM),
         PresetItem("Win+Shift+→", "Win+Shift+Right", Category.CUSTOM),
@@ -155,9 +160,33 @@ object PcShortcutStore {
         PresetItem("Ctrl+Shift+Z", "Ctrl+Shift+Z", Category.CUSTOM),
     )
 
+    val MACOS_PRESETS: List<PresetItem> = DEFAULT_MEDIA_PRESETS + listOf(
+        // macOS window / system shortcuts (no Display presets: macOS ignores SYS_DISPLAY_*)
+        PresetItem("Cmd+Tab", "Cmd+Tab", Category.MISC),
+        PresetItem("Cmd+Q", "Cmd+Q", Category.MISC),
+        PresetItem("Spotlight", "Cmd+Space", Category.MISC),
+        PresetItem("Mission Ctrl", "Ctrl+Up", Category.MISC),
+        PresetItem("Force Quit", "Cmd+Opt+Esc", Category.MISC),
+        PresetItem("Hide App", "Cmd+H", Category.MISC),
+    ) + DEFAULT_POWER_PRESETS + listOf(
+        // Common macOS keyboard shortcuts
+        PresetItem("Cmd+C", "Cmd+C", Category.CUSTOM),
+        PresetItem("Cmd+V", "Cmd+V", Category.CUSTOM),
+        PresetItem("Cmd+Z", "Cmd+Z", Category.CUSTOM),
+        PresetItem("Cmd+Shift+Z", "Cmd+Shift+Z", Category.CUSTOM),
+        PresetItem("Cmd+W", "Cmd+W", Category.CUSTOM),
+        PresetItem("Cmd+T", "Cmd+T", Category.CUSTOM),
+        PresetItem("Cmd+M", "Cmd+M", Category.CUSTOM),
+    )
+
     private val DEFAULT_CUSTOM = listOf(
         PresetItem("Ctrl+C", "Ctrl+C", Category.CUSTOM),
         PresetItem("Ctrl+V", "Ctrl+V", Category.CUSTOM),
+    )
+
+    private val MACOS_DEFAULT_CUSTOM = listOf(
+        PresetItem("Cmd+C", "Cmd+C", Category.CUSTOM),
+        PresetItem("Cmd+V", "Cmd+V", Category.CUSTOM),
     )
 
     private val DEFAULT_MISC = listOf(
@@ -167,29 +196,45 @@ object PcShortcutStore {
         PresetItem("Win+D", "Win+D", Category.MISC),
     )
 
-    private val DEFAULT_BUILTINS = listOf(
+    private val MACOS_DEFAULT_MISC = listOf(
+        PresetItem("Cmd+Tab", "Cmd+Tab", Category.MISC),
+        PresetItem("Cmd+Q", "Cmd+Q", Category.MISC),
+        PresetItem("Spotlight", "Cmd+Space", Category.MISC),
+        PresetItem("Mission Ctrl", "Ctrl+Up", Category.MISC),
+    )
+
+    private val DEFAULT_MEDIA_SHORTCUTS = listOf(
         PresetItem("Prev", "Prev", Category.MEDIA),
         PresetItem("Play", "Play/Pause", Category.MEDIA),
         PresetItem("Next", "Next", Category.MEDIA),
         PresetItem("Mute", "Mute", Category.MEDIA),
-    ) + DEFAULT_MISC + listOf(
+    )
+
+    private val DEFAULT_DISPLAY_SHORTCUTS = listOf(
         PresetItem("PC Only", SystemAction.DISPLAY_INTERNAL.spec, Category.DISPLAY),
         PresetItem("Duplicate", SystemAction.DISPLAY_CLONE.spec, Category.DISPLAY),
         PresetItem("Extend", SystemAction.DISPLAY_EXTEND.spec, Category.DISPLAY),
         PresetItem("2nd Screen", SystemAction.DISPLAY_EXTERNAL.spec, Category.DISPLAY),
-        PresetItem("Wake on LAN", SystemAction.WAKE_ON_LAN.spec, Category.POWER),
-        PresetItem("Lock", SystemAction.LOCK.spec, Category.POWER),
-        PresetItem("Sleep", SystemAction.SLEEP.spec, Category.POWER),
-        PresetItem("Screen Off", SystemAction.MONITOR_OFF.spec, Category.POWER),
-        PresetItem("Reboot", SystemAction.REBOOT.spec, Category.POWER),
-        PresetItem("Power Off", SystemAction.SHUTDOWN.spec, Category.POWER),
     )
+
+    private val DEFAULT_BUILTINS = DEFAULT_MEDIA_SHORTCUTS + DEFAULT_MISC + DEFAULT_DISPLAY_SHORTCUTS + DEFAULT_POWER_PRESETS
+
+    private val MACOS_DEFAULT_BUILTINS = DEFAULT_MEDIA_SHORTCUTS + MACOS_DEFAULT_MISC + DEFAULT_POWER_PRESETS
+
+    /** Returns the preset catalog tailored for [hostOs] (omits Display presets on macOS). */
+    fun presetsFor(hostOs: PcModePrefs.HostOs): List<PresetItem> =
+        if (hostOs.isMacOs) MACOS_PRESETS else PRESETS
+
+    /** Returns the initial default shortcuts tailored for [hostOs]. */
+    fun defaultShortcutsFor(hostOs: PcModePrefs.HostOs): List<PresetItem> =
+        if (hostOs.isMacOs) MACOS_DEFAULT_CUSTOM + MACOS_DEFAULT_BUILTINS
+        else DEFAULT_CUSTOM + DEFAULT_BUILTINS
 
     fun isValidSpec(spec: String): Boolean =
         SystemAction.fromSpec(spec) != null || HidProtocol.parseShortcut(spec) != null
 
-    fun defaultLabelFor(spec: String): String =
-        SystemAction.fromSpec(spec)?.label ?: HidProtocol.compactLabel(spec)
+    fun defaultLabelFor(spec: String, hostOs: PcModePrefs.HostOs = PcModePrefs.HostOs.UNKNOWN): String =
+        SystemAction.fromSpec(spec)?.label ?: HidProtocol.compactLabel(spec, macOs = hostOs.isMacOs)
 
     fun defaultCategoryFor(spec: String): Category {
         SystemAction.fromSpec(spec)?.let { return it.category }
@@ -229,8 +274,10 @@ object PcShortcutStore {
     @Volatile private var cachedCustomRaw: String? = null
     @Volatile private var cachedShortcuts: List<Shortcut>? = null
 
-    fun builtInCategories(): List<CategoryInfo> =
-        Category.entries.map { CategoryInfo(it.key, it.label, isBuiltIn = true) }
+    fun builtInCategories(hostOs: PcModePrefs.HostOs = PcModePrefs.HostOs.UNKNOWN): List<CategoryInfo> =
+        Category.entries
+            .filter { hostOs.supportsDisplaySwitching || it != Category.DISPLAY }
+            .map { CategoryInfo(it.key, it.label, isBuiltIn = true) }
 
     fun getCustomCategories(prefs: SharedPreferences): List<CategoryInfo> {
         val raw = prefs.getString(customCatsKey(prefs), "[]") ?: "[]"
@@ -316,7 +363,7 @@ object PcShortcutStore {
     }
 
     fun allCategories(prefs: SharedPreferences, includePcApps: Boolean = false): List<CategoryInfo> {
-        val base = builtInCategories()
+        val base = builtInCategories(PcModePrefs.getHostOs(prefs))
         val combined = if (includePcApps) {
             listOf(base.first(), PC_APPS_CATEGORY_INFO) + base.drop(1) + getCustomCategories(prefs)
         } else {
@@ -339,7 +386,7 @@ object PcShortcutStore {
     fun setCategoryOrderKeys(prefs: SharedPreferences, orderedKeys: List<String>) {
         val includePcApps = PC_APPS_CATEGORY_KEY in orderedKeys
         val allBase = buildList {
-            addAll(builtInCategories())
+            addAll(builtInCategories(PcModePrefs.getHostOs(prefs)))
             if (includePcApps) add(PC_APPS_CATEGORY_INFO)
             addAll(getCustomCategories(prefs))
         }
@@ -377,7 +424,8 @@ object PcShortcutStore {
     fun list(prefs: SharedPreferences): List<Shortcut> {
         val k = key(prefs)
         if (!prefs.contains(k)) {
-            val seeded = (DEFAULT_CUSTOM + DEFAULT_BUILTINS).map { p ->
+            val hostOs = PcModePrefs.getHostOs(prefs)
+            val seeded = defaultShortcutsFor(hostOs).map { p ->
                 Shortcut(UUID.randomUUID().toString(), p.label, p.spec, p.category.key)
             }
             save(prefs, seeded)
@@ -513,23 +561,25 @@ object PcShortcutStore {
     fun buildResetDefaultShortcuts(
         existing: List<Shortcut>,
         customCategoryKeys: Set<String>,
+        hostOs: PcModePrefs.HostOs = PcModePrefs.HostOs.UNKNOWN,
     ): List<Shortcut> {
         val customShortcuts = existing.filter { it.categoryKey in customCategoryKeys }
-        val freshBuiltins = (DEFAULT_CUSTOM + DEFAULT_BUILTINS).map { p ->
+        val freshBuiltins = defaultShortcutsFor(hostOs).map { p ->
             Shortcut(UUID.randomUUID().toString(), p.label, p.spec, p.category.key)
         }
         return freshBuiltins + customShortcuts
     }
 
     /**
-     * Restores the 4 built-in categories (Shortcuts, Media, Display, Power) to their default
-     * shortcuts, visibility, and default order while preserving user-created custom
-     * categories and their shortcuts.
+     * Restores the built-in categories (Top Bar, Media, Miscellaneous, Display on Windows/Linux,
+     * and Power) to their default shortcuts, visibility, and default order while preserving
+     * user-created custom categories and their shortcuts.
      */
     fun resetDefaultCategories(prefs: SharedPreferences) {
+        val hostOs = PcModePrefs.getHostOs(prefs)
         val customCats = getCustomCategories(prefs)
         val customKeys = customCats.map { it.key }.toSet()
-        val rebuilt = buildResetDefaultShortcuts(list(prefs), customKeys)
+        val rebuilt = buildResetDefaultShortcuts(list(prefs), customKeys, hostOs)
         save(prefs, rebuilt)
         // Unhide all built-in categories (including PC Apps & Games) while preserving hidden state of custom categories
         val builtInKeys = Category.entries.map { it.key }.toSet() + PC_APPS_CATEGORY_KEY
@@ -541,7 +591,7 @@ object PcShortcutStore {
             .apply()
         // Put built-ins back in default order (with PC Apps & Games right after Top Bar), followed by custom categories
         val defaultOrder = listOf(Category.CUSTOM.key, PC_APPS_CATEGORY_KEY) +
-            Category.entries.filter { it != Category.CUSTOM }.map { it.key } +
+            builtInCategories(hostOs).filter { it.key != Category.CUSTOM.key }.map { it.key } +
             customCats.map { it.key }
         setCategoryOrderKeys(prefs, defaultOrder)
     }
@@ -734,7 +784,8 @@ object PcShortcutStore {
         if (deviceId.isBlank()) return list(prefs)
         val raw = prefs.getString("pc_shortcuts_$deviceId", null)
         if (raw.isNullOrBlank()) {
-            return (DEFAULT_CUSTOM + DEFAULT_BUILTINS).map { p ->
+            val hostOs = PcModePrefs.getHostOs(prefs, deviceId)
+            return defaultShortcutsFor(hostOs).map { p ->
                 Shortcut(p.spec, p.label, p.spec, p.category.key)
             }
         }

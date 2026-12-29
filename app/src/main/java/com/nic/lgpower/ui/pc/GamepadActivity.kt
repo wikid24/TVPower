@@ -55,6 +55,7 @@ import kotlin.math.abs
 class GamepadActivity : ComponentActivity() {
 
     companion object {
+        const val EXTRA_DEVICE_ID = "extra_device_id"
         const val EXTRA_DEVICE_NAME = "extra_device_name"
         const val EXTRA_DEVICE_IP = "extra_device_ip"
         const val EXTRA_DEVICE_TOKEN = "extra_device_token"
@@ -71,10 +72,12 @@ class GamepadActivity : ComponentActivity() {
     private val wifiPc by lazy { WifiPcClient.getInstance(this) }
     private val handler = Handler(Looper.getMainLooper())
 
+    private var deviceId: String? = null
     private var deviceName = "PC"
     private var deviceIp = ""
     private var deviceToken = ""
     private var demoMode = false
+    private var hostOs = com.nic.lgpower.devices.pc.PcModePrefs.HostOs.UNKNOWN
     private var controlMode = GamepadControlMode.KEYBOARD_MOUSE
     private var preset = GamepadPreset.FPS
     private var bindings: Map<GamepadButton, GamepadBinding> = emptyMap()
@@ -107,7 +110,7 @@ class GamepadActivity : ComponentActivity() {
         runOnUiThread {
             if (!isFinishing && !isDestroyed) {
                 refreshConnectionDot()
-                if (it is WifiPcClient.State.Connected) {
+                if (it is WifiPcClient.State.Connected && hostOs.supportsNativeGamepad) {
                     val savedMode = GamepadPrefs.getMode(prefs)
                     if (controlMode == GamepadControlMode.XBOX_360) {
                         enableNativeGamepadIfAllowed(showMissingDialog = false)
@@ -185,8 +188,15 @@ class GamepadActivity : ComponentActivity() {
         deviceName = intent.getStringExtra(EXTRA_DEVICE_NAME)
             ?.takeIf { it.isNotBlank() } ?: getString(R.string.pc_default_name)
         val activeDev = com.nic.lgpower.core.TvStore.active(prefs)
+        deviceId = intent.getStringExtra(EXTRA_DEVICE_ID)?.takeIf { it.isNotBlank() }
+            ?: activeDev?.id
         demoMode = intent.getBooleanExtra(EXTRA_DEMO_MODE, false) ||
             com.nic.lgpower.core.DemoMode.isDemoDevice(activeDev)
+        hostOs = if (demoMode) {
+            com.nic.lgpower.devices.pc.PcModePrefs.HostOs.UNKNOWN
+        } else {
+            com.nic.lgpower.devices.pc.PcModePrefs.getHostOs(prefs, deviceId)
+        }
         deviceIp = intent.getStringExtra(EXTRA_DEVICE_IP)?.takeIf { it.isNotBlank() }
             ?: activeDev?.ip.orEmpty()
         deviceToken = intent.getStringExtra(EXTRA_DEVICE_TOKEN)?.takeIf { it.isNotBlank() }
@@ -197,7 +207,8 @@ class GamepadActivity : ComponentActivity() {
         lookSensitivity = GamepadPrefs.getLookSensitivity(prefs)
 
         val savedMode = GamepadPrefs.getMode(prefs)
-        controlMode = if (savedMode == GamepadControlMode.XBOX_360 &&
+        controlMode = if (hostOs.supportsNativeGamepad &&
+            savedMode == GamepadControlMode.XBOX_360 &&
             (demoMode || !wifiPc.isConnected() || wifiPc.supportsNativeGamepad())
         ) {
             GamepadControlMode.XBOX_360
@@ -449,7 +460,8 @@ class GamepadActivity : ComponentActivity() {
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
 
-        val isXbox = controlMode == GamepadControlMode.XBOX_360
+        val isXbox = hostOs.supportsNativeGamepad && controlMode == GamepadControlMode.XBOX_360
+        modePill.visibility = if (hostOs.supportsNativeGamepad) View.VISIBLE else View.GONE
         modePill.text = getString(
             if (isXbox) R.string.pc_gamepad_mode_xbox else R.string.pc_gamepad_mode_kbm
         )
@@ -476,6 +488,7 @@ class GamepadActivity : ComponentActivity() {
     }
 
     private fun toggleControlMode() {
+        if (!hostOs.supportsNativeGamepad) return
         if (controlMode == GamepadControlMode.XBOX_360) {
             switchControlMode(GamepadControlMode.KEYBOARD_MOUSE, persist = true)
             return
@@ -516,6 +529,10 @@ class GamepadActivity : ComponentActivity() {
     }
 
     private fun enableNativeGamepadIfAllowed(showMissingDialog: Boolean) {
+        if (!hostOs.supportsNativeGamepad) {
+            switchControlMode(GamepadControlMode.KEYBOARD_MOUSE, persist = false)
+            return
+        }
         if (!wifiPc.isConnected()) return
         if (!wifiPc.supportsNativeGamepad()) {
             switchControlMode(GamepadControlMode.KEYBOARD_MOUSE, persist = false)
@@ -695,9 +712,13 @@ class GamepadActivity : ComponentActivity() {
     // ── Customization & Help Dialogs ─────────────────────────────────────────
 
     private fun showVigemDriverHelpDialog() {
+        if (!hostOs.supportsNativeGamepad) return
+        val isLinux = hostOs == com.nic.lgpower.devices.pc.PcModePrefs.HostOs.LINUX
+        val titleRes = if (isLinux) R.string.pc_gamepad_driver_linux_title else R.string.pc_gamepad_driver_title
+        val bodyRes = if (isLinux) R.string.pc_gamepad_driver_linux_body else R.string.pc_gamepad_driver_body
         val d = AlertDialog.Builder(this)
-            .setTitle(R.string.pc_gamepad_driver_title)
-            .setMessage(R.string.pc_gamepad_driver_body)
+            .setTitle(titleRes)
+            .setMessage(bodyRes)
             .setPositiveButton(R.string.common_ok, null)
             .create()
         UiKit.bindDestroyAutoDismiss(d)

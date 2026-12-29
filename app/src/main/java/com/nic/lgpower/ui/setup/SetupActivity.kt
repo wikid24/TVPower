@@ -85,6 +85,7 @@ class SetupActivity : ComponentActivity() {
     // Fingerprints from discovery, and the one for the TV being paired (fetched for manual entries)
     internal val udns = java.util.concurrent.ConcurrentHashMap<String, String>()
     internal val pcMacs = java.util.concurrent.ConcurrentHashMap<String, String>()
+    internal val pcOses = java.util.concurrent.ConcurrentHashMap<String, String>()
     internal val samsungInfos = java.util.concurrent.ConcurrentHashMap<String, SamsungProto.DeviceInfo>()
     internal val rokuInfos = java.util.concurrent.ConcurrentHashMap<String, RokuDiscovery.FoundRoku>()
     internal val plexResourceIds = java.util.concurrent.ConcurrentHashMap<String, String>()

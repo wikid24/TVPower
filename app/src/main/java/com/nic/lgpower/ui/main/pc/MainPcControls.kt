@@ -854,11 +854,12 @@ internal fun MainActivity.sendPcTypedWithActiveMods(typed: String) {
 internal fun MainActivity.refreshPcModifierUi() {
     val theme = ThemeManager.getActiveTheme(this)
     val d = resources.displayMetrics.density
+    val isMac = com.nic.lgpower.devices.pc.PcModePrefs.getHostOs(appPrefs).isMacOs
     val specs = listOf(
         Triple(R.id.btn_pc_mod_ctrl, HidProtocol.MOD_LEFT_CTRL, "Ctrl"),
         Triple(R.id.btn_pc_mod_shift, HidProtocol.MOD_LEFT_SHIFT, "Shift"),
-        Triple(R.id.btn_pc_mod_alt, HidProtocol.MOD_LEFT_ALT, "Alt"),
-        Triple(R.id.btn_pc_mod_win, HidProtocol.MOD_LEFT_GUI, "Win"),
+        Triple(R.id.btn_pc_mod_alt, HidProtocol.MOD_LEFT_ALT, if (isMac) "Opt" else "Alt"),
+        Triple(R.id.btn_pc_mod_win, HidProtocol.MOD_LEFT_GUI, if (isMac) "Cmd" else "Win"),
     )
     val activeLabels = ArrayList<String>(4)
     specs.forEach { (id, bit, label) ->
@@ -868,6 +869,7 @@ internal fun MainActivity.refreshPcModifierUi() {
         val active = locked || oneShot
         if (active) activeLabels.add(label)
         tv.text = if (locked) "$label ●" else label
+        tv.contentDescription = label
         tv.setTextColor(if (active) theme.btnAccentText else theme.primaryText)
         tv.background = GradientDrawable().apply {
             cornerRadius = 8f * d
@@ -1189,15 +1191,29 @@ internal fun MainActivity.reconnectBluetoothPc(userTappedBanner: Boolean = false
 
 internal fun MainActivity.maybeBackfillWifiPcMac(ip: String) {
     val active = TvStore.active(appPrefs) ?: return
-    if (!TvStore.isWifiPc(active) || active.mac.isNotBlank() || ip.isBlank()) return
+    if (!TvStore.isWifiPc(active) || ip.isBlank()) return
+    val needsMac = active.mac.isBlank()
+    val needsOs = com.nic.lgpower.devices.pc.PcModePrefs.getHostOs(appPrefs, active.id) ==
+        com.nic.lgpower.devices.pc.PcModePrefs.HostOs.UNKNOWN
+    if (!needsMac && !needsOs) return
     AppExecutors.io {
         val found = WifiPcDiscovery.discover(this, timeoutMs = 900)
-            .firstOrNull { it.ip == ip && it.mac.isNotBlank() }
+            .firstOrNull { it.ip == ip && (it.mac.isNotBlank() || it.os.isNotBlank()) }
             ?: return@io
         runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
             val cur = TvStore.active(appPrefs) ?: return@runOnUiThread
-            if (cur.id == active.id && cur.mac.isBlank()) {
+            if (cur.id != active.id) return@runOnUiThread
+            if (cur.mac.isBlank() && found.mac.isNotBlank()) {
                 TvStore.update(appPrefs, cur.id, cur.name, cur.ip, found.mac)
+            }
+            if (needsOs && found.os.isNotBlank()) {
+                val detected = com.nic.lgpower.devices.pc.PcModePrefs.setHostOsFromWire(appPrefs, cur.id, found.os)
+                if (detected != com.nic.lgpower.devices.pc.PcModePrefs.HostOs.UNKNOWN) {
+                    refreshPcModifierUi()
+                    refreshPcShortcuts()
+                    refreshPcLandscapePane()
+                }
             }
         }
     }

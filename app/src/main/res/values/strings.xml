@@ -1203,6 +1203,7 @@
         <item quantity="other">Delete \"%1$s\" and its %2$d shortcuts?</item>
     </plurals>
     <string name="pc_shortcut_spec_hint">e.g. Alt+F4, Next, Prev, or pick a preset below</string>
+    <string name="pc_shortcut_spec_hint_macos">e.g. Cmd+Q, Next, Prev, or pick a preset below</string>
     <string name="pc_shortcut_label_hint">Optional short label (auto from action)</string>
     <string name="pc_shortcut_sec_location">Location (Top Bar or More ▾)</string>
     <string name="pc_shortcut_sec_modifiers">Modifiers</string>
@@ -1328,6 +1329,8 @@
     <string name="pc_gamepad_remap_button">Map</string>
     <string name="pc_gamepad_driver_title">Virtual Xbox 360 Driver Needed</string>
     <string name="pc_gamepad_driver_body">For native Xbox 360 controller support on Windows, install the free open-source ViGEmBus driver on your PC and reconnect.\n\nOn Linux, grant access to /dev/uinput (included when installed via the Linux service installer).\n\nKeyboard + Mouse Gamepad Mode works right now with no extra driver.</string>
+    <string name="pc_gamepad_driver_linux_title">Linux uinput Access Needed</string>
+    <string name="pc_gamepad_driver_linux_body">For native Xbox 360 controller support on Linux, grant your user access to /dev/uinput (configured automatically when installed via the Linux service installer) and reconnect.\n\nKeyboard + Mouse Gamepad Mode works right now with no extra setup.</string>
     <string name="pc_gamepad_mapping_title">Gamepad Mapping &amp; Presets</string>
     <string name="pc_gamepad_look_sensitivity">Look Speed</string>
     <string name="pc_gamepad_pick_key_fmt">Map %1$s to…</string>
