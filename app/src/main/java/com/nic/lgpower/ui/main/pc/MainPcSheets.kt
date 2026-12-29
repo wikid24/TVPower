@@ -38,10 +38,12 @@ import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.BluetoothHidClient
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.pc.PcShortcutStore
+import com.nic.lgpower.ui.pc.applyPcCategoryHeaderIcon
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.pc.WifiPcDiscovery
 import com.nic.lgpower.devices.webos.WebOsClient
 import com.nic.lgpower.ui.gestures.PcTouchpadGesture
+import com.nic.lgpower.ui.localizedLabel
 import com.nic.lgpower.ui.main.MainActivity.TvStatus
 import com.nic.lgpower.ui.pc.PcShortcutsVisualEditor
 import com.nic.lgpower.ui.pc.applyPcShortcutMediaIcon
@@ -472,11 +474,12 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                         ).also { it.bottomMargin = dp(10) }
                     }
                     appsHeader.addView(TextView(this).apply {
-                        text = cat.label.uppercase()
+                        text = cat.localizedLabel(context).uppercase()
                         textSize = 12f
                         letterSpacing = 0.06f
                         typeface = android.graphics.Typeface.DEFAULT_BOLD
                         setTextColor(theme.sectionLabel)
+                        applyPcCategoryHeaderIcon(cat.key, theme.sectionLabel)
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     })
                     appsHeader.addView(TextView(this).apply {
@@ -588,10 +591,11 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                     ).also { it.bottomMargin = dp(10) }
                 }
+                val catLabel = cat.localizedLabel(this)
                 val catTitle = if (cat.key == PcShortcutStore.Category.MEDIA.key) {
-                    getString(R.string.pc_sheet_cat_stays_open_fmt, cat.label.uppercase())
+                    getString(R.string.pc_sheet_cat_stays_open_fmt, catLabel.uppercase())
                 } else {
-                    cat.label.uppercase()
+                    catLabel.uppercase()
                 }
                 catHeader.addView(TextView(this).apply {
                     text = catTitle
@@ -599,6 +603,7 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                     letterSpacing = 0.06f
                     typeface = android.graphics.Typeface.DEFAULT_BOLD
                     setTextColor(theme.sectionLabel)
+                    applyPcCategoryHeaderIcon(cat.key, theme.sectionLabel)
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 if (isMovedTopBar && topBarHidden && !pcCouchMode) {

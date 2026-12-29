@@ -81,7 +81,7 @@ internal fun ComponentActivity.showWifiPcPairDialog(
             }
             val errorText = TextView(this).apply {
                 textSize = 12.5f
-                setTextColor(0xFFE57373.toInt())
+                setTextColor(com.nic.lgpower.ui.theme.ColorUtil.dangerText(theme.surfaceBg))
                 gravity = Gravity.CENTER_HORIZONTAL
                 visibility = View.GONE
                 setPadding(0, dp(8), 0, 0)

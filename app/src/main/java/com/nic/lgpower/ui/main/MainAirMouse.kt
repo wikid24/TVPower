@@ -310,7 +310,7 @@ internal fun Activity.showAirMouseOptionsSheet(
     }
 
     attachSheetDragToDismiss(sheet.dialog, sheet.sheetRoot, sheet.handleZone)
-    sheet.dialog.show()
+    sheet.show()
 }
 
 internal fun MainActivity.syncAirMouseOrientationLock(active: Boolean) {

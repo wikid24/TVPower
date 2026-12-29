@@ -52,15 +52,19 @@ object LowLatencyWifi {
     fun touchActivity(context: Context, idleTimeoutMs: Long = DEFAULT_IDLE_RELEASE_MS) {
         val now = SystemClock.uptimeMillis()
         if (remoteLeaseActive && (now - lastTouchUptimeMs) < TOUCH_DEBOUNCE_MS) return
-        lastTouchUptimeMs = now
-        mainHandler.removeCallbacks(idleReleaseRunnable)
-        mainHandler.postDelayed(idleReleaseRunnable, idleTimeoutMs)
-        if (!remoteLeaseActive) {
-            val appCtx = context.applicationContext
-            synchronized(this) {
+        val appCtx = context.applicationContext
+        val needsAcquire: Boolean
+        synchronized(this) {
+            lastTouchUptimeMs = now
+            mainHandler.removeCallbacks(idleReleaseRunnable)
+            mainHandler.postDelayed(idleReleaseRunnable, idleTimeoutMs)
+            needsAcquire = !remoteLeaseActive
+            if (needsAcquire) {
                 holders.add(HOLDER_REMOTE)
                 remoteLeaseActive = true
             }
+        }
+        if (needsAcquire) {
             AppExecutors.io { ensureAcquiredIfNeeded(appCtx) }
         }
     }
@@ -85,7 +89,11 @@ object LowLatencyWifi {
         }
         holders.remove(holder)
         if (holders.isNotEmpty()) return
-        releaseLocked()
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            AppExecutors.io { releaseIfStillEmpty() }
+        } else {
+            releaseLocked()
+        }
     }
 
     @Synchronized
@@ -94,7 +102,11 @@ object LowLatencyWifi {
         remoteLeaseActive = false
         lastTouchUptimeMs = 0L
         holders.clear()
-        releaseLocked()
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            AppExecutors.io { releaseIfStillEmpty() }
+        } else {
+            releaseLocked()
+        }
     }
 
     @Synchronized
@@ -102,6 +114,12 @@ object LowLatencyWifi {
         // Re-check holders inside lock so a concurrent onPause/releaseAll never leaks the lock
         if (holders.isEmpty()) return
         acquireLocked(appContext)
+    }
+
+    @Synchronized
+    private fun releaseIfStillEmpty() {
+        if (holders.isNotEmpty()) return
+        releaseLocked()
     }
 
     private fun acquireLocked(appContext: Context): Boolean {

@@ -721,6 +721,7 @@ class GamepadActivity : ComponentActivity() {
             .setMessage(bodyRes)
             .setPositiveButton(R.string.common_ok, null)
             .create()
+        if (isFinishing || isDestroyed) return
         UiKit.bindDestroyAutoDismiss(d)
         d.show()
         UiKit.styleAlertDialog(d, ThemeManager.getActiveTheme(this))

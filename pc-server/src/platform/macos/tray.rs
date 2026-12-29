@@ -307,6 +307,20 @@ struct IconFetchReq {
     cv: Condvar,
 }
 
+impl Drop for IconFetchReq {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.result.lock() {
+            if guard.1 != 0 {
+                let ptr = guard.1 as CGImageRef;
+                guard.1 = 0;
+                unsafe {
+                    CGImageRelease(ptr);
+                }
+            }
+        }
+    }
+}
+
 extern "C" fn fetch_icon_on_main(ctx: *mut c_void) {
     let req = unsafe { Arc::from_raw(ctx as *const IconFetchReq) };
     let cg_ptr: usize = unsafe {
@@ -400,7 +414,9 @@ pub(crate) fn extract_app_icon_png(app_path: &str, max_bytes: usize) -> Option<V
                 .unwrap_or_else(|e| e.into_inner());
             guard = g;
         }
-        guard.1 as CGImageRef
+        let ptr = guard.1 as CGImageRef;
+        guard.1 = 0; // Ownership transferred to caller; IconFetchReq::drop won't double-release
+        ptr
     };
 
     if cg_img.is_null() {
@@ -981,6 +997,10 @@ unsafe fn run_macos_menu_bar(ip: &str, backend_label: &str) -> bool {
                 let mut byte: u8 = 0;
                 let _ = read(rfd, &mut byte as *mut u8 as *mut c_void, 1);
                 if SHUTDOWN_REQUESTED.load(Ordering::Acquire) {
+                    let sig_pool = msg_id_0(
+                        msg_id_0(cls(b"NSAutoreleasePool\0"), sel(b"alloc\0")),
+                        sel(b"init\0"),
+                    );
                     msg_perform_on_main(
                         target_addr as Id,
                         perf_sel_addr as Sel,
@@ -988,6 +1008,9 @@ unsafe fn run_macos_menu_bar(ip: &str, backend_label: &str) -> bool {
                         ptr::null_mut(),
                         0,
                     );
+                    if !sig_pool.is_null() {
+                        msg_void_0(sig_pool, sel(b"drain\0"));
+                    }
                 }
                 let _ = close(rfd);
             })
@@ -1016,6 +1039,10 @@ unsafe fn run_macos_menu_bar(ip: &str, backend_label: &str) -> bool {
     if let Some(j) = sig_watcher {
         let _ = j.join();
     }
+    // Detach on_unix_signal before closing the write FD so a late signal can never write to a reused FD
+    extern "C" fn noop_signal(_sig: c_int) {}
+    signal(SIGINT, noop_signal);
+    signal(SIGTERM, noop_signal);
     let wfd = SIGNAL_PIPE_WRITE_FD.swap(-1, Ordering::AcqRel);
     if wfd >= 0 {
         let _ = close(wfd);

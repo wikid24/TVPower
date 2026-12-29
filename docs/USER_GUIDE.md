@@ -132,14 +132,14 @@ Available on **LG webOS**, **NVIDIA Shield**, **Wi-Fi PC**, and **Bluetooth PC**
 - **Now Playing *(Wi-Fi)*:** Shows active PC media controls; place **Above Trackpad**, **In More Menu**, or **Off** in Settings.
 - **Hybrid Gamepad *(Wi-Fi)*:** Tap the **Gamepad** pill for a full-screen landscape controller supporting **Xbox 360** *(native Linux `/dev/uinput`, optional Windows **ViGEmBus**)* or zero-driver **KB + Mouse** *(FPS/WASD, Platformer, Retro & custom remapping; automatically selected on macOS)*.
 - **PC Couch Remote:** Enable **Settings › Controls & Gestures › Couch Remote** for a TV-style D-Pad/Touchpad layout (**long-press Menu** anytime to jump back to Trackpad).
-- **TV HDMI Link:** Under **Settings › TV HDMI Link** *(PCs, Shield, Fire TV, Kodi, Plex, Jellyfin, Roku)*, pick a linked TV & HDMI input to auto-switch inputs on your first tap.
+- **TV HDMI Link:** Under **Settings › TV HDMI Link** *(PCs, Apple TV, Shield, Fire TV, Kodi, Plex, Jellyfin, Roku)*, pick a linked TV & HDMI input to auto-switch inputs on your first tap.
 - **Re-pair & DHCP Healing *(Wi-Fi)*:** Re-pair in place from the orange status banner/dot or **Manage Devices** without losing shortcuts; IP changes heal automatically via MAC address.
 
 ---
 
 ## 6. PC Server (Windows, macOS & Linux)
 
-Download the standalone Rust companion from [GitHub Releases](../../releases/latest) *(~1–2 MB RAM; automatic ChaCha20-Poly1305 AEAD encryption)*:
+Download the standalone Rust companion from [GitHub Releases](https://github.com/wikid24/TVPower/releases/latest) *(~1–2 MB RAM; automatic ChaCha20-Poly1305 AEAD encryption)*:
 
 - **Windows 10/11:** Run `tvpower-server-windows-x86_64-<ver>.exe` directly *(no installer needed)*.
   - **Recommended:** Accept the one-time **Install Windows Service** prompt (or enable it from the tray menu) so TV Power starts automatically on boot and can control **elevated/Administrator apps, UAC prompts, and the Windows login screen**.

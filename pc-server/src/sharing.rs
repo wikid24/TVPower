@@ -698,6 +698,24 @@ fn is_symlink_or_reparse_point(meta: &fs::Metadata) -> bool {
 }
 
 pub fn ensure_share_dir(dir: &Path, is_custom: bool) -> Result<(), (u8, String)> {
+    // Reject symlinks and Windows NTFS junctions on any existing ancestor component so a local
+    // user cannot redirect Service writes through a junctioned parent folder.
+    let mut probe = PathBuf::new();
+    for comp in dir.components() {
+        probe.push(comp);
+        // Skip drive/root prefixes (e.g. `C:\`, `/`) where symlink_metadata may not apply cleanly
+        if matches!(comp, std::path::Component::Prefix(_) | std::path::Component::RootDir) {
+            continue;
+        }
+        if let Ok(meta) = fs::symlink_metadata(&probe) {
+            if is_symlink_or_reparse_point(&meta) {
+                return Err((
+                    SHARING_ERR_PERMISSION,
+                    "Share folder path cannot traverse a symbolic link or NTFS junction".to_string(),
+                ));
+            }
+        }
+    }
     if !dir.exists() {
         if is_custom {
             let parent_ok = dir.parent().map(|p| p.exists() && p.is_dir()).unwrap_or(false);
@@ -710,7 +728,7 @@ pub fn ensure_share_dir(dir: &Path, is_custom: bool) -> Result<(), (u8, String)>
         }
         fs::create_dir_all(dir).map_err(map_dir_io_error)?;
     }
-    // Reject symlinks and Windows NTFS junctions so a local user cannot redirect Service writes
+    // Re-check final leaf folder against symlink / NTFS junction
     let sym_meta = fs::symlink_metadata(dir).map_err(map_dir_io_error)?;
     if is_symlink_or_reparse_point(&sym_meta) {
         return Err((

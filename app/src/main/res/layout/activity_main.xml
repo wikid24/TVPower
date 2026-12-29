@@ -1233,19 +1233,30 @@
     android:layout_gravity="top|end"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:layout_marginHorizontal="8dp"
-    android:layout_marginTop="12dp">
+    android:layout_marginHorizontal="4dp"
+    android:layout_marginTop="10dp">
 
-    <View
-        android:id="@+id/status_dot"
-        android:layout_width="6dp"
-        android:layout_height="6dp"
-        android:layout_marginEnd="4dp" />
+    <FrameLayout
+        android:id="@+id/status_dot_hit"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:contentDescription="@string/remote_connection_status">
+
+        <View
+            android:id="@+id/status_dot"
+            android:layout_width="6dp"
+            android:layout_height="6dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no" />
+
+    </FrameLayout>
 
     <ImageButton
         android:id="@+id/btn_app_settings"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:background="@android:color/transparent"
         android:src="@drawable/ic_settings"
         android:scaleType="center"

@@ -1608,11 +1608,13 @@ class SmartHomePanel(
         val removeRed = ColorUtil.dangerText(theme.surfaceBg)
         val groups = SmartHomeStore.loadGroups(prefs, profileId)
 
+        // On Android 15+ (API 35+), SystemBars.applyTo() already pads mainRoot for system bars and
+        // display cutouts; only add raw window insets when mainRoot isn't already padded.
         val sysInsets = ViewCompat.getRootWindowInsets(mainRoot)
             ?.getInsets(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout())
-        val topInset = sysInsets?.top?.takeIf { it > 0 } ?: dp(28f)
-        val leftInset = sysInsets?.left ?: 0
-        val rightInset = sysInsets?.right ?: 0
+        val topInset = if (mainRoot.paddingTop > 0) 0 else (sysInsets?.top?.takeIf { it > 0 } ?: dp(28f))
+        val leftInset = if (mainRoot.paddingLeft > 0) 0 else (sysInsets?.left ?: 0)
+        val rightInset = if (mainRoot.paddingRight > 0) 0 else (sysInsets?.right ?: 0)
 
         val dock = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL

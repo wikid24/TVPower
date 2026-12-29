@@ -64,12 +64,12 @@ class SettingsActivitySmokeTest {
         assertEquals(View.VISIBLE, activity.findViewById<View>(com.nic.lgpower.R.id.hub_row_controls).visibility)
         assertEquals(View.VISIBLE, activity.findViewById<View>(com.nic.lgpower.R.id.hub_row_shortcuts).visibility)
         assertEquals(
-            "Apps & Shortcuts",
+            activity.getString(com.nic.lgpower.R.string.settings_hub_apps_and_shortcuts),
             activity.findViewById<android.widget.TextView>(com.nic.lgpower.R.id.tv_hub_shortcuts_title).text.toString(),
         )
         assertEquals(View.VISIBLE, activity.findViewById<View>(com.nic.lgpower.R.id.hub_row_pc_features).visibility)
         assertEquals(
-            "TV HDMI Link",
+            activity.getString(com.nic.lgpower.R.string.settings_hub_tv_hdmi_link),
             activity.findViewById<android.widget.TextView>(com.nic.lgpower.R.id.tv_hub_pc_features_title).text.toString(),
         )
         for (page in listOf(SettingsPage.CONTROLS, SettingsPage.SHORTCUTS, SettingsPage.PC_FEATURES)) {
@@ -103,7 +103,7 @@ class SettingsActivitySmokeTest {
         ShadowLooper.idleMainLooper()
         assertEquals(View.VISIBLE, activity.findViewById<View>(com.nic.lgpower.R.id.hub_row_pc_features).visibility)
         assertEquals(
-            "TV HDMI Link",
+            activity.getString(com.nic.lgpower.R.string.settings_hub_tv_hdmi_link),
             activity.findViewById<android.widget.TextView>(com.nic.lgpower.R.id.tv_hub_pc_features_title).text.toString(),
         )
         activity.hubController.openPage(SettingsPage.PC_FEATURES)

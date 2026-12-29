@@ -799,13 +799,14 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
         }
     };
 
-    // Stop user-mode local server first so ports are released immediately
-    if let Ok(mut guard) = TRAY_STATE.lock() {
-        if let Some(ref mut st) = *guard {
-            if let Some(srv) = st.local_server.take() {
-                srv.stop();
-            }
-        }
+    // Stop user-mode local server first so ports are released immediately (drop lock BEFORE stop!)
+    let stop_srv = if let Ok(mut guard) = TRAY_STATE.lock() {
+        guard.as_mut().and_then(|st| st.local_server.take())
+    } else {
+        None
+    };
+    if let Some(srv) = stop_srv {
+        srv.stop();
     }
 
     if is_service_installed() {
@@ -824,10 +825,7 @@ fn perform_windows_update_check(tray_hwnd: Option<usize>) {
                 SW_HIDE,
             );
         }
-        let svc_exe = service_tokens_path()
-            .parent()
-            .unwrap()
-            .join("tvpower-server.exe");
+        let svc_exe = service_tokens_path().with_file_name("tvpower-server.exe");
         // Spawn the new binary directly (no cmd.exe shell interpolation) to replace/relaunch tray
         if cur_exe == svc_exe {
             let _ = Command::new(&tmp_exe)

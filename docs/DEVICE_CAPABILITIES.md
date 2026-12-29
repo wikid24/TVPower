@@ -7,7 +7,7 @@ Developer maintenance reference mapping transport protocols, authentication, liv
 > - Bottom extra buttons (available & defaults): `app/src/main/java/com/nic/lgpower/core/RemoteExtras.kt`
 > - Unified driver interface & registry: `app/src/main/java/com/nic/lgpower/devices/RemoteDriver.kt`
 > - Unified rich media-player controller & registry (Kodi / Plex / Jellyfin): `app/src/main/java/com/nic/lgpower/devices/media/MediaPlayerController.kt`
-> - Per-phone backup exclusions: `app/src/main/java/com/nic/lgpower/core/SettingsBackup.kt`
+> - Per-phone backup exclusions & per-device cleanup: `app/src/main/java/com/nic/lgpower/core/DevicePrefKeys.kt` (`EXCLUDED_BACKUP_KEYS`, `EXCLUDED_BACKUP_PREFIXES`)
 > - Capability parity tests: `DeviceCapabilitiesTest.kt`, `RemoteExtrasTest.kt`, `MediaPlayerRegistryTest.kt`, `WidgetCommandRoutingTest.kt`
 
 ---
@@ -17,18 +17,18 @@ Developer maintenance reference mapping transport protocols, authentication, liv
 | Ecosystem (`TvStore` type) | Category | Transport & Ports | Discovery | Pairing / Auth | Multi-Phone Client Identity | Backup-Excluded Keys |
 |---|---|---|---|---|---|---|
 | **LG webOS** (`webos`) | TV | WSS `3001` (SSAP + dynamic pointer WS) | SSDP | On-screen prompt → `client-key` | TV issues unique `client-key` per pairing | — |
-| **Samsung Tizen** (`samsung`) | TV | WSS `8002` / WS `8001` | SSDP | On-screen Allow → `token` | Per-install client name (new pairings; legacy tokens preserved) | — |
+| **Samsung Tizen** (`samsung`) | TV | WSS `8002` / WS `8001` | SSDP | On-screen Allow → `token` | Per-install client name (new pairings; legacy tokens preserved) | `samsung_client_install_id`, `samsung_client_name_*` |
 | **Sony Bravia** (`sony`) | TV | HTTP `80` JSON-RPC (`/sony/*`) + SOAP IRCC | SSDP | Pre-Shared Key (`X-Auth-PSK`) | Stateless PSK (unlimited phones) | — |
 | **Vizio SmartCast** (`vizio`) | TV | HTTPS `7345` (fallback `9000`) REST | SSDP | 4-digit TV PIN → `AUTH` token | Per-install `vizio_pair_device_id` (`tvpower-<8hex>`) | `vizio_pair_device_id` |
 | **Roku TV / Stick** (`roku`) | TV | HTTP `8060` ECP REST | SSDP | None (Mobile App Control enabled) | Stateless ECP (unlimited phones) | — |
-| **Android TV / Google TV** (`android_tv`) | TV | TLS `6466` (control) / `6467` (pair) ATV Remote v2 | mDNS | 6-char hex PIN + mutual TLS cert | Per-install TLS cert `CN=tvpower-<8hex>` + unique client name | Cert stored in Android KeyStore / local file (not in prefs) |
-| **NVIDIA Shield** (`shield`) | Streaming | TLS `6466`/`6467` (ATV v2) + optional TCP `8987` (Companion mouse/voice) | mDNS | 6-char hex PIN + optional Companion pair | Unique `CN=tvpower-<8hex>` + unique port-6467 & port-8987 names (auto-rotates legacy `CN=tvpower`) | Cert not in prefs |
-| **Amazon Fire TV** (`fire_tv`) | Streaming | TCP `5555` ADB (RSA key auth) | mDNS / Subnet | On-screen ADB Debugging allow | Per-install RSA keypair | Keypair not in prefs |
+| **Android TV / Google TV** (`android_tv`) | TV | TLS `6466` (control) / `6467` (pair) ATV Remote v2 | mDNS | 6-char hex PIN + mutual TLS cert | Per-install TLS cert `CN=tvpower-<8hex>` + unique client name | `shield_client_priv_b64`, `shield_client_cert_b64`, `shield_client_install_id` |
+| **NVIDIA Shield** (`shield`) | Streaming | TLS `6466`/`6467` (ATV v2) + optional TCP `8987` (Companion mouse/voice) | mDNS | 6-char hex PIN + optional Companion pair | Unique `CN=tvpower-<8hex>` + unique port-6467 & port-8987 names (auto-rotates legacy `CN=tvpower`) | `shield_client_priv_b64`, `shield_client_cert_b64`, `shield_client_install_id` |
+| **Amazon Fire TV** (`fire_tv`) | Streaming | TCP `5555` ADB (RSA key auth) | mDNS / Subnet | On-screen ADB Debugging allow | Per-install RSA keypair | `shield_client_priv_b64`, `shield_client_cert_b64` |
 | **Apple TV (Beta)** (`apple_tv`) | Streaming | Ephemeral TCP (`_companion-link._tcp.`, ChaCha20-Poly1305 AEAD + OPACK) | mDNS `_companion-link._tcp.` (`rpMd=AppleTV*` / `rpFl & 0x4000`) | 4-digit TV PIN (HAP SRP-6a Pair-Setup → Pair-Verify) | Per-phone Ed25519 keypair + random `clientId` + `"TV Power (<Model>)"` | `appletv_creds_<id>` (prefix `appletv_creds_`) |
 | **Kodi** (`kodi`) | Media | HTTP `8080` JSON-RPC 2.0 (`/jsonrpc`) | mDNS / SSDP | Optional HTTP Basic Auth | Stateless JSON-RPC (unlimited phones) | — |
 | **Plex Player** (`plex`) | Media | HTTP `32500` (player) / `32400` (PMS) | GDM UDP `32412` / `32414` | Optional `X-Plex-Token` | Per-install `plex_client_identifier` (`X-Plex-Client-Identifier`) | `plex_client_identifier` |
-| **Jellyfin** (`jellyfin`) | Media | HTTP/HTTPS `8096` / `8920` REST | UDP `7359` | Sign-in token or API key | Per-install `DeviceId` (`tvpower-android-<8hex>`) | Generated per-install (not shared) |
-| **Wi-Fi PC** (`wifi_pc`) | PC | TCP `47890` (ChaCha20-Poly1305 AEAD + HMAC-SHA256) + UDP `47891` (HMAC) | UDP `47890` | 6-digit PIN → 32-byte PSK | Independent per-client sessions on PC Server | — |
+| **Jellyfin** (`jellyfin`) | Media | HTTP/HTTPS `8096` / `8920` REST | UDP `7359` | Sign-in token or API key | Per-install `DeviceId` (`tvpower-android-<8hex>`) | `jellyfin_client_device_id` |
+| **Wi-Fi PC** (`wifi_pc`) | PC | TCP `47890` (ChaCha20-Poly1305 AEAD + HMAC-SHA256) + UDP `47891` (HMAC) | UDP `47890` | 6-digit PIN → 32-byte PSK | Independent per-client sessions on PC Server | `wifi_pc_v2_pin_*` |
 | **Bluetooth PC** (`bt_pc`) | PC | Classic Bluetooth HID Device Profile | Android BT Scan | Standard OS BT pairing | OS Bluetooth HID bond | — |
 | **Yeelight Lights** (`smart_home`) | Smart Home | TCP `55443` JSON-RPC | SSDP UDP `1982` | LAN Control toggle in Yeelight app | Stateless LAN socket | — |
 | **Home Assistant** (`smart_home`) | Smart Home | HTTP/HTTPS `8123` REST (`/api/states`, `/api/services/*`) | mDNS `_home-assistant._tcp.` | Long-Lived Access Token (`Authorization: Bearer`) | Reusable per-hub Bearer token (unlimited phones) | — |
@@ -183,6 +183,6 @@ When adding a new capability or bringing an ecosystem up to parity, verify every
 4. **Volume sliders & polling:** If `supportsExactVolumeSlider = true`, implement `RemoteDriver.setVolume()`, add live polling in `MainDeviceWatchers.kt` guarded by `!volumeDragging && !volumeWriteQueue.isSettling()`, and add the type to `MainActivity.supportsLiveVolumeRefresh()`.
 5. **Picker sheets (`ui/main/MainDialogs.kt`):** Guard every async callback with `!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(RESUMED) && switchGeneration == gen`.
 6. **Widgets (`ui/widgets/WidgetActionReceiver.kt`):** If a capability unlocks a `WidgetCommand` (e.g. `supportsScreenOff` → `WidgetCommand.SCREEN_OFF`), wire its execution in `WidgetActionReceiver.kt` and update `WidgetCommandRoutingTest.kt`.
-7. **Multi-phone & backups (`core/SettingsBackup.kt`):** Any per-install client/pairing ID stored in `SharedPreferences` must be added to `EXCLUDED_PREF_KEYS` and tested in `SettingsBackupTest.kt`.
+7. **Multi-phone & backups (`core/DevicePrefKeys.kt`):** Any per-install client/pairing ID stored in `SharedPreferences` must be added to `EXCLUDED_BACKUP_KEYS` / `EXCLUDED_BACKUP_PREFIXES` and tested in `DevicePrefKeysTest.kt` / `SettingsBackupTest.kt`.
 8. **Localization:** Add matching strings to both `res/values/strings.xml` and `res/values-fr/strings.xml`, then run `:app:testDebugUnitTest :app:lintDebug`.
 9. **Docs:** Update this file (`docs/DEVICE_CAPABILITIES.md`) and `docs/USER_GUIDE.md` if user-facing behavior changed.

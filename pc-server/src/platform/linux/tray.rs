@@ -293,8 +293,8 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     g_sig(
         item_quit,
         b"activate\0".as_ptr() as *const c_char,
+        on_gtk_quit as *const c_void,
         s_quit,
-        std::ptr::null_mut(),
         std::ptr::null(),
         0,
     );
@@ -303,9 +303,33 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     gtk_show_all(menu);
     ind_menu(ind, menu);
 
-    let _: GtkMainQuitFn = std::mem::transmute(s_quit);
+    // Poll LINUX_SHUTDOWN inside gtk_main() so SIGINT/SIGTERM triggers clean server teardown
+    type GTimeoutAddFn = unsafe extern "C" fn(u32, extern "C" fn(*mut c_void) -> c_int, *mut c_void) -> u32;
+    let s_timeout = sym(gtk, b"g_timeout_add\0");
+    if !s_timeout.is_null() {
+        let g_timeout_add: GTimeoutAddFn = std::mem::transmute(s_timeout);
+        g_timeout_add(250, on_gtk_shutdown_poll, s_quit);
+    }
+
     gtk_main();
     true
+}
+
+extern "C" fn on_gtk_quit(_widget: *mut c_void, quit_fn_ptr: *mut c_void) {
+    if !quit_fn_ptr.is_null() {
+        unsafe {
+            let gtk_main_quit: unsafe extern "C" fn() = std::mem::transmute(quit_fn_ptr);
+            gtk_main_quit();
+        }
+    }
+}
+
+extern "C" fn on_gtk_shutdown_poll(quit_fn_ptr: *mut c_void) -> c_int {
+    if LINUX_SHUTDOWN.load(Ordering::SeqCst) {
+        on_gtk_quit(std::ptr::null_mut(), quit_fn_ptr);
+        return 0; // G_SOURCE_REMOVE
+    }
+    1 // G_SOURCE_CONTINUE
 }
 
 // ============================================================================

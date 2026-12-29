@@ -1311,34 +1311,39 @@ fn toggle_server_running() {
         return;
     }
 
-    let stop_srv = {
+    let (stop_srv, start_err) = {
         let mut guard = TRAY_STATE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(ref mut st) = *guard else { return };
         if let Some(srv) = st.local_server.take() {
             st.user_stopped = true;
             st.connected_name.clear();
             st.active_pin.clear();
-            Some(srv)
+            (Some(srv), None)
         } else {
             // Start server
             let hwnd_raw = st.hwnd as usize;
             let auth = st.auth.clone();
             let log = st.log.clone();
             let overrides = st.sharing_overrides.clone();
+            let mut err_msg: Option<String> = None;
             match spawn_local_server(hwnd_raw, auth, log, overrides) {
                 Ok(handle) => {
                     st.local_server = Some(handle);
                     st.user_stopped = false;
                 }
                 Err(e) => {
-                    st.log.push(format!("Failed to start server: {}", e));
-                    show_info_box(t(Str::AppName), &fmt1(Str::DialogStartServerFailed, &e.to_string()));
+                    let msg = e.to_string();
+                    st.log.push(format!("Failed to start server: {}", msg));
+                    err_msg = Some(msg);
                 }
             }
-            None
+            (None, err_msg)
         }
     };
 
+    if let Some(err_msg) = start_err {
+        show_info_box(t(Str::AppName), &fmt1(Str::DialogStartServerFailed, &err_msg));
+    }
     if let Some(srv) = stop_srv {
         srv.stop();
         close_pin_window();

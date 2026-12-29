@@ -540,6 +540,7 @@ internal fun SettingsActivity.openDeviceAccentDialog() {
         addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         setDimAmount(0.55f)
     }
+    if (isFinishing || isDestroyed) return
     com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
 }

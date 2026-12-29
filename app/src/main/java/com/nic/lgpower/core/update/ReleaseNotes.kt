@@ -11,13 +11,16 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(140, "1.77.2", "2026-12-28", listOf(
+            "Added subtle category icons next to built-in PC shortcut headers (Top Bar, PC Apps & Games, Media, Miscellaneous, Display, Power) across More, Organize Shortcuts, and Landscape views, plus full French localization for built-in PC category headers",
+            "Security & backup hardening: disabled off-LAN redirects and `.local` DNS rebinding across all LAN HTTP clients, excluded Shield/Fire TV RSA keys and per-install Jellyfin/Samsung IDs from `.tvpower` backups, fixed `app_shortcuts` cleanup on device removal, enforced strict Home Assistant `entity_id` path validation, verified widget provider ownership, and added APK anti-downgrade verification",
+            "Stability, battery & UX polish: eliminated continuous background Wi-Fi RSSI churn in HomeNetworkDetector, fixed PcFileTransferService stop/cancel races, fixed Shield/QuickPad static callback leaks and dialog lifecycle guards, removed the dead Input/Media buttons on Apple TV, fixed Android 8–10 keyboard input overlap and Android 15+ double inset padding on Smart Home's drop dock, enlarged the top-right status dot touch target to 48dp, and fixed Light theme chevron/error contrast & Lock Screen custom accents",
+        )),
         Release(139, "1.77.1", "2026-12-28", listOf(
             "Fixed crash (ConcurrentModificationException in ViewGroup.dispatchDragEvent) when dragging shortcuts or categories in PC Organize Shortcuts (Top Bar, More › Organize, Landscape, and Settings › Keyboard Shortcuts)",
-            "PC Server v2.7.1: rate-limited UDP discovery probe log lines (once per 30 s per LAN IP) and suppressed noisy local/virtual-adapter self-echoes so Connection Logs stay focused on real connections, clipboard actions, and file transfers",
         )),
         Release(138, "1.77.0", "2026-12-28", listOf(
             "Added encrypted PC Share (Clipboard, Links & Multi-File Transfer) for Wi-Fi PCs (requires PC Server v2.7.0+): tap the new Share shortcut (with Share icon) on the Top Bar to Paste on PC, Send to PC Clipboard, Send to Phone Clipboard, Open Links on either device, or Choose Files to Send — with strict plain-text-only clipboard handling, unobtrusive char/line counts on overflowing previews, an in-flow non-blocking progress bar, and a background Foreground Service so uploads survive minimizing the app or locking the screen",
-            "Upgraded PC Server to v2.7.0 (Windows, macOS & Linux): flat divider-grouped tray menu with clearer PC IP labeling, Open/Choose Share Folder (defaults to Downloads/TVPower), Disable Sharing toggle, live active transfer cancellation, 1-click Windows Service + tray upgrade handoff, fast dead-peer/reboot stall recovery with interrupted-transfer notifications & automatic .part cleanup, and privacy-safe clipboard/transfer logs",
             "Battery & thermal optimizations: zero-allocation native Conscrypt ChaCha20-Poly1305 file streaming, demand-driven LowLatencyWifi (auto-releases after 10 s idle and drops during bulk uploads in favor of cooler HIGH_PERF Wi-Fi), cached 120 Hz UDP HMAC tags, and throttled transfer UI/notification updates",
         )),
         Release(137, "1.76.3", "2026-12-28", listOf(

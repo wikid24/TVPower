@@ -7,11 +7,12 @@ on:
       - 'release-*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-pc-windows:
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -32,6 +33,7 @@ jobs:
 
   build-pc-linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -47,7 +49,8 @@ jobs:
           echo "Building PC Server v${SERVER_VER} for Linux x86_64"
           cargo test
           cargo build --release
-          chmod +x packaging/build-linux-packages.sh
+          chmod +x packaging/build-linux-packages.sh packaging/e2e-smoke.py
+          python3 packaging/e2e-smoke.py self-test --bin ./target/release/tvpower-server
           ./packaging/build-linux-packages.sh "${SERVER_VER}" target/release/tvpower-server dist
 
       - name: Upload Linux PC Server packages
@@ -58,6 +61,7 @@ jobs:
 
   build-pc-macos:
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -92,6 +96,9 @@ jobs:
   release:
     needs: [build-pc-windows, build-pc-linux, build-pc-macos]
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -114,48 +121,46 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Check signing keystore
-        id: sign
+      - name: Prepare release signing keystore (fail closed if missing)
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$GITHUB_WORKSPACE/lgpower.keystore"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Release signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) are required. Refusing to publish an unsigned/debug APK."
+            exit 1
           fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/lgpower.keystore"
+          chmod 600 "$RUNNER_TEMP/lgpower.keystore"
 
       - name: Make gradlew executable
         run: chmod +x gradlew
 
       - name: Run Android unit tests
-        run: |
-          for i in 1 2 3; do
-            ./gradlew :app:testDebugUnitTest --stacktrace && break
-            [ "$i" -eq 3 ] && exit 1
-            echo "Attempt $i failed — retrying in 15s..."
-            sleep 15
-          done
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
 
-      - name: Build release APK + AAB
-        if: steps.sign.outputs.signed == 'true'
+      - name: Build signed release APK + AAB
         env:
-          KEYSTORE_PATH: ${{ github.workspace }}/lgpower.keystore
+          KEYSTORE_PATH: ${{ runner.temp }}/lgpower.keystore
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          for i in 1 2 3; do
-            ./gradlew assembleRelease bundleRelease && break
-            [ "$i" -eq 3 ] && exit 1
-            echo "Attempt $i failed — retrying in 15s..."
-            sleep 15
-          done
+        run: ./gradlew assembleRelease bundleRelease
 
-      - name: Build debug APK (fallback when release keystore secret is not configured)
-        if: steps.sign.outputs.signed != 'true'
-        run: ./gradlew assembleDebug
+      - name: Verify release APK signature
+        run: |
+          APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n1)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
+          else
+            jarsigner -verify -strict app/build/outputs/apk/release/app-release.apk
+          fi
+
+      - name: Clean up signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/lgpower.keystore"
 
       - name: Download PC Server artifacts
         uses: actions/download-artifact@v4
@@ -168,12 +173,8 @@ jobs:
           ANDROID_VER: ${{ steps.versions.outputs.android }}
         run: |
           mkdir -p release-artifacts
-          if [ "${{ steps.sign.outputs.signed }}" = "true" ]; then
-            cp app/build/outputs/apk/release/app-release.apk "release-artifacts/tvpower-android-${ANDROID_VER}.apk"
-            cp app/build/outputs/bundle/release/app-release.aab "release-artifacts/tvpower-android-${ANDROID_VER}.aab"
-          else
-            cp app/build/outputs/apk/debug/app-debug.apk "release-artifacts/tvpower-android-${ANDROID_VER}.apk"
-          fi
+          cp app/build/outputs/apk/release/app-release.apk "release-artifacts/tvpower-android-${ANDROID_VER}.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "release-artifacts/tvpower-android-${ANDROID_VER}.aab"
 
       - name: Build unified release notes
         env:
@@ -185,7 +186,14 @@ jobs:
           android_ver = os.environ["ANDROID_VER"]
           server_ver = os.environ["SERVER_VER"]
           src = open("app/src/main/java/com/nic/lgpower/core/update/ReleaseNotes.kt", encoding="utf-8").read()
-          m = re.search(r'Release\(\s*\d+,\s*"([^"]+)",\s*"([^"]+)",\s*listOf\((.*?)\)\)', src, re.S)
+          m = re.search(
+              rf'Release\(\s*\d+,\s*"({re.escape(android_ver)})",\s*"([^"]+)",\s*listOf\((.*?)\)\)',
+              src,
+              re.S,
+          )
+          if not m:
+              print(f"::warning::ReleaseNotes.kt has no entry for Android v{android_ver}; falling back to latest entry.")
+              m = re.search(r'Release\(\s*\d+,\s*"([^"]+)",\s*"([^"]+)",\s*listOf\((.*?)\)\)', src, re.S)
           srv_notes = []
           srv_date = ""
           if os.path.exists("pc-server/CHANGELOG.md"):
@@ -195,11 +203,11 @@ jobs:
                   chg,
                   re.M | re.S,
               )
-              if not sm:
-                  sm = re.search(r"^## v[^\s]+(?:\s*\(([^)]+)\))?\s*\n(.*?)(?=^## |\Z)", chg, re.M | re.S)
               if sm:
                   srv_date = (sm.group(1) or "").strip()
                   srv_notes = [ln.strip()[2:].strip() for ln in sm.group(2).splitlines() if ln.strip().startswith("- ")]
+              else:
+                  print(f"::warning::pc-server/CHANGELOG.md has no section for v{server_ver}; omitting stale PC Server notes.")
           with open("release_notes.md", "w", encoding="utf-8") as f:
               f.write(f"## TV Power — Android v{android_ver} & PC Server v{server_ver}\n\n")
               f.write(f"- **Android App:** v{android_ver}\n")

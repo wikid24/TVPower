@@ -21,8 +21,8 @@ android {
         applicationId "com.nic.lgpower"
         minSdk 26
         targetSdk 36
-        versionCode 139
-        versionName "1.77.1"
+        versionCode 140
+        versionName "1.77.2"
     }
 
     androidResources {
@@ -58,7 +58,7 @@ android {
     buildTypes {
         debug {
             pseudoLocalesEnabled true
-            if (hasReleaseKeystore) {
+            if (hasReleaseKeystore && System.getenv("CI") == null) {
                 signingConfig signingConfigs.release
             }
         }

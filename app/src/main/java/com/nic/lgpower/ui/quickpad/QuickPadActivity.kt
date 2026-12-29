@@ -113,10 +113,13 @@ class QuickPadActivity : ComponentActivity() {
     private var shieldMouseImeShowCallback: ((String, String) -> Unit)? = null
     private var shieldStatusCallback: ((ShieldClient.Status) -> Unit)? = null
     private var shieldImeShowCallback: ((String, String) -> Unit)? = null
+    @Volatile private var listenerGen: Int = 0
     private var lastAutoOpenedShieldImeKey: String? = null
     private var lgClientCache: Pair<String, WebOsClient>? = null
     private var shieldClientCache: Pair<String, ShieldClient>? = null
+    private var airMouseHostInitialized = false
     private val airMouseHost: com.nic.lgpower.ui.gestures.AirMouseSessionHost by lazy {
+        airMouseHostInitialized = true
         com.nic.lgpower.ui.gestures.AirMouseSessionHost(
             activity = this,
             isTranslucent = true,
@@ -360,7 +363,23 @@ class QuickPadActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        airMouseHost.setFocusPaused(!hasFocus)
+        if (airMouseHostInitialized) {
+            airMouseHost.setFocusPaused(!hasFocus)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 405 && ::targetDevice.isInitialized &&
+            BluetoothHidClient.hasConnectPermission(this)
+        ) {
+            warmTargetConnection(forceReconnect = true)
+        }
     }
 
     override fun onPause() {
@@ -392,6 +411,7 @@ class QuickPadActivity : ComponentActivity() {
     }
 
     private fun detachPcStateListeners() {
+        listenerGen++
         btStateCallback?.let { cb ->
             val bt = BluetoothHidClient.getInstance(this)
             bt.removeStateListener(cb)
@@ -752,13 +772,17 @@ class QuickPadActivity : ComponentActivity() {
                 } else {
                     setHeaderStatus(getString(R.string.quickpad_connecting_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTING)
                 }
+                val reconnectGen = listenerGen
                 AppExecutors.io {
                     if (forceReconnect) {
                         shield.disconnect()
-                        shield.onStatusChanged = stCb
-                        shield.onImeShowRequested = imeShowCb
+                        if (listenerGen == reconnectGen && !isFinishing && !isDestroyed) {
+                            shield.onStatusChanged = stCb
+                            shield.onImeShowRequested = imeShowCb
+                        }
                         mouse?.disconnect()
                     }
+                    if (listenerGen != reconnectGen || isFinishing || isDestroyed) return@io
                     shield.resumeConnection(forceStart = true)
                     mouse?.connectIfPaired(dev.ip)
                     val ready = shield.ensureReady(2_500L) || mouse?.isReadyFor(dev.ip) == true

@@ -693,17 +693,17 @@ static COMBASE_API: OnceLock<Option<CombaseApi>> = OnceLock::new();
 
 fn load_combase() -> Option<CombaseApi> {
     *COMBASE_API.get_or_init(|| unsafe {
-        let dll = to_wide("combase.dll");
+        let dll = to_wide(&super::ffi::system32_exe("combase.dll").to_string_lossy());
         let h = LoadLibraryW(dll.as_ptr());
         if h.is_null() {
             return None;
         }
-        let p_init = GetProcAddress(h, b"RoInitialize\0".as_ptr());
-        let p_uninit = GetProcAddress(h, b"RoUninitialize\0".as_ptr());
-        let p_factory = GetProcAddress(h, b"RoGetActivationFactory\0".as_ptr());
-        let p_create = GetProcAddress(h, b"WindowsCreateStringReference\0".as_ptr());
-        let p_buf = GetProcAddress(h, b"WindowsGetStringRawBuffer\0".as_ptr());
-        let p_del = GetProcAddress(h, b"WindowsDeleteString\0".as_ptr());
+        let p_init = GetProcAddress(h, c"RoInitialize".as_ptr().cast::<u8>());
+        let p_uninit = GetProcAddress(h, c"RoUninitialize".as_ptr().cast::<u8>());
+        let p_factory = GetProcAddress(h, c"RoGetActivationFactory".as_ptr().cast::<u8>());
+        let p_create = GetProcAddress(h, c"WindowsCreateStringReference".as_ptr().cast::<u8>());
+        let p_buf = GetProcAddress(h, c"WindowsGetStringRawBuffer".as_ptr().cast::<u8>());
+        let p_del = GetProcAddress(h, c"WindowsDeleteString".as_ptr().cast::<u8>());
         if p_init.is_null()
             || p_uninit.is_null()
             || p_factory.is_null()

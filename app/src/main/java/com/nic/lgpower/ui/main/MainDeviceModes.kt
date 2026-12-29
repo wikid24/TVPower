@@ -247,6 +247,9 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     activeMediaLibraryDialog?.dismiss()
     activeMediaLibraryDialog = null
     dismissPcSharingDialogs()
+    smartHomePanel?.dismissFloatingDropDock()
+    stopMediaNowPlayingTicker()
+    stopShieldVoiceSearch(cancelOnTv = false)
     stopAirMouse()
     exitTouchpadFn?.invoke()
     numpadDialog?.dismiss()
@@ -657,7 +660,7 @@ internal fun MainActivity.applyDeviceMode() {
 
         mediaRow.visibility = View.GONE
         colorRowOpen = false
-    } else if (fireTvMode || kodiMode || plexMode || jellyfinMode) {
+    } else if (fireTvMode || appleTvMode || kodiMode || plexMode || jellyfinMode) {
         // Streaming box / media center: unified single bottom row (Rew / Play-Pause / FF + device extras)
         v<View>(R.id.touchpad_col).visibility = View.VISIBLE
         v<View>(R.id.dpad_btn_col).visibility = View.GONE
@@ -831,6 +834,7 @@ internal fun MainActivity.showRenameDialog(tv: TvStore.Tv) {
         }
         .setNegativeButton(R.string.common_cancel, null)
         .create()
+    if (isFinishing || isDestroyed) return
     com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
     com.nic.lgpower.ui.views.UiKit.styleAlertDialog(dialog, theme)

@@ -809,9 +809,9 @@ impl InputBackend for SessionAgentBackend {
         super::sharing_win::default_windows_share_dir()
     }
 
-    fn enter_share_fs_context(&self) -> Option<Box<dyn std::any::Any>> {
+    fn enter_share_fs_context(&self) -> Result<Option<Box<dyn std::any::Any>>, (u8, String)> {
         super::sharing_win::UserImpersonationGuard::enter_active_console_user()
-            .map(|g| Box::new(g) as Box<dyn std::any::Any>)
+            .map(|opt| opt.map(|g| Box::new(g) as Box<dyn std::any::Any>))
     }
 
     fn read_clipboard(&self) -> Result<Option<String>, (u8, String)> {

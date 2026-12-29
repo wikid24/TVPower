@@ -15,8 +15,9 @@ concurrency:
 
 jobs:
   android-tests:
-    name: Android Unit & UI Smoke Tests
+    name: Android Unit, Lint & Release R8 Check
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -34,20 +35,18 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit & Robolectric UI smoke tests
-        run: |
-          for i in 1 2 3; do
-            ./gradlew :app:testDebugUnitTest --stacktrace && break
-            [ "$i" -eq 3 ] && exit 1
-            echo "Attempt $i failed — retrying in 15s..."
-            sleep 15
-          done
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
 
-      - name: Verify debug APK builds
-        run: ./gradlew :app:assembleDebug
+      - name: Run Android Lint
+        run: ./gradlew :app:lintDebug
+
+      - name: Verify debug & release (R8) APKs compile
+        run: ./gradlew :app:assembleDebug :app:assembleRelease
 
   pc-server-tests:
-    name: PC Companion Server Tests (Rust)
+    name: PC Companion Server Tests (Linux Rust)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: pc-server
@@ -57,6 +56,8 @@ jobs:
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
@@ -65,3 +66,33 @@ jobs:
 
       - name: Run cargo test
         run: cargo test
+
+      - name: Run cargo clippy
+        run: cargo clippy --all-targets
+
+  pc-server-windows:
+    name: PC Companion Server Tests (Windows Rust)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: pc-server
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pc-server
+
+      - name: Run cargo test & release check
+        run: |
+          cargo test
+          cargo check --release
+          cargo clippy --all-targets

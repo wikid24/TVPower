@@ -672,47 +672,7 @@ class SettingsActivity : ComponentActivity() {
         val theme = ThemeManager.getActiveTheme(this)
         ThemeManager.applyToRoot(findViewById(R.id.settings_root), theme)
         SystemBars.styleWindow(this, theme)
-        val trackCsl = ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-            intArrayOf(theme.switchTrackOn, theme.switchTrackOff)
-        )
-        val thumbCsl = ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-            intArrayOf(theme.switchThumbOn, theme.switchThumbOff)
-        )
-        listOf(
-            R.id.switch_channel_pill,
-            R.id.switch_fullscreen_touchpad,
-            R.id.switch_touchpad_haptic,
-            R.id.switch_show_air_mouse,
-            R.id.switch_pc_show_air_mouse,
-            R.id.switch_swipe_pad_haptic,
-            R.id.switch_show_volume_buttons,
-            R.id.switch_volume_swipe,
-            R.id.switch_show_channel_buttons,
-            R.id.switch_show_brightness_slider,
-            R.id.switch_brightness_swipe,
-            R.id.switch_keep_screen_on,
-            R.id.switch_swap_pills,
-            R.id.switch_accent_ok_button,
-            R.id.switch_pc_couch_mode,
-            R.id.switch_pc_show_mouse_buttons,
-            R.id.switch_pc_landscape_swap,
-            R.id.switch_pc_show_audio,
-            R.id.switch_pc_show_gamepad,
-            R.id.switch_shortcut_style,
-            R.id.switch_hdmi_auto_switch,
-            R.id.switch_mini_remote_enabled,
-            R.id.switch_mini_remote_dpad,
-            R.id.switch_qa_auto_hide_away,
-            R.id.switch_bt_widget_keep_connected,
-            R.id.switch_auto_check_updates,
-        ).forEach { id ->
-            val sw = findViewById<Switch>(id) ?: return@forEach
-            sw.trackTintList = trackCsl
-            sw.thumbTintList = thumbCsl
-        }
-        val chevronTint = if (theme.statusBarLightIcons) 0xFFAAAAAA.toInt() else 0xFF555555.toInt()
+        val chevronTint = ColorUtil.withAlpha(theme.secondaryText, 0x99)
         findViewById<Button>(R.id.btn_load_apps)
             ?.compoundDrawableTintList = ColorStateList.valueOf(chevronTint)
         hubController.applyTheme(theme)

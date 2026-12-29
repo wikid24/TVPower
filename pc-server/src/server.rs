@@ -92,8 +92,9 @@ pub trait InputBackend: Send + Sync + 'static {
     }
     /// Optional RAII filesystem security context guard (e.g. Windows Service impersonating the active
     /// desktop user so received files inherit the desktop user's ACLs and respect user permissions).
-    fn enter_share_fs_context(&self) -> Option<Box<dyn std::any::Any>> {
-        None
+    /// Returns `Err` (fail-closed) if Service Mode cannot impersonate a logged-in desktop user.
+    fn enter_share_fs_context(&self) -> Result<Option<Box<dyn std::any::Any>>, (u8, String)> {
+        Ok(None)
     }
     /// Reads plain UTF-8 text from the desktop user's clipboard (`Ok(None)` if empty/non-text).
     fn read_clipboard(&self) -> Result<Option<String>, (u8, String)> {
@@ -338,12 +339,13 @@ pub fn start_server_with_sharing_overrides(
     ));
     sharing.apply_cli_overrides(&sharing_overrides);
     if sharing.is_enabled() {
-        let _fs_guard = backend.enter_share_fs_context();
-        if let Ok(dir) = sharing.resolve_share_dir() {
-            if dir.exists() {
-                let swept = cleanup_orphan_part_files(&dir);
-                if swept > 0 {
-                    log.push(format!("Cleaned up {} orphaned partial transfer file(s).", swept));
+        if let Ok(_fs_guard) = backend.enter_share_fs_context() {
+            if let Ok(dir) = sharing.resolve_share_dir() {
+                if dir.exists() {
+                    let swept = cleanup_orphan_part_files(&dir);
+                    if swept > 0 {
+                        log.push(format!("Cleaned up {} orphaned partial transfer file(s).", swept));
+                    }
                 }
             }
         }
@@ -1878,10 +1880,12 @@ fn handle_transfer_session(
                 }
                 if !sharing.is_enabled() {
                     let _ = write_file_ack(stream, &mut cipher, SHARING_ERR_DISABLED, 0, abort_code_message(SHARING_ERR_DISABLED));
+                    pc_cancelled_all = true;
                     break;
                 }
                 if sharing.is_cancel_all_requested() {
                     let _ = write_file_ack(stream, &mut cipher, SHARING_ERR_CANCELLED_ALL_BY_PC, 0, abort_code_message(SHARING_ERR_CANCELLED_ALL_BY_PC));
+                    pc_cancelled_all = true;
                     break;
                 }
                 if files_started_in_session >= MAX_FILES_PER_TRANSFER_SESSION {
@@ -1908,7 +1912,14 @@ fn handle_transfer_session(
                 let sanitized = sanitize_filename(raw_name);
                 let is_custom = sharing.is_custom_dir();
                 let (dir, part) = {
-                    let _fs_guard = backend.enter_share_fs_context();
+                    let _fs_guard = match backend.enter_share_fs_context() {
+                        Ok(g) => g,
+                        Err((code, msg)) => {
+                            log.push(format!("File transfer rejected ({}): {}", sanitized, msg));
+                            let _ = write_file_ack(stream, &mut cipher, code, 0, &msg);
+                            continue;
+                        }
+                    };
                     let dir = match sharing.resolve_share_dir() {
                         Ok(d) => d,
                         Err((code, msg)) => {
@@ -2177,9 +2188,12 @@ fn handle_transfer_session(
                 let elapsed_secs = cur.started_at.elapsed().as_secs_f64();
                 let batch_idx = cur.batch_index;
                 let batch_tot = cur.batch_total;
-                let commit_res = {
-                    let _fs_guard = backend.enter_share_fs_context();
-                    cur.part.commit(&cur.sanitized_name)
+                let commit_res = match backend.enter_share_fs_context() {
+                    Ok(_fs_guard) => cur.part.commit(&cur.sanitized_name),
+                    Err((code, msg)) => {
+                        drop(cur.part);
+                        Err((code, msg))
+                    }
                 };
                 match commit_res {
                     Ok(saved_name) => {

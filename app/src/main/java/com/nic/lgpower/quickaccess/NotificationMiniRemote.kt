@@ -217,7 +217,7 @@ object NotificationMiniRemote {
 
         val targetId = QuickAccessPrefs.getMiniRemoteTargetId(prefs)
         val caps = DeviceCapabilities.forDevice(target)
-        val accentColor = DeviceCapabilities.badgeColor(target)
+        val accentColor = TvStore.effectiveAccent(target) ?: DeviceCapabilities.badgeColor(target)
         val buttons = QuickAccessPrefs.MiniAction.effectiveButtonsFor(
             QuickAccessPrefs.getMiniRemoteButtons(prefs),
             target,

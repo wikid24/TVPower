@@ -696,7 +696,7 @@ class MainActivity : ComponentActivity() {
             setupPcModeControls()
             pcControlsInitialized = true
         }
-        v<View>(R.id.status_dot).setOnClickListener {
+        (vOrNull<View>(R.id.status_dot_hit) ?: v<View>(R.id.status_dot)).setOnClickListener {
             when {
                 noDeviceMode -> startActivity(
                     android.content.Intent(this, SetupActivity::class.java)

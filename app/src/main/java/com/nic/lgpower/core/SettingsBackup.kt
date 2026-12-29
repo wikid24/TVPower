@@ -374,14 +374,19 @@ object SettingsBackup {
         runCatching { com.nic.lgpower.devices.jellyfin.JellyfinClient.clearSessionCache() }
         runCatching { SmartDriverRegistry.closeAll() }
 
-        val ok = applyPrefs(prefs, backup.prefs, currentVersionCode)
-        if (ok) {
-            TvStore.invalidateCache()
-            // Repair active_tv <-> live prefs consistency immediately after bulk restore
-            val active = TvStore.active(prefs) ?: TvStore.list(prefs).firstOrNull()
-            if (active != null) {
-                TvStore.switchTo(prefs, active.id)
+        val ok = synchronized(TvStore) {
+            val applied = applyPrefs(prefs, backup.prefs, currentVersionCode)
+            if (applied) {
+                TvStore.invalidateCache()
+                // Repair active_tv <-> live prefs consistency immediately after bulk restore
+                val active = TvStore.active(prefs) ?: TvStore.list(prefs).firstOrNull()
+                if (active != null) {
+                    TvStore.switchTo(prefs, active.id)
+                }
             }
+            applied
+        }
+        if (ok) {
             val restoredLang = prefs.getString(AppLocaleManager.PREF_APP_LANGUAGE, AppLocaleManager.TAG_SYSTEM)
             runCatching { AppLocaleManager.applyRestoredTag(appCtx, restoredLang) }
             runCatching { WidgetConnectionStatus.clearCache() }
@@ -393,6 +398,8 @@ object SettingsBackup {
         }
         return ok
     }
+
+    private const val MAX_RESTORE_PREF_ENTRIES = 2_000
 
     /** Pure-JVM preference replacement helper (unit-testable with any SharedPreferences impl). */
     internal fun applyPrefs(
@@ -416,8 +423,11 @@ object SettingsBackup {
                 }
             }
         }
+        var appliedCount = 0
         for ((key, value) in entries) {
+            if (appliedCount >= MAX_RESTORE_PREF_ENTRIES) break
             if (isExcludedKey(key) || !isSafePrefKey(key)) continue
+            appliedCount++
             when (value) {
                 is PrefValue.Str -> if (value.value.length <= MAX_PREF_STRING_LEN) ed.putString(key, value.value)
                 is PrefValue.Bool -> ed.putBoolean(key, value.value)

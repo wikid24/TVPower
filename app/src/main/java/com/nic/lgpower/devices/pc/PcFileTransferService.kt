@@ -83,6 +83,7 @@ class PcFileTransferService : Service() {
         super.attachBaseContext(AppLocaleManager.wrapContext(newBase))
     }
 
+    private val serviceStateLock = Any()
     private val workerRunning = AtomicBoolean(false)
     private val wifiLost = AtomicBoolean(false)
     private val timedOut = AtomicBoolean(false)
@@ -94,10 +95,13 @@ class PcFileTransferService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        lastStartId = startId
+        synchronized(serviceStateLock) {
+            lastStartId = startId
+        }
         if (intent?.action == ACTION_CANCEL_ALL) {
             PcFileTransferManager.cancelAll()
-            if (!workerRunning.get()) {
+            val shouldStop = synchronized(serviceStateLock) { !workerRunning.get() }
+            if (shouldStop) {
                 PcFileTransferManager.dismiss(applicationContext)
                 stopSelfResult(startId)
             }
@@ -126,6 +130,14 @@ class PcFileTransferService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onDestroy() {
+        if (workerRunning.get()) {
+            PcFileTransferManager.cancelAll()
+            runCatching { PcFileTransferManager.activeSocket?.close() }
+        }
+        super.onDestroy()
+    }
+
     // Android 14+ (API 34) and Android 15+ (API 35) `dataSync` foreground service timeout callbacks
     override fun onTimeout(startId: Int) {
         handleSystemFgsTimeout(startId)
@@ -148,10 +160,12 @@ class PcFileTransferService : Service() {
     }
 
     private fun spawnWorkerIfIdle() {
-        if (workerRunning.compareAndSet(false, true)) {
-            Thread({ runTransferWorker() }, "tvp-file-xfer").apply {
-                isDaemon = true
-                start()
+        synchronized(serviceStateLock) {
+            if (workerRunning.compareAndSet(false, true)) {
+                Thread({ runTransferWorker() }, "tvp-file-xfer").apply {
+                    isDaemon = true
+                    start()
+                }
             }
         }
     }
@@ -229,7 +243,12 @@ class PcFileTransferService : Service() {
                     initialIp = initialSnap.ip,
                     mac = initialSnap.mac,
                     token = initialSnap.token,
-                    onSocketCreated = { created -> PcFileTransferManager.activeSocket = created },
+                    onSocketCreated = { created ->
+                        PcFileTransferManager.activeSocket = created
+                        if (PcFileTransferManager.cancelAllRequested.get()) {
+                            runCatching { created.close() }
+                        }
+                    },
                 )
             } catch (e: Exception) {
                 if (PcFileTransferManager.cancelAllRequested.get()) {
@@ -365,19 +384,31 @@ class PcFileTransferService : Service() {
                     cur.copy(running = false, bytesPerSec = 0L)
                 } else cur
             }
-            workerRunning.set(false)
+            var respawn = false
+            var stopId = -1
+            synchronized(serviceStateLock) {
+                workerRunning.set(false)
+                val latest = PcFileTransferManager.currentState()
+                if (!timedOut.get() && latest.running && latest.items.any { it.status == PcFileTransferManager.FileStatus.QUEUED }) {
+                    respawn = true
+                } else {
+                    stopId = lastStartId
+                }
+            }
             HeadlessIdleReaper.onBackgroundCommandFinished(applicationContext)
 
-            // Guard worker-exit vs new-enqueue race: if new QUEUED work arrived right as we exited, re-spawn!
-            val latest = PcFileTransferManager.currentState()
-            if (!timedOut.get() && latest.running && latest.items.any { it.status == PcFileTransferManager.FileStatus.QUEUED }) {
+            // Guard worker-exit vs new-enqueue race atomically via serviceStateLock
+            if (respawn) {
                 spawnWorkerIfIdle()
             } else {
-                stopForegroundCompat()
-                if (lastStartId >= 0) {
-                    stopSelfResult(lastStartId)
-                } else {
-                    stopSelf()
+                val stillIdle = synchronized(serviceStateLock) { !workerRunning.get() && lastStartId == stopId }
+                if (stillIdle) {
+                    stopForegroundCompat()
+                    if (stopId >= 0) {
+                        stopSelfResult(stopId)
+                    } else {
+                        stopSelf()
+                    }
                 }
             }
         }

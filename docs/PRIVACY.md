@@ -36,6 +36,7 @@ TV Power includes an optional, account-free Backup & Restore feature. Backup fil
 - **Voice Search microphone (NVIDIA Shield):** If you grant microphone permission and tap **Voice** on NVIDIA Shield, live 8 kHz PCM audio is streamed directly over mutual-TLS (`port 6466`) to your own Shield while the listening sheet is open, and stops immediately when you finish, dismiss, or leave the app. Audio is never saved to disk or sent to any developer server.
 - **Infrared (IR):** On phones with an IR blaster, optional IR codes (such as power, OK, or service menu codes) are transmitted directly from the phone to your TV.
 - **Keyboard input:** Text typed into TV or PC keyboard fields is sent directly to the target device's active input and is not logged or retained by the app.
+- **PC Share (Clipboard, Links & Files):** Only when you explicitly open **Share** on a paired Wi-Fi PC and tap an action, TV Power reads plain-text content from Android's clipboard (capped at 60 KB, plain text only) or streams files you select via Android's document picker directly to your PC over ChaCha20-Poly1305 encrypted LAN. Clipboard text and file contents are never logged, retained by the app, or sent off your local network.
 
 ---
 
@@ -49,7 +50,7 @@ TV Power does not send telemetry, usage statistics, or crash reports, and all de
 
 ## Optional TV Power PC Server (Windows, macOS & Linux)
 
-If you use the optional open-source **TV Power PC Server** for Wi-Fi PC control, it runs entirely on your local network with no accounts, analytics, or external servers. Authorized phone pairing tokens are stored locally on your PC and can be cleared anytime from the server tray menu.
+If you use the optional open-source **TV Power PC Server** for Wi-Fi PC control, it runs entirely on your local network with no accounts, analytics, or external servers. Authorized phone pairing tokens are stored locally on your PC and can be cleared anytime from the server tray menu. Received PC Share files are saved directly to your chosen local Share Folder (`Downloads/TVPower` by default), and clipboard/file sharing can be disabled anytime via **Disable Sharing**.
 
 ---
 
@@ -64,7 +65,7 @@ If you use the optional open-source **TV Power PC Server** for Wi-Fi PC control,
 | `TRANSMIT_IR` | Send optional infrared codes on phones equipped with an IR blaster. |
 | `VIBRATE` | Provide optional haptic feedback for button presses, touchpad, and swipe pad. |
 | `WAKE_LOCK` | Keep Wi-Fi/screen responsive during active remote sessions and support the optional *Keep screen on* setting. |
-| `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_CONNECTED_DEVICE` | Keep the optional Bluetooth PC widget bridge responsive when enabled in Settings (automatically stops when disconnected or away from home). |
+| `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_CONNECTED_DEVICE` / `FOREGROUND_SERVICE_DATA_SYNC` | Keep the optional Bluetooth PC widget bridge responsive (`connectedDevice`) when enabled in Settings, and keep user-initiated encrypted PC file transfers running reliably (`dataSync`) while the app is minimized or the screen is locked (both stop automatically once finished or disconnected). |
 | `REQUEST_INSTALL_PACKAGES` | Launch Android's package installer when you choose to install a verified in-app update from GitHub Releases. |
 | `POST_NOTIFICATIONS` | Display the optional **Lock Screen Remote** notification when enabled by you in Settings. |
 

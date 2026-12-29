@@ -13,13 +13,13 @@ A tiny, zero-dependency native Rust companion server that lets **TV Power** cont
 - **Optional One-Time Service Setup (Full System Control):**
   - **Windows:** Accept the brief first-run prompt or click the tray icon → **Install Windows Service (One-Time Setup)**. This asks for admin permission once and then runs automatically on every boot with no further prompts, allowing your phone to control apps that require administrator rights, UAC admin prompts, and the Windows login screen while automatically keeping the non-elevated taskbar tray icon alive via a built-in watchdog (with 1-click **Uninstall Windows Service**).
   - **Linux:** Native `.deb`, Arch `.pkg.tar.zst`, and `.rpm` packages install `/usr/lib/udev/rules.d/99-tvpower-uinput.rules` and `tvpower-server.service` — enable system-wide Wayland/X11 `/dev/uinput` support anytime with `sudo systemctl enable --now tvpower-server.service`.
-- **Audio Output Switcher, Now Playing & Hybrid Gamepad:** Switch default Windows Core Audio / Linux PipeWire & PulseAudio playback outputs with live volume/mute sync, stream live Now Playing metadata (WinRT GSMTC on Windows, `playerctl` on Linux), and use your phone as a virtual Xbox 360 controller (optional ViGEmBus driver on Windows, built-in `/dev/uinput` on Linux) or zero-driver KB+Mouse gamepad.
-- **Hardware-level keyboard & fast text editing:** Uses PS/2 hardware scan codes (Windows) and `uinput`/`XTest` (Linux) with live Caps Lock & Scroll Lock state streaming, simultaneous key holds (`OP_KEY_STATE`), and paced batched cursor/backspace repeats (`OP_KEY_REPEAT`).
-- **Tray Controls, Localization, Pairing Protection & Diagnostics (Windows):** Automatic English & French localization, reorganized tray menu with ViGEmBus driver detection & download link, auto-closing 6-digit PIN dialog with **Decline (15m)**, **Lock New Pairings**, per-IP rate limiting, fullscreen focus protection, Start/Stop Server, Allow/Remove Windows Firewall Rules, Start on Windows Boot, Check for Updates, and live Connection Logs viewer.
+- **Audio Output Switcher, Now Playing & Hybrid Gamepad:** Switch default Windows Core Audio / macOS CoreAudio / Linux PipeWire & PulseAudio playback outputs with live volume/mute sync, stream live Now Playing metadata (WinRT GSMTC on Windows, `playerctl` on Linux), and use your phone as a virtual Xbox 360 controller (optional ViGEmBus driver on Windows, built-in `/dev/uinput` on Linux) or zero-driver KB+Mouse gamepad (all OSes including macOS).
+- **Hardware-level keyboard & fast text editing:** Uses PS/2 hardware scan codes (Windows), CoreGraphics `kVK_*` + Unicode injection (macOS), and `uinput`/`XTest` (Linux) with live Caps Lock & Scroll Lock state streaming, simultaneous key holds (`OP_KEY_STATE`), and paced batched cursor/backspace repeats (`OP_KEY_REPEAT`).
+- **Tray Controls, Localization, Pairing Protection & Diagnostics:** Automatic English & French localization across Windows, macOS, and Linux, reorganized tray/menu-bar menus with PC IP & ViGEmBus status, auto-closing 6-digit PIN dialog with **Decline (15m)**, **Lock New Pairings**, per-IP rate limiting, fullscreen focus protection, Start/Stop Server, Allow/Remove Windows Firewall Rules, Start on Boot/Login, Check for Updates, and live Connection Logs viewer.
 
 ## Installing Prebuilt Packages
 
-Download from the [GitHub Releases](../../releases/latest) page:
+Download from the [GitHub Releases](https://github.com/wikid24/TVPower/releases/latest) page:
 
 | Platform / Distro | Package | Install Command |
 |---|---|---|
@@ -54,5 +54,5 @@ cargo build --release
 
 To build all Linux packages locally on Ubuntu/Debian:
 ```bash
-./packaging/build-linux-packages.sh 2.7.0 target/release/tvpower-server dist
+./packaging/build-linux-packages.sh 2.7.2 target/release/tvpower-server dist
 ```

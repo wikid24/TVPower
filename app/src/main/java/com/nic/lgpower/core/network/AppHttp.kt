@@ -21,10 +21,38 @@ import javax.net.ssl.X509TrustManager
  */
 internal object AppHttp {
 
-    val base: OkHttpClient by lazy { OkHttpClient() }
+    val base: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url
+                if (!url.isHttps && !LanHostValidator.isPrivateLanHost(url.host)) {
+                    throw java.io.IOException("Blocked cleartext HTTP request to non-LAN host: ${url.host}")
+                }
+                chain.proceed(chain.request())
+            }
+            .build()
+    }
 
     /** Standard verified-TLS builder sharing [base]'s dispatcher and connection pool. */
     fun newBuilder(): OkHttpClient.Builder = base.newBuilder()
+
+    /**
+     * DNS wrapper for LAN clients that verifies every resolved IP address is private/local,
+     * preventing `.local` mDNS hostnames from being rebound to public internet IPs via rogue DNS.
+     */
+    private val privateLanDns = object : okhttp3.Dns {
+        override fun lookup(hostname: String): List<java.net.InetAddress> {
+            val resolved = okhttp3.Dns.SYSTEM.lookup(hostname)
+            val privateOnly = resolved.filter { addr ->
+                val raw = addr.hostAddress?.substringBefore('%') ?: return@filter false
+                LanHostValidator.isPrivateLanHost(raw)
+            }
+            if (privateOnly.isEmpty()) {
+                throw java.net.UnknownHostException("Blocked non-LAN DNS resolution for host: $hostname")
+            }
+            return privateOnly
+        }
+    }
 
     private data class LanClientKey(
         val networkHandle: Long,
@@ -41,6 +69,9 @@ internal object AppHttp {
     /**
      * Returns a cached [OkHttpClient] bound to the current active LAN [Network] (or default
      * routing when [targetIp] is on a USB/Wi-Fi tethered interface) with `TCP_NODELAY` enabled.
+     * Redirects are always disabled and both hostname and resolved IP are constrained to private
+     * LAN ranges so custom headers (`X-Plex-Token`, `X-Auth-PSK`, `Authorization`) can never be
+     * redirected off-LAN.
      */
     fun lanClientFor(
         context: Context,
@@ -55,7 +86,7 @@ internal object AppHttp {
         val key = LanClientKey(handle, trustAll, connectTimeoutMs, readTimeoutMs, pingIntervalSecs)
         synchronized(lanCacheLock) {
             lanClientCache[key]?.let { return it }
-            val builder = if (trustAll) newLanTrustAllBuilder() else newBuilder()
+            val builder = newLanBuilder(trustAll)
             val sf = NoDelaySocketFactory(net?.socketFactory ?: SocketFactory.getDefault())
             val built = builder
                 .socketFactory(sf)
@@ -117,22 +148,34 @@ internal object AppHttp {
     }
 
     /**
-     * Builder for strictly private-LAN TV endpoints (LG webOS port 3001, Samsung Tizen port 8002,
-     * Vizio, Jellyfin LAN) that serve local self-signed certificates. Disables HTTP/SSL redirects
-     * and enforces [LanHostValidator.isPrivateLanHost] in an interceptor so trust-all TLS can
-     * never be abused against public internet hosts.
+     * Shared builder for private-LAN endpoints. Always disables HTTP/SSL redirects and enforces
+     * private-LAN host + DNS resolution validation; enables trust-all TLS only when [trustAll]
+     * is true (for local TVs serving self-signed certs).
      */
-    fun newLanTrustAllBuilder(): OkHttpClient.Builder =
+    fun newLanBuilder(trustAll: Boolean = false): OkHttpClient.Builder =
         base.newBuilder()
             .followRedirects(false)
             .followSslRedirects(false)
+            .dns(privateLanDns)
             .addInterceptor { chain ->
                 val host = chain.request().url.host
                 if (!LanHostValidator.isPrivateLanHost(host)) {
-                    throw java.io.IOException("Blocked trust-all TLS request to non-LAN host: $host")
+                    throw java.io.IOException("Blocked LAN request to non-LAN host: $host")
                 }
                 chain.proceed(chain.request())
             }
-            .sslSocketFactory(lanSslContext.socketFactory, lanTrustAllManager)
-            .hostnameVerifier { _, _ -> true }
+            .apply {
+                if (trustAll) {
+                    sslSocketFactory(lanSslContext.socketFactory, lanTrustAllManager)
+                    hostnameVerifier { _, _ -> true }
+                }
+            }
+
+    /**
+     * Builder for strictly private-LAN TV endpoints (LG webOS port 3001, Samsung Tizen port 8002,
+     * Vizio, Jellyfin LAN) that serve local self-signed certificates. Disables HTTP/SSL redirects
+     * and enforces [LanHostValidator.isPrivateLanHost] + private DNS resolution so trust-all TLS
+     * can never be abused against public internet hosts.
+     */
+    fun newLanTrustAllBuilder(): OkHttpClient.Builder = newLanBuilder(trustAll = true)
 }

@@ -37,15 +37,9 @@ fun Activity.showColorPicker(
     val hsv = FloatArray(3).also { Color.colorToHSV(initial, it) }
     var current = initial or 0xFF000000.toInt()
 
+    if (isFinishing || isDestroyed) return
     val dialog = Dialog(this)
     val modalW = (resources.displayMetrics.widthPixels - dp(48f)).coerceAtMost(dp(420f))
-    dialog.window?.apply {
-        setBackgroundDrawableResource(android.R.color.transparent)
-        setLayout(modalW, WindowManager.LayoutParams.WRAP_CONTENT)
-        setGravity(Gravity.CENTER)
-        addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        setDimAmount(0.55f)
-    }
 
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -64,7 +58,8 @@ fun Activity.showColorPicker(
     val satVal = SatValView(this).apply {
         hue = hsv[0]; sat = hsv[1]; value = hsv[2]
     }
-    root.addView(satVal, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(200f)).also {
+    val satValH = minOf(dp(200f), (resources.displayMetrics.heightPixels * 0.30f).toInt().coerceAtLeast(dp(110f)))
+    root.addView(satVal, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, satValH).also {
         it.topMargin = dp(16f)
     })
 
@@ -156,7 +151,19 @@ fun Activity.showColorPicker(
         })
     }
 
-    dialog.setContentView(root)
+    val scroll = android.widget.ScrollView(this).apply {
+        isFillViewport = true
+        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        addView(root)
+    }
+    dialog.setContentView(scroll)
+    dialog.window?.apply {
+        setBackgroundDrawableResource(android.R.color.transparent)
+        setLayout(modalW, WindowManager.LayoutParams.WRAP_CONTENT)
+        setGravity(Gravity.CENTER)
+        addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        setDimAmount(0.55f)
+    }
     com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
 }

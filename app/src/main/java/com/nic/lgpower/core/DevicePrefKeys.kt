@@ -14,6 +14,7 @@ object DevicePrefKeys {
 
     /** Flat per-device keys stored as `"<prefix>_<deviceId>"`. */
     val PER_DEVICE_KEY_PREFIXES: List<String> = listOf(
+        "app_shortcuts",
         "shortcuts",
         "shortcuts_cleared",
         "wake_action",
@@ -58,6 +59,11 @@ object DevicePrefKeys {
         "mini_remote_persistent",
         "plex_client_identifier",
         "vizio_pair_device_id",
+        "shield_client_priv_b64",
+        "shield_client_cert_b64",
+        "shield_client_install_id",
+        "jellyfin_client_device_id",
+        "samsung_client_install_id",
     )
 
     /** Launcher-assigned widget IDs, retired QS tile prefs, V2 pins, and developer demo flags. */
@@ -68,6 +74,7 @@ object DevicePrefKeys {
         "dev_demo_",
         "appletv_creds_",
         "wifi_pc_v2_pin_",
+        "samsung_client_name_",
     )
 
     /** True when [key] is phone-specific or ephemeral and should be skipped by `.tvpower` backups. */

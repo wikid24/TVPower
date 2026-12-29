@@ -8,11 +8,25 @@ use std::path::PathBuf;
 use std::process::Command;
 
 pub fn install_systemd_service() -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let target = PathBuf::from("/usr/local/bin/tvpower-server");
     if exe != target {
-        fs::copy(&exe, &target)
-            .map_err(|e| format!("Failed copying binary to {} (run with sudo): {}", target.display(), e))?;
+        if let Ok(meta) = fs::symlink_metadata(&target) {
+            if meta.file_type().is_symlink() {
+                return Err(format!("Refusing to overwrite symlink at {}", target.display()));
+            }
+        }
+        // Copy to a sibling temp file + chmod 0755 + atomic rename so live upgrades never hit ETXTBSY
+        let tmp = PathBuf::from(format!("/usr/local/bin/.tvpower-server.new.{}", std::process::id()));
+        let _ = fs::remove_file(&tmp);
+        fs::copy(&exe, &tmp)
+            .map_err(|e| format!("Failed copying binary to {} (run with sudo): {}", tmp.display(), e))?;
+        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755));
+        fs::rename(&tmp, &target).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            format!("Failed installing binary to {} (run with sudo): {}", target.display(), e)
+        })?;
     }
 
     // Ensure uinput module loads at boot & desktop users in `input` group can open /dev/uinput
@@ -37,6 +51,9 @@ Type=simple
 ExecStart=/usr/local/bin/tvpower-server --headless
 Restart=always
 RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
 
 [Install]
 WantedBy=multi-user.target

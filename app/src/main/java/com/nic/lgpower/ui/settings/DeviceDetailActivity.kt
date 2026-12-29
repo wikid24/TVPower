@@ -167,6 +167,7 @@ class DeviceDetailActivity : ComponentActivity() {
                     visibility = View.VISIBLE
                     text = btnLabel
                     setOnClickListener {
+                        savedOnExit = true
                         save(isBtPc = isBtPc, isSmartHome = isSmartHome)
                         startActivity(
                             android.content.Intent(this@DeviceDetailActivity, SetupActivity::class.java)
@@ -226,6 +227,7 @@ class DeviceDetailActivity : ComponentActivity() {
         }
 
         findViewById<Button>(R.id.btn_use_tv).setOnClickListener {
+            savedOnExit = true
             save(isBtPc, isSmartHome)
             TvStore.switchTo(prefs, tvId)
             syncQuickAccessAndWidgets()
@@ -261,9 +263,11 @@ class DeviceDetailActivity : ComponentActivity() {
         }
     }
 
+    private var savedOnExit = false
+
     override fun onPause() {
         super.onPause()
-        if (!removed) {
+        if (!removed && !savedOnExit) {
             val current = TvStore.list(prefs).firstOrNull { it.id == tvId }
             save(TvStore.isBtPc(current), TvStore.isSmartHome(current))
             syncQuickAccessAndWidgets()

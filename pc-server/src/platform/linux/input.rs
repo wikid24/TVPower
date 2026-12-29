@@ -1006,16 +1006,42 @@ impl InputBackend for LinuxInputBackend {
         self.gamepad.submit_report(report);
     }
 
+    fn default_share_dir(&self) -> Option<std::path::PathBuf> {
+        // Never fall back to /tmp/TVPower or /root/Downloads when running as root (systemd service)
+        if is_running_as_root() {
+            return None;
+        }
+        Some(crate::sharing::fallback_default_share_dir())
+    }
+
     fn read_clipboard(&self) -> Result<Option<String>, (u8, String)> {
+        if is_running_as_root() {
+            return Err((
+                crate::protocol::SHARING_ERR_DISABLED,
+                "Clipboard sharing is disabled when running as root".to_string(),
+            ));
+        }
         read_linux_clipboard()
     }
 
     fn write_clipboard(&self, text: &str) -> Result<(), (u8, String)> {
+        if is_running_as_root() {
+            return Err((
+                crate::protocol::SHARING_ERR_DISABLED,
+                "Clipboard sharing is disabled when running as root".to_string(),
+            ));
+        }
         write_linux_clipboard(text)
     }
 
     fn open_url(&self, url: &str) -> Result<(), (u8, String)> {
-        use crate::protocol::SHARING_ERR_IO;
+        use crate::protocol::{SHARING_ERR_DISABLED, SHARING_ERR_IO};
+        if is_running_as_root() {
+            return Err((
+                SHARING_ERR_DISABLED,
+                "Opening URLs is disabled when running as root".to_string(),
+            ));
+        }
         let mut cmd = Command::new("xdg-open");
         cmd.arg("--").arg(url);
         if spawn_and_reap(cmd) {
@@ -1028,6 +1054,13 @@ impl InputBackend for LinuxInputBackend {
     fn notify_transfer_event(&self, title: &str, body: &str) {
         super::tray::send_desktop_notification(title, body);
     }
+}
+
+fn is_running_as_root() -> bool {
+    extern "C" {
+        fn geteuid() -> u32;
+    }
+    unsafe { geteuid() == 0 }
 }
 
 fn is_wayland_session() -> bool {

@@ -189,6 +189,41 @@ fun TextView.applyPcShortcutMediaIcon(
     setCompoundDrawablesRelative(null, null, null, null)
 }
 
+/**
+ * Applies a subtle monochrome vector icon next to built-in PC shortcut category headers
+ * (`Top Bar`, `PC Apps & Games`, `Media`, `Miscellaneous`, `Display`, `Power`) for instant
+ * visual scanning across the More sheet, Organize Shortcuts editor, and Landscape pane.
+ */
+fun TextView.applyPcCategoryHeaderIcon(
+    categoryKey: String,
+    tintColor: Int,
+    iconSizeDp: Int = 14,
+) {
+    val iconRes = when (categoryKey) {
+        PcShortcutStore.Category.CUSTOM.key -> R.drawable.ic_android_keyboard
+        PcShortcutStore.PC_APPS_CATEGORY_KEY -> R.drawable.ic_apps
+        PcShortcutStore.Category.MEDIA.key -> R.drawable.ic_media
+        PcShortcutStore.Category.MISC.key -> R.drawable.ic_tune
+        PcShortcutStore.Category.DISPLAY.key -> R.drawable.ic_display
+        PcShortcutStore.Category.POWER.key -> R.drawable.ic_power
+        else -> null
+    }
+    if (iconRes != null) {
+        val icon = ContextCompat.getDrawable(context, iconRes)?.mutate()
+        if (icon != null) {
+            val d = resources.displayMetrics.density
+            val px = (iconSizeDp * d).toInt()
+            icon.setBounds(0, 0, px, px)
+            DrawableCompat.setTint(icon, tintColor)
+            setCompoundDrawablesRelative(icon, null, null, null)
+            compoundDrawablePadding = (6 * d).toInt()
+            gravity = Gravity.CENTER_VERTICAL
+            return
+        }
+    }
+    setCompoundDrawablesRelative(null, null, null, null)
+}
+
 private val PC_MOD_ALIASES: Map<String, Set<String>> = linkedMapOf(
     "Ctrl" to setOf("ctrl", "control", "lctrl"),
     "Shift" to setOf("shift", "lshift"),
@@ -282,6 +317,7 @@ fun Activity.showCustomCategoryDialog(
                 }
                 .setNegativeButton(R.string.common_cancel, null)
                 .create()
+            if (isFinishing || isDestroyed) return@setNeutralButton
             com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(delDialog)
             delDialog.show()
             com.nic.lgpower.ui.views.UiKit.styleAlertDialog(delDialog, theme)
@@ -315,6 +351,7 @@ fun Activity.showCustomCategoryDialog(
             onChanged()
         }
     }
+    if (isFinishing || isDestroyed) return
     com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
 }
@@ -626,6 +663,7 @@ fun Activity.showPcShortcutDialog(
             onChanged()
         }
     }
+    if (isFinishing || isDestroyed) return
     com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
 }

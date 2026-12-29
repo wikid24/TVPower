@@ -68,7 +68,6 @@ internal class DeviceOrderAdapter(
         items.add(to, moved)
         orderDirty = true
         notifyItemMoved(from, to)
-        onOrderChanged(items.map { it.id })
     }
 
     fun commitOrder() {

@@ -484,6 +484,17 @@ object AppUpdater {
 
         if (archiveInfo.packageName != context.packageName) return false
 
+        val archiveVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archiveInfo.longVersionCode
+        } else {
+            archiveInfo.versionCode.toLong()
+        }
+        if (archiveVersionCode <= BuildConfig.VERSION_CODE.toLong()) return false
+        if (!BuildConfig.DEBUG) {
+            val appFlags = archiveInfo.applicationInfo?.flags ?: 0
+            if ((appFlags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) return false
+        }
+
         val archiveSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             archiveInfo.signingInfo?.apkContentsSigners
         } else {

@@ -11,6 +11,7 @@ class DevicePrefKeysTest {
     fun `removeForDevice clears flat and scoped keys without touching other devices`() {
         val prefs = InMemorySharedPreferences(
             mutableMapOf(
+                "app_shortcuts_tv1" to "[]",
                 "shortcuts_tv1" to "[]",
                 "inputs_cache_tv1" to "[]",
                 "lg_sound_tab_tv1" to "output",
@@ -26,6 +27,7 @@ class DevicePrefKeysTest {
                 "appletv_creds_tv1" to "aa:bb:cc:dd",
                 AppPrefs.muteKeyForDevice("tv1") to true,
                 // Another device's keys must remain untouched
+                "app_shortcuts_tv2" to "[]",
                 "shortcuts_tv2" to "[]",
                 "lg_sound_tab_tv2" to "mode",
                 "lg_pic_range_tv2_com.webos.app.hdmi2" to "HDR",
@@ -36,6 +38,7 @@ class DevicePrefKeysTest {
 
         DevicePrefKeys.removeForDevice(prefs, "tv1")
 
+        assertFalse(prefs.contains("app_shortcuts_tv1"))
         assertFalse(prefs.contains("shortcuts_tv1"))
         assertFalse(prefs.contains("inputs_cache_tv1"))
         assertFalse(prefs.contains("lg_sound_tab_tv1"))
@@ -51,6 +54,7 @@ class DevicePrefKeysTest {
         assertFalse(prefs.contains("appletv_creds_tv1"))
         assertFalse(prefs.contains(AppPrefs.muteKeyForDevice("tv1")))
 
+        assertTrue(prefs.contains("app_shortcuts_tv2"))
         assertTrue(prefs.contains("shortcuts_tv2"))
         assertTrue(prefs.contains("lg_sound_tab_tv2"))
         assertTrue(prefs.contains("lg_pic_range_tv2_com.webos.app.hdmi2"))
@@ -59,10 +63,17 @@ class DevicePrefKeysTest {
     }
 
     @Test
-    fun `isExcludedFromBackup filters per-phone IDs, widget configs, update state, and demo flags`() {
+    fun `isExcludedFromBackup filters per-phone IDs, RSA keys, widget configs, update state, and demo flags`() {
         assertTrue(DevicePrefKeys.isExcludedFromBackup("plex_client_identifier"))
         assertTrue(DevicePrefKeys.isExcludedFromBackup("vizio_pair_device_id"))
+        assertTrue(DevicePrefKeys.isExcludedFromBackup("shield_client_priv_b64"))
+        assertTrue(DevicePrefKeys.isExcludedFromBackup("shield_client_cert_b64"))
+        assertTrue(DevicePrefKeys.isExcludedFromBackup("shield_client_install_id"))
+        assertTrue(DevicePrefKeys.isExcludedFromBackup("jellyfin_client_device_id"))
+        assertTrue(DevicePrefKeys.isExcludedFromBackup("samsung_client_install_id"))
+        assertTrue(DevicePrefKeys.isExcludedFromBackup("samsung_client_name_192.168.1.50"))
         assertTrue(DevicePrefKeys.isExcludedFromBackup("appletv_creds_tv1"))
+        assertTrue(DevicePrefKeys.isExcludedFromBackup("wifi_pc_v2_pin_abcd1234"))
         assertTrue(DevicePrefKeys.isExcludedFromBackup("widget_cfg_v2_42"))
         assertTrue(DevicePrefKeys.isExcludedFromBackup("update_pending_install_version"))
         assertTrue(DevicePrefKeys.isExcludedFromBackup("update_pending_install_at_ms"))

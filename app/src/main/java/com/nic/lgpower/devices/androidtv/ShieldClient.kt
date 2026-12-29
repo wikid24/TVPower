@@ -455,9 +455,8 @@ class ShieldClient(
                 }
                 onStatus(status)
                 return {
-                    if (keepSocketOnStop) {
-                        if (onStatusChanged === onStatus) onStatusChanged = null
-                    } else {
+                    if (onStatusChanged === onStatus) onStatusChanged = null
+                    if (!keepSocketOnStop) {
                         synchronized(sessionLock) {
                             if (readerGeneration == gen) {
                                 watching = false
@@ -476,13 +475,14 @@ class ShieldClient(
             connectedIp = targetIp
             val gen = ++readerGeneration
             onStatus(Status.Connecting)
-            val t = Thread({ runSessionLoop(gen, targetIp) }, "shield-session-$gen")
+            val t = Thread({ runSessionLoop(gen, targetIp) }, "shield-session-$gen").apply {
+                isDaemon = true
+            }
             sessionThread = t
             t.start()
             return {
-                if (keepSocketOnStop) {
-                    if (onStatusChanged === onStatus) onStatusChanged = null
-                } else {
+                if (onStatusChanged === onStatus) onStatusChanged = null
+                if (!keepSocketOnStop) {
                     synchronized(sessionLock) {
                         if (readerGeneration == gen) {
                             watching = false

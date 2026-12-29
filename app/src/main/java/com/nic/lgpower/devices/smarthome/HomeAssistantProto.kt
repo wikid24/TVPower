@@ -41,6 +41,12 @@ object HomeAssistantProto {
         "script",
     )
 
+    /** Strict Home Assistant `domain.object_id` format (prevents URL path traversal). */
+    private val ENTITY_ID_RE = Regex("^[a-z0-9_]{1,64}\\.[a-z0-9_]{1,128}$")
+
+    fun isValidEntityId(raw: String?): Boolean =
+        raw != null && ENTITY_ID_RE.matches(raw.trim().lowercase(Locale.US))
+
     data class Endpoint(
         val scheme: String,
         val host: String,
@@ -119,11 +125,13 @@ object HomeAssistantProto {
         return Endpoint(scheme = scheme, host = host, port = port)
     }
 
-    /** Extracts the Home Assistant `entity_id` (e.g. `light.living_room`) from [device]. */
+    /** Extracts the validated Home Assistant `entity_id` (e.g. `light.living_room`) from [device]. */
     fun entityIdForDevice(device: SmartDevice): String? {
-        val fromExtra = device.extra[EXTRA_ENTITY_ID]?.trim()?.takeIf { it.contains('.') }
+        val fromExtra = device.extra[EXTRA_ENTITY_ID]?.trim()?.lowercase(Locale.US)
+            ?.takeIf { isValidEntityId(it) }
         if (fromExtra != null) return fromExtra
-        return device.id.removePrefix("ha:").takeIf { it.contains('.') }
+        return device.id.removePrefix("ha:").trim().lowercase(Locale.US)
+            .takeIf { isValidEntityId(it) }
     }
 
     /** Builds a deterministic, collision-free device ID for a Home Assistant entity. */
@@ -173,8 +181,8 @@ object HomeAssistantProto {
         nowMs: Long = System.currentTimeMillis(),
     ): SmartDiscoveredDevice? {
         val entityId = obj.optString("entity_id").trim().lowercase(Locale.US)
+        if (!isValidEntityId(entityId)) return null
         val dot = entityId.indexOf('.')
-        if (dot <= 0 || dot >= entityId.lastIndex) return null
         val domain = entityId.substring(0, dot)
         if (domain !in SUPPORTED_DOMAINS) return null
 

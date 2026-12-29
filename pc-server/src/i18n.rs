@@ -285,9 +285,9 @@ pub fn fmt1(key: Str, a0: &str) -> String {
     t(key).replace("{0}", a0)
 }
 
-/// Formats a localized template string replacing `{0}` and `{1}`.
+/// Formats a localized template string replacing `{0}` and `{1}` in a single pass.
 pub fn fmt2(key: Str, a0: &str, a1: &str) -> String {
-    t(key).replace("{0}", a0).replace("{1}", a1)
+    fmt_single_pass(t(key), &[a0, a1])
 }
 
 /// Formats a localized template string replacing `{0}`, `{1}`, and `{2}`.
@@ -644,15 +644,18 @@ mod tests {
     #[test]
     fn formatting_replaces_positional_placeholders() {
         assert_eq!(
-            fmt2(Str::MenuStatusConnected, "2.3.0", "Pixel 9"),
+            fmt_single_pass(translate(Locale::En, Str::MenuStatusConnected), &["2.3.0", "Pixel 9"]),
             "TV Power v2.3.0 · Connected: Pixel 9"
         );
+        // Verify single-pass substitution does not corrupt literal `{1}` in earlier arguments
         assert_eq!(
-            fmt3(
-                Str::DialogUpdateAvailManualBody,
-                "2.4.0",
-                "2.3.0",
-                "https://example.test"
+            fmt_single_pass(translate(Locale::En, Str::MenuStatusConnected), &["{1}", "Pixel 9"]),
+            "TV Power v{1} · Connected: Pixel 9"
+        );
+        assert_eq!(
+            fmt_single_pass(
+                translate(Locale::En, Str::DialogUpdateAvailManualBody),
+                &["2.4.0", "2.3.0", "https://example.test"],
             ),
             "TV Power v2.4.0 is available (installed: v2.3.0).\n\nDownload it from:\nhttps://example.test"
         );

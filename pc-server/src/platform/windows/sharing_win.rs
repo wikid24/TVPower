@@ -9,7 +9,9 @@
 use super::ffi::*;
 use super::input::launch_target_as_user;
 use super::service::SERVICE_RUNNING_FLAG;
-use crate::protocol::{MAX_CLIPBOARD_BYTES, SHARING_ERR_IO};
+use crate::protocol::{
+    MAX_CLIPBOARD_BYTES, SHARING_ERR_DIR_UNAVAILABLE, SHARING_ERR_IO, SHARING_ERR_PERMISSION,
+};
 use crate::sharing::{ensure_share_dir, fallback_default_share_dir};
 use core::ffi::c_void;
 use std::io::{Read, Write};
@@ -132,25 +134,37 @@ pub struct UserImpersonationGuard {
 }
 
 impl UserImpersonationGuard {
-    pub fn enter_active_console_user() -> Option<Self> {
+    /// Enters the active console desktop user's security context when running as `LocalSystem`
+    /// in Session-0 Service Mode. Fails closed with `Err` if Service Mode is active and no
+    /// interactive desktop user can be impersonated so file writes/renames never run as `SYSTEM`.
+    pub fn enter_active_console_user() -> Result<Option<Self>, (u8, String)> {
         if !SERVICE_RUNNING_FLAG.load(Ordering::Relaxed) {
-            return None;
+            return Ok(None);
         }
         unsafe {
             let sess = WTSGetActiveConsoleSessionId();
             if sess == 0xFFFF_FFFF {
-                return None;
+                return Err((
+                    SHARING_ERR_DIR_UNAVAILABLE,
+                    "Sign in to the Windows desktop to receive shared files".to_string(),
+                ));
             }
             let mut user_token: HANDLE = null_mut();
             if WTSQueryUserToken(sess, &mut user_token) == 0 || user_token.is_null() {
-                return None;
+                return Err((
+                    SHARING_ERR_DIR_UNAVAILABLE,
+                    "Sign in to the Windows desktop to receive shared files".to_string(),
+                ));
             }
             let ok = ImpersonateLoggedOnUser(user_token) != 0;
             CloseHandle(user_token);
             if ok {
-                Some(Self { impersonated: true })
+                Ok(Some(Self { impersonated: true }))
             } else {
-                None
+                Err((
+                    SHARING_ERR_PERMISSION,
+                    "Unable to impersonate the active Windows desktop user for file sharing".to_string(),
+                ))
             }
         }
     }

@@ -108,13 +108,22 @@ class WidgetConfigActivity : ComponentActivity() {
             return
         }
 
-        val providerClass = runCatching {
-            AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider?.className
+        val widgetInfo = runCatching {
+            AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)
         }.getOrNull()
-        kind = when (providerClass) {
+        val provider = widgetInfo?.provider
+        if (provider == null || provider.packageName != packageName) {
+            finish()
+            return
+        }
+        kind = when (provider.className) {
+            QuickActionWidgetProvider::class.java.name -> WidgetKind.QUICK_ACTION
             MiniRemoteWidgetProvider::class.java.name -> WidgetKind.MINI_REMOTE
             DpadRemoteWidgetProvider::class.java.name -> WidgetKind.DPAD_REMOTE
-            else -> WidgetKind.QUICK_ACTION
+            else -> {
+                finish()
+                return
+            }
         }
 
         val existing = WidgetConfigStore.load(prefs, widgetId, kind)

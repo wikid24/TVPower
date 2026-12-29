@@ -158,9 +158,9 @@
     <string name="setup_skip_explore">Ignorer pour l\'instant — explorer l\'appli</string>
     <string name="main_no_device_title">Aucun appareil associé</string>
     <string name="empty_state_title">Aucun appareil associé</string>
-    <string name="empty_state_subtitle">Explorez Paramètres et Thèmes à tout moment, essayez les 14 télécommandes hors ligne ou associez une TV, un lecteur, un PC ou la domotique.</string>
+    <string name="empty_state_subtitle">Explorez Paramètres et Thèmes à tout moment, essayez les 15 télécommandes hors ligne ou associez une TV, un lecteur, un PC ou la domotique.</string>
     <string name="empty_state_add_device">Associer un appareil</string>
-    <string name="empty_state_try_demo">Aperçu des 14 télécommandes (Démo)</string>
+    <string name="empty_state_try_demo">Aperçu des 15 télécommandes (Démo)</string>
     <string name="empty_state_open_settings">Ouvrir Paramètres et Thèmes</string>
 
     <!-- Device Details Screen -->
@@ -304,7 +304,7 @@
     <string name="settings_report_issue_sub">Envoyez vos commentaires ou ouvrez un ticket sur wikid24/TVPower</string>
     <string name="settings_section_developer">Développeur</string>
     <string name="settings_demo_mode">Mode aperçu développeur</string>
-    <string name="settings_demo_mode_sub">Ajoute des appareils de démonstration hors ligne pour les 12 écosystèmes afin d\'apercevoir les dispositions, boutons et widgets. La désactivation ne supprime que les appareils de démo.</string>
+    <string name="settings_demo_mode_sub">Ajoute des appareils de démonstration hors ligne pour les 15 écosystèmes afin d\'apercevoir les dispositions, boutons et widgets. La désactivation ne supprime que les appareils de démo.</string>
 
     <!-- Main Remote Runtime UI, Dialogs & Status -->
     <string name="common_save">Enregistrer</string>
@@ -1340,7 +1340,6 @@
     <string name="pc_xfer_notif_title_fmt">Envoi %1$d/%2$d vers %3$s</string>
     <string name="pc_xfer_notif_preparing_fmt">Préparation du transfert vers %1$s…</string>
     <string name="pc_xfer_notif_interrupted_title_fmt">Transfert interrompu (%1$d/%2$d envoyés)</string>
-    <string name="pc_xfer_banner_sending_fmt">Envoi %1$d/%2$d · %3$s (%4$s)</string>
     <string name="pc_xfer_banner_preparing">Préparation du fichier…</string>
     <string name="pc_xfer_banner_interrupted_fmt">Transfert interrompu (%1$d/%2$d envoyés)</string>
     <string name="pc_xfer_retry_remaining_fmt">Réessayer (%1$d)</string>
@@ -1579,4 +1578,12 @@
     <string name="ha_ct_neutral">Neutre</string>
     <string name="ha_ct_daylight">Jour</string>
     <string name="ha_ct_cool">Froid</string>
+    <string name="remote_connection_status">État de connexion</string>
+    <string name="pc_cat_top_bar">Barre supérieure</string>
+    <string name="pc_cat_pc_apps">Applis et jeux PC</string>
+    <string name="pc_cat_media">Média</string>
+    <string name="pc_cat_misc">Divers</string>
+    <string name="pc_cat_display">Affichage</string>
+    <string name="pc_cat_power">Alimentation</string>
+    <string name="pc_action_send_files">Envoyer des fichiers</string>
 </resources>

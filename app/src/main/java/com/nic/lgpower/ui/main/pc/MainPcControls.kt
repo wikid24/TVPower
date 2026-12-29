@@ -1284,6 +1284,7 @@ internal fun MainActivity.executePcShortcut(item: PcShortcutStore.Shortcut) {
                 .setPositiveButton(item.label) { _, _ -> runAction() }
                 .setNegativeButton(R.string.common_cancel, null)
                 .create()
+            if (isFinishing || isDestroyed) return
             UiKit.bindDestroyAutoDismiss(d)
             d.show()
             UiKit.styleAlertDialog(d, ThemeManager.getActiveTheme(this))

@@ -33,6 +33,7 @@ import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.webos.WebOsClient
+import com.nic.lgpower.ui.localizedLabel
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeConfig
 import com.nic.lgpower.ui.theme.ThemeManager
@@ -711,7 +712,10 @@ object PcShortcutsVisualEditor {
                     textSize = 19f
                     gravity = Gravity.CENTER
                     setTextColor(ColorUtil.withAlpha(theme.secondaryText, 0xBB))
-                    contentDescription = context.getString(R.string.pc_editor_drag_cat_desc_fmt, cat.label)
+                    contentDescription = context.getString(
+                        R.string.pc_editor_drag_cat_desc_fmt,
+                        cat.localizedLabel(context),
+                    )
                     layoutParams = LinearLayout.LayoutParams(dp(28), dp(30)).also { it.marginEnd = dp(6) }
                     setOnTouchListener { _, ev ->
                         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -727,16 +731,19 @@ object PcShortcutsVisualEditor {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
+            val catLabel = cat.localizedLabel(activity)
             val titleText = buildString {
-                append(cat.label.uppercase())
+                append(catLabel.uppercase())
                 if (!cat.isBuiltIn) append("  ✎")
             }
+            val headerColor = if (isTopBar) accentColor else theme.sectionLabel
             titleCol.addView(TextView(activity).apply {
                 text = titleText
                 textSize = 12f
                 letterSpacing = 0.06f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(if (isTopBar) accentColor else theme.sectionLabel)
+                setTextColor(headerColor)
+                applyPcCategoryHeaderIcon(cat.key, headerColor)
             })
             val subText = when {
                 isTopBar && visible -> activity.getString(R.string.pc_editor_shown_above_trackpad)
@@ -767,7 +774,10 @@ object PcShortcutsVisualEditor {
                 setImageResource(if (visible) R.drawable.ic_visibility else R.drawable.ic_visibility_off)
                 imageTintList = ColorStateList.valueOf(if (visible) accentColor else theme.secondaryText)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                contentDescription = context.getString(if (visible) R.string.pc_editor_hide_cat_desc_fmt else R.string.pc_editor_show_cat_desc_fmt, cat.label)
+                contentDescription = context.getString(
+                    if (visible) R.string.pc_editor_hide_cat_desc_fmt else R.string.pc_editor_show_cat_desc_fmt,
+                    catLabel,
+                )
                 setPadding(dp(6), dp(6), dp(6), dp(6))
                 background = GradientDrawable().apply {
                     cornerRadius = 8f * d

@@ -184,7 +184,9 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            android:tint="#555555" />
+                            android:tint="#555555"
+                            android:tag="chevron"
+                            android:contentDescription="@null" />
 
                     </LinearLayout>
 
@@ -249,7 +251,9 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            android:tint="#555555" />
+                            android:tint="#555555"
+                            android:tag="chevron"
+                            android:contentDescription="@null" />
 
                     </LinearLayout>
 
@@ -315,7 +319,9 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            android:tint="#555555" />
+                            android:tint="#555555"
+                            android:tag="chevron"
+                            android:contentDescription="@null" />
 
                     </LinearLayout>
 
@@ -380,7 +386,9 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            android:tint="#555555" />
+                            android:tint="#555555"
+                            android:tag="chevron"
+                            android:contentDescription="@null" />
 
                     </LinearLayout>
 
@@ -444,7 +452,9 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            android:tint="#555555" />
+                            android:tint="#555555"
+                            android:tag="chevron"
+                            android:contentDescription="@null" />
 
                     </LinearLayout>
 
@@ -508,7 +518,9 @@
                             android:layout_marginStart="8dp"
                             android:src="@drawable/ic_chevron_right"
                             android:scaleType="fitCenter"
-                            android:tint="#555555" />
+                            android:tint="#555555"
+                            android:tag="chevron"
+                            android:contentDescription="@null" />
 
                     </LinearLayout>
 

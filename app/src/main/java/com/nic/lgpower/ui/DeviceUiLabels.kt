@@ -52,6 +52,26 @@ fun PcShortcutStore.ButtonSize.labelRes(): Int = when (this) {
 
 fun PcShortcutStore.ButtonSize.label(context: Context): String = context.getString(labelRes())
 
+fun PcShortcutStore.CategoryInfo.localizedLabel(context: Context): String {
+    if (!isBuiltIn) return label
+    val res = when (key) {
+        PcShortcutStore.Category.CUSTOM.key -> R.string.pc_cat_top_bar
+        PcShortcutStore.PC_APPS_CATEGORY_KEY -> R.string.pc_cat_pc_apps
+        PcShortcutStore.Category.MEDIA.key -> R.string.pc_cat_media
+        PcShortcutStore.Category.MISC.key -> R.string.pc_cat_misc
+        PcShortcutStore.Category.DISPLAY.key -> R.string.pc_cat_display
+        PcShortcutStore.Category.POWER.key -> R.string.pc_cat_power
+        else -> 0
+    }
+    return if (res != 0) context.getString(res) else label
+}
+
+fun PcShortcutStore.SystemAction.localizedLabel(context: Context): String = when (this) {
+    PcShortcutStore.SystemAction.SEND_FILES -> context.getString(R.string.pc_action_send_files)
+    PcShortcutStore.SystemAction.SHARE -> context.getString(R.string.common_share)
+    else -> label
+}
+
 fun WakeAction.Action.display(context: Context): String = when (kind) {
     WakeAction.HOME -> context.getString(R.string.settings_wake_action_home)
     WakeAction.STAY -> context.getString(R.string.wake_action_stay)

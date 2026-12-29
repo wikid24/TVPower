@@ -226,7 +226,8 @@ object HomeAssistantDriver : SmartDeviceDriver {
         val ctx = appContext ?: return null
         val ep = HomeAssistantProto.endpointForDevice(device) ?: return null
         val entityId = HomeAssistantProto.entityIdForDevice(device) ?: return null
-        val token = resolveToken(ep) ?: return null
+        val token = resolveToken(ep)?.trim()?.takeIf { it.isNotEmpty() && it.all { ch -> ch.code in 0x21..0x7E } }
+            ?: return null
         val client = httpClientFor(ctx, ep)
         val req = Request.Builder()
             .url("${ep.baseUrl}/api/states/$entityId")

@@ -163,6 +163,7 @@ internal fun SettingsActivity.showAddManualShieldAppDialog() {
         }
         .setNegativeButton(R.string.common_cancel, null)
         .create()
+    if (isFinishing || isDestroyed) return
     UiKit.bindDestroyAutoDismiss(dialog)
     dialog.show()
     UiKit.styleAlertDialog(dialog, theme)

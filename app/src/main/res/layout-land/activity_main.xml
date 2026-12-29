@@ -231,8 +231,10 @@
     <!-- Developer Test Lab button — top-left corner (only visible in Developer Mode) -->
     <TextView android:id="@+id/btn_dev_tools" android:layout_width="wrap_content" android:layout_height="28dp" android:layout_gravity="top|start" android:layout_marginStart="12dp" android:layout_marginTop="10dp" android:gravity="center" android:paddingHorizontal="10dp" android:text="@string/dev_lab_badge" android:textSize="11sp" android:textStyle="bold" android:letterSpacing="0.08" android:clickable="true" android:focusable="true" android:visibility="gone" android:contentDescription="@string/dev_lab_title" />
     <!-- Status dot + settings button — top-right corner -->
-    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|end" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginHorizontal="8dp" android:layout_marginTop="2dp">
-        <View android:id="@+id/status_dot" android:layout_width="6dp" android:layout_height="6dp" android:layout_marginEnd="4dp" />
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|end" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginHorizontal="4dp" android:layout_marginTop="2dp">
+        <FrameLayout android:id="@+id/status_dot_hit" android:layout_width="44dp" android:layout_height="44dp" android:clickable="true" android:focusable="true" android:contentDescription="@string/remote_connection_status">
+            <View android:id="@+id/status_dot" android:layout_width="6dp" android:layout_height="6dp" android:layout_gravity="center" android:importantForAccessibility="no" />
+        </FrameLayout>
         <ImageButton android:id="@+id/btn_app_settings" android:layout_width="44dp" android:layout_height="44dp" android:background="@android:color/transparent" android:src="@drawable/ic_settings" android:scaleType="center" android:alpha="0.35" android:contentDescription="@string/remote_app_settings" />
     </LinearLayout>
     <!-- Lazy-inflated Fullscreen Touchpad overlay (inflated only if fullscreen touchpad is used) -->

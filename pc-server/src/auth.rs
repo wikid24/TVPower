@@ -408,42 +408,75 @@ impl AuthStore {
         }
     }
 
-    /// Reloads any newly added tokens from `self.tokens_path` on disk (e.g. after an elevated
+    /// Reloads any newly added tokens (and V2 downgrade pins) from disk (e.g. after an elevated
     /// Windows Service uninstaller copies paired tokens back into the user's token file).
     #[allow(dead_code)]
     pub fn reload_from_disk(&self) {
-        let Ok(contents) = fs::read_to_string(&self.tokens_path) else {
-            return;
-        };
-        let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
-        for line in contents.lines() {
-            let t = line.trim();
-            if t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()) {
-                tokens.insert(t.to_string());
+        if let Ok(contents) = fs::read_to_string(&self.tokens_path) {
+            let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
+            for line in contents.lines() {
+                let t = line.trim();
+                if t.len() == 64
+                    && t.bytes().all(|b| b.is_ascii_hexdigit())
+                    && tokens.len() < MAX_PAIRED_TOKENS
+                {
+                    tokens.insert(t.to_string());
+                }
+            }
+        }
+        if let Ok(v2_contents) = fs::read_to_string(&self.v2_pins_path) {
+            let mut pins = self.v2_tokens.lock().unwrap_or_else(|e| e.into_inner());
+            for line in v2_contents.lines() {
+                let id = line.trim();
+                if id.len() == 32
+                    && id.bytes().all(|b| b.is_ascii_hexdigit())
+                    && pins.len() < MAX_PAIRED_TOKENS
+                {
+                    pins.insert(id.to_string());
+                }
             }
         }
     }
 
-    /// Merges any valid paired tokens from another token file (e.g. Service <-> User mode
-    /// handoff) so already-paired devices stay connected without re-pairing.
+    /// Merges any valid paired tokens (and sibling `tokens_v2.txt` V2 downgrade pins) from another
+    /// token file (e.g. Service <-> User mode handoff) so already-paired devices stay connected
+    /// and V2-pinned without re-pairing.
     #[allow(dead_code)]
     pub fn merge_from_file(&self, other_path: &std::path::Path) {
-        let Ok(contents) = fs::read_to_string(other_path) else {
-            return;
-        };
-        let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
-        let mut added = false;
-        for line in contents.lines() {
-            let t = line.trim();
-            if t.len() == 64
-                && t.bytes().all(|b| b.is_ascii_hexdigit())
-                && tokens.insert(t.to_string())
-            {
-                added = true;
+        if let Ok(contents) = fs::read_to_string(other_path) {
+            let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
+            let mut added = false;
+            for line in contents.lines() {
+                let t = line.trim();
+                if t.len() == 64
+                    && t.bytes().all(|b| b.is_ascii_hexdigit())
+                    && (tokens.contains(t) || tokens.len() < MAX_PAIRED_TOKENS)
+                    && tokens.insert(t.to_string())
+                {
+                    added = true;
+                }
+            }
+            if added {
+                self.save_locked(&tokens);
             }
         }
-        if added {
-            self.save_locked(&tokens);
+        let other_v2 = other_path.with_file_name("tokens_v2.txt");
+        if let Ok(v2_contents) = fs::read_to_string(&other_v2) {
+            let mut pins = self.v2_tokens.lock().unwrap_or_else(|e| e.into_inner());
+            let mut added_v2 = false;
+            for line in v2_contents.lines() {
+                let id = line.trim();
+                if id.len() == 32
+                    && id.bytes().all(|b| b.is_ascii_hexdigit())
+                    && (pins.contains(id) || pins.len() < MAX_PAIRED_TOKENS)
+                    && pins.insert(id.to_string())
+                {
+                    added_v2 = true;
+                }
+            }
+            if added_v2 {
+                self.save_v2_pins_locked(&pins);
+            }
         }
     }
 

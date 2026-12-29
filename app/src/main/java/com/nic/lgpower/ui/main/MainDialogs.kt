@@ -480,7 +480,13 @@ internal fun MainActivity.showTextInputDialog() {
         setBackgroundDrawableResource(android.R.color.transparent)
         setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
         setGravity(android.view.Gravity.BOTTOM)
-        setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        val softInputResizeMode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+        setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or softInputResizeMode)
         addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         setDimAmount(0.88f)
         attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
@@ -1044,13 +1050,19 @@ internal fun MainActivity.showTextInputDialog() {
     dialog.window?.decorView?.let { decor ->
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(decor) { v, insets ->
             val nav = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
-            val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
-            kbRoot?.setPadding(basePadL + nav.left, basePadT, basePadR + nav.right, basePadB + maxOf(nav.bottom, ime.bottom))
-            val imeVisible = insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
-            if (imeVisible) {
-                imeWasVisible = true
-            } else if (imeWasVisible && dialog.isShowing) {
-                dialog.dismiss()
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
+                kbRoot?.setPadding(basePadL + nav.left, basePadT, basePadR + nav.right, basePadB + maxOf(nav.bottom, ime.bottom))
+                val imeVisible = insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
+                if (imeVisible) {
+                    imeWasVisible = true
+                } else if (imeWasVisible && dialog.isShowing) {
+                    dialog.dismiss()
+                }
+            } else {
+                // On API 26-29, SOFT_INPUT_ADJUST_RESIZE moves the dialog window above the IME;
+                // only pad for nav bars here so Type.ime() doesn't leave the card behind the keyboard.
+                kbRoot?.setPadding(basePadL + nav.left, basePadT, basePadR + nav.right, basePadB + nav.bottom)
             }
             androidx.core.view.ViewCompat.onApplyWindowInsets(v, insets)
         }

@@ -293,6 +293,7 @@ internal fun MainActivity.showNumpadSheet() {
     }
     attachSheetDragToDismiss(dialog, root, handleZone, headerRow)
     com.nic.lgpower.ui.views.UiKit.applyBottomSheetInsets(dialog, root)
+    if (isFinishing || isDestroyed) return
     com.nic.lgpower.ui.views.UiKit.bindDestroyAutoDismiss(dialog)
     numpadDialog = dialog
     dialog.show()

@@ -195,9 +195,9 @@
     <string name="setup_skip_explore">Skip for now — explore app</string>
     <string name="main_no_device_title">No Device Paired</string>
     <string name="empty_state_title">No devices paired yet</string>
-    <string name="empty_state_subtitle">Explore Settings &amp; Themes anytime, preview all 14 remotes offline, or pair a TV, streamer, PC, or smart home.</string>
+    <string name="empty_state_subtitle">Explore Settings &amp; Themes anytime, preview all 15 remotes offline, or pair a TV, streamer, PC, or smart home.</string>
     <string name="empty_state_add_device">Pair a Device</string>
-    <string name="empty_state_try_demo">Preview All 14 Remotes (Demo)</string>
+    <string name="empty_state_try_demo">Preview All 15 Remotes (Demo)</string>
     <string name="empty_state_open_settings">Open Settings &amp; Themes</string>
 
     <!-- Device Details Screen -->
@@ -341,7 +341,7 @@
     <string name="settings_report_issue_sub">Send feedback or open an issue on wikid24/TVPower</string>
     <string name="settings_section_developer">Developer</string>
     <string name="settings_demo_mode">Developer Preview Mode</string>
-    <string name="settings_demo_mode_sub">Add offline sample devices for all 12 ecosystems to preview layouts, extra buttons &amp; widgets. Turning off removes only demo devices.</string>
+    <string name="settings_demo_mode_sub">Add offline sample devices for all 15 ecosystems to preview layouts, extra buttons &amp; widgets. Turning off removes only demo devices.</string>
 
     <!-- Main Remote Runtime UI, Dialogs & Status -->
     <string name="common_save">Save</string>
@@ -1364,7 +1364,6 @@
     <string name="pc_xfer_notif_title_fmt">Sending %1$d/%2$d to %3$s</string>
     <string name="pc_xfer_notif_preparing_fmt">Preparing transfer to %1$s…</string>
     <string name="pc_xfer_notif_interrupted_title_fmt">Transfer interrupted (%1$d/%2$d sent)</string>
-    <string name="pc_xfer_banner_sending_fmt">Sending %1$d/%2$d · %3$s (%4$s)</string>
     <string name="pc_xfer_banner_preparing">Preparing file…</string>
     <string name="pc_xfer_banner_interrupted_fmt">Transfer interrupted (%1$d/%2$d sent)</string>
     <string name="pc_xfer_retry_remaining_fmt">Retry Remaining (%1$d)</string>
@@ -1603,4 +1602,12 @@
     <string name="ha_ct_neutral">Neutral</string>
     <string name="ha_ct_daylight">Daylight</string>
     <string name="ha_ct_cool">Cool</string>
+    <string name="remote_connection_status">Connection status</string>
+    <string name="pc_cat_top_bar">Top Bar</string>
+    <string name="pc_cat_pc_apps">PC Apps &amp; Games</string>
+    <string name="pc_cat_media">Media</string>
+    <string name="pc_cat_misc">Miscellaneous</string>
+    <string name="pc_cat_display">Display</string>
+    <string name="pc_cat_power">Power</string>
+    <string name="pc_action_send_files">Send Files</string>
 </resources>

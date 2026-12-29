@@ -45,16 +45,17 @@ fun android.app.Activity.showWarningSheet(
         bottomMarginDp = 6,
     )
     content.addView(handleZone)
+    val danger = com.nic.lgpower.ui.theme.ColorUtil.dangerText(theme.surfaceBg)
     content.addView(TextView(this).apply {
         text = chipText
         isAllCaps = true
         textSize = 10f
         letterSpacing = 0.09f
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        setTextColor(0xFFE05555.toInt())
+        setTextColor(danger)
         background = GradientDrawable().apply {
             cornerRadius = 99 * d
-            setStroke(dp(1), 0x59E05555)
+            setStroke(dp(1), com.nic.lgpower.ui.theme.ColorUtil.withAlpha(danger, 0x59))
         }
         setPadding(dp(9), dp(2), dp(9), dp(2))
         layoutParams = LinearLayout.LayoutParams(

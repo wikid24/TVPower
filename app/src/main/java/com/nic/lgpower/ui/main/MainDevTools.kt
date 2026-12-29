@@ -3,7 +3,6 @@ package com.nic.lgpower.ui.main
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -301,8 +300,7 @@ internal fun MainActivity.showDevToolsSheet() {
         })
         val sw = Switch(this).apply {
             isChecked = checked
-            thumbTintList = ColorStateList.valueOf(theme.primaryText)
-            trackTintList = ColorStateList.valueOf(ColorUtil.withAlpha(accent, 0x88))
+            ThemeManager.styleSwitch(this, theme)
             setOnCheckedChangeListener { _, isOn ->
                 onChanged(isOn)
                 refreshUi()

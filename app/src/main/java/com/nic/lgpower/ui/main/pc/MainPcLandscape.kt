@@ -21,7 +21,9 @@ import com.nic.lgpower.core.TvStore
 import com.nic.lgpower.devices.pc.HidProtocol
 import com.nic.lgpower.devices.pc.PcModePrefs
 import com.nic.lgpower.devices.pc.PcShortcutStore
+import com.nic.lgpower.ui.localizedLabel
 import com.nic.lgpower.ui.pc.PcShortcutsVisualEditor
+import com.nic.lgpower.ui.pc.applyPcCategoryHeaderIcon
 import com.nic.lgpower.ui.pc.showPcAppPickerDialog
 import com.nic.lgpower.ui.pc.showPcShortcutDialog
 import com.nic.lgpower.ui.theme.ColorUtil
@@ -783,11 +785,12 @@ private fun MainActivity.renderLandscapeAllShortcuts(
                 }
             }
             headerRow.addView(TextView(this).apply {
-                text = cat.label.uppercase()
+                text = cat.localizedLabel(context).uppercase()
                 textSize = 11f
                 letterSpacing = 0.08f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(theme.sectionLabel)
+                applyPcCategoryHeaderIcon(cat.key, theme.sectionLabel, iconSizeDp = 13)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             if (cat.key == PcShortcutStore.PC_APPS_CATEGORY_KEY) {

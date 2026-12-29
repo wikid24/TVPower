@@ -2,7 +2,6 @@
 //! - Windows: native WinHTTP (OS TLS, system proxy, follows redirects, 0 crates).
 //! - Linux: `curl -fsSL` with automatic `wget --https-only` fallback (stock Ubuntu Desktop ships `wget` without `curl`, 0 crates).
 
-use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 
@@ -339,7 +338,7 @@ fn find_top_json_array_key(json: &str, key: &str) -> Option<usize> {
                 i += 1;
                 while i < bytes.len() {
                     if bytes[i] == b'\\' {
-                        i += 2;
+                        i = (i + 2).min(bytes.len());
                     } else if bytes[i] == b'"' {
                         i += 1;
                         break;
@@ -347,7 +346,7 @@ fn find_top_json_array_key(json: &str, key: &str) -> Option<usize> {
                         i += 1;
                     }
                 }
-                if depth == 1 && json[start..i] == target {
+                if depth == 1 && json.get(start..i) == Some(target.as_str()) {
                     let mut j = i;
                     while j < bytes.len() && bytes[j].is_ascii_whitespace() {
                         j += 1;
@@ -384,9 +383,17 @@ pub fn download_to_file(url: &str, dest: &Path) -> Result<usize, String> {
     if bytes.len() < 16 * 1024 {
         return Err("Downloaded file looks unexpectedly small".into());
     }
-    let part_path = dest.with_extension("part");
+    let nonce = &crate::auth::generate_secret_hex()[..12];
+    let file_stem = dest
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("tvpower-update");
+    let part_path = dest.with_file_name(format!(".{}.{}.part", file_stem, nonce));
     let write_res = (|| -> Result<(), String> {
-        let mut f = File::create(&part_path)
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part_path)
             .map_err(|e| format!("Failed creating {}: {}", part_path.display(), e))?;
         f.write_all(&bytes)
             .map_err(|e| format!("Failed writing {}: {}", part_path.display(), e))?;
@@ -677,7 +684,6 @@ fn verify_wget_redirects(stderr: &str) -> Result<(), String> {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("Location:") {
             let target = rest
-                .trim()
                 .split_whitespace()
                 .next()
                 .unwrap_or("");
@@ -693,6 +699,8 @@ fn verify_wget_redirects(stderr: &str) -> Result<(), String> {
 fn https_get_bytes_wget(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<u8>, String> {
     use std::process::Command;
     let mut cmd = Command::new("wget");
+    // Force English stderr messages so `Location:` redirect lines are never localized away.
+    cmd.env("LC_ALL", "C");
     cmd.args([
         "--https-only",
         "--max-redirect=5",
@@ -921,5 +929,13 @@ mod tests {
         let info = parse_github_release(json).expect("should parse macos dmg release");
         assert_eq!(info.version, "2.6.0");
         assert!(info.find_asset(|n| n.ends_with(".dmg")).is_some());
+    }
+
+    #[test]
+    fn malformed_trailing_backslash_json_does_not_panic() {
+        assert_eq!(find_top_json_array_key(r#"{"assets":\"#, "assets"), None);
+        assert_eq!(find_top_json_array_key("{\"a\\", "assets"), None);
+        let parsed = parse_github_release("{\"tag_name\":\"v2.7.1\",\"assets\\");
+        assert!(parsed.map(|r| r.assets.is_empty()).unwrap_or(true));
     }
 }

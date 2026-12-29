@@ -153,15 +153,15 @@ type SetupDiDestroyDeviceInfoListFn = unsafe extern "system" fn(HANDLE) -> BOOL;
 
 fn find_vigem_device_path() -> Option<Vec<u16>> {
     unsafe {
-        let dll = to_wide("setupapi.dll");
+        let dll = to_wide(&super::ffi::system32_exe("setupapi.dll").to_string_lossy());
         let h = LoadLibraryW(dll.as_ptr());
         if h.is_null() {
             return None;
         }
-        let p_get = GetProcAddress(h, b"SetupDiGetClassDevsW\0".as_ptr());
-        let p_enum = GetProcAddress(h, b"SetupDiEnumDeviceInterfaces\0".as_ptr());
-        let p_detail = GetProcAddress(h, b"SetupDiGetDeviceInterfaceDetailW\0".as_ptr());
-        let p_destroy = GetProcAddress(h, b"SetupDiDestroyDeviceInfoList\0".as_ptr());
+        let p_get = GetProcAddress(h, c"SetupDiGetClassDevsW".as_ptr().cast::<u8>());
+        let p_enum = GetProcAddress(h, c"SetupDiEnumDeviceInterfaces".as_ptr().cast::<u8>());
+        let p_detail = GetProcAddress(h, c"SetupDiGetDeviceInterfaceDetailW".as_ptr().cast::<u8>());
+        let p_destroy = GetProcAddress(h, c"SetupDiDestroyDeviceInfoList".as_ptr().cast::<u8>());
         if p_get.is_null() || p_enum.is_null() || p_detail.is_null() || p_destroy.is_null() {
             FreeLibrary(h);
             return None;

@@ -118,7 +118,13 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
     let service_started_at = Instant::now();
     LAST_TRAY_HEARTBEAT_SECS.store(0, Ordering::Relaxed);
     let ipc_secret = crate::auth::generate_secret_hex();
-    let _ = write_secret_file_with_acls(&service_ipc_key_path(), &ipc_secret, true);
+    let ipc_key_ok = match write_secret_file_with_acls(&service_ipc_key_path(), &ipc_secret, true) {
+        Ok(()) => true,
+        Err(e) => {
+            log.push(format!("Refusing to start local status IPC: {}", e));
+            false
+        }
+    };
     let running_ipc = running.clone();
     let auth_ipc = auth.clone();
     let log_ipc = log.clone();
@@ -129,6 +135,9 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
         .name("tvp-status-ipc".into())
         .stack_size(128 * 1024)
         .spawn(move || {
+        if !ipc_key_ok {
+            return;
+        }
         if let Ok(l) = TcpListener::bind(("127.0.0.1", STATUS_IPC_PORT)) {
             let _ = l.set_nonblocking(true);
             while running_ipc.load(Ordering::Relaxed) {
@@ -424,7 +433,7 @@ pub fn install_windows_service(user_tokens: Option<PathBuf>) -> Result<(), Strin
     // Preserve user sharing.conf (disabled state / custom folder) when upgrading into Service Mode
     let user_sharing = user_tok.with_file_name("sharing.conf");
     let svc_sharing = svc_tok.with_file_name("sharing.conf");
-    if user_sharing.exists() && !svc_sharing.exists() {
+    if user_sharing.exists() && !svc_sharing.exists() && is_safe_non_reparse_path(&user_sharing) {
         let _ = std::fs::copy(&user_sharing, &svc_sharing);
     }
 
@@ -599,11 +608,15 @@ pub fn uninstall_windows_service(user_tokens: Option<PathBuf>) -> Result<(), Str
     }
     let svc_sharing = svc_tok.with_file_name("sharing.conf");
     let user_sharing = user_tok.with_file_name("sharing.conf");
-    if svc_sharing.exists() {
+    if svc_sharing.exists() && is_safe_non_reparse_path(&user_sharing) {
         if let Some(parent) = user_sharing.parent() {
-            let _ = std::fs::create_dir_all(parent);
+            if is_safe_non_reparse_path(parent) {
+                let _ = std::fs::create_dir_all(parent);
+                if is_safe_non_reparse_path(&user_sharing) {
+                    let _ = std::fs::copy(&svc_sharing, &user_sharing);
+                }
+            }
         }
-        let _ = std::fs::copy(&svc_sharing, &user_sharing);
     }
     uninstall_windows_service_quiet()?;
     set_run_reg_value(HKEY_LOCAL_MACHINE, "TVPowerServerTray", None);
@@ -761,25 +774,49 @@ pub(super) fn service_agent_key_path() -> PathBuf {
     service_tokens_path().with_file_name("agent.key")
 }
 
+fn is_safe_non_reparse_path(path: &std::path::Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    let mut probe = PathBuf::new();
+    for comp in path.components() {
+        probe.push(comp);
+        if matches!(comp, std::path::Component::Prefix(_) | std::path::Component::RootDir) {
+            continue;
+        }
+        if let Ok(meta) = std::fs::symlink_metadata(&probe) {
+            if meta.file_type().is_symlink()
+                || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Writes a service secret file with zero ACL race window: creates an empty placeholder first,
+/// locks down ACLs to SYSTEM + Administrators (plus optional INTERACTIVE read), re-checks
+/// symlink/reparse safety, and only then writes the secret bytes into the already-locked file.
 pub(super) fn write_secret_file_with_acls(
     path: &std::path::Path,
     secret: &str,
     grant_interactive_read: bool,
 ) -> Result<(), String> {
-    use std::os::windows::fs::MetadataExt;
-    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    if let Ok(meta) = std::fs::symlink_metadata(path) {
-        if meta.file_type().is_symlink()
-            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
-        {
-            return Err("Refusing to write secret to symlink/reparse path".into());
-        }
+    if !is_safe_non_reparse_path(path) {
+        return Err("Refusing to write secret to symlink/reparse path".into());
     }
-    std::fs::write(path, secret).map_err(|e| e.to_string())?;
+    // 1. Create (or truncate to empty) BEFORE locking ACLs so secret bytes never exist under inherited ACLs
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+
+    // 2. Lock down ACLs immediately while the file is empty
     let icacls = system32_exe("icacls.exe");
     let path_str = path.to_string_lossy().to_string();
     let mut args: Vec<&str> = vec![
@@ -802,8 +839,21 @@ pub(super) fn write_secret_file_with_acls(
         .status()
         .map_err(|e| e.to_string())?;
     if !st.success() {
+        let _ = std::fs::remove_file(path);
         return Err("Failed to lock down secret file ACLs".into());
     }
+
+    // 3. Re-check non-reparse and write secret bytes into the locked-down file in place
+    if !is_safe_non_reparse_path(path) {
+        return Err("Secret file path became a symlink/reparse point".into());
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    f.write_all(secret.as_bytes()).map_err(|e| e.to_string())?;
+    let _ = f.sync_all();
     Ok(())
 }
 
@@ -1244,12 +1294,13 @@ pub(super) fn harden_service_directory_acls(
         }
     }
 
-    // Lock down V2 token pin sidecar if present
+    // Proactively create and lock down V2 token pin sidecar so future V2 writes never inherit Users:RX
     let v2_path = dir.join("tokens_v2.txt");
-    if let Ok(meta) = std::fs::symlink_metadata(&v2_path) {
-        if !meta.file_type().is_symlink()
-            && (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) == 0
-        {
+    if is_safe_non_reparse_path(&v2_path) {
+        if !v2_path.exists() {
+            let _ = std::fs::OpenOptions::new().write(true).create(true).open(&v2_path);
+        }
+        if is_safe_non_reparse_path(&v2_path) {
             let _ = Command::new(&icacls)
                 .creation_flags(CREATE_NO_WINDOW)
                 .args([

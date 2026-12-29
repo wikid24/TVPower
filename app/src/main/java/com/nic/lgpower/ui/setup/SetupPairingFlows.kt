@@ -70,21 +70,26 @@ internal fun SetupActivity.selectTv(ip: String) {
         onPromptShown = {
             // Prompt is on the TV screen — the user may take a while, stop the clock
             pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
-            runOnUiThread { showPairingScreen(ip, connecting = false) }
+            runOnUiThread {
+                if (addCancelled || isFinishing || isDestroyed) return@runOnUiThread
+                showPairingScreen(ip, connecting = false)
+            }
         },
         onPaired = {
             pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
             // Backing out restores the active TV's prefs on the UI thread, so these writes go
             // there too and are skipped once that has happened
             runOnUiThread {
-                if (addCancelled) return@runOnUiThread
+                if (addCancelled || isFinishing || isDestroyed) return@runOnUiThread
                 client.saveTvIp(ip)
                 prefs.edit().putString(AppPrefs.KEY_DEVICE_TYPE, TvStore.TYPE_WEBOS).apply()
                 pairedUdn = udns[ip]
                 // Grab MAC (and the fingerprint, if discovery did not have it) while the name step shows
                 AppExecutors.io {
                     val mac = client.getMacFromDevice()
-                    if (mac != null) runOnUiThread { if (!addCancelled) client.saveTvMac(mac) }
+                    if (mac != null) runOnUiThread {
+                        if (!addCancelled && !isFinishing && !isDestroyed) client.saveTvMac(mac)
+                    }
                     if (pairedUdn == null) pairedUdn = WebOsDiscovery.fingerprint(this, ip)
                 }
                 showSuccess(ip, TvStore.TYPE_WEBOS, null)
@@ -112,7 +117,7 @@ internal fun SetupActivity.selectSamsung(ip: String, suggestedName: String?) {
         val res = samsungClient.pair(ip, timeoutMs = 35_000L)
         runOnUiThread {
             pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
-            if (cancelled.get() || addCancelled || isFinishing) return@runOnUiThread
+            if (cancelled.get() || addCancelled || isFinishing || isDestroyed) return@runOnUiThread
             when (res) {
                 is SamsungClient.PairResult.Paired -> {
                     val info = res.info ?: samsungInfos[ip]
@@ -151,7 +156,10 @@ internal fun SetupActivity.selectShield(ip: String, suggestedName: String?, devi
         onPinPrompt = { session ->
             pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
             runOnUiThread {
-                if (addCancelled || isFinishing || isDestroyed) { session.close(); return@runOnUiThread }
+                if (addCancelled || isFinishing || isDestroyed) {
+                    AppExecutors.io { runCatching { session.close() } }
+                    return@runOnUiThread
+                }
                 showShieldPinPrompt(ip, session, suggestedName, deviceType)
             }
         },
@@ -398,8 +406,9 @@ internal fun SetupActivity.selectWifiPc(ip: String, suggestedName: String?) {
         val res = wifiPc.startPairing(ip)
         runOnUiThread {
             pairingTimeout?.let { timeoutHandler.removeCallbacks(it) }
-            if (cancelled.get() || addCancelled || isFinishing) {
-                res.getOrNull()?.close()
+            if (cancelled.get() || addCancelled || isFinishing || isDestroyed) {
+                val stale = res.getOrNull()
+                if (stale != null) AppExecutors.io { runCatching { stale.close() } }
                 return@runOnUiThread
             }
             val session = res.getOrNull()

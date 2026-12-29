@@ -51,7 +51,7 @@ Architecture: amd64
 Installed-Size: ${INSTALLED_KB}
 Maintainer: TV Power Contributors <https://github.com/wikid24/TVPower>
 Homepage: https://github.com/wikid24/TVPower
-Recommends: libayatana-appindicator3-1 | libappindicator3-1, libnotify-bin, libxtst6, playerctl, pulseaudio-utils | pipewire-pulse
+Recommends: libayatana-appindicator3-1 | libappindicator3-1, libnotify-bin, libxtst6, playerctl, pulseaudio-utils | pipewire-pulse, wl-clipboard | xclip
 Description: TV Power Wi-Fi PC Mouse & Keyboard Server
  Lightweight native companion server that lets the TV Power Android app
  control your Linux PC's mouse and keyboard over Wi-Fi with sub-millisecond
@@ -70,6 +70,7 @@ if command -v udevadm >/dev/null 2>&1; then
 fi
 if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   systemctl daemon-reload >/dev/null 2>&1 || true
+  systemctl try-restart tvpower-server.service >/dev/null 2>&1 || true
 fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
@@ -143,6 +144,7 @@ post_install() {
 }
 post_upgrade() {
   post_install
+  systemctl try-restart tvpower-server.service >/dev/null 2>&1 || true
 }
 pre_remove() {
   systemctl disable --now tvpower-server.service >/dev/null 2>&1 || true
@@ -197,6 +199,7 @@ modprobe uinput >/dev/null 2>&1 || true
 udevadm control --reload-rules >/dev/null 2>&1 || true
 udevadm trigger --subsystem-match=misc --sysname-match=uinput >/dev/null 2>&1 || true
 systemctl daemon-reload >/dev/null 2>&1 || true
+systemctl try-restart tvpower-server.service >/dev/null 2>&1 || true
 
 %preun
 if [ \$1 -eq 0 ]; then

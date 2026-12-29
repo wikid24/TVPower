@@ -28,6 +28,7 @@ import com.nic.lgpower.devices.pc.PcFileTransferManager
 import com.nic.lgpower.devices.pc.PcShortcutStore
 import com.nic.lgpower.devices.pc.WifiPcClient
 import com.nic.lgpower.devices.pc.WifiPcProto
+import com.nic.lgpower.ui.localizedLabel
 import com.nic.lgpower.ui.main.MainActivity
 import com.nic.lgpower.ui.theme.ColorUtil
 import com.nic.lgpower.ui.theme.ThemeConfig
@@ -97,7 +98,9 @@ internal fun MainActivity.dismissPcSharingDialogs() {
 
 /** Opens Android's multi-document picker to send one or more files to the active Wi-Fi PC. */
 internal fun MainActivity.launchPcFilePicker() {
-    val active = ensureWifiSharingReady(PcShortcutStore.SystemAction.SEND_FILES.label) ?: return
+    val active = ensureWifiSharingReady(
+        PcShortcutStore.SystemAction.SEND_FILES.localizedLabel(this),
+    ) ?: return
     if (!PcFileTransferManager.canEnqueueFor(active.id)) {
         val curName = PcFileTransferManager.currentState().deviceName.ifBlank { getString(R.string.pc_default_name) }
         Toast.makeText(this, getString(R.string.pc_xfer_busy_other_device_fmt, curName), Toast.LENGTH_LONG).show()
@@ -910,6 +913,7 @@ internal fun MainActivity.promptOrCancelPcTransfer(state: PcFileTransferManager.
     d.setOnDismissListener {
         if (activePcCancelDialog === d) activePcCancelDialog = null
     }
+    if (isFinishing || isDestroyed) return
     UiKit.bindDestroyAutoDismiss(d)
     d.show()
     UiKit.styleAlertDialog(d, theme)
