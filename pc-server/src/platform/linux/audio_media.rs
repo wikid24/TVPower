@@ -22,44 +22,14 @@ fn classify_output(name: &str, desc: &str) -> &'static str {
 }
 
 fn run_cmd_bounded(bin: &str, args: &[&str], timeout_ms: u64) -> Option<String> {
-    use std::io::Read;
-    use std::process::Stdio;
-    use std::time::{Duration, Instant};
-
-    let mut child = Command::new(bin)
-        .args(args)
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = (&mut stdout).take(128 * 1024).read_to_end(&mut buf);
-        buf
-    });
-    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
-    let ok = loop {
-        match child.try_wait() {
-            Ok(Some(st)) => break st.success(),
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break false;
-                }
-                std::thread::sleep(Duration::from_millis(15));
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break false;
-            }
-        }
-    };
-    let bytes = reader.join().unwrap_or_default();
+    let mut cmd = Command::new(bin);
+    cmd.args(args).env("LC_ALL", "C");
+    let (ok, bytes, _) = crate::process::run_bounded_stdout(
+        cmd,
+        128 * 1024,
+        std::time::Duration::from_millis(timeout_ms),
+    )
+    .ok()?;
     if !ok {
         return None;
     }
@@ -71,37 +41,9 @@ fn run_cmd(bin: &str, args: &[&str]) -> Option<String> {
 }
 
 fn run_status_bounded(bin: &str, args: &[&str], timeout_ms: u64) -> bool {
-    use std::process::Stdio;
-    use std::time::{Duration, Instant};
-
-    let Ok(mut child) = Command::new(bin)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
-        return false;
-    };
-    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
-    loop {
-        match child.try_wait() {
-            Ok(Some(st)) => return st.success(),
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return false;
-                }
-                std::thread::sleep(Duration::from_millis(12));
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return false;
-            }
-        }
-    }
+    let mut cmd = Command::new(bin);
+    cmd.args(args);
+    crate::process::run_bounded_status(cmd, std::time::Duration::from_millis(timeout_ms))
 }
 
 pub fn has_pactl() -> bool {

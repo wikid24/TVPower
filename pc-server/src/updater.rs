@@ -783,8 +783,8 @@ fn verify_wget_redirects(stderr: &str) -> Result<(), String> {
 
 #[cfg(not(windows))]
 fn https_get_bytes_wget(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<u8>, String> {
-    use std::io::Read;
-    use std::process::{Command, Stdio};
+    use std::process::Command;
+    use std::time::Duration;
     let mut cmd = Command::new("wget");
     // Force English stderr messages so `Location:` redirect lines are never localized away.
     cmd.env("LC_ALL", "C");
@@ -800,61 +800,28 @@ fn https_get_bytes_wget(url: &str, github_api: bool, max_bytes: usize) -> Result
         cmd.arg("--header=Accept: application/vnd.github+json");
     }
     cmd.args(["-O", "-", "--", url]);
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = cmd
-        .spawn()
+
+    let out = crate::process::run_bounded_output(cmd, max_bytes, 64 * 1024, Duration::from_secs(65))
         .map_err(|e| format!("Could not run curl or wget to check updates: {}", e))?;
-    let mut stdout = child.stdout.take().ok_or_else(|| "Missing wget stdout".to_string())?;
-    let mut stderr = child.stderr.take().ok_or_else(|| "Missing wget stderr".to_string())?;
+    let stderr_text = String::from_utf8_lossy(&out.stderr);
 
-    let stderr_handle = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = (&mut stderr).take(64 * 1024).read_to_end(&mut buf);
-        buf
-    });
-
-    // Stream stdout with a strict `max_bytes + 1` cap so unbounded responses never exhaust RAM.
-    let mut data = Vec::new();
-    let mut chunk = [0u8; 16 * 1024];
-    let mut exceeded = false;
-    loop {
-        match stdout.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => {
-                if data.len().saturating_add(n) > max_bytes {
-                    exceeded = true;
-                    let _ = child.kill();
-                    break;
-                }
-                data.extend_from_slice(&chunk[..n]);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => {
-                let _ = child.kill();
-                break;
-            }
-        }
-    }
-    drop(stdout);
-    let status = child.wait().map_err(|e| format!("wget wait failed: {}", e))?;
-    let stderr_bytes = stderr_handle.join().unwrap_or_default();
-    let stderr_text = String::from_utf8_lossy(&stderr_bytes);
-
-    if exceeded {
+    if out.stdout_truncated {
         return Err("Downloaded payload exceeded maximum allowed size".into());
     }
-    if !status.success() {
+    if out.timed_out {
+        return Err("Download timed out".into());
+    }
+    if !out.success {
         return Err(format!("Download failed: {}", stderr_text.trim()));
     }
     verify_wget_redirects(&stderr_text)?;
-    Ok(data)
+    Ok(out.stdout)
 }
 
 #[cfg(not(windows))]
 fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<u8>, String> {
     use std::process::Command;
+    use std::time::Duration;
     if !is_trusted_github_url(url) {
         return Err("Refusing request to untrusted URL".into());
     }
@@ -882,14 +849,25 @@ fn https_get_bytes(url: &str, github_api: bool, max_bytes: usize) -> Result<Vec<
     }
     cmd.arg("--");
     cmd.arg(url);
-    let out = match cmd.output() {
+    let out = match crate::process::run_bounded_output(
+        cmd,
+        max_bytes.saturating_add(4096),
+        16 * 1024,
+        Duration::from_secs(65),
+    ) {
         Ok(o) => o,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return https_get_bytes_wget(url, github_api, max_bytes);
         }
         Err(e) => return Err(format!("Could not run curl to check updates: {}", e)),
     };
-    if !out.status.success() {
+    if out.stdout_truncated {
+        return Err("Downloaded payload exceeded maximum allowed size".into());
+    }
+    if out.timed_out {
+        return Err("Download timed out".into());
+    }
+    if !out.success {
         return Err(format!(
             "Download failed: {}",
             String::from_utf8_lossy(&out.stderr).trim()

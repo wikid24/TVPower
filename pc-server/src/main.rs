@@ -12,6 +12,7 @@ mod hid_map;
 mod i18n;
 mod json;
 mod platform;
+mod process;
 mod protocol;
 mod server;
 mod sharing;

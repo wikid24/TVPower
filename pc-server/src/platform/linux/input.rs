@@ -1073,8 +1073,8 @@ fn is_wayland_session() -> bool {
 }
 
 fn read_linux_clipboard() -> Result<Option<String>, (u8, String)> {
+    use crate::process::run_bounded_stdout;
     use crate::protocol::{MAX_CLIPBOARD_BYTES, SHARING_ERR_IO};
-    use crate::sharing::run_command_bounded_stdout;
     let candidates: &[(&str, &[&str])] = if is_wayland_session() {
         &[
             ("wl-paste", &["--no-newline", "--type", "text/plain;charset=utf-8"]),
@@ -1094,7 +1094,7 @@ fn read_linux_clipboard() -> Result<Option<String>, (u8, String)> {
     for &(bin, args) in candidates {
         let mut cmd = Command::new(bin);
         cmd.args(args);
-        match run_command_bounded_stdout(cmd, MAX_CLIPBOARD_BYTES + 1, Duration::from_secs(2)) {
+        match run_bounded_stdout(cmd, MAX_CLIPBOARD_BYTES + 1, Duration::from_secs(2)) {
             Ok((_, _, true)) => {
                 // Exceeded MAX_CLIPBOARD_BYTES — signal CLIPBOARD_STATUS_TOO_LARGE cleanly
                 return Ok(Some(" ".repeat(MAX_CLIPBOARD_BYTES + 1)));
@@ -1121,8 +1121,8 @@ fn read_linux_clipboard() -> Result<Option<String>, (u8, String)> {
 }
 
 fn write_linux_clipboard(text: &str) -> Result<(), (u8, String)> {
+    use crate::process::run_with_stdin_grace;
     use crate::protocol::SHARING_ERR_IO;
-    use crate::sharing::run_command_write_clipboard;
     let candidates: &[(&str, &[&str])] = if is_wayland_session() {
         &[
             ("wl-copy", &["--type", "text/plain;charset=utf-8"]),
@@ -1140,7 +1140,7 @@ fn write_linux_clipboard(text: &str) -> Result<(), (u8, String)> {
         let mut cmd = Command::new(bin);
         cmd.args(args);
         if matches!(
-            run_command_write_clipboard(cmd, text.as_bytes(), Duration::from_millis(80)),
+            run_with_stdin_grace(cmd, text.as_bytes(), Duration::from_millis(80)),
             Ok(true)
         ) {
             return Ok(());

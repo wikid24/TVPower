@@ -2474,14 +2474,18 @@ fn parse_strict_mac(candidate: &str) -> Option<String> {
 pub fn local_lan_mac(lan_ip: &str) -> Option<String> {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let out = std::process::Command::new("ipconfig")
-            .creation_flags(CREATE_NO_WINDOW)
-            .arg("/all")
-            .output()
-            .ok()?;
-        let text = String::from_utf8_lossy(&out.stdout);
+        let mut cmd = std::process::Command::new("ipconfig");
+        cmd.arg("/all");
+        let (ok, stdout, _) = crate::process::run_bounded_stdout(
+            cmd,
+            256 * 1024,
+            std::time::Duration::from_secs(3),
+        )
+        .ok()?;
+        if !ok && stdout.is_empty() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&stdout);
         parse_mac_from_ipconfig(&text, lan_ip)
     }
     #[cfg(target_os = "linux")]
@@ -2507,11 +2511,17 @@ pub fn local_lan_mac(lan_ip: &str) -> Option<String> {
     }
     #[cfg(target_os = "macos")]
     {
-        let out = std::process::Command::new("/sbin/ifconfig").output().ok()?;
-        if !out.status.success() {
+        let cmd = std::process::Command::new("/sbin/ifconfig");
+        let (ok, stdout, _) = crate::process::run_bounded_stdout(
+            cmd,
+            256 * 1024,
+            std::time::Duration::from_secs(3),
+        )
+        .ok()?;
+        if !ok {
             return None;
         }
-        let text = String::from_utf8_lossy(&out.stdout);
+        let text = String::from_utf8_lossy(&stdout);
         parse_mac_from_ifconfig(&text, lan_ip)
     }
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]

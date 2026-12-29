@@ -18,12 +18,11 @@ use crate::protocol::{
     SHARING_ERR_PERMISSION,
 };
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufWriter, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
-use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Reserve 64 MiB headroom on the target filesystem so uploads never fill a system drive to 100%.
 pub const DISK_HEADROOM_BYTES: u64 = 64 * 1024 * 1024;
@@ -522,129 +521,6 @@ pub fn format_bytes_human(bytes: u64) -> String {
     }
 }
 
-// ── Bounded Subprocess Helpers (macOS & Linux Clipboard / df) ───────────────
-
-/// Spawns a subprocess, reads at most `max_bytes` from stdout within `timeout`, and kills the
-/// child if it stalls or exceeds the cap (preventing OOM bombs and stalled clipboard owners).
-#[allow(dead_code)]
-pub fn run_command_bounded_stdout(
-    mut cmd: std::process::Command,
-    max_bytes: usize,
-    timeout: Duration,
-) -> Result<(bool, Vec<u8>, bool), io::Error> {
-    use std::process::Stdio;
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let mut child = cmd.spawn()?;
-    let stdout = child.stdout.take();
-    let reader = thread::spawn(move || {
-        let mut buf = Vec::new();
-        let mut exceeded = false;
-        if let Some(mut s) = stdout {
-            let mut tmp = [0u8; 4096];
-            loop {
-                match s.read(&mut tmp) {
-                    Ok(0) => break,
-                    Ok(n) => {
-                        if buf.len() + n > max_bytes {
-                            let take = max_bytes.saturating_sub(buf.len());
-                            buf.extend_from_slice(&tmp[..take]);
-                            exceeded = true;
-                            break;
-                        }
-                        buf.extend_from_slice(&tmp[..n]);
-                    }
-                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                    Err(_) => break,
-                }
-            }
-        }
-        (buf, exceeded)
-    });
-
-    let deadline = Instant::now() + timeout;
-    let mut exited_ok = false;
-    loop {
-        match child.try_wait() {
-            Ok(Some(st)) => {
-                exited_ok = st.success();
-                break;
-            }
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break;
-                }
-                thread::sleep(Duration::from_millis(15));
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break;
-            }
-        }
-    }
-    let (data, exceeded) = reader.join().unwrap_or_else(|_| (Vec::new(), false));
-    Ok((exited_ok, data, exceeded))
-}
-
-/// Spawns a clipboard writer (`pbcopy`, `wl-copy`, `xclip`, `xsel`), writes `stdin_data`, closes
-/// stdin, and polls briefly to verify the process did not fail immediately (e.g. missing display).
-/// Returns `Ok(true)` if the process succeeded or daemonized cleanly, `Ok(false)` if it exited
-/// with a non-zero error code.
-#[allow(dead_code)]
-pub fn run_command_write_clipboard(
-    mut cmd: std::process::Command,
-    stdin_data: &[u8],
-    grace: Duration,
-) -> Result<bool, io::Error> {
-    use std::process::Stdio;
-    cmd.stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let mut child = cmd.spawn()?;
-    // Write stdin on a detached thread so a hung compositor/X11 selection cannot stall the
-    // caller's TCP thread beyond `grace` when `stdin_data` exceeds the OS pipe buffer (16-64 KiB).
-    let writer_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    if let Some(mut stdin) = child.stdin.take() {
-        let payload = stdin_data.to_vec();
-        let done_flag = writer_done.clone();
-        let _ = thread::Builder::new().name("tvp-clip-write".into()).spawn(move || {
-            let _ = stdin.write_all(&payload);
-            let _ = stdin.flush();
-            drop(stdin);
-            done_flag.store(true, std::sync::atomic::Ordering::Release);
-        });
-    } else {
-        writer_done.store(true, std::sync::atomic::Ordering::Release);
-    }
-    let deadline = Instant::now() + grace;
-    loop {
-        match child.try_wait() {
-            Ok(Some(st)) => return Ok(st.success()),
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    if !writer_done.load(std::sync::atomic::Ordering::Acquire) {
-                        // Child stalled without draining stdin — kill & reap to fail fast.
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        return Ok(false);
-                    }
-                    // Process drained stdin and stayed alive (e.g. clipboard owner daemon) — reap in background.
-                    let _ = thread::spawn(move || {
-                        let _ = child.wait();
-                    });
-                    return Ok(true);
-                }
-                thread::sleep(Duration::from_millis(15));
-            }
-            Err(_) => return Ok(false),
-        }
-    }
-}
-
 // ── Default OS Downloads Folder ─────────────────────────────────────────────
 
 pub fn fallback_default_share_dir() -> PathBuf {
@@ -966,7 +842,7 @@ pub fn free_disk_space_bytes(dir: &Path) -> Option<u64> {
     {
         let mut cmd = std::process::Command::new("df");
         cmd.arg("-Pk").arg("--").arg(dir);
-        let (ok, data, _) = run_command_bounded_stdout(cmd, 8192, Duration::from_secs(2)).ok()?;
+        let (ok, data, _) = crate::process::run_bounded_stdout(cmd, 8192, Duration::from_secs(2)).ok()?;
         if !ok {
             return None;
         }
@@ -1172,7 +1048,7 @@ fn atomic_move_no_overwrite(src: &Path, dest: &Path) -> Result<(), MoveError> {
             match err.raw_os_error() {
                 Some(183) | Some(80) => return Err(MoveError::AlreadyExists),
                 Some(32) | Some(5) if retry < 4 => {
-                    thread::sleep(Duration::from_millis(100));
+                    std::thread::sleep(Duration::from_millis(100));
                     continue;
                 }
                 _ => return Err(MoveError::Io(err)),
