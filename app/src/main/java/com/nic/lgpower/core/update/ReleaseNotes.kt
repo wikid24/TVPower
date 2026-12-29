@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(139, "1.77.1", "2026-12-28", listOf(
+            "Fixed crash (ConcurrentModificationException in ViewGroup.dispatchDragEvent) when dragging shortcuts or categories in PC Organize Shortcuts (Top Bar, More › Organize, Landscape, and Settings › Keyboard Shortcuts)",
+            "PC Server v2.7.1: rate-limited UDP discovery probe log lines (once per 30 s per LAN IP) and suppressed noisy local/virtual-adapter self-echoes so Connection Logs stay focused on real connections, clipboard actions, and file transfers",
+        )),
         Release(138, "1.77.0", "2026-12-28", listOf(
             "Added encrypted PC Share (Clipboard, Links & Multi-File Transfer) for Wi-Fi PCs (requires PC Server v2.7.0+): tap the new Share shortcut (with Share icon) on the Top Bar to Paste on PC, Send to PC Clipboard, Send to Phone Clipboard, Open Links on either device, or Choose Files to Send — with strict plain-text-only clipboard handling, unobtrusive char/line counts on overflowing previews, an in-flow non-blocking progress bar, and a background Foreground Service so uploads survive minimizing the app or locking the screen",
             "Upgraded PC Server to v2.7.0 (Windows, macOS & Linux): flat divider-grouped tray menu with clearer PC IP labeling, Open/Choose Share Folder (defaults to Downloads/TVPower), Disable Sharing toggle, live active transfer cancellation, 1-click Windows Service + tray upgrade handoff, fast dead-peer/reboot stall recovery with interrupted-transfer notifications & automatic .part cleanup, and privacy-safe clipboard/transfer logs",

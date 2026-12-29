@@ -130,37 +130,49 @@ object PcShortcutsVisualEditor {
      * Smooth FLIP reorder of [movingChild] to [targetChildIndex] inside [container] without using
      * `LayoutTransition.DISAPPEARING`, so [WrapLayout] never measures a ghost copy or spills onto
      * an extra row mid-drag.
+     *
+     * Always posts the `removeViewAt`/`addView` onto the next frame so it NEVER mutates a
+     * `ViewGroup`'s `mChildrenInterestedInDrag` `HashSet` synchronously inside
+     * `ViewGroup.dispatchDragEvent` (which throws `ConcurrentModificationException`).
      */
-    private fun animateChildMove(container: ViewGroup, movingChild: View, targetChildIndex: Int) {
-        val curIdx = container.indexOfChild(movingChild)
-        val clamped = targetChildIndex.coerceIn(0, (container.childCount - 1).coerceAtLeast(0))
-        if (curIdx < 0 || curIdx == clamped) return
+    private fun animateChildMove(
+        container: ViewGroup,
+        movingChild: View,
+        targetChildIndex: Int,
+        stillValid: () -> Boolean = { true },
+    ) {
+        container.post {
+            if (!stillValid() || !container.isAttachedToWindow || movingChild.parent !== container) return@post
+            val curIdx = container.indexOfChild(movingChild)
+            val clamped = targetChildIndex.coerceIn(0, (container.childCount - 1).coerceAtLeast(0))
+            if (curIdx < 0 || curIdx == clamped) return@post
 
-        val beforePos = HashMap<View, Pair<Int, Int>>(container.childCount)
-        for (i in 0 until container.childCount) {
-            val c = container.getChildAt(i)
-            beforePos[c] = c.left to c.top
-        }
-
-        container.removeViewAt(curIdx)
-        container.addView(movingChild, clamped)
-
-        container.doOnPreDraw {
+            val beforePos = HashMap<View, Pair<Int, Int>>(container.childCount)
             for (i in 0 until container.childCount) {
                 val c = container.getChildAt(i)
-                if (c === movingChild) continue
-                val old = beforePos[c] ?: continue
-                val dx = (old.first - c.left).toFloat()
-                val dy = (old.second - c.top).toFloat()
-                if (dx != 0f || dy != 0f) {
-                    c.animate().cancel()
-                    c.translationX += dx
-                    c.translationY += dy
-                    c.animate()
-                        .translationX(0f)
-                        .translationY(0f)
-                        .setDuration(140L)
-                        .start()
+                beforePos[c] = c.left to c.top
+            }
+
+            container.removeViewAt(curIdx)
+            container.addView(movingChild, clamped)
+
+            container.doOnPreDraw {
+                for (i in 0 until container.childCount) {
+                    val c = container.getChildAt(i)
+                    if (c === movingChild) continue
+                    val old = beforePos[c] ?: continue
+                    val dx = (old.first - c.left).toFloat()
+                    val dy = (old.second - c.top).toFloat()
+                    if (dx != 0f || dy != 0f) {
+                        c.animate().cancel()
+                        c.translationX += dx
+                        c.translationY += dy
+                        c.animate()
+                            .translationX(0f)
+                            .translationY(0f)
+                            .setDuration(140L)
+                            .start()
+                    }
                 }
             }
         }
@@ -446,6 +458,8 @@ object PcShortcutsVisualEditor {
 
         var lastSwapMs = 0L
         var dimmedSourceView: View? = null
+        var dragActive = false
+        var dropCommitted = false
 
         fun draggableChips(): List<View> =
             (0 until wrap.childCount)
@@ -467,6 +481,7 @@ object PcShortcutsVisualEditor {
         }
 
         fun maybeLiveSwapWithinCategory(payload: ItemDragPayload, wx: Float, wy: Float) {
+            if (!dragActive) return
             val src = payload.sourceView
             if (src.parent !== wrap) return
             val chips = draggableChips()
@@ -497,7 +512,7 @@ object PcShortcutsVisualEditor {
             val targetChildIdx = wrap.indexOfChild(targetView)
             if (targetChildIdx < 0) return
             lastSwapMs = now
-            animateChildMove(wrap, src, targetChildIdx)
+            animateChildMove(wrap, src, targetChildIdx) { dragActive }
             wrap.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
 
@@ -511,6 +526,8 @@ object PcShortcutsVisualEditor {
             if (payload.isPcApp != acceptsPcApps) return@setOnDragListener false
             when (event.action) {
                 DragEvent.ACTION_DRAG_STARTED -> {
+                    dragActive = true
+                    dropCommitted = false
                     onDragVisualState?.invoke(true, false)
                     if (payload.sourceCategoryKey == categoryKey && payload.sourceView.parent === wrap) {
                         dimmedSourceView = payload.sourceView
@@ -535,29 +552,47 @@ object PcShortcutsVisualEditor {
                     true
                 }
                 DragEvent.ACTION_DROP -> {
+                    dragActive = false
+                    dropCommitted = true
                     onDragVisualState?.invoke(false, false)
-                    val chips = draggableChips()
-                    val dropSlot = if (payload.sourceCategoryKey == categoryKey && payload.sourceView.parent === wrap) {
-                        chips.indexOf(payload.sourceView).coerceAtLeast(0)
-                    } else {
-                        val (wx, wy) = toWrapCoords(v, event.x, event.y)
-                        computeDropIndex(chips, wx, wy)
-                    }
+                    val sameCategory = payload.sourceCategoryKey == categoryKey && payload.sourceView.parent === wrap
+                    val dropCoords = if (!sameCategory) toWrapCoords(v, event.x, event.y) else null
                     dimmedSourceView?.alpha = 1f
                     dimmedSourceView = null
                     confirmHaptic(v)
-                    onDropAtIndex(payload.itemId, dropSlot)
+                    // Defer DOM rebuild until AFTER ViewGroup.dispatchDragEvent finishes iterating
+                    // mChildrenInterestedInDrag (prevents ConcurrentModificationException).
+                    val itemId = payload.itemId
+                    val srcView = payload.sourceView
+                    dropContainer.post {
+                        val chips = draggableChips()
+                        val dropSlot = if (sameCategory && srcView.parent === wrap) {
+                            chips.indexOf(srcView).coerceAtLeast(0)
+                        } else if (dropCoords != null) {
+                            computeDropIndex(chips, dropCoords.first, dropCoords.second)
+                        } else {
+                            chips.size
+                        }
+                        onDropAtIndex(itemId, dropSlot)
+                    }
                     true
                 }
                 DragEvent.ACTION_DRAG_ENDED -> {
+                    dragActive = false
                     onDragVisualState?.invoke(false, false)
                     // If the user dragged past siblings and released outside a drop target,
-                    // commit the live-swapped in-category order so DOM & storage stay in sync.
-                    if (!event.result && payload.sourceCategoryKey == categoryKey && payload.sourceView.parent === wrap) {
-                        val chips = draggableChips()
-                        val slot = chips.indexOf(payload.sourceView)
-                        if (slot >= 0) {
-                            onDropAtIndex(payload.itemId, slot)
+                    // commit the live-swapped in-category order AFTER dispatchDragEvent finishes.
+                    if (!event.result && !dropCommitted && payload.sourceCategoryKey == categoryKey && payload.sourceView.parent === wrap) {
+                        dropCommitted = true
+                        val itemId = payload.itemId
+                        val srcView = payload.sourceView
+                        dropContainer.post {
+                            if (srcView.parent !== wrap) return@post
+                            val chips = draggableChips()
+                            val slot = chips.indexOf(srcView)
+                            if (slot >= 0) {
+                                onDropAtIndex(itemId, slot)
+                            }
                         }
                     }
                     dimmedSourceView?.alpha = 1f
@@ -615,6 +650,7 @@ object PcShortcutsVisualEditor {
         val orderedCards = listOf(topBarCat) + secondaryCats
 
         var lastCatSwapMs = 0L
+        var catDragActive = false
 
         fun currentCategoryOrderFromDom(): List<String> =
             (0 until container.childCount)
@@ -870,19 +906,20 @@ object PcShortcutsVisualEditor {
                     if (isTopBar) return@attachLiveWrapDrag false
                     when (event.action) {
                         DragEvent.ACTION_DRAG_STARTED -> {
+                            catDragActive = true
                             if (catPayload.categoryKey == cat.key) targetCard.alpha = 0.25f
                             true
                         }
                         DragEvent.ACTION_DRAG_LOCATION -> {
                             autoScrollOnDrag(scroll, targetCard, event.y)
-                            if (catPayload.sourceCard !== targetCard) {
+                            if (catDragActive && catPayload.sourceCard !== targetCard) {
                                 val now = SystemClock.uptimeMillis()
                                 if (now - lastCatSwapMs >= 150L) {
                                     val targetIdx = container.indexOfChild(targetCard)
                                     val srcIdx = container.indexOfChild(catPayload.sourceCard)
                                     if (targetIdx >= 1 && srcIdx >= 1 && targetIdx != srcIdx) {
                                         lastCatSwapMs = now
-                                        animateChildMove(container, catPayload.sourceCard, targetIdx)
+                                        animateChildMove(container, catPayload.sourceCard, targetIdx) { catDragActive }
                                         targetCard.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                     }
                                 }
@@ -890,23 +927,33 @@ object PcShortcutsVisualEditor {
                             true
                         }
                         DragEvent.ACTION_DROP -> {
+                            catDragActive = false
                             catPayload.sourceCard.alpha = if (PcShortcutStore.isCategoryVisible(prefs, catPayload.categoryKey)) 1f else 0.62f
-                            val newOrder = currentCategoryOrderFromDom()
-                            if (newOrder.isNotEmpty()) {
-                                PcShortcutStore.setCategoryOrderKeys(prefs, newOrder)
-                                confirmHaptic(targetCard)
-                                onMutated()
-                            }
-                            true
-                        }
-                        DragEvent.ACTION_DRAG_ENDED -> {
-                            targetCard.alpha = if (PcShortcutStore.isCategoryVisible(prefs, cat.key)) 1f else 0.62f
-                            // Persist live-swapped category order even if released over header or outside targets
-                            if (!event.result && catPayload.categoryKey == cat.key) {
+                            confirmHaptic(targetCard)
+                            // Defer DOM rebuild until AFTER ViewGroup.dispatchDragEvent finishes iterating
+                            // mChildrenInterestedInDrag (prevents ConcurrentModificationException).
+                            container.post {
+                                if (activity.isFinishing || activity.isDestroyed) return@post
                                 val newOrder = currentCategoryOrderFromDom()
                                 if (newOrder.isNotEmpty()) {
                                     PcShortcutStore.setCategoryOrderKeys(prefs, newOrder)
                                     onMutated()
+                                }
+                            }
+                            true
+                        }
+                        DragEvent.ACTION_DRAG_ENDED -> {
+                            catDragActive = false
+                            targetCard.alpha = if (PcShortcutStore.isCategoryVisible(prefs, cat.key)) 1f else 0.62f
+                            // Persist live-swapped category order even if released over header or outside targets
+                            if (!event.result && catPayload.categoryKey == cat.key) {
+                                container.post {
+                                    if (activity.isFinishing || activity.isDestroyed) return@post
+                                    val newOrder = currentCategoryOrderFromDom()
+                                    if (newOrder.isNotEmpty()) {
+                                        PcShortcutStore.setCategoryOrderKeys(prefs, newOrder)
+                                        onMutated()
+                                    }
                                 }
                             }
                             true
@@ -1078,7 +1125,9 @@ object PcShortcutsVisualEditor {
                 accentColor = accentColor,
                 wifiPc = wifiPc,
                 onMutated = {
-                    render()
+                    if (dialog.isShowing && !activity.isFinishing && !activity.isDestroyed) {
+                        render()
+                    }
                     onChanged()
                 },
             )

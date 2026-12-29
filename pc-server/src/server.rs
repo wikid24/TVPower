@@ -393,6 +393,7 @@ pub fn start_server_with_sharing_overrides(
                 let mut reply_str = initial_reply;
                 let mut last_refresh = Instant::now();
                 let mut mac_miss_retries: u8 = 0;
+                let mut last_logged_by_ip: HashMap<IpAddr, Instant> = HashMap::new();
                 while running_d.load(Ordering::Relaxed) {
                     if let Ok((n, src)) = disc_sock.recv_from(&mut buf) {
                         if let Ok(msg) = std::str::from_utf8(&buf[..n]) {
@@ -419,7 +420,23 @@ pub fn start_server_with_sharing_overrides(
                                     }
                                 }
                                 let _ = disc_sock.send_to(reply_str.as_bytes(), src);
-                                log_d.push(format!("Discovery probe from {} -> replied", src.ip()));
+                                // Suppress local/virtual-adapter self-echoes (e.g. local emulators)
+                                // and rate-limit remote LAN discovery logs to once per 30 s per IP.
+                                if !is_local_interface_ip(src.ip()) {
+                                    let now = Instant::now();
+                                    let should_log = last_logged_by_ip
+                                        .get(&src.ip())
+                                        .is_none_or(|t| now.duration_since(*t) >= Duration::from_secs(30));
+                                    if should_log {
+                                        if last_logged_by_ip.len() >= 64 {
+                                            last_logged_by_ip.retain(|_, t| {
+                                                now.duration_since(*t) < Duration::from_secs(30)
+                                            });
+                                        }
+                                        last_logged_by_ip.insert(src.ip(), now);
+                                        log_d.push(format!("Discovery probe from {} -> replied", src.ip()));
+                                    }
+                                }
                             }
                         }
                     }

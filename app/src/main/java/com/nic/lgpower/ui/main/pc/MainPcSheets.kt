@@ -373,9 +373,11 @@ internal fun MainActivity.showPcMoreCategoriesSheet(startInEditMode: Boolean = f
                 accentColor = accentColor,
                 wifiPc = if (wifiPcMode) wifiPc else null,
                 onMutated = {
-                    refreshPcShortcuts()
-                    refreshShortcuts()
-                    renderSheet()
+                    if (!isFinishing && !isDestroyed) {
+                        refreshPcShortcuts()
+                        refreshShortcuts()
+                        if (dialog.isShowing) renderSheet()
+                    }
                 },
             )
             scroll.post { scroll.scrollTo(0, savedScrollY) }
