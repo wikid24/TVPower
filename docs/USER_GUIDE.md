@@ -125,11 +125,11 @@ Available on **LG webOS**, **NVIDIA Shield**, **Wi-Fi PC**, and **Bluetooth PC**
 | **Scroll wheel pill** | One-handed continuous or stepped scroll |
 
 ### Keyboard, Shortcuts & Media Tools
-- **Inline Keyboard:** Supports swipe typing, autocorrect, and **mid-sentence cursor editing**. Tap `Ctrl`/`Shift`/`Alt`/`Win` for one-shot; **long-press** to lock. Tap **`Fn ▴`** for `F1`–`F12`, `Home/End/PgUp/PgDn`, `PrtSc`, `Caps`, `Menu`.
-- **Shortcuts & Apps:** Frequent keys sit on the Top Bar; categories live under **More** (**More › ≡ Organize** to drag/create custom combos). Pin PC apps & Steam games under **Settings › Apps & Shortcuts**.
-- **Audio Output Switcher *(Wi-Fi)*:** Tap the top-left volume pill (`🔊 72%`) to adjust master volume, mute, or switch Windows/Linux audio outputs.
+- **Inline Keyboard:** Supports swipe typing, autocorrect, and **mid-sentence cursor editing**. Tap `Ctrl`/`Shift`/`Alt`/`Win` *(automatically adapts to `Opt`/`Cmd` on macOS)* for one-shot; **long-press** to lock. Tap **`Fn ▴`** for `F1`–`F12`, `Home/End/PgUp/PgDn`, `PrtSc`, `Caps`, `Menu`.
+- **Shortcuts & Apps:** Frequent keys sit on the Top Bar; categories live under **More** (**More › ≡ Organize** to drag/create custom combos). macOS Wi-Fi PCs automatically seed macOS `Cmd` shortcuts and hide unsupported Display-switching presets. Pin PC apps & Steam games under **Settings › Apps & Shortcuts**.
+- **Audio Output Switcher *(Wi-Fi)*:** Tap the top-left volume pill (`🔊 72%`) to adjust master volume, mute, or switch Windows/macOS/Linux audio outputs.
 - **Now Playing *(Wi-Fi)*:** Shows active PC media controls; place **Above Trackpad**, **In More Menu**, or **Off** in Settings.
-- **Hybrid Gamepad *(Wi-Fi)*:** Tap the **Gamepad** pill for a full-screen landscape controller supporting **Xbox 360** *(native Linux `/dev/uinput`, optional Windows **ViGEmBus**)* or zero-driver **KB + Mouse** *(FPS/WASD, Platformer, Retro & custom remapping)*.
+- **Hybrid Gamepad *(Wi-Fi)*:** Tap the **Gamepad** pill for a full-screen landscape controller supporting **Xbox 360** *(native Linux `/dev/uinput`, optional Windows **ViGEmBus**)* or zero-driver **KB + Mouse** *(FPS/WASD, Platformer, Retro & custom remapping; automatically selected on macOS)*.
 - **PC Couch Remote:** Enable **Settings › Controls & Gestures › Couch Remote** for a TV-style D-Pad/Touchpad layout (**long-press Menu** anytime to jump back to Trackpad).
 - **TV HDMI Link:** Under **Settings › TV HDMI Link** *(PCs, Shield, Fire TV, Kodi, Plex, Jellyfin, Roku)*, pick a linked TV & HDMI input to auto-switch inputs on your first tap.
 - **Re-pair & DHCP Healing *(Wi-Fi)*:** Re-pair in place from the orange status banner/dot or **Manage Devices** without losing shortcuts; IP changes heal automatically via MAC address.

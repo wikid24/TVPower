@@ -11,6 +11,9 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(137, "1.76.3", "2026-12-28", listOf(
+            "Wi-Fi PC remote UI now adapts automatically to the detected PC host OS (Windows, Linux, or macOS): macOS PCs display Opt / Cmd modifier keys across the main keyboard bar, QuickPad, and shortcut editor, seed macOS-native Cmd shortcuts, hide unsupported Display-switching presets, and default Gamepad mode directly to zero-driver Keyboard + Mouse (hiding the Xbox 360 toggle); Linux PCs show Linux /dev/uinput guidance if native gamepad access is missing",
+        )),
         Release(136, "1.76.2", "2026-12-28", listOf(
             "Added a per-device Show channel buttons hide/show toggle under Controls & Gestures (matching Show volume buttons) for TVs and streaming devices, defaulting ON for TVs (LG Channel mode, Samsung, Vizio, Sony, Roku, Android TV) and opt-in OFF for streaming boxes (Apple TV, NVIDIA Shield, and Fire TV with ADB channel keycodes wired)",
         )),
