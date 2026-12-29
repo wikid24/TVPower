@@ -42,6 +42,7 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 
 - **Android App:** `tvpower-android-<version>.apk`
 - **Windows PC Server:** `tvpower-server-windows-x86_64-<version>.exe` *(run directly — no installer required)*
+- **macOS PC Server *(Beta, Apple Silicon & Intel)*:** `TVPower-Server-<version>-macos-universal.dmg` *(drag `TVPower Server.app` to Applications; CLI tarball `tvpower-server-macos-universal-<version>.tar.gz` also included)*
 - **Linux PC Server:**
   - **Ubuntu / Debian / Mint / Pop!_OS:** `.deb` (`sudo apt install ./tvpower-server_*_amd64.deb`)
   - **Arch / Manjaro / EndeavourOS:** `.pkg.tar.zst` (`sudo pacman -U ./tvpower-server-*-x86_64.pkg.tar.zst`)
@@ -105,9 +106,9 @@ Grab the latest builds from the [Latest Release](../../releases/latest) page:
 *(If your phone was previously paired to the PC in Android's Bluetooth settings, unpair it on both devices first and pair from inside TV Power.)*
 
 ### PC over Wi-Fi
-1. Download and run **TV Power PC Server** on your Windows or Linux PC (it sits quietly in your taskbar/system tray).
-2. *(Recommended on Windows)* Accept the one-time **Install Windows Service** prompt so your phone can control elevated apps, UAC prompts, and the Windows login screen.
-3. In TV Power on your phone, tap **Add Device**, select your PC, and enter the 6-digit PIN shown on your PC.
+1. Download and run **TV Power PC Server** on your Windows, macOS *(Beta)*, or Linux computer (it sits quietly in your taskbar, menu bar, or system tray).
+2. *(Recommended on Windows)* Accept the one-time **Install Windows Service** prompt so your phone can control elevated apps, UAC prompts, and the Windows login screen. *(On macOS, grant **Accessibility** permission when prompted via the menu bar icon.)*
+3. In TV Power on your phone, tap **Add Device**, select your PC/Mac, and enter the 6-digit PIN shown on screen.
 
 ### Smart Home (Home Assistant & Yeelight LAN)
 - **Home Assistant:** In TV Power, tap **Add Device** and select your discovered **Home Assistant** server (or enter `IP:8123` / `homeassistant.local:8123` manually), paste a **Long-Lived Access Token** from Home Assistant **Profile › Security**, and choose the lights, thermostats, fans, blinds, switches, plugs, or scenes to import.

@@ -9,7 +9,7 @@ Fast, ad-free, open-source Android remote for your TVs, streamers, media centers
 3. [Kodi, Plex & Jellyfin](#3-kodi-plex--jellyfin)
 4. [Air Mouse & Scroll Wheel](#4-air-mouse--scroll-wheel)
 5. [PC Control (Wi-Fi & Bluetooth)](#5-pc-control-wi-fi--bluetooth)
-6. [PC Server (Windows & Linux)](#6-pc-server-windows--linux)
+6. [PC Server (Windows, macOS & Linux)](#6-pc-server-windows-macos--linux)
 7. [Widgets, QuickPad & Lock Screen](#7-widgets-quickpad--lock-screen)
 8. [Smart Home (Home Assistant & Yeelight LAN)](#8-smart-home-home-assistant--yeelight-lan)
 9. [Settings, Themes & Backup](#9-settings-themes--backup)
@@ -136,12 +136,13 @@ Available on **LG webOS**, **NVIDIA Shield**, **Wi-Fi PC**, and **Bluetooth PC**
 
 ---
 
-## 6. PC Server (Windows & Linux)
+## 6. PC Server (Windows, macOS & Linux)
 
 Download the standalone Rust companion from [GitHub Releases](../../releases/latest) *(~1–2 MB RAM; automatic ChaCha20-Poly1305 AEAD encryption)*:
 
 - **Windows 10/11:** Run `tvpower-server-windows-x86_64-<ver>.exe` directly *(no installer needed)*.
   - **Recommended:** Accept the one-time **Install Windows Service** prompt (or enable it from the tray menu) so TV Power starts automatically on boot and can control **elevated/Administrator apps, UAC prompts, and the Windows login screen**.
+- **macOS 11+ *(Beta, Apple Silicon & Intel)*:** Open `TVPower-Server-<ver>-macos-universal.dmg` and drag **TVPower Server.app** to **Applications** *(ad-hoc signed: on first launch use Right-click → Open or `xattr -dr com.apple.quarantine "/Applications/TVPower Server.app"`, then grant **Accessibility** permission via the menu bar icon; see [pc-server/README.md](../pc-server/README.md))*.
 - **Ubuntu / Debian / Mint:** `sudo apt install ./tvpower-server_*_amd64.deb`
 - **Arch / Manjaro:** `sudo pacman -U ./tvpower-server-*-x86_64.pkg.tar.zst`
 - **Fedora / openSUSE:** `sudo dnf install --nogpgcheck ./tvpower-server-*.rpm`

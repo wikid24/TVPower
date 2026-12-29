@@ -14,7 +14,7 @@ TVPower/
 │       ├── test/java/com/nic/lgpower/      1:1 mirror of main packages (JVM unit tests + Robolectric UI smoke tests)
 │       ├── debug/java/com/nic/lgpower/     Debug-only TestLog & TestReceiver
 │       └── release/java/com/nic/lgpower/   No-op TestLog stub for release builds
-└── pc-server/                   Rust companion server for Windows & Linux Wi-Fi PC remote
+└── pc-server/                   Rust companion server for Windows, macOS & Linux Wi-Fi PC remote
     └── src/
         ├── main.rs              Thin CLI entrypoint delegating to `platform::run_cli`
         ├── server.rs            TCP/UDP listener, multi-client session loop, mDNS advertisement
@@ -23,12 +23,13 @@ TVPower/
         ├── auth.rs              PIN pairing, HMAC challenge-response auth & V2 downgrade pinning
         ├── hid_map.rs           Target-gated USB HID keycode/consumer mapping
         ├── apps.rs              Cached Steam/app discovery, icon cache & streaming PNG encoder
-        ├── i18n.rs              Zero-dependency English & French localization (Windows UI lang / POSIX locale)
+        ├── i18n.rs              Zero-dependency English & French localization (Windows UI lang / macOS AppleLanguages / POSIX locale)
         ├── updater.rs           GitHub release self-updater (redirect-validated + atomic staging)
         └── platform/
-            ├── mod.rs           OS abstraction facade (`windows` / `linux` / future `macos`)
+            ├── mod.rs           OS abstraction facade (`windows` / `linux` / `macos`)
             ├── windows/         Windows backend (`mod.rs`, `ffi.rs`, `input.rs`, `audio_media.rs`, `gamepad.rs`, `service.rs`, `tray.rs`, `dialogs.rs`)
-            └── linux/           Linux backend (`mod.rs`, `input.rs`, `audio_media.rs`, `gamepad.rs`, `tray.rs`, `service.rs`)
+            ├── linux/           Linux backend (`mod.rs`, `input.rs`, `audio_media.rs`, `gamepad.rs`, `tray.rs`, `service.rs`)
+            └── macos/           macOS backend (`mod.rs`, `input.rs`, `audio_media.rs`, `tray.rs`, `service.rs`)
 ```
 
 ## Android Package Map (`com.nic.lgpower`)

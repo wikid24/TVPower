@@ -47,7 +47,7 @@ TV Power does not send telemetry, usage statistics, or crash reports, and all de
 
 ---
 
-## Optional TV Power PC Server (Windows & Linux)
+## Optional TV Power PC Server (Windows, macOS & Linux)
 
 If you use the optional open-source **TV Power PC Server** for Wi-Fi PC control, it runs entirely on your local network with no accounts, analytics, or external servers. Authorized phone pairing tokens are stored locally on your PC and can be cleared anytime from the server tray menu.
 

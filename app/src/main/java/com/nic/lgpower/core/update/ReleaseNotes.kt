@@ -11,6 +11,9 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(136, "1.76.2", "2026-12-28", listOf(
+            "Added a per-device Show channel buttons hide/show toggle under Controls & Gestures (matching Show volume buttons) for TVs and streaming devices, defaulting ON for TVs (LG Channel mode, Samsung, Vizio, Sony, Roku, Android TV) and opt-in OFF for streaming boxes (Apple TV, NVIDIA Shield, and Fire TV with ADB channel keycodes wired)",
+        )),
         Release(135, "1.76.1", "2026-12-28", listOf(
             "Hardened Apple TV Companion Link stability & compatibility: fixed OPACK back-reference table alignment and unsigned 64-bit session ID (_sid) encoding on disconnect, enforced RFC 7748 X25519 low-order key rejection and constant-time SRP verification, hardened BinaryPlist bounds/recursion checks, added Android 14+ IPv4-preferred Bonjour resolution & bracketed IPv6 host:port support, and added single-flight reconnects with automatic port re-resolution after Apple TV reboots",
             "Fixed Setup, Main, QuickPad, and Settings edge cases: preserved Apple TV pairing state across rotation, fixed Quick Setup default shortcuts for Plex, Jellyfin, and Vizio, fixed QuickPad Inputs tab for Jellyfin & Demo Mode, isolated Demo Mode from accidental LAN requests, excluded transient app-update keys from .tvpower backups, and prevented touch drag-out misfires on dual-press OK/Home buttons",
@@ -48,9 +51,6 @@ object ReleaseNotes {
         Release(127, "1.73.4", "2026-12-26", listOf(
             "Fixed pairing multiple phones to the same NVIDIA Shield / Android TV at the same time: each installation now generates a unique persistent client TLS certificate Subject (CN=tvpower-<id>) and unique port-6467 / port-8987 client names (automatically rotating legacy shared CN=tvpower certs on re-pair) so pairing a second phone no longer overwrites the first phone's TrustStore entry",
             "Added unique per-install client IDs for Jellyfin (DeviceId), Samsung Smart TV (new pairings, preserving existing tokens), and Plex (X-Plex-Client-Identifier) so multiple phones can control the same media player or TV simultaneously without token or commandID collisions",
-        )),
-        Release(126, "1.73.3", "2026-12-26", listOf(
-            "Fixed Kodi remote OK, D-Pad (Up/Down/Left/Right), Back, and Play/Pause buttons to match native Android TV remote behavior: routes OK, D-Pad, and Back through Kodi 19+'s Input.ButtonEvent (KB keymap) so OK opens the playback OSD during fullscreen video (and selects buttons when OSD or menus are open), D-Pad seeks/navigates via Kodi's active window keymap, Back closes OSD or exits fullscreen cleanly, and Play/Pause starts the highlighted menu item when idle — with automatic fallbacks for older Kodi (< 19)",
         )),
     )
 }

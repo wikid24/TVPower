@@ -1,5 +1,12 @@
 # TV Power PC Server Changelog
 
+## v2.6.0 (2026-12-28)
+- **macOS 11+ Universal (Apple Silicon & Intel, Beta) support:** added a zero-dependency native macOS backend (`src/platform/macos/`) packaged as an ad-hoc signed universal `TVPower Server.app` inside `TVPower-Server-<ver>-macos-universal.dmg` plus a standalone CLI tarball `tvpower-server-macos-universal-<ver>.tar.gz`.
+- **Native macOS input, media & power control:** CoreGraphics relative mouse with multi-monitor clamping & rapid UDP delta coalescing, vertical/horizontal scroll, full HID-to-`kVK_*` keymap with incremental `FlagsChanged` modifiers, per-character Unicode injection (safe across Chrome, Electron, Firefox & JetBrains), IOKit media keys & Caps Lock toggle/LED sync, and Lock / Sleep / Display Off / Restart / Shutdown actions.
+- **Native CoreAudio volume & output switcher:** enumerates output-capable audio devices with persistent `DeviceUID` identifiers, reads/writes volume via `VirtualMainVolume` (`'vmvc'`) and scalar fallbacks (AirPods, Bluetooth, USB DACs & Built-in Speakers), and switches the default system output cleanly.
+- **macOS App Launcher, Menu Bar & Start at Login:** discovers `/Applications`, `~/Applications`, `/System/Applications` (depth-aware `Info.plist` parsing) and Steam macOS games with thread-safe in-memory `NSWorkspace` PNG icon rendering (`Assets.car` + `.icns` + `sips` fallback), adds an `NSStatusBar` menu bar app with live Accessibility permission status and `launchd` LaunchAgent login-item toggle, and adds `/sbin/ifconfig` Wake-on-LAN MAC discovery.
+- **Automated macOS Universal CI & E2E verification:** added `.github/workflows/macos-test.yml` and `build-pc-macos` in `release.yml` to compile ARM64 + x86_64 universal binaries, verify `.dmg` / `codesign`, and run the encrypted V2 E2E smoke test on `macos-latest`.
+
 ## v2.5.2 (2026-12-26)
 - **WirePlumber (`wpctl`) Audio Control fallback on Linux:** automatically falls back to `wpctl` when `pactl` (`pulseaudio-utils`) is not installed (such as stock Ubuntu 24.04+ Desktop), restoring full volume, mute, and audio output switching out of the box.
 - **`wget` HTTPS-only updater fallback on Linux:** `--check-update` and `--update` automatically fall back to `wget --https-only` with strict GitHub redirect-host verification when `curl` is not preinstalled (such as stock Ubuntu Desktop).
