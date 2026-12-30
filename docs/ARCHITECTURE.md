@@ -24,6 +24,7 @@ TVPower/
         ├── hid_map.rs           Target-gated USB HID keycode/consumer mapping
         ├── apps.rs              Cached Steam/app discovery, icon cache & streaming PNG encoder
         ├── sharing.rs           Clipboard/URL/file sharing state, atomic `.part` staging, filename sanitization & disk-space checks
+        ├── process.rs           Shared bounded subprocess runner (stdout/stderr caps, timeout kill+reap, stdin grace, `CREATE_NO_WINDOW`)
         ├── json.rs              Shared zero-dependency JSON string escaping
         ├── i18n.rs              Zero-dependency English & French localization (Windows UI lang / macOS AppleLanguages / POSIX locale)
         ├── updater.rs           GitHub release self-updater (redirect-validated + atomic staging)
@@ -39,7 +40,7 @@ TVPower/
 `TvPowerApp.kt` is the single root `Application` class; every other production file lives cleanly inside one of 4 top-level feature domains:
 
 ### 1. `core/` — App-Wide Infrastructure
-- **`core/`** — app-wide primitives & persistence: `TvStore.kt`, `RemotePrefs.kt` (`RemotePrefs`, `RightPill`), `DevicePrefKeys.kt`, `LevelWriteQueue.kt`, `DeviceCapabilities.kt`, `RemoteExtras.kt`, `DemoMode.kt`, `DevDiagnostics.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`, `DeviceShortcutCodec`), `AppLocaleManager.kt`, `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`
+- **`core/`** — app-wide primitives & persistence: `TvStore.kt`, `RemotePrefs.kt` (`RemotePrefs`, `RightPill`), `PrefSchema.kt` (single declarative preference type, backup & cleanup registry), `DevicePrefKeys.kt`, `LevelWriteQueue.kt`, `DeviceCapabilities.kt`, `RemoteExtras.kt`, `DemoMode.kt`, `DevDiagnostics.kt`, `DeviceModels.kt` (`DeviceApp`, `DeviceInputSource`, `CommandResult`, `DeviceShortcutCodec`), `AppLocaleManager.kt`, `AppPrefs.kt`, `AppExecutors.kt`, `HeadlessIdleReaper.kt`, `SettingsBackup.kt`
 - **`core/cache/`** — device-agnostic icon fetching & in-memory/disk bitmap caching: `AppIconCache.kt`, `IconFileCache.kt`
 - **`core/crypto/`** — shared RFC 8439 AEAD implementation (Conscrypt native + pure-Kotlin fallback): `ChaCha20Poly1305.kt`
 - **`core/update/`** — GitHub release checker, APK download/signature verification, and in-app changelog: `AppUpdater.kt`, `ReleaseNotes.kt`
@@ -48,7 +49,7 @@ TVPower/
 ### 2. `devices/` — Pure Device Protocols, Discovery, Clients & Drivers (Zero UI / QuickAccess / `R.*`)
 Consistent `<Brand>Driver`, `<Brand>Client(context, pinnedTarget)`, `<Brand>Proto`, `<Brand>Discovery` layout across every ecosystem — with zero UI, `quickaccess/`, `R.*`, or cross-brand coupling (clients return `CommandResult`, `ActionOutcome`, `ProbeStatus`/`ProbeReason`, and `DeviceApp`/`DeviceInputSource` directly without importing UI or widget packages):
 - `RemoteDriver.kt` — polymorphic driver interface (`RemoteAction`, `ActionOutcome`, `VolumeSnapshot`, `SettingOption`, `LiveDeviceSnapshot`, `ProbeReason`, `executeAction`, `sendRemoteKey`, `setVolume`, `getVolumeState`, `pollLiveState`, `togglePower`, `setScreenOff`, `toggleScreenOff`, `listAudioOutputs`, `setAudioOutput`, `listInputs`, `switchInput`, `switchLinkedHdmi`, `listApps`, `sendText`, `sendDigit`, `sendNumpadKey`, `launchApp`, `loadShortcuts`, `probeStatus`, `hasLiveSession`, `disconnectIdle`, `probePorts`) & `RemoteDriverRegistry`
-- `devices/common/` — shared cross-device coordinators & driver building blocks (`TvHdmiLink.kt`, `VolumeTargetLink.kt`, `DeviceShortcutStore.kt`, `DiscoveryCoordinator.kt`, `LanDiscovery.kt`, `PowerToggleHelper.kt`)
+- `devices/common/` — shared cross-device coordinators & driver building blocks (`UnifiedLanScanner.kt`, `TvHdmiLink.kt`, `VolumeTargetLink.kt`, `DeviceShortcutStore.kt`, `DiscoveryCoordinator.kt`, `LanDiscovery.kt`, `PowerToggleHelper.kt`)
 - `devices/media/` — unified `MediaLibraryModels.kt` (`MediaLibrarySection`, `MediaLibraryItem`, `MediaLibraryResult`, `MediaNowPlaying`, `MediaTrack`, `MediaTracksResult`, offline demo data) and `MediaPlayerController.kt` (`MediaPlayerController`, `MediaRepeatMode`, `MediaPlayerRegistry`) backing in-app Kodi, Plex, and Jellyfin library browsing, live Now Playing + scrubbing, Expanded Now Playing, and Subtitles & Audio track selection without per-brand UI branching
 - `devices/webos/` — `WebOsDriver.kt`, `WebOsClient.kt`, `WebOsCommands.kt`, `WebOsSession.kt`, `WebOsDiscovery.kt`, `WebOsIpHeal.kt`, `WebOsIconCache.kt`, `LgPictureModes.kt`, `LgSoundOutputs.kt`, `LgIrCodes.kt`, `TypingSupport.kt`, `WakeAction.kt`
 - `devices/samsung/` — `SamsungDriver.kt`, `SamsungClient.kt`, `SamsungProto.kt`, `SamsungDiscovery.kt`

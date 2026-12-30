@@ -11,6 +11,10 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(141, "1.77.3", "2026-12-29", listOf(
+            "Overhauled LAN device discovery into a router-friendly 3-phase scanner (UnifiedLanScanner): detects multiple Docker/port instances of Jellyfin, Kodi, and Plex reliably on the first scan, prevents Android TV / NVIDIA Shield with ADB enabled from being misclassified as Fire TV, and standardizes discovered media server names to consistent Brand (ServerName) formatting",
+            "Security, backup & stability hardening: routed the last remaining raw HttpURLConnection callers (Samsung & LG webOS) through AppHttp.lanClientFor with post-DNS private-LAN validation across UnifiedLanScanner, unified preference type/backup/cleanup rules in PrefSchema (fixing remote_extras cleanup on device deletion), prevented public cellular /24 sweeps when Wi-Fi is off, and preserved deterministic dual-NIC Jellyfin IP selection",
+        )),
         Release(140, "1.77.2", "2026-12-28", listOf(
             "Added subtle category icons next to built-in PC shortcut headers (Top Bar, PC Apps & Games, Media, Miscellaneous, Display, Power) across More, Organize Shortcuts, and Landscape views, plus full French localization for built-in PC category headers",
             "Security & backup hardening: disabled off-LAN redirects and `.local` DNS rebinding across all LAN HTTP clients, excluded Shield/Fire TV RSA keys and per-install Jellyfin/Samsung IDs from `.tvpower` backups, fixed `app_shortcuts` cleanup on device removal, enforced strict Home Assistant `entity_id` path validation, verified widget provider ownership, and added APK anti-downgrade verification",

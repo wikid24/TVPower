@@ -1,6 +1,6 @@
 # Maintainer: TV Power Contributors
 pkgname=tvpower-server
-pkgver=2.7.2
+pkgver=2.7.3
 pkgrel=1
 pkgdesc="Lightweight native Wi-Fi PC Mouse & Keyboard companion server for the TV Power Android app"
 arch=('x86_64' 'aarch64')
@@ -17,7 +17,7 @@ optdepends=(
 )
 install=$pkgname.install
 makedepends=('cargo')
-_reltag=v2026.12.28.12
+_reltag=v2026.12.29.01
 source=("$pkgname-$pkgver.tar.gz::https://github.com/wikid24/TVPower/archive/refs/tags/${_reltag}.tar.gz")
 # Run `updpkgsums` when bumping `_reltag` for AUR publication.
 sha256sums=('SKIP')
