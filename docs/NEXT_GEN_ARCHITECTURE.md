@@ -1,8 +1,9 @@
 # TV Power v2 — Next-Generation Architecture & Design Document
 
-> **Document Status:** Living Document (`v0.10 — Pairing, Errors, Fast-Path FFI, Hub Deployment & Diagnostics`)  
+> **Document Status:** Living Document (`v0.11 — Companion Quirks & Core Contract Added`)  
 > **Last Updated:** 2026-12-29  
 > **Target Platforms:** Android (Compose), iOS (SwiftUI), Web Server / PWA (`tvpower-hub`), PC Companion Agent (Windows, Linux, macOS)  
+> **Companion Specs:** [PROTOCOL_QUIRKS.md](PROTOCOL_QUIRKS.md) · [CORE_CONTRACT.md](CORE_CONTRACT.md)  
 > **Scope:** Architectural blueprint for the next-generation rewrite of TV Power, grounded directly in lessons learned from TV Power v1.
 
 ---
@@ -178,6 +179,8 @@ In v1, `DeviceCapabilities` had 30+ boolean flags, `RemoteDriver` combined unrel
 
 ### 6.2 v2 Solution: Composable Capability Facets
 Every driver implements a minimal **`DeviceDriver`** core plus an explicit set of **Capability Facets** (traits / descriptor structs). A device advertises *both* static baseline capabilities (known from its type) and **runtime-refined capabilities** (discovered after connecting—e.g. a Roku TV has live HDMI inputs while a Roku Stick does not; a Wi-Fi PC with sharing disabled dims the Share facet dynamically).
+
+> For the full UniFFI- & WebSocket-safe Rust type signatures (`CoreApp`, `CapabilitySet`, `CoreCommand`, `DeviceSessionState`, `PairingStep`, `CoreError`, `NetworkAdapter`, `SecretStore`) and end-to-end pressure-test walkthroughs across LG webOS, Wi-Fi PC, Home Assistant, Volume Passthrough + HDMI Link, and Bluetooth HID, see **[CORE_CONTRACT.md](CORE_CONTRACT.md)**.
 
 ```rust
 // Conceptual blueprint in `tvpower-core::types`
@@ -477,7 +480,7 @@ To prevent the v1 cycle of repeated audits catching subtle regressions:
 2. **Golden Wire-Protocol Tests:** Frozen binary test vectors for AEAD frames, HMAC handshakes, UDP motion/gamepad packets, and chunked file transfer framing shared between `tvpower-core` and `tvpower-agent`.
 3. **UI Snapshot / Smoke Tests:** Compose screenshot/robolectric tests (Android), SwiftUI preview/snapshot tests (iOS), and Playwright smoke tests (Web PWA) driven by deterministic `DemoMode` states from `tvpower-core`.
 4. **Privacy-Safe Diagnostic Ring Buffer & Support Export:** `tvpower-core` maintains a bounded in-memory diagnostic ring buffer (automatically redacting tokens, PSKs, clipboard text, and file contents) exposed via a 1-tap **"Copy / Export Diagnostics"** action in Android, iOS, Web, and PC Agent Settings so field issues can be debugged without `adb logcat`.
-5. **Living Hardware & Protocol Quirks Registry (`docs/PROTOCOL_QUIRKS.md`):** Carry forward and maintain v1's documented firmware/OS quirks (from `docs/DEVICE_CAPABILITIES.md` §5 — e.g., LG webOS 25/26 `com.lge.test` rejection, Kodi `< 19` vs `19+` keymaps, Apple TV OPACK/SRP nuances, Windows Session-0 impersonation & Cloud Files reparse tags, Shield `CN=tvpower` cert rotation) alongside driver tests so the rewrite never reintroduces already-solved hardware bugs.
+5. **Living Hardware & Protocol Quirks Registry ([PROTOCOL_QUIRKS.md](PROTOCOL_QUIRKS.md)):** Maintain the code-verified quirks reference harvested from v1 alongside driver conformance tests so the rewrite never reintroduces already-solved hardware, protocol, or OS bugs.
 6. **License & Security Advisory Hygiene (`AGPL-3.0-or-later`):** Run `cargo-deny` in CI to enforce license compatibility with `AGPL-3.0-or-later` and catch vulnerable/unmaintained transitive crates automatically.
 7. **Independent Versioning & Clean Releases:**
    - Separate version tracks and release-note sections cleanly (`Android`, `iOS`, `Web Hub`, `PC Agent`) generated from scoped commit prefixes / changelog fragments so PC Server notes never bleed into Mobile notes.
@@ -540,3 +543,4 @@ As this living document evolves, these remaining items are intentionally left op
 | `0.8` | 2026-12-29 | Locked in `ADR-008` (**Accepted**): retire legacy `com.nic.lgpower` namespace across all platforms (Android, iOS, macOS, Linux) in favor of a fresh TV Power namespace with side-by-side `.tvpower` v1 backup migration. |
 | `0.9` | 2026-12-29 | Finalized `ADR-008` (`io.github.wikid24.tvpower`), locked in `ADR-009` (**Svelte 5** Web PWA) and `ADR-010` (**Zero paid Apple subscription** — Safari PWA primary + open-source sideloadable SwiftUI iOS using `NWBrowser` + unicast TCP sweep, ad-hoc macOS), and left Smart Home expansion open as-is. |
 | `0.10` | 2026-12-29 | Added Unified Pairing State Machine (§6.4), Structured `CoreError`/Recovery contract (§6.5), Dual-Path 120 Hz FFI/WebSocket boundary (§6.3), SQLite pre-migration snapshots & wire compatibility rules (§9), `tvpower-hub` Docker `network_mode: host` + HTTPS deployment spec (§10.4), privacy-safe diagnostic ring buffer, `PROTOCOL_QUIRKS.md` preservation, and `cargo-deny` AGPL license hygiene (§14). |
+| `0.11` | 2026-12-29 | Linked companion [PROTOCOL_QUIRKS.md](PROTOCOL_QUIRKS.md) (code-verified v1 hardware/protocol/OS quirks) and [CORE_CONTRACT.md](CORE_CONTRACT.md) (pressure-tested UniFFI/WebSocket Core API & Type Contract). |
