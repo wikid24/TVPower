@@ -110,6 +110,7 @@ class QuickPadActivity : ComponentActivity() {
     private var btStateCallback: ((BluetoothHidClient.State) -> Unit)? = null
     private var wifiStateCallback: ((WifiPcClient.State) -> Unit)? = null
     private var shieldMouseCallback: ((Boolean) -> Unit)? = null
+    private var shieldMousePairingCallback: ((String, String?) -> Unit)? = null
     private var shieldMouseImeShowCallback: ((String, String) -> Unit)? = null
     private var shieldStatusCallback: ((ShieldClient.Status) -> Unit)? = null
     private var shieldImeShowCallback: ((String, String) -> Unit)? = null
@@ -437,6 +438,10 @@ class QuickPadActivity : ComponentActivity() {
             ShieldMouseClient.getInstance(this).removeConnectionListener(cb)
             shieldMouseCallback = null
         }
+        shieldMousePairingCallback?.let { cb ->
+            ShieldMouseClient.getInstance(this).removePairingNeededListener(cb)
+            shieldMousePairingCallback = null
+        }
         shieldMouseImeShowCallback?.let { cb ->
             ShieldMouseClient.getInstance(this).removeImeShowListener(cb)
             shieldMouseImeShowCallback = null
@@ -723,6 +728,9 @@ class QuickPadActivity : ComponentActivity() {
                                     setHeaderStatus(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED)
                                     HomeNetworkDetector.recordHomeNetwork(this, prefs)
                                     WidgetConnectionStatus.recordResult(this, dev.id, connected = true)
+                                    if (mouse != null && mouse.isPaired(dev.ip) && !mouse.isReadyFor(dev.ip)) {
+                                        mouse.connectIfPaired(dev.ip)
+                                    }
                                 }
                                 ShieldClient.Status.Connecting -> {
                                     if (mouse?.isReadyFor(dev.ip) != true) {
@@ -777,6 +785,15 @@ class QuickPadActivity : ComponentActivity() {
                     }
                     shieldMouseCallback = cb
                     mouse.addConnectionListener(cb)
+                    val pairCb: (String, String?) -> Unit = { failedIp, reason ->
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed && targetDevice.id == dev.id && dev.ip == failedIp && reason != null) {
+                                Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                    shieldMousePairingCallback = pairCb
+                    mouse.addPairingNeededListener(pairCb)
                 }
                 if (!forceReconnect && (mouse?.isReadyFor(dev.ip) == true || ShieldClient.isConnectedTo(dev.ip))) {
                     setHeaderStatus(getString(R.string.quickpad_connected_fmt, brand), WidgetConnectionStatus.COLOR_CONNECTED)
@@ -1764,24 +1781,44 @@ class QuickPadActivity : ComponentActivity() {
                             hapticMovePx = 28f * d,
                             hapticEnabled = { TvStore.devBool(prefs, RemotePrefs.PREF_TOUCHPAD_HAPTIC, false) },
                         )
+                        var shieldDragPaired = false
                         dragLayer.setOnTouchListener { v, ev ->
                             if (DemoMode.isDemoDevice(targetDevice)) return@setOnTouchListener true
-                            if (!mouse.isPaired(targetDevice.ip)) {
+                            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                                shieldDragPaired = mouse.isPaired(targetDevice.ip)
+                                if (shieldDragPaired) {
+                                    maybeAutoSwitchLinkedTv()
+                                    if (!mouse.isReadyFor(targetDevice.ip)) {
+                                        mouse.connectIfPaired(targetDevice.ip)
+                                    }
+                                }
+                            }
+                            if (!shieldDragPaired) {
                                 if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) {
                                     Toast.makeText(this, getString(R.string.quickpad_shield_pair_toast), Toast.LENGTH_SHORT).show()
                                 }
                                 true
                             } else {
                                 updateAirClutch(ev)
-                                if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) maybeAutoSwitchLinkedTv()
-                                gesture.onTouch(v, ev)
+                                val handled = gesture.onTouch(v, ev)
+                                if (ev.actionMasked == android.view.MotionEvent.ACTION_UP ||
+                                    ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL
+                                ) {
+                                    shieldDragPaired = false
+                                }
+                                handled
                             }
                         }
                         addIntegratedClickZone(
                             onLeftState = { down ->
                                 if (DemoMode.isDemoDevice(targetDevice)) return@addIntegratedClickZone
                                 if (mouse.isPaired(targetDevice.ip)) {
-                                    if (down) maybeAutoSwitchLinkedTv()
+                                    if (down) {
+                                        maybeAutoSwitchLinkedTv()
+                                        if (!mouse.isReadyFor(targetDevice.ip)) {
+                                            mouse.connectIfPaired(targetDevice.ip)
+                                        }
+                                    }
                                     mouse.button(com.nic.lgpower.devices.androidtv.ShieldMouseProto.BTN_LEFT, down)
                                 } else if (down) {
                                     Toast.makeText(this, getString(R.string.quickpad_shield_pair_toast), Toast.LENGTH_SHORT).show()
@@ -1790,7 +1827,12 @@ class QuickPadActivity : ComponentActivity() {
                             onRightState = { down ->
                                 if (DemoMode.isDemoDevice(targetDevice)) return@addIntegratedClickZone
                                 if (mouse.isPaired(targetDevice.ip)) {
-                                    if (down) maybeAutoSwitchLinkedTv()
+                                    if (down) {
+                                        maybeAutoSwitchLinkedTv()
+                                        if (!mouse.isReadyFor(targetDevice.ip)) {
+                                            mouse.connectIfPaired(targetDevice.ip)
+                                        }
+                                    }
                                     mouse.button(com.nic.lgpower.devices.androidtv.ShieldMouseProto.BTN_RIGHT, down)
                                 } else if (down) {
                                     Toast.makeText(this, getString(R.string.quickpad_shield_pair_toast), Toast.LENGTH_SHORT).show()

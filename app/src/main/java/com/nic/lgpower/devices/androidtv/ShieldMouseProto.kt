@@ -130,6 +130,16 @@ internal object ShieldMouseProto {
         return buf
     }
 
+    private fun skipExact(inp: InputStream, size: Int) {
+        val scratch = ByteArray(minOf(size, 4096))
+        var remaining = size
+        while (remaining > 0) {
+            val n = inp.read(scratch, 0, minOf(remaining, scratch.size))
+            if (n < 0) throw EOFException("Shield mouse stream truncated")
+            remaining -= n
+        }
+    }
+
     private class Writer {
         private val out = ByteArrayOutputStream()
 
@@ -179,18 +189,35 @@ internal object ShieldMouseProto {
         out.flush()
     }
 
-    fun readPacket(inp: InputStream): Pair<Int, ByteArray> {
+    fun readPacket(inp: InputStream, deadlineMs: Long = 0L): Pair<Int, ByteArray> {
         var service: Int? = null
         var skippedFields = 0
         while (true) {
-            val tag = readVarint(inp).toInt()
-            when (tag) {
-                8 -> service = readVarint(inp).toInt()
+            if (deadlineMs > 0L && System.currentTimeMillis() >= deadlineMs) {
+                throw IllegalStateException("Timed out waiting for Shield packet")
+            }
+            val tagL = readVarint(inp)
+            if (tagL < 0L || tagL > Int.MAX_VALUE.toLong()) {
+                throw IllegalStateException("Unrecognized Shield framing tag: $tagL")
+            }
+            when (val tag = tagL.toInt()) {
+                8 -> {
+                    val svcL = readVarint(inp)
+                    if (svcL < 0L || svcL > Int.MAX_VALUE.toLong()) {
+                        throw IllegalStateException("Invalid Shield service id: $svcL")
+                    }
+                    service = svcL.toInt()
+                    // Reset per-envelope unknown-field counter so consecutive bodyless keepalive
+                    // frames (`08 00 28 <timestamp>`) never trip the malformed-stream guard.
+                    skippedFields = 0
+                }
                 18 -> {
                     val s = service ?: throw IllegalStateException("Missing Shield service header")
-                    val size = readVarint(inp).toInt()
-                    if (size < 0 || size > 2 * 1024 * 1024) throw IllegalStateException("Shield message too large: $size")
-                    return s to readExact(inp, size)
+                    val sizeL = readVarint(inp)
+                    if (sizeL < 0L || sizeL > 2L * 1024L * 1024L) {
+                        throw IllegalStateException("Shield message too large: $sizeL")
+                    }
+                    return s to readExact(inp, sizeL.toInt())
                 }
                 else -> {
                     if (++skippedFields > 64) {
@@ -198,13 +225,15 @@ internal object ShieldMouseProto {
                     }
                     when (tag and 0x07) {
                         0 -> readVarint(inp)
-                        1 -> readExact(inp, 8)
+                        1 -> skipExact(inp, 8)
                         2 -> {
-                            val size = readVarint(inp).toInt()
-                            if (size < 0 || size > 2 * 1024 * 1024) throw IllegalStateException("Shield field too large: $size")
-                            readExact(inp, size)
+                            val sizeL = readVarint(inp)
+                            if (sizeL < 0L || sizeL > 2L * 1024L * 1024L) {
+                                throw IllegalStateException("Shield field too large: $sizeL")
+                            }
+                            skipExact(inp, sizeL.toInt())
                         }
-                        5 -> readExact(inp, 4)
+                        5 -> skipExact(inp, 4)
                         else -> throw IllegalStateException("Unrecognized Shield framing tag: $tag")
                     }
                 }

@@ -65,7 +65,8 @@ class ShieldMouseClient(context: Context) {
     private val prefs = AppPrefs.get(appContext)
 
     private val sessionLock = Any()
-    private val sendLock = Any()
+    private val motionLock = Any()
+    private val writeLock = Any()
     private val flushExecutor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "shield-mouse-send").apply { isDaemon = true }
     }
@@ -82,6 +83,9 @@ class ShieldMouseClient(context: Context) {
     @Volatile private var sessionGeneration = 0
     @Volatile private var disconnectGeneration = 0
     @Volatile private var keepAliveFuture: ScheduledFuture<*>? = null
+    @Volatile private var retryFuture: ScheduledFuture<*>? = null
+    @Volatile private var retryCount = 0
+    @Volatile private var lastError: String? = null
     @Volatile private var mouseRangeSent = false
     @Volatile private var imeFieldActive = false
     @Volatile private var imeText = ""
@@ -106,6 +110,7 @@ class ShieldMouseClient(context: Context) {
     @Volatile var onPairingNeeded: (() -> Unit)? = null
     @Volatile var onError: ((String) -> Unit)? = null
     private val connectionListeners = java.util.concurrent.CopyOnWriteArraySet<(Boolean) -> Unit>()
+    private val pairingNeededListeners = java.util.concurrent.CopyOnWriteArraySet<(String, String?) -> Unit>()
     private val imeFocusListeners = java.util.concurrent.CopyOnWriteArraySet<(Boolean) -> Unit>()
     private val imeShowListeners = java.util.concurrent.CopyOnWriteArraySet<(String, String) -> Unit>()
 
@@ -115,6 +120,19 @@ class ShieldMouseClient(context: Context) {
 
     fun removeConnectionListener(listener: (Boolean) -> Unit) {
         connectionListeners.remove(listener)
+    }
+
+    /**
+     * Listener invoked when port 8987 requires pairing or re-pairing (missing/corrupt credentials,
+     * Shield rejected stored cert, or Shield TLS certificate fingerprint changed).
+     * `reason` is non-null when a specific human-readable cause (e.g. certificate change) applies.
+     */
+    fun addPairingNeededListener(listener: (ip: String, reason: String?) -> Unit) {
+        pairingNeededListeners.add(listener)
+    }
+
+    fun removePairingNeededListener(listener: (ip: String, reason: String?) -> Unit) {
+        pairingNeededListeners.remove(listener)
     }
 
     fun addImeFocusListener(listener: (Boolean) -> Unit) {
@@ -145,6 +163,11 @@ class ShieldMouseClient(context: Context) {
         connectionListeners.forEach { it(connected) }
     }
 
+    private fun notifyPairingNeeded(ip: String, reason: String? = null) {
+        onPairingNeeded?.invoke()
+        pairingNeededListeners.forEach { it(ip, reason) }
+    }
+
     fun isReady(): Boolean = ready && outStream != null
 
     fun isReadyFor(ip: String): Boolean = ready && outStream != null && ip.isNotBlank() && activeIp == ip
@@ -172,14 +195,20 @@ class ShieldMouseClient(context: Context) {
         }
         val ipShow = targetIp.ifBlank { activeIp }.ifBlank { "-" }
         val paired = targetIp.isNotBlank() && isPaired(targetIp)
-        return "8987=$state ip=$ipShow paired=$paired imeActive=$imeFieldActive"
+        val errPart = lastError?.takeIf { state != "READY" }?.let { " err=$it" }.orEmpty()
+        return "8987=$state ip=$ipShow paired=$paired imeActive=$imeFieldActive$errPart"
     }
 
     fun connectIfPaired(ip: String) {
-        connectIfPaired(ip, waiter = null)
+        connectIfPaired(ip, waiter = null, resetRetries = true, expectedGen = null)
     }
 
-    private fun connectIfPaired(ip: String, waiter: CountDownLatch?) {
+    private fun connectIfPaired(
+        ip: String,
+        waiter: CountDownLatch?,
+        resetRetries: Boolean = true,
+        expectedGen: Int? = null,
+    ) {
         if (ip.isBlank()) {
             waiter?.countDown()
             return
@@ -190,13 +219,21 @@ class ShieldMouseClient(context: Context) {
             return
         }
         if (!isPaired(ip)) {
-            activeIp = ip
+            if (expectedGen == null) {
+                activeIp = ip
+                notifyPairingNeeded(ip, null)
+            }
             waiter?.countDown()
-            onPairingNeeded?.invoke()
             return
         }
         val gen: Int
         synchronized(sessionLock) {
+            if (expectedGen != null &&
+                (sessionGeneration != expectedGen || activeIp != ip || connecting || ready || connectionListeners.isEmpty())
+            ) {
+                waiter?.countDown()
+                return
+            }
             if (activeIp == ip && (connecting || (socket != null && socket?.isClosed == false))) {
                 if (ready) {
                     waiter?.countDown()
@@ -209,6 +246,7 @@ class ShieldMouseClient(context: Context) {
             }
             // Close any previous session FIRST so the new waiter is never prematurely woken.
             closeSessionLocked()
+            if (resetRetries) retryCount = 0
             activeIp = ip
             connecting = true
             gen = ++sessionGeneration
@@ -410,6 +448,7 @@ class ShieldMouseClient(context: Context) {
         synchronized(sessionLock) {
             disconnectGeneration++
             sessionGeneration++
+            retryCount = 0
             closeSessionLocked()
         }
         if (hadSock) {
@@ -532,7 +571,7 @@ class ShieldMouseClient(context: Context) {
 
     fun move(dx: Int, dy: Int) {
         if (!isReady() || (dx == 0 && dy == 0)) return
-        synchronized(sendLock) {
+        synchronized(motionLock) {
             pendingDx = (pendingDx + dx).coerceIn(-32767, 32767)
             pendingDy = (pendingDy + dy).coerceIn(-32767, 32767)
             if (!flushScheduled) {
@@ -591,16 +630,17 @@ class ShieldMouseClient(context: Context) {
     }
 
     private fun flushMotion() {
-        ensureMouseRange()
         var totalDx: Int
         var totalDy: Int
-        synchronized(sendLock) {
+        synchronized(motionLock) {
             flushScheduled = false
             totalDx = pendingDx
             totalDy = pendingDy
             pendingDx = 0
             pendingDy = 0
         }
+        if (totalDx == 0 && totalDy == 0) return
+        ensureMouseRange()
         while (totalDx != 0 || totalDy != 0) {
             val stepX = totalDx.coerceIn(-127, 127)
             val stepY = totalDy.coerceIn(-127, 127)
@@ -616,23 +656,71 @@ class ShieldMouseClient(context: Context) {
         val sock = socket
         val out = outStream ?: return false
         return try {
-            synchronized(sendLock) {
+            synchronized(writeLock) {
                 ShieldMouseProto.writePacket(out, packet)
             }
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            val closedActive: Boolean
+            val ipToRetry: String
             synchronized(sessionLock) {
-                if (socket === sock) closeSessionLocked()
+                if (socket === sock) {
+                    lastError = e.message ?: e::class.java.simpleName
+                    ipToRetry = activeIp
+                    closeSessionLocked()
+                    closedActive = true
+                } else {
+                    ipToRetry = ""
+                    closedActive = false
+                }
+            }
+            if (closedActive) {
+                val msg = e.message ?: e::class.java.simpleName
+                android.util.Log.w("ShieldMouse", "8987 write failed ($ipToRetry): $msg")
+                DevDiagnostics.log("Shield8987", "write failed ip=$ipToRetry err=$msg")
             }
             false
         }
     }
 
+    private fun scheduleAutoRetryIfWatched(ip: String, failedGen: Int) {
+        if (ip.isBlank() || connectionListeners.isEmpty()) return
+        if (DevDiagnostics.isShield8987Blocked(prefs) || !isPaired(ip)) return
+        val delayMs: Long
+        val attempt: Int
+        synchronized(sessionLock) {
+            if (sessionGeneration != failedGen || activeIp != ip || connecting || ready) return
+            if (retryFuture?.let { !it.isDone && !it.isCancelled } == true) return
+            if (retryCount >= 3) return
+            delayMs = (1_500L shl retryCount).coerceAtMost(6_000L)
+            attempt = ++retryCount
+            retryFuture?.cancel(false)
+            retryFuture = flushExecutor.schedule(
+                {
+                    connectIfPaired(ip, waiter = null, resetRetries = false, expectedGen = failedGen)
+                },
+                delayMs,
+                TimeUnit.MILLISECONDS,
+            )
+        }
+        DevDiagnostics.log("Shield8987", "retry #$attempt in ${delayMs}ms ip=$ip")
+    }
+
     private fun runLiveSession(ip: String, gen: Int) {
         var sock: SSLSocket? = null
+        var shouldRetry = false
         try {
             val identity = loadIdentity(ip) ?: run {
-                onPairingNeeded?.invoke()
+                val err = "Stored Shield trackpad credentials invalid — re-pair trackpad"
+                lastError = err
+                android.util.Log.w("ShieldMouse", "8987 $err (ip=$ip)")
+                DevDiagnostics.log("Shield8987", "identity invalid ip=$ip; clearing prefs")
+                prefs.edit()
+                    .remove(certKey(ip))
+                    .remove(privKey(ip))
+                    .remove(fpKey(ip))
+                    .apply()
+                notifyPairingNeeded(ip, err)
                 return
             }
             val expectedFp = prefs.getString(fpKey(ip), null)
@@ -668,7 +756,14 @@ class ShieldMouseClient(context: Context) {
                     fp.toByteArray(Charsets.US_ASCII),
                 )
             ) {
-                throw IllegalStateException("Shield trackpad certificate changed — re-pair trackpad")
+                val err = "Shield trackpad certificate changed — re-pair trackpad"
+                lastError = err
+                android.util.Log.w("ShieldMouse", "8987 cert fingerprint mismatch ip=$ip")
+                DevDiagnostics.log("Shield8987", "cert mismatch ip=$ip; re-pair required")
+                runCatching { sock.close() }
+                onError?.invoke(err)
+                notifyPairingNeeded(ip, err)
+                return
             }
 
             val out = sock.outputStream
@@ -678,13 +773,17 @@ class ShieldMouseClient(context: Context) {
             sock.soTimeout = 0
             val level = ShieldMouseProto.parseAccessLevel(accessDetail)
             if (level != ShieldMouseProto.ACCESS_GRANTED) {
+                val err = "Shield trackpad access denied (level=$level) — re-pair trackpad"
+                lastError = err
+                android.util.Log.w("ShieldMouse", "8987 $err (ip=$ip)")
+                DevDiagnostics.log("Shield8987", "auth denied level=$level ip=$ip; clearing prefs")
                 prefs.edit()
                     .remove(certKey(ip))
                     .remove(privKey(ip))
                     .remove(fpKey(ip))
                     .apply()
                 runCatching { sock.close() }
-                onPairingNeeded?.invoke()
+                notifyPairingNeeded(ip, err)
                 return
             }
 
@@ -699,6 +798,10 @@ class ShieldMouseClient(context: Context) {
                 mouseRangeSent = false
                 connecting = false
                 ready = true
+                retryCount = 0
+                lastError = null
+                retryFuture?.cancel(false)
+                retryFuture = null
                 keepAliveFuture?.cancel(false)
                 keepAliveFuture = flushExecutor.scheduleWithFixedDelay(
                     {
@@ -730,7 +833,16 @@ class ShieldMouseClient(context: Context) {
                         if (auth.command == ShieldMouseProto.AUTH_ACCESS &&
                             ShieldMouseProto.parseAccessLevel(auth.detail) != ShieldMouseProto.ACCESS_GRANTED
                         ) {
-                            onPairingNeeded?.invoke()
+                            val err = "Shield revoked trackpad session — re-pair trackpad"
+                            lastError = err
+                            android.util.Log.w("ShieldMouse", "8987 $err (ip=$ip)")
+                            DevDiagnostics.log("Shield8987", "auth revoked mid-session ip=$ip; clearing prefs")
+                            prefs.edit()
+                                .remove(certKey(ip))
+                                .remove(privKey(ip))
+                                .remove(fpKey(ip))
+                                .apply()
+                            notifyPairingNeeded(ip, err)
                             break
                         }
                     }
@@ -814,7 +926,12 @@ class ShieldMouseClient(context: Context) {
             }
         } catch (e: Exception) {
             if (sessionGeneration == gen) {
-                onError?.invoke(e.message ?: "Shield companion disconnected")
+                val msg = e.message ?: e::class.java.simpleName
+                lastError = msg
+                android.util.Log.w("ShieldMouse", "8987 session error ip=$ip: $msg")
+                DevDiagnostics.log("Shield8987", "error ip=$ip: $msg")
+                onError?.invoke(msg)
+                shouldRetry = true
             }
         } finally {
             synchronized(sessionLock) {
@@ -824,12 +941,17 @@ class ShieldMouseClient(context: Context) {
                 }
             }
             if (sock !== socket) runCatching { sock?.close() }
+            if (shouldRetry) {
+                scheduleAutoRetryIfWatched(ip, gen)
+            }
         }
     }
 
     private fun closeSessionLocked() {
         keepAliveFuture?.cancel(false)
         keepAliveFuture = null
+        retryFuture?.cancel(false)
+        retryFuture = null
         val wasReady = ready
         val wasImeActive = imeFieldActive
         mouseRangeSent = false
@@ -848,7 +970,7 @@ class ShieldMouseClient(context: Context) {
         appListWaiter.getAndSet(null)?.cancel()
         appStartWaiter.getAndSet(null)?.cancel()
         heldEvdevKeys.clear()
-        synchronized(sendLock) {
+        synchronized(motionLock) {
             pendingDx = 0
             pendingDy = 0
             flushScheduled = false
@@ -885,7 +1007,7 @@ class ShieldMouseClient(context: Context) {
     private fun waitForAuth(inp: InputStream, expectedCommand: Int): ByteArray {
         val deadline = System.currentTimeMillis() + 90_000L
         while (System.currentTimeMillis() < deadline) {
-            val (service, body) = ShieldMouseProto.readPacket(inp)
+            val (service, body) = ShieldMouseProto.readPacket(inp, deadlineMs = deadline)
             if (service == ShieldMouseProto.SERVICE_AUTH) {
                 val auth = ShieldMouseProto.parseAuth(body)
                 if (auth.command == expectedCommand) return auth.detail

@@ -277,7 +277,34 @@ internal fun MainActivity.startWatching() {
         val shieldMouseListener: ((Boolean) -> Unit)? = if (!androidTvMode) {
             val cb: (Boolean) -> Unit = { runOnUiThread { updateShieldStatusDot() } }
             shieldMouseClient.addConnectionListener(cb)
-            shieldMouseClient.connectIfPaired(targetIp)
+            cb
+        } else null
+        var toastedRepairThisWatch = false
+        var promptedRepairThisWatch = false
+        val shieldMousePairingListener: ((String, String?) -> Unit)? = if (!androidTvMode) {
+            val cb: (String, String?) -> Unit = { failedIp, reason ->
+                runOnUiThread {
+                    if (!watchAlive.get() || !shieldMode || androidTvMode || isDemoActive() ||
+                        isFinishing || isDestroyed || shieldClient.deviceIp != failedIp
+                    ) {
+                        return@runOnUiThread
+                    }
+                    updateShieldStatusDot()
+                    if (reason != null &&
+                        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+                    ) {
+                        if (!toastedRepairThisWatch) {
+                            toastedRepairThisWatch = true
+                            Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
+                        }
+                        if (!promptedRepairThisWatch && navPadMode == MainActivity.NavPadMode.TOUCHPAD) {
+                            promptedRepairThisWatch = true
+                            promptShieldMousePairing()
+                        }
+                    }
+                }
+            }
+            shieldMouseClient.addPairingNeededListener(cb)
             cb
         } else null
         val onShieldImeShow: (String, String) -> Unit = { imeKey, _ ->
@@ -298,6 +325,9 @@ internal fun MainActivity.startWatching() {
             shieldMouseClient.addImeShowListener(onShieldImeShow)
             onShieldImeShow
         } else null
+        if (!androidTvMode && shieldMouseClient.isPaired(targetIp)) {
+            shieldMouseClient.connectIfPaired(targetIp)
+        }
         shieldClient.onVolumeChanged = { info ->
             runOnUiThread {
                 if (!watchAlive.get()) return@runOnUiThread
@@ -326,6 +356,16 @@ internal fun MainActivity.startWatching() {
             runOnUiThread {
                 lastRemoteStatus = st
                 updateShieldStatusDot()
+                if (st == ShieldClient.Status.Connected &&
+                    watchAlive.get() &&
+                    shieldMode &&
+                    !androidTvMode &&
+                    !isDemoActive() &&
+                    shieldMouseClient.isPaired(targetIp) &&
+                    !shieldMouseClient.isReadyFor(targetIp)
+                ) {
+                    shieldMouseClient.connectIfPaired(targetIp)
+                }
             }
         }
         stopWatching = {
@@ -334,6 +374,7 @@ internal fun MainActivity.startWatching() {
             shieldClient.onImeShowRequested = null
             shieldClient.onVoiceBeginRemotely = null
             shieldMouseListener?.let { shieldMouseClient.removeConnectionListener(it) }
+            shieldMousePairingListener?.let { shieldMouseClient.removePairingNeededListener(it) }
             shieldMouseImeShowListener?.let { shieldMouseClient.removeImeShowListener(it) }
             stopShield()
         }

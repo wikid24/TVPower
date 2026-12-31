@@ -19,6 +19,7 @@ internal class ShieldTouchpadGesture(
     private val hapticMovePx: Float,
     private val hapticEnabled: () -> Boolean = { false },
 ) {
+    private var gestureActive = false
     private var lastTouchX = 0f
     private var lastTouchY = 0f
     private var moveAccumulator = 0f
@@ -39,6 +40,7 @@ internal class ShieldTouchpadGesture(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 v.parent?.requestDisallowInterceptTouchEvent(true)
+                gestureActive = true
                 lastTouchX = event.rawX
                 lastTouchY = event.rawY
                 moveAccumulator = 0f
@@ -53,6 +55,7 @@ internal class ShieldTouchpadGesture(
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (event.pointerCount == 2) {
+                    gestureActive = true
                     multiTouch = true
                     dragging = false
                     twoFingerScrolled = false
@@ -62,6 +65,23 @@ internal class ShieldTouchpadGesture(
                 }
             }
             MotionEvent.ACTION_MOVE -> {
+                if (!gestureActive) {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    gestureActive = true
+                    lastTouchX = event.rawX
+                    lastTouchY = event.rawY
+                    moveAccumulator = 0f
+                    totalDist = 0f
+                    dragging = false
+                    dxCarry = 0f
+                    dyCarry = 0f
+                    multiTouch = event.pointerCount >= 2
+                    twoFingerScrolled = false
+                    twoFingerDist = 0f
+                    lastScrollY = if (event.pointerCount >= 2) (event.getY(0) + event.getY(1)) / 2f else 0f
+                    scrollCarry = 0f
+                    return true
+                }
                 if (multiTouch && event.pointerCount >= 2) {
                     val midY = (event.getY(0) + event.getY(1)) / 2f
                     val rawDy = midY - lastScrollY
@@ -122,15 +142,17 @@ internal class ShieldTouchpadGesture(
             }
             MotionEvent.ACTION_UP -> {
                 v.parent?.requestDisallowInterceptTouchEvent(false)
-                if (!dragging && !multiTouch) {
+                if (gestureActive && !dragging && !multiTouch) {
                     if (hapticEnabled()) v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     mouse.click(ShieldMouseProto.BTN_LEFT)
                 }
+                gestureActive = false
                 multiTouch = false
                 twoFingerScrolled = false
             }
             MotionEvent.ACTION_CANCEL -> {
                 v.parent?.requestDisallowInterceptTouchEvent(false)
+                gestureActive = false
                 dragging = false
                 multiTouch = false
                 twoFingerScrolled = false

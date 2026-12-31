@@ -43,7 +43,7 @@ internal fun MainActivity.dispatchAirMouseMove(dx: Int, dy: Int) {
             if (pcSink().isConnected()) pcSink().move(dx, dy)
         }
         shieldMode -> {
-            if (shieldMouseClient.isReady()) {
+            if (shieldMouseClient.isReadyFor(shieldClient.deviceIp)) {
                 maybeAutoSwitchLinkedTvOnInput()
                 shieldMouseClient.move(dx, dy)
             }
@@ -68,7 +68,7 @@ internal fun MainActivity.dispatchAirMouseScroll(delta: Int) {
             }
         }
         shieldMode -> {
-            if (shieldMouseClient.isReady()) {
+            if (shieldMouseClient.isReadyFor(shieldClient.deviceIp)) {
                 maybeAutoSwitchLinkedTvOnInput()
                 shieldMouseClient.scroll(delta)
             }

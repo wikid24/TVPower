@@ -434,6 +434,12 @@ internal fun MainActivity.applyPadMode() {
     val showPadSurface = navPadMode != MainActivity.NavPadMode.DPAD
     val isSwipe = navPadMode == MainActivity.NavPadMode.SWIPE_PAD
     val showMouseButtons = navPadMode == MainActivity.NavPadMode.TOUCHPAD && (pcCouchMode || (shieldMode && !androidTvMode))
+    if (navPadMode == MainActivity.NavPadMode.TOUCHPAD && shieldMode && !androidTvMode && !isDemoActive()) {
+        val ip = shieldClient.deviceIp
+        if (ip.isNotBlank() && shieldMouseClient.isPaired(ip) && !shieldMouseClient.isReadyFor(ip)) {
+            shieldMouseClient.connectIfPaired(ip)
+        }
+    }
 
     v<View>(R.id.dpad_group).visibility = if (showPadSurface) View.GONE else View.VISIBLE
     v<View>(R.id.pad_surface).visibility = if (showPadSurface) View.VISIBLE else View.GONE

@@ -407,12 +407,17 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
         refreshAirMouseUi()
     }
 
+    var shieldPadFallbackActive = false
+    var shieldOverlayUsingMouse = false
+
     fun exitTouchpad() {
         stopAirMouse()
         lockHandler.removeCallbacksAndMessages(null)
         resetBorder()
         isLocked = false
         hasMoved = false
+        shieldOverlayUsingMouse = false
+        shieldPadFallbackActive = false
         touchpadOverlay?.visibility = View.GONE
         btnExit?.visibility = View.GONE
         touchpadHint?.visibility = View.GONE
@@ -431,24 +436,15 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
     var shieldPadAccY = 0f
     var shieldPadLastX = 0f
     var shieldPadLastY = 0f
-    fun handleShieldPadTouch(v: View, event: MotionEvent): Boolean {
-        if (shieldMouseClient.isReady()) {
-            return shieldOverlayMouseGesture.onTouch(v, event)
-        }
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            val ip = shieldClient.deviceIp
-            if (ip.isNotBlank() && !shieldMouseClient.isPaired(ip)) {
-                promptShieldMousePairing()
-            } else if (ip.isNotBlank()) {
-                shieldMouseClient.connectIfPaired(ip)
-            }
-        }
+    fun handleShieldDpadFallbackTouch(v: View, event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                shieldPadFallbackActive = true
                 shieldPadLastX = event.rawX; shieldPadLastY = event.rawY
                 shieldPadAccX = 0f; shieldPadAccY = 0f; shieldPadMoved = false
             }
             MotionEvent.ACTION_MOVE -> {
+                if (!shieldPadFallbackActive) return true
                 val dx = event.rawX - shieldPadLastX
                 val dy = event.rawY - shieldPadLastY
                 shieldPadLastX = event.rawX; shieldPadLastY = event.rawY
@@ -468,13 +464,47 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                 }
             }
             MotionEvent.ACTION_UP -> {
-                if (!shieldPadMoved) {
+                val wasActive = shieldPadFallbackActive
+                shieldPadFallbackActive = false
+                v.parent?.requestDisallowInterceptTouchEvent(false)
+                if (wasActive && !shieldPadMoved) {
                     if (touchpadHaptic()) v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     sendKeyCommand { shieldClient.pressOk() }
                 }
             }
+            MotionEvent.ACTION_CANCEL -> {
+                shieldPadFallbackActive = false
+                shieldPadMoved = false
+                shieldPadAccX = 0f
+                shieldPadAccY = 0f
+                v.parent?.requestDisallowInterceptTouchEvent(false)
+            }
         }
         return true
+    }
+    fun handleShieldPadTouch(v: View, event: MotionEvent): Boolean {
+        val ip = shieldClient.deviceIp
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (ip.isNotBlank() && !shieldMouseClient.isPaired(ip)) {
+                shieldOverlayUsingMouse = false
+                shieldPadFallbackActive = false
+                promptShieldMousePairing()
+                return true
+            }
+            if (ip.isNotBlank() && !shieldMouseClient.isReadyFor(ip)) {
+                shieldMouseClient.connectIfPaired(ip)
+            }
+            shieldOverlayUsingMouse = shieldMouseClient.isReadyFor(ip)
+            if (shieldOverlayUsingMouse) shieldPadFallbackActive = false
+        }
+        if (shieldOverlayUsingMouse) {
+            val handled = shieldOverlayMouseGesture.onTouch(v, event)
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                shieldOverlayUsingMouse = false
+            }
+            return handled
+        }
+        return handleShieldDpadFallbackTouch(v, event)
     }
     ensurePcCouchGestures()
 
@@ -558,6 +588,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             refreshAirMouseUi()
         }
     }
+    var shieldPadUsingMouse = false
     val padTouchTarget = findViewById<View>(R.id.pad_drag_layer) ?: findViewById(R.id.pad_surface)
     UiKit.excludeLeftEdgeSystemBackGesture(padTouchTarget)
     padTouchTarget.setOnTouchListener { v, event ->
@@ -581,10 +612,18 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             } else if (shieldMode) {
                 val ip = shieldClient.deviceIp
                 if (ip.isNotBlank() && !shieldMouseClient.isPaired(ip)) {
+                    shieldPadUsingMouse = false
+                    shieldPadFallbackActive = false
                     promptShieldMousePairing()
                     return@setOnTouchListener true
                 } else if (ip.isNotBlank()) {
-                    shieldMouseClient.connectIfPaired(ip)
+                    if (!shieldMouseClient.isReadyFor(ip)) {
+                        shieldMouseClient.connectIfPaired(ip)
+                    }
+                    shieldPadUsingMouse = shieldMouseClient.isReadyFor(ip)
+                    if (shieldPadUsingMouse) shieldPadFallbackActive = false
+                } else {
+                    shieldPadUsingMouse = false
                 }
             } else {
                 webOsClient.warmPointerSession()
@@ -594,8 +633,15 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
             pcCouchMode -> pcCouchPadGesture?.onTouch(v, event) == true
             shieldMode -> {
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) maybeAutoSwitchLinkedTvOnInput()
-                if (shieldMouseClient.isReady()) shieldPadMouseGesture.onTouch(v, event)
-                else handleShieldPadTouch(v, event)
+                val handled = if (shieldPadUsingMouse) {
+                    shieldPadMouseGesture.onTouch(v, event)
+                } else {
+                    handleShieldDpadFallbackTouch(v, event)
+                }
+                if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    shieldPadUsingMouse = false
+                }
+                handled
             }
             else -> padGesture.onTouch(v, event)
         }
@@ -611,7 +657,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                 if (pcCouchMode) {
                     val pcBtn = if (buttonCode == ShieldMouseProto.BTN_RIGHT) HidProtocol.MOUSE_RIGHT else HidProtocol.MOUSE_LEFT
                     pcSink().setMouseButton(pcBtn, false)
-                } else if (shieldMode && shieldMouseClient.isReady()) {
+                } else if (shieldMode && shieldMouseClient.isReadyFor(shieldClient.deviceIp)) {
                     shieldMouseClient.button(buttonCode, false)
                 }
             }
@@ -632,17 +678,21 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                         pcSink().wakeLink()
                         pcSink().setMouseButton(pcBtn, true)
                     } else if (shieldMode) {
-                        if (shieldMouseClient.isReady()) {
+                        val ip = shieldClient.deviceIp
+                        if (shieldMouseClient.isReadyFor(ip)) {
                             heldPadMouseButtons.add(view.id)
                             activeHoldReleases[view] = release
                             maybeAutoSwitchLinkedTvOnInput()
                             shieldMouseClient.button(buttonCode, true)
-                        } else if (!shieldMouseClient.isPaired(shieldClient.deviceIp)) {
+                        } else if (ip.isNotBlank() && !shieldMouseClient.isPaired(ip)) {
                             promptShieldMousePairing()
-                        } else if (buttonCode == ShieldMouseProto.BTN_LEFT) {
-                            sendKeyCommand { shieldClient.pressOk() }
                         } else {
-                            sendKeyCommand { shieldClient.pressBack() }
+                            if (ip.isNotBlank()) shieldMouseClient.connectIfPaired(ip)
+                            if (buttonCode == ShieldMouseProto.BTN_LEFT) {
+                                sendKeyCommand { shieldClient.pressOk() }
+                            } else {
+                                sendKeyCommand { shieldClient.pressBack() }
+                            }
                         }
                     } else {
                         webOsFallback?.invoke()
@@ -810,7 +860,7 @@ internal fun MainActivity.setupMainPillsAndTouchpads() {
                 lastTouchX = event.rawX
                 lastTouchY = event.rawY
                 if (shieldMode) {
-                    if (shieldMouseClient.isReady()) {
+                    if (shieldMouseClient.isReadyFor(shieldClient.deviceIp)) {
                         moveAccumulator += kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
                         if (moveAccumulator >= hapticMovePx) {
                             if (touchpadHaptic()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)

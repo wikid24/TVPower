@@ -11,6 +11,9 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(142, "1.77.4", "2026-12-30", listOf(
+            "Fixed NVIDIA Shield TV native trackpad mouse reliability (port 8987): reset per-envelope unknown-field limits on keepalive frames so long-lived sessions never drop, added bounded auto-reconnect and port-6466 reconnect triggers, surfaced certificate-mismatch and revoked-pairing errors instead of silently falling back to D-pad, locked gesture dispatch on touch-down to eliminate mid-drag cursor jumps and phantom D-pad taps, and ensured QuickPad and inline click buttons reconnect automatically",
+        )),
         Release(141, "1.77.3", "2026-12-29", listOf(
             "Overhauled LAN device discovery into a router-friendly 3-phase scanner (UnifiedLanScanner): detects multiple Docker/port instances of Jellyfin, Kodi, and Plex reliably on the first scan, prevents Android TV / NVIDIA Shield with ADB enabled from being misclassified as Fire TV, and standardizes discovered media server names to consistent Brand (ServerName) formatting",
             "Security, backup & stability hardening: routed the last remaining raw HttpURLConnection callers (Samsung & LG webOS) through AppHttp.lanClientFor with post-DNS private-LAN validation across UnifiedLanScanner, unified preference type/backup/cleanup rules in PrefSchema (fixing remote_extras cleanup on device deletion), prevented public cellular /24 sweeps when Wi-Fi is off, and preserved deterministic dual-NIC Jellyfin IP selection",

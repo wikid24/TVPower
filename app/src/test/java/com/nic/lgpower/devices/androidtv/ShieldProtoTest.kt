@@ -492,6 +492,100 @@ class ShieldProtoTest {
     }
 
     @Test
+    fun shieldMouseReadPacketSurvivesManyKeepalivesAndTrailingEnvelopeFields() {
+        // Real Shield BeyonderServer streams bodyless keepalive frames (08 00 28 <ts>) and
+        // trailing field-3 tags (18 0a) between service packets; readPacket must reset its
+        // per-envelope unknown-field guard on every new service header (tag 0x08).
+        val stream = ByteArrayOutputStream()
+        val authBody = ShieldProto.Writer().apply {
+            int32(1, ShieldMouseProto.AUTH_ACCESS)
+            msg(2) { int32(1, ShieldMouseProto.ACCESS_GRANTED) }
+        }.toByteArray()
+        stream.write(ShieldMouseProto.packet(ShieldMouseProto.SERVICE_AUTH, authBody))
+        // Trailing envelope field 3 = 10 observed on live Shield port 8987
+        stream.write(byteArrayOf(0x18, 0x0A))
+        repeat(100) {
+            stream.write(ShieldMouseProto.keepAlivePacket())
+        }
+        val ackBody = ShieldProto.Writer().apply { int32(1, ShieldMouseProto.IME_CMD_ACK) }.toByteArray()
+        stream.write(ShieldMouseProto.packet(ShieldMouseProto.SERVICE_IME, ackBody))
+
+        val inp = ByteArrayInputStream(stream.toByteArray())
+        val (s1, b1) = ShieldMouseProto.readPacket(inp)
+        assertEquals(ShieldMouseProto.SERVICE_AUTH, s1)
+        val auth = ShieldMouseProto.parseAuth(b1)
+        assertEquals(ShieldMouseProto.AUTH_ACCESS, auth.command)
+        assertEquals(ShieldMouseProto.ACCESS_GRANTED, ShieldMouseProto.parseAccessLevel(auth.detail))
+
+        val (s2, b2) = ShieldMouseProto.readPacket(inp)
+        assertEquals(ShieldMouseProto.SERVICE_IME, s2)
+        assertEquals(ShieldMouseProto.ImeEvent.Ack, ShieldMouseProto.parseImeMessage(b2))
+
+        // Expired deadline must break out of empty keepalive loops instead of hanging handshake
+        var timedOut = false
+        try {
+            ShieldMouseProto.readPacket(
+                ByteArrayInputStream(ShieldMouseProto.keepAlivePacket()),
+                deadlineMs = System.currentTimeMillis() - 1L,
+            )
+        } catch (_: IllegalStateException) {
+            timedOut = true
+        }
+        assertTrue(timedOut)
+
+        // 64-bit varint tag aliasing 8 (0x1_0000_0008L) must be rejected instead of truncated
+        val badTag = byteArrayOf(0x88.toByte(), 0x80.toByte(), 0x80.toByte(), 0x80.toByte(), 0x10, 0x01)
+        var rejectedTag = false
+        try {
+            ShieldMouseProto.readPacket(ByteArrayInputStream(badTag))
+        } catch (_: IllegalStateException) {
+            rejectedTag = true
+        }
+        assertTrue(rejectedTag)
+    }
+
+    @Test
+    fun shieldMousePacketsEncodeRangeMoveClickAndWheel() {
+        val rangePkt = ShieldMouseProto.mousePacket(
+            ShieldMouseProto.INPUT_RELATIVE,
+            -127,
+            127,
+            request = ShieldMouseProto.MOUSE_SET_RANGE,
+        )
+        val (rangeSvc, rangeBody) = ShieldMouseProto.readPacket(ByteArrayInputStream(rangePkt))
+        assertEquals(ShieldMouseProto.SERVICE_VIRTUAL_INPUT, rangeSvc)
+        val rf = ShieldProto.parseFields(rangeBody)
+        assertEquals(ShieldMouseProto.MOUSE_SET_RANGE.toLong(), rf.first { it.number == 1 }.varint)
+        assertEquals(ShieldMouseProto.ACCESSORY_MOUSE.toLong(), rf.first { it.number == 2 }.varint)
+        assertEquals(ShieldMouseProto.INPUT_RELATIVE.toLong(), rf.first { it.number == 4 }.varint)
+        // ZigZag(-127)=253 -> fd 01; ZigZag(127)=254 -> fe 01
+        assertArrayEquals(
+            byteArrayOf(0xFD.toByte(), 0x01, 0xFE.toByte(), 0x01),
+            rf.first { it.number == 6 }.bytes,
+        )
+
+        val movePkt = ShieldMouseProto.mousePacket(ShieldMouseProto.INPUT_RELATIVE, 12, -5)
+        val (moveSvc, moveBody) = ShieldMouseProto.readPacket(ByteArrayInputStream(movePkt))
+        assertEquals(ShieldMouseProto.SERVICE_VIRTUAL_INPUT, moveSvc)
+        val mf = ShieldProto.parseFields(moveBody)
+        assertEquals(ShieldMouseProto.MOUSE_COMMAND.toLong(), mf.first { it.number == 1 }.varint)
+        assertEquals(ShieldMouseProto.ACCESSORY_MOUSE.toLong(), mf.first { it.number == 2 }.varint)
+        assertEquals(ShieldMouseProto.INPUT_RELATIVE.toLong(), mf.first { it.number == 4 }.varint)
+        // ZigZag(12)=24 (0x18), ZigZag(-5)=9 (0x09)
+        assertArrayEquals(byteArrayOf(0x18, 0x09), mf.first { it.number == 6 }.bytes)
+
+        val clickPkt = ShieldMouseProto.mousePacket(
+            ShieldMouseProto.INPUT_BUTTON,
+            ShieldMouseProto.BTN_LEFT,
+            state = ShieldMouseProto.STATE_DOWN,
+        )
+        val (_, clickBody) = ShieldMouseProto.readPacket(ByteArrayInputStream(clickPkt))
+        val cf = ShieldProto.parseFields(clickBody)
+        assertEquals(ShieldMouseProto.INPUT_BUTTON.toLong(), cf.first { it.number == 4 }.varint)
+        assertEquals(ShieldMouseProto.STATE_DOWN.toLong(), cf.first { it.number == 5 }.varint)
+    }
+
+    @Test
     fun discoveryClassifiesShieldVsGenericAndroidTv() {
         assertTrue(ShieldDiscovery.classifyAsShield("SHIELD", "SHIELD", hasShieldPort = false))
         assertTrue(ShieldDiscovery.classifyAsShield("Living Room TV", "Living Room TV", hasShieldPort = true))
