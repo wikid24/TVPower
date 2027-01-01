@@ -202,6 +202,7 @@ impl SharingController {
             .unwrap_or_else(|_| fallback_default_share_dir())
     }
 
+    #[allow(dead_code)]
     pub fn set_share_dir(&self, dir: Option<PathBuf>) -> Result<(), &'static str> {
         let validated = match dir {
             Some(p) if !p.as_os_str().is_empty() => Some(validate_custom_share_dir(&p)?),
@@ -302,6 +303,7 @@ impl SharingController {
         *g = TransferSnapshot::default();
     }
 
+    #[allow(dead_code)]
     pub fn snapshot(&self) -> TransferSnapshot {
         self.transfer_state
             .lock()
@@ -309,6 +311,7 @@ impl SharingController {
             .clone()
     }
 
+    #[allow(dead_code)]
     pub fn cancel_current(&self) {
         self.cancel_current.store(true, Ordering::Release);
     }

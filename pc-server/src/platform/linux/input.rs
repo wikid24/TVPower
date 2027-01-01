@@ -526,20 +526,17 @@ impl XTestState {
     #[allow(clippy::missing_transmute_annotations)]
     fn open() -> Option<Self> {
         unsafe {
-            let x11 = dlopen(b"libX11.so.6\0".as_ptr() as *const c_char, RTLD_LAZY);
-            let xtst = dlopen(b"libXtst.so.6\0".as_ptr() as *const c_char, RTLD_LAZY);
+            let x11 = dlopen(c"libX11.so.6".as_ptr(), RTLD_LAZY);
+            let xtst = dlopen(c"libXtst.so.6".as_ptr(), RTLD_LAZY);
             if x11.is_null() || xtst.is_null() {
                 return None;
             }
-            let open_sym = dlsym(x11, b"XOpenDisplay\0".as_ptr() as *const c_char);
-            let close_sym = dlsym(x11, b"XCloseDisplay\0".as_ptr() as *const c_char);
-            let flush_sym = dlsym(x11, b"XFlush\0".as_ptr() as *const c_char);
-            let motion_sym = dlsym(
-                xtst,
-                b"XTestFakeRelativeMotionEvent\0".as_ptr() as *const c_char,
-            );
-            let btn_sym = dlsym(xtst, b"XTestFakeButtonEvent\0".as_ptr() as *const c_char);
-            let key_sym = dlsym(xtst, b"XTestFakeKeyEvent\0".as_ptr() as *const c_char);
+            let open_sym = dlsym(x11, c"XOpenDisplay".as_ptr());
+            let close_sym = dlsym(x11, c"XCloseDisplay".as_ptr());
+            let flush_sym = dlsym(x11, c"XFlush".as_ptr());
+            let motion_sym = dlsym(xtst, c"XTestFakeRelativeMotionEvent".as_ptr());
+            let btn_sym = dlsym(xtst, c"XTestFakeButtonEvent".as_ptr());
+            let key_sym = dlsym(xtst, c"XTestFakeKeyEvent".as_ptr());
             if open_sym.is_null()
                 || close_sym.is_null()
                 || flush_sym.is_null()
@@ -1100,7 +1097,6 @@ fn read_linux_clipboard() -> Result<Option<String>, (u8, String)> {
                 return Ok(Some(" ".repeat(MAX_CLIPBOARD_BYTES + 1)));
             }
             Ok((true, bytes, false)) => {
-                any_tool = true;
                 let s = String::from_utf8_lossy(&bytes).to_string();
                 return Ok(if s.is_empty() { None } else { Some(s) });
             }

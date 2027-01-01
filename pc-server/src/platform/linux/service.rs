@@ -148,12 +148,19 @@ pub fn check_for_updates(apply: bool) -> Result<(), String> {
     };
 
     // 2. Distro package managers: Debian/Ubuntu (.deb), Arch (.pkg.tar.zst), Fedora/RHEL (.rpm)
-    let managers: &[(&str, &[&str], &str, &[&str], &str)] = &[
-        ("dpkg", &["-s", "tvpower-server"], ".deb", &["apt", "install", "-y"], "apt"),
-        ("pacman", &["-Q", "tvpower-server"], ".pkg.tar.zst", &["pacman", "-U", "--noconfirm"], "pacman"),
-        ("rpm", &["-q", "tvpower-server"], ".rpm", &["rpm", "-Uvh", "--nosignature"], "rpm"),
+    struct PkgManager<'a> {
+        probe_bin: &'a str,
+        probe_args: &'a [&'a str],
+        ext: &'a str,
+        install_args: &'a [&'a str],
+        mgr_name: &'a str,
+    }
+    let managers = [
+        PkgManager { probe_bin: "dpkg", probe_args: &["-s", "tvpower-server"], ext: ".deb", install_args: &["apt", "install", "-y"], mgr_name: "apt" },
+        PkgManager { probe_bin: "pacman", probe_args: &["-Q", "tvpower-server"], ext: ".pkg.tar.zst", install_args: &["pacman", "-U", "--noconfirm"], mgr_name: "pacman" },
+        PkgManager { probe_bin: "rpm", probe_args: &["-q", "tvpower-server"], ext: ".rpm", install_args: &["rpm", "-Uvh", "--nosignature"], mgr_name: "rpm" },
     ];
-    for &(probe_bin, probe_args, ext, install_args, mgr_name) in managers {
+    for PkgManager { probe_bin, probe_args, ext, install_args, mgr_name } in managers {
         let installed = Command::new(probe_bin)
             .args(probe_args)
             .status()

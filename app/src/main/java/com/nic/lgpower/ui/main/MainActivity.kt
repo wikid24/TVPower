@@ -568,7 +568,19 @@ class MainActivity : ComponentActivity() {
     internal fun isNavPadNonDefault(): Boolean =
         !smartHomeMode && (!pcMode || pcCouchMode) && navPadMode != defaultNavPadMode()
     internal val backCallback = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackStarted(backEvent: androidx.activity.BackEventCompat) {
+            cancelAllScrollWheels()
+            if (airMouseControllerInitialized) airMouseController.clearClutch()
+        }
+
+        override fun handleOnBackCancelled() {
+            cancelAllScrollWheels()
+            if (airMouseControllerInitialized) airMouseController.clearClutch()
+        }
+
         override fun handleOnBackPressed() {
+            cancelAllScrollWheels()
+            if (airMouseControllerInitialized) airMouseController.clearClutch()
             when {
                 isLocked -> exitTouchpadFn?.invoke()
                 isAirMouseActive -> stopAirMouse()
@@ -910,9 +922,14 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
-        // Re-attach the transfer banner observer BEFORE any early returns so returning from
-        // the system file picker or switching modes always shows live progress & toasts.
+        // Re-attach the transfer banner observer and sync IME visibility BEFORE any early returns
+        // so returning from Settings or switching devices never leaves softKeyboardVisible stale.
         attachPcTransferObserver()
+        androidx.core.view.ViewCompat.getRootWindowInsets(findViewById(android.R.id.content))?.let { rootInsets ->
+            val imeVis = rootInsets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) ||
+                rootInsets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom > 0
+            onSoftKeyboardVisibilityChanged(imeVis)
+        }
         TvStore.syncFromLive(appPrefs)
         val activeDevNow = TvStore.active(appPrefs)
         val activeIdNow = activeDevNow?.id
@@ -1120,6 +1137,7 @@ class MainActivity : ComponentActivity() {
         activeHoldReleases.clear()
         snapshot.forEach { it() }
         cancelAllScrollWheels()
+        if (airMouseControllerInitialized) airMouseController.clearClutch()
         if (shieldMode && !keyExecutor.isShutdown) {
             runCatching { keyExecutor.execute { shieldClient.releaseAllHeldKeys() } }
         }
@@ -1384,6 +1402,12 @@ class MainActivity : ComponentActivity() {
         if ((ev.action == MotionEvent.ACTION_DOWN || ev.action == MotionEvent.ACTION_MOVE) && needsLowLatencyWifi()) {
             LowLatencyWifi.touchActivity(this)
         }
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            // Fresh gesture starting from 0 pointers: clear any orphaned scroll wheel hold or
+            // Air Mouse clutch from an earlier system/back gesture that dropped ACTION_UP.
+            cancelAllScrollWheels()
+            if (isAirMouseActive) airMouseController.clearClutch()
+        }
         if (ev.action == MotionEvent.ACTION_DOWN) {
             colorRowJustDismissed = false
             if (colorRowOpen) {
@@ -1398,7 +1422,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        return super.dispatchTouchEvent(ev)
+        val handled = super.dispatchTouchEvent(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+            cancelAllScrollWheels()
+            if (isAirMouseActive) airMouseController.clearClutch()
+        }
+        return handled
     }
 
     internal val readoutHandler = Handler(Looper.getMainLooper())

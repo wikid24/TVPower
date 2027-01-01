@@ -154,6 +154,7 @@ impl LogBuffer {
         guard.push_back(line);
     }
 
+    #[allow(dead_code)]
     pub fn dump_crlf(&self) -> String {
         let guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_empty() {
@@ -169,6 +170,7 @@ impl LogBuffer {
         out
     }
 
+    #[allow(dead_code)]
     pub fn lines(&self) -> Vec<String> {
         self.entries
             .lock()
@@ -178,6 +180,7 @@ impl LogBuffer {
             .collect()
     }
 
+    #[allow(dead_code)]
     pub fn clear(&self) {
         self.entries
             .lock()
@@ -244,6 +247,7 @@ pub struct ServerHandle {
     pub log: Arc<LogBuffer>,
     #[allow(dead_code)]
     pub sharing: Arc<SharingController>,
+    #[allow(dead_code)]
     connected_clients: Arc<Mutex<ConnectedClients>>,
     threads: Mutex<Vec<JoinHandle<()>>>,
     client_threads: Arc<Mutex<Vec<JoinHandle<()>>>>,
@@ -288,6 +292,7 @@ impl ServerHandle {
         self.log.push("Server stopped.");
     }
 
+    #[allow(dead_code)]
     pub fn connected_name(&self) -> Option<String> {
         self.connected_clients
             .lock()
@@ -296,6 +301,7 @@ impl ServerHandle {
     }
 }
 
+#[allow(dead_code)]
 pub fn start_server(
     auth: Arc<AuthStore>,
     backend: Arc<dyn InputBackend>,

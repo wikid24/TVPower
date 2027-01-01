@@ -123,6 +123,12 @@ class AirMouseEngineTest {
         val moved = engine.onGyroSample(0f, 0f, -1.5f, 2_020_000_000L, 2020L)
         assertNotNull(moved)
         assertTrue(moved!!.first in 1..AirMouseEngine.MAX_STEP_PX)
+
+        // Redundant setPaused(false) while already unpaused must NOT reset timestamp/smoothing state
+        engine.setPaused(false)
+        val continuous = engine.onGyroSample(0f, 0f, -1.5f, 2_040_000_000L, 2040L)
+        assertNotNull("Redundant setPaused(false) should not drop the next gyro sample", continuous)
+        assertTrue(continuous!!.first in 1..AirMouseEngine.MAX_STEP_PX)
     }
 
     @Test

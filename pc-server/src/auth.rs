@@ -14,6 +14,7 @@ const PIN_TTL: Duration = Duration::from_secs(120);
 const MAX_PIN_ATTEMPTS: u8 = 5;
 const PIN_LOCKOUT_DURATION: Duration = Duration::from_secs(30);
 const PER_IP_NEW_PIN_COOLDOWN: Duration = Duration::from_secs(30);
+#[allow(dead_code)]
 const DECLINE_BLOCK_DURATION: Duration = Duration::from_secs(15 * 60);
 const MAX_TRACKED_IPS: usize = 32;
 
@@ -115,10 +116,12 @@ impl AuthStore {
         self.tokens_path.with_file_name(file_name)
     }
 
+    #[allow(dead_code)]
     pub fn is_pairing_locked(&self) -> bool {
         self.pairing_locked.load(Ordering::Acquire)
     }
 
+    #[allow(dead_code)]
     pub fn set_pairing_locked(&self, locked: bool) {
         self.pairing_locked.store(locked, Ordering::Release);
         if locked {
@@ -202,6 +205,7 @@ impl AuthStore {
 
     /// Cancels the active PIN and blocks the requesting IP for 15 minutes.
     /// Lock ordering invariant: `pin_state` before `ip_limits`.
+    #[allow(dead_code)]
     pub fn decline_active_pin(&self) -> Option<IpAddr> {
         let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
         let requester = guard.pending.take().and_then(|p| p.requester_ip);
@@ -250,6 +254,7 @@ impl AuthStore {
         Ok(pin)
     }
 
+    #[allow(dead_code)]
     pub fn active_pin(&self) -> Option<String> {
         let mut guard = self.pin_state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ref p) = guard.pending {
@@ -386,6 +391,7 @@ impl AuthStore {
         matched
     }
 
+    #[allow(dead_code)]
     pub fn clear_tokens(&self) {
         let mut tokens = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         tokens.clear();
@@ -574,7 +580,6 @@ impl AuthStore {
             } else {
                 let _ = fs::remove_file(&tmp);
             }
-            return;
         }
         #[cfg(windows)]
         {

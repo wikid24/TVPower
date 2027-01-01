@@ -459,7 +459,7 @@ pub(crate) fn extract_app_icon_png(app_path: &str, max_bytes: usize) -> Option<V
         CGImageRelease(cg_img);
 
         // Un-premultiply RGBA for crisp non-premultiplied PNG output
-        for px in rgba.chunks_exact_mut(4) {
+        for px in rgba.as_chunks_mut::<4>().0 {
             let a = px[3] as u32;
             if a > 0 && a < 255 {
                 px[0] = ((px[0] as u32 * 255 + a / 2) / a).min(255) as u8;
@@ -695,11 +695,11 @@ unsafe fn register_menu_target_class() -> Class {
     }
     let ns_object = cls(b"NSObject\0");
     let target_cls =
-        objc_allocateClassPair(ns_object, b"TVPowerMenuTarget\0".as_ptr() as *const c_char, 0);
+        objc_allocateClassPair(ns_object, c"TVPowerMenuTarget".as_ptr(), 0);
     if target_cls.is_null() {
         return ptr::null_mut();
     }
-    let sig = b"v@:@\0".as_ptr() as *const c_char;
+    let sig = c"v@:@".as_ptr();
     class_addMethod(
         target_cls,
         sel(b"menuWillOpen:\0"),

@@ -72,6 +72,7 @@ class AirMouseEngine(
     /** Clutch pause (e.g., while holding finger to reposition wrist). Clears carry cleanly. */
     @Synchronized
     fun setPaused(isPaused: Boolean) {
+        if (paused == isPaused) return
         paused = isPaused
         smoothYaw = 0f
         smoothPitch = 0f

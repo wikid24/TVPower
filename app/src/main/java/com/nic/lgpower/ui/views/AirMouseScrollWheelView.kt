@@ -113,6 +113,11 @@ class AirMouseScrollWheelView @JvmOverloads constructor(
         }
     }
 
+    override fun onCancelPendingInputEvents() {
+        super.onCancelPendingInputEvents()
+        cancelInteraction()
+    }
+
     override fun onDetachedFromWindow() {
         removeCallbacks(holdRepeatRunnable)
         if (isTouching) {

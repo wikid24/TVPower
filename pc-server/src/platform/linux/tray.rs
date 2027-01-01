@@ -56,22 +56,16 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     if std::env::var("DISPLAY").is_err() && std::env::var("WAYLAND_DISPLAY").is_err() {
         return false;
     }
-    let gtk = dlopen(b"libgtk-3.so.0\0".as_ptr() as *const c_char, RTLD_LAZY);
+    let gtk = dlopen(c"libgtk-3.so.0".as_ptr(), RTLD_LAZY);
     if gtk.is_null() {
         return false;
     }
     let ind_lib = {
-        let a = dlopen(
-            b"libayatana-appindicator3.so.1\0".as_ptr() as *const c_char,
-            RTLD_LAZY,
-        );
+        let a = dlopen(c"libayatana-appindicator3.so.1".as_ptr(), RTLD_LAZY);
         if !a.is_null() {
             a
         } else {
-            dlopen(
-                b"libappindicator3.so.1\0".as_ptr() as *const c_char,
-                RTLD_LAZY,
-            )
+            dlopen(c"libappindicator3.so.1".as_ptr(), RTLD_LAZY)
         }
     };
     if ind_lib.is_null() {
@@ -80,7 +74,6 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
 
     type GtkInitCheckFn = unsafe extern "C" fn(*mut c_int, *mut *mut *mut c_char) -> c_int;
     type GtkMainFn = unsafe extern "C" fn();
-    type GtkMainQuitFn = unsafe extern "C" fn();
     type GtkMenuNewFn = unsafe extern "C" fn() -> *mut c_void;
     type GtkMenuItemNewLabelFn = unsafe extern "C" fn(*const c_char) -> *mut c_void;
     type GtkMenuShellAppendFn = unsafe extern "C" fn(*mut c_void, *mut c_void);
@@ -259,7 +252,7 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     let item_open_share = gtk_item(lbl_open_share.as_ptr());
     g_sig(
         item_open_share,
-        b"activate\0".as_ptr() as *const c_char,
+        c"activate".as_ptr(),
         on_tray_open_folder as *const c_void,
         std::ptr::null_mut(),
         std::ptr::null(),
@@ -281,7 +274,7 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     let item_disable_share = gtk_item(lbl_disable_share.as_ptr());
     g_sig(
         item_disable_share,
-        b"activate\0".as_ptr() as *const c_char,
+        c"activate".as_ptr(),
         on_tray_toggle_sharing as *const c_void,
         s_set_label,
         std::ptr::null(),
@@ -293,7 +286,7 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     let item_cancel_all = gtk_item(lbl_cancel_all.as_ptr());
     g_sig(
         item_cancel_all,
-        b"activate\0".as_ptr() as *const c_char,
+        c"activate".as_ptr(),
         on_tray_cancel_transfers as *const c_void,
         std::ptr::null_mut(),
         std::ptr::null(),
@@ -313,7 +306,7 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     let item_update = gtk_item(lbl_update.as_ptr());
     g_sig(
         item_update,
-        b"activate\0".as_ptr() as *const c_char,
+        c"activate".as_ptr(),
         on_tray_check_update as *const c_void,
         std::ptr::null_mut(),
         std::ptr::null(),
@@ -324,7 +317,7 @@ unsafe fn try_run_appindicator_tray(ip: &str, backend_label: &str) -> bool {
     let item_quit = gtk_item(lbl_quit.as_ptr());
     g_sig(
         item_quit,
-        b"activate\0".as_ptr() as *const c_char,
+        c"activate".as_ptr(),
         on_gtk_quit as *const c_void,
         s_quit,
         std::ptr::null(),

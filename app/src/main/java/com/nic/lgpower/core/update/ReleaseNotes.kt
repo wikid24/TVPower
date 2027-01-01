@@ -11,6 +11,9 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(143, "1.77.5", "2027-01-01", listOf(
+            "Fixed Air Mouse freezing after closing the keyboard or performing edge back gestures: cleared orphaned touch-clutch and scroll-wheel holds on keyboard dismiss, Predictive Back, focus changes, and touch boundaries across MainActivity and QuickPadActivity, synced IME visibility on resume across device switches, and made AirMouseEngine.setPaused idempotent so UI refreshes never drop gyro samples",
+        )),
         Release(142, "1.77.4", "2026-12-30", listOf(
             "Fixed NVIDIA Shield TV native trackpad mouse reliability (port 8987): reset per-envelope unknown-field limits on keepalive frames so long-lived sessions never drop, added bounded auto-reconnect and port-6466 reconnect triggers, surfaced certificate-mismatch and revoked-pairing errors instead of silently falling back to D-pad, locked gesture dispatch on touch-down to eliminate mid-drag cursor jumps and phantom D-pad taps, and ensured QuickPad and inline click buttons reconnect automatically",
         )),

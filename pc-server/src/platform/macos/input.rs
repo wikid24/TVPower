@@ -373,7 +373,7 @@ fn clamp_to_bounds(pt: CGPoint, bounds: &[CGRect]) -> CGPoint {
 
 fn with_hid_connect(f: impl FnOnce(IoConnectT)) {
     unsafe {
-        let matching = IOServiceMatching(b"IOHIDSystem\0".as_ptr() as *const c_char);
+        let matching = IOServiceMatching(c"IOHIDSystem".as_ptr());
         if matching.is_null() {
             return;
         }
@@ -744,7 +744,7 @@ impl MacInputState {
                 self.mouse_button(b, false);
             }
         }
-        let keys: Vec<u16> = self.held_keys.drain(..).collect();
+        let keys = std::mem::take(&mut self.held_keys);
         let alpha = live_alpha_shift_flag();
         for vk in keys {
             self.post_key(vk, false, alpha);

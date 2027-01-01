@@ -116,9 +116,9 @@ internal fun MainActivity.setupPcModeControls() {
         onLeftHeldChanged = { pcLeftBtnHeld = it },
         onRightHeldChanged = { pcRightBtnHeld = it },
     )
-    findViewById<View>(R.id.pc_touchpad_surface)?.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+    findViewById<View>(R.id.pc_touchpad_surface)?.addOnLayoutChangeListener { v, _, top, _, bottom, _, oldTop, _, oldBottom ->
         if ((bottom - top) != (oldBottom - oldTop) && isAirMouseActive) {
-            refreshPcMouseButtonsVisibility()
+            v.post { if (!isFinishing && !isDestroyed && isAirMouseActive) refreshPcMouseButtonsVisibility() }
         }
     }
     findViewById<View>(R.id.pc_touchpad_middle_zone)?.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->

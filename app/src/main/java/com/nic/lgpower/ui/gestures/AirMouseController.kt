@@ -39,6 +39,7 @@ class AirMouseController(
     @Volatile var isActive: Boolean = false
         private set
 
+    private val pauseLock = Any()
     private val clutchSources = LinkedHashSet<String>()
     @Volatile private var clutchPaused: Boolean = false
     @Volatile private var focusPaused: Boolean = false
@@ -84,11 +85,13 @@ class AirMouseController(
             refreshDisplayRotation()
             return true
         }
-        synchronized(clutchSources) { clutchSources.clear() }
-        clutchPaused = false
-        focusPaused = false
-        keyboardPaused = false
-        engine.reset()
+        synchronized(pauseLock) {
+            clutchSources.clear()
+            clutchPaused = false
+            focusPaused = false
+            keyboardPaused = false
+            engine.reset()
+        }
         refreshDisplayRotation()
         val ok = sm.registerListener(this, gyro, SensorManager.SENSOR_DELAY_GAME)
         if (!ok) return false
@@ -102,47 +105,81 @@ class AirMouseController(
     fun stop() {
         if (!isActive) return
         isActive = false
-        synchronized(clutchSources) { clutchSources.clear() }
-        clutchPaused = false
-        focusPaused = false
-        keyboardPaused = false
+        synchronized(pauseLock) {
+            clutchSources.clear()
+            clutchPaused = false
+            focusPaused = false
+            keyboardPaused = false
+            engine.reset()
+        }
         runCatching { sensorManager?.unregisterListener(this) }
         runCatching { displayManager?.unregisterDisplayListener(displayListener) }
-        engine.reset()
         onStateChanged?.invoke(false)
     }
 
     /** Touch-clutch pause (e.g. holding finger on touchpad or scroll wheel). Supports concurrent multi-touch sources. */
     fun setPaused(paused: Boolean, source: String = "default") {
         if (!isActive) return
-        clutchPaused = synchronized(clutchSources) {
+        synchronized(pauseLock) {
+            if (!isActive) return
             if (paused) clutchSources.add(source) else clutchSources.remove(source)
-            clutchSources.isNotEmpty()
+            clutchPaused = clutchSources.isNotEmpty()
+            engine.setPaused(clutchPaused || focusPaused || keyboardPaused)
         }
-        engine.setPaused(clutchPaused || focusPaused || keyboardPaused)
+    }
+
+    /**
+     * Releases all active touch-clutch sources (e.g. after Android's Predictive Back / system
+     * gesture drops `ACTION_UP` without delivering `ACTION_CANCEL` to the touchpad view).
+     */
+    fun clearClutch() {
+        synchronized(pauseLock) {
+            val hadClutch = clutchSources.isNotEmpty() || clutchPaused
+            clutchSources.clear()
+            clutchPaused = false
+            if (isActive && hadClutch) {
+                engine.setPaused(focusPaused || keyboardPaused)
+            }
+        }
     }
 
     /** Window-focus pause (e.g. while a modal picker sheet or dialog is open above the remote). */
     fun setFocusPaused(paused: Boolean) {
         if (!isActive) return
-        focusPaused = paused
-        if (!paused) refreshDisplayRotation()
-        engine.setPaused(clutchPaused || focusPaused || keyboardPaused)
+        val shouldRefresh: Boolean
+        synchronized(pauseLock) {
+            if (!isActive) return
+            // No view can legitimately keep holding a touch clutch across a window-focus transition.
+            clutchSources.clear()
+            clutchPaused = false
+            focusPaused = paused
+            shouldRefresh = !paused
+            engine.setPaused(focusPaused || keyboardPaused)
+        }
+        if (shouldRefresh) refreshDisplayRotation()
     }
 
     /** Temporarily freezes cursor motion while the Android keyboard is open or actively typing. */
     fun setKeyboardPaused(paused: Boolean) {
-        if (!isActive) {
-            keyboardPaused = false
-            return
+        val resumedFromKeyboard: Boolean
+        synchronized(pauseLock) {
+            if (!isActive) {
+                keyboardPaused = false
+                return
+            }
+            val wasPaused = keyboardPaused
+            keyboardPaused = paused
+            resumedFromKeyboard = wasPaused && !paused
+            if (resumedFromKeyboard) {
+                // Closing the keyboard via an edge back-swipe often drops ACTION_UP on the touchpad
+                // without sending ACTION_CANCEL; clear any orphaned clutch so aiming resumes cleanly.
+                clutchSources.clear()
+                clutchPaused = false
+                engine.suppressForClick(SystemClock.uptimeMillis(), KEYBOARD_RESUME_STABILIZE_MS)
+            }
+            engine.setPaused(clutchPaused || focusPaused || keyboardPaused)
         }
-        val wasPaused = keyboardPaused
-        keyboardPaused = paused
-        if (wasPaused && !paused) {
-            refreshDisplayRotation()
-            engine.suppressForClick(SystemClock.uptimeMillis(), KEYBOARD_RESUME_STABILIZE_MS)
-        }
-        engine.setPaused(clutchPaused || focusPaused || keyboardPaused)
+        if (resumedFromKeyboard) refreshDisplayRotation()
     }
 
     fun stabilizeForClick(durationMs: Long = AirMouseEngine.CLICK_STABILIZE_MS) {

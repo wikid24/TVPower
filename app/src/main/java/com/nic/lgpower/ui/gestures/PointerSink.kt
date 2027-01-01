@@ -104,6 +104,10 @@ class AirMouseSessionHost(
         controller?.setPaused(paused, source)
     }
 
+    fun clearClutch() {
+        controller?.clearClutch()
+    }
+
     fun stabilizeForClick() {
         controller?.stabilizeForClick()
     }

@@ -60,7 +60,9 @@ pub const OP_FILE_CANCEL: u8 = 0x39;     // [cancel_all: u8 (0/1)]
 pub const CAP_KEY_REPEAT: u8 = 0x01;
 pub const CAP_APP_LAUNCHER: u8 = 0x02;
 pub const CAP_AUDIO_CONTROL: u8 = 0x04;
+#[allow(dead_code)]
 pub const CAP_NOW_PLAYING: u8 = 0x08;
+#[allow(dead_code)]
 pub const CAP_GAMEPAD_XINPUT: u8 = 0x10;
 pub const CAP_KEY_HOLD: u8 = 0x20;
 pub const CAP_ENCRYPTED: u8 = 0x40;
@@ -110,9 +112,13 @@ pub const GAMEPAD_STATUS_NATIVE_ACTIVE: u8 = 1;
 pub const GAMEPAD_STATUS_DRIVER_MISSING: u8 = 2;
 
 // System action IDs for OP_SYS_ACTION
+#[allow(dead_code)]
 pub const SYS_DISPLAY_INTERNAL: u8 = 0x01; // PC Screen Only
+#[allow(dead_code)]
 pub const SYS_DISPLAY_CLONE: u8 = 0x02;    // Duplicate
+#[allow(dead_code)]
 pub const SYS_DISPLAY_EXTEND: u8 = 0x03;   // Extend
+#[allow(dead_code)]
 pub const SYS_DISPLAY_EXTERNAL: u8 = 0x04; // Second Screen Only
 pub const SYS_LOCK: u8 = 0x10;             // Lock Screen
 pub const SYS_SLEEP: u8 = 0x11;            // Sleep
@@ -139,8 +145,10 @@ pub const OP_SHARING_RESULT: u8 = 0x99; // [status: u8][utf8 message]
 pub const OP_FILE_ACK: u8 = 0x9A;       // [status: u8][bytes_received: u64 BE][utf8 optional msg/filename]
 pub const OP_PONG: u8 = 0xB0;
 
+#[allow(dead_code)]
 pub const LED_NUM_LOCK: u8 = 0x01;
 pub const LED_CAPS_LOCK: u8 = 0x02;
+#[allow(dead_code)]
 pub const LED_SCROLL_LOCK: u8 = 0x04;
 
 pub const MAX_FRAME_LEN: usize = 4096;
@@ -469,12 +477,14 @@ pub fn decode_input_event(op: u8, payload: &[u8]) -> Option<InputEvent> {
 
 /// Zero-allocation 6-byte wire encoder for `InputEvent::MouseMove` shared by `encode_input_event`
 /// and the high-frequency Windows Session-0 input agent pipe.
+#[allow(dead_code)]
 pub fn encode_mouse_move(dx: i16, dy: i16, wheel: i8, pan: i8) -> [u8; 6] {
     let [dx_hi, dx_lo] = dx.to_be_bytes();
     let [dy_hi, dy_lo] = dy.to_be_bytes();
     [dx_hi, dx_lo, dy_hi, dy_lo, wheel as u8, pan as u8]
 }
 
+#[allow(dead_code)]
 pub fn encode_input_event(ev: &InputEvent) -> (u8, Vec<u8>) {
     match ev {
         InputEvent::MouseMove { dx, dy, wheel, pan } => {

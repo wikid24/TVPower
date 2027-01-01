@@ -371,8 +371,44 @@ class QuickPadActivity : ComponentActivity() {
         warmTargetConnection()
     }
 
+    override fun onResume() {
+        super.onResume()
+        ViewCompat.getRootWindowInsets(window.decorView)?.let { rootInsets ->
+            val ime = rootInsets.getInsets(WindowInsetsCompat.Type.ime())
+            val imeVisible = rootInsets.isVisible(WindowInsetsCompat.Type.ime()) || ime.bottom > 0
+            if (quickPadImeVisible != imeVisible) {
+                quickPadImeVisible = imeVisible
+                if (airMouseHostInitialized) {
+                    airMouseHost.setKeyboardPaused(imeVisible)
+                }
+                onAirMouseUiRefresh?.invoke()
+            }
+        }
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            activeScrollLeft?.cancelInteraction()
+            activeScrollRight?.cancelInteraction()
+            if (isQuickPadAirMouseActive()) airMouseHost.clearClutch()
+        }
+        val handled = super.dispatchTouchEvent(ev)
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_UP ||
+            ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL
+        ) {
+            activeScrollLeft?.cancelInteraction()
+            activeScrollRight?.cancelInteraction()
+            if (isQuickPadAirMouseActive()) airMouseHost.clearClutch()
+        }
+        return handled
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) {
+            activeScrollLeft?.cancelInteraction()
+            activeScrollRight?.cancelInteraction()
+        }
         if (airMouseHostInitialized) {
             airMouseHost.setFocusPaused(!hasFocus)
         }
