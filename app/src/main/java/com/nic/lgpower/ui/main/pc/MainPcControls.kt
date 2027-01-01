@@ -497,6 +497,7 @@ internal fun MainActivity.setupPcInlineKeyboard() {
 
     input.setOnFocusChangeListener { _, hasFocus ->
         pcInputFocused = hasFocus
+        updateBackCallback()
         if (hasFocus && isAirMouseActive) {
             // Freeze cursor immediately during the ~100ms soft keyboard slide-in animation
             airMouseController.stabilizeForClick(400L)
@@ -977,12 +978,20 @@ internal fun MainActivity.dismissPcSoftKeyboard() {
     pcKeyRepeatRunnable = null
     clearPcKeyboardModifiers()
     clearPcKeyboardBuffer(input)
-    if (hadFocus) {
-        val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-        imm.hideSoftInputFromWindow(input.windowToken, 0)
-        input.clearFocus()
+    val mainRoot = findViewById<View>(R.id.main_root)
+    if (hadFocus || softKeyboardVisible) {
+        mainRoot?.requestFocus()
+        if (input.hasFocus()) input.clearFocus()
+        androidx.core.view.WindowCompat.getInsetsController(window, mainRoot ?: input)
+            .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        val token = input.windowToken ?: window.decorView.windowToken
+        if (token != null) {
+            imm?.hideSoftInputFromWindow(token, 0)
+        }
     }
     pcInputFocused = false
+    updateBackCallback()
     findViewById<View>(R.id.btn_pc_keyboard_close)?.visibility = View.GONE
     refreshPcFnDrawerUi()
 }

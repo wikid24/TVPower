@@ -516,4 +516,53 @@ class MainActivitySmokeTest {
         controller.pause().stop().destroy()
         com.nic.lgpower.devices.pc.PcFileTransferManager.resetForTest()
     }
+
+    @Test
+    fun switchingRemotes_dismissesImeFocusAndPreventsFocusBounceBack() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        ShadowLooper.idleMainLooper()
+
+        val devices = TvStore.list(activity.appPrefs)
+        val wifiPc = devices.first { it.type == TvStore.TYPE_WIFI_PC }
+        val btPc = devices.first { it.type == TvStore.TYPE_BT_PC }
+        val lg = devices.first { TvStore.isLgTv(it) }
+
+        // 1. Switching from TV to PC remote must NOT auto-focus pc_keyboard_input
+        activity.switchActiveDeviceInPlace(wifiPc.id)
+        ShadowLooper.idleMainLooper()
+        val pcInput = activity.findViewById<android.widget.EditText>(R.id.pc_keyboard_input)
+        assertNotNull(pcInput)
+        assertFalse("pc_keyboard_input must not auto-focus on switch to PC", pcInput.hasFocus())
+        assertFalse("pcInputFocused must stay false on switch to PC", activity.pcInputFocused)
+
+        // 2. Focus pc_keyboard_input, then tap the title picker — focus must clear immediately (no bounce-back)
+        assertTrue(pcInput.requestFocus())
+        assertTrue(pcInput.hasFocus())
+        assertTrue(activity.pcInputFocused)
+        activity.findViewById<View>(R.id.tv_main_title).performClick()
+        ShadowLooper.idleMainLooper()
+        assertFalse("Opening device picker must clear focus from pc_keyboard_input", pcInput.hasFocus())
+        assertFalse("Opening device picker must clear pcInputFocused", activity.pcInputFocused)
+        ShadowDialog.getLatestDialog()?.dismiss()
+        ShadowLooper.idleMainLooper()
+
+        // 3. Re-focus pc_keyboard_input and switch PC -> PC — focus must NOT bounce back to pc_keyboard_input
+        assertTrue(pcInput.requestFocus())
+        assertTrue(pcInput.hasFocus())
+        activity.switchActiveDeviceInPlace(btPc.id)
+        ShadowLooper.idleMainLooper()
+        assertFalse("PC -> PC switch must clear focus from pc_keyboard_input without bounce-back", pcInput.hasFocus())
+        assertFalse("PC -> PC switch must clear pcInputFocused", activity.pcInputFocused)
+
+        // 4. Re-focus pc_keyboard_input and switch PC -> TV — focus must clear and stay cleared
+        assertTrue(pcInput.requestFocus())
+        assertTrue(pcInput.hasFocus())
+        activity.switchActiveDeviceInPlace(lg.id)
+        ShadowLooper.idleMainLooper()
+        assertFalse("PC -> TV switch must clear focus from pc_keyboard_input", pcInput.hasFocus())
+        assertFalse("PC -> TV switch must clear pcInputFocused", activity.pcInputFocused)
+
+        controller.pause().stop().destroy()
+    }
 }

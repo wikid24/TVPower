@@ -97,6 +97,7 @@ internal fun MainActivity.styleQuickSwitchPill(
         com.nic.lgpower.ui.views.UiKit.applyRipple(pill, theme, radiusDp = 14f)
         pill.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            hideActiveSoftKeyboard()
             switchActiveDeviceInPlace(dev.id)
         }
     }
@@ -180,6 +181,7 @@ internal fun MainActivity.refreshQuickSwitch() {
             isFocusable = true
             setOnLongClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                hideActiveSoftKeyboard()
                 showTvActions(dev.id)
                 true
             }

@@ -29,6 +29,7 @@ fun Activity.showPickerSheet(
         setGravity(Gravity.BOTTOM)
         addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         setDimAmount(0.55f)
+        setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
     }
 

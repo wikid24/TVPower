@@ -11,6 +11,9 @@ object ReleaseNotes {
     fun since(lastSeenCode: Int) = all.filter { it.code > lastSeenCode }
 
     val all = listOf(
+        Release(144, "1.77.6", "2027-01-01", listOf(
+            "Dismisses the Android IME keyboard immediately when switching remotes (device picker sheet, quick-switch pills, pill bar scroll, and in-place device switches) and prevents the PC inline text field from re-grabbing focus or keeping the keyboard open across switches",
+        )),
         Release(143, "1.77.5", "2027-01-01", listOf(
             "Fixed Air Mouse freezing after closing the keyboard or performing edge back gestures: cleared orphaned touch-clutch and scroll-wheel holds on keyboard dismiss, Predictive Back, focus changes, and touch boundaries across MainActivity and QuickPadActivity, synced IME visibility on resume across device switches, and made AirMouseEngine.setPaused idempotent so UI refreshes never drop gyro samples",
         )),

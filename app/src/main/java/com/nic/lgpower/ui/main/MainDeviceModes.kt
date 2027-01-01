@@ -72,6 +72,7 @@ internal fun MainActivity.setupTitlePicker() {
         null,
         GradientDrawable().apply { cornerRadius = 12 * d; setColor(android.graphics.Color.WHITE) })
     title.setOnClickListener {
+        hideActiveSoftKeyboard()
         val tvs = TvStore.list(appPrefs)
         val activeId = TvStore.activeId(appPrefs)
         val baseItems = tvs.map {
@@ -176,7 +177,7 @@ internal fun MainActivity.applyWindowModeForCurrentDevice() {
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
         } else {
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN or
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
         }
     )
     val inner = findViewById<View>(R.id.main_scroll_inner)
@@ -201,6 +202,34 @@ internal fun MainActivity.applyWindowModeForCurrentDevice() {
  * - Frame 1 (posted right after Frame 0 commits): tears down the old watcher and starts
  *   watching/resuming the new device off the critical paint path.
  */
+/**
+ * Unconditionally dismisses any open Android IME soft keyboard and parks focus on `main_root`
+ * so `pc_keyboard_input` (or any other EditText) never retains or recaptures focus across remote switches.
+ */
+internal fun MainActivity.hideActiveSoftKeyboard() {
+    val pcInput = findViewById<EditText>(R.id.pc_keyboard_input)
+    if (pcInput != null && ((pcMode && !pcCouchMode) || pcInputFocused || pcInput.hasFocus())) {
+        dismissPcSoftKeyboard()
+    } else {
+        pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
+        pcKeyRepeatRunnable = null
+    }
+    val mainRoot = findViewById<View>(R.id.main_root)
+    val focused = currentFocus
+    mainRoot?.requestFocus()
+    if (focused != null && focused !== mainRoot && focused.hasFocus()) {
+        focused.clearFocus()
+    }
+    val targetView = mainRoot ?: focused ?: window.decorView
+    androidx.core.view.WindowCompat.getInsetsController(window, targetView)
+        .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+    val token = focused?.windowToken ?: mainRoot?.windowToken ?: window.decorView.windowToken
+    if (token != null) {
+        imm?.hideSoftInputFromWindow(token, 0)
+    }
+}
+
 internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     val gen = ++switchGeneration
     ++wakeHomeGen
@@ -212,12 +241,7 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     WebOsIpHeal.end()
     stopWatching?.invoke()
     stopWatching = null
-    if (pcMode && !pcCouchMode) {
-        dismissPcSoftKeyboard()
-    } else {
-        pcKeyRepeatRunnable?.let { statusHandler.removeCallbacks(it) }
-        pcKeyRepeatRunnable = null
-    }
+    hideActiveSoftKeyboard()
     pcTouchpadGesture?.cancelActiveState()
     pcCouchOverlayGesture?.cancelActiveState()
     pcCouchPadGesture?.cancelActiveState()
@@ -234,8 +258,10 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
     mediaNpPollHoldoffUntilMs = 0L
     shieldCompanionPromptDialog?.dismiss()
     shieldCompanionPromptDialog = null
+    val hadTextInputDialog = textInputDialog?.isShowing == true
     textInputDialog?.dismiss()
     textInputDialog = null
+    if (hadTextInputDialog) hideActiveSoftKeyboard()
     wifiRepairDialog?.dismiss()
     wifiRepairDialog = null
     shieldMousePairDialog?.dismiss()
@@ -388,6 +414,8 @@ internal fun MainActivity.switchActiveDeviceInPlace(newId: String?) {
         setStatus(MainActivity.TvStatus.CHECKING)
     }
     refreshAirMouseUi()
+    // Ensure newly revealed/inflated PC EditText never auto-grabs focus during remote switch.
+    findViewById<View>(R.id.main_root)?.requestFocus()
 
     // 6. Frame-1 connection switch: runs immediately after the new UI frame commits so
     //    watchers, locks, and Bluetooth/network calls never delay UI rendering.

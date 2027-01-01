@@ -942,9 +942,16 @@ internal fun QuickPadActivity.launchSavedApp(app: DeviceApp) {
 }
 
 internal fun QuickPadActivity.hideSoftKeyboard() {
-    val view = activeKeyboardInput ?: currentFocus ?: return
+    val focused = activeKeyboardInput ?: currentFocus
+    focused?.clearFocus()
+    val target = focused ?: window.decorView
+    WindowCompat.getInsetsController(window, target)
+        .hide(WindowInsetsCompat.Type.ime())
     val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-    imm?.hideSoftInputFromWindow(view.windowToken, 0)
+    val token = focused?.windowToken ?: window.decorView.windowToken
+    if (token != null) {
+        imm?.hideSoftInputFromWindow(token, 0)
+    }
 }
 
 internal fun QuickPadActivity.renderDpadGrid(theme: ThemeConfig) {

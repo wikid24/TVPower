@@ -708,6 +708,13 @@ class MainActivity : ComponentActivity() {
             setupPcModeControls()
             pcControlsInitialized = true
         }
+        findViewById<View>(R.id.main_root)?.requestFocus()
+        findViewById<android.widget.HorizontalScrollView>(R.id.device_quick_switch_scroll)
+            ?.setOnScrollChangeListener { _, scrollX, _, oldScrollX, _ ->
+                if (scrollX != oldScrollX && (softKeyboardVisible || pcInputFocused)) {
+                    hideActiveSoftKeyboard()
+                }
+            }
         (vOrNull<View>(R.id.status_dot_hit) ?: v<View>(R.id.status_dot)).setOnClickListener {
             when {
                 noDeviceMode -> startActivity(

@@ -4,7 +4,12 @@
     android:tag="window_bg"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000">
+    android:background="#000000"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
+    android:descendantFocusability="beforeDescendants"
+    android:defaultFocusHighlightEnabled="false"
+    android:importantForAccessibility="no">
 
 <!-- Subtle top ambient wash tinted with the active device's accent color -->
 <View

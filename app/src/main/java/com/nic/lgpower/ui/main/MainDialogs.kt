@@ -1036,6 +1036,12 @@ internal fun MainActivity.showTextInputDialog() {
         if (textInputDialog === dialog) textInputDialog = null
         stopFocusWatch()
         stopKeyboardFocus = null
+        dialog.window?.let { win ->
+            androidx.core.view.WindowCompat.getInsetsController(win, editText)
+                .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+        }
+        val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        editText.windowToken?.let { imm?.hideSoftInputFromWindow(it, 0) }
         window.setSoftInputMode(priorSoftInputMode)
         lastAppliedWindowModeKey = null
         applyWindowModeForCurrentDevice()
